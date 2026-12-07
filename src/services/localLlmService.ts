@@ -19,7 +19,8 @@ export type LocalLlmConfig = {
   /** Model used for text features; empty means local text is not set up. */
   model: string;
   /** 'local' answers text features locally; 'gemini' only uses the local model when no Gemini key is set. */
-  textProvider: 'gemini' | 'local';
+  // Terminal agents (agentLlmService.ts) answer text steps through their own CLI login.
+  textProvider: 'gemini' | 'local' | 'claude-code' | 'codex' | 'antigravity';
 };
 
 export const LOCAL_LLM_DEFAULT_URLS: Record<LocalLlmProvider, string> = {
@@ -48,7 +49,7 @@ export const getLocalLlmConfig = (): LocalLlmConfig => {
       ...DEFAULT_CONFIG,
       ...parsed,
       provider: ['ollama', 'lmstudio', 'openai-compatible'].includes(parsed?.provider) ? parsed.provider : DEFAULT_CONFIG.provider,
-      textProvider: parsed?.textProvider === 'local' ? 'local' : 'gemini',
+      textProvider: ['local', 'claude-code', 'codex', 'antigravity'].includes(parsed?.textProvider) ? parsed.textProvider : 'gemini',
     };
   } catch {
     return { ...DEFAULT_CONFIG };

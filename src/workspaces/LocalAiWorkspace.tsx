@@ -32,6 +32,7 @@ import {
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry } from '../data/localModelCatalog';
 import { DRAW_THINGS_DEFAULT_URL, getDrawThingsUrl, probeDrawThings, setDrawThingsUrl } from '../services/drawThingsService';
 import { getComfyUiHealth } from '../services/comfyUiService';
+import AgentTextProviderOptions from '../components/AgentTextProviderOptions';
 import { BrainCircuitIcon, DownloadIcon, FolderIcon, ImageIcon, SparklesIcon, TrashIcon, VideoIcon, XIcon } from '../components/icons';
 
 type Section = 'text' | 'images' | 'draw-things';
@@ -185,6 +186,7 @@ const TextModelsPanel: React.FC = () => {
             <input type="radio" checked={config.textProvider === 'gemini'} onChange={() => update({ textProvider: 'gemini' })} />
             <span><strong>Gemini</strong>, and the local model only when no Gemini key is set</span>
           </label>
+          <AgentTextProviderOptions value={config.textProvider} onChange={(textProvider) => update({ textProvider })} />
         </div>
         <div className="local-ai-row">
           <label className="local-ai-field local-ai-field--grow">

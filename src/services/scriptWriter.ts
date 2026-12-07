@@ -9,10 +9,12 @@ import type { ScriptLength } from '../types';
 
 export type ScriptWritingMode = 'fast' | 'slow';
 export type ScriptAgentProvider = 'claude-code' | 'codex' | 'antigravity';
-export type ScriptProvider = 'gemini' | ScriptAgentProvider;
+/** Same values as the Local AI text provider setting (localLlmService `textProvider`). */
+export type ScriptProvider = 'gemini' | 'local' | ScriptAgentProvider;
 
 export const SCRIPT_PROVIDER_LABELS: Record<ScriptProvider, string> = {
   gemini: 'Gemini',
+  local: 'Local AI',
   'claude-code': 'Claude Code',
   codex: 'Codex',
   antigravity: 'Antigravity',
@@ -21,7 +23,7 @@ export const SCRIPT_PROVIDER_LABELS: Record<ScriptProvider, string> = {
 export const SCRIPT_AGENT_PROVIDERS: ScriptAgentProvider[] = ['claude-code', 'codex', 'antigravity'];
 
 export const isScriptProvider = (value: unknown): value is ScriptProvider =>
-  value === 'gemini' || SCRIPT_AGENT_PROVIDERS.includes(value as ScriptAgentProvider);
+  value === 'gemini' || value === 'local' || SCRIPT_AGENT_PROVIDERS.includes(value as ScriptAgentProvider);
 
 export const getScriptLengthInstruction = (length: ScriptLength): string => {
   switch (length) {
@@ -84,7 +86,8 @@ export const writeScriptWithProvider = async (
 ): Promise<string> => {
   const idea = request.idea.trim();
   if (!idea) throw new Error('Please enter an idea.');
-  if (provider === 'gemini') return deps.gemini(idea, request.length, request.mode);
+  // Local AI goes through the Gemini client, which withLocalLlm answers from the local model.
+  if (provider === 'gemini' || provider === 'local') return deps.gemini(idea, request.length, request.mode);
   if (!SCRIPT_AGENT_PROVIDERS.includes(provider)) throw new Error(`Unknown script provider: ${provider}`);
   const raw = await deps.agent(provider, buildAgentScreenplayPrompt(idea, request.length, request.mode));
   const script = cleanAgentScript(raw);

@@ -74,7 +74,9 @@ import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFr
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { isReplicateGoogleProvider } from '../services/googleModelProvider';
-import { SCRIPT_AGENT_PROVIDERS, SCRIPT_PROVIDER_LABELS, isScriptProvider, writeScriptWithProvider, type ScriptProvider } from '../services/scriptWriter';
+import { SCRIPT_AGENT_PROVIDERS, SCRIPT_PROVIDER_LABELS, writeScriptWithProvider, type ScriptProvider } from '../services/scriptWriter';
+import { isAgentTextProvider } from '../services/agentLlmService';
+import { getLocalLlmConfig, onLocalLlmConfigChange, setLocalLlmConfig } from '../services/localLlmService';
 import { cancelLocalAgentWrite, isLocalAgentsAvailable, listScriptWriterAgents, openLocalAgentLogin, writeTextWithLocalAgent, type WriterAgentInfo } from '../services/localAgentsService';
 import {
     ScriptIcon, MagicWandIcon, PdfIcon, UserCircleIcon, LandscapeIcon,
@@ -334,7 +336,6 @@ const OUTFIT_MODEL_OPTIONS: Array<{ id: OutfitImageModel; label: string; group: 
 ];
 
 const OUTFIT_MODEL_STORAGE_KEY = 'outfit_image_model_v1';
-const SCRIPT_PROVIDER_STORAGE_KEY = 'script_writer_provider_v1';
 /** Text-to-image models whose edit sibling can dress a character from references. */
 const OUTFIT_EDIT_SIBLINGS: Record<string, Exclude<OutfitImageModel, 'same'>> = {
     'seedream-v5-lite-fal': 'seedream-v5-pro-edit-fal',
@@ -4354,23 +4355,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [scriptLength, setScriptLength] = useState<ScriptLength>(storyBible.projectType || 'trailer');
     const [scriptWritingMode, setScriptWritingMode] = useState<'fast' | 'slow'>('fast');
 
-    // AI Writer provider: Gemini, or a terminal agent signed in on this computer (desktop app only).
-    const [scriptProvider, setScriptProviderState] = useState<ScriptProvider>(() => {
-        try {
-            const stored = localStorage.getItem(SCRIPT_PROVIDER_STORAGE_KEY);
-            return isScriptProvider(stored) ? stored : 'gemini';
-        } catch {
-            return 'gemini';
-        }
-    });
+    // AI Writer provider = the app-wide text provider (Local AI → "Use for text features").
+    const [scriptProvider, setScriptProviderState] = useState<ScriptProvider>(() => getLocalLlmConfig().textProvider);
+    useEffect(() => onLocalLlmConfigChange((config) => setScriptProviderState(config.textProvider)), []);
     const setScriptProvider = (provider: ScriptProvider) => {
-        setScriptProviderState(provider);
         setScriptWriterError(null);
-        try {
-            localStorage.setItem(SCRIPT_PROVIDER_STORAGE_KEY, provider);
-        } catch {
-            /* storage unavailable */
-        }
+        setLocalLlmConfig({ textProvider: provider });
     };
     const terminalAgentsAvailable = isLocalAgentsAvailable();
     const [scriptWriterAgents, setScriptWriterAgents] = useState<WriterAgentInfo[]>([]);
@@ -4381,7 +4371,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         void listScriptWriterAgents().then(setScriptWriterAgents);
     }, [terminalAgentsAvailable]);
     useEffect(() => { refreshScriptWriterAgents(); }, [refreshScriptWriterAgents]);
-    const selectedScriptAgent = scriptProvider === 'gemini' ? null : scriptWriterAgents.find((agent) => agent.id === scriptProvider) || null;
+    const selectedScriptAgent = !isAgentTextProvider(scriptProvider) ? null : scriptWriterAgents.find((agent) => agent.id === scriptProvider) || null;
 
     const [referenceImageModel, setReferenceImageModel] = useState<ReferenceImageModel>(() => {
         if (storedUiPrefs.referenceImageModel) return storedUiPrefs.referenceImageModel;
@@ -7974,12 +7964,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const resolvedMode = mode || scriptWritingMode;
         const resolvedProvider = provider || scriptProvider;
         const providerLabel = SCRIPT_PROVIDER_LABELS[resolvedProvider];
-        if (resolvedProvider !== 'gemini' && !terminalAgentsAvailable) {
+        if (isAgentTextProvider(resolvedProvider) && !terminalAgentsAvailable) {
             throw new Error(`${providerLabel} runs through its terminal login and is only available in the desktop app.`);
         }
         const requestId = `script-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
         setScriptWriterError(null);
-        setActiveScriptRequestId(resolvedProvider === 'gemini' ? null : requestId);
+        setActiveScriptRequestId(!isAgentTextProvider(resolvedProvider) ? null : requestId);
         setIsLoading(`Writing Script with ${providerLabel} (${resolvedMode === 'fast' ? 'Fast Mode' : 'Slow Quality Mode'})...`);
         try {
             // The script panel is only replaced once the provider has returned the whole draft.
@@ -7995,7 +7985,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 script: generatedScript,
             };
         } catch (e) {
-            if (resolvedProvider === 'gemini') {
+            if (!isAgentTextProvider(resolvedProvider)) {
                 handleError(e);
             } else {
                 // Agent failures (not installed, not signed in, cancelled) are shown next to the writer.
@@ -15724,6 +15714,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             className="bg-gray-800 border border-gray-600 rounded-lg p-2 text-sm text-gray-300"
                                                         >
                                                             <option value="gemini">{SCRIPT_PROVIDER_LABELS.gemini}</option>
+                                                            <option value="local">{SCRIPT_PROVIDER_LABELS.local}</option>
                                                             {SCRIPT_AGENT_PROVIDERS.map((id) => {
                                                                 const info = scriptWriterAgents.find((agent) => agent.id === id);
                                                                 const suffix = !terminalAgentsAvailable ? ' (desktop app)' : !info?.installed ? ' (not installed)' : '';
@@ -15735,7 +15726,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             })}
                                                         </select>
                                                     </div>
-                                                    {scriptProvider !== 'gemini' && (
+                                                    {isAgentTextProvider(scriptProvider) && (
                                                         <p className="text-[11px] text-gray-400">
                                                             {!terminalAgentsAvailable
                                                                 ? `${SCRIPT_PROVIDER_LABELS[scriptProvider]} uses the CLI login on your computer, so it only works in the desktop app.`
@@ -15747,7 +15738,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     {scriptWriterError && (
                                                         <div className="text-[11px] text-red-300 bg-red-950/40 border border-red-800/60 rounded-lg p-2 flex items-start gap-2" role="alert">
                                                             <span className="flex-grow">{scriptWriterError}</span>
-                                                            {scriptProvider !== 'gemini' && /not signed in/i.test(scriptWriterError) && (
+                                                            {isAgentTextProvider(scriptProvider) && /not signed in/i.test(scriptWriterError) && (
                                                                 <button type="button" className="text-red-100 underline shrink-0" onClick={() => { void openLocalAgentLogin(scriptProvider); }}>
                                                                     Open login
                                                                 </button>
@@ -15762,11 +15753,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     ) : (
                                                         <button
                                                             onClick={handleGenerateScript}
-                                                            disabled={(scriptProvider !== 'gemini' && (!terminalAgentsAvailable || !selectedScriptAgent?.installed))}
+                                                            disabled={(isAgentTextProvider(scriptProvider) && (!terminalAgentsAvailable || !selectedScriptAgent?.installed))}
                                                             className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 rounded-lg text-sm w-full"
                                                         >
                                                             {scriptWritingMode === 'fast' ? 'Generate (Fast)' : 'Generate (Quality)'}
-                                                            {scriptProvider !== 'gemini' ? ` with ${SCRIPT_PROVIDER_LABELS[scriptProvider]}` : ''}
+                                                            {isAgentTextProvider(scriptProvider) ? ` with ${SCRIPT_PROVIDER_LABELS[scriptProvider]}` : ''}
                                                         </button>
                                                     )}
                                                     <p className="text-[11px] text-gray-400">

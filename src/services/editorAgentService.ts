@@ -1,6 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
+import { selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
 import {
     EditPlan,
     EditPlanFinding,
@@ -37,10 +38,10 @@ const getAiClient = () => {
     const storageKey = localStorage.getItem('gemini_api_key');
     const apiKey = envKey || storageKey;
 
-    if (!apiKey && !isLocalLlmReady()) {
+    if (!apiKey && !isLocalLlmReady() && !selectedAgentTextProvider()) {
         return null;
     }
-    return withLocalLlm(withModelFallback(new GoogleGenAI({ apiKey: apiKey || 'local-llm' })), Boolean(apiKey));
+    return withAgentLlm(withLocalLlm(withModelFallback(new GoogleGenAI({ apiKey: apiKey || 'local-llm' })), Boolean(apiKey)), Boolean(apiKey));
 };
 
 const extractJsonFromText = (text: string) => {

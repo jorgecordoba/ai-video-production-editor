@@ -1,4 +1,5 @@
 import type { FunctionDeclaration } from '@google/genai';
+import { agentTurnQueue } from './agentTurnQueue.ts';
 
 /**
  * Local coding agents (Claude Code, Codex) driven over ACP from the Electron
@@ -100,15 +101,22 @@ export const listScriptWriterAgents = async (): Promise<WriterAgentInfo[]> => {
 export const writeTextWithLocalAgent = async (agent: WriterAgentId, text: string, requestId: string): Promise<string> => {
   const api = agentsApi();
   if (!api?.writeText) throw new Error('Terminal agents are only available in the desktop app.');
-  try {
-    const result = await api.writeText({ agent, text, requestId });
-    return result.text;
-  } catch (error) {
-    throw new Error(ipcErrorMessage(error));
-  }
+  const writeText = api.writeText;
+  // At most two agent processes at a time; the rest wait their turn.
+  return agentTurnQueue.run(requestId, async () => {
+    try {
+      const result = await writeText({ agent, text, requestId });
+      return result.text;
+    } catch (error) {
+      throw new Error(ipcErrorMessage(error));
+    }
+  });
 };
 
-export const cancelLocalAgentWrite = (requestId: string) => agentsApi()?.cancelWrite?.({ requestId });
+export const cancelLocalAgentWrite = (requestId: string) => {
+  if (agentTurnQueue.cancel(requestId)) return Promise.resolve({ ok: true });
+  return agentsApi()?.cancelWrite?.({ requestId });
+};
 export const onLocalAgentEvent = (callback: (event: LocalAgentEvent) => void): (() => void) => agentsApi()?.onEvent(callback) || (() => undefined);
 
 /** Gemini's FunctionDeclaration schema uses upper-case Type enums; MCP wants plain JSON Schema. */
