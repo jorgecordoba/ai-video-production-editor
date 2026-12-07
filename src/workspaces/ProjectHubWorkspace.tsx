@@ -74,10 +74,8 @@ import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFr
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { isReplicateGoogleProvider } from '../services/googleModelProvider';
-import { SCRIPT_AGENT_PROVIDERS, SCRIPT_PROVIDER_LABELS, writeScriptWithProvider, type ScriptProvider } from '../services/scriptWriter';
-import { isAgentTextProvider } from '../services/agentLlmService';
-import { getLocalLlmConfig, onLocalLlmConfigChange, setLocalLlmConfig } from '../services/localLlmService';
-import { cancelLocalAgentWrite, isLocalAgentsAvailable, listScriptWriterAgents, openLocalAgentLogin, writeTextWithLocalAgent, type WriterAgentInfo } from '../services/localAgentsService';
+import { useScriptWriter } from '../hooks/useScriptWriter';
+import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
     ScriptIcon, MagicWandIcon, PdfIcon, UserCircleIcon, LandscapeIcon,
     FilmIcon, CameraIcon, ListIcon, GridIcon, EditIcon, PaletteIcon, BrushIcon, ClipboardCheckIcon, SparklesIcon, BrainIcon, ApertureIcon, BoxIcon, PlayIcon, FolderIcon, ChevronLeftIcon, ChevronRightIcon, UploadIcon, TrashIcon, DownloadIcon, ClapperboardIcon, AudioIcon
@@ -4354,24 +4352,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     // Initialize with persisted type or default to trailer
     const [scriptLength, setScriptLength] = useState<ScriptLength>(storyBible.projectType || 'trailer');
     const [scriptWritingMode, setScriptWritingMode] = useState<'fast' | 'slow'>('fast');
-
-    // AI Writer provider = the app-wide text provider (Local AI → "Use for text features").
-    const [scriptProvider, setScriptProviderState] = useState<ScriptProvider>(() => getLocalLlmConfig().textProvider);
-    useEffect(() => onLocalLlmConfigChange((config) => setScriptProviderState(config.textProvider)), []);
-    const setScriptProvider = (provider: ScriptProvider) => {
-        setScriptWriterError(null);
-        setLocalLlmConfig({ textProvider: provider });
-    };
-    const terminalAgentsAvailable = isLocalAgentsAvailable();
-    const [scriptWriterAgents, setScriptWriterAgents] = useState<WriterAgentInfo[]>([]);
-    const [scriptWriterError, setScriptWriterError] = useState<string | null>(null);
-    const [activeScriptRequestId, setActiveScriptRequestId] = useState<string | null>(null);
-    const refreshScriptWriterAgents = useCallback(() => {
-        if (!terminalAgentsAvailable) return;
-        void listScriptWriterAgents().then(setScriptWriterAgents);
-    }, [terminalAgentsAvailable]);
-    useEffect(() => { refreshScriptWriterAgents(); }, [refreshScriptWriterAgents]);
-    const selectedScriptAgent = !isAgentTextProvider(scriptProvider) ? null : scriptWriterAgents.find((agent) => agent.id === scriptProvider) || null;
+    const scriptWriter = useScriptWriter();
 
     const [referenceImageModel, setReferenceImageModel] = useState<ReferenceImageModel>(() => {
         if (storedUiPrefs.referenceImageModel) return storedUiPrefs.referenceImageModel;
@@ -7948,12 +7929,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         prompt,
         length,
         mode,
-        provider,
     }: {
         prompt: string;
         length?: ScriptLength;
         mode?: 'fast' | 'slow';
-        provider?: ScriptProvider;
     }) => {
         const trimmedPrompt = prompt.trim();
         if (!trimmedPrompt) {
@@ -7962,46 +7941,27 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
         const resolvedLength = length || scriptLength;
         const resolvedMode = mode || scriptWritingMode;
-        const resolvedProvider = provider || scriptProvider;
-        const providerLabel = SCRIPT_PROVIDER_LABELS[resolvedProvider];
-        if (isAgentTextProvider(resolvedProvider) && !terminalAgentsAvailable) {
-            throw new Error(`${providerLabel} runs through its terminal login and is only available in the desktop app.`);
-        }
-        const requestId = `script-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-        setScriptWriterError(null);
-        setActiveScriptRequestId(!isAgentTextProvider(resolvedProvider) ? null : requestId);
-        setIsLoading(`Writing Script with ${providerLabel} (${resolvedMode === 'fast' ? 'Fast Mode' : 'Slow Quality Mode'})...`);
+        setIsLoading(
+            resolvedMode === 'fast'
+                ? 'Writing Script (Fast Mode)...'
+                : 'Writing Script (Slow Quality Mode)...'
+        );
         try {
-            // The script panel is only replaced once the provider has returned the whole draft.
-            const generatedScript = await writeScriptWithProvider(resolvedProvider, { idea: trimmedPrompt, length: resolvedLength, mode: resolvedMode }, {
-                gemini: generateScriptWithMode,
-                agent: (agent, agentPrompt) => writeTextWithLocalAgent(agent, agentPrompt, requestId),
-            });
+            const generatedScript = await scriptWriter.write(trimmedPrompt, resolvedLength, resolvedMode);
             updateBible({ script: generatedScript, title: trimmedPrompt.slice(0, 30) });
             setScriptInputMode('paste');
             fetchStyleSuggestions(generatedScript);
             return {
-                detail: `Script draft written to the script panel by ${providerLabel} with ${generatedScript.length} characters.`,
+                detail: `Script draft written to the script panel with ${generatedScript.length} characters.`,
                 script: generatedScript,
             };
         } catch (e) {
-            if (!isAgentTextProvider(resolvedProvider)) {
-                handleError(e);
-            } else {
-                // Agent failures (not installed, not signed in, cancelled) are shown next to the writer.
-                setScriptWriterError(e instanceof Error ? e.message : String(e));
-                refreshScriptWriterAgents();
-            }
+            if (!scriptWriter.showsError(e)) handleError(e);
             throw e;
         } finally {
-            setActiveScriptRequestId(null);
             setIsLoading(false);
         }
-    }, [fetchStyleSuggestions, refreshScriptWriterAgents, scriptLength, scriptProvider, scriptWritingMode, terminalAgentsAvailable, updateBible]);
-
-    const handleCancelScriptWriting = () => {
-        if (activeScriptRequestId) void cancelLocalAgentWrite(activeScriptRequestId);
-    };
+    }, [fetchStyleSuggestions, scriptLength, scriptWriter.showsError, scriptWriter.write, scriptWritingMode, updateBible]);
 
     const handleGenerateScript = async () => {
         try {
@@ -8009,10 +7969,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 prompt: scriptGenerationPrompt,
                 length: scriptLength,
                 mode: scriptWritingMode,
-                provider: scriptProvider,
             });
         } catch {
-            // Error is already surfaced via handleError or next to the writer.
+            // Error is already surfaced via handleError.
         }
     };
 
@@ -15705,61 +15664,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             <option value="fast">Fast Mode</option>
                                                             <option value="slow">Slow Quality</option>
                                                         </select>
-                                                        <select
-                                                            value={scriptProvider}
-                                                            onChange={(e) => setScriptProvider(e.target.value as ScriptProvider)}
-                                                            onFocus={refreshScriptWriterAgents}
-                                                            disabled={Boolean(activeScriptRequestId)}
-                                                            title="Who writes the script. Terminal agents use your own Codex, Claude Code or Antigravity login on this computer."
-                                                            className="bg-gray-800 border border-gray-600 rounded-lg p-2 text-sm text-gray-300"
-                                                        >
-                                                            <option value="gemini">{SCRIPT_PROVIDER_LABELS.gemini}</option>
-                                                            <option value="local">{SCRIPT_PROVIDER_LABELS.local}</option>
-                                                            {SCRIPT_AGENT_PROVIDERS.map((id) => {
-                                                                const info = scriptWriterAgents.find((agent) => agent.id === id);
-                                                                const suffix = !terminalAgentsAvailable ? ' (desktop app)' : !info?.installed ? ' (not installed)' : '';
-                                                                return (
-                                                                    <option key={id} value={id} disabled={!terminalAgentsAvailable && scriptProvider !== id}>
-                                                                        {SCRIPT_PROVIDER_LABELS[id]}{suffix}
-                                                                    </option>
-                                                                );
-                                                            })}
-                                                        </select>
+                                                        <ScriptWriterProviderSelect writer={scriptWriter} />
                                                     </div>
-                                                    {isAgentTextProvider(scriptProvider) && (
-                                                        <p className="text-[11px] text-gray-400">
-                                                            {!terminalAgentsAvailable
-                                                                ? `${SCRIPT_PROVIDER_LABELS[scriptProvider]} uses the CLI login on your computer, so it only works in the desktop app.`
-                                                                : !selectedScriptAgent?.installed
-                                                                    ? `${SCRIPT_PROVIDER_LABELS[scriptProvider]} CLI not found on PATH. ${selectedScriptAgent?.loginHint || ''}`
-                                                                    : `${SCRIPT_PROVIDER_LABELS[scriptProvider]}${selectedScriptAgent.version ? ` ${selectedScriptAgent.version}` : ''} writes with your own terminal login, text only: no tools, files or commands.`}
-                                                        </p>
-                                                    )}
-                                                    {scriptWriterError && (
-                                                        <div className="text-[11px] text-red-300 bg-red-950/40 border border-red-800/60 rounded-lg p-2 flex items-start gap-2" role="alert">
-                                                            <span className="flex-grow">{scriptWriterError}</span>
-                                                            {isAgentTextProvider(scriptProvider) && /not signed in/i.test(scriptWriterError) && (
-                                                                <button type="button" className="text-red-100 underline shrink-0" onClick={() => { void openLocalAgentLogin(scriptProvider); }}>
-                                                                    Open login
-                                                                </button>
-                                                            )}
-                                                            <button type="button" className="text-red-200 shrink-0" aria-label="Dismiss" onClick={() => setScriptWriterError(null)}>×</button>
-                                                        </div>
-                                                    )}
-                                                    {activeScriptRequestId ? (
-                                                        <button onClick={handleCancelScriptWriting} className="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 rounded-lg text-sm w-full">
-                                                            Cancel ({SCRIPT_PROVIDER_LABELS[scriptProvider]} is writing…)
-                                                        </button>
-                                                    ) : (
-                                                        <button
-                                                            onClick={handleGenerateScript}
-                                                            disabled={(isAgentTextProvider(scriptProvider) && (!terminalAgentsAvailable || !selectedScriptAgent?.installed))}
-                                                            className="bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 rounded-lg text-sm w-full"
-                                                        >
-                                                            {scriptWritingMode === 'fast' ? 'Generate (Fast)' : 'Generate (Quality)'}
-                                                            {isAgentTextProvider(scriptProvider) ? ` with ${SCRIPT_PROVIDER_LABELS[scriptProvider]}` : ''}
-                                                        </button>
-                                                    )}
+                                                    <ScriptWriterStatus writer={scriptWriter} />
+                                                    <button onClick={handleGenerateScript} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 rounded-lg text-sm w-full">
+                                                        {scriptWritingMode === 'fast' ? 'Generate (Fast)' : 'Generate (Quality)'}
+                                                    </button>
                                                     <p className="text-[11px] text-gray-400">
                                                         Tip: use <span className="text-fuchsia-300">Image -&gt; Script</span> above to generate from visual references.
                                                     </p>

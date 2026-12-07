@@ -21,7 +21,6 @@ const LOCAL_APP_DATA = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'L
 const EXTRA_PATHS = process.platform === 'win32'
   ? [path.join(HOME, '.local', 'bin'), path.join(LOCAL_APP_DATA, 'agy', 'bin'), path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'npm')]
   : [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.npm-global', 'bin'), path.join(HOME, 'bin')];
-const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
 const ACP_PROTOCOL_VERSION = 1;
 
 const AGENTS = {
@@ -365,88 +364,6 @@ const answerPermission = ({ agent, requestId, optionId }) => {
   return { ok: Boolean(c && c.answerPermission(requestId, optionId)) };
 };
 
-// ---------------------------------------------------------------------------
-// Script writer: one short-lived, text-only ACP session per request, separate
-// from the chat session above so the two never share output or permissions.
-
-const activeWrites = new Map();
-
-const writeText = async ({ agent: id, text, requestId }) => {
-  const agent = AGENTS[id];
-  if (!agent) throw new Error(`Unknown agent: ${id}`);
-  if (!text || !String(text).trim()) throw new Error('Nothing to send.');
-  const key = requestId || `write-${Date.now()}`;
-  if (activeWrites.has(key)) throw new Error('This script request is already running.');
-  const binary = findBinary(agent.binary);
-  if (!binary) throw new Error(`${agent.label} is not installed (looked for \`${agent.binary}\` on PATH).`);
-  let adapter = null;
-  if (agent.adapterPackage) {
-    adapter = resolveAdapter(agent);
-    if (!adapter) throw new Error(`The ACP adapter for ${agent.label} is missing (${agent.adapterPackage}).`);
-  }
-
-  // An empty scratch folder as the working directory: there are no project files to look at.
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-writer-'));
-  let output = '';
-  let stderrTail = '';
-  const connection = new AcpConnection(id, agent, adapter, binary, {
-    textOnly: true,
-    emit: (event) => {
-      if (event.type === 'update' && event.sessionId === connection.sessionId) output += agentUtils.messageChunkText(event.update);
-      else if (event.type === 'log' && event.text) stderrTail = agentUtils.appendTail(stderrTail, `${event.text}\n`);
-    },
-  });
-  connection.cancelled = false;
-  activeWrites.set(key, connection);
-  let timer = null;
-  try {
-    if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
-    if (connection.cancelled) throw new Error('cancelled');
-    connection.start(cwd);
-    const turn = (async () => {
-      const session = await connection.initialize(cwd, null);
-      // Rejecting permission requests is not enough on its own: Codex's default "Auto review"
-      // mode makes changes it deems safe without asking. Switch to the agent's restricted mode.
-      const modes = session && session.modes;
-      const restricted = agentUtils.pickRestrictedMode(modes);
-      if (restricted) {
-        await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: restricted });
-      } else if (modes && modes.currentModeId && !agentUtils.isRestrictedMode(modes.currentModeId)) {
-        throw new Error(`could not switch to a read-only mode (current mode: ${modes.currentModeId})`);
-      }
-      if (connection.cancelled) throw new Error('cancelled');
-      return connection.prompt(String(text));
-    })();
-    const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(WRITER_TIMEOUT_MS / 60000)} minutes`)), WRITER_TIMEOUT_MS);
-    });
-    const result = await Promise.race([turn, timeout]);
-    if (connection.cancelled) throw new Error('cancelled');
-    if (result && result.stopReason === 'cancelled') throw new Error('stopped the turn after a blocked tool request; script writing is text-only');
-    const finalText = output.trim();
-    if (!finalText) throw new Error('returned no text');
-    return { ok: true, text: finalText, stopReason: result && result.stopReason };
-  } catch (error) {
-    if (connection.cancelled) throw new Error('Script generation was cancelled.');
-    throw new Error(agentUtils.describeAgentError(error, agent, stderrTail));
-  } finally {
-    clearTimeout(timer);
-    activeWrites.delete(key);
-    connection.stop();
-    try { fs.rmSync(cwd, { recursive: true, force: true }); } catch { /* temp folder */ }
-  }
-};
-
-const cancelWrite = ({ requestId }) => {
-  const connection = activeWrites.get(requestId);
-  if (!connection) return { ok: false };
-  connection.cancelled = true;
-  try { connection.cancel(); } catch { /* not started or already gone */ }
-  // Give the agent a moment to end the turn cleanly, then stop it.
-  setTimeout(() => connection.stop(), 2000);
-  return { ok: true };
-};
-
 // Open the user's terminal with the CLI's own login command — we stay out of the auth flow.
 const openLogin = async ({ agent }) => {
   const meta = AGENTS[agent];
@@ -464,8 +381,6 @@ const openLogin = async ({ agent }) => {
 };
 
 const dispose = () => {
-  for (const connection of activeWrites.values()) connection.stop();
-  activeWrites.clear();
   for (const connection of sessions.values()) connection.stop();
   sessions.clear();
   studioMcp.stop();
@@ -478,4 +393,8 @@ const broadcast = (event) => {
 };
 onEvent(broadcast);
 
-module.exports = { list, prompt, cancel, stop, answerPermission, openLogin, writeText, cancelWrite, dispose, onEvent, parseVersion, compareVersions };
+module.exports = {
+  list, prompt, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
+  // For agent-writer.js (text-only turns on their own short-lived sessions).
+  AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath,
+};

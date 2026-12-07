@@ -3,8 +3,9 @@ import { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '.
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
-import { enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey, type RunwaySeedanceResolution } from '../services/runwayService';
-import { collectMediaIntoProject } from '../services/projectService';
+import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { useRunwayVideo } from '../hooks/useRunwayVideo';
+import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwaySeedanceOptions } from '../components/RunwayVideoControls';
 import {
   generateVideoWithSeedance,
   generateVideoWithWanI2V,
@@ -51,7 +52,7 @@ import { generateCatalogVideo } from '../services/videoCatalogRouter';
 import { getFalVideoCatalogEntry } from '../services/falVideoCatalog';
 
 /** Auto never picks a local model: it may not be downloaded. */
-const option_isCloud = (id: string) => !id.endsWith('-local') && !id.startsWith('runway-');
+const option_isCloud = (id: string) => !id.endsWith('-local') && !isRunwayVideoModel(id);
 
 /** Video workspace ids for the models served by MachGen. */
 const MACHGEN_VIDEO_IDS: Partial<Record<VideoModelId, MachgenVideoModelId>> = {
@@ -95,8 +96,7 @@ interface VideoGenerationWorkspaceProps {
 
 type VideoModelId =
   | 'auto'
-  | 'runway-gen45'
-  | 'runway-seedance25'
+  | RunwayVideoModelId
   | 'veo-fast'
   | 'veo'
   | 'grok-video'
@@ -162,8 +162,7 @@ const REQUIRED_GUIDE_READINESS_LABELS = new Set(['Start frame', 'Reference', 'Mo
 
 const MODEL_OPTIONS: ModelOption[] = [
   { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', supportsImage: true, supportsAudio: true, supportsEndFrame: true },
-  { id: 'runway-gen45', label: 'Runway Gen-4.5', provider: 'Runway', supportsImage: true },
-  { id: 'runway-seedance25', label: 'Runway Seedance 2.5', provider: 'Runway', supportsImage: true },
+  ...RUNWAY_MODEL_OPTIONS,
   { id: 'veo-fast', label: 'Veo 3.1 Fast', provider: 'Google/Replicate', supportsImage: true },
   { id: 'veo', label: 'Veo 3.1', provider: 'Google/Replicate', supportsImage: true },
   { id: 'grok-video', label: 'Grok Imagine Video', provider: 'xAI', supportsImage: false },
@@ -260,8 +259,7 @@ const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9'
 type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
 const MODEL_ASPECT_RATIOS: Record<VideoModelId, AspectRatioOption[]> = {
   auto: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  'runway-gen45': ['16:9', '9:16'],
-  'runway-seedance25': ['16:9', '9:16'],
+  ...RUNWAY_ASPECT_RATIOS,
   'veo-fast': ['16:9', '9:16'],
   veo: ['16:9', '9:16'],
   'grok-video': ['16:9', '9:16', '1:1'],
@@ -315,8 +313,7 @@ type VideoModelPricing = {
 
 const VIDEO_MODEL_PRICING: Partial<Record<VideoModelId, VideoModelPricing>> = {
   auto: { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/image-to-video' },
-  'runway-gen45': { provider: 'runway', kind: 'video', model: 'gen4.5' },
-  'runway-seedance25': { provider: 'runway', kind: 'video', model: 'seedance2_5' },
+  ...RUNWAY_PRICING,
   'veo-fast': { provider: 'gemini', kind: 'video', model: 'veo-3.1-fast-generate-preview' },
   veo: { provider: 'gemini', kind: 'video', model: 'veo-3.1-generate-preview' },
   'grok-video': { provider: 'xai', kind: 'video', model: 'grok-imagine-video' },
@@ -361,8 +358,7 @@ const VIDEO_MODEL_PRICING: Partial<Record<VideoModelId, VideoModelPricing>> = {
 
 const VIDEO_DURATION_OPTIONS: Record<VideoModelId, { supported: boolean; options: number[]; fallback: number }> = {
   auto: { supported: true, options: [4, 5, 6, 8, 10, 12, 15], fallback: 5 },
-  'runway-gen45': { supported: true, options: [2, 3, 4, 5, 6, 7, 8, 9, 10], fallback: 5 },
-  'runway-seedance25': { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30], fallback: 5 },
+  ...RUNWAY_DURATION_OPTIONS,
   'veo-fast': { supported: false, options: [5], fallback: 5 },
   veo: { supported: false, options: [5], fallback: 5 },
   'grok-video': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
@@ -599,8 +595,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [elementReferenceAssets, setElementReferenceAssets] = useState<Array<{ id: string; name: string; url: string }>>([]);
   const [storyboardReferenceAssets, setStoryboardReferenceAssets] = useState<Array<{ id: string; name: string; url: string }>>([]);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
-  const [runwaySeedanceResolution, setRunwaySeedanceResolution] = useState<RunwaySeedanceResolution>('720p');
-  const [runwaySeedanceDraft, setRunwaySeedanceDraft] = useState(false);
   const [ltxResolution, setLtxResolution] = useState<'1080p' | '2k' | '4k'>('1080p');
   const [ltxFps, setLtxFps] = useState<24 | 25 | 48 | 50>(24);
   const [ltxCameraMotion, setLtxCameraMotion] = useState<'none' | 'low' | 'medium' | 'high'>('medium');
@@ -666,13 +660,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const estimatedDurationSeconds = useMemo(() => {
     return normalizedDurationSeconds;
   }, [normalizedDurationSeconds]);
+  const runway = useRunwayVideo({ modelId, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); } });
   const generationCostEstimate = useMemo(() => {
-    if (modelId === 'runway-seedance25') {
-      const creditsPerSecond = runwaySeedanceDraft ? 20 : { '480p': 20, '720p': 30, '1080p': 68, '4k': 110 }[runwaySeedanceResolution];
-      const credits = Math.max(80, creditsPerSecond * estimatedDurationSeconds);
-      const usd = credits * 0.01;
-      return { rate: { id: 'runway-seedance25', provider: 'runway' as const, model: 'seedance2_5', kind: 'video' as const, unitCost: creditsPerSecond * 0.01, unitLabel: 'second' as const }, units: estimatedDurationSeconds, unitLabel: 'second' as const, providerUsd: usd, hostedUsd: usd, credits };
-    }
+    if (runway.costEstimate) return runway.costEstimate;
     const pricing = VIDEO_MODEL_PRICING[modelId];
     if (!pricing) return null;
     return estimateGenerationCost({
@@ -682,19 +672,17 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       model: pricing.model,
       units: estimatedDurationSeconds,
     });
-  }, [costRates, estimatedDurationSeconds, modelId, runwaySeedanceDraft, runwaySeedanceResolution]);
+  }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate]);
   const generationCostDetail = useMemo(() => {
     if (modelId.endsWith('-local')) return 'Runs on your computer; not billed. Download the model in Local AI first.';
     if (!generationCostEstimate) return 'No price mapping found for the selected model.';
-    const base = modelId === 'runway-seedance25'
-      ? `${runwaySeedanceDraft ? 'Draft renders at 480p' : `Output ${runwaySeedanceResolution}`}; ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}. Runway bills your own key directly.`
-      : `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
+    const base = runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)) ?? `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
     if (needsAudio) return `${base} Final cost can vary with uploaded audio length.`;
     if (modelId === 'pixverse-c1-ref-fal' && pixverseGenerateAudio) {
       return `${base} PixVerse audio generation can increase the final provider cost above the base 720p estimate.`;
     }
     return base;
-  }, [generationCostEstimate, modelId, needsAudio, pixverseGenerateAudio, runwaySeedanceDraft, runwaySeedanceResolution]);
+  }, [generationCostEstimate, modelId, needsAudio, pixverseGenerateAudio, runway]);
   const selectedModelBadges = useMemo(() => {
     const durationLabel = durationConfig.supported
       ? `${durationConfig.options[0]}-${durationConfig.options[durationConfig.options.length - 1]}s`
@@ -829,14 +817,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
     items.push({
       label: 'API',
-      detail: modelId.startsWith('runway-') ? (hasRunwayApiKey() ? 'Runway key connected' : 'Add Runway API key') : readyForGeneration ? 'Keys connected' : 'Connect API keys',
-      state: modelId.startsWith('runway-') ? (hasRunwayApiKey() ? 'ready' : 'needed') : readyForGeneration ? 'ready' : 'needed',
+      detail: runwayApiReadiness(modelId)?.detail ?? (readyForGeneration ? 'Keys connected' : 'Connect API keys'),
+      state: runwayApiReadiness(modelId)?.state ?? (readyForGeneration ? 'ready' : 'needed'),
     });
 
     if (generationCostEstimate) {
       items.push({
         label: 'Cost',
-        detail: billingMode === 'byok' || modelId.startsWith('runway-')
+        detail: (billingMode === 'byok' || isRunwayVideoModel(modelId))
           ? `${formatUsd(generationCostEstimate.providerUsd)} provider`
           : `${generationCostEstimate.credits} credits`,
         state: 'ready',
@@ -1010,11 +998,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       return;
     }
     // MachGen runs on the user's own key, so hosted credits do not apply.
-    if (modelId.startsWith('runway-') && !hasRunwayApiKey()) {
+    if (isRunwayVideoModel(modelId) && !hasRunwayApiKey()) {
       setStatus('Add your Runway API key in Settings.');
       return;
     }
-    if (billingMode === 'hosted' && !modelId.startsWith('runway-') && !MACHGEN_VIDEO_IDS[modelId] && onValidateHostedGeneration) {
+    if (billingMode === 'hosted' && !isRunwayVideoModel(modelId) && !MACHGEN_VIDEO_IDS[modelId] && onValidateHostedGeneration) {
       const pricing = VIDEO_MODEL_PRICING[modelId];
       if (pricing) {
         const validation = await onValidateHostedGeneration({
@@ -1030,7 +1018,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         }
       }
     }
-    if (!readyForGeneration && !modelId.startsWith('runway-')) {
+    if (!readyForGeneration && !isRunwayVideoModel(modelId)) {
       setStatus('Connect your API keys to generate video.');
       return;
     }
@@ -1185,25 +1173,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       switch (resolvedModelId) {
         case 'runway-seedance25':
-          item = await generateVideoWithRunway({
-            model: 'seedance2_5',
-            prompt: shapedPrompt,
-            image: reference,
-            ratio: aspectRatio === '9:16' ? '9:16' : '16:9',
-            duration: normalizedDurationSeconds,
-            resolution: runwaySeedanceResolution,
-            draft: runwaySeedanceDraft,
-            onStatus: setStatus,
-          });
-          break;
         case 'runway-gen45':
-          item = await generateVideoWithRunway({
-            prompt: shapedPrompt,
-            image: reference,
-            ratio: aspectRatio === '9:16' ? '9:16' : '16:9',
-            duration: normalizedDurationSeconds,
-            onStatus: setStatus,
-          });
+          item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, aspectRatio, duration: normalizedDurationSeconds });
           break;
         case 'veo-fast':
           item = await generateVideoWithVeo(
@@ -1572,48 +1543,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           throw new Error('Unsupported model selection.');
       }
 
-      if (resolvedModelId.startsWith('runway-')) {
-        setStatus('Saving Runway video to the project…');
-        if (currentProjectPath) {
-          const collected = await collectMediaIntoProject({ folderPath: currentProjectPath, item });
-          item = { ...item, url: collected.url };
-        } else {
-          const response = await fetch(item.url);
-          if (!response.ok) throw new Error('Could not download the Runway video for the project.');
-          item = { ...item, url: URL.createObjectURL(await response.blob()) };
-        }
-      }
       const itemWithMeta = { ...item, generatedBy: resolvedModelId === 'runway-seedance25' ? item.generatedBy : modelOption?.label };
       onAddGeneratedMedia(itemWithMeta);
       setGenerated((prev) => [itemWithMeta, ...prev].slice(0, 12));
       setStatus('Video generated and added to your project.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Video generation failed.');
-    } finally {
-      setIsGenerating(false);
-    }
-  };
-
-  const handleEnhanceRunwayDraft = async (item: MediaItem) => {
-    const taskId = item.id.replace(/^runway-seedance25-draft-/, '');
-    if (taskId === item.id) return;
-    setIsGenerating(true);
-    setStatus('Enhancing Seedance draft to 1080p…');
-    try {
-      let enhanced = await enhanceRunwaySeedanceDraft(taskId, item.duration || 5, setStatus);
-      if (currentProjectPath) {
-        const collected = await collectMediaIntoProject({ folderPath: currentProjectPath, item: enhanced });
-        enhanced = { ...enhanced, url: collected.url };
-      } else {
-        const response = await fetch(enhanced.url);
-        if (!response.ok) throw new Error('Could not download the enhanced Runway video.');
-        enhanced = { ...enhanced, url: URL.createObjectURL(await response.blob()) };
-      }
-      onAddGeneratedMedia(enhanced);
-      setGenerated((prev) => [enhanced, ...prev].slice(0, 12));
-      setStatus('Enhanced 1080p video added to the project.');
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Runway enhancement failed.');
     } finally {
       setIsGenerating(false);
     }
@@ -1878,10 +1813,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   className="app-select mt-2"
                 >
                   <option value="auto">✨ Auto (best for the shot)</option>
-                  <optgroup label="Runway">
-                    <option value="runway-gen45">Gen-4.5 (text or start frame)</option>
-                    <option value="runway-seedance25">Seedance 2.5 (text or start frame)</option>
-                  </optgroup>
+                  <RunwayModelOptGroup />
                   <optgroup label="Google">
                     <option value="veo-fast">Veo 3.1 Fast</option>
                     <option value="veo">Veo 3.1 (HQ)</option>
@@ -1931,24 +1863,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </optgroup>
                 </select>
               </div>
-              {modelId === 'runway-seedance25' && (
-                <div className="grid gap-4 md:grid-cols-2">
-                  <label className="text-xs uppercase tracking-[0.12em] text-gray-500">
-                    Resolution
-                    <select value={runwaySeedanceResolution} onChange={(event) => setRunwaySeedanceResolution(event.target.value as RunwaySeedanceResolution)} className="app-select mt-2">
-                      <option value="480p">480p</option>
-                      <option value="720p">720p</option>
-                      <option value="1080p">1080p</option>
-                      <option value="4k">4K</option>
-                    </select>
-                  </label>
-                  <label className="flex items-center gap-2 text-sm text-gray-300">
-                    <input type="checkbox" checked={runwaySeedanceDraft} onChange={(event) => setRunwaySeedanceDraft(event.target.checked)} />
-                    Draft preview (always 480p)
-                  </label>
-                  {runwaySeedanceDraft && <p className="text-xs text-gray-400 md:col-span-2">Enhance a finished draft to 1080p from Latest results. Runway charges separately for the enhancement; drafts cannot be enhanced to 4K.</p>}
-                </div>
-              )}
+              <RunwaySeedanceOptions runway={runway} />
               <div className="video-model-summary">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -1957,7 +1872,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </div>
                   {generationCostEstimate && (
                     <div className="text-right text-xs text-gray-400">
-                      {billingMode === 'byok' || modelId.startsWith('runway-')
+                      {(billingMode === 'byok' || isRunwayVideoModel(modelId))
                         ? `${formatUsd(generationCostEstimate.providerUsd)} est.`
                         : `${generationCostEstimate.credits} credits est.`}
                     </div>
@@ -2012,7 +1927,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
               {generationCostEstimate && (
                 <div className="rounded-xl border border-white/8 bg-black/10 px-3 py-2 text-sm text-gray-300">
-                  {billingMode === 'byok' || modelId.startsWith('runway-')
+                  {(billingMode === 'byok' || isRunwayVideoModel(modelId))
                     ? `Estimated provider cost: ${formatUsd(generationCostEstimate.providerUsd)}`
                     : `Estimated cost: ${generationCostEstimate.credits} credits`}
                 </div>
@@ -2653,11 +2568,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wide">
                     <span>Estimated Cost</span>
-                    <span>{billingMode === 'byok' || modelId.startsWith('runway-') ? 'BYOK' : 'Hosted'}</span>
+                    <span>{(billingMode === 'byok' || isRunwayVideoModel(modelId)) ? 'BYOK' : 'Hosted'}</span>
                   </div>
                   {generationCostEstimate ? (
                     <>
-                      {billingMode === 'byok' || modelId.startsWith('runway-') ? (
+                      {(billingMode === 'byok' || isRunwayVideoModel(modelId)) ? (
                         <div className="mt-2 text-sm text-white">
                           Provider price: {formatUsd(generationCostEstimate.providerUsd)}
                         </div>
@@ -2714,11 +2629,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                           Download
                         </a>
                       </div>
-                      {item.id.startsWith('runway-seedance25-draft-') && (
-                        <button type="button" className="app-button app-secondary text-xs w-full" disabled={isGenerating} onClick={() => handleEnhanceRunwayDraft(item)}>
-                          Enhance draft to 1080p
-                        </button>
-                      )}
+                      <RunwayDraftEnhanceButton runway={runway} item={item} disabled={isGenerating} />
                     </div>
                   ))}
                 </div>

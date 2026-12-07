@@ -1,6 +1,7 @@
 import type { GoogleGenAI } from '@google/genai';
 import { geminiSchemaToJsonSchema, getLocalLlmConfig, isLocalServable, shouldUseLocalLlm, type LocalLlmConfig } from './localLlmService.ts';
-import { isLocalAgentsAvailable, writeTextWithLocalAgent } from './localAgentsService.ts';
+import { isLocalAgentsAvailable } from './localAgentsService.ts';
+import { writeTextWithLocalAgent } from './agentWriterClient.ts';
 
 /**
  * Terminal agents (Claude Code, Codex, Antigravity) as the text provider.

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AGENT_TEXT_PROVIDERS, AGENT_TEXT_PROVIDER_LABELS, type AgentTextProvider } from '../services/agentLlmService';
-import { isLocalAgentsAvailable, listScriptWriterAgents, type WriterAgentInfo } from '../services/localAgentsService';
+import { isLocalAgentsAvailable } from '../services/localAgentsService';
+import { listScriptWriterAgents, type WriterAgentInfo } from '../services/agentWriterClient';
 import type { LocalLlmConfig } from '../services/localLlmService';
 
 /**
