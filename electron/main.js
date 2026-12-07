@@ -229,6 +229,32 @@ function createWindow() {
     }
     return { action: 'allow' };
   });
+
+  mainWindows.add(win);
+  win.on('closed', () => {
+    mainWindows.delete(win);
+    // Hidden helper windows (Midjourney session, PDF export) would otherwise keep the
+    // process alive after the last studio window closes, holding the profile's storage lock.
+    if (mainWindows.size === 0 && process.platform !== 'darwin') app.quit();
+  });
+  return win;
+}
+
+const mainWindows = new Set();
+
+// One process per profile: a second instance cannot open the locked Local Storage
+// database, starts with empty storage (setup again, keys "forgotten") and loses what it saves.
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    const [win] = mainWindows;
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
 }
 
 ipcMain.handle('project:selectFolder', async () => {
@@ -774,6 +800,7 @@ ipcMain.handle('comfyui:clearLogs', async () => {
 });
 
 app.whenReady().then(() => {
+  if (!hasSingleInstanceLock) return;
   createWindow();
   studioMcp.start().catch((error) => console.warn('[studio-mcp] could not start', error));
 

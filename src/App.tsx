@@ -896,6 +896,7 @@ const hasAnyLocalApiKey = () => {
         localStorage.getItem('sonilo_api_key') ||
         localStorage.getItem('machgen_api_key') ||
         localStorage.getItem('sandai_api_key') ||
+        localStorage.getItem('runway_api_key') ||
         localStorage.getItem('wavespeed_api_key') ||
         localStorage.getItem('unsplash_access_key')
     );
