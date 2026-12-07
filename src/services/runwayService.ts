@@ -78,6 +78,10 @@ const runwayFetch = async (path: string, init: RequestInit) => {
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway Ruby.');
   }
+  // Electron calls Runway directly. The browser build goes through /api/runway/proxy: a Vercel
+  // function in production (api/runway/proxy.js) and the same handler served by Vite in
+  // `npm run dev` (scripts/vite-runway-dev-proxy.mjs). `vite preview` and other static hosts have
+  // no such route. Never route this through a public CORS proxy: it would see the user's key.
   const response = isElectronRuntime()
     ? await fetch(`${RUNWAY_API_BASE_URL}${path}`, {
       ...init,

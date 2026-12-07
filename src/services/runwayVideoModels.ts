@@ -38,6 +38,8 @@ export const RUNWAY_DURATION_OPTIONS: Record<RunwayVideoModelId, { supported: bo
 
 export type RunwaySeedanceSettings = { resolution: RunwaySeedanceResolution; draft: boolean };
 
+// Unverified as of 2026-12-07: verify credits/s (20/30/68/110), the draft rate, the 80-credit minimum,
+// $0.01 per credit and draftTaskId enhancement billing against https://docs.dev.runwayml.com/guides/pricing/
 const SEEDANCE_CREDITS_PER_SECOND: Record<RunwaySeedanceResolution, number> = { '480p': 20, '720p': 30, '1080p': 68, '4k': 110 };
 const SEEDANCE_DRAFT_CREDITS_PER_SECOND = 20;
 const SEEDANCE_MIN_CREDITS = 80;
