@@ -92,6 +92,9 @@ contextBridge.exposeInMainWorld('electron', {
     stop: (payload) => ipcRenderer.invoke('localAgents:stop', payload),
     answerPermission: (payload) => ipcRenderer.invoke('localAgents:answerPermission', payload),
     openLogin: (payload) => ipcRenderer.invoke('localAgents:openLogin', payload),
+    listWriters: () => ipcRenderer.invoke('localAgents:listWriters'),
+    writeText: (payload) => ipcRenderer.invoke('localAgents:writeText', payload),
+    cancelWrite: (payload) => ipcRenderer.invoke('localAgents:cancelWrite', payload),
     onEvent: (callback) => {
       const handler = (_event, value) => callback(value);
       ipcRenderer.on('localAgents:event', handler);

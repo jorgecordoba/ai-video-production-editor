@@ -1,0 +1,61 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+const { findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode } = require('./agent-utils');
+
+test('pickRestrictedMode moves Codex from auto review to read-only', () => {
+  const modes = { currentModeId: 'agent', availableModes: [{ id: 'read-only' }, { id: 'workspace-write' }, { id: 'agent' }, { id: 'agent-full-access' }] };
+  assert.equal(pickRestrictedMode(modes), 'read-only');
+});
+
+test('pickRestrictedMode keeps Claude Code in manual mode and never picks plan', () => {
+  const modes = { currentModeId: 'default', availableModes: [{ id: 'default' }, { id: 'acceptEdits' }, { id: 'plan' }, { id: 'auto' }, { id: 'bypassPermissions' }] };
+  assert.equal(pickRestrictedMode(modes), null);
+  assert.equal(pickRestrictedMode({ ...modes, currentModeId: 'auto' }), 'default');
+  assert.equal(pickRestrictedMode({ currentModeId: 'auto', availableModes: [{ id: 'plan' }, { id: 'auto' }] }), null);
+  assert.equal(pickRestrictedMode(undefined), null);
+});
+
+test('findBinary resolves Windows PATHEXT names', () => {
+  const files = new Set(['C:\\Users\\me\\.local\\bin\\claude.exe', 'C:\\tools\\agy.cmd']);
+  const opts = { envPath: 'C:\\Windows;C:\\Users\\me\\.local\\bin;C:\\tools', platform: 'win32', pathExt: '.COM;.EXE;.BAT;.CMD', exists: (p) => files.has(p) };
+  assert.equal(findBinary('claude', opts), 'C:\\Users\\me\\.local\\bin\\claude.exe');
+  assert.equal(findBinary('agy', opts), 'C:\\tools\\agy.cmd');
+  assert.equal(findBinary('codex', opts), null);
+});
+
+test('findBinary uses the bare name and extra paths on POSIX', () => {
+  const files = new Set(['/opt/homebrew/bin/codex']);
+  assert.equal(findBinary('codex', { envPath: '/usr/bin', extraPaths: ['/opt/homebrew/bin'], platform: 'darwin', exists: (p) => files.has(p) }), '/opt/homebrew/bin/codex');
+});
+
+test('needsShell only for Windows batch shims', () => {
+  assert.equal(needsShell('C:\\tools\\agy.cmd', 'win32'), true);
+  assert.equal(needsShell('C:\\tools\\agy.exe', 'win32'), false);
+  assert.equal(needsShell('/usr/bin/agy.cmd', 'linux'), false);
+});
+
+test('messageChunkText keeps message text and drops thoughts and tool calls', () => {
+  assert.equal(messageChunkText({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'INT. ' } }), 'INT. ');
+  assert.equal(messageChunkText({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'thinking' } }), '');
+  assert.equal(messageChunkText({ sessionUpdate: 'tool_call', toolCallId: '1' }), '');
+  assert.equal(messageChunkText({ sessionUpdate: 'agent_message_chunk', content: { type: 'image' } }), '');
+  assert.equal(messageChunkText(null), '');
+});
+
+test('rejectOutcome never grants a permission', () => {
+  assert.deepEqual(rejectOutcome([{ optionId: 'a', kind: 'allow_once' }, { optionId: 'r', kind: 'reject_once' }]), { outcome: 'selected', optionId: 'r' });
+  assert.deepEqual(rejectOutcome([{ optionId: 'a', kind: 'allow_always' }]), { outcome: 'cancelled' });
+  assert.deepEqual(rejectOutcome(undefined), { outcome: 'cancelled' });
+});
+
+test('describeAgentError maps auth failures to the login hint', () => {
+  const agent = { label: 'Antigravity', loginHint: 'Run `agy` once and sign in.' };
+  assert.equal(describeAgentError(new Error('Authentication required'), agent), 'Antigravity is not signed in. Run `agy` once and sign in.');
+  assert.equal(describeAgentError(new Error('exited (1)'), agent, 'Error: not logged in'), 'Antigravity is not signed in. Run `agy` once and sign in.');
+  assert.equal(describeAgentError(new Error('exited (1)'), agent, 'boom'), 'Antigravity failed: exited (1) (boom)');
+});
+
+test('appendTail keeps the newest characters', () => {
+  assert.equal(appendTail('abc', 'def', 4), 'cdef');
+});

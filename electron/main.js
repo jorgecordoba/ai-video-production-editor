@@ -595,6 +595,10 @@ ipcMain.handle('localAgents:cancel', async (_event, payload) => localAgents.canc
 ipcMain.handle('localAgents:stop', async (_event, payload) => localAgents.stop(payload));
 ipcMain.handle('localAgents:answerPermission', async (_event, payload) => localAgents.answerPermission(payload));
 ipcMain.handle('localAgents:openLogin', async (_event, payload) => localAgents.openLogin(payload));
+// Project AI Writer: text-only turns on a separate, short-lived session per request.
+ipcMain.handle('localAgents:listWriters', async () => localAgents.list({ includeWriterOnly: true }));
+ipcMain.handle('localAgents:writeText', async (_event, payload) => localAgents.writeText(payload));
+ipcMain.handle('localAgents:cancelWrite', async (_event, payload) => localAgents.cancelWrite(payload));
 // External agents (Claude Code, Codex, Claude Desktop, scripts) reach the same tools over MCP / REST.
 agentConnect.register(ipcMain);
 

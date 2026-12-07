@@ -43,9 +43,16 @@ type LocalAgentsBridge = {
   cancel: (payload: { agent: LocalAgentId }) => Promise<{ ok: boolean }>;
   stop: (payload: { agent: LocalAgentId }) => Promise<{ ok: boolean }>;
   answerPermission: (payload: { agent: LocalAgentId; requestId: string; optionId: string }) => Promise<{ ok: boolean }>;
-  openLogin: (payload: { agent: LocalAgentId }) => Promise<{ ok: boolean; hint?: string }>;
+  openLogin: (payload: { agent: WriterAgentId }) => Promise<{ ok: boolean; hint?: string }>;
   onEvent: (callback: (event: LocalAgentEvent) => void) => () => void;
+  listWriters?: () => Promise<WriterAgentInfo[]>;
+  writeText?: (payload: { agent: WriterAgentId; text: string; requestId: string }) => Promise<{ ok: true; text: string; stopReason?: string }>;
+  cancelWrite?: (payload: { requestId: string }) => Promise<{ ok: boolean }>;
 };
+
+/** Agents the Project AI Writer can use: the chat agents plus Antigravity (`agy acp`). */
+export type WriterAgentId = LocalAgentId | 'antigravity';
+export type WriterAgentInfo = Omit<LocalAgentInfo, 'id'> & { id: WriterAgentId; loginCommand?: string };
 
 type StudioToolSource = 'mcp' | 'api' | 'agent';
 type StudioToolsBridge = {
@@ -75,7 +82,33 @@ export const promptLocalAgent = (payload: { agent: LocalAgentId; text: string; c
 export const cancelLocalAgent = (agent: LocalAgentId) => agentsApi()?.cancel({ agent });
 export const stopLocalAgent = (agent: LocalAgentId) => agentsApi()?.stop({ agent });
 export const answerLocalAgentPermission = (agent: LocalAgentId, requestId: string, optionId: string) => agentsApi()?.answerPermission({ agent, requestId, optionId });
-export const openLocalAgentLogin = (agent: LocalAgentId) => agentsApi()?.openLogin({ agent });
+export const openLocalAgentLogin = (agent: WriterAgentId) => agentsApi()?.openLogin({ agent });
+
+/** Electron prefixes IPC errors with "Error invoking remote method '…': Error: "; keep the message. */
+const ipcErrorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+
+export const listScriptWriterAgents = async (): Promise<WriterAgentInfo[]> => {
+  const api = agentsApi();
+  if (!api?.listWriters) return [];
+  try { return await api.listWriters(); } catch { return []; }
+};
+
+/**
+ * One text-only turn on a fresh agent session (no tools, no file access, permission
+ * requests refused), separate from the assistant chat. Resolves with the full reply.
+ */
+export const writeTextWithLocalAgent = async (agent: WriterAgentId, text: string, requestId: string): Promise<string> => {
+  const api = agentsApi();
+  if (!api?.writeText) throw new Error('Terminal agents are only available in the desktop app.');
+  try {
+    const result = await api.writeText({ agent, text, requestId });
+    return result.text;
+  } catch (error) {
+    throw new Error(ipcErrorMessage(error));
+  }
+};
+
+export const cancelLocalAgentWrite = (requestId: string) => agentsApi()?.cancelWrite?.({ requestId });
 export const onLocalAgentEvent = (callback: (event: LocalAgentEvent) => void): (() => void) => agentsApi()?.onEvent(callback) || (() => undefined);
 
 /** Gemini's FunctionDeclaration schema uses upper-case Type enums; MCP wants plain JSON Schema. */

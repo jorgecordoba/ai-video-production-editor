@@ -12,6 +12,7 @@ import { trackTask } from './taskCenter';
 import { extractVerdictObject, parseVisualContinuityVerdict, VISUAL_CONTINUITY_SCHEMA, type VisualContinuityVerdict } from '../utils/visualContinuity';
 import { parseTakeComparison, parseVideoReview, TAKE_COMPARISON_SCHEMA, VIDEO_REVIEW_SCHEMA, type ParsedTakeComparison } from '../utils/videoReview';
 import { getGoogleModelProvider } from './googleModelProvider';
+import { buildScreenplayPrompt, getScriptLengthInstruction } from './scriptWriter';
 import { generateImageWithGemini3ProReplicate, generateTextWithGemini3ProReplicate, generateVideoWithVeoReplicate } from './replicateService';
 
 declare global {
@@ -2124,19 +2125,6 @@ ${excerpt}
     throw lastError || new Error('Scene wall chunk analysis failed.');
 };
 
-const getScriptLengthInstruction = (length: ScriptLength): string => {
-    switch (length) {
-        case 'teaser': return "Write a high-impact 30-second teaser script (approx 0.5 - 1 page). Focus on hooks and mystery.";
-        case 'trailer': return "Write a 60-90 second trailer script (approx 1-2 pages). Follow a 3-act structure: Setup, Confrontation, Climax.";
-        case 'short': return "Write a 5-10 minute short film script (approx 5-10 pages). Develop characters and a complete narrative arc.";
-        case 'feature': return "Write a detailed Treatment and the First Scene for a 90-minute feature film. Do not write the full 90 pages. Outline the major beats of the Feature Film first, then write the opening scene in standard screenplay format.";
-        case 'commercial': return "Write a compelling 15-60 second TV Commercial / Ad script. Focus on: 1. The Hook (Grab attention immediately), 2. The Value Proposition (Solve a problem), 3. The Call to Action (CTA). Keep dialogue snappy. Mention specific products/logos visually.";
-        case 'micro-drama': return "Write a compact vertical micro-drama script for 45-120 seconds (ReelShort style). Start with a hook in the first 3 seconds, include a sharp emotional twist, and end with a cliffhanger.";
-        case 'reelshort': return "Write an episodic ReelShort-style script (2-4 minutes). Use fast pacing, high emotional stakes, short punchy dialogue beats, and 2-3 cliffhanger moments.";
-        default: return "Write a cinematic script with clear scene structure and visual storytelling.";
-    }
-};
-
 export const generateScript = async (prompt: string, length: ScriptLength): Promise<string> => {
     return generateScriptWithMode(prompt, length, 'slow');
 };
@@ -2146,16 +2134,8 @@ export const generateScriptWithMode = async (
     length: ScriptLength,
     mode: 'fast' | 'slow' = 'slow'
 ): Promise<string> => {
-    const lengthInstruction = getScriptLengthInstruction(length);
-
-    const content = `You are an expert screenwriter embodying the storytelling principles of Robert McKee (Story) and Joseph Campbell (The Hero's Journey).
-
-        Task: Write a script based on the idea: "${prompt}".
-        Format: Standard Final Draft Industry Format (Scene Headings in CAPS, Character names centered, Dialogue centered).
-
-        ${lengthInstruction}
-
-        Apply McKee's principle of "Conflict" in every scene. Ensure the dialogue has subtext.`;
+    // Shared with the terminal-agent writers (scriptWriter.ts) so every provider gets the same brief.
+    const content = buildScreenplayPrompt(prompt, length);
 
     const isFast = mode === 'fast';
     if (shouldUseReplicateForGoogleModels()) {
