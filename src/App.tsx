@@ -486,6 +486,11 @@ const DEFAULT_COST_RATES: CostRate[] = [
     { id: 'sonauto-audio', provider: 'sonauto', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'clip', label: 'Sonauto Song (estimated/track)' },
     { id: 'xai-image', provider: 'xai', kind: 'image', unitCost: withMargin(0.07), unitLabel: 'image', label: 'xAI Grok Image (avg)' },
     { id: 'xai-video', provider: 'xai', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'xAI Grok Video (avg/sec)' },
+    { id: 'runway-gen45-video', provider: 'runway', model: 'gen4.5', kind: 'video', unitCost: withMargin(0.12), unitLabel: 'second', label: 'Runway Gen-4.5' },
+    { id: 'runway-seedance25-480p', provider: 'runway', model: 'seedance2_5:480p', kind: 'video', unitCost: withMargin(0.2), unitLabel: 'second', label: 'Runway Seedance 2.5 480p / draft' },
+    { id: 'runway-seedance25-720p', provider: 'runway', model: 'seedance2_5:720p', kind: 'video', unitCost: withMargin(0.3), unitLabel: 'second', label: 'Runway Seedance 2.5 720p' },
+    { id: 'runway-seedance25-1080p', provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', unitCost: withMargin(0.68), unitLabel: 'second', label: 'Runway Seedance 2.5 1080p' },
+    { id: 'runway-seedance25-4k', provider: 'runway', model: 'seedance2_5:4k', kind: 'video', unitCost: withMargin(1.1), unitLabel: 'second', label: 'Runway Seedance 2.5 4K' },
 ];
 
 const DEFAULT_MODEL_RATES: CostRate[] = [

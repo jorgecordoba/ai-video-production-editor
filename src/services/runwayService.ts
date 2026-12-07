@@ -13,6 +13,16 @@ export const RUNWAY_API_BASE_URL = 'https://api.dev.runwayml.com/v1';
 export const RUNWAY_API_VERSION = '2024-11-06';
 export const RUNWAY_API_KEY_STORAGE_KEY = 'runway_api_key';
 export const RUNWAY_RUBY_MODEL = 'ruby';
+export const RUNWAY_VIDEO_MODEL = 'gen4.5';
+export const RUNWAY_SEEDANCE_MODEL = 'seedance2_5';
+export type RunwaySeedanceResolution = '480p' | '720p' | '1080p' | '4k';
+
+const SEEDANCE_RATIO: Record<RunwaySeedanceResolution, Record<'16:9' | '9:16', string>> = {
+  '480p': { '16:9': '854:480', '9:16': '480:854' },
+  '720p': { '16:9': '1280:720', '9:16': '720:1280' },
+  '1080p': { '16:9': '1920:1080', '9:16': '1080:1920' },
+  '4k': { '16:9': '3840:2160', '9:16': '2160:3840' },
+};
 
 export type RunwayRubyOutputFormat =
   | 'hdr10'
@@ -41,8 +51,6 @@ export const hasRunwayApiKey = () => Boolean(getRunwayApiKeyOptional());
 const isElectronRuntime = () =>
   typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes(' electron/');
 
-const proxyUrl = (url: string) => (isElectronRuntime() ? url : `https://corsproxy.io/?${encodeURIComponent(url)}`);
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type RunwayTask = {
@@ -70,15 +78,16 @@ const runwayFetch = async (path: string, init: RequestInit) => {
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway Ruby.');
   }
-  const response = await fetch(proxyUrl(`${RUNWAY_API_BASE_URL}${path}`), {
-    ...init,
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'X-Runway-Version': RUNWAY_API_VERSION,
-      'Content-Type': 'application/json',
-      ...(init.headers || {}),
-    },
-  });
+  const response = isElectronRuntime()
+    ? await fetch(`${RUNWAY_API_BASE_URL}${path}`, {
+      ...init,
+      headers: { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': RUNWAY_API_VERSION, 'Content-Type': 'application/json', ...(init.headers || {}) },
+    })
+    : await fetch('/api/runway/proxy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Runway-API-Key': apiKey },
+      body: JSON.stringify({ path, method: init.method || 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined }),
+    });
   if (!response.ok) {
     throw new Error(`Runway API error: ${await readError(response)}`);
   }
@@ -186,3 +195,66 @@ export const convertVideoToHdrWithRunwayRuby = (input: RunwayRubyInput): Promise
         input.onStatus?.(message);
       },
     }));
+
+export type RunwayVideoInput = {
+  prompt: string;
+  image?: { base64: string; mimeType: string };
+  ratio: '16:9' | '9:16';
+  duration: number;
+  model?: 'gen4.5' | 'seedance2_5';
+  resolution?: RunwaySeedanceResolution;
+  draft?: boolean;
+  onStatus?: (message: string) => void;
+};
+
+export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaItem> =>
+  trackTask({ label: input.model === RUNWAY_SEEDANCE_MODEL ? 'Runway Seedance 2.5' : 'Runway Gen-4.5', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
+    const promptText = input.prompt.trim();
+    const seedance = input.model === RUNWAY_SEEDANCE_MODEL;
+    if (!promptText || promptText.length > (seedance ? 15000 : 1000)) throw new Error(`Runway requires a prompt of 1–${seedance ? 15000 : 1000} characters.`);
+    if (!Number.isInteger(input.duration) || input.duration < (seedance ? 4 : 2) || input.duration > (seedance ? 30 : 10)) throw new Error(`Runway duration must be ${seedance ? '4–30' : '2–10'} seconds.`);
+    const body: Record<string, unknown> = {
+      model: seedance ? RUNWAY_SEEDANCE_MODEL : RUNWAY_VIDEO_MODEL,
+      promptText,
+      ratio: seedance ? SEEDANCE_RATIO[input.resolution || '720p'][input.ratio] : input.ratio === '9:16' ? '720:1280' : '1280:720',
+      duration: input.duration,
+    };
+    if (seedance && input.draft) body.draft = true;
+    if (input.image) {
+      const { base64, mimeType } = input.image;
+      if (!/^image\/(png|jpeg|webp)$/i.test(mimeType)) throw new Error('Runway start frame must be PNG, JPEG, or WebP.');
+      if (base64.length * 0.75 > 5_000_000) throw new Error('Runway start frame must be under 5 MB.');
+      body.promptImage = base64.startsWith('data:') ? base64 : `data:${mimeType};base64,${base64}`;
+    }
+    const endpoint = input.image ? '/image_to_video' : '/text_to_video';
+    const submitted = await runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
+    if (!submitted?.id) throw new Error('Runway did not return a task id.');
+    const task = await waitForRunwayTask(String(submitted.id), {
+      onStatus: (message) => {
+        const status = message.replace('Runway Ruby', seedance ? 'Runway Seedance 2.5' : 'Runway Gen-4.5');
+        tracked.update({ message: status });
+        input.onStatus?.(status);
+      },
+    });
+    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    if (!outputUrl) throw new Error('Runway finished without a video output.');
+    const label = seedance ? `Runway Seedance 2.5${input.draft ? ' Draft 480p' : ` ${input.resolution || '720p'}`}` : 'Runway Gen-4.5';
+    recordUsage({ provider: 'runway', model: seedance ? `${RUNWAY_SEEDANCE_MODEL}:${input.draft ? '480p' : input.resolution || '720p'}` : RUNWAY_VIDEO_MODEL, kind: 'video', units: input.duration, unitLabel: 'second', note: label });
+    return { id: seedance ? `runway-seedance25-${input.draft ? 'draft-' : ''}${submitted.id}` : `runway-gen45-${submitted.id}`, name: `${seedance ? 'runway_seedance25' : 'runway_gen45'}_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: label, prompt: promptText, duration: input.duration };
+  });
+
+export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number, onStatus?: (message: string) => void): Promise<MediaItem> =>
+  trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
+    if (!/^[a-zA-Z0-9-]+$/.test(draftTaskId)) throw new Error('Invalid Runway draft task id.');
+    const submitted = await runwayFetch('/text_to_video', { method: 'POST', body: JSON.stringify({ model: RUNWAY_SEEDANCE_MODEL, draftTaskId }) });
+    if (!submitted?.id) throw new Error('Runway did not return an enhancement task id.');
+    const task = await waitForRunwayTask(String(submitted.id), { onStatus: (message) => {
+      const status = message.replace('Runway Ruby', 'Runway Seedance 2.5 Enhance');
+      tracked.update({ message: status });
+      onStatus?.(status);
+    } });
+    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    if (!outputUrl) throw new Error('Runway enhancement finished without a video output.');
+    recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement' });
+    return { id: `runway-seedance25-enhanced-${submitted.id}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
+  });
