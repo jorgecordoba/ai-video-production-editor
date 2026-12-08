@@ -244,3 +244,50 @@ User decisions:
   - In dev, React StrictMode fetches the ElevenLabs list twice when the window opens.
   - Runway custom-voice preview URLs are signed and expire; they are only shown in the list, never stored.
   - Phase 2 (Make Voice workspace) and the other ElevenLabs pickers are still to do.
+
+### Phase 2 done (committed with the modal fix, pushed to fork main): Make Voice workspace
+
+The user said "Task 2"; I took it to mean Phase 2 of the voice plan (creating voices).
+
+- API facts:
+  - ElevenLabs (docs read 2026-12-08):
+    - `POST /v1/text-to-voice/design` takes voice_description, model_id (eleven_multilingual_ttv_v2 | eleven_ttv_v3) and optional text (100–1000) or auto_generate_text. It returns previews[{audio_base_64, generated_voice_id, media_type, duration_secs, language}] plus text.
+    - `POST /v1/text-to-voice` takes {voice_name, voice_description, generated_voice_id} and returns {voice_id}.
+    - `POST /v1/voices/add` is multipart (name, files[], description, remove_background_noise) and returns {voice_id, requires_verification}.
+    - `POST /v1/voices/{id}/edit` is multipart and needs the name every time.
+    - `DELETE /v1/voices/{id}`.
+  - Runway (from openapi.json):
+    - `POST /v1/voices` creates a voice from text or audio and returns {id}; the voice starts PROCESSING.
+    - `GET`/`PATCH` (name, description) and `DELETE` (204) on `/v1/voices/{id}`.
+    - `POST /v1/voices/preview` takes {prompt, model} and returns {url (24 h), durationSecs}.
+    - Neither Runway's docs nor its pricing page list a price for previews or new voices. The Runway voices guide URL returns 404.
+- New `src/utils/voiceCreation.ts` (+ test, 3 tests):
+  - `VOICE_DESIGN_MODELS` and `VOICE_LIMITS`.
+  - `voiceDesignProblem` and `voiceCloneProblem`. Runway: one sample, 10 s–5 min, ≤ 5 MB inline. Both providers require consent.
+  - `buildRunwayVoiceFromText`/`FromAudio`, `buildElevenLabsDesignBody`, `isOwnElevenLabsVoice` (cloned, generated, professional).
+- `runwayService.ts`:
+  - `runwayFetch` now accepts empty bodies (204).
+  - New: `getRunwayVoice`, `previewRunwayVoice`, `createRunwayVoice`, `waitForRunwayVoice` (polls every 3 s, up to 120 checks), `updateRunwayVoice`, `deleteRunwayVoice`.
+- `elevenLabsService.ts`: `designElevenLabsVoice` (previews become data URLs), `createElevenLabsVoiceFromPreview`, `cloneElevenLabsVoice` (FormData), `renameElevenLabsVoice`, `deleteElevenLabsVoice`. All need the user's own key; there is no BYOK proxy path.
+- `api/runway/proxy.js`: the allowlist is now explicit method + path pairs, adding the voices endpoints (GET, POST, PATCH, DELETE). It was checked against allowed and refused cases.
+- New `src/workspaces/VoiceWorkspace.tsx`. Workspace `VOICE`: "Make Voice" in Simple mode, "Voices" in the Create nav, after Avatar in Standard and Pro. Registered in `types.ts`, `uiModes.ts`, `workspaceNav.ts`, `appHistoryDomain.ts` and `App.tsx` (props: references, setReferences, storyBible, setStoryBible, mediaItems).
+  - Runway/ElevenLabs switch.
+  - **Create from a description:** name, prompt (20–1000), model and, for ElevenLabs, preview text. Preview gives a single player for Runway; for ElevenLabs it lists several previews to pick from. Then Create; Runway is polled until READY.
+  - **Create from a recording:** upload or pick from the media library, samples listed with duration and size, ElevenLabs noise removal, and a consent tick that resets when samples or provider change.
+  - "New voice" box with "Assign to…" (project voice or a character).
+  - "Your voices": own voices only, play, rename (also updates names stored on characters and the project voice), delete with a confirmation naming who falls back to what (characters → project voice, project voice → ElevenLabs default). On delete, those references are cleared.
+- Verified:
+  - `tsc` clean. 30/30 targeted tests. `npm test` 1294/1376 with the same 81 known failures.
+  - Electron with both APIs stubbed:
+    - Runway design: preview, create, PROCESSING→READY, assign to Mara.
+    - Runway clone: a 6 s sample is refused; the 12 s library sample is accepted; the body is `from:{type:'audio', audio:'data:audio/wav;base64,…'}`.
+    - Rename sends PATCH. Delete sends DELETE, and Mara's voice and the project voice are cleared.
+    - The delete warning text is correct and **No** keeps the voice.
+    - ElevenLabs: the list shows only the cloned voice (premade hidden). Design sent auto_generate_text, gave 2 previews, the second was picked, and Create sent generated_voice_id gen-2. Clone sent name, remove_background_noise and two files.
+  - Test note: an Electron window in the background throttles timers, so the driver now calls `Page.bringToFront` and focus emulation. A page-side script keeps running after its driver is killed.
+- Open:
+  - No real calls yet.
+  - Runway samples over 5 MB would need Runway's upload API (not done).
+  - Voice creation is not available in the browser build through the ElevenLabs BYOK proxy.
+  - The other ElevenLabs pickers (Avatar, Sound, Music, the TTS effect, MCP) are still to do.
+- Fix (user report: "the modal is translucent"): the character voice window (`VoicePickerModal`) rendered at rgba(179,187,199,0.08). The cause is `index.css`: `.project-hub .bg-gray-900.border-gray-700` maps to `--edit-control-bg` (a translucent card style), and the window is rendered inside `.project-hub`. The panel now sets `backgroundColor: var(--app-panel)` inline; it measured rgb(23,26,32) and the screenshot is opaque. No other new panel combines those two classes (inputs are themed on purpose). Watch for this rule in any new Project Hub overlay.

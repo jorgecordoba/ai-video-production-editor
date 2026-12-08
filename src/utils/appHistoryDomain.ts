@@ -27,6 +27,7 @@ const getWorkspacePriority = (workspace: Workspace): AppHistoryDomain[] => {
     workspace === 'VIDEO_GEN' ||
     workspace === 'PHOTO' ||
     workspace === 'SOUND' ||
+    workspace === 'VOICE' ||
     workspace === 'AVATAR' ||
     workspace === 'UPSCALE'
   ) {

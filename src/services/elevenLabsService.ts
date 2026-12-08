@@ -165,3 +165,78 @@ export const generateSpeechWithElevenLabs = async (
     duration,
   };
 };
+
+// --- Creating voices (Voice Design, Instant Voice Cloning). These need the user's own key. ---
+
+const requireElevenLabsKey = () => {
+  const key = getElevenLabsKeyOptional();
+  if (!key) throw new Error('Add your ElevenLabs API key in Settings to create voices.');
+  return key;
+};
+
+const elevenLabsRequest = async <T>(path: string, init: RequestInit): Promise<T> => {
+  const response = await fetch(`${ELEVENLABS_API_BASE}${path}`, {
+    ...init,
+    headers: { 'xi-api-key': requireElevenLabsKey(), ...(init.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }), ...(init.headers || {}) },
+  });
+  if (!response.ok) {
+    const body = await response.text().catch(() => '');
+    throw new Error(`ElevenLabs error (${response.status}): ${body || response.statusText}`);
+  }
+  return response.json() as Promise<T>;
+};
+
+export type ElevenLabsVoicePreview = { generatedVoiceId: string; audioUrl: string; durationSecs: number; language?: string | null };
+
+/** POST /v1/text-to-voice/design (body from buildElevenLabsDesignBody): a few previews of the described voice. */
+export const designElevenLabsVoice = async (body: Record<string, unknown>): Promise<{ previews: ElevenLabsVoicePreview[]; text: string }> => {
+  const data = await elevenLabsRequest<{ previews?: Array<{ audio_base_64: string; generated_voice_id: string; media_type?: string; duration_secs?: number; language?: string | null }>; text?: string }>(
+    '/text-to-voice/design',
+    { method: 'POST', body: JSON.stringify(body) },
+  );
+  recordUsage({ provider: 'elevenlabs', model: String(body.model_id || 'voice-design'), kind: 'audio', units: 1, unitLabel: 'request', note: 'ElevenLabs Voice Design previews' });
+  return {
+    text: data.text || '',
+    previews: (data.previews || []).map((preview) => ({
+      generatedVoiceId: preview.generated_voice_id,
+      audioUrl: `data:${preview.media_type || 'audio/mpeg'};base64,${preview.audio_base_64}`,
+      durationSecs: preview.duration_secs || 0,
+      language: preview.language,
+    })),
+  };
+};
+
+/** POST /v1/text-to-voice: save a designed preview as a voice. */
+export const createElevenLabsVoiceFromPreview = async (input: { name: string; description: string; generatedVoiceId: string }): Promise<string> => {
+  const data = await elevenLabsRequest<{ voice_id?: string }>('/text-to-voice', {
+    method: 'POST',
+    body: JSON.stringify({ voice_name: input.name.trim(), voice_description: input.description.trim(), generated_voice_id: input.generatedVoiceId }),
+  });
+  if (!data.voice_id) throw new Error('ElevenLabs did not return a voice id.');
+  return data.voice_id;
+};
+
+/** POST /v1/voices/add (Instant Voice Cloning) from one or more audio samples. */
+export const cloneElevenLabsVoice = async (input: { name: string; description?: string; files: Array<{ blob: Blob; name: string }>; removeBackgroundNoise?: boolean }): Promise<{ voiceId: string; requiresVerification: boolean }> => {
+  const form = new FormData();
+  form.append('name', input.name.trim());
+  if (input.description?.trim()) form.append('description', input.description.trim());
+  if (input.removeBackgroundNoise) form.append('remove_background_noise', 'true');
+  input.files.forEach((file) => form.append('files', file.blob, file.name));
+  const data = await elevenLabsRequest<{ voice_id?: string; requires_verification?: boolean }>('/voices/add', { method: 'POST', body: form });
+  if (!data.voice_id) throw new Error('ElevenLabs did not return a voice id.');
+  recordUsage({ provider: 'elevenlabs', model: 'instant-voice-clone', kind: 'audio', units: 1, unitLabel: 'request', note: 'ElevenLabs voice clone' });
+  return { voiceId: data.voice_id, requiresVerification: Boolean(data.requires_verification) };
+};
+
+/** POST /v1/voices/{id}/edit: rename (ElevenLabs requires the name on every edit). */
+export const renameElevenLabsVoice = async (voiceId: string, name: string, description?: string): Promise<void> => {
+  const form = new FormData();
+  form.append('name', name.trim());
+  if (description !== undefined) form.append('description', description);
+  await elevenLabsRequest(`/voices/${encodeURIComponent(voiceId)}/edit`, { method: 'POST', body: form });
+};
+
+export const deleteElevenLabsVoice = async (voiceId: string): Promise<void> => {
+  await elevenLabsRequest(`/voices/${encodeURIComponent(voiceId)}`, { method: 'DELETE' });
+};

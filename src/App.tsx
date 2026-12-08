@@ -117,6 +117,7 @@ import PostWorkspace from './workspaces/GradingWorkspace';
 import ExportWorkspace from './workspaces/ExportWorkspace';
 import ScriptWorkspace from './workspaces/ScriptWorkspace';
 import AvatarWorkspace from './workspaces/AvatarWorkspace';
+import VoiceWorkspace from './workspaces/VoiceWorkspace';
 import AnalysisWorkspace from './workspaces/AnalysisWorkspace';
 import ReviewWorkspace from './workspaces/ReviewWorkspace';
 import RequestsWorkspace from './workspaces/RequestsWorkspace';
@@ -9100,6 +9101,7 @@ function App() {
                     onConsumeSeed={() => setPhotoSeedImage(null)}
                 />
             );
+            case 'VOICE': return <VoiceWorkspace references={references} setReferences={setReferences} storyBible={storyBible} setStoryBible={setStoryBible} mediaItems={mediaItems} />;
             case 'AVATAR': return <AvatarWorkspace avatars={avatars} onUpdateAvatars={setAvatars} onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])} />;
             case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'POST': return <PostWorkspace {...commonProps} onUpdateFilters={updateClipFilters} storyBible={storyBible} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;

@@ -19,6 +19,7 @@ export type Workspace =
   | 'UPSCALE'
   | 'PHOTO'
   | 'SOUND'
+  | 'VOICE'
   | 'TRIM'
   | 'POST'
   | 'COMPOSITING'

@@ -100,7 +100,9 @@ const runwayFetch = async (path: string, init: RequestInit) => {
   if (!response.ok) {
     throw new Error(`Runway API error: ${await readError(response)}`);
   }
-  return response.json();
+  // DELETE answers 204 with no body.
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
 };
 
 export const toRunwayVideoUri = (video: { base64: string; mimeType: string }) => {
@@ -339,3 +341,38 @@ export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: {
       prompt: text,
     };
   });
+
+/** One custom voice (GET /v1/voices/{id}). */
+export const getRunwayVoice = async (id: string): Promise<RunwayVoiceRecord> =>
+  runwayFetch(`/voices/${encodeURIComponent(id)}`, { method: 'GET' });
+
+/** Hear a voice described in text before creating it (POST /v1/voices/preview; the URL lasts 24 h). */
+export const previewRunwayVoice = async (prompt: string, model: string): Promise<{ url: string; durationSecs: number }> =>
+  runwayFetch('/voices/preview', { method: 'POST', body: JSON.stringify({ prompt, model }) });
+
+/** Create a custom voice (POST /v1/voices, body from buildRunwayVoiceFromText/Audio); it starts PROCESSING. */
+export const createRunwayVoice = async (body: Record<string, unknown>): Promise<string> => {
+  const created = await runwayFetch('/voices', { method: 'POST', body: JSON.stringify(body) }) as { id?: string };
+  if (!created?.id) throw new Error('Runway did not return a voice id.');
+  return created.id;
+};
+
+/** Poll a new voice until it is READY (or FAILED). */
+export const waitForRunwayVoice = async (id: string, opts?: { intervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void }): Promise<RunwayVoiceRecord> => {
+  const maxChecks = opts?.maxChecks ?? 120;
+  for (let check = 0; check < maxChecks; check += 1) {
+    const voice = await getRunwayVoice(id);
+    if (voice.status === 'READY') return voice;
+    if (voice.status === 'FAILED') throw new Error(`Runway could not create the voice: ${voice.failureReason || 'no details'}`);
+    opts?.onStatus?.('Runway is processing the voice…');
+    await sleep(opts?.intervalMs ?? 3000);
+  }
+  throw new Error('Runway is still processing the voice. Refresh the list later.');
+};
+
+export const updateRunwayVoice = async (id: string, patch: { name?: string; description?: string | null }): Promise<RunwayVoiceRecord> =>
+  runwayFetch(`/voices/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+
+export const deleteRunwayVoice = async (id: string): Promise<void> => {
+  await runwayFetch(`/voices/${encodeURIComponent(id)}`, { method: 'DELETE' });
+};
