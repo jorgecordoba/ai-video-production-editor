@@ -189,6 +189,9 @@ export type CollaborativeProjectSession = ReturnType<
   typeof createCollaborativeProjectSession
 >;
 
+/** Transaction origins of writes made by this app instance (see syncDocFromSnapshot). */
+const LOCAL_ORIGINS = new Set(['seed', 'replace']);
+
 export const createCollaborativeProjectSession = (
   params: CollaborativeProjectSessionParams,
 ) => {
@@ -423,7 +426,11 @@ export const createCollaborativeProjectSession = (
     });
   };
 
-  const handleDocChange = () => {
+  // Only changes from other collaborators are reported. Our own syncLocalSnapshot/seed writes
+  // carry LOCAL_ORIGINS; echoing them back made the app treat its own edit as remote and reset
+  // its undo history after every shot change.
+  const handleDocChange = (_update: Uint8Array, origin: unknown) => {
+    if (typeof origin === 'string' && LOCAL_ORIGINS.has(origin)) return;
     emitSnapshot();
   };
 

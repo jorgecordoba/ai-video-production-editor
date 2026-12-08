@@ -435,3 +435,14 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - The insert-after dropdown is in screen order.
   - Screenshot: scratchpad `shot-edit-submenu.png`.
 - Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1337 pass / 81 known failures / 1 skipped.
+
+## Undo for shot edits (branch `fix/shot-undo`, 2026-12-08)
+- Cause: `createCollaborativeProjectSession` emitted a snapshot on every Yjs `update`, including our own `syncLocalSnapshot`/`seed` writes. The app got its own edit back, sorted by shot number and normalised. The JSON differed from local state, so `onSnapshotChange` ran `resetShotPrompts` (and `resetTimelineClips`), and the history was wiped after every change.
+  - This hit every project with a path or name, because `projectRealtimeId` is always set and the local doc session always runs.
+- Fix (`collaborativeProjectService.ts`): `handleDocChange` ignores transactions whose origin is in `LOCAL_ORIGINS` ('seed', 'replace'). Remote changes still arrive with the provider as origin and are still applied (they still reset history, on purpose: undo must not revert a collaborator's edit).
+- Also likely fixes the same wipe of timeline clip undo history. Only shots were verified.
+- New `collaborativeProjectService.test.ts`: our own writes are not echoed (this test fails without the fix), and a peer's Yjs update is reported.
+- The delete-shot confirm says "Undo (Ctrl+Z) brings it back" again.
+- E2E (Electron + CDP): delete 2.1 enables Undo, which stays enabled after 2 s; Ctrl+Z restores the shot; move to scene then the Undo button restores; Ctrl+Shift+Z redoes.
+- Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1339 pass / 81 known failures / 1 skipped.
+- Next (user's request): merge several selected shots into one (multi-select), not "merge with next".
