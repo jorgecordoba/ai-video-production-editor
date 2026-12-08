@@ -70,48 +70,24 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        include:
-          - name: Windows
-            os: windows-latest
-            args: --win nsis
-            files: |
-              release/*.exe
-          - name: Linux
-            os: ubuntu-latest
-            args: --linux AppImage
-            files: |
-              release/*.AppImage
-          - name: macOS
-            os: macos-14
-            args: --mac dmg
-            files: |
-              release/*.dmg
+        # The macOS entry is only added when the "macos" input is ticked.
+        include: ${{ fromJSON(inputs.macos && '[{"name":"Windows","os":"windows-latest","args":"--win nsis","files":"release/*.exe"},{"name":"Linux","os":"ubuntu-latest","args":"--linux AppImage","files":"release/*.AppImage"},{"name":"macOS","os":"macos-15","args":"--mac dmg","files":"release/*.dmg"}]' || '[{"name":"Windows","os":"windows-latest","args":"--win nsis","files":"release/*.exe"},{"name":"Linux","os":"ubuntu-latest","args":"--linux AppImage","files":"release/*.AppImage"}]') }}
     runs-on: ${{ matrix.os }}
     steps:
-      - name: Skip macOS when not requested
-        id: gate
-        shell: bash
-        run: echo "run=${{ matrix.name != 'macOS' || inputs.macos }}" >> "$GITHUB_OUTPUT"
-
       - uses: actions/checkout@v5
-        if: steps.gate.outputs.run == 'true'
 
       - uses: actions/setup-node@v5
-        if: steps.gate.outputs.run == 'true'
         with:
           node-version: 22
           cache: npm
 
       - name: Install dependencies
-        if: steps.gate.outputs.run == 'true'
         run: npm ci
 
       - name: Stamp version
-        if: steps.gate.outputs.run == 'true'
         run: npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
 
       - name: Build installer
-        if: steps.gate.outputs.run == 'true'
         shell: bash
         env:
           # No signing certificates in the fork: build unsigned and skip notarization.
@@ -119,8 +95,7 @@ jobs:
           SKIP_NOTARIZE: 'true'
         run: npm run electron:build -- ${{ matrix.args }} --publish never
 
-      - uses: actions/upload-artifact@v4
-        if: steps.gate.outputs.run == 'true'
+      - uses: actions/upload-artifact@v5
         with:
           name: installer-${{ matrix.name }}
           path: ${{ matrix.files }}
@@ -134,7 +109,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v5
         with:
           path: release-assets
           merge-multiple: true
