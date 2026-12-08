@@ -140,48 +140,85 @@ export const buildRunwayRubyRequest = (input: Pick<RunwayRubyInput, 'videoUri' |
   return { endpoint: '/video_to_hdr' as const, body };
 };
 
+/** "Runway Ruby HDR conversion (HDR10) of clip.mp4", for status lines and errors. */
+export const runwayRubyTaskLabel = (input: Pick<RunwayRubyInput, 'outputFormat' | 'sourceName'>) => {
+  const format = RUNWAY_RUBY_OUTPUT_FORMATS.find((entry) => entry.id === (input.outputFormat || 'hdr10'));
+  return `Runway Ruby HDR conversion (${format?.label || 'HDR'})${input.sourceName ? ` of ${input.sourceName}` : ''}`;
+};
+
 export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<string> => {
   const request = buildRunwayRubyRequest(input);
-  const task = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
-  if (!task?.id) {
-    throw new Error('Runway did not return a task id.');
-  }
-  return String(task.id);
+  return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body);
 };
 
 export const getRunwayTask = async (taskId: string): Promise<RunwayTask> =>
   runwayFetch(`/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
 
+const STATUS_WORDS: Record<string, string> = { PENDING: 'queued', THROTTLED: 'waiting for a free Runway slot', RUNNING: 'running' };
+
+const formatWait = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
+
+/**
+ * Poll a task until it ends. `label` says what the task is doing (e.g. "Runway Seedance 2.5
+ * image-to-video (720p, 5 s)"); status lines and errors start with it.
+ */
 export const waitForRunwayTask = async (
   taskId: string,
-  opts?: { pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void },
+  opts?: { label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void },
 ): Promise<RunwayTask> => {
+  const label = opts?.label || 'Runway task';
   const interval = opts?.pollIntervalMs ?? 5000;
   const maxChecks = opts?.maxChecks ?? 240;
+  let lastStatus = 'not checked yet';
   for (let attempt = 0; attempt < maxChecks; attempt += 1) {
-    const task = await getRunwayTask(taskId);
-    if (task.status === 'SUCCEEDED') return task;
-    if (task.status === 'FAILED' || task.status === 'CANCELLED') {
-      throw new Error(`Runway Ruby ${task.status.toLowerCase()}: ${task.failure || task.failureCode || 'no details'}`);
+    let task: RunwayTask;
+    try {
+      task = await getRunwayTask(taskId);
+    } catch (error) {
+      throw new Error(`${label}: could not check task ${taskId} on Runway (${error instanceof Error ? error.message : String(error)}). It may still be running there.`);
     }
+    if (task.status === 'SUCCEEDED') return task;
+    if (task.status === 'FAILED') {
+      const code = task.failureCode ? ` [${task.failureCode}]` : '';
+      throw new Error(`${label} failed on Runway: ${task.failure || 'no reason given'}${code} (task ${taskId}).`);
+    }
+    if (task.status === 'CANCELLED') throw new Error(`${label} was cancelled on Runway (task ${taskId}).`);
+    lastStatus = STATUS_WORDS[task.status] || String(task.status).toLowerCase();
     const progress = typeof task.progress === 'number' ? ` ${Math.round(task.progress * 100)}%` : '';
-    opts?.onStatus?.(`Runway Ruby ${task.status.toLowerCase()}${progress}…`);
+    opts?.onStatus?.(`${label}: ${lastStatus}${progress}…`);
     await sleep(interval);
   }
-  throw new Error('Runway Ruby timed out while waiting for the HDR conversion.');
+  throw new Error(`${label} did not finish within ${formatWait(interval * maxChecks)} (last status: ${lastStatus}, task ${taskId}). It may still finish on Runway: check the task in your Runway dashboard before retrying, so you don't pay twice.`);
 };
+
+/** POST a generation and return its task id; errors say which request Runway refused. */
+const submitRunwayTask = async (label: string, endpoint: string, body: Record<string, unknown>): Promise<string> => {
+  let submitted: { id?: unknown } | null;
+  try {
+    submitted = await runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
+  } catch (error) {
+    throw new Error(`${label} was not started. ${error instanceof Error ? error.message : String(error)}`);
+  }
+  if (!submitted?.id) throw new Error(`${label}: Runway accepted the request but returned no task id.`);
+  return String(submitted.id);
+};
+
+/** What a video request does, for status lines and errors: "Runway Kling 4.0 text-to-video (1080p, 10 s)". */
+export const runwayVideoTaskLabel = (model: RunwayVideoModel, endpoint: string, resolution: RunwayResolution, duration: number, draft?: boolean) =>
+  `${RUNWAY_VIDEO_SPECS[model].label} ${endpoint === '/image_to_video' ? 'image-to-video' : 'text-to-video'} (${draft ? 'draft 480p' : resolution}, ${duration} s)`;
 
 const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Promise<MediaItem> => {
   input.onStatus?.('Submitting to Runway Ruby…');
   const taskId = await submitRunwayRubyJob(input);
   const task = await waitForRunwayTask(taskId, {
+    label: runwayRubyTaskLabel(input),
     pollIntervalMs: input.pollIntervalMs,
     maxChecks: input.maxChecks,
     onStatus: input.onStatus,
   });
   const outputUrl = Array.isArray(task.output) ? task.output.find((value) => typeof value === 'string') : undefined;
   if (!outputUrl) {
-    throw new Error('Runway Ruby finished without an output file.');
+    throw new Error(`${runwayRubyTaskLabel(input)} finished without an output file (task ${taskId}).`);
   }
   const format = RUNWAY_RUBY_OUTPUT_FORMATS.find((entry) => entry.id === (input.outputFormat || 'hdr10'));
   const baseName = (input.sourceName || 'video').replace(/\.[a-z0-9]+$/i, '');
@@ -253,24 +290,24 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
   return trackTask({ label: spec.label, kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
     // Build (and validate) before any network call.
     const request = buildRunwayVideoRequestFromInput(input);
-    const submitted = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
-    if (!submitted?.id) throw new Error('Runway did not return a task id.');
-    const task = await waitForRunwayTask(String(submitted.id), {
-      onStatus: (message) => {
-        const status = message.replace('Runway Ruby', spec.label);
+    const taskLabel = runwayVideoTaskLabel(model, request.endpoint, request.resolution, input.duration, input.draft);
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const task = await waitForRunwayTask(taskId, {
+      label: taskLabel,
+      onStatus: (status) => {
         tracked.update({ message: status });
         input.onStatus?.(status);
       },
     });
     const outputUrl = task.output?.find((value) => typeof value === 'string');
-    if (!outputUrl) throw new Error('Runway finished without a video output.');
+    if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     const label = model === RUNWAY_VIDEO_MODEL
       ? spec.label
       : `${spec.label}${input.draft ? ' Draft 480p' : ` ${request.resolution}`}`;
     recordUsage({ provider: 'runway', model: runwayUsageModelKey(model, request.resolution), kind: 'video', units: input.duration, unitLabel: 'second', note: label });
     const slug = RUNWAY_ITEM_SLUG[model];
     return {
-      id: `runway-${slug}-${input.draft ? 'draft-' : ''}${submitted.id}`,
+      id: `runway-${slug}-${input.draft ? 'draft-' : ''}${taskId}`,
       name: `runway_${slug}_${Date.now()}.mp4`,
       type: 'video',
       url: outputUrl,
@@ -301,17 +338,16 @@ export const buildRunwayDraftEnhanceRequest = (draftTaskId: string) => {
 export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number, onStatus?: (message: string) => void): Promise<MediaItem> =>
   trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
     const request = buildRunwayDraftEnhanceRequest(draftTaskId);
-    const submitted = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
-    if (!submitted?.id) throw new Error('Runway did not return an enhancement task id.');
-    const task = await waitForRunwayTask(String(submitted.id), { onStatus: (message) => {
-      const status = message.replace('Runway Ruby', 'Runway Seedance 2.5 Enhance');
+    const taskLabel = `Runway Seedance 2.5 draft enhancement to 1080p (${duration} s, draft task ${draftTaskId})`;
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const task = await waitForRunwayTask(taskId, { label: taskLabel, onStatus: (status) => {
       tracked.update({ message: status });
       onStatus?.(status);
     } });
     const outputUrl = task.output?.find((value) => typeof value === 'string');
-    if (!outputUrl) throw new Error('Runway enhancement finished without a video output.');
+    if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement' });
-    return { id: `runway-seedance25-enhanced-${submitted.id}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
+    return { id: `runway-seedance25-enhanced-${taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
   });
 
 /** Custom voices of the Runway organization (GET /v1/voices, all pages). Presets are not listed by the API. */
@@ -331,23 +367,23 @@ export const listRunwayVoices = async (): Promise<RunwayVoiceRecord[]> => {
 /** Speak a line with POST /v1/text_to_speech (body from buildRunwaySpeechBody). The output URL expires: keep a copy. */
 export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: { label?: string; onStatus?: (message: string) => void }): Promise<MediaItem> =>
   trackTask({ label: opts?.label || 'Runway speech', kind: 'audio', provider: 'runway', estimatedMs: 30_000, message: 'Submitting…' }, async (tracked) => {
-    const submitted = await runwayFetch('/text_to_speech', { method: 'POST', body: JSON.stringify(body) });
-    if (!submitted?.id) throw new Error('Runway did not return a task id.');
-    const task = await waitForRunwayTask(String(submitted.id), {
+    const text = String(body.promptText || '');
+    const model = String(body.model || 'eleven_v4');
+    const taskLabel = `${opts?.label || 'Runway speech'} (Runway text-to-speech, ${model}, ${text.length} characters)`;
+    const taskId = await submitRunwayTask(taskLabel, '/text_to_speech', body);
+    const task = await waitForRunwayTask(taskId, {
+      label: taskLabel,
       pollIntervalMs: 2000,
-      onStatus: (message) => {
-        const status = message.replace('Runway Ruby', 'Runway speech');
+      onStatus: (status) => {
         tracked.update({ message: status });
         opts?.onStatus?.(status);
       },
     });
     const outputUrl = task.output?.find((value) => typeof value === 'string');
-    if (!outputUrl) throw new Error('Runway speech finished without an audio output.');
-    const text = String(body.promptText || '');
-    const model = String(body.model || 'eleven_v4');
+    if (!outputUrl) throw new Error(`${taskLabel} finished without an audio output (task ${taskId}).`);
     recordUsage({ provider: 'runway', model, kind: 'audio', units: 1, unitLabel: 'request', note: `${opts?.label || 'Runway speech'} (${text.length} characters)` });
     return {
-      id: `runway-speech-${submitted.id}`,
+      id: `runway-speech-${taskId}`,
       name: `runway_speech_${Date.now()}.mp3`,
       type: 'audio',
       url: outputUrl,
