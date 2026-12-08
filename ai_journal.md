@@ -291,3 +291,21 @@ The user said "Task 2"; I took it to mean Phase 2 of the voice plan (creating vo
   - Voice creation is not available in the browser build through the ElevenLabs BYOK proxy.
   - The other ElevenLabs pickers (Avatar, Sound, Music, the TTS effect, MCP) are still to do.
 - Fix (user report: "the modal is translucent"): the character voice window (`VoicePickerModal`) rendered at rgba(179,187,199,0.08). The cause is `index.css`: `.project-hub .bg-gray-900.border-gray-700` maps to `--edit-control-bg` (a translucent card style), and the window is rendered inside `.project-hub`. The panel now sets `backgroundColor: var(--app-panel)` inline; it measured rgb(23,26,32) and the screenshot is opaque. No other new panel combines those two classes (inputs are themed on purpose). Watch for this rule in any new Project Hub overlay.
+
+## CI and faster releases (2026-12-08, not committed yet)
+
+Request: "start automating the build and tests in github to generate releases faster".
+
+Findings:
+- Upstream's `desktop-release.yml` (tag `v*`) failed at "Release checks" for v3.1.0, v3.3.0 and v3.3.1. Its `repository-guard.yml` fails on every push upstream because `check-public-release` flags the `/Users/x/...` fixtures in `src/mcp/modules/fusionTools.test.ts` and `photoAiTools.test.ts`. `npm audit` reports a critical and a high advisory in production deps.
+- The fork had 0 Actions runs. No WSL or Docker here, so the Linux test result is unknown until the first CI run. Windows has 81 known native failures.
+
+Added two fork-only workflows. They are new files, so `git merge upstream/main` stays clean:
+- `.github/workflows/ci.yml`: runs on push to main, on PRs and manually. Ubuntu, Node 22: `npm ci`, `tsc --noEmit`, `npm test`, `check:icons`, `build:web`. `npm audit --omit=dev` is report-only.
+- `.github/workflows/fork-release.yml`: started manually with a version input, plus optional pre-release and macOS toggles.
+  - Checks: semver format, the tag must not exist, type check, tests, icons.
+  - Builds in parallel: Windows NSIS exe, Linux AppImage, macOS universal DMG. All unsigned (`CSC_IDENTITY_AUTO_DISCOVERY=false`, `SKIP_NOTARIZE=true`). The version is stamped with `npm version --no-git-tag-version`, so nothing is committed.
+  - Then it creates the tag `v<version>` and the GitHub release with generated notes.
+- Upstream's `Desktop Release` and `Repository Guard` should be disabled in the fork's Actions tab (UI only, no file change).
+
+Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing has run on GitHub yet.

@@ -1,0 +1,160 @@
+# Fork release: run it from the Actions tab with a version number. It checks the commit,
+# builds Windows, Linux and (unsigned) macOS installers, then creates the tag and GitHub release.
+# Manual only, so it never clashes with upstream's tag-triggered "Desktop Release" workflow.
+name: Fork Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version without the leading v, e.g. 3.4.1'
+        required: true
+        type: string
+      prerelease:
+        description: 'Mark as a pre-release'
+        required: false
+        type: boolean
+        default: false
+      macos:
+        description: 'Also build the unsigned macOS DMG (slowest job)'
+        required: false
+        type: boolean
+        default: true
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version
+        id: version
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::'$VERSION' is not a semantic version such as 3.4.1 or 3.5.0-beta.1"
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
+            echo "::error::Tag v$VERSION already exists"
+            exit 1
+          fi
+          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npx tsc -p tsconfig.build.json --noEmit
+      - run: npm test
+      - run: npm run check:icons
+
+  build:
+    name: Build ${{ matrix.name }}
+    needs: checks
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            args: --win nsis
+            files: |
+              release/*.exe
+          - name: Linux
+            os: ubuntu-latest
+            args: --linux AppImage
+            files: |
+              release/*.AppImage
+          - name: macOS
+            os: macos-14
+            args: --mac dmg
+            files: |
+              release/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Skip macOS when not requested
+        id: gate
+        shell: bash
+        run: echo "run=${{ matrix.name != 'macOS' || inputs.macos }}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.gate.outputs.run == 'true'
+        run: npm ci
+
+      - name: Stamp version
+        if: steps.gate.outputs.run == 'true'
+        run: npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
+
+      - name: Build installer
+        if: steps.gate.outputs.run == 'true'
+        shell: bash
+        env:
+          # No signing certificates in the fork: build unsigned and skip notarization.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          SKIP_NOTARIZE: 'true'
+        run: npm run electron:build -- ${{ matrix.args }} --publish never
+
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          name: installer-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish release
+    needs: [checks, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.checks.outputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          mapfile -t ASSETS < <(find release-assets -type f | sort)
+          if [ "${#ASSETS[@]}" -eq 0 ]; then
+            echo "::error::No installers were built"
+            exit 1
+          fi
+          FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Production Editor $TAG" --generate-notes)
+          if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
+          gh release create "$TAG" "${ASSETS[@]}" "${FLAGS[@]}"
+          {
+            echo "### Released $TAG"
+            echo "The installers are unsigned. Windows shows a SmartScreen prompt (More info, then Run anyway);"
+            echo "on macOS, right-click the app and choose Open the first time."
+          } >> "$GITHUB_STEP_SUMMARY"
