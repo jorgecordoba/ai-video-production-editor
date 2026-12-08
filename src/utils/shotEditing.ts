@@ -108,3 +108,92 @@ export const insertShotAfter = <T extends Shot>(shots: T[], newShot: T, afterSho
     const inserted = { ...newShot, shot: shotNumber, sceneNumber: scene, sceneShotNumber: afterPosition + 0.5, shotLabel: undefined };
     return { shots: relabelScenes([...normalised, inserted], [scene]), shotNumber };
 };
+
+const unique = <T>(values: T[]) => Array.from(new Set(values));
+const nonEmpty = (value: string | undefined | null): value is string => Boolean(value && value.trim());
+/** A shot's takes or frames as one list: the versions, or the single URL when there are none. */
+const versionsOf = (versions: string[] | undefined, current: string | undefined) => (versions?.length ? versions : current ? [current] : []);
+
+export type MergePlan = {
+    /** The shot that survives (first in screen order); it keeps its number. */
+    keep: number;
+    /** Shots folded into it and removed. */
+    remove: number[];
+    /** Scenes the selected shots come from (null = no scene), in screen order. */
+    scenes: Array<number | null>;
+};
+
+/** Which shot survives a merge and which scenes are involved. Null when fewer than 2 shots match. */
+export const planShotMerge = (shots: Shot[], shotNumbers: number[]): MergePlan | null => {
+    const wanted = new Set(shotNumbers);
+    const selected = screenOrder(shots.filter((shot) => wanted.has(shot.shot)));
+    if (selected.length < 2) return null;
+    return { keep: selected[0].shot, remove: selected.slice(1).map((shot) => shot.shot), scenes: unique(selected.map(sceneOf)) };
+};
+
+/**
+ * Fold several shots into the first one (screen order). Text is joined in order, cast/props and
+ * references are unioned, and every frame version and video take is kept as a version of the
+ * merged shot (its own selection stays; if it had none, the first available is used). The
+ * merged shot goes to `targetScene` (its own scene by default): it keeps its position there,
+ * or goes last when that is another scene. Nothing else is renumbered; Kling slots that pointed
+ * at a removed shot now point at the merged one.
+ */
+export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number[], targetScene?: number | null): T[] => {
+    const plan = planShotMerge(shots, shotNumbers);
+    if (!plan) return shots;
+    const byNumber = new Map(shots.map((shot) => [shot.shot, shot]));
+    const parts = [plan.keep, ...plan.remove].map((n) => byNumber.get(n)!) as T[];
+    const [base] = parts;
+    const joinText = (pick: (shot: T) => string | undefined) => unique(parts.map(pick).filter(nonEmpty).map((text) => text.trim())).join('\n\n');
+
+    const imageVersions = unique(parts.flatMap((shot) => versionsOf(shot.imageVersions, shot.imageUrl)));
+    const imageUrl = base.imageUrl || imageVersions[0];
+    const videoVersions = unique(parts.flatMap((shot) => versionsOf(shot.videoVersions, shot.videoUrl)));
+    const videoUrl = base.videoUrl || videoVersions[0];
+    const firstOf = <K extends keyof T>(key: K) => parts.map((shot) => shot[key]).find((value) => value !== undefined && value !== null && value !== '') as T[K] | undefined;
+    const contextReferences = (() => {
+        const seen = new Set<string>();
+        return parts.flatMap((shot) => shot.contextReferences || []).filter((ref) => (seen.has(ref.id) ? false : (seen.add(ref.id), true)));
+    })();
+    const labels = parts.map((shot) => shot.shotLabel || String(shot.shot));
+
+    const merged: T = {
+        ...base,
+        description: joinText((shot) => shot.description),
+        prompt: joinText((shot) => shot.prompt),
+        characters: unique(parts.flatMap((shot) => shot.characters || [])),
+        products: unique(parts.flatMap((shot) => shot.products || [])),
+        visualTriggers: unique(parts.flatMap((shot) => shot.visualTriggers || [])),
+        environment: firstOf('environment') ?? null,
+        contextReferences,
+        imageUrl,
+        imageVersions: imageVersions.length ? imageVersions : undefined,
+        selectedVersionIndex: imageUrl ? imageVersions.indexOf(imageUrl) : undefined,
+        sketchUrl: firstOf('sketchUrl'),
+        startFrameUrl: firstOf('startFrameUrl'),
+        endFrameUrl: [...parts].reverse().map((shot) => shot.endFrameUrl).find(nonEmpty),
+        videoUrl,
+        videoVersions: videoVersions.length ? videoVersions : undefined,
+        selectedVideoIndex: videoUrl ? videoVersions.indexOf(videoUrl) : undefined,
+        runwayDrafts: parts.flatMap((shot) => shot.runwayDrafts || []),
+        videoReviews: parts.flatMap((shot) => shot.videoReviews || []),
+        voiceoverText: joinText((shot) => shot.voiceoverText) || undefined,
+        motionPrompt: joinText((shot) => shot.motionPrompt) || undefined,
+        analysisNotes: [...parts.flatMap((shot) => shot.analysisNotes || []), `Merged from shots ${labels.join(', ')}.`],
+    };
+    if (!merged.runwayDrafts?.length) delete merged.runwayDrafts;
+    if (!merged.videoReviews?.length) delete merged.videoReviews;
+
+    const removed = new Set(plan.remove);
+    const rest = shots
+        .filter((shot) => !removed.has(shot.shot))
+        .map((shot) => (shot.shot === plan.keep ? merged : shot))
+        .map((shot) => (shot.multiFrameShotNumbers?.some((value) => value !== null && removed.has(value))
+            ? { ...shot, multiFrameShotNumbers: shot.multiFrameShotNumbers.map((value) => (value !== null && removed.has(value) ? plan.keep : value)) }
+            : shot));
+    const touched = parts.map(sceneOf);
+    const target = targetScene === undefined ? sceneOf(base) : targetScene;
+    if (target === sceneOf(base)) return relabelScenes(rest, touched);
+    return relabelScenes(moveShotToScene(rest, plan.keep, target), [...touched, target]);
+};

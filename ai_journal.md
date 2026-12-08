@@ -446,3 +446,25 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - E2E (Electron + CDP): delete 2.1 enables Undo, which stays enabled after 2 s; Ctrl+Z restores the shot; move to scene then the Undo button restores; Ctrl+Shift+Z redoes.
 - Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1339 pass / 81 known failures / 1 skipped.
 - Next (user's request): merge several selected shots into one (multi-select), not "merge with next".
+
+## Merge several shots (branch `feat/shot-merge`, 2026-12-08)
+- Storyboard grid multi-selection: Ctrl/⌘ + click toggles (starting a selection includes the focused shot); Shift + click selects the visible range from the anchor; a plain click clears it and focuses. Selected tiles get an amber ring and a ✓ (`.shot-tile--selected`, `.shot-tile__check` in `index.css`).
+- A bar above the grid shows a tip, or "N shots selected · labels · Merge N shots… · Clear". Merge needs 2+ shots and is disabled while any of them renders. The selection drops shots that no longer exist.
+- `MergeShotsDialog.tsx` (opaque inline background):
+  - Lists the shots with frame/take counts and explains what happens.
+  - When the shots span several scenes, it shows an amber warning with a scene picker (scenes of the selection; default: the first shot's scene) and says whether the merged shot keeps its place or moves to the end of the chosen scene.
+- `shotEditing.ts`: `planShotMerge` (the first in screen order survives, whatever the click order) and `mergeShots(shots, numbers, targetScene?)`:
+  - Description, prompt, voiceover and motion prompt are joined in order with blank lines.
+  - Characters, products and visual triggers are unioned. `contextReferences` are deduplicated by id.
+  - Every frame version and video take becomes a version. The surviving shot keeps its selection; if it had none, the first available is used.
+  - Runway drafts and video reviews are concatenated. The note "Merged from shots …" is added.
+  - The other shots are removed without renumbering. Kling slots pointing at them now point at the merged shot.
+  - Touched scenes are relabelled.
+- Tests: 5 new merge tests (15 in `shotEditing.test.ts`).
+- E2E (Electron + CDP, 6 shots in 3 scenes):
+  - Ctrl + click → 2 selected; Shift + click → range 1.2–2.2.
+  - The dialog lists 4 shots and warns about 2 scenes; choosing Scene 2 says "moves to the end of Scene 2".
+  - Merge → 1.1:A 2.1:B 3.1:F. The merged shot has 4 frames and a joined description; Ctrl+Z restores all 6.
+  - Screenshot: scratchpad `merge-dialog.png`.
+  - Note: one run hung while awaiting `onOpenRecentProject` in the setup script; running the setup steps separately worked. Not related to this change.
+- Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1344 pass / 81 known failures / 1 skipped.
