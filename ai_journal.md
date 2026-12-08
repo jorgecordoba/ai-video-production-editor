@@ -309,3 +309,10 @@ Added two fork-only workflows. They are new files, so `git merge upstream/main` 
 - Upstream's `Desktop Release` and `Repository Guard` should be disabled in the fork's Actions tab (UI only, no file change).
 
 Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing has run on GitHub yet.
+
+### CI test failures (2026-12-08)
+- First CI run (Node 22): 1 test failed and 2 were skipped. The failing test's name was not visible; GitHub logs need sign-in and `gh` is not installed here.
+- Added `.github/scripts/gh-annotations.mjs`, a `node --test` reporter. It prints failures as error annotations (readable at `/repos/<repo>/check-runs/<job>/annotations` without auth), grouped by file and error. Both workflows call `node --test` directly with the spec reporter plus this one. `actions/checkout` and `setup-node` moved to v5.
+- A Node 24 run (`d7567cd`) gave 75 failures. The fx parity tests (deband, fakeDiagnostic, filmEmulation, lensPhysics, opticsLab, photorealizer) use `new Float32Array(readFileSync(f).buffer.slice(0))`. From Node 24 the Buffer's ArrayBuffer can be larger than the file, so 16384 floats are compared with 3840. This also explains most of the "81 known Windows failures" locally (Node 26). The only truly Windows-specific ones are `electron/ofx/ofxHostClient.test.js` (6) and `electron/sound/mixdown.test.js` (1).
+- CI is back on Node 22, like upstream, so those upstream test files stay untouched. The real fix would be `buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)` in the six files; it could go upstream as a PR.
+- **Optional pending task (user decision 2026-12-08: not now):** fix the Node 24+ Float32Array fixture reads in the six fx parity tests (see above), then move CI back to Node 24. Best sent upstream as a PR to avoid merge conflicts.
