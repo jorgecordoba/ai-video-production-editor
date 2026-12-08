@@ -403,3 +403,35 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - The badges on the frame (Angle, Compare, versions, End Frame) are unchanged.
 - E2E (Electron + CDP, project `avpe-e2e-project`, shot with a frame): no hover overlay left, the bar shows "Regenerate | Upload frame | Library | ⋯", the menu lists the 5 items, Escape and outside click close it, and Full view opens. Screenshots are in the session scratchpad.
 - Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1327 pass / 81 known failures / 1 skipped.
+
+## Shot editing: stable numbers, delete, move (branch `feat/shot-editing`, 2026-12-08)
+- Findings from exploring the code (before this change):
+  - Director replaces every shot of the scenes it covers, dropping their frames, versions and takes. It asks for confirmation only when a replaced shot has `imageUrl`/`videoUrl`.
+  - "Fill scene with Burst Frame" only fills frames or appends shots, and keeps old frames in versions.
+  - Burst Frame writes a prompt onto one shot.
+  - Generate All Shots does not change the list.
+  - The UI had no delete, move or reorder. Only the agent tools `project_delete_shots`, `project_upsert_shots` and `project_renumber_shots` could do that.
+  - "Insert after" renumbered every shot 1..N.
+- Rule now: the internal number `shot.shot` is a stable id and is never renumbered by the UI. Saved frame paths, review notes, Scene Wall links and Kling slots point at it. The visible label "scene.position" (`sceneShotNumber`/`shotLabel`) is recomputed for every scene an edit touches.
+- New `src/utils/shotEditing.ts` (+ 10 tests):
+  - `relabelScenes`, `deleteShots` (also empties Kling `multiFrameShotNumbers` slots that pointed at the deleted shot), `moveShotToScene` (appends at the end), `moveShotWithinScene` (swaps with the neighbour), `scenePosition`, `insertShotAfter` (next free number, half-step position, then relabel).
+- Storyboard "⋯" menu (`ShotFrameActions` gained submenus, separators and a danger style):
+  - Move earlier in scene / Move later in scene.
+  - Move to scene… (submenu of the project's scenes; the current scene is disabled).
+  - Delete shot, with a confirm that counts frames and takes.
+  - All four are disabled while the shot renders (`isGenerating`, `isFilming`, `isAngleGenerating`).
+  - On delete, focus, inpaint, angle and the insert-after anchor move to a neighbour.
+- "Insert after" now uses `insertShotAfter`. Its neighbours come from screen order, the dropdown lists screen order, and the new shot gets focus.
+- Screen order everywhere it matters: the Storyboard/Filming grid (`filteredPersonaShots`), the PDF export, Export to Timeline (clip names now use the label) and the Kling multi-frame source list.
+  - Needed because the collaborative snapshot round-trip (`toProjectSnapshot`) sorts `shotPrompts` by number.
+- **Pre-existing bug found, not fixed:** Undo never works for shot edits in a project that has a path or name.
+  - Cause: `projectRealtimeId` is always set, so the local collaborative doc session runs. Every local change comes back through `onSnapshotChange`, which calls `resetShotPrompts` and wipes the shot history.
+  - Verified in E2E: after any `setShotPrompts` the history has past=0 and the Undo button stays disabled.
+  - The delete confirm therefore says "This cannot be undone".
+- E2E (Electron + CDP, 6 shots in 3 scenes):
+  - Move earlier, earlier disabled on the first shot, and move later: OK.
+  - Move to scene 3: lands as 3.2 and keeps focus.
+  - Delete 2.1: the remaining shots keep their numbers, scene 2 is relabelled, and focus moves to the neighbour.
+  - The insert-after dropdown is in screen order.
+  - Screenshot: scratchpad `shot-edit-submenu.png`.
+- Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1337 pass / 81 known failures / 1 skipped.
