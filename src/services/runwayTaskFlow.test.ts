@@ -1,0 +1,187 @@
+/**
+ * Runway task lifecycle against one generic fake transport (no network): submit, poll
+ * PENDING → RUNNING → SUCCEEDED, THROTTLED, FAILED, HTTP errors and timeouts. Timers are mocked,
+ * so the 5 s polling interval costs nothing.
+ */
+import { afterEach, beforeEach, mock, test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { buildRunwayVideoRequestFromInput, enhanceRunwaySeedanceDraft, generateVideoWithRunway, type RunwayVideoInput } from './runwayService.ts';
+import { runwayDraftTaskId } from './runwayVideoOptions.ts';
+import { withVideoVersion } from '../utils/shotTakes.ts';
+
+type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
+type TaskState = { status: string; output?: string[]; failure?: string; progress?: number };
+
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+/** A fake Runway: POST answers `submit`; each GET /v1/tasks/{id} returns the next state (the last one repeats). */
+const fakeRunway = (opts: { submit?: Response; states?: TaskState[] }) => {
+  const calls: Call[] = [];
+  let poll = 0;
+  const fetchMock = async (input: string | URL, init: RequestInit = {}) => {
+    const url = String(input);
+    const headers = Object.fromEntries(Object.entries((init.headers || {}) as Record<string, string>));
+    const body = init.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method: init.method || 'GET', headers, body });
+    // The browser build wraps every call in POST /api/runway/proxy { path, method, body }.
+    const proxied = url === '/api/runway/proxy';
+    const method = proxied ? body.method : init.method || 'GET';
+    const path = proxied ? `/v1${body.path}` : url;
+    if (method === 'POST') return opts.submit ?? json(200, { id: 'task-0001', estimatedCost: 42 });
+    const match = path.match(/\/v1\/tasks\/([^/?]+)$/);
+    if (match) {
+      const states = opts.states || [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] }];
+      const state = states[Math.min(poll, states.length - 1)];
+      poll += 1;
+      return json(200, { id: match[1], ...state });
+    }
+    return json(404, { error: `unexpected ${url}` });
+  };
+  return { calls, fetchMock, polls: () => poll };
+};
+
+/** Run a promise to completion, firing mocked timers whenever it waits. */
+const drive = async <T>(promise: Promise<T>): Promise<T> => {
+  let settled = false;
+  promise.then(() => { settled = true; }, () => { settled = true; });
+  for (let i = 0; i < 2000 && !settled; i += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    if (!settled) mock.timers.tick(5000);
+  }
+  return promise;
+};
+
+const storage = new Map<string, string>();
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+
+beforeEach(() => {
+  storage.clear();
+  storage.set('runway_api_key', 'test-key-not-real');
+  (globalThis as { window?: unknown }).window = {
+    localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
+  };
+  // The desktop app: Electron calls Runway directly.
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 AIVideoEditor/3.4 Electron/39.0.0 electron/39.0.0' }, configurable: true });
+  mock.timers.enable({ apis: ['setTimeout'] });
+});
+
+afterEach(() => {
+  mock.timers.reset();
+  mock.restoreAll();
+  delete (globalThis as { window?: unknown }).window;
+  if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+});
+
+const SEEDANCE: RunwayVideoInput = {
+  model: 'seedance2_5', prompt: 'A lighthouse at dusk.', ratio: '16:9', duration: 5, resolution: '720p', audio: true,
+  startImage: 'https://example.com/start.png',
+};
+
+test('submit, poll PENDING → RUNNING → SUCCEEDED, and the take lands on the shot', async () => {
+  const runway = fakeRunway({ states: [{ status: 'PENDING' }, { status: 'RUNNING', progress: 0.5 }, { status: 'SUCCEEDED', output: ['https://cdn.example.com/seedance.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const statuses: string[] = [];
+  const item = await drive(generateVideoWithRunway({ ...SEEDANCE, onStatus: (message) => statuses.push(message) }));
+
+  const [submit, ...polls] = runway.calls;
+  assert.equal(submit.url, 'https://api.dev.runwayml.com/v1/image_to_video');
+  assert.equal(submit.method, 'POST');
+  assert.equal(submit.headers.Authorization, 'Bearer test-key-not-real');
+  assert.equal(submit.headers['X-Runway-Version'], '2024-11-06');
+  assert.deepEqual(submit.body, buildRunwayVideoRequestFromInput(SEEDANCE).body, 'the body sent is the pure builder output');
+  assert.equal(polls.length, 3);
+  assert.ok(polls.every((call) => call.url.endsWith('/v1/tasks/task-0001') && call.method === 'GET'));
+  assert.ok(statuses.some((status) => /running 50%/.test(status)), statuses.join(' | '));
+
+  assert.equal(item.url, 'https://cdn.example.com/seedance.mp4');
+  assert.equal(item.id, 'runway-seedance25-task-0001');
+  assert.equal(runwayDraftTaskId(item), null, 'not a draft');
+
+  // Filming appends the take and selects it (ProjectHub uses the shared helper's rule).
+  const shot = withVideoVersion({ videoUrl: 'https://cdn.example.com/old.mp4', videoVersions: ['https://cdn.example.com/old.mp4'], selectedVideoIndex: 0 }, item.url);
+  assert.deepEqual(shot.videoVersions, ['https://cdn.example.com/old.mp4', 'https://cdn.example.com/seedance.mp4']);
+  assert.equal(shot.selectedVideoIndex, 1);
+});
+
+test('a Seedance draft is recognisable for runwayDrafts, and its enhancement uses the draft task id', async () => {
+  const runway = fakeRunway({ submit: json(200, { id: 'draft-task-7', estimatedCost: 3 }), states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/draft.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const item = await drive(generateVideoWithRunway({ ...SEEDANCE, draft: true }));
+  assert.equal((runway.calls[0].body as { draft?: boolean }).draft, true);
+  assert.equal(runwayDraftTaskId(item), 'draft-task-7', 'ProjectHub stores this task id in shot.runwayDrafts');
+  assert.match(item.generatedBy || '', /Draft 480p/);
+
+  const enhance = fakeRunway({ submit: json(200, { id: 'enh-1' }), states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/1080p.mp4'] }] });
+  mock.method(globalThis, 'fetch', enhance.fetchMock);
+  const enhanced = await drive(enhanceRunwaySeedanceDraft('draft-task-7', 5));
+  assert.equal(enhance.calls[0].url, 'https://api.dev.runwayml.com/v1/text_to_video');
+  assert.deepEqual(enhance.calls[0].body, { model: 'seedance2_5', draftTaskId: 'draft-task-7' });
+  assert.equal(enhanced.url, 'https://cdn.example.com/1080p.mp4');
+});
+
+test('THROTTLED keeps polling until the task runs', async () => {
+  const runway = fakeRunway({ states: [{ status: 'THROTTLED' }, { status: 'THROTTLED' }, { status: 'RUNNING' }, { status: 'SUCCEEDED', output: ['https://cdn.example.com/x.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const item = await drive(generateVideoWithRunway(SEEDANCE));
+  assert.equal(item.url, 'https://cdn.example.com/x.mp4');
+  assert.equal(runway.polls(), 4);
+});
+
+test('FAILED surfaces Runway\'s failure reason', async () => {
+  const runway = fakeRunway({ states: [{ status: 'RUNNING' }, { status: 'FAILED', failure: 'Content moderation: the input image was flagged.' }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /failed: Content moderation: the input image was flagged\./);
+});
+
+test('FAILED names the video model, not Ruby', { todo: 'waitForRunwayTask hard-codes "Runway Ruby" in its error messages (runwayService.ts)' }, async () => {
+  const runway = fakeRunway({ states: [{ status: 'FAILED', failure: 'Bad input' }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => !/Ruby/.test(error.message) && /Seedance/.test(error.message));
+});
+
+test('HTTP 400 with an error body is reported and nothing is polled', async () => {
+  const runway = fakeRunway({ submit: json(400, { error: 'Invalid ratio for this model.' }) });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /Runway API error: Invalid ratio for this model\./);
+  assert.equal(runway.polls(), 0);
+});
+
+test('a task that never finishes times out', async () => {
+  const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /timed out/);
+  assert.equal(runway.polls(), 240, '240 checks, 5 s apart (20 minutes)');
+});
+
+test('a timed-out video task says so in video terms', { todo: 'the timeout message talks about "the HDR conversion" for every model (runwayService.ts)' }, async () => {
+  const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => !/HDR/.test(error.message));
+});
+
+test('no API key: refused before any request', async () => {
+  storage.clear();
+  const runway = fakeRunway({});
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /Runway API key missing/);
+  assert.equal(runway.calls.length, 0);
+});
+
+test('an invalid request is refused before any request', async () => {
+  const runway = fakeRunway({});
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway({ ...SEEDANCE, duration: 3 })), /duration must be 4–30 seconds/);
+  assert.equal(runway.calls.length, 0);
+});
+
+test('the browser build goes through /api/runway/proxy with the same body', async () => {
+  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 Chrome/140' }, configurable: true });
+  const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/x.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await drive(generateVideoWithRunway(SEEDANCE));
+  const [submit] = runway.calls;
+  assert.equal(submit.url, '/api/runway/proxy');
+  assert.equal(submit.headers['X-Runway-API-Key'], 'test-key-not-real');
+  assert.deepEqual(submit.body, { path: '/image_to_video', method: 'POST', body: buildRunwayVideoRequestFromInput(SEEDANCE).body });
+});
