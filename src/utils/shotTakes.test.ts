@@ -1,0 +1,61 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, libraryVideoDurability, withVideoVersion } from './shotTakes.ts';
+
+test('withVideoVersion appends, de-duplicates and selects', () => {
+  const empty = withVideoVersion({}, 'a.mp4');
+  assert.deepEqual(empty, { videoUrl: 'a.mp4', videoVersions: ['a.mp4'], selectedVideoIndex: 0 });
+
+  // A legacy shot with only videoUrl keeps it as take 1.
+  const legacy = withVideoVersion({ videoUrl: 'old.mp4' }, 'new.mp4');
+  assert.deepEqual(legacy, { videoUrl: 'new.mp4', videoVersions: ['old.mp4', 'new.mp4'], selectedVideoIndex: 1 });
+
+  const shot = { videoUrl: 'b.mp4', videoVersions: ['a.mp4', 'b.mp4', 'c.mp4'], selectedVideoIndex: 1, prompt: 'keep me' };
+  const added = withVideoVersion(shot, 'd.mp4');
+  assert.deepEqual(added.videoVersions, ['a.mp4', 'b.mp4', 'c.mp4', 'd.mp4']);
+  assert.equal(added.selectedVideoIndex, 3);
+  assert.equal(added.prompt, 'keep me');
+  assert.deepEqual(shot.videoVersions, ['a.mp4', 'b.mp4', 'c.mp4'], 'input not mutated');
+
+  const again = withVideoVersion(shot, 'a.mp4');
+  assert.deepEqual(again.videoVersions, ['a.mp4', 'b.mp4', 'c.mp4']);
+  assert.equal(again.selectedVideoIndex, 0);
+  assert.equal(again.videoUrl, 'a.mp4');
+});
+
+test('libraryVideoDurability', () => {
+  const cases: Array<[string, boolean, string]> = [
+    ['blob:http://localhost:5173/1234', true, 'copy'],
+    ['blob:http://localhost:5173/1234', false, 'warn'],
+    ['data:video/mp4;base64,AAAA', true, 'copy'],
+    ['data:video/mp4;base64,AAAA', false, 'warn'],
+    ['https://cdn.example.com/v.mp4', true, 'copy'],
+    ['http://cdn.example.com/v.mp4', false, 'warn'],
+    ['file:///C:/Projects/film/media/videos/a.mp4', true, 'keep'],
+    ['file:///C:/Projects/film/media/videos/a.mp4', false, 'keep'],
+    ['C:\\Videos\\a.mp4', false, 'keep'],
+    ['/Users/me/a.mp4', false, 'keep'],
+  ];
+  for (const [url, folder, expected] of cases) assert.equal(libraryVideoDurability(url, folder), expected, `${url} folder=${folder}`);
+});
+
+test('aspect ratio checks', () => {
+  assert.ok(Math.abs(aspectRatioValue('16:9')! - 16 / 9) < 1e-9);
+  assert.equal(aspectRatioValue('2.39:1'), 2.39);
+  assert.equal(aspectRatioValue('235:100'), 2.35);
+  assert.equal(aspectRatioValue('nonsense'), null);
+  assert.equal(aspectMismatchWarning(1920, 1080, '16:9'), null);
+  assert.equal(aspectMismatchWarning(1280, 536, '2.39:1'), null, 'within 3 %');
+  assert.match(aspectMismatchWarning(1080, 1920, '16:9') || '', /1080×1920 \(0\.56:1\); the shot is 16:9/);
+  assert.equal(aspectMismatchWarning(0, 0, '16:9'), null, 'unknown size: no warning');
+});
+
+test('attachLibraryTake selects the new take and notes its origin', () => {
+  const shot = { videoUrl: 'a.mp4', videoVersions: ['a.mp4'], selectedVideoIndex: 0, analysisNotes: ['Earlier note'] };
+  const next = attachLibraryTake(shot, 'file:///p/media/lib.mp4', 'Drone pass');
+  assert.equal(next.videoUrl, 'file:///p/media/lib.mp4');
+  assert.deepEqual(next.videoVersions, ['a.mp4', 'file:///p/media/lib.mp4']);
+  assert.equal(next.selectedVideoIndex, 1);
+  assert.deepEqual(next.analysisNotes, ['Earlier note', 'Take v2 attached from the Library: "Drone pass".']);
+  assert.deepEqual(attachLibraryTake(next, 'file:///p/media/lib.mp4', 'Drone pass').analysisNotes, next.analysisNotes, 'no duplicate note');
+});
