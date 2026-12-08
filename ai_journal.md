@@ -1,0 +1,246 @@
+# AI session journal
+
+Updated: 2026-12-07. This file is the current handoff for work in this repository. Read it before continuing implementation. Confirm the working tree and the relevant code before making changes; the entries below describe work done in this conversation, not a released version.
+
+## Repository context
+
+AI Video Production Editor is a React/TypeScript application built with Vite and packaged with Electron. The video generation UI is `src/workspaces/VideoGenerationWorkspace.tsx`. Runway API calls live in `src/services/runwayService.ts`. The integrated script editor and AI Writer are in the Project phase of `src/workspaces/ProjectHubWorkspace.tsx`; `src/workspaces/ScriptWorkspace.tsx` is only a placeholder pointing users to Project.
+
+## Work completed in this session
+
+1. Reviewed the existing Runway integration. It originally provided Ruby SDR-to-HDR conversion only; Runway image generation through Replicate is separate.
+2. Added direct Runway Gen-4.5 text-to-video and image-to-video generation. The video workspace now offers Gen-4.5, submits a Runway task, polls it, and adds the output to project media. The user reported that this generation worked.
+3. Added `api/runway/proxy.js` for browser calls to the Runway API. The Electron client calls Runway directly. This replaces the previous public CORS proxy path in the Runway service.
+4. Added Runway Seedance 2.5 text-to-video and start-frame image-to-video. The UI offers 480p, 720p, 1080p and 4K; 4–30-second duration options; and Draft mode. Draft always renders a 480p preview. A completed draft shows an action to enhance it to 1080p using `draftTaskId`. Runway bills preview and enhancement separately; draft enhancement cannot produce 4K.
+5. Added resolution-dependent Seedance cost estimates and Runway pricing entries, and updated the Runway key description in Settings. Runway output is copied into the current desktop project folder when one exists; otherwise the UI creates a local blob URL for the active session so it does not retain Runway's expiring result URL.
+
+`npm run build:web` and `git diff --check` passed after the Seedance changes. No live Seedance generation or draft enhancement was run. The Runway implementation is committed locally as `ef1fe52` on branch `feat/runway-gen45-seedance` and pushed to the user's fork (remote `fork` = `jorgecordoba/ai-video-production-editor`; the branch tracks `fork`). `origin` remains `LudwigKienle/ai-video-production-editor`, the upstream repo; push work to `fork`. The handoff files (AGENTS.md, AI.md, CLAUDE.md, ai_journal.md) were kept uncommitted until 2026-12-08, when the user asked to commit them; they are now tracked in the fork. `gh` CLI is not installed.
+
+Runway documentation used: <https://docs.dev.runwayml.com/guides/models/>, <https://docs.dev.runwayml.com/assets/inputs/>, <https://docs.dev.runwayml.com/guides/pricing/>. Seedance 2.5 uses pixel dimensions in `ratio` to select resolution. Draft accepts a target ratio but outputs 480p; enhancement via `POST /v1/text_to_video` with only `model` and `draftTaskId` produces 1080p within seven days of the draft.
+
+## AI Writer terminal-agent providers (implemented 2026-12-07)
+
+Branch `feat/ai-writer-providers` (off `feat/runway-gen45-seedance`), committed as `1e750e7` and pushed to `fork`.
+
+The Project AI Writer now has a provider picker: Gemini (unchanged path), Claude Code, Codex and Antigravity. Terminal agents use the user's own CLI login, desktop app only.
+
+- `src/services/scriptWriter.ts`: one shared screenplay brief (`buildScreenplayPrompt`, also used by `geminiService.generateScriptWithMode`; `getScriptLengthInstruction` moved here), an agent wrapper prompt (text only, no preamble/fences, Fast/Quality as instructions), `cleanAgentScript`, and `writeScriptWithProvider` routing with injected deps.
+- `electron/local-agents.js`: `writeText`/`cancelWrite` run one short-lived, text-only ACP session per request in an empty temp folder, separate from the chat session and its event stream. No MCP tools, fs capabilities off, every permission request rejected, and the session is switched to the agent's restricted mode (`pickRestrictedMode`). 15-minute timeout. Antigravity added as `agy acp` (native ACP, `writerOnly`, so the chat assistant still lists only Claude Code and Codex). New IPC: `localAgents:listWriters`, `localAgents:writeText`, `localAgents:cancelWrite`. `openLogin` now opens a `cmd` window on Windows.
+- `electron/agent-utils.js`: pure helpers (Windows PATHEXT binary lookup, chunk text, reject outcome, auth error mapping, restricted mode choice). **Fixes a pre-existing bug**: `findBinary` never found `claude.exe`/`codex.exe` on Windows, so local agents were undetected there before.
+- UI in `ProjectHubWorkspace.tsx`: provider select (persisted as `script_writer_provider_v1`), CLI status/version line, error box next to the writer with "Open login" for sign-in errors, Cancel button during an agent turn. The script panel is only replaced after the full reply arrives.
+
+Security finding: Codex's ACP adapter starts in "Auto review" mode (`agent`) and wrote a file without any permission request; rejecting permissions alone was not enough. The writer now switches Codex to `read-only` (Claude Code stays in `default`/Manual; never `plan`). If an agent offers modes but none is restricted, the writer refuses to run. **The AI Assistant chat session still uses Codex's default Auto review mode**; consider whether that is intended.
+
+Verification: `npm run build` passed; `git diff --check` clean. 16 new tests pass (`electron/agent-utils.test.js`, `src/services/scriptWriter.test.ts`). `npm test`: 1325 tests, 81 failures, identical set before and after these changes (pre-existing Windows/native-probe failures: OFX sidecar, Fake Diagnostic/Film Emulation C++ parity, etc.). Live main-process smoke test on Windows outside Electron: Claude Code 2.1.337 and Codex 0.174.0 returned text (~2–5 s), cancel works, and both refused to create a file when asked. Antigravity is **not installed** on this machine, so `agy acp` is untested live. The renderer UI has not been exercised in the running Electron app yet.
+
+## Setup reappearing / Runway key "not saved" (fixed 2026-12-07, commit `c255be6`, same branch, pushed)
+
+Cause: several instances of the installed app (`%LOCALAPPDATA%\Programs\ai-video-production-editor`) were running at once on the same profile (`%APPDATA%\ai-video-production-editor`); two of them had no visible window. Only the first process can open the Local Storage LevelDB, so every later instance started with empty in-memory storage: onboarding again, keys missing, and anything saved there lost. The stored profile did contain `runway_api_key` and `studio_onboarding_completed_v1=true` (file:// origin), written by the first instance.
+
+Fix in `electron/main.js`: `app.requestSingleInstanceLock()` (a second launch focuses the existing window and exits) and quit when the last studio window closes, even if hidden helper windows (Midjourney session, PDF export) still exist. Verified with real Electron on a throwaway profile: second launch exits with code 0; closing the window ends the process. Also added `runway_api_key` to `hasAnyLocalApiKey()` in `src/App.tsx`, so a Runway-only setup counts as configured. The installed app must be rebuilt (`npm run electron:build`) and reinstalled to get the fix.
+
+## Agents as text provider + smaller upstream diff (branch `feat/agent-text-provider`, 2026-12-07, pushed to `fork` 2026-12-08; fast-forwarded into fork `main` at `dc4abbd` on 2026-12-08)
+
+Remotes: `upstream` = LudwigKienle (added; sync with `git merge upstream/main`, no rebase/force-push), `fork` = jorgecordoba, `origin` = LudwigKienle too. `main` = upstream + ef1fe52, 1e750e7, c255be6 (pushed to `fork/main`). The user reviews before any push or PR.
+
+Commits on the branch:
+- `39c515c` Goal 1: `src/services/agentLlmService.ts` (`withAgentLlm` wraps `withLocalLlm` in the three `getAiClient()`s: geminiService, autoCutService, editorAgentService). Local AI `textProvider` now also accepts `claude-code|codex|antigravity` (radios via `components/AgentTextProviderOptions.tsx`). Text-only requests → one agent turn; JSON schema in the prompt, extract/validate, one retry. Media or tools → local/Gemini, else a "needs Gemini" / "function calling" message. `agentTurnQueue.ts`: max 2 concurrent agent turns, shared with the writer. The writer's select uses the same setting (adds Local AI).
+- `8aaee2a` Goal 2: `electron/agent-writer.js` (writer turns + IPC, registered in one line in main.js), `src/services/agentWriterClient.ts`, `hooks/useScriptWriter.ts` + `components/ScriptWriterControls.tsx`, `services/runwayVideoModels.ts` + `hooks/useRunwayVideo.ts` + `components/RunwayVideoControls.tsx`. Hot-file diff vs upstream: ProjectHubWorkspace 121→11 lines, VideoGenerationWorkspace 138→49, localAgentsService 45→4, local-agents.js 183→102 (generic fixes, antigravity, textOnly/emit only).
+- `dc4abbd` Goal 3: `scripts/vite-runway-dev-proxy.mjs` (Vite serves api/runway/proxy.js in dev; 2 lines in vite.config.ts), comment in `runwayFetch`, "unverified 2026-12-07" notes on Runway Gen-4.5/Seedance prices.
+
+Verification: build OK; `npm test` 1344 tests, 81 failures = same pre-existing set; 24 new tests pass. Real Electron (dev server, throwaway profile, no Gemini key, Claude Code selected), driven over CDP: AI Writer generate through the UI (21 s, Cancel visible), Analyze Script button (86 s, references + scene wall), Director "Auto-Direct Scenes" button (148 s, 34 shots), image step refused with the "needs Gemini" message, queue held 2 running / 1 waiting, Codex served a JSON step. Runway Seedance controls render with the same estimates. World/Lore panel has no AI calls (manual editor), so nothing to route.
+
+Still needs Gemini (or a local model): anything with image/video/audio input or output (image/video generation, Images → Script, moodboard auto-link, Director audio transcription and Live Talk, video review), function-calling requests (editor agent tools), and the Replicate path when `google_model_provider_v1=replicate` (bypasses `getAiClient`). Some buttons check `apiKeyReady` (any provider key) before calling, mostly media steps.
+
+## Next steps
+
+- Done: `feat/agent-text-provider` fast-forwarded into fork `main` (`c255be6..dc4abbd`) and pushed. Local `main` tracks `fork/main`. Upstream `main` is still `9df254f` (fork is 0 behind, 6 ahead).
+- Install Antigravity (`irm https://antigravity.google/cli/install.ps1 | iex`, binary in `%LOCALAPPDATA%\agy\bin`), sign in with `agy`, and test; confirm its ACP session modes work with `pickRestrictedMode`.
+- Later, separate small branches off `upstream/main` for upstream PRs: Windows `findBinary` (PATHEXT/.cmd), `proc.on('error')` crash fix, single-instance lock, removing corsproxy.io for Runway.
+
+## Known limits to revisit
+
+- The new Runway Seedance UI currently exposes 16:9 and 9:16 only, although the API supports more aspect ratios.
+- Seedance image input uses a base64 data URI with a 5 MB check. The browser proxy's deployment body limit may be lower; validate a real image-to-video request in the deployed environment. Consider ephemeral Runway uploads for larger files.
+- Runway models currently use a locally entered personal key, not the team's BYOK vault or hosted billing. Do not present their costs as hosted credits.
+- Runway outputs and draft enhancements need end-to-end testing with a funded key. Result URLs expire, so retain the project's copy. A browser blob URL survives only the current session until a project save persists it.
+
+## Investigation: character "Generate Angles" adds style and description (2026-12-08)
+
+- `buildCharacterAnglePrompt` (`src/workspaces/ProjectHubWorkspace.tsx` ~10451) starts every angle prompt with `stylePrompt` (Visual style + director persona, ~4793) and `composeReferencePrompt(character)` (~1570: `prompt || description || name`, plus background, perspective, locks, notes). This is sent to `editAngleImages` together with the base image.
+- `buildOutfitAnglePrompt` (~10475) and the prop/environment path `generateAnglesForReference` (~9749) do the same thing.
+- Committed on main as `f31c9f6` and pushed to `fork` (2026-12-08): new `src/utils/anglePrompt.ts` (`buildAngleEditPrompt`) + test. Character, outfit and prop angle prompts now carry only camera hint, framing, consistency locks (user asked to keep them) and a preserve-the-input-image rule; `stylePrompt` and `composeReferencePrompt` removed from them. Tests: anglePrompt 2/2 pass; `tsc -p tsconfig.build.json` clean. Not yet tried in the app.
+
+## Filming step and Runway (reviewed 2026-12-08, no code changed)
+
+- Filming renders one shot at a time with `handleGenerateShotVideo` (`src/workspaces/ProjectHubWorkspace.tsx` ~12850). The model comes from `FILMING_VIDEO_MODEL_OPTIONS` (~1002) and the `FilmingVideoModel` type (~508). `renderVideoAttempt` (~13041) has one `if (activeVideoModel === ...)` branch per model: Veo, Seedance, Kling, Wan, LTX, FAL catalog, MAGI-2 and others. `auto` picks a model through `pickVideoModel`.
+- Runway is not wired in here. `runway-gen45` and `runway-seedance25` exist only in the Video workspace (`src/services/runwayVideoModels.ts`).
+- The Runway API model IDs below come from a doc lookup on 2026-12-08 (docs.dev.runwayml.com models and pricing pages). The request field schemas were read only as a summary: verify them before coding.
+  - `kling_4`: Kling 4.0. Image and text to video, 3–30 s, refs ≤10, audio always on. 15.7 credits/s at 720p, 23.5 at 1080p. `kling_4_flash` also exists.
+  - `hailuo3`: MiniMax H3. Image and text to video, 5–15 s, 768p/2k. First and last frame or up to 9 refs. 10 credits/s (15 at 2K), plus 2 per ref. `h3_max` also exists.
+  - `wan3`: WAN 3.0. Image and text to video, 2–30 s, 480/720/1080p, native audio. 5/10/20 credits/s.
+  - `wan3_prime`: WAN 3.0 Prime. Same inputs as `wan3`. 6.8/14/28 credits/s.
+  - `happywan` and `happywan_prime` were released 2026-12-07 as the successors to WAN 3.0.
+
+### Tasks: Runway in Filming, plus new Runway models
+
+1. Make `runwayService` generic. It takes a Runway `model` string and an endpoint (image_to_video or text_to_video), and builds the per-model body: promptImage or first/last frame, references, duration, ratio or resolution. Keep the server-side Runway proxy; do not use corsproxy.
+2. Add the models to `runwayVideoModels.ts`: Kling 4.0 (`kling_4`), MiniMax H3 (`hailuo3`), Wan (`wan3`) and Wan Prime (`wan3_prime`), each with durations, ratios, pricing marked "verify" and key readiness. The Video workspace gets them through the existing entries.
+3. Put Runway in Filming with a small diff:
+   - Add the Runway IDs to `FilmingVideoModel`, `FILMING_VIDEO_MODELS` and `FILMING_VIDEO_MODEL_OPTIONS`, spread from `runwayVideoModels.ts`.
+   - Add one dispatch branch in `renderVideoAttempt` that calls a helper in a new file.
+   - Add duration config in `getVideoDurationConfig`, aspect ratio, a key check, and `keepRunwayVideo` (Runway URLs expire).
+4. Decide whether `auto` may pick Runway models (only when a Runway key is set).
+5. Tests for request bodies and per-model limits; manual test with a real key on one shot per model.
+
+### Task 1 done (commit `49a6ab8`, pushed to fork main 2026-12-08): generic Runway video service
+
+- New file `src/services/runwayVideoRequest.ts`. It is pure and holds:
+  - `RUNWAY_VIDEO_SPECS`, one entry per model: limits, resolutions, end frame, references, audio, draft, HDR.
+  - `buildRunwayVideoRequest`, which returns the endpoint and body and throws readable errors.
+  - `toRunwayImageUri` and `runwayUsageModelKey`.
+- Models: `gen4.5`, `seedance2_5`, `kling_4`, `hailuo3`, `wan3`, `wan3_prime`. Field names and enums come from Runway's `openapi.json`, downloaded 2026-12-08.
+- Routing: a start frame goes to image_to_video; a single frame is sent as a string, start plus end as `[{uri,position:'first'},{uri,position:'last'}]`. Reference images without a start frame go to text_to_video `references`. Only Kling 4.0 takes a start frame and references together (10 maximum, frames included). Ratio rules:
+  - Kling and WAN image_to_video: `auto_<res>`.
+  - MiniMax H3: a separate `resolution` field, and `adaptive` ratio when images are given.
+- `runwayService.generateVideoWithRunway` now takes `model`, `startImage`/`endImage`/`referenceImages`, `resolution`, `audio`, `draft` and `hdr`. `image` is kept as an alias. Gen-4.5 and Seedance requests, ids, labels and usage keys are unchanged; Seedance's prompt is now optional when a start frame is given, as the spec allows. The old `SEEDANCE_RATIO` table moved into the builder.
+- Tests: `runwayVideoRequest.test.ts` 7/7; Runway-related tests 31/31; `tsc -p tsconfig.build.json` clean. 67 built bodies (every model × aspect × frames/refs × resolution) passed Ajv validation against Runway's own schemas, and 3 deliberately bad bodies were rejected. The script and spec are in the session scratchpad and not committed.
+- Not done yet: no real API call with a key; tasks 2–5 (model entries and pricing, Filming wiring, auto, manual test).
+
+### Task 2 done (commit `84e1a08`, pushed to fork main 2026-12-08): the four models in the Video workspace
+
+- New pure file `src/services/runwayVideoPricing.ts`, with tests:
+  - Credits/s per model and resolution, checked against Runway's pricing page on 2026-12-08.
+  - The Seedance 80-credit minimum and the MiniMax H3 charge of +2 credits per image.
+  - Charges rounded up per generation.
+  - `estimateRunwayVideoCost`, `runwayVideoCostDetail` and `runwayVideoCostRates(withMargin)`. The last one now builds the App.tsx rate rows; existing row ids are kept.
+- Prices:
+  - Gen-4.5: 12.
+  - Seedance: 20/30/68/110. The 480p draft rate of 20 is still an assumption.
+  - Kling 4.0: 15.7 (720p) and 23.5 (1080p). 4K and HDR have no listed price, so they are not offered.
+  - MiniMax H3: 10 (768p) and 15 (2K).
+  - WAN 3.0: 5/10/20.
+  - WAN Prime: 6.8/14/28.
+- `runwayVideoModels.ts`:
+  - New app ids `runway-kling4`, `runway-hailuo3`, `runway-wan3` and `runway-wan3-prime`, mapped to API models through `RUNWAY_API_MODEL`.
+  - Aspect ratios 16:9 and 9:16, durations per model, and `RunwayVideoSettings` {resolution, draft, audio}.
+  - `effectiveRunwayResolution` falls back to the model's default.
+- `useRunwayVideo` and `RunwayVideoControls`: one generic options panel (`RunwayModelOptions`) with resolution (only priced resolutions), "Generate audio" for WAN and Seedance, and draft for Seedance. Every Runway model now gets an exact cost estimate.
+- `VideoGenerationWorkspace.tsx`: 4 new `case` labels, the options component renamed, and `generatedBy` kept for every Runway model.
+- `App.tsx`: the 5 hard-coded Runway rate rows were replaced by `...runwayVideoCostRates(withMargin)` plus one import.
+- Verified:
+  - Tests 13/13 (request + pricing); `tsc -p tsconfig.build.json` clean.
+  - In Electron (throwaway profile, Vite dev): all 6 Runway models are listed, each shows the right resolutions, toggles, durations and cost.
+  - Generate was run with `fetch` stubbed in the page for Kling 4.0 1080p, MiniMax H3 2K and WAN Prime 480p with audio off. It sent the expected bodies to `/v1/text_to_video` and finished the flow.
+- Not done: a real call with a key.
+
+### Keyframes or references for Runway models (commit `2cd5f4f`, pushed to fork main 2026-12-08)
+
+- Rule from Runway's docs: Seedance 2.5, MiniMax H3 and WAN 3.0/Prime take keyframes (first/last) OR unpositioned reference images, never both in one request. MiniMax H3 reference audio also works only with references. Only Kling 4.0 takes keyframes and references together (10 images total). Gen-4.5 takes a start frame only.
+- `runwayVideoRequest.ts` adds `runwayImageModes` ('start-only' | 'choose' | 'both'), `runwayUsesEndFrame`, `runwayUsesReferences` and `pickRunwayImages`. In reference mode the start frame becomes the first reference; the start frame is never sent twice.
+- `useRunwayImageMode` (in `useRunwayVideo.ts`) holds the mode. `RunwayModelOptions` shows a "Keyframes / References" choice for 'choose' models and a note for Kling 4.0.
+- `VideoGenerationWorkspace.tsx`:
+  - The existing "Storyboard References" panel and End Frame readiness row are reused, gated by the mode.
+  - Runway generate gets `endImage` and `referenceImages`.
+  - The end-frame prompt hint is skipped when a Runway model sends no end frame.
+- Verified:
+  - Tests 39/39 (Runway related) and `tsc` clean.
+  - In Electron with Runway stubbed: WAN and H3 keyframe mode sent first+last on image_to_video with no references. WAN and Seedance reference mode sent the start frame plus library images as `references` on text_to_video, with no end frame or end hint. Kling 4.0 sent first+last plus references. Gen-4.5 sent the start frame only.
+- Not done: reference audio/video passthrough; Filming (task 3), which the user says needs more design.
+
+## Filming → Advanced window and Runway in Filming (2026-12-08, commit `8a18872`, pushed to fork main)
+
+Request: keep the shot card, add an "Advanced" icon below "Film Shot" that opens a floating window with everything prefilled (labelled character/outfit/location/prop references you can change by upload or library, model parameters, Prompt, Motion Prompt, camera preset) and a read-only, live "Final prompt". User choices: per-shot override; every Filming model.
+
+- New `src/utils/filmingShotSettings.ts`: `FilmingModelSettings` (model, duration, LTX, P-Video, Kling, Veo and Runway options), `mergeFilmingSettings`/`pruneFilmingOverride` (a shot stores only differences), `filmingModelFlags` (reference limits, end/start frame use, Runway image mode), `filmingSettingControls` (the options shown per model).
+- New `src/utils/filmingShotReferences.ts`: labelled references (`ShotFilmingReference`: role, purpose, source, enabled), `buildAutoShotReferences` (Concept cast sheet/base image, selected outfit, location view for the camera yaw, props, then Context and Burst references), `selectFilmingReferenceImages`, `buildReferenceImagesLine` ("REFERENCE IMAGES: Image 1 = start frame (…); Image 2 = Mara (…)").
+- `types.ts`: `ShotPrompt.filmingOverride` and `ShotPrompt.filmingReferences`.
+- New `src/components/filming/ShotAdvancedWindow.tsx`: draggable floating window (Esc closes): model (or "Project model"), duration, model options, prompt, motion prompt + Generate, camera preset, start/end frame (upload, library, clear; the storyboard frame is never cleared from here), motion/reference video, reference list (send toggle, label, role, purpose, replace by upload or library, add, remove, "sent as Image N" / "over the limit", reset to automatic), voiceover, read-only Final prompt with Copy, Film/Re-Film.
+- `ProjectHubWorkspace.tsx`:
+  - Runway models added to the Filming model type, list and options; Runway durations in `getVideoDurationConfig`; Runway toolbar defaults (720p, keyframes, audio on, 16:9) live in state (no toolbar UI yet; the Advanced window sets them per shot).
+  - `globalFilmingSettings` + `resolveShotFilmingSettings(shot)`; aspect, prompt-context, Kling binding and Veo element helpers take the settings.
+  - `handleGenerateShotVideo` uses the shot's settings. Prompt composition moved to `composeShotFilmingPrompt` and `decorateShotPromptForModel`, shared with `previewShotFilmingPrompt` (the Final prompt). The end-frame sentence is added only when the model really sends the end frame (`shotSendsEndFrame`).
+  - Behaviour change: Seedance Omni, MiniMax H3 and PixVerse now receive the shot's labelled Concept references (before: only start frame + Context/Burst/Gemini references), and Seedance Omni also gets the REFERENCE IMAGES line (H3 already had one).
+  - Runway dispatch via `generateRunwayVideo` (keyframes/references per mode; Kling 4.0 frames + references ≤ 10).
+  - Shot card uses the shot's model for readiness and shows a model badge when overridden; Advanced button below Film Shot and next to Re-Film. `mediaItems` prop added (App passes it) for the library picker (Concept, Storyboard frames, media library images).
+- `runwayService.ts`: missing-key message no longer says "Runway Ruby".
+- Verified:
+  - `node --test` on filmingShot + Runway + angle tests: 23/23. `tsc -p tsconfig.build.json` clean. `npm test`: 81 failures, the same pre-existing native/Windows set.
+  - Electron (Vite dev, throwaway profile, state seeded through the React props, Runway `fetch` stubbed): window opens prefilled (Mara sheet, Mara · Rain coat, Harbor, Lantern); Veo preview shows element hints. WAN 3.0 references mode: Final prompt equals the sent `promptText`, 4 references sent (start frame + 3, outfit unticked), `/v1/text_to_video`, card badge "Runway WAN 3.0". Kling 4.0 with an end frame from the library: `/v1/image_to_video`, first+last + 3 references. Back to project model clears the override and badge. Kling v3 FAL shows its options. Bug found and fixed: Seedance Omni preview claimed an end frame (Higgsfield hosts that id, so the catalog rule fired); explicit model branches now win.
+- Not done / open: real Runway call; Runway reference audio/video; how Kling 4.0 wants references named in the prompt (we send "Image 1 = Mara …" for its references only); magi-2 with a motion video still says an end frame is used.
+
+### Seedance draft → 1080p upscale in Filming (2026-12-08, commit `8a18872`, pushed to fork main)
+
+User: the Advanced window had no draft option for Seedance; the workflow should be "draft a shot, then upscale to 1080p". Only Runway Seedance 2.5 has a draft (480p preview + `draftTaskId` enhancement to 1080p within 7 days); the FAL Seedance models have none.
+
+- `filmingShotSettings.ts`: `runwayDraft` setting, shown as a toggle for `runway-seedance25` only.
+- `runwayVideoModels.ts`: `runwayDraftTaskId(item)`, `RUNWAY_DRAFT_TTL_MS`, `enhanceRunwayDraftTask(taskId, duration, projectPath, onStatus)` (`enhanceRunwayDraft` now uses it).
+- `types.ts`: `ShotPrompt.runwayDrafts` (take URL, task id, duration, createdAt, upscaledUrl) and `isUpscalingDraft`.
+- `ProjectHubWorkspace.tsx`: Filming sends `draft: filming.runwayDraft`; draft takes are recorded on the shot; `shotDraftTake` / `handleUpscaleShotDraft` upscale the shown draft take and add the 1080p result as the newest, selected take. Shot card shows "DRAFT 480p" and "Upscale to 1080p" (or Upscaling…, Upscaled, Draft expired). New Runway panel in the Filming toolbar (aspect, resolution, images mode, audio, Draft) built from `filmingSettingControls`, which closes the "no toolbar UI for Runway defaults" item.
+- `ShotAdvancedWindow.tsx`: Film button reads "Film draft (480p)" when drafting; "Upscale draft to 1080p" button in the footer when the shown take is a draft.
+- Verified: `tsc` clean; filmingShot + Runway tests 21/21. Electron with Runway stubbed: Seedance draft sent `/v1/image_to_video` with `draft: true`; card showed DRAFT 480p + Upscale; upscale sent `/v1/text_to_video` `{model: seedance2_5, draftTaskId}` with the draft's task id; the 1080p take became v2; going back to v1 shows "Upscaled". Toolbar panel: Seedance shows Images/audio/Draft, Kling 4.0 aspect + resolution; the project Draft default drives the window's Film label.
+- Open: draft prices are still unverified (20 credits/s assumed); the Continuity auto-refine (if on) reviews the 480p draft; no "upscale all drafts" batch action yet.
+
+## Current request: character voices from ElevenLabs or Runway (planning only, 2026-12-08)
+
+User wants: a provider choice (ElevenLabs or Runway) for a character's voice, in a new modal that lists voices with each provider's key, plays them, and assigns provider + id. Filming must then use the right provider. Later, a separate task in Create for creating voices (prompt, reference audio). The user asked for a plan only, so no code has changed.
+
+Findings:
+- The character card (`ProjectHubWorkspace.tsx` ~17460) has "ElevenLabs Voice List" + Fetch Voices, a name dropdown and free-text voice id / model id / output format inputs. These are stored as `Reference.elevenLabsVoiceId/ModelId/OutputFormat` (`types.ts` 1428). It cannot play voices.
+- Filming uses the voice only in `handleGenerateShotVoiceover` (~7105), which calls `generateSpeechWithElevenLabs`. The result is `shot.voiceoverUrl`, which goes to the audio-driven video models. No video model takes a voice id, and Runway's video endpoints have no voice parameter. Kling "Voice IDs" are separate and Kling-native.
+- Other ElevenLabs TTS callers: AvatarWorkspace, SoundBrowser, MusicAssistantPanel, the App.tsx TTS effect and the MCP avatar/edit tools.
+- Runway (openapi.json, 2026-12-08):
+  - `GET /v1/voices` lists the org's custom voices (status, previewUrl), paged.
+  - There are 49 presets (enum in the TTS schema). No endpoint lists them and they have no preview.
+  - `POST /v1/text_to_speech` returns a task. eleven_v4, v4_turbo, v3 and multilingual_v2 take `{type:'runway-preset',presetId}` or `{type:'custom',id}`. seed_audio takes a reference audio.
+  - `POST /v1/voices` creates a voice from a text prompt (eleven_ttv_v3) or an audio sample (10 s–5 min). `/v1/voices/preview` auditions a prompt. PATCH and DELETE also exist.
+  - Prices: eleven_v4 2.2 credits per 1k characters (5 after 2026-10-12); v3 and multilingual 1 credit per 50 characters. Voice creation is not priced.
+  - ElevenLabs voice ids do not work on Runway, so a voice is (provider, id).
+- The browser Runway proxy (`api/runway/proxy.js`) allows only the video paths, so it would need the voices and TTS paths.
+
+### Phase 1 done (commit `66ba70d`, pushed to fork main): voice provider choice in Project Hub
+
+User decisions:
+1. Keep writing the old ElevenLabs fields.
+2. Runway preset samples are generated on demand, after the warning "This will spend one Runway credit to generate a sample of X. Are you sure?" with Yes/No.
+3. Add a project default voice (provider + voice).
+4. Project Hub only; the other ElevenLabs pickers come later (Avatar, Sound, Music, the TTS effect, MCP tools). This is noted in memory.
+
+- New `src/utils/characterVoice.ts` (pure, with tests):
+  - `CharacterVoice` {provider, id, kind preset|custom, name, modelId, outputFormat, settings}.
+  - `RUNWAY_PRESET_VOICES` (49) and `RUNWAY_TTS_MODELS` (eleven_v4, v4_turbo, v3, multilingual_v2, with limits and credits).
+  - `resolveCharacterVoice` (the new field, else the old elevenLabs* fields).
+  - `characterVoicePatch` (an ElevenLabs voice also writes the old fields; other voices clear them).
+  - `describeVoice`, `buildRunwaySpeechBody` (preset/custom voice, clamped settings, per-model text limits) and `estimateRunwaySpeechCredits`.
+  - `normalizeElevenLabsVoices`, `normalizeRunwayVoices` (custom voices with status, then presets).
+- `runwayService.ts`: `listRunwayVoices` (GET /voices, paged) and `generateSpeechWithRunway` (POST /text_to_speech, task polling, usage).
+- New `src/services/characterVoiceService.ts`: `hasVoiceProviderKey`, `listVoices`, `speakWithVoice` (Runway output copied into the project via `keepRunwayVideo`; no voice = ElevenLabs default), and preset sample caching (`cachedPresetSample`/`generatePresetSample`/`forgetPresetSample`). Samples are kept for the session; file URLs saved in a project folder are also stored in localStorage `runway_preset_voice_samples`.
+- `api/runway/proxy.js` (browser build) now allows `/text_to_speech` (POST) and `/voices?…` (GET).
+- New `src/components/voices/VoicePickerModal.tsx`:
+  - ElevenLabs | Runway tabs, with a key-missing notice.
+  - Search, Refresh, ▶ play/stop. Runway lists "Your Runway voices" (processing or failed ones cannot be selected) and "Runway presets".
+  - The credit confirmation for preset samples.
+  - Manual id entry. ElevenLabs model and output format. Runway model plus stability/similarity/style/speed/language.
+  - "Try a line" with a cost hint.
+  - Assign, Cancel and Clear.
+- `types.ts`: `ReferenceItem.voice`, `StoryBible.defaultVoice`.
+- `ProjectHubWorkspace.tsx`:
+  - The character card's ElevenLabs list and inputs are replaced by a "Voice" row with "Choose voice…".
+  - "Project voice: …" button next to the Characters heading.
+  - Voiceovers use `speakWithVoice(resolveShotVoiceoverVoice(shot))`: the character's voice, else the project voice, else the ElevenLabs default.
+  - The Storyboard voiceover heading and the Filming Advanced window show the voice.
+  - Behaviour change: Voice Changer left unset now counts as on, matching the checkbox (before, generation treated it as off).
+- Verified:
+  - `tsc` clean. New tests 6/6 (29/29 with the filming, Runway and avatar tests).
+  - `npm test` 1291/1373: the same 81 native/Windows failures.
+  - Electron with both APIs stubbed:
+    - The old elevenLabsVoiceId shows as "legacy-voice-1 · ElevenLabs".
+    - Runway tab: GET /v1/voices?limit=100, then custom voices (processing not selectable) and presets.
+    - Preset ▶ asks; No sends nothing; Yes sends eleven_v4 with runway-preset Maya. A second ▶ replays without a request.
+    - The project voice was set to Maya. Mara → ElevenLabs Anna, then → Runway custom Narrator with eleven_v3 and speed 1.1; the test line sent exactly that.
+    - Storyboard voiceovers: Mara used the custom voice (eleven_v3, speed 1.1) and Tom the project preset Maya. Tom with ElevenLabs Anna went to /v1/text-to-speech/el-anna with eleven_v3.
+- Open:
+  - No real Runway or ElevenLabs call yet.
+  - In dev, React StrictMode fetches the ElevenLabs list twice when the window opens.
+  - Runway custom-voice preview URLs are signed and expire; they are only shown in the list, never stored.
+  - Phase 2 (Make Voice workspace) and the other ElevenLabs pickers are still to do.
