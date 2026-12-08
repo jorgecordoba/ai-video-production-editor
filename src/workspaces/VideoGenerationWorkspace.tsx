@@ -5,7 +5,7 @@ import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayVideo } from '../hooks/useRunwayVideo';
-import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwaySeedanceOptions } from '../components/RunwayVideoControls';
+import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwayModelOptions } from '../components/RunwayVideoControls';
 import {
   generateVideoWithSeedance,
   generateVideoWithWanI2V,
@@ -1172,8 +1172,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || seedanceStoryboardReference), durationSeconds: normalizedDurationSeconds });
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       switch (resolvedModelId) {
-        case 'runway-seedance25':
         case 'runway-gen45':
+        case 'runway-seedance25':
+        case 'runway-kling4':
+        case 'runway-hailuo3':
+        case 'runway-wan3':
+        case 'runway-wan3-prime':
           item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, aspectRatio, duration: normalizedDurationSeconds });
           break;
         case 'veo-fast':
@@ -1543,7 +1547,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           throw new Error('Unsupported model selection.');
       }
 
-      const itemWithMeta = { ...item, generatedBy: resolvedModelId === 'runway-seedance25' ? item.generatedBy : modelOption?.label };
+      const itemWithMeta = { ...item, generatedBy: isRunwayVideoModel(resolvedModelId) ? item.generatedBy : modelOption?.label };
       onAddGeneratedMedia(itemWithMeta);
       setGenerated((prev) => [itemWithMeta, ...prev].slice(0, 12));
       setStatus('Video generated and added to your project.');
@@ -1863,7 +1867,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </optgroup>
                 </select>
               </div>
-              <RunwaySeedanceOptions runway={runway} />
+              <RunwayModelOptions runway={runway} />
               <div className="video-model-summary">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>

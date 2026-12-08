@@ -1,16 +1,21 @@
 import { useMemo, useState } from 'react';
 import type { MediaItem } from '../types';
-import type { RunwaySeedanceResolution } from '../services/runwayService';
+import type { RunwayResolution } from '../services/runwayService';
 import {
+  effectiveRunwayResolution,
   enhanceRunwayDraft,
-  estimateRunwaySeedanceCost,
+  estimateRunwayCost,
   generateRunwayVideo,
-  runwaySeedanceCostDetail,
+  isRunwayVideoModel,
+  runwayCostDetail,
+  runwayHasAudioToggle,
+  runwayHasDraft,
+  runwayResolutionOptions,
   type RunwayGenerateRequest,
   type RunwayVideoModelId,
 } from '../services/runwayVideoModels';
 
-/** Runway state and actions for the Video workspace (Seedance resolution/draft, cost, generate, enhance). */
+/** Runway state and actions for the Video workspace (resolution, draft, audio, cost, generate, enhance). */
 export const useRunwayVideo = ({
   modelId,
   durationSeconds,
@@ -26,20 +31,27 @@ export const useRunwayVideo = ({
   setIsGenerating: (value: boolean) => void;
   onAdd: (item: MediaItem) => void;
 }) => {
-  const [resolution, setResolution] = useState<RunwaySeedanceResolution>('720p');
+  const [pickedResolution, setResolution] = useState<RunwayResolution>('720p');
   const [draft, setDraft] = useState(false);
-  const seedance = useMemo(() => ({ resolution, draft }), [resolution, draft]);
-  const isSeedance = modelId === 'runway-seedance25';
+  const [audio, setAudio] = useState(true);
+  const runwayModel = isRunwayVideoModel(modelId) ? modelId : null;
+  // One picked resolution is kept across models; each model uses it if it can, else its default.
+  const resolution = runwayModel ? effectiveRunwayResolution(runwayModel, pickedResolution) : pickedResolution;
+  const settings = useMemo(() => ({ resolution, draft, audio }), [resolution, draft, audio]);
 
-  /** Null unless Seedance is selected: its price depends on resolution and draft mode. */
+  const resolutionOptions = runwayModel ? runwayResolutionOptions(runwayModel) : [];
+  const hasDraft = runwayModel ? runwayHasDraft(runwayModel) : false;
+  const hasAudioToggle = runwayModel ? runwayHasAudioToggle(runwayModel) : false;
+
+  /** Null for non-Runway models: Runway prices depend on resolution and draft mode. */
   const costEstimate = useMemo(
-    () => (isSeedance ? estimateRunwaySeedanceCost(seedance, durationSeconds) : null),
-    [durationSeconds, isSeedance, seedance],
+    () => (runwayModel ? estimateRunwayCost(runwayModel, settings, durationSeconds) : null),
+    [durationSeconds, runwayModel, settings],
   );
-  const costDetail = (unitSummary: string) => (isSeedance ? runwaySeedanceCostDetail(seedance, unitSummary) : null);
+  const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 
   const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'aspectRatio' | 'duration'>) =>
-    generateRunwayVideo(id, { ...request, seedance, projectPath, onStatus: setStatus });
+    generateRunwayVideo(id, { ...request, settings, projectPath, onStatus: setStatus });
 
   const enhanceDraft = async (item: MediaItem) => {
     setIsGenerating(true);
@@ -55,7 +67,13 @@ export const useRunwayVideo = ({
     }
   };
 
-  return { resolution, setResolution, draft, setDraft, isSeedance, costEstimate, costDetail, generate, enhanceDraft };
+  return {
+    resolution, setResolution, resolutionOptions,
+    draft, setDraft, hasDraft,
+    audio, setAudio, hasAudioToggle,
+    isRunway: Boolean(runwayModel),
+    costEstimate, costDetail, generate, enhanceDraft,
+  };
 };
 
 export type RunwayVideoState = ReturnType<typeof useRunwayVideo>;

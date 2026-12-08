@@ -1,5 +1,6 @@
 
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
+import { runwayVideoCostRates } from './services/runwayVideoPricing';
 import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
 import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -486,13 +487,8 @@ const DEFAULT_COST_RATES: CostRate[] = [
     { id: 'sonauto-audio', provider: 'sonauto', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'clip', label: 'Sonauto Song (estimated/track)' },
     { id: 'xai-image', provider: 'xai', kind: 'image', unitCost: withMargin(0.07), unitLabel: 'image', label: 'xAI Grok Image (avg)' },
     { id: 'xai-video', provider: 'xai', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'xAI Grok Video (avg/sec)' },
-    // Runway Gen-4.5 and Seedance 2.5 prices below are unverified as of 2026-12-07:
-    // verify against https://docs.dev.runwayml.com/guides/pricing/ before relying on them.
-    { id: 'runway-gen45-video', provider: 'runway', model: 'gen4.5', kind: 'video', unitCost: withMargin(0.12), unitLabel: 'second', label: 'Runway Gen-4.5' },
-    { id: 'runway-seedance25-480p', provider: 'runway', model: 'seedance2_5:480p', kind: 'video', unitCost: withMargin(0.2), unitLabel: 'second', label: 'Runway Seedance 2.5 480p / draft' },
-    { id: 'runway-seedance25-720p', provider: 'runway', model: 'seedance2_5:720p', kind: 'video', unitCost: withMargin(0.3), unitLabel: 'second', label: 'Runway Seedance 2.5 720p' },
-    { id: 'runway-seedance25-1080p', provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', unitCost: withMargin(0.68), unitLabel: 'second', label: 'Runway Seedance 2.5 1080p' },
-    { id: 'runway-seedance25-4k', provider: 'runway', model: 'seedance2_5:4k', kind: 'video', unitCost: withMargin(1.1), unitLabel: 'second', label: 'Runway Seedance 2.5 4K' },
+    // Runway video models, one rate per model and resolution (prices in services/runwayVideoPricing.ts).
+    ...runwayVideoCostRates(withMargin),
 ];
 
 const DEFAULT_MODEL_RATES: CostRate[] = [
