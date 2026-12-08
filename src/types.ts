@@ -1752,6 +1752,14 @@ export type ShotPrompt = {
   angleKeepEverything?: boolean;
   isAngleGenerating?: boolean;
   contextReferences?: ShotContextReference[];
+  /** Filming model and options for this shot only (Advanced window); unset values use the toolbar. */
+  filmingOverride?: import('./utils/filmingShotSettings').ShotFilmingOverride;
+  /** Reference images edited in the Advanced window; unset = built from Concept and Context References. */
+  filmingReferences?: import('./utils/filmingShotReferences').ShotFilmingReference[];
+  /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
+  runwayDrafts?: Array<{ videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string }>;
+  /** A draft take is being upscaled. */
+  isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;
   previousShotContextReason?: string;
   motionPrompt?: string;

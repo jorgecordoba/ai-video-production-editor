@@ -8797,6 +8797,7 @@ function App() {
                         }}
                         apiKeyReady={apiKeyReady}
                         setApiKeyReady={setApiKeyReady}
+                        mediaItems={mediaItems}
                         setMediaItems={setMediaItems}
                         references={references}
                         setReferences={setReferences}

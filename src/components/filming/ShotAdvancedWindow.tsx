@@ -1,0 +1,432 @@
+/**
+ * Filming → Advanced: a floating window with everything one shot sends to the video model,
+ * prefilled from the project (toolbar model and settings, Concept references, frames, prompts).
+ * Changes are stored on the shot (filmingOverride, filmingReferences) and only differences from
+ * the project defaults are kept. The Final prompt is read-only and mirrors what Filming sends.
+ */
+import React, { useEffect, useRef, useState } from 'react';
+import type { ShotPrompt } from '../../types';
+import {
+  filmingModelFlags,
+  filmingSettingControls,
+  mergeFilmingSettings,
+  pruneFilmingOverride,
+  type FilmingModelSettings,
+  type FilmingSettingControl,
+} from '../../utils/filmingShotSettings';
+import {
+  FILMING_REFERENCE_ROLES,
+  purposeForReference,
+  type FilmingReferenceRole,
+  type LabelledFilmingImage,
+  type ShotFilmingReference,
+} from '../../utils/filmingShotReferences';
+
+export type LibraryImage = { url: string; label: string; group: string };
+
+type Props = {
+  shot: ShotPrompt;
+  shotLabel: string;
+  globalSettings: FilmingModelSettings;
+  modelOptions: Array<{ id: string; label: string; provider: string }>;
+  durationConfig: (model: string) => { supported: boolean; options: number[]; fallback: number };
+  runwayResolutions: (model: string) => string[];
+  /** The automatic reference list (Concept, Context and Burst references) for this shot. */
+  autoReferences: ShotFilmingReference[];
+  cameraPresets: Array<{ id: string; label: string }>;
+  /** Concept images and the project's media library, for "Library" pickers. */
+  libraryImages: LibraryImage[];
+  /** Final prompt and the labelled images, computed by Filming for the current shot state. */
+  preview: { prompt: string; images: LabelledFilmingImage[] };
+  /** Notes about what is added only at film time (continuity anchors, Gemini references). */
+  previewNotes: string[];
+  canFilm: boolean;
+  onChange: (patch: Partial<ShotPrompt>) => void;
+  onCameraPreset: (presetId: string) => void;
+  onGenerateMotionPrompt?: () => void;
+  onFilm: () => void;
+  /** The shown take is a Runway Seedance draft: its state and the upscale action. */
+  draft?: { state: 'ready' | 'upscaling' | 'upscaled' | 'expired'; onUpscale: () => void };
+  onClose: () => void;
+};
+
+const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
+  const reader = new FileReader();
+  reader.onload = () => resolve(String(reader.result));
+  reader.onerror = () => reject(reader.error || new Error('Could not read the file.'));
+  reader.readAsDataURL(file);
+});
+
+const pickFile = (accept: string) => new Promise<File | null>((resolve) => {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = accept;
+  input.onchange = () => resolve(input.files?.[0] || null);
+  input.click();
+});
+
+const SECTION = 'rounded-lg border border-gray-700/70 bg-gray-900/60 p-3 space-y-2';
+const LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
+const INPUT = 'w-full bg-gray-950 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500';
+const LINK = 'text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 disabled:text-gray-600';
+
+/** Grid of library images; picking one calls onPick. */
+const LibraryPicker: React.FC<{ images: LibraryImage[]; onPick: (image: LibraryImage) => void; onClose: () => void }> = ({ images, onPick, onClose }) => {
+  const groups = Array.from(new Set(images.map((image) => image.group)));
+  return (
+    <div className="rounded-lg border border-indigo-500/30 bg-gray-950 p-2 space-y-2" data-testid="filming-library-picker">
+      <div className="flex items-center justify-between">
+        <span className={LABEL}>Pick from library</span>
+        <button type="button" className="text-[10px] text-gray-400 hover:text-white" onClick={onClose}>Close</button>
+      </div>
+      {images.length === 0 && <div className="text-[10px] text-gray-500">No images in Concept or the media library yet.</div>}
+      <div className="max-h-56 overflow-y-auto space-y-2">
+        {groups.map((group) => (
+          <div key={group}>
+            <div className="text-[10px] text-gray-400 mb-1">{group}</div>
+            <div className="grid grid-cols-6 gap-1">
+              {images.filter((image) => image.group === group).map((image, index) => (
+                <button key={`${image.url}-${index}`} type="button" title={image.label} onClick={() => onPick(image)} className="rounded border border-gray-700 hover:border-indigo-400 overflow-hidden">
+                  <img src={image.url} alt={image.label} className="h-12 w-full object-cover" />
+                  <div className="truncate px-1 text-[9px] text-gray-300">{image.label}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};
+
+/** One image slot (start frame, end frame): preview, upload, library, clear. */
+const FrameSlot: React.FC<{
+  title: string;
+  url?: string;
+  note?: string;
+  /** False when the image is the storyboard frame, which is not cleared from here. */
+  clearable?: boolean;
+  libraryImages: LibraryImage[];
+  onSet: (url: string | undefined) => void;
+}> = ({ title, url, note, clearable = true, libraryImages, onSet }) => {
+  const [picking, setPicking] = useState(false);
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[10px] text-gray-400">{title}</span>
+        <span className="flex gap-2">
+          <button type="button" className={LINK} onClick={async () => { const file = await pickFile('image/*'); if (file) onSet(await readAsDataUrl(file)); }}>Upload</button>
+          <button type="button" className={LINK} onClick={() => setPicking((value) => !value)}>Library</button>
+          {url && clearable && <button type="button" className="text-[10px] text-gray-400 hover:text-gray-200" onClick={() => onSet(undefined)}>Clear</button>}
+        </span>
+      </div>
+      {url
+        ? <img src={url} alt={title} className="h-24 w-full rounded border border-gray-700 object-cover" />
+        : <div className="h-24 w-full rounded border border-dashed border-gray-700 text-[10px] text-gray-500 flex items-center justify-center">No {title.toLowerCase()}</div>}
+      {note && <div className="text-[10px] text-amber-300/80">{note}</div>}
+      {picking && <LibraryPicker images={libraryImages} onClose={() => setPicking(false)} onPick={(image) => { onSet(image.url); setPicking(false); }} />}
+    </div>
+  );
+};
+
+const SettingControl: React.FC<{ control: FilmingSettingControl; value: unknown; overridden: boolean; onChange: (value: unknown) => void }> = ({ control, value, overridden, onChange }) => {
+  const label = (
+    <span className={`${LABEL} flex items-center gap-1`}>
+      {control.label}
+      {overridden && <span className="text-indigo-300 normal-case tracking-normal">· this shot</span>}
+    </span>
+  );
+  if (control.type === 'toggle') {
+    return (
+      <label className="flex items-center gap-2 text-xs text-gray-200">
+        <input type="checkbox" checked={Boolean(value)} onChange={(event) => onChange(event.target.checked)} />
+        {label}
+      </label>
+    );
+  }
+  if (control.type === 'select') {
+    return (
+      <label className="block space-y-1">
+        {label}
+        <select className={INPUT} value={String(value ?? '')} onChange={(event) => {
+          const option = control.options.find((item) => String(item.value) === event.target.value);
+          onChange(option ? option.value : event.target.value);
+        }}>
+          {control.options.map((option) => <option key={String(option.value)} value={String(option.value)}>{option.label}</option>)}
+        </select>
+      </label>
+    );
+  }
+  if (control.type === 'number') {
+    return (
+      <label className="block space-y-1">
+        {label}
+        <input type="number" className={INPUT} min={control.min} max={control.max} step={control.step} value={Number(value ?? 0)} onChange={(event) => onChange(Number(event.target.value))} />
+      </label>
+    );
+  }
+  return (
+    <label className="block space-y-1">
+      {label}
+      {control.multiline
+        ? <textarea className={INPUT} rows={2} value={String(value ?? '')} placeholder={control.placeholder} onChange={(event) => onChange(event.target.value)} />
+        : <input className={INPUT} value={String(value ?? '')} placeholder={control.placeholder} onChange={(event) => onChange(event.target.value)} />}
+    </label>
+  );
+};
+
+export const ShotAdvancedWindow: React.FC<Props> = (props) => {
+  const { shot, globalSettings } = props;
+  const settings = mergeFilmingSettings(globalSettings, shot.filmingOverride);
+  const flags = filmingModelFlags(settings.videoModel, settings);
+  const controls = filmingSettingControls(settings.videoModel, props.runwayResolutions(settings.videoModel));
+  const duration = props.durationConfig(settings.videoModel);
+  const references = shot.filmingReferences ?? props.autoReferences;
+  const customReferences = Boolean(shot.filmingReferences);
+  const [position, setPosition] = useState(() => ({ x: Math.max(16, window.innerWidth - 760), y: 64 }));
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const drag = useRef<{ dx: number; dy: number } | null>(null);
+
+  useEffect(() => {
+    const move = (event: PointerEvent) => {
+      if (!drag.current) return;
+      setPosition({
+        x: Math.min(Math.max(0, event.clientX - drag.current.dx), window.innerWidth - 120),
+        y: Math.min(Math.max(0, event.clientY - drag.current.dy), window.innerHeight - 60),
+      });
+    };
+    const up = () => { drag.current = null; };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); };
+  }, []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') props.onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [props.onClose]);
+
+  const setOverride = (patch: Partial<FilmingModelSettings>) => {
+    const next = { ...(shot.filmingOverride || {}), ...patch };
+    (Object.keys(patch) as Array<keyof FilmingModelSettings>).forEach((key) => { if (patch[key] === undefined) delete next[key]; });
+    props.onChange({ filmingOverride: pruneFilmingOverride(globalSettings, next) });
+  };
+  const setReferences = (next: ShotFilmingReference[]) => props.onChange({ filmingReferences: next });
+  const updateReference = (id: string, patch: Partial<ShotFilmingReference>) =>
+    setReferences(references.map((ref) => (ref.id === id ? { ...ref, ...patch } : ref)));
+  const addReference = (url: string, label: string, source: ShotFilmingReference['source']) =>
+    setReferences([...references, { id: `${source}-${Date.now()}`, url, label, role: 'other', source }]);
+
+  const sentUrls = new Set(props.preview.images.map((image) => image.url));
+  const modelLabel = props.modelOptions.find((option) => option.id === settings.videoModel)?.label || settings.videoModel;
+  const projectModelLabel = props.modelOptions.find((option) => option.id === globalSettings.videoModel)?.label || globalSettings.videoModel;
+  const usesMotionReference = settings.videoModel === 'kling-v2.6-motion-control' || settings.videoModel === 'kling-o3-pro-fal'
+    || settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal' || settings.videoModel === 'magi-2';
+  const startFrameUrl = shot.startFrameUrl || shot.imageUrl;
+
+  return (
+    <div
+      role="dialog"
+      aria-label={`Advanced filming settings for shot ${props.shotLabel}`}
+      data-testid="shot-advanced-window"
+      className="fixed z-[200] w-[min(740px,calc(100vw-16px))] max-h-[88vh] flex flex-col rounded-xl border border-indigo-500/40 bg-gray-900 shadow-2xl shadow-black/60"
+      style={{ left: position.x, top: position.y }}
+    >
+      <div
+        className="flex items-center justify-between gap-3 px-4 py-2 border-b border-gray-700 cursor-move select-none"
+        onPointerDown={(event) => {
+          if ((event.target as HTMLElement).closest('button')) return;
+          drag.current = { dx: event.clientX - position.x, dy: event.clientY - position.y };
+        }}
+      >
+        <div>
+          <div className="text-sm font-bold text-white">Shot {props.shotLabel} · Advanced</div>
+          <div className="text-[10px] text-gray-400">{modelLabel}{shot.filmingOverride?.videoModel ? ' (this shot)' : ' (project model)'}</div>
+        </div>
+        <button type="button" aria-label="Close" className="text-gray-400 hover:text-white text-lg leading-none px-2" onClick={props.onClose}>×</button>
+      </div>
+
+      <div className="overflow-y-auto p-4 space-y-3">
+        {/* Model */}
+        <section className={SECTION}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <label className="block space-y-1">
+              <span className={LABEL}>Video model</span>
+              <select className={INPUT} data-testid="advanced-model" value={shot.filmingOverride?.videoModel || ''} onChange={(event) => setOverride({ videoModel: event.target.value || undefined })}>
+                <option value="">Project model ({projectModelLabel})</option>
+                {Array.from(new Set(props.modelOptions.map((option) => option.provider))).map((provider) => (
+                  <optgroup key={provider} label={provider}>
+                    {props.modelOptions.filter((option) => option.provider === provider).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                  </optgroup>
+                ))}
+              </select>
+            </label>
+            <label className="block space-y-1">
+              <span className={LABEL}>Duration {shot.filmingOverride?.durationSeconds !== undefined && <span className="text-indigo-300 normal-case tracking-normal">· this shot</span>}</span>
+              {duration.supported ? (
+                <select className={INPUT} value={String(settings.durationSeconds)} onChange={(event) => setOverride({ durationSeconds: Number(event.target.value) })}>
+                  {!duration.options.includes(settings.durationSeconds) && <option value={String(settings.durationSeconds)}>{settings.durationSeconds} s (snaps to {duration.options.reduce((best, value) => (Math.abs(value - settings.durationSeconds) < Math.abs(best - settings.durationSeconds) ? value : best), duration.options[0])} s)</option>}
+                  {duration.options.map((seconds) => <option key={seconds} value={seconds}>{seconds} s</option>)}
+                </select>
+              ) : <div className="text-xs text-gray-400 py-2">Fixed by the model ({duration.fallback} s)</div>}
+            </label>
+          </div>
+          {controls.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {controls.map((control) => (
+                <SettingControl key={control.key} control={control} value={settings[control.key]} overridden={shot.filmingOverride?.[control.key] !== undefined}
+                  onChange={(value) => setOverride({ [control.key]: value } as Partial<FilmingModelSettings>)} />
+              ))}
+            </div>
+          )}
+          {shot.filmingOverride && (
+            <button type="button" className={LINK} onClick={() => props.onChange({ filmingOverride: undefined })}>Use the project model and settings</button>
+          )}
+        </section>
+
+        {/* Prompts */}
+        <section className={SECTION}>
+          <label className="block space-y-1">
+            <span className={LABEL}>Prompt</span>
+            <textarea className={`${INPUT} font-mono text-indigo-200`} rows={2} value={shot.prompt}
+              onChange={(event) => props.onChange({ prompt: event.target.value, continuityRefinedPrompt: undefined, continuityRefinementSummary: undefined, continuityRefinementPasses: undefined, continuityReview: undefined })} />
+          </label>
+          <div className="space-y-1">
+            <div className="flex items-center justify-between">
+              <span className={LABEL}>Motion prompt</span>
+              {props.onGenerateMotionPrompt && (
+                <button type="button" className={LINK} disabled={shot.motionPromptIsGenerating} onClick={props.onGenerateMotionPrompt}>
+                  {shot.motionPromptIsGenerating ? 'Generating…' : shot.motionPrompt ? 'Regenerate' : 'Generate'}
+                </button>
+              )}
+            </div>
+            <textarea className={INPUT} rows={4} data-testid="advanced-motion-prompt" value={shot.motionPrompt || ''} placeholder="Written automatically when you film; Generate writes it now."
+              onChange={(event) => props.onChange({ motionPrompt: event.target.value, filmingContinuityRefinedPrompt: undefined, filmingContinuityRefinementSummary: undefined, filmingContinuityRefinementPasses: undefined, continuityReview: undefined })} />
+            {shot.filmingContinuityRefinedPrompt && <div className="text-[10px] text-fuchsia-300">A continuity-refined prompt is in use; editing the motion prompt clears it.</div>}
+          </div>
+          <label className="block space-y-1">
+            <span className={LABEL}>Camera movement preset</span>
+            <select className={INPUT} value={shot.cameraMovementPreset || 'none'} onChange={(event) => props.onCameraPreset(event.target.value)}>
+              {props.cameraPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
+            </select>
+          </label>
+          {shot.burstFrame?.prompt?.trim() && <div className="text-[10px] text-amber-300">This shot has a Burst Frame prompt: Filming sends it verbatim instead of the motion prompt.</div>}
+        </section>
+
+        {/* Frames */}
+        <section className={SECTION}>
+          <div className="flex items-center justify-between">
+            <span className={LABEL}>Frames</span>
+            {flags.isTextOnlyVideoModel && <span className="text-[10px] text-gray-500">Text-only model: frames are not sent</span>}
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <FrameSlot title="Start frame" url={startFrameUrl} clearable={Boolean(shot.startFrameUrl)} libraryImages={props.libraryImages}
+              note={!flags.isTextOnlyVideoModel && !flags.usesStartFrame && startFrameUrl ? 'References mode: sent as Image 1, not as a keyframe.' : shot.startFrameUrl ? undefined : shot.imageUrl ? 'Storyboard frame' : undefined}
+              onSet={(url) => props.onChange({ startFrameUrl: url })} />
+            <FrameSlot title="End frame" url={shot.endFrameUrl} libraryImages={props.libraryImages}
+              note={shot.endFrameUrl && !flags.usesEndFrame ? 'This model or mode does not send an end frame.' : undefined}
+              onSet={(url) => props.onChange({ endFrameUrl: url })} />
+          </div>
+          {usesMotionReference && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] text-gray-400">Motion / reference video</span>
+                <span className="flex gap-2">
+                  <button type="button" className={LINK} onClick={async () => { const file = await pickFile('video/*'); if (file) props.onChange({ motionReferenceUrl: URL.createObjectURL(file) }); }}>Upload</button>
+                  {shot.motionReferenceUrl && <button type="button" className="text-[10px] text-gray-400 hover:text-gray-200" onClick={() => props.onChange({ motionReferenceUrl: undefined })}>Clear</button>}
+                </span>
+              </div>
+              {shot.motionReferenceUrl && <video src={shot.motionReferenceUrl} controls className="h-24 w-full rounded border border-gray-700 object-cover" />}
+            </div>
+          )}
+        </section>
+
+        {/* References */}
+        <section className={SECTION}>
+          <div className="flex items-center justify-between gap-2">
+            <span className={LABEL}>Reference images {customReferences ? '(edited for this shot)' : '(from Concept and Context)'}</span>
+            <span className="flex gap-2">
+              <button type="button" className={LINK} onClick={async () => { const file = await pickFile('image/*'); if (file) addReference(await readAsDataUrl(file), file.name.replace(/\.[^.]+$/, ''), 'upload'); }}>Upload</button>
+              <button type="button" className={LINK} onClick={() => setPickingFor(pickingFor === 'add' ? null : 'add')}>Add from library</button>
+              {customReferences && <button type="button" className="text-[10px] text-gray-400 hover:text-gray-200" onClick={() => props.onChange({ filmingReferences: undefined })}>Reset to automatic</button>}
+            </span>
+          </div>
+          <div className="text-[10px] text-gray-400">
+            {flags.referenceImageLimit > 0
+              ? `${modelLabel} takes up to ${flags.referenceImageLimit} reference images${flags.runwayChoosesImageMode ? ' in references mode' : ''}. The label and purpose tell the model what each image is for.`
+              : flags.runwayChoosesImageMode
+                ? 'Keyframes mode: references are not sent. Switch Images to References above to send them.'
+                : `${modelLabel} does not take separate reference images; the list is kept for models that do.`}
+          </div>
+          {pickingFor === 'add' && <LibraryPicker images={props.libraryImages} onClose={() => setPickingFor(null)} onPick={(image) => { addReference(image.url, image.label, 'library'); setPickingFor(null); }} />}
+          {references.length === 0 && <div className="text-[10px] text-gray-500">No references: add cast, locations or props in Concept, or upload here.</div>}
+          <div className="space-y-2">
+            {references.map((ref) => {
+              const sentIndex = props.preview.images.findIndex((image) => image.url === ref.url);
+              return (
+                <div key={ref.id} data-testid="advanced-reference" className={`flex gap-2 rounded border p-2 ${ref.enabled === false ? 'border-gray-800 opacity-60' : 'border-gray-700'}`}>
+                  <img src={ref.url} alt={ref.label} className="h-16 w-16 flex-shrink-0 rounded object-cover border border-gray-700" />
+                  <div className="flex-grow space-y-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <input type="checkbox" aria-label={`Send ${ref.label}`} checked={ref.enabled !== false} onChange={(event) => updateReference(ref.id, { enabled: event.target.checked })} />
+                      <input className={`${INPUT} py-1`} value={ref.label} aria-label="Label" onChange={(event) => updateReference(ref.id, { label: event.target.value })} />
+                      <select className={`${INPUT} py-1 w-32`} value={ref.role} aria-label="Role" onChange={(event) => updateReference(ref.id, { role: event.target.value as FilmingReferenceRole })}>
+                        {FILMING_REFERENCE_ROLES.map((role) => <option key={role.value} value={role.value}>{role.label}</option>)}
+                      </select>
+                    </div>
+                    <input className={`${INPUT} py-1`} value={ref.purpose ?? ''} placeholder={purposeForReference({ role: ref.role })} aria-label="Purpose" onChange={(event) => updateReference(ref.id, { purpose: event.target.value || undefined })} />
+                    <div className="flex items-center gap-3 text-[10px]">
+                      <span className="text-gray-500">{ref.source}</span>
+                      {sentIndex >= 0 ? <span className="text-emerald-300">sent as Image {sentIndex + 1}</span> : ref.enabled !== false && flags.referenceImageLimit > 0 && <span className="text-amber-300">over the limit, not sent</span>}
+                      <button type="button" className={LINK} onClick={async () => { const file = await pickFile('image/*'); if (file) updateReference(ref.id, { url: await readAsDataUrl(file), source: 'upload' }); }}>Replace</button>
+                      <button type="button" className={LINK} onClick={() => setPickingFor(pickingFor === ref.id ? null : ref.id)}>Library</button>
+                      <button type="button" className="text-gray-400 hover:text-red-300" onClick={() => setReferences(references.filter((item) => item.id !== ref.id))}>Remove</button>
+                    </div>
+                    {pickingFor === ref.id && <LibraryPicker images={props.libraryImages} onClose={() => setPickingFor(null)} onPick={(image) => { updateReference(ref.id, { url: image.url, source: 'library' }); setPickingFor(null); }} />}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {sentUrls.size > 0 && props.preview.images[0]?.isStartFrame && <div className="text-[10px] text-gray-400">Image 1 is the start frame.</div>}
+        </section>
+
+        {/* Voiceover */}
+        {(shot.voiceoverUrl || flags.requiresShotAudio) && (
+          <section className={SECTION}>
+            <span className={LABEL}>Voiceover</span>
+            {shot.voiceoverUrl ? <audio src={shot.voiceoverUrl} controls className="w-full h-8" /> : <div className="text-[10px] text-red-300">This model needs the shot's voiceover; add it in Voice.</div>}
+            <div className="text-[10px] text-gray-400">{flags.supportsAudioDrivenFilmingModel ? 'Sent to the model with the shot.' : 'Not sent to this model.'}</div>
+          </section>
+        )}
+
+        {/* Final prompt */}
+        <section className={SECTION}>
+          <div className="flex items-center justify-between">
+            <span className={LABEL}>Final prompt (read-only)</span>
+            <button type="button" className={LINK} disabled={!props.preview.prompt} onClick={() => { void navigator.clipboard?.writeText(props.preview.prompt); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy'}</button>
+          </div>
+          <textarea readOnly data-testid="advanced-final-prompt" className={`${INPUT} font-mono text-[11px] text-gray-200`} rows={8} value={props.preview.prompt || 'No motion prompt yet: Filming writes one when you film, or press Generate above.'} />
+          {props.previewNotes.map((note) => <div key={note} className="text-[10px] text-gray-500">{note}</div>)}
+        </section>
+      </div>
+
+      <div className="flex items-center justify-end gap-2 border-t border-gray-700 px-4 py-2">
+        {props.draft && (
+          <button type="button" data-testid="advanced-upscale-draft" className="text-xs px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-600 disabled:bg-gray-700 disabled:text-gray-400 mr-auto" disabled={props.draft.state !== 'ready'} onClick={props.draft.onUpscale}
+            title="Runway re-renders this 480p draft at 1080p (billed separately, within 7 days of the draft)">
+            {props.draft.state === 'upscaling' ? 'Upscaling…' : props.draft.state === 'upscaled' ? 'Draft upscaled to 1080p' : props.draft.state === 'expired' ? 'Draft expired (7 days)' : 'Upscale draft to 1080p'}
+          </button>
+        )}
+        <button type="button" className="text-xs px-3 py-1.5 rounded bg-gray-800 text-gray-200 hover:bg-gray-700" onClick={props.onClose}>Close</button>
+        <button type="button" data-testid="advanced-film" className="text-xs px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-gray-700 disabled:text-gray-400" disabled={!props.canFilm || shot.isFilming} onClick={props.onFilm}>
+          {shot.isFilming ? 'Filming…' : `${shot.videoUrl ? 'Re-Film' : 'Film'} ${settings.videoModel === 'runway-seedance25' && settings.runwayDraft ? 'draft (480p)' : 'shot'}`}
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export default ShotAdvancedWindow;

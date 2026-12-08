@@ -160,9 +160,18 @@ const DRAFT_ID_PREFIX = 'runway-seedance25-draft-';
 
 export const isRunwaySeedanceDraft = (item: MediaItem) => item.id.startsWith(DRAFT_ID_PREFIX);
 
-/** Enhance a finished Seedance draft to 1080p (billed separately) and keep a copy. */
-export const enhanceRunwayDraft = async (item: MediaItem, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
-  const taskId = item.id.slice(DRAFT_ID_PREFIX.length);
-  const enhanced = await enhanceRunwaySeedanceDraft(taskId, item.duration || 5, onStatus);
+/** The Runway task id of a Seedance draft, or null for any other video. */
+export const runwayDraftTaskId = (item: MediaItem): string | null => (isRunwaySeedanceDraft(item) ? item.id.slice(DRAFT_ID_PREFIX.length) : null);
+
+/** Runway keeps a draft upscalable for 7 days. */
+export const RUNWAY_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** Enhance a Seedance draft task to 1080p (billed separately) and keep a copy. */
+export const enhanceRunwayDraftTask = async (taskId: string, duration: number, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
+  const enhanced = await enhanceRunwaySeedanceDraft(taskId, duration, onStatus);
   return keepRunwayVideo(enhanced, projectPath);
 };
+
+/** Enhance a finished Seedance draft to 1080p (billed separately) and keep a copy. */
+export const enhanceRunwayDraft = (item: MediaItem, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> =>
+  enhanceRunwayDraftTask(item.id.slice(DRAFT_ID_PREFIX.length), item.duration || 5, projectPath, onStatus);

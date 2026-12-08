@@ -7,6 +7,10 @@ import { registerLiveCommands } from '../mcp/liveCommands';
 import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
+import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
+import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
+import { RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -79,7 +83,7 @@ import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
     ScriptIcon, MagicWandIcon, PdfIcon, UserCircleIcon, LandscapeIcon,
-    FilmIcon, CameraIcon, ListIcon, GridIcon, EditIcon, PaletteIcon, BrushIcon, ClipboardCheckIcon, SparklesIcon, BrainIcon, ApertureIcon, BoxIcon, PlayIcon, FolderIcon, ChevronLeftIcon, ChevronRightIcon, UploadIcon, TrashIcon, DownloadIcon, ClapperboardIcon, AudioIcon
+    FilmIcon, CameraIcon, ListIcon, GridIcon, EditIcon, PaletteIcon, BrushIcon, ClipboardCheckIcon, SparklesIcon, BrainIcon, ApertureIcon, BoxIcon, PlayIcon, FolderIcon, ChevronLeftIcon, ChevronRightIcon, UploadIcon, TrashIcon, DownloadIcon, ClapperboardIcon, AudioIcon, SettingsIcon
 } from '../components/icons';
 import logoGemini from '../assets/logos/logo_gemini_1772276093848.png';
 import logoNanabanana from '../assets/logos/logo_nanabanana_1772276159682.png';
@@ -222,6 +226,8 @@ interface ProjectHubWorkspaceProps {
     apiKeyReady: boolean;
     setApiKeyReady: (isReady: boolean) => void;
     setMediaItems: React.Dispatch<React.SetStateAction<MediaItem[]>>;
+    /** The project's media library (images are offered in Filming → Advanced). */
+    mediaItems?: MediaItem[];
     references: ReferenceItem[];
     setReferences: React.Dispatch<React.SetStateAction<ReferenceItem[]>>;
     recentProjects: RecentProject[];
@@ -542,7 +548,8 @@ type FilmingVideoModel =
     | 'wan-3.0-fal'
     | 'wan-3.0-prime-fal'
     | 'higgsfield-dop-lite'
-    | 'magi-2';
+    | 'magi-2'
+    | RunwayVideoModelId;
 type LibraryAsset = {
     id: string;
     name: string;
@@ -997,6 +1004,7 @@ const FILMING_VIDEO_MODELS: FilmingVideoModel[] = [
     ...(FAL_VIDEO_CATALOG.map((entry) => entry.id) as FilmingVideoModel[]),
     'higgsfield-dop-lite',
     'magi-2',
+    ...RUNWAY_MODEL_OPTIONS.map((option) => option.id),
 ];
 
 const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string; provider: string; icon?: string; goodFor?: string; badge?: string }> = [
@@ -1030,7 +1038,16 @@ const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string;
     ...FAL_VIDEO_CATALOG.map((entry) => ({ id: entry.id as FilmingVideoModel, label: entry.label, provider: 'FAL', goodFor: entry.goodFor, badge: entry.badge })),
     { id: 'higgsfield-dop-lite' as FilmingVideoModel, label: DOP_ENTRY.label, provider: 'Higgsfield', goodFor: DOP_ENTRY.goodFor },
     { id: 'magi-2', label: 'MAGI-2 1080p · $0.08/s (Sand AI / WaveSpeed)', provider: 'Sand AI', goodFor: 'Start frame (+ end frame) or the shot\'s motion reference (e.g. a Set Design clay/previs render); 4–30 s with audio; $0.08 per second' },
+    ...RUNWAY_MODEL_OPTIONS.map((option) => ({ id: option.id as FilmingVideoModel, label: option.label, provider: 'Runway', goodFor: `Your Runway key; ${option.hint}` })),
 ];
+
+/** Filming models with their own branch in renderVideoAttempt (checked before the FAL catalog). */
+const FILMING_MODELS_WITH_OWN_REQUEST = new Set<string>([
+    'grok-imagine-video', 'grok-imagine-i2v-fal', 'ltx-audio-to-video', 'wan-2.7-t2v-fal', 'kling-v3-pro-t2v-fal', 'seedance-1.5-pro', 'seedance-2.0-fal',
+    'seedance-2.0-omni-fal', 'seedance-2.5-i2v-fal', 'minimax-h3-reference-fal', 'seedance-2.5-omni-fal', 'seedance-2.5-t2v-fal',
+    'pixverse-c1-reference-fal', 'wan-2.2-i2v-fast', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'p-video',
+    'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2', 'aurora-fal',
+]);
 
 const PROJECT_HUB_UI_PREFS_KEY = 'project_hub_ui_prefs_v1';
 const DIRECTOR_SNAPSHOT_LIMIT = 60;
@@ -4211,6 +4228,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     setShotPrompts,
     onRoughCutReady,
     setMediaItems,
+    mediaItems,
     references,
     setReferences,
     apiKeyReady,
@@ -4392,12 +4410,21 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [veoBindConceptElements, setVeoBindConceptElements] = useState<boolean>(true);
     const [referenceLoraUrl, setReferenceLoraUrl] = useState<string>('');
     const [referenceLoraScale, setReferenceLoraScale] = useState<number>(0.75);
-    const isKlingFalVideoModel = videoModel === 'kling-o3-pro-fal' || videoModel === 'kling-v3-pro-i2v-fal' || videoModel === 'kling-v3-pro-t2v-fal';
-    const isKlingFalV3Model = videoModel === 'kling-v3-pro-i2v-fal' || videoModel === 'kling-v3-pro-t2v-fal';
-    const isTextOnlyVideoModel = videoModel === 'grok-imagine-video' || videoModel === 'seedance-2.5-t2v-fal' || videoModel === 'kling-v3-pro-t2v-fal' || videoModel === 'wan-2.7-t2v-fal' || videoModel === 'p-video';
-    const supportsAudioDrivenFilmingModel = videoModel === 'aurora-fal' || videoModel === 'ltx-audio-to-video' || videoModel === 'p-video' || videoModel === 'ltx-2.3-pro' || videoModel === 'wan-2.7-t2v-fal' || videoModel === 'wan-2.7-i2v-fal' || (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal');
-    const requiresShotAudio = videoModel === 'aurora-fal' || videoModel === 'ltx-audio-to-video';
-    const isSeedanceStoryboardPanelModel = videoModel === 'seedance-1.5-pro' || videoModel === 'seedance-2.0-fal' || videoModel === 'seedance-2.5-i2v-fal';
+    // Runway defaults for Filming; a shot can override them in its Advanced window.
+    const [runwayFilming, setRunwayFilming] = useState<Pick<FilmingModelSettings, 'runwayResolution' | 'runwayImageMode' | 'runwayAudio' | 'runwayAspectRatio' | 'runwayDraft'>>({ runwayResolution: '720p', runwayImageMode: 'keyframes', runwayAudio: true, runwayAspectRatio: '16:9', runwayDraft: false });
+    /** The toolbar's Filming settings: every shot's default (see utils/filmingShotSettings). */
+    const globalFilmingSettings: FilmingModelSettings = {
+        videoModel, durationSeconds: videoDurationSeconds,
+        ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
+        pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
+        klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingBindConceptElements, klingUseReferenceVideoForO3,
+        veoElementsText, veoBindConceptElements,
+        ...runwayFilming,
+    };
+    const resolveShotFilmingSettings = (shot: ShotPrompt): FilmingModelSettings => mergeFilmingSettings(globalFilmingSettings, shot.filmingOverride);
+    /** Shot whose Filming → Advanced window is open. */
+    const [advancedShotNumber, setAdvancedShotNumber] = useState<number | null>(null);
+    const { isKlingFalVideoModel, isKlingFalV3Model, isTextOnlyVideoModel, supportsAudioDrivenFilmingModel, requiresShotAudio, isSeedanceStoryboardPanelModel } = filmingModelFlags(videoModel, globalFilmingSettings);
     const [referenceAspectRatio, setReferenceAspectRatio] = useState<AspectRatioOption>('16:9');
     // A production format brings its frame: Microdrama storyboards in 9:16, a feature in 16:9.
     useEffect(() => {
@@ -6665,6 +6692,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         });
         return items;
     };
+    /** The shot's labelled reference list: its own edited list from the Advanced window, else the automatic one. */
+    const resolveShotFilmingReferences = (shot: ShotPrompt): ShotFilmingReference[] =>
+        shot.filmingReferences ?? buildAutoShotReferences({
+            concept: resolveShotReferenceImages(shot, shot, shot.outfitSelections),
+            context: shot.contextReferences,
+            burst: shot.burstFrame?.prompt?.trim() ? shot.burstFrame.references : undefined,
+        });
 
     const resolveOutfitSelectionsForShot = (shot: ShotPrompt, alignedShot: ShotPrompt) => {
         const shotForSelection = {
@@ -6836,16 +6870,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         LENS_PRESETS.find((preset) => preset.id === (shot.lensPresetId || lensPresetId));
     const resolveShotEffectiveAspectRatio = (shot: ShotPrompt): AspectRatioOption =>
         resolveShotLensPreset(shot)?.aspectRatioOverride || referenceAspectRatio;
-    const resolveFilmingDeliveryAspectRatio = () => {
-        if (isKlingFalVideoModel) return klingAspectRatio;
-        if (videoModel === 'ltx-2.3-fast' || videoModel === 'ltx-2.3-pro') return ltxAspectRatio;
-        if (videoModel === 'p-video') return pVideoAspectRatio;
+    const resolveFilmingDeliveryAspectRatio = (settings: FilmingModelSettings = globalFilmingSettings) => {
+        const model = settings.videoModel;
+        if (filmingModelFlags(model).isKlingFalVideoModel) return settings.klingAspectRatio;
+        if (model === 'ltx-2.3-fast' || model === 'ltx-2.3-pro') return settings.ltxAspectRatio;
+        if (model === 'p-video') return settings.pVideoAspectRatio;
+        if (isRunwayVideoModel(model)) return settings.runwayAspectRatio;
         return undefined;
     };
-    const buildFilmingAspectRatioGuidance = (shot: ShotPrompt) => {
+    const buildFilmingAspectRatioGuidance = (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
         const lensPreset = resolveShotLensPreset(shot);
         const effectiveAspectRatio = lensPreset?.aspectRatioOverride || referenceAspectRatio;
-        const deliveryAspectRatio = resolveFilmingDeliveryAspectRatio();
+        const deliveryAspectRatio = resolveFilmingDeliveryAspectRatio(settings);
         if (deliveryAspectRatio === '9:16') {
             return 'deliver as native 9:16 vertical cinema, keep the subject centered on the X-axis with disciplined headroom, favor top-to-bottom motion or centered push-ins, avoid lateral drift that clips faces or limbs, and keep critical action inside the centered safe zone';
         }
@@ -6854,8 +6890,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         return '';
     };
-    const applyFilmingAspectRatioToPrompt = (prompt: string, shot: ShotPrompt) =>
-        appendPromptClause(prompt, buildFilmingAspectRatioGuidance(shot));
+    const applyFilmingAspectRatioToPrompt = (prompt: string, shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) =>
+        appendPromptClause(prompt, buildFilmingAspectRatioGuidance(shot, settings));
     const getShotPersonaPrompt = (shot: ShotPrompt) => {
         const personaId = getShotPersonaId(shot);
         return buildDirectorPersonaPrompt(directorPersonas, personaId, directorPersonaPromptOverride);
@@ -6871,7 +6907,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return `${prompt}. Style notes: ${personaPrompt}.`;
     };
     /** Everything a shot's video prompt needs for the acting ladder and continuity (see utils/shotVideoPrompt). */
-    const buildShotVideoPromptContext = (shot: ShotPrompt): ShotVideoPromptRequest => {
+    const buildShotVideoPromptContext = (shot: ShotPrompt, settings: FilmingModelSettings = resolveShotFilmingSettings(shot)): ShotVideoPromptRequest => {
+        const videoModel = settings.videoModel as FilmingVideoModel;
+        const videoDurationSeconds = settings.durationSeconds;
         const castRefs = (shot.characters || [])
             .map((name) => references.find((ref) => ref.type === 'character' && matchesRefName(ref.name, name)))
             .filter((ref): ref is ReferenceItem => Boolean(ref));
@@ -6886,16 +6924,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             || (shot.sceneNumber === undefined && shot.sceneSlugline && entry.sceneSlugline === shot.sceneSlugline));
         const previous = previousInScreenOrder(shotPrompts, shot.shot);
         const next = nextInScreenOrder(shotPrompts, shot.shot);
-        const usesReferences = /omni|-ref|reference/i.test(videoModel);
+        const usesReferences = filmingModelFlags(videoModel, settings).referenceImageLimit > 0;
         const short = (text?: string, max = 280) => (text || '').replace(/\s+/g, ' ').trim().slice(0, max);
         return {
             shotNumber: shot.shot,
             description: [shot.description, shot.continuityRefinedPrompt].filter(Boolean).join('\n'),
             modelLabel: videoModel,
             durationSeconds: resolveVideoDurationSeconds(videoModel, Number(videoDurationSeconds) || 5),
-            aspectRatio: resolveFilmingDeliveryAspectRatio() || resolveShotEffectiveAspectRatio(shot),
+            aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
             mode: usesReferences ? 'reference-to-video' : shot.imageUrl ? 'image-to-video' : 'text-to-video',
-            references: usesReferences ? resolveShotReferenceImages(shot, shot, shot.outfitSelections).map((item) => `${item.label} (${item.kind})`) : undefined,
+            references: usesReferences ? resolveShotFilmingReferences(shot).filter((ref) => ref.enabled !== false).map((item) => `${item.label} (${item.role})`) : undefined,
             characters: castRefs.map((ref) => ({
                 name: ref.name,
                 look: short(ref.prompt || ref.description),
@@ -12730,6 +12768,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const getVideoDurationConfig = (model: typeof videoModel) => {
         const catalogEntry = getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null);
         if (catalogEntry) return { supported: !catalogEntry.noDuration, options: catalogEntry.durations, fallback: catalogEntry.defaultDuration };
+        if (isRunwayVideoModel(model)) return RUNWAY_DURATION_OPTIONS[model];
         switch (model) {
             case 'magi-2':
                 return { supported: true, options: MAGI2_DURATIONS, fallback: 5 };
@@ -12789,8 +12828,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         ), config.options[0]);
     };
 
-    const buildKlingBindingsForShot = async (shot: ShotPrompt) => {
-        if (!klingBindConceptElements) {
+    const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
+        if (!settings.klingBindConceptElements) {
             return { referenceImages: undefined, elements: undefined };
         }
         const targetNames = new Set(
@@ -12819,9 +12858,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         };
     };
 
-    const buildVeoElementsHintForShot = (shot: ShotPrompt) => {
-        const manual = parseElementList(veoElementsText);
-        const conceptBound = veoBindConceptElements
+    const buildVeoElementsHintForShot = (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
+        const manual = parseElementList(settings.veoElementsText);
+        const conceptBound = settings.veoBindConceptElements
             ? references
                 .filter((ref) => ref.imageUrl)
                 .filter((ref) => {
@@ -12847,15 +12886,139 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             : entry)));
     }, [setShotPrompts]);
 
+    /** Does this shot's request carry its end frame? Catalog-only models take one when given. */
+    const shotSendsEndFrame = (shot: ShotPrompt, settings: FilmingModelSettings) => {
+        if (!shot.endFrameUrl) return false;
+        const model = settings.videoModel;
+        const catalogOnly = (isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model)) && !FILMING_MODELS_WITH_OWN_REQUEST.has(model) && !model.startsWith('veo-');
+        return catalogOnly || filmingModelFlags(model, settings).usesEndFrame;
+    };
+    /** The start frame Filming sends (none for a references-only Burst Frame). */
+    const resolveShotStartFrameUrl = (shot: ShotPrompt) => {
+        const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
+        return shot.burstFrame?.source === 'references' && burstReferences.length ? undefined : (shot.startFrameUrl || shot.imageUrl);
+    };
+    /**
+     * The labelled images a reference-capable model receives, in order. Seedance Omni, H3, PixVerse
+     * and Runway in references mode get the start frame as Image 1; Kling 4.0 sends its frames
+     * separately and its references (frames included) are capped at 10.
+     */
+    const selectShotFilmingImages = (shot: ShotPrompt, settings: FilmingModelSettings, extra: ShotFilmingReference[] = []): LabelledFilmingImage[] => {
+        const flags = filmingModelFlags(settings.videoModel, settings);
+        if (flags.referenceImageLimit === 0) return [];
+        const startFrameUrl = resolveShotStartFrameUrl(shot);
+        const own = resolveShotFilmingReferences(shot);
+        const references = [...own, ...extra.filter((ref) => !own.some((item) => item.url === ref.url))];
+        if (settings.videoModel === 'runway-kling4') {
+            const frames = (startFrameUrl ? 1 : 0) + (startFrameUrl && shotSendsEndFrame(shot, settings) ? 1 : 0);
+            return selectFilmingReferenceImages({ references: references.filter((ref) => ref.url !== startFrameUrl), startFrameFirst: false, limit: Math.min(flags.referenceImageLimit, 10 - frames) });
+        }
+        return selectFilmingReferenceImages({ references, startFrameUrl, startFrameFirst: true, limit: flags.referenceImageLimit });
+    };
+    /**
+     * The shot prompt after the camera preset, end-frame note, persona, aspect guidance, continuity
+     * anchors and per-model shaping (what Filming does before the continuity loop).
+     */
+    const composeShotFilmingPrompt = (shot: ShotPrompt, settings: FilmingModelSettings, basePrompt: string, continuityAnchors: string[] = []) => {
+        let prompt = basePrompt;
+        const structuredPrompt = isStructuredShotPrompt(prompt);
+        const movementPreset = getCameraMovementPreset(shot.cameraMovementPreset);
+        if (movementPreset?.prompt && !structuredPrompt) prompt = applyCameraMovementToPrompt(prompt, movementPreset.prompt);
+        if (shotSendsEndFrame(shot, settings)) {
+            prompt = structuredPrompt
+                ? `${prompt}\nThe end frame reference image is the final frame; match its composition.`
+                : `${prompt}. End frame reference provided; match the final frame composition.`;
+        }
+        if (structuredPrompt) return { prompt, structuredPrompt };
+        prompt = applyPersonaToPrompt(prompt, shot);
+        prompt = applyFilmingAspectRatioToPrompt(prompt, shot, settings);
+        if (continuityAnchors.length > 0) prompt = `${prompt}. Continuity anchors: preserve ${continuityAnchors.join(', ')} across the shot.`;
+        // Kling wants short action + separate camera sentences, Veo cinematography-first with audio, Seedance numbered shots…
+        prompt = adaptPromptForModel(settings.videoModel, prompt, {
+            kind: 'video',
+            aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
+            hasReferences: Boolean(resolveShotStartFrameUrl(shot)),
+            durationSeconds: resolveVideoDurationSeconds(settings.videoModel as FilmingVideoModel, Number(settings.durationSeconds) || 5),
+        });
+        return { prompt, structuredPrompt };
+    };
+    /** What the model finally reads: Veo/Grok element hints, and the REFERENCE IMAGES map for reference models. */
+    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[] }) => {
+        if (model === 'grok-imagine-video' || model.startsWith('veo-')) return [prompt, extras.veoElementsHint].filter(Boolean).join(' ');
+        if (model === 'pixverse-c1-reference-fal' || extras.images.length === 0) return prompt;
+        return `${prompt}\n\n${buildReferenceImagesLine(extras.images)}`;
+    };
+    /** Read-only preview of the prompt the model will get (continuity anchors and Gemini references are added at film time). */
+    const previewShotFilmingPrompt = (shot: ShotPrompt, settings: FilmingModelSettings) => {
+        const burstPrompt = shot.burstFrame?.prompt?.trim() || '';
+        const base = burstPrompt || shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim() || '';
+        if (!base) return { prompt: '', images: [] as LabelledFilmingImage[] };
+        const composed = burstPrompt ? burstPrompt : composeShotFilmingPrompt(shot, settings, base).prompt;
+        const images = selectShotFilmingImages(shot, settings);
+        const veoElementsHint = settings.videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, settings) : '';
+        return { prompt: decorateShotPromptForModel(settings.videoModel, applyFilmingAspectRatioToPrompt(composed, shot, settings), { veoElementsHint, images }), images };
+    };
+
+    /** Pick a camera movement preset for a shot; its move is written into the motion prompt. */
+    const applyShotCameraPreset = (shotNumber: number, presetId: string) => {
+        const preset = getCameraMovementPreset(presetId);
+        setShotPrompts(prev => prev.map(s => {
+            if (s.shot !== shotNumber) return s;
+            const nextPrompt = preset?.prompt
+                ? applyCameraMovementToPrompt(s.motionPrompt || '', preset.prompt)
+                : s.motionPrompt || '';
+            return {
+                ...s,
+                cameraMovementPreset: presetId,
+                motionPrompt: nextPrompt,
+                filmingContinuityRefinedPrompt: undefined,
+                filmingContinuityRefinementSummary: undefined,
+                filmingContinuityRefinementPasses: undefined,
+                continuityReview: undefined,
+            };
+        }));
+    };
+    /** Images offered by the Advanced window's Library pickers: Concept first, then the media library. */
+    const filmingLibraryImages = useMemo(() => {
+        const list: Array<{ url: string; label: string; group: string }> = [];
+        const add = (url: string | null | undefined, label: string, group: string) => {
+            if (url && !list.some((item) => item.url === url)) list.push({ url, label, group });
+        };
+        const groupFor: Record<ReferenceItem['type'], string> = { character: 'Concept · Characters', environment: 'Concept · Locations', product: 'Concept · Props & products', prop: 'Concept · Props & products' };
+        references.forEach((ref) => {
+            const group = groupFor[ref.type] || 'Concept';
+            if (ref.characterSheetUrl) add(ref.characterSheetUrl, `${ref.name} · reference sheet`, group);
+            add(ref.imageUrl, ref.name, group);
+            (ref.outfits || []).forEach((outfit) => add(outfit.imageUrl, `${ref.name} · ${outfit.name}`, group));
+            (ref.multiAngleUrls || []).forEach((url, index) => add(url, `${ref.name} · view ${index + 1}`, group));
+        });
+        shotPrompts.forEach((entry) => add(entry.imageUrl, `Storyboard · shot ${formatShotLabel(entry)}`, 'Storyboard'));
+        (mediaItems || []).filter((item) => item.type === 'image').forEach((item) => add(item.url, item.name, 'Media library'));
+        return list;
+    }, [references, shotPrompts, mediaItems]);
+
     const handleGenerateShotVideo = async (shotNumber: number) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
-        const burstReferences = shot?.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
-        // A references-only burst has no start frame: the reference images carry the scene.
-        const referenceImageUrl = shot?.burstFrame?.source === 'references' && burstReferences.length ? undefined : (shot?.startFrameUrl || shot?.imageUrl);
-        const burstFromReferences = !referenceImageUrl && burstReferences.length > 0;
-        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
         if (!shot) return;
-        if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel)) {
+        // The shot's own model and settings from its Advanced window, else the toolbar's.
+        const filming = resolveShotFilmingSettings(shot);
+        const videoModel = filming.videoModel as FilmingVideoModel;
+        const {
+            durationSeconds: videoDurationSeconds,
+            ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
+            pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
+            klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingUseReferenceVideoForO3,
+        } = filming;
+        const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, referenceImageLimit } = filmingModelFlags(videoModel, filming);
+        if (requiresShotAudio && !shot.voiceoverUrl) {
+            throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || 'This model'} requires a voiceover audio track for shot ${shot.shot}.`);
+        }
+        const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
+        // A references-only burst has no start frame: the reference images carry the scene.
+        const referenceImageUrl = resolveShotStartFrameUrl(shot);
+        const burstFromReferences = !referenceImageUrl && burstReferences.length > 0;
+        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || (isRunwayVideoModel(videoModel) && referenceImageLimit > 0));
+        if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) && referenceImageLimit === 0) {
             const message = `Burst Frame for shot ${shot.shot} has no start frame: pick a model that films from references (Seedance 2.5 Omni, MiniMax H3 Reference, PixVerse C1 Reference).`;
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, analysisNotes: [...(s.analysisNotes || []).filter((note) => !note.startsWith('Burst Frame')), message] } : s));
             throw new Error(message);
@@ -12878,39 +13041,26 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     shot.shot,
                     `${buildShotMotionPromptContext(shot)}\n\n${promptStyleGuide(videoModel, 'video')}`,
                     buildShotStylePrompt(shot),
-                    buildFilmingAspectRatioGuidance(shot),
-                    buildShotVideoPromptContext(shot),
+                    buildFilmingAspectRatioGuidance(shot, filming),
+                    buildShotVideoPromptContext(shot, filming),
                 );
                 motionPrompt = motionPrompt.trim();
                 const autoMotionPrompt = motionPrompt;
                 setShotPrompts((prev) => prev.map((s) => s.shot === shotNumber ? { ...s, motionPrompt: autoMotionPrompt } : s));
             }
-            const movementPreset = getCameraMovementPreset(shot.cameraMovementPreset);
             // Block-structured prompts (acting task, final frame) go out as written: no appended
             // clauses, no per-model reshuffling, and no write-back that would stack additions.
             const structuredPrompt = !burstPrompt && isStructuredShotPrompt(motionPrompt);
-            if (movementPreset?.prompt && !structuredPrompt) {
-                motionPrompt = applyCameraMovementToPrompt(motionPrompt, movementPreset.prompt);
-            }
-            if (shot.endFrameUrl) {
-                motionPrompt = structuredPrompt
-                    ? `${motionPrompt}\nThe end frame reference image is the final frame; match its composition.`
-                    : `${motionPrompt}. End frame reference provided; match the final frame composition.`;
-            }
-            if (!structuredPrompt) {
-                motionPrompt = applyPersonaToPrompt(motionPrompt, shot);
-                motionPrompt = applyFilmingAspectRatioToPrompt(motionPrompt, shot);
-            }
 
             const klingMultiPrompt = parseKlingMultiPrompt(klingMultiPromptText);
             const klingVoiceIds = parseCsvList(klingVoiceIdsText);
             const klingBindings = isKlingFalVideoModel
-                ? await buildKlingBindingsForShot(shot)
+                ? await buildKlingBindingsForShot(shot, filming)
                 : { referenceImages: undefined, elements: undefined };
             const normalizedDurationSeconds = resolveVideoDurationSeconds(videoModel, burstPrompt ? 5 : Number(videoDurationSeconds) || 5);
             const klingNegative = klingNegativePrompt.trim();
             const normalizedKlingCfg = Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5;
-            const veoElementsHint = videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot) : '';
+            const veoElementsHint = videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, filming) : '';
             let filmingContextImageSuggestions: NonNullable<ShotPrompt['contextReferences']> = [];
             let filmingContextVideoSuggestions: Array<{ videoUrl: string; name: string; similarityScore?: number }> = [];
             if (shouldReviewFilmingContinuity) {
@@ -12930,16 +13080,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ...filmingContextImageSuggestions.map((ref) => ref.name).filter(Boolean),
                 ...filmingContextVideoSuggestions.map((ref) => ref.name).filter(Boolean),
             ])).slice(0, 4);
-            if (filmingContinuityAnchors.length > 0 && !structuredPrompt) {
-                motionPrompt = `${motionPrompt}. Continuity anchors: preserve ${filmingContinuityAnchors.join(', ')} across the shot.`;
-            }
-            // Kling wants short action + separate camera sentences, Veo cinematography-first with audio, Seedance numbered shots…
-            if (!structuredPrompt) motionPrompt = adaptPromptForModel(videoModel, motionPrompt, {
-                kind: 'video',
-                aspectRatio: resolveFilmingDeliveryAspectRatio() || resolveShotEffectiveAspectRatio(shot),
-                hasReferences: Boolean(referenceImageUrl),
-                durationSeconds: resolveVideoDurationSeconds(videoModel, Number(videoDurationSeconds) || 5),
-            });
+            if (!burstPrompt) motionPrompt = composeShotFilmingPrompt(shot, filming, motionPrompt, filmingContinuityAnchors).prompt;
             if (burstPrompt) motionPrompt = burstPrompt; // no persona, aspect, continuity or per-model reshaping
             const originalMotionPrompt = motionPrompt;
             if (!burstPrompt && !structuredPrompt) setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, motionPrompt } : s));
@@ -12985,31 +13126,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const referencePayload = referenceImageUrl ? await getBase64FromUrl(referenceImageUrl) : undefined;
             const endFramePayload = shot.endFrameUrl ? await getBase64FromUrl(shot.endFrameUrl) : undefined;
             const voiceoverPayload = !burstPrompt && shot.voiceoverUrl ? await getBase64FromUrl(shot.voiceoverUrl) : undefined;
-            const contextReferenceImages = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal') || videoModel === 'pixverse-c1-reference-fal' || videoModel === 'minimax-h3-reference-fal'
-                ? Array.from(
-                    new Map(
-                        runtimeContextReferences
-                            .filter((ref) => !!ref.imageUrl)
-                            .map((ref) => [ref.imageUrl!, ref])
-                    ).values()
-                )
-                : [];
+            // Labelled references: the shot's list (Concept cast, outfit, location, props, Context and
+            // Burst references, or the Advanced window's edits) plus Gemini's suggestions for this take.
+            const geminiReferences: ShotFilmingReference[] = filmingContextImageSuggestions
+                .filter((ref) => ref.imageUrl)
+                .map((ref) => ({ id: `gemini-${ref.id}`, url: ref.imageUrl!, label: ref.name || 'Continuity reference', role: 'other', purpose: ref.purpose || 'continuity', source: 'context' }));
+            const labelledImages = selectShotFilmingImages(shot, filming, geminiReferences);
+            const labelledPayloads = await Promise.all(labelledImages.map((image) => (
+                referencePayload && image.url === referenceImageUrl ? referencePayload : getBase64FromUrl(image.url)
+            )));
             const seedanceOmniImagePayloads = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal' || videoModel === 'minimax-h3-reference-fal')
-                ? await Promise.all(
-                    [
-                        ...(referenceImageUrl ? [{ url: referenceImageUrl, name: 'Start frame' }] : []),
-                        ...contextReferenceImages.map((ref, index) => ({
-                            url: ref.imageUrl!,
-                            name: ref.name || `Reference ${index + 1}`,
-                        })),
-                    ]
-                        .slice(0, 9)
-                        .map(async (entry) => (
-                            referencePayload && entry.url === referenceImageUrl
-                                ? referencePayload
-                                : getBase64FromUrl(entry.url)
-                        ))
-                )
+                ? labelledPayloads
                 : [];
             const seedanceOmniVideoPayloads = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')
                 ? await Promise.all(
@@ -13019,26 +13146,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 )
                 : [];
             const pixverseReferencePayloads = videoModel === 'pixverse-c1-reference-fal'
-                ? await Promise.all(
-                    [
-                        ...(referenceImageUrl ? [{ url: referenceImageUrl, name: 'subject' }] : []),
-                        ...contextReferenceImages.map((ref, index) => ({
-                            url: ref.imageUrl!,
-                            name: ref.name || `Reference ${index + 1}`,
-                        })),
-                    ]
-                        .slice(0, 4)
-                        .map(async (entry, index) => ({
-                            refName: index === 0 ? 'subject' : `background_${index}`,
-                            type: index === 0 ? 'subject' as const : 'background' as const,
-                            image: referencePayload && entry.url === referenceImageUrl
-                                ? referencePayload
-                                : await getBase64FromUrl(entry.url),
-                        }))
-                )
+                ? labelledPayloads.map((image, index) => ({
+                    refName: index === 0 ? 'subject' : `background_${index}`,
+                    type: index === 0 ? 'subject' as const : 'background' as const,
+                    image,
+                }))
                 : [];
 
-            const renderVideoAttempt = async (candidateMotionPrompt: string) => {
+            const renderVideoAttempt = async (modelPrompt: string) => {
+                const candidateMotionPrompt = decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages });
                 const activeVideoModel = videoModel === 'auto'
                     ? pickVideoModel({
                         prompt: candidateMotionPrompt,
@@ -13052,10 +13168,26 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     }, FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), 'seedance-2.5-i2v-fal').model
                     : videoModel;
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
+                if (isRunwayVideoModel(activeVideoModel)) {
+                    const startFrameAsReference = labelledImages[0]?.isStartFrame;
+                    return generateRunwayVideo(activeVideoModel, {
+                        prompt: candidateMotionPrompt,
+                        image: referencePayload,
+                        endImage: shotSendsEndFrame(shot, filming) ? endFramePayload : undefined,
+                        // In references mode the start frame becomes the first reference (see pickRunwayImages).
+                        referenceImages: labelledPayloads.slice(startFrameAsReference ? 1 : 0),
+                        imageMode: filming.runwayImageMode,
+                        aspectRatio: filming.runwayAspectRatio,
+                        duration: normalizedDurationSeconds,
+                        settings: { resolution: filming.runwayResolution as Parameters<typeof generateRunwayVideo>[1]['settings']['resolution'], draft: filming.runwayDraft, audio: !burstPrompt && filming.runwayAudio },
+                        projectPath,
+                        onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
+                    });
+                }
                 if (activeVideoModel === 'grok-imagine-video') {
                     const publicImageUrl = referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined;
                     return generateVideoWithGrok({
-                        prompt: [candidateMotionPrompt, veoElementsHint].filter(Boolean).join(' '),
+                        prompt: decorateShotPromptForModel(activeVideoModel, modelPrompt, { veoElementsHint, images: [] }),
                         duration: normalizedDurationSeconds,
                         aspectRatio: '16:9',
                         resolution: '720p',
@@ -13098,7 +13230,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 if (activeVideoModel.startsWith('veo-')) {
                     return generateVideoWithVeo(
-                        [candidateMotionPrompt, veoElementsHint].filter(Boolean).join(' '),
+                        decorateShotPromptForModel(activeVideoModel, modelPrompt, { veoElementsHint, images: [] }),
                         (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                         '16:9',
                         referencePayload,
@@ -13146,13 +13278,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     });
                 }
                 if (activeVideoModel === 'minimax-h3-reference-fal') {
-                    // H3 names references "Image 1", "Image 2" … in the order they are sent.
-                    const imageNames = [
-                        ...(referenceImageUrl ? ['start frame (pose, framing, moment)'] : []),
-                        ...contextReferenceImages.map((ref, index) => ref.name || `Reference ${index + 1}`),
-                    ].slice(0, 9);
-                    const imageMap = imageNames.map((name, index) => `Image ${index + 1} = ${name}`).join('; ');
-                    return generateVideoWithFalMinimaxH3Reference(`${candidateMotionPrompt}\n\nREFERENCE IMAGES: ${imageMap}.`, {
+                    // H3 names references "Image 1", "Image 2" … in the order they are sent (the map is in the prompt).
+                    return generateVideoWithFalMinimaxH3Reference(candidateMotionPrompt, {
                         images: seedanceOmniImagePayloads.slice(0, 9),
                         duration: normalizedDurationSeconds,
                         aspectRatio: (shot.burstFrame?.aspectRatio as FalMinimaxH3AspectRatio | undefined) || 'adaptive',
@@ -13330,7 +13457,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         image: referencePayload,
                         endImage: endFramePayload,
                         duration: normalizedDurationSeconds,
-                        aspectRatio: pickCatalogAspect(catalogEntry, resolveFilmingDeliveryAspectRatio() || resolveShotEffectiveAspectRatio(shot)),
+                        aspectRatio: pickCatalogAspect(catalogEntry, resolveFilmingDeliveryAspectRatio(filming) || resolveShotEffectiveAspectRatio(shot)),
                         audio: !burstPrompt,
                         negativePrompt: klingNegative || undefined,
                     });
@@ -13343,7 +13470,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         endImage: referencePayload && !motionVideo ? endFramePayload || undefined : undefined,
                         referenceVideo: motionVideo || undefined,
                         duration: normalizedDurationSeconds,
-                        aspectRatio: resolveFilmingDeliveryAspectRatio() || resolveShotEffectiveAspectRatio(shot),
+                        aspectRatio: resolveFilmingDeliveryAspectRatio(filming) || resolveShotEffectiveAspectRatio(shot),
                         audio: !burstPrompt,
                     });
                 }
@@ -13414,7 +13541,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const totalAttempts = shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1;
 
             for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
-                const ratioAwarePrompt = applyFilmingAspectRatioToPrompt(promptText, shot);
+                const ratioAwarePrompt = applyFilmingAspectRatioToPrompt(promptText, shot, filming);
                 const renderedVideo = await renderVideoAttempt(ratioAwarePrompt);
                 const review = await reviewVideoAttempt(renderedVideo.url, ratioAwarePrompt);
                 attemptResults.push({
@@ -13501,10 +13628,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         }
                     });
                     const cleanedNotes = (entry.analysisNotes || []).filter((item) => !item.startsWith('Filming Continuity Auto-Refine'));
+                    const newDrafts = attemptResults.flatMap(({ video }) => {
+                        const taskId = runwayDraftTaskId(video);
+                        return taskId ? [{ videoUrl: video.url, taskId, duration: video.duration || normalizedDurationSeconds, createdAt: new Date().toISOString() }] : [];
+                    });
                     return {
                         ...entry,
                         videoUrl: bestAttempt.video.url,
                         videoVersions: nextVersions,
+                        ...(newDrafts.length > 0 ? { runwayDrafts: [...(entry.runwayDrafts || []), ...newDrafts] } : {}),
                         selectedVideoIndex: nextVersions.indexOf(bestAttempt.video.url),
                         motionPrompt: bestAttempt.promptText,
                         isFilming: false,
@@ -13539,6 +13671,45 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             } else {
                 setError(`Failed to film Shot ${shotNumber}: ${msg}`);
             }
+        }
+    };
+
+    /** The shot's shown take if it is a Runway Seedance draft, with what can be done with it. */
+    const shotDraftTake = (shot: ShotPrompt) => {
+        const draft = shot.videoUrl ? shot.runwayDrafts?.find((entry) => entry.videoUrl === shot.videoUrl) : undefined;
+        if (!draft) return null;
+        const state: 'ready' | 'upscaling' | 'upscaled' | 'expired' = shot.isUpscalingDraft ? 'upscaling'
+            : draft.upscaledUrl ? 'upscaled'
+                : Date.now() - Date.parse(draft.createdAt) > RUNWAY_DRAFT_TTL_MS ? 'expired' : 'ready';
+        return { draft, state };
+    };
+
+    /** Runway re-renders a Seedance draft at 1080p; the result becomes the shot's newest take. */
+    const handleUpscaleShotDraft = async (shotNumber: number) => {
+        const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
+        const take = shot ? shotDraftTake(shot) : null;
+        if (!shot || !take || take.state !== 'ready') return;
+        const { draft } = take;
+        setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? { ...entry, isUpscalingDraft: true } : entry)));
+        try {
+            const video = await enhanceRunwayDraftTask(draft.taskId, draft.duration, projectPath, (msg) => console.log(`Upscaling Shot ${shotNumber}: ${msg}`));
+            setShotPrompts((prev) => prev.map((entry) => {
+                if (entry.shot !== shotNumber) return entry;
+                const versions = [...(entry.videoVersions || [])];
+                if (!versions.includes(video.url)) versions.push(video.url);
+                return {
+                    ...entry,
+                    isUpscalingDraft: false,
+                    videoUrl: video.url,
+                    videoVersions: versions,
+                    selectedVideoIndex: versions.indexOf(video.url),
+                    runwayDrafts: (entry.runwayDrafts || []).map((item) => (item.taskId === draft.taskId ? { ...item, upscaledUrl: video.url } : item)),
+                };
+            }));
+            pushUiStatus(`Shot ${formatShotLabel(shot)}: draft upscaled to 1080p.`);
+        } catch (upscaleError) {
+            setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? { ...entry, isUpscalingDraft: false } : entry)));
+            setError(`Failed to upscale Shot ${shotNumber}: ${upscaleError instanceof Error ? upscaleError.message : String(upscaleError)}`);
         }
     };
 
@@ -20127,6 +20298,34 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 </select>
                                             </div>
                                         )}
+                                        {isRunwayVideoModel(videoModel) && (
+                                            <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2" data-testid="filming-runway-options">
+                                                <span className="text-[10px] uppercase tracking-wider text-gray-400">Runway</span>
+                                                {filmingSettingControls(videoModel, runwayResolutionOptions(videoModel)).map((control) => {
+                                                    const key = control.key as keyof typeof runwayFilming;
+                                                    if (control.type === 'toggle') {
+                                                        return (
+                                                            <label key={key} className="text-[10px] text-gray-300 flex items-center gap-1 px-1" title={control.label}>
+                                                                <input type="checkbox" checked={Boolean(runwayFilming[key])} onChange={(e) => setRunwayFilming((prev) => ({ ...prev, [key]: e.target.checked }))} />
+                                                                {key === 'runwayDraft' ? 'Draft 480p' : control.label}
+                                                            </label>
+                                                        );
+                                                    }
+                                                    if (control.type !== 'select') return null;
+                                                    return (
+                                                        <select
+                                                            key={key}
+                                                            title={control.label}
+                                                            value={String(runwayFilming[key])}
+                                                            onChange={(e) => setRunwayFilming((prev) => ({ ...prev, [key]: e.target.value }))}
+                                                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                                                        >
+                                                            {control.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                                        </select>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
                                         {videoModel === 'p-video' && (
                                             <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                                                 <span className="text-[10px] uppercase tracking-wider text-gray-400">P-Video</span>
@@ -20294,12 +20493,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 const storyboardReference = shot.imageUrl || shot.startFrameUrl;
                                                 const storyboardLabel = shot.imageUrl ? 'STORYBOARD' : shot.startFrameUrl ? 'START FRAME' : 'STORYBOARD';
                                                 const hasImplicitMotionRef = canAutoResolveFilmingMotionReference(shot);
+                                                // The shot's own model and settings (Advanced window), else the toolbar's.
+                                                const shotFilming = resolveShotFilmingSettings(shot);
+                                                const videoModel = shotFilming.videoModel as FilmingVideoModel;
+                                                const klingUseReferenceVideoForO3 = shotFilming.klingUseReferenceVideoForO3;
+                                                const { isTextOnlyVideoModel, requiresShotAudio, isSeedanceStoryboardPanelModel, referenceImageLimit: shotReferenceLimit } = filmingModelFlags(videoModel, shotFilming);
+                                                const filmsFromReferences = isRunwayVideoModel(videoModel) && shotReferenceLimit > 0;
                                                 const needsMotionRef = (
                                                     videoModel === 'kling-v2.6-motion-control'
                                                     || (videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
                                                 ) && !shot.motionReferenceUrl && !hasImplicitMotionRef;
                                                 const supportsFrameGuides = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
-                                                const baseFrameReady = supportsFrameGuides ? Boolean(storyboardReference) : true;
+                                                const baseFrameReady = supportsFrameGuides && !filmsFromReferences ? Boolean(storyboardReference) : true;
                                                 const audioReady = !requiresShotAudio || Boolean(shot.voiceoverUrl);
                                                 const isReadyToFilm = baseFrameReady && !needsMotionRef && audioReady;
                                                 const supportsStoryboardMultiFramePanel = (videoModel === 'kling-o3-pro-fal' || videoModel === 'kling-v3-pro-i2v-fal' || isSeedanceStoryboardPanelModel) && supportsFrameGuides;
@@ -20331,7 +20536,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             {/* Shot Details */}
                                                             <div className="p-4 flex-grow flex flex-col justify-between border-r border-gray-700 min-w-[200px]">
                                                                 <div>
-                                                                    <h4 className="font-bold text-white mb-2">Shot {formatShotLabel(shot)}</h4>
+                                                                    <h4 className="font-bold text-white mb-2 flex items-center gap-2">
+                                                                        Shot {formatShotLabel(shot)}
+                                                                        {shot.filmingOverride?.videoModel && (
+                                                                            <span className="text-[10px] font-semibold rounded bg-indigo-500/20 text-indigo-200 px-1.5 py-0.5" title="This shot uses its own model (Advanced)">
+                                                                                {FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel}
+                                                                            </span>
+                                                                        )}
+                                                                    </h4>
                                                                     <div className="mb-2">
                                                                         <label className="text-[10px] uppercase tracking-wider text-gray-500">Director Persona</label>
                                                                         <select
@@ -20426,25 +20638,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             <span className="text-[10px] uppercase tracking-wider text-gray-500">Camera Movement Preset</span>
                                                                             <select
                                                                                 value={shot.cameraMovementPreset || 'none'}
-                                                                                onChange={(e) => {
-                                                                                    const presetId = e.target.value;
-                                                                                    const preset = getCameraMovementPreset(presetId);
-                                                                                    setShotPrompts(prev => prev.map(s => {
-                                                                                        if (s.shot !== shot.shot) return s;
-                                                                                        const nextPrompt = preset?.prompt
-                                                                                            ? applyCameraMovementToPrompt(s.motionPrompt || '', preset.prompt)
-                                                                                            : s.motionPrompt || '';
-                                                                                        return {
-                                                                                            ...s,
-                                                                                            cameraMovementPreset: presetId,
-                                                                                            motionPrompt: nextPrompt,
-                                                                                            filmingContinuityRefinedPrompt: undefined,
-                                                                                            filmingContinuityRefinementSummary: undefined,
-                                                                                            filmingContinuityRefinementPasses: undefined,
-                                                                                            continuityReview: undefined,
-                                                                                        };
-                                                                                    }));
-                                                                                }}
+                                                                                onChange={(e) => applyShotCameraPreset(shot.shot, e.target.value)}
                                                                                 className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
                                                                             >
                                                                                 {CAMERA_MOVEMENT_PRESETS.map(preset => (
@@ -20819,6 +21013,25 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     <div className="w-full h-full relative group">
                                                                         <video src={shot.videoUrl} controls className="w-full h-full object-cover" />
                                                                         <div className="absolute top-2 right-2 bg-red-600 text-white text-[10px] font-bold px-2 py-0.5 rounded animate-pulse pointer-events-none">REC</div>
+                                                                        {(() => {
+                                                                            const take = shotDraftTake(shot);
+                                                                            if (!take) return null;
+                                                                            return (
+                                                                                <div className="absolute top-9 right-2 flex flex-col items-end gap-1 z-10">
+                                                                                    <span className="bg-amber-500/90 text-black text-[10px] font-bold px-2 py-0.5 rounded pointer-events-none">DRAFT 480p</span>
+                                                                                    <button
+                                                                                        type="button"
+                                                                                        data-testid="filming-upscale-draft"
+                                                                                        onClick={() => { void handleUpscaleShotDraft(shot.shot); }}
+                                                                                        disabled={take.state !== 'ready'}
+                                                                                        title="Runway re-renders this draft at 1080p (billed separately, within 7 days of the draft)"
+                                                                                        className="bg-emerald-700/90 hover:bg-emerald-600 disabled:bg-gray-800/80 disabled:text-gray-400 text-white text-[10px] font-semibold px-2 py-1 rounded backdrop-blur"
+                                                                                    >
+                                                                                        {take.state === 'upscaling' ? 'Upscaling…' : take.state === 'upscaled' ? 'Upscaled (see newest take)' : take.state === 'expired' ? 'Draft expired' : 'Upscale to 1080p'}
+                                                                                    </button>
+                                                                                </div>
+                                                                            );
+                                                                        })()}
                                                                         {(shot.videoVersions?.length ?? 0) > 1 && (
                                                                             <div className="absolute top-2 left-2 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md border border-white/10 p-0.5 z-10">
                                                                                 <button
@@ -20861,6 +21074,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 Re-Film
                                                                             </button>
                                                                         )}
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => setAdvancedShotNumber(shot.shot)}
+                                                                            title="Advanced: model, references, prompts and the final prompt for this shot"
+                                                                            data-testid="filming-advanced-button"
+                                                                            className="absolute bottom-2 right-24 bg-gray-800/80 hover:bg-indigo-600 text-white text-xs px-2 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1"
+                                                                        >
+                                                                            <SettingsIcon className="w-3.5 h-3.5" /> Advanced
+                                                                        </button>
                                                                     </div>
                                                                 ) : (
                                                                     <div className="w-full h-full flex flex-col items-center justify-center bg-gray-900/50 p-6">
@@ -20883,6 +21105,20 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 </button>
                                                                             ) : null
                                                                         )}
+                                                                        {!shot.isFilming && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => setAdvancedShotNumber(shot.shot)}
+                                                                                title="Advanced: model, references, prompts and the final prompt for this shot"
+                                                                                data-testid="filming-advanced-button"
+                                                                                className="mt-4 flex flex-col items-center gap-1 text-gray-500 hover:text-white transition-colors"
+                                                                            >
+                                                                                <div className="w-10 h-10 rounded-full border border-gray-600 hover:border-indigo-500 flex items-center justify-center">
+                                                                                    <SettingsIcon className="w-5 h-5" />
+                                                                                </div>
+                                                                                <span className="text-xs font-semibold">Advanced</span>
+                                                                            </button>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </div>
@@ -20890,6 +21126,45 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     </div>
                                                 );
                                             })(focusedFilmingShot) : null}
+                                            {(() => {
+                                                const advancedShot = advancedShotNumber === null ? null : shotPrompts.find((entry) => entry.shot === advancedShotNumber);
+                                                if (!advancedShot) return null;
+                                                const advancedSettings = resolveShotFilmingSettings(advancedShot);
+                                                const advancedFlags = filmingModelFlags(advancedSettings.videoModel, advancedSettings);
+                                                const autoReferences = resolveShotFilmingReferences({ ...advancedShot, filmingReferences: undefined });
+                                                const notes = [
+                                                    'Filming may add continuity anchors and Gemini-matched references at film time.',
+                                                    ...(advancedSettings.videoModel === 'auto' ? ['Auto picks the model at film time; the preview uses the Auto prompt shaping.'] : []),
+                                                    ...(advancedFlags.isKlingFalVideoModel && advancedSettings.klingBindConceptElements ? ['Kling binds matching Concept images as elements (up to 4).'] : []),
+                                                ];
+                                                const startFrame = resolveShotStartFrameUrl(advancedShot);
+                                                const canFilmAdvanced = canGenerateFilming
+                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.referenceImageLimit > 0) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+                                                    && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl));
+                                                return (
+                                                    <ShotAdvancedWindow
+                                                        key={advancedShot.shot}
+                                                        shot={advancedShot}
+                                                        shotLabel={formatShotLabel(advancedShot)}
+                                                        globalSettings={globalFilmingSettings}
+                                                        modelOptions={FILMING_VIDEO_MODEL_OPTIONS}
+                                                        durationConfig={(model) => getVideoDurationConfig(model as FilmingVideoModel)}
+                                                        runwayResolutions={(model) => (isRunwayVideoModel(model) ? runwayResolutionOptions(model) : [])}
+                                                        autoReferences={autoReferences}
+                                                        cameraPresets={CAMERA_MOVEMENT_PRESETS}
+                                                        libraryImages={filmingLibraryImages}
+                                                        preview={previewShotFilmingPrompt(advancedShot, advancedSettings)}
+                                                        previewNotes={notes}
+                                                        canFilm={canFilmAdvanced}
+                                                        onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
+                                                        onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
+                                                        onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
+                                                        onFilm={() => { void handleGenerateShotVideo(advancedShot.shot).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
+                                                        draft={(() => { const take = shotDraftTake(advancedShot); return take ? { state: take.state, onUpscale: () => { void handleUpscaleShotDraft(advancedShot.shot); } } : undefined; })()}
+                                                        onClose={() => setAdvancedShotNumber(null)}
+                                                    />
+                                                );
+                                            })()}
                                             </aside>
                                             </>
                                         ) : (

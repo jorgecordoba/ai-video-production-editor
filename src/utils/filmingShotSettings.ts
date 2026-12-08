@@ -1,0 +1,190 @@
+/**
+ * Filming model settings: the toolbar values are the project default, and a shot can override any
+ * of them (its own model, duration, Kling/LTX/P-Video/Veo/Runway options) from the shot's
+ * Advanced window. Pure, so the render path and the window share one definition.
+ */
+
+export type FilmingModelSettings = {
+  videoModel: string;
+  durationSeconds: number;
+  ltxAspectRatio: '16:9' | '9:16';
+  ltxResolution: '1080p' | '2k' | '4k';
+  ltxFps: 24 | 25 | 48 | 50;
+  ltxCameraMotion: 'none' | 'low' | 'medium' | 'high';
+  ltxGenerateAudio: boolean;
+  ltxAudioResolution: '720p' | '1080p' | '1440p' | '2160p';
+  pVideoAspectRatio: '16:9' | '9:16' | '4:3' | '3:4' | '3:2' | '2:3' | '1:1';
+  pVideoResolution: '720p' | '1080p';
+  pVideoFps: 24 | 48;
+  pVideoDraftMode: boolean;
+  pVideoPromptUpsampling: boolean;
+  klingAspectRatio: '16:9' | '9:16' | '1:1';
+  klingGenerateAudio: boolean;
+  klingShotType: 'static' | 'dynamic' | 'customize' | 'intelligent';
+  klingNegativePrompt: string;
+  klingCfgScale: number;
+  klingVoiceIdsText: string;
+  klingMultiPromptText: string;
+  klingBindConceptElements: boolean;
+  klingUseReferenceVideoForO3: boolean;
+  veoElementsText: string;
+  veoBindConceptElements: boolean;
+  /** Runway: resolution (per model), keyframes or references, audio on models with a switch. */
+  runwayResolution: string;
+  runwayImageMode: 'keyframes' | 'references';
+  runwayAudio: boolean;
+  runwayAspectRatio: '16:9' | '9:16';
+  /** Runway Seedance 2.5: film a 480p draft that can be upscaled to 1080p later. */
+  runwayDraft: boolean;
+};
+
+/** What a shot stores: only the settings it changes. */
+export type ShotFilmingOverride = Partial<FilmingModelSettings>;
+
+/** The shot's effective settings: its override on top of the project default. Empty values never override. */
+export const mergeFilmingSettings = (base: FilmingModelSettings, override?: ShotFilmingOverride | null): FilmingModelSettings => {
+  if (!override) return base;
+  const merged = { ...base } as Record<string, unknown>;
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined || value === null) continue;
+    if (key === 'videoModel' && value === '') continue;
+    merged[key] = value;
+  }
+  return merged as FilmingModelSettings;
+};
+
+/** Drop override entries that equal the project default, so a shot only stores real changes. */
+export const pruneFilmingOverride = (base: FilmingModelSettings, override: ShotFilmingOverride): ShotFilmingOverride | undefined => {
+  const pruned: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined || value === null) continue;
+    if ((base as Record<string, unknown>)[key] === value) continue;
+    pruned[key] = value;
+  }
+  return Object.keys(pruned).length > 0 ? (pruned as ShotFilmingOverride) : undefined;
+};
+
+export const RUNWAY_FILMING_MODEL_IDS = ['runway-gen45', 'runway-seedance25', 'runway-kling4', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime'] as const;
+const isRunwayFilmingModel = (model: string) => (RUNWAY_FILMING_MODEL_IDS as readonly string[]).includes(model);
+
+/** Models that take reference images (cast, location, props) as separate inputs in Filming. */
+const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
+  'seedance-2.0-omni-fal': 9,
+  'seedance-2.5-omni-fal': 9,
+  'minimax-h3-reference-fal': 9,
+  'pixverse-c1-reference-fal': 4,
+  'runway-seedance25': 9,
+  'runway-kling4': 9,
+  'runway-hailuo3': 9,
+  'runway-wan3': 9,
+  'runway-wan3-prime': 9,
+};
+
+/** Models whose request carries an end frame. */
+const END_FRAME_MODELS = new Set([
+  'seedance-2.0-fal', 'seedance-2.5-i2v-fal', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2',
+  'runway-seedance25', 'runway-kling4', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime',
+]);
+
+/** Runway models that take keyframes OR references (Kling 4.0 takes both, Gen-4.5 a start frame only). */
+const RUNWAY_CHOOSE_MODE = new Set(['runway-seedance25', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime']);
+
+export type FilmingModelFlags = {
+  isKlingFalVideoModel: boolean;
+  isKlingFalV3Model: boolean;
+  isTextOnlyVideoModel: boolean;
+  supportsAudioDrivenFilmingModel: boolean;
+  requiresShotAudio: boolean;
+  isSeedanceStoryboardPanelModel: boolean;
+  isRunway: boolean;
+  /** Reference images (beyond the start frame) the model takes, after the Runway image mode; 0 = none. */
+  referenceImageLimit: number;
+  /** Is an end frame sent? */
+  usesEndFrame: boolean;
+  /** Is the start frame sent as a keyframe (not just as a reference)? */
+  usesStartFrame: boolean;
+  /** Runway models that make the user pick keyframes or references. */
+  runwayChoosesImageMode: boolean;
+};
+
+export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSettings, 'runwayImageMode'>): FilmingModelFlags => {
+  const isRunway = isRunwayFilmingModel(model);
+  const runwayChoosesImageMode = RUNWAY_CHOOSE_MODE.has(model);
+  const runwayReferences = runwayChoosesImageMode && settings?.runwayImageMode === 'references';
+  const runwayKeyframes = runwayChoosesImageMode && !runwayReferences;
+  const isTextOnlyVideoModel = model === 'grok-imagine-video' || model === 'seedance-2.5-t2v-fal' || model === 'kling-v3-pro-t2v-fal' || model === 'wan-2.7-t2v-fal' || model === 'p-video';
+  return {
+    isKlingFalVideoModel: model === 'kling-o3-pro-fal' || model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal',
+    isKlingFalV3Model: model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal',
+    isTextOnlyVideoModel,
+    supportsAudioDrivenFilmingModel: model === 'aurora-fal' || model === 'ltx-audio-to-video' || model === 'p-video' || model === 'ltx-2.3-pro' || model === 'wan-2.7-t2v-fal' || model === 'wan-2.7-i2v-fal' || model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal',
+    requiresShotAudio: model === 'aurora-fal' || model === 'ltx-audio-to-video',
+    isSeedanceStoryboardPanelModel: model === 'seedance-1.5-pro' || model === 'seedance-2.0-fal' || model === 'seedance-2.5-i2v-fal',
+    isRunway,
+    referenceImageLimit: runwayKeyframes ? 0 : REFERENCE_IMAGE_LIMITS[model] || 0,
+    usesEndFrame: END_FRAME_MODELS.has(model) && !runwayReferences,
+    usesStartFrame: !isTextOnlyVideoModel && !runwayReferences,
+    runwayChoosesImageMode,
+  };
+};
+
+/** One editable model option in the Advanced window. */
+export type FilmingSettingControl =
+  | { key: keyof FilmingModelSettings; label: string; type: 'select'; options: Array<{ value: string | number; label: string }> }
+  | { key: keyof FilmingModelSettings; label: string; type: 'toggle' }
+  | { key: keyof FilmingModelSettings; label: string; type: 'text'; placeholder?: string; multiline?: boolean }
+  | { key: keyof FilmingModelSettings; label: string; type: 'number'; min: number; max: number; step: number };
+
+const opts = (values: Array<string | number>, label = (value: string | number) => String(value)) => values.map((value) => ({ value, label: label(value) }));
+
+const KLING_FAL_CONTROLS: FilmingSettingControl[] = [
+  { key: 'klingAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16', '1:1']) },
+  { key: 'klingGenerateAudio', label: 'Generate audio', type: 'toggle' },
+  { key: 'klingShotType', label: 'Shot type', type: 'select', options: opts(['dynamic', 'static', 'customize', 'intelligent']) },
+  { key: 'klingMultiPromptText', label: 'Multi-shot (one line per segment, e.g. 2|Close-up tracking left)', type: 'text', multiline: true },
+  { key: 'klingBindConceptElements', label: 'Bind Concept images (cast, props, location)', type: 'toggle' },
+];
+const KLING_V3_EXTRA: FilmingSettingControl[] = [
+  { key: 'klingNegativePrompt', label: 'Negative prompt', type: 'text' },
+  { key: 'klingCfgScale', label: 'CFG scale', type: 'number', min: 0, max: 1, step: 0.05 },
+  { key: 'klingVoiceIdsText', label: 'Voice IDs (comma-separated)', type: 'text' },
+];
+const LTX_CONTROLS: FilmingSettingControl[] = [
+  { key: 'ltxAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16']) },
+  { key: 'ltxResolution', label: 'Resolution', type: 'select', options: opts(['1080p', '2k', '4k']) },
+  { key: 'ltxFps', label: 'FPS', type: 'select', options: opts([24, 25, 48, 50]) },
+];
+
+/** The options shown for a model; duration is handled separately. */
+export const filmingSettingControls = (model: string, runwayResolutions: string[] = []): FilmingSettingControl[] => {
+  if (model === 'kling-o3-pro-fal') return [...KLING_FAL_CONTROLS, { key: 'klingUseReferenceVideoForO3', label: 'Use the motion reference video', type: 'toggle' }];
+  if (model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal') return [...KLING_FAL_CONTROLS, ...KLING_V3_EXTRA];
+  if (model === 'ltx-2.3-fast') return LTX_CONTROLS;
+  if (model === 'ltx-2.3-pro') return [...LTX_CONTROLS,
+    { key: 'ltxCameraMotion', label: 'Camera motion', type: 'select', options: opts(['none', 'low', 'medium', 'high']) },
+    { key: 'ltxGenerateAudio', label: 'Generate audio', type: 'toggle' }];
+  if (model === 'ltx-audio-to-video') return [{ key: 'ltxAudioResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p', '1440p', '2160p']) }];
+  if (model === 'p-video') return [
+    { key: 'pVideoAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '1:1']) },
+    { key: 'pVideoResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p']) },
+    { key: 'pVideoFps', label: 'FPS', type: 'select', options: opts([24, 48]) },
+    { key: 'pVideoDraftMode', label: 'Draft mode', type: 'toggle' },
+    { key: 'pVideoPromptUpsampling', label: 'Prompt upsampling', type: 'toggle' },
+  ];
+  if (model.startsWith('veo-')) return [
+    { key: 'veoElementsText', label: 'Elements (one per line or comma-separated)', type: 'text', multiline: true },
+    { key: 'veoBindConceptElements', label: 'Add Concept names as elements', type: 'toggle' },
+  ];
+  if (isRunwayFilmingModel(model)) {
+    const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16']) }];
+    if (runwayResolutions.length > 1) controls.push({ key: 'runwayResolution', label: 'Resolution', type: 'select', options: opts(runwayResolutions, (value) => String(value).replace(/k$/, 'K')) });
+    if (RUNWAY_CHOOSE_MODE.has(model)) controls.push({ key: 'runwayImageMode', label: 'Images', type: 'select', options: [
+      { value: 'keyframes', label: 'Keyframes: start and end frame' },
+      { value: 'references', label: 'References: cast, location and prop images' },
+    ] });
+    if (model === 'runway-seedance25' || model === 'runway-wan3' || model === 'runway-wan3-prime') controls.push({ key: 'runwayAudio', label: 'Generate audio', type: 'toggle' });
+    if (model === 'runway-seedance25') controls.push({ key: 'runwayDraft', label: 'Draft: 480p preview, upscale to 1080p later', type: 'toggle' });
+    return controls;
+  }
+  return [];
+};

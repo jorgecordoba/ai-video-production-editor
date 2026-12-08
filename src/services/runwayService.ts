@@ -80,7 +80,7 @@ const readError = async (response: Response) => {
 const runwayFetch = async (path: string, init: RequestInit) => {
   const apiKey = getRunwayApiKeyOptional();
   if (!apiKey) {
-    throw new Error('Runway API key missing. Add it in Settings to use Runway Ruby.');
+    throw new Error('Runway API key missing. Add it in Settings to use Runway.');
   }
   // Electron calls Runway directly. The browser build goes through /api/runway/proxy: a Vercel
   // function in production (api/runway/proxy.js) and the same handler served by Vite in
