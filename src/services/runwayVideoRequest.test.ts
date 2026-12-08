@@ -1,0 +1,86 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { buildRunwayVideoRequest, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+
+const PNG = { base64: 'iVBORw0KGgo=', mimeType: 'image/png' };
+const PNG_URI = 'data:image/png;base64,iVBORw0KGgo=';
+const URL_A = 'https://example.com/a.jpg';
+const URL_B = 'https://example.com/b.jpg';
+
+test('gen4.5 keeps its existing request shape', () => {
+  const i2v = buildRunwayVideoRequest({ model: 'gen4.5', prompt: ' walk ', duration: 5, aspect: '9:16', startImage: PNG });
+  assert.equal(i2v.endpoint, '/image_to_video');
+  assert.deepEqual(i2v.body, { model: 'gen4.5', promptText: 'walk', promptImage: PNG_URI, duration: 5, ratio: '720:1280' });
+  const t2v = buildRunwayVideoRequest({ model: 'gen4.5', prompt: 'walk', duration: 10, aspect: '16:9' });
+  assert.deepEqual(t2v.body, { model: 'gen4.5', promptText: 'walk', duration: 10, ratio: '1280:720' });
+  assert.throws(() => buildRunwayVideoRequest({ model: 'gen4.5', prompt: 'walk', duration: 11, aspect: '16:9' }), /2–10 seconds/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'gen4.5', prompt: 'x', duration: 5, aspect: '16:9', referenceImages: [URL_A] }), /does not take reference images/);
+});
+
+test('seedance2_5 keeps resolution ratio and draft flag; draft bills at 480p', () => {
+  const req = buildRunwayVideoRequest({ model: 'seedance2_5', prompt: 'run', duration: 8, aspect: '16:9', resolution: '1080p', draft: true, startImage: PNG });
+  assert.deepEqual(req.body, { model: 'seedance2_5', promptText: 'run', promptImage: PNG_URI, duration: 8, ratio: '1920:1080', draft: true, audio: true });
+  assert.equal(req.resolution, '480p');
+  assert.equal(runwayUsageModelKey('seedance2_5', req.resolution), 'seedance2_5:480p');
+  // Prompt is optional when a start frame is given.
+  assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'seedance2_5', prompt: '', duration: 5, aspect: '16:9', startImage: PNG }));
+  assert.throws(() => buildRunwayVideoRequest({ model: 'seedance2_5', prompt: '', duration: 5, aspect: '16:9' }), /needs a prompt/);
+});
+
+test('kling_4: auto tier on image_to_video, pixels on text_to_video, frames count toward references', () => {
+  const i2v = buildRunwayVideoRequest({ model: 'kling_4', prompt: 'jump', duration: 12, aspect: '16:9', resolution: '1080p', startImage: URL_A, endImage: URL_B, referenceImages: [URL_A], hdr: true });
+  assert.equal(i2v.endpoint, '/image_to_video');
+  assert.deepEqual(i2v.body, {
+    model: 'kling_4', promptText: 'jump',
+    promptImage: [{ uri: URL_A, position: 'first' }, { uri: URL_B, position: 'last' }],
+    duration: 12, ratio: 'auto_1080p', hdr: true, references: [{ uri: URL_A }],
+  });
+  assert.ok(!('audio' in i2v.body), 'Kling 4.0 has no audio toggle');
+  const t2v = buildRunwayVideoRequest({ model: 'kling_4', prompt: 'jump', duration: 3, aspect: '9:16', resolution: '4k' });
+  assert.equal(t2v.endpoint, '/text_to_video');
+  assert.equal(t2v.body.ratio, '2160:3840');
+  const nine = Array.from({ length: 9 }, () => URL_A);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling_4', prompt: 'x', duration: 5, aspect: '16:9', startImage: URL_A, endImage: URL_B, referenceImages: nine }), /at most 10 reference images, frames included/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling_4', prompt: 'x', duration: 5, aspect: '16:9', hdr: true }), /HDR needs 1080p or 4k/);
+});
+
+test('hailuo3: separate resolution, adaptive ratio only with images, no frames with references', () => {
+  const t2v = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'storm', duration: 6, aspect: '9:16' });
+  assert.deepEqual(t2v.body, { model: 'hailuo3', promptText: 'storm', duration: 6, resolution: '768p', ratio: '9:16' });
+  const refs = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'storm', duration: 6, aspect: '16:9', resolution: '2k', referenceImages: [URL_A, URL_B] });
+  assert.equal(refs.endpoint, '/text_to_video');
+  assert.equal(refs.body.ratio, 'adaptive');
+  assert.deepEqual(refs.body.references, [{ uri: URL_A }, { uri: URL_B }]);
+  const i2v = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'storm', duration: 15, aspect: '16:9', startImage: URL_A });
+  assert.equal(i2v.endpoint, '/image_to_video');
+  assert.equal(i2v.body.promptImage, URL_A);
+  assert.equal(i2v.body.ratio, 'adaptive');
+  assert.throws(() => buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'x', duration: 5, aspect: '16:9', startImage: URL_A, referenceImages: [URL_B] }), /can't combine a start frame/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'x', duration: 4, aspect: '16:9' }), /5–15 seconds/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p' }), /supports 768p, 2k/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'hailuo3', prompt: '', duration: 5, aspect: '16:9', startImage: URL_A }), /needs a prompt/);
+});
+
+test('wan3 and wan3_prime: auto ratio for keyframes, pixel ratio otherwise, audio toggle', () => {
+  for (const model of ['wan3', 'wan3_prime'] as const) {
+    const i2v = buildRunwayVideoRequest({ model, prompt: 'dance', duration: 30, aspect: '16:9', resolution: '1080p', startImage: URL_A, audio: false });
+    assert.deepEqual(i2v.body, { model, promptText: 'dance', promptImage: URL_A, duration: 30, ratio: 'auto_1080p', audio: false });
+    const t2v = buildRunwayVideoRequest({ model, prompt: 'dance', duration: 2, aspect: '9:16', resolution: '480p', referenceImages: [URL_A] });
+    assert.equal(t2v.endpoint, '/text_to_video');
+    assert.deepEqual(t2v.body, { model, promptText: 'dance', duration: 2, ratio: '480:832', audio: true, references: [{ uri: URL_A }] });
+    assert.throws(() => buildRunwayVideoRequest({ model, prompt: 'x', duration: 5, aspect: '16:9', draft: true }), /no draft mode/);
+  }
+});
+
+test('end frame needs a start frame', () => {
+  assert.throws(() => buildRunwayVideoRequest({ model: 'wan3', prompt: 'x', duration: 5, aspect: '16:9', endImage: URL_A }), /needs a start frame/);
+});
+
+test('image inputs: https, data URI, base64; reject others', () => {
+  assert.equal(toRunwayImageUri(URL_A), URL_A);
+  assert.equal(toRunwayImageUri(PNG), PNG_URI);
+  assert.equal(toRunwayImageUri(PNG_URI), PNG_URI);
+  assert.throws(() => toRunwayImageUri('http://example.com/a.jpg'), /HTTPS URL or an image data URI/);
+  assert.throws(() => toRunwayImageUri({ base64: 'x', mimeType: 'image/gif' }), /PNG, JPEG, or WebP/);
+  assert.throws(() => toRunwayImageUri(`data:image/png;base64,${'A'.repeat(5_242_880)}`), /under about 3.9 MB/);
+});

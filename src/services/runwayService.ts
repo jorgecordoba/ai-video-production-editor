@@ -1,9 +1,19 @@
 import { MediaItem } from '../types';
 import { recordUsage } from '../utils/usageTracker';
 import { trackTask } from './taskCenter';
+import {
+  buildRunwayVideoRequest,
+  RUNWAY_VIDEO_SPECS,
+  runwayUsageModelKey,
+  type RunwayAspect,
+  type RunwayImageInput,
+  type RunwayResolution,
+  type RunwayVideoModel,
+} from './runwayVideoRequest';
 
 /**
- * Runway Dev API client for the "Ruby" colour-science model (SDR -> HDR).
+ * Runway Dev API client: Ruby (SDR -> HDR) and video generation (Gen-4.5, Seedance 2.5,
+ * Kling 4.0, MiniMax H3, WAN 3.0, WAN 3.0 Prime; request bodies in runwayVideoRequest.ts).
  * Ruby is only offered through Runway's own API, not through fal.ai.
  *
  * Docs: https://docs.dev.runwayml.com (video_to_hdr + tasks endpoints)
@@ -13,16 +23,10 @@ export const RUNWAY_API_BASE_URL = 'https://api.dev.runwayml.com/v1';
 export const RUNWAY_API_VERSION = '2024-11-06';
 export const RUNWAY_API_KEY_STORAGE_KEY = 'runway_api_key';
 export const RUNWAY_RUBY_MODEL = 'ruby';
-export const RUNWAY_VIDEO_MODEL = 'gen4.5';
+export const RUNWAY_VIDEO_MODEL: RunwayVideoModel = 'gen4.5';
 export const RUNWAY_SEEDANCE_MODEL = 'seedance2_5';
 export type RunwaySeedanceResolution = '480p' | '720p' | '1080p' | '4k';
-
-const SEEDANCE_RATIO: Record<RunwaySeedanceResolution, Record<'16:9' | '9:16', string>> = {
-  '480p': { '16:9': '854:480', '9:16': '480:854' },
-  '720p': { '16:9': '1280:720', '9:16': '720:1280' },
-  '1080p': { '16:9': '1920:1080', '9:16': '1080:1920' },
-  '4k': { '16:9': '3840:2160', '9:16': '2160:3840' },
-};
+export type { RunwayAspect, RunwayImageInput, RunwayResolution, RunwayVideoModel } from './runwayVideoRequest';
 
 export type RunwayRubyOutputFormat =
   | 'hdr10'
@@ -202,50 +206,79 @@ export const convertVideoToHdrWithRunwayRuby = (input: RunwayRubyInput): Promise
 
 export type RunwayVideoInput = {
   prompt: string;
+  /** Start frame. `image` is the older name, kept for existing callers. */
+  startImage?: RunwayImageInput;
   image?: { base64: string; mimeType: string };
-  ratio: '16:9' | '9:16';
+  endImage?: RunwayImageInput;
+  referenceImages?: RunwayImageInput[];
+  ratio: RunwayAspect;
   duration: number;
-  model?: 'gen4.5' | 'seedance2_5';
-  resolution?: RunwaySeedanceResolution;
+  /** Defaults to Gen-4.5. */
+  model?: RunwayVideoModel;
+  resolution?: RunwayResolution;
+  audio?: boolean;
   draft?: boolean;
+  hdr?: boolean;
   onStatus?: (message: string) => void;
 };
 
-export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaItem> =>
-  trackTask({ label: input.model === RUNWAY_SEEDANCE_MODEL ? 'Runway Seedance 2.5' : 'Runway Gen-4.5', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
-    const promptText = input.prompt.trim();
-    const seedance = input.model === RUNWAY_SEEDANCE_MODEL;
-    if (!promptText || promptText.length > (seedance ? 15000 : 1000)) throw new Error(`Runway requires a prompt of 1–${seedance ? 15000 : 1000} characters.`);
-    if (!Number.isInteger(input.duration) || input.duration < (seedance ? 4 : 2) || input.duration > (seedance ? 30 : 10)) throw new Error(`Runway duration must be ${seedance ? '4–30' : '2–10'} seconds.`);
-    const body: Record<string, unknown> = {
-      model: seedance ? RUNWAY_SEEDANCE_MODEL : RUNWAY_VIDEO_MODEL,
-      promptText,
-      ratio: seedance ? SEEDANCE_RATIO[input.resolution || '720p'][input.ratio] : input.ratio === '9:16' ? '720:1280' : '1280:720',
+/** Generate a video with any Runway model in runwayVideoRequest.ts. The output URL expires: keep a copy. */
+export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaItem> => {
+  const model = input.model || RUNWAY_VIDEO_MODEL;
+  const spec = RUNWAY_VIDEO_SPECS[model];
+  return trackTask({ label: spec.label, kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
+    // Build (and validate) before any network call.
+    const request = buildRunwayVideoRequest({
+      model,
+      prompt: input.prompt,
       duration: input.duration,
-    };
-    if (seedance && input.draft) body.draft = true;
-    if (input.image) {
-      const { base64, mimeType } = input.image;
-      if (!/^image\/(png|jpeg|webp)$/i.test(mimeType)) throw new Error('Runway start frame must be PNG, JPEG, or WebP.');
-      if (base64.length * 0.75 > 5_000_000) throw new Error('Runway start frame must be under 5 MB.');
-      body.promptImage = base64.startsWith('data:') ? base64 : `data:${mimeType};base64,${base64}`;
-    }
-    const endpoint = input.image ? '/image_to_video' : '/text_to_video';
-    const submitted = await runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
+      aspect: input.ratio,
+      resolution: input.resolution,
+      startImage: input.startImage || input.image,
+      endImage: input.endImage,
+      referenceImages: input.referenceImages,
+      audio: input.audio,
+      draft: input.draft,
+      hdr: input.hdr,
+    });
+    const submitted = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
     if (!submitted?.id) throw new Error('Runway did not return a task id.');
     const task = await waitForRunwayTask(String(submitted.id), {
       onStatus: (message) => {
-        const status = message.replace('Runway Ruby', seedance ? 'Runway Seedance 2.5' : 'Runway Gen-4.5');
+        const status = message.replace('Runway Ruby', spec.label);
         tracked.update({ message: status });
         input.onStatus?.(status);
       },
     });
     const outputUrl = task.output?.find((value) => typeof value === 'string');
     if (!outputUrl) throw new Error('Runway finished without a video output.');
-    const label = seedance ? `Runway Seedance 2.5${input.draft ? ' Draft 480p' : ` ${input.resolution || '720p'}`}` : 'Runway Gen-4.5';
-    recordUsage({ provider: 'runway', model: seedance ? `${RUNWAY_SEEDANCE_MODEL}:${input.draft ? '480p' : input.resolution || '720p'}` : RUNWAY_VIDEO_MODEL, kind: 'video', units: input.duration, unitLabel: 'second', note: label });
-    return { id: seedance ? `runway-seedance25-${input.draft ? 'draft-' : ''}${submitted.id}` : `runway-gen45-${submitted.id}`, name: `${seedance ? 'runway_seedance25' : 'runway_gen45'}_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: label, prompt: promptText, duration: input.duration };
+    const label = model === RUNWAY_VIDEO_MODEL
+      ? spec.label
+      : `${spec.label}${input.draft ? ' Draft 480p' : ` ${request.resolution}`}`;
+    recordUsage({ provider: 'runway', model: runwayUsageModelKey(model, request.resolution), kind: 'video', units: input.duration, unitLabel: 'second', note: label });
+    const slug = RUNWAY_ITEM_SLUG[model];
+    return {
+      id: `runway-${slug}-${input.draft ? 'draft-' : ''}${submitted.id}`,
+      name: `runway_${slug}_${Date.now()}.mp4`,
+      type: 'video',
+      url: outputUrl,
+      source: 'generated',
+      generatedBy: label,
+      prompt: String(request.body.promptText || ''),
+      duration: input.duration,
+    };
   });
+};
+
+/** Used in media ids and file names. Seedance draft ids are parsed by runwayVideoModels.ts. */
+const RUNWAY_ITEM_SLUG: Record<RunwayVideoModel, string> = {
+  'gen4.5': 'gen45',
+  seedance2_5: 'seedance25',
+  kling_4: 'kling4',
+  hailuo3: 'hailuo3',
+  wan3: 'wan3',
+  wan3_prime: 'wan3prime',
+};
 
 export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number, onStatus?: (message: string) => void): Promise<MediaItem> =>
   trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
