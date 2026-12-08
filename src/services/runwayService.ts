@@ -1,6 +1,7 @@
 import { MediaItem } from '../types';
 import { recordUsage } from '../utils/usageTracker';
 import { trackTask } from './taskCenter';
+import type { RunwayVoiceRecord } from '../utils/characterVoice';
 import {
   buildRunwayVideoRequest,
   RUNWAY_VIDEO_SPECS,
@@ -294,4 +295,47 @@ export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number
     if (!outputUrl) throw new Error('Runway enhancement finished without a video output.');
     recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement' });
     return { id: `runway-seedance25-enhanced-${submitted.id}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
+  });
+
+/** Custom voices of the Runway organization (GET /v1/voices, all pages). Presets are not listed by the API. */
+export const listRunwayVoices = async (): Promise<RunwayVoiceRecord[]> => {
+  const voices: RunwayVoiceRecord[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 20; page += 1) {
+    const query = `limit=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+    const data = await runwayFetch(`/voices?${query}`, { method: 'GET' }) as { data?: RunwayVoiceRecord[]; hasMore?: boolean; nextCursor?: string | null };
+    voices.push(...(data?.data || []));
+    if (!data?.hasMore || !data.nextCursor) break;
+    cursor = data.nextCursor;
+  }
+  return voices;
+};
+
+/** Speak a line with POST /v1/text_to_speech (body from buildRunwaySpeechBody). The output URL expires: keep a copy. */
+export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: { label?: string; onStatus?: (message: string) => void }): Promise<MediaItem> =>
+  trackTask({ label: opts?.label || 'Runway speech', kind: 'audio', provider: 'runway', estimatedMs: 30_000, message: 'Submitting…' }, async (tracked) => {
+    const submitted = await runwayFetch('/text_to_speech', { method: 'POST', body: JSON.stringify(body) });
+    if (!submitted?.id) throw new Error('Runway did not return a task id.');
+    const task = await waitForRunwayTask(String(submitted.id), {
+      pollIntervalMs: 2000,
+      onStatus: (message) => {
+        const status = message.replace('Runway Ruby', 'Runway speech');
+        tracked.update({ message: status });
+        opts?.onStatus?.(status);
+      },
+    });
+    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    if (!outputUrl) throw new Error('Runway speech finished without an audio output.');
+    const text = String(body.promptText || '');
+    const model = String(body.model || 'eleven_v4');
+    recordUsage({ provider: 'runway', model, kind: 'audio', units: 1, unitLabel: 'request', note: `${opts?.label || 'Runway speech'} (${text.length} characters)` });
+    return {
+      id: `runway-speech-${submitted.id}`,
+      name: `runway_speech_${Date.now()}.mp3`,
+      type: 'audio',
+      url: outputUrl,
+      source: 'generated',
+      generatedBy: `Runway ${model}`,
+      prompt: text,
+    };
   });

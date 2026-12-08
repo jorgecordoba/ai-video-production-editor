@@ -1338,6 +1338,8 @@ export type StoryBible = {
   styleWeight?: number;
   /** Midjourney defaults appended to every prompt, e.g. "--v 8.2 --style raw". */
   midjourneyParams?: string;
+  /** Voice for characters without their own voice (provider + voice id). */
+  defaultVoice?: import('./utils/characterVoice').CharacterVoice;
 };
 
 export type StyleReference = {
@@ -1425,6 +1427,8 @@ export type ReferenceItem = {
   speechStyle?: string;
   gestureNotes?: string;
   doDontRules?: string;
+  /** The character's voice: provider + voice id (see utils/characterVoice). Old projects only have the elevenLabs* fields. */
+  voice?: import('./utils/characterVoice').CharacterVoice;
   elevenLabsVoiceId?: string;
   elevenLabsModelId?: string;
   elevenLabsOutputFormat?: string;

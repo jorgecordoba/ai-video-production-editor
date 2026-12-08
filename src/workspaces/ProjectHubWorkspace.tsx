@@ -54,7 +54,9 @@ import {
     transcribeAudio,
     transcribeVideo,
 } from '../services/geminiService';
-import { generateSpeechWithElevenLabs, fetchElevenLabsVoices, ElevenLabsVoice } from '../services/elevenLabsService';
+import { speakWithVoice } from '../services/characterVoiceService';
+import { characterVoicePatch, describeVoice, resolveCharacterVoice, type CharacterVoice } from '../utils/characterVoice';
+import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
 import { editImageWithFalGptImage2, editImageWithFalNanoBanana2, editImageWithFalQwenMultiAngle, editImageWithFalGrokImagine, editImageWithFalWanV27Pro, generateImageWithFalGptImage2, generateImageWithFalGrokImagine, generateImageWithFalNanoBanana2, generateImageWithFalQwenImageMax, generateImageWithFalQwenImage21, editImageWithFalQwenImage21, generateImageWithFalSeedreamV5Lite, generateImageWithFalSeedreamV5Pro, editImageWithFalSeedreamV5Pro, generateImageWithFalKrea2, generateImageWithFalIdeogramV4, generateImageWithFalWanV27Pro, generateVideoWithFalKlingO3, generateVideoWithFalKlingV3Image, generateVideoWithFalKlingV3Text, generateVideoWithFalCreatifyAurora, generateVideoWithFalGrokImagineI2V, generateVideoWithFalPixverseC1Reference, generateVideoWithFalSeedanceImage, generateVideoWithFalSeedanceReference, generateVideoWithFalSeedance25Image, generateVideoWithFalSeedance25Reference, generateVideoWithFalSeedance25Text, generateVideoWithFalMinimaxH3Reference, type FalMinimaxH3AspectRatio, generateVideoWithFalWanV27Image, generateVideoWithFalWanV27Text, generateImageWithFalKrea3, editImageWithFalKrea3, generateImageWithFalFlux3, editImageWithFalFlux3, toFlux3Options, editImageWithFalGptImage25, generate3dWithFalHunyuan3dV3, generate3dWithFalRodinV25, generate3dWithFalTrellis2 } from '../services/falAiService';
@@ -4601,9 +4603,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [isGeneratingExtraShot, setIsGeneratingExtraShot] = useState(false);
     const [fullResView, setFullResView] = useState<{ url: string; title?: string } | null>(null);
     const [compareState, setCompareState] = useState<{ shotId: number; leftIndex: number; rightIndex: number } | null>(null);
-    const [elevenLabsVoices, setElevenLabsVoices] = useState<ElevenLabsVoice[]>([]);
-    const [voiceListStatus, setVoiceListStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-    const [voiceListError, setVoiceListError] = useState<string | null>(null);
+    /** Voice window target: a character id, or 'project' for the project default voice. */
+    const [voicePickerTarget, setVoicePickerTarget] = useState<string | null>(null);
     const [activeCharacterSheetId, setActiveCharacterSheetId] = useState<string | null>(null);
     const activeShotActivity = useMemo<number | null>(() => {
         if (typeof activeAngleShotId === 'number') return activeAngleShotId;
@@ -7073,19 +7074,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setIsLoading(false);
     };
 
-    const handleLoadElevenLabsVoices = async () => {
-        setVoiceListStatus('loading');
-        setVoiceListError(null);
-        try {
-            const voices = await fetchElevenLabsVoices();
-            setElevenLabsVoices(voices);
-            setVoiceListStatus('ready');
-        } catch (e) {
-            const msg = e instanceof Error ? e.message : String(e);
-            setVoiceListStatus('error');
-            setVoiceListError(msg);
-        }
-    };
+    /** The voice a character speaks with: its own, else the project default (undefined = ElevenLabs' default voice). */
+    const resolveSpeakingVoice = (character?: ReferenceItem): CharacterVoice | undefined => resolveCharacterVoice(character) || storyBible.defaultVoice;
 
     const getShotVoiceMatches = (shot: ShotPrompt) => {
         if (!shot.characters?.length) return [];
@@ -7102,6 +7092,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return references.find(ref => ref.type === 'character');
     };
 
+    /** The voice a shot's voiceover uses: the shot's character (unless Voice Changer is off), else the project voice. */
+    const resolveShotVoiceoverVoice = (shot: ShotPrompt) =>
+        resolveSpeakingVoice((shot.voiceChangerEnabled ?? true) || shot.voiceCharacterId ? resolveShotVoiceCharacter(shot) : undefined);
+
     const handleGenerateShotVoiceover = async (shotNumber: number) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return;
@@ -7112,13 +7106,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, voiceoverIsGenerating: true } : s));
         try {
-            const character = (shot.voiceChangerEnabled || shot.voiceCharacterId)
+            const character = ((shot.voiceChangerEnabled ?? true) || shot.voiceCharacterId)
                 ? resolveShotVoiceCharacter(shot)
                 : undefined;
-            const audioItem = await generateSpeechWithElevenLabs(voiceText, {
-                voiceId: character?.elevenLabsVoiceId,
-                modelId: character?.elevenLabsModelId,
-                outputFormat: character?.elevenLabsOutputFormat,
+            const audioItem = await speakWithVoice(voiceText, resolveShotVoiceoverVoice(shot), {
+                projectPath,
+                label: `Shot ${shotNumber} voiceover`,
             });
             const voiceLabel = character?.name ? `${character.name} Voiceover` : 'Voiceover';
             const namedItem = { ...audioItem, name: `Shot ${shotNumber} ${voiceLabel}` };
@@ -15070,6 +15063,32 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             {/* Main Workspace Area */}
             <div className="flex-grow overflow-hidden relative">
                 <StyleReferencePicker open={styleRefsOpen} onClose={() => setStyleRefsOpen(false)} storyBible={storyBible} setStoryBible={setStoryBible} libraryAssets={libraryAssets} />
+                {voicePickerTarget && (() => {
+                    if (voicePickerTarget === 'project') {
+                        return (
+                            <VoicePickerModal
+                                title="Project voice (characters without their own voice)"
+                                value={storyBible.defaultVoice}
+                                projectPath={projectPath}
+                                clearLabel="Use the ElevenLabs default voice"
+                                onAssign={(voice) => setStoryBible((prev) => ({ ...prev, defaultVoice: voice }))}
+                                onClose={() => setVoicePickerTarget(null)}
+                            />
+                        );
+                    }
+                    const character = references.find((ref) => ref.id === voicePickerTarget);
+                    if (!character) return null;
+                    return (
+                        <VoicePickerModal
+                            title={`Voice for ${character.name}`}
+                            value={resolveCharacterVoice(character)}
+                            projectPath={projectPath}
+                            clearLabel="Clear (use the project voice)"
+                            onAssign={(voice) => setReferences((prev) => prev.map((ref) => (ref.id === character.id ? { ...ref, ...characterVoicePatch(voice) } : ref)))}
+                            onClose={() => setVoicePickerTarget(null)}
+                        />
+                    );
+                })()}
                 {isLoading && (
                     <div className="project-hub__loading" role="status" aria-live="polite">
                         <span className="pk-spinner" />
@@ -17329,6 +17348,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     <UserCircleIcon className="w-6 h-6 text-indigo-400" />
                                                 </div>
                                                 <h3 className="text-xl font-bold text-white">Characters</h3>
+                                                <button
+                                                    type="button"
+                                                    data-testid="project-voice-button"
+                                                    onClick={() => setVoicePickerTarget('project')}
+                                                    title="Voice for characters that have none of their own"
+                                                    className="ml-2 text-[11px] px-2 py-1 rounded border border-gray-700 bg-gray-800/70 text-gray-300 hover:border-indigo-500 hover:text-white"
+                                                >
+                                                    Project voice: {storyBible.defaultVoice ? describeVoice(storyBible.defaultVoice) : 'ElevenLabs default'}
+                                                </button>
                                             </div>
                                             {conceptCharacterSubtab === 'angles' && (
                                                 <button
@@ -17457,51 +17485,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                 rows={2}
                                                                 className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
                                                             />
-                                                            <div className="grid grid-cols-1 gap-2">
-                                                                <div className="flex items-center justify-between">
-                                                                    <span className="text-[10px] uppercase tracking-wide text-gray-500">ElevenLabs Voice List</span>
-                                                                    <button
-                                                                        onClick={handleLoadElevenLabsVoices}
-                                                                        className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold"
-                                                                    >
-                                                                        {voiceListStatus === 'loading' ? 'Loading…' : 'Fetch Voices'}
-                                                                    </button>
+                                                            <div className="flex items-center justify-between gap-2 rounded border border-gray-700 bg-gray-900/60 px-2 py-1.5" data-testid="character-voice">
+                                                                <div className="min-w-0">
+                                                                    <div className="text-[10px] uppercase tracking-wide text-gray-500">Voice</div>
+                                                                    <div className="truncate text-xs text-gray-200">{resolveCharacterVoice(ref) ? describeVoice(resolveCharacterVoice(ref)) : `Project voice (${storyBible.defaultVoice ? describeVoice(storyBible.defaultVoice) : 'ElevenLabs default'})`}</div>
                                                                 </div>
-                                                                {voiceListError && (
-                                                                    <p className="text-[10px] text-red-300">{voiceListError}</p>
-                                                                )}
-                                                                {elevenLabsVoices.length > 0 && (
-                                                                    <select
-                                                                        value={ref.elevenLabsVoiceId || ''}
-                                                                        onChange={(e) => setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, elevenLabsVoiceId: e.target.value } : r))}
-                                                                        className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                                                                    >
-                                                                        <option value="">Select voice…</option>
-                                                                        {elevenLabsVoices.map(voice => (
-                                                                            <option key={voice.voice_id} value={voice.voice_id}>
-                                                                                {voice.name}
-                                                                            </option>
-                                                                        ))}
-                                                                    </select>
-                                                                )}
-                                                                <input
-                                                                    value={ref.elevenLabsVoiceId || ''}
-                                                                    onChange={(e) => setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, elevenLabsVoiceId: e.target.value } : r))}
-                                                                    placeholder="ElevenLabs Voice ID (e.g. JBFqnCBsd6RMkjVDRZzb)"
-                                                                    className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                                                                />
-                                                                <input
-                                                                    value={ref.elevenLabsModelId || ''}
-                                                                    onChange={(e) => setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, elevenLabsModelId: e.target.value } : r))}
-                                                                    placeholder="ElevenLabs Model ID (default eleven_v4)"
-                                                                    className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                                                                />
-                                                                <input
-                                                                    value={ref.elevenLabsOutputFormat || ''}
-                                                                    onChange={(e) => setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, elevenLabsOutputFormat: e.target.value } : r))}
-                                                                    placeholder="ElevenLabs Output Format (e.g. mp3_44100_128)"
-                                                                    className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-600 focus:border-indigo-500"
-                                                                />
+                                                                <button
+                                                                    type="button"
+                                                                    data-testid="character-voice-button"
+                                                                    onClick={() => setVoicePickerTarget(ref.id)}
+                                                                    className="shrink-0 text-[10px] px-2 py-1 rounded bg-indigo-700 text-white hover:bg-indigo-600"
+                                                                >
+                                                                    Choose voice…
+                                                                </button>
                                                             </div>
                                                             <textarea
                                                                 value={ref.backstory || ''}
@@ -19427,7 +19423,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     </div>
                                                                     <div className="pt-2 border-t border-gray-700/60 space-y-2">
                                                                         <div className="flex items-center justify-between">
-                                                                            <span className="text-[10px] uppercase tracking-wide text-gray-500">Voiceover (ElevenLabs)</span>
+                                                                            <span className="text-[10px] uppercase tracking-wide text-gray-500" data-testid="shot-voiceover-voice">Voiceover · {resolveShotVoiceoverVoice(shot) ? describeVoice(resolveShotVoiceoverVoice(shot)) : 'ElevenLabs default voice'}</span>
                                                                             {shot.voiceoverUrl && (
                                                                                 <button
                                                                                     onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, voiceoverUrl: undefined } : s))}
@@ -19477,7 +19473,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             <p className="text-[10px] text-amber-300">Selected voice is not in this shot’s cast.</p>
                                                                         )}
                                                                         {!shot.voiceCharacterId && voiceMatches.length === 0 && (shot.voiceChangerEnabled ?? true) && (
-                                                                            <p className="text-[10px] text-gray-500">No cast match — using default ElevenLabs voice.</p>
+                                                                            <p className="text-[10px] text-gray-500">No cast match — using {storyBible.defaultVoice ? `the project voice (${describeVoice(storyBible.defaultVoice)})` : 'the ElevenLabs default voice'}.</p>
                                                                         )}
                                                                         {canGenerateStoryboard && (
                                                                             <button
@@ -21160,6 +21156,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
                                                         onFilm={() => { void handleGenerateShotVideo(advancedShot.shot).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
+                                                        voiceLabel={resolveShotVoiceoverVoice(advancedShot) ? describeVoice(resolveShotVoiceoverVoice(advancedShot)) : 'ElevenLabs default voice'}
                                                         draft={(() => { const take = shotDraftTake(advancedShot); return take ? { state: take.state, onUpscale: () => { void handleUpscaleShotDraft(advancedShot.shot); } } : undefined; })()}
                                                         onClose={() => setAdvancedShotNumber(null)}
                                                     />

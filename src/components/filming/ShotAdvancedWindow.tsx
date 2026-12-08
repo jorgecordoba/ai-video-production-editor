@@ -47,6 +47,8 @@ type Props = {
   onFilm: () => void;
   /** The shown take is a Runway Seedance draft: its state and the upscale action. */
   draft?: { state: 'ready' | 'upscaling' | 'upscaled' | 'expired'; onUpscale: () => void };
+  /** The voice the shot's voiceover is generated with ("Maya · Runway preset"). */
+  voiceLabel?: string;
   onClose: () => void;
 };
 
@@ -396,7 +398,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
         {/* Voiceover */}
         {(shot.voiceoverUrl || flags.requiresShotAudio) && (
           <section className={SECTION}>
-            <span className={LABEL}>Voiceover</span>
+            <span className={LABEL}>Voiceover{props.voiceLabel ? ` · ${props.voiceLabel}` : ''}</span>
             {shot.voiceoverUrl ? <audio src={shot.voiceoverUrl} controls className="w-full h-8" /> : <div className="text-[10px] text-red-300">This model needs the shot's voiceover; add it in Voice.</div>}
             <div className="text-[10px] text-gray-400">{flags.supportsAudioDrivenFilmingModel ? 'Sent to the model with the shot.' : 'Not sent to this model.'}</div>
           </section>

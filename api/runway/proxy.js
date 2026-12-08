@@ -1,4 +1,6 @@
-const ALLOWED_PATH = /^\/(?:text_to_video|image_to_video|video_to_hdr|tasks\/[a-zA-Z0-9-]+)$/;
+const ALLOWED_PATH = /^\/(?:text_to_video|image_to_video|video_to_hdr|text_to_speech|tasks\/[a-zA-Z0-9-]+|voices(?:\?[a-zA-Z0-9=&%._~-]*)?)$/;
+// GET for task status and the voice list; POST for everything else.
+const isGetPath = (path) => path.startsWith('/tasks/') || /^\/voices(?:\?|$)/.test(path);
 
 module.exports = async (req, res) => {
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
@@ -6,7 +8,7 @@ module.exports = async (req, res) => {
   const key = String(req.headers['x-runway-api-key'] || '').trim();
   if (!key) return res.status(401).json({ error: 'Runway API key missing' });
   if (typeof path !== 'string' || !ALLOWED_PATH.test(path)) return res.status(400).json({ error: 'Invalid Runway path' });
-  if (!((path.startsWith('/tasks/') && method === 'GET') || (!path.startsWith('/tasks/') && method === 'POST'))) {
+  if (!((isGetPath(path) && method === 'GET') || (!isGetPath(path) && method === 'POST'))) {
     return res.status(400).json({ error: 'Invalid Runway method' });
   }
   try {
