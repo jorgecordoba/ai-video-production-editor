@@ -137,6 +137,7 @@ import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
 import SceneWallWorkspace from './SceneWallWorkspace';
 import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
+import ShotFrameActions from '../components/storyboard/ShotFrameActions';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
 import { attachLibraryTake } from '../utils/shotTakes';
@@ -19019,69 +19020,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         </div>
                                                                     )}
 
-                                                                    {!shot.isGenerating && (
-                                                                        <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-2 items-center justify-center pointer-events-none">
-                                                                            {canGenerateStoryboard && (
-                                                                                <button onClick={() => handleGenerateShotImage(shot.shot)} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-full flex items-center gap-2 shadow-lg transform transition-transform hover:scale-110 pointer-events-auto">
-                                                                                    <MagicWandIcon className="w-4 h-4" />
-                                                                                    {shot.imageUrl ? 'Regenerate' : 'Generate Shot'}
-                                                                                </button>
-                                                                            )}
-                                                                            <button
-                                                                                onClick={() => document.getElementById(shotUploadId)?.click()}
-                                                                                className="bg-gray-800/90 hover:bg-gray-700 text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto"
-                                                                            >
-                                                                                <PlayIcon className="w-3 h-3" />
-                                                                                Upload Frame
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => openLibraryPicker({ kind: 'shot', shot: shot.shot })}
-                                                                                className="bg-gray-800/90 hover:bg-gray-700 text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto"
-                                                                            >
-                                                                                <BoxIcon className="w-3 h-3" />
-                                                                                Library
-                                                                            </button>
-                                                                            <button onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, isSketching: true } : s))} className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto">
-                                                                                <BrushIcon className="w-3 h-3" />
-                                                                                {shot.sketchUrl ? 'Edit Sketch' : 'Sketch Layout'}
-                                                                            </button>
-                                                                            {(shot.imageUrl || shot.sketchUrl) && (
-                                                                                <button
-                                                                                    onClick={() => setFullResView({ url: shot.imageUrl || shot.sketchUrl!, title: `Shot ${formatShotLabel(shot)}` })}
-                                                                                    className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-1.5 px-4 rounded-full pointer-events-auto"
-                                                                                >
-                                                                                    Full View
-                                                                                </button>
-                                                                            )}
-                                                                            {downloadShotUrl && (
-                                                                                <a
-                                                                                    href={downloadShotUrl}
-                                                                                    download
-                                                                                    className="bg-gray-700 hover:bg-gray-600 text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto"
-                                                                                >
-                                                                                    <DownloadIcon className="w-3 h-3" />
-                                                                                    Download
-                                                                                </a>
-                                                                            )}
-                                                                            <button
-                                                                                onClick={() => setActiveInpaintShotId(shot.shot)}
-                                                                                disabled={!shot.imageUrl}
-                                                                                className="bg-gray-800/90 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto"
-                                                                            >
-                                                                                <SparklesIcon className="w-3 h-3" />
-                                                                                Inpaint Shot
-                                                                            </button>
-                                                                            <button
-                                                                                onClick={() => openRelightForShot(shot.shot)}
-                                                                                disabled={!shot.imageUrl}
-                                                                                className="bg-gray-800/90 hover:bg-gray-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold py-1.5 px-4 rounded-full flex items-center gap-2 pointer-events-auto"
-                                                                            >
-                                                                                <SparklesIcon className="w-3 h-3" />
-                                                                                Relight
-                                                                            </button>
-                                                                        </div>
-                                                                    )}
-
                                                                     {shot.isGenerating && (
                                                                         <div className="absolute inset-0 bg-black/80 flex flex-col items-center justify-center">
                                                                             <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-400 mb-2"></div>
@@ -19245,6 +19183,29 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                 </>
                                                             )}
                                                         </div>
+
+                                                        {!shot.isSketching && (
+                                                            <ShotFrameActions
+                                                                shotLabel={formatShotLabel(shot)}
+                                                                hasImage={Boolean(shot.imageUrl)}
+                                                                busy={shot.isGenerating}
+                                                                onGenerate={canGenerateStoryboard ? () => handleGenerateShotImage(shot.shot) : undefined}
+                                                                onUpload={() => document.getElementById(shotUploadId)?.click()}
+                                                                onLibrary={() => openLibraryPicker({ kind: 'shot', shot: shot.shot })}
+                                                                icons={{
+                                                                    generate: <MagicWandIcon className="w-3.5 h-3.5" />,
+                                                                    upload: <UploadIcon className="w-3.5 h-3.5" />,
+                                                                    library: <BoxIcon className="w-3.5 h-3.5" />,
+                                                                }}
+                                                                menuItems={[
+                                                                    { id: 'sketch', label: shot.sketchUrl ? 'Edit sketch' : 'Sketch layout', icon: <BrushIcon className="w-3.5 h-3.5" />, onSelect: () => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, isSketching: true } : s)) },
+                                                                    { id: 'full', label: 'Full view', disabled: !(shot.imageUrl || shot.sketchUrl), onSelect: () => setFullResView({ url: shot.imageUrl || shot.sketchUrl!, title: `Shot ${formatShotLabel(shot)}` }) },
+                                                                    { id: 'download', label: 'Download', icon: <DownloadIcon className="w-3.5 h-3.5" />, href: downloadShotUrl || undefined, disabled: !downloadShotUrl },
+                                                                    { id: 'inpaint', label: 'Inpaint shot', icon: <SparklesIcon className="w-3.5 h-3.5" />, disabled: !shot.imageUrl, hint: shot.imageUrl ? undefined : 'Needs a frame first', onSelect: () => setActiveInpaintShotId(shot.shot) },
+                                                                    { id: 'relight', label: 'Relight', icon: <SparklesIcon className="w-3.5 h-3.5" />, disabled: !shot.imageUrl, hint: shot.imageUrl ? undefined : 'Needs a frame first', onSelect: () => openRelightForShot(shot.shot) },
+                                                                ]}
+                                                            />
+                                                        )}
 
                                                         <div className="p-4 flex-grow flex flex-col">
                                                             <div className="flex justify-between items-start mb-2">
