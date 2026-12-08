@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, insertShotAfter, moveShotToScene, moveShotWithinScene, relabelScenes, scenePosition } from './shotEditing.ts';
+import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -76,4 +76,89 @@ test('insert after the last shot of a scene and after a shot without a scene', (
 test('relabel fixes gaps and duplicates left by older projects', () => {
     const shots: S[] = [{ shot: 1, sceneNumber: 1, sceneShotNumber: 4 }, { shot: 2, sceneNumber: 1, sceneShotNumber: 4 }, { shot: 3, sceneNumber: 1, sceneShotNumber: 9 }];
     assert.equal(view(relabelScenes(shots, [1])), '1:1.1 2:1.2 3:1.3');
+});
+
+// --- merge ---------------------------------------------------------------
+
+type Full = S & { description: string; prompt: string; characters: string[]; environment: string | null; products?: string[]; imageUrl?: string; imageVersions?: string[]; selectedVersionIndex?: number; videoUrl?: string; videoVersions?: string[]; selectedVideoIndex?: number; contextReferences?: Array<{ id: string; name: string; purpose: string }>; analysisNotes?: string[] };
+const full = (shot: number, scene: number | undefined, pos: number | undefined, extra: Partial<Full> = {}): Full => ({
+    shot, sceneNumber: scene, sceneShotNumber: pos, shotLabel: scene ? `${scene}.${pos}` : undefined,
+    description: `desc ${shot}`, prompt: `prompt ${shot}`, characters: [], environment: null, ...extra,
+});
+const film = (): Full[] => [
+    full(1, 1, 1, { characters: ['Ana'], imageUrl: 'f1b', imageVersions: ['f1a', 'f1b'], selectedVersionIndex: 1 }),
+    full(2, 1, 2, { characters: ['Ana', 'Leo'], environment: 'Harbour', imageUrl: 'f2', videoUrl: 'v2', videoVersions: ['v2'], contextReferences: [{ id: 'r1', name: 'Rain', purpose: 'mood' }] }),
+    full(3, 1, 3, { multiFrameShotNumbers: [2, 4] }),
+    full(4, 2, 1, { imageUrl: 'f4', videoUrl: 'v4b', videoVersions: ['v4a', 'v4b'], selectedVideoIndex: 1, contextReferences: [{ id: 'r1', name: 'Rain', purpose: 'mood' }] }),
+    full(5, 2, 2),
+];
+
+test('planShotMerge: the first in screen order survives, whatever the click order', () => {
+    assert.deepEqual(planShotMerge(film(), [4, 2]), { keep: 2, remove: [4], scenes: [1, 2] });
+    assert.equal(planShotMerge(film(), [2]), null, 'one shot is not a merge');
+});
+
+test('merge in one scene: text joined, cast unioned, every frame and take kept, others not renumbered', () => {
+    const next = mergeShots(film(), [1, 2]);
+    assert.equal(view(next), '1:1.1 3:1.2 4:2.1 5:2.2');
+    const merged = next.find((s) => s.shot === 1)!;
+    assert.equal(merged.description, 'desc 1\n\ndesc 2');
+    assert.equal(merged.prompt, 'prompt 1\n\nprompt 2');
+    assert.deepEqual(merged.characters, ['Ana', 'Leo']);
+    assert.equal(merged.environment, 'Harbour');
+    assert.deepEqual(merged.imageVersions, ['f1a', 'f1b', 'f2']);
+    assert.equal(merged.imageUrl, 'f1b', 'the surviving shot keeps its selected frame');
+    assert.equal(merged.selectedVersionIndex, 1);
+    assert.deepEqual(merged.videoVersions, ['v2']);
+    assert.equal(merged.videoUrl, 'v2', 'it had no take: the first available becomes current');
+    assert.match(merged.analysisNotes!.at(-1)!, /Merged from shots 1\.1, 1\.2/);
+    assert.deepEqual(next.find((s) => s.shot === 3)?.multiFrameShotNumbers, [1, 4], 'Kling slot follows the merged shot');
+});
+
+test('merge across scenes: default stays in the first shot\'s scene', () => {
+    const next = mergeShots(film(), [2, 4]);
+    assert.equal(view(next), '1:1.1 2:1.2 3:1.3 5:2.1');
+    const merged = next.find((s) => s.shot === 2)!;
+    assert.deepEqual(merged.videoVersions, ['v2', 'v4a', 'v4b']);
+    assert.equal(merged.videoUrl, 'v2');
+    assert.deepEqual(merged.contextReferences?.map((r) => r.id), ['r1'], 'references deduplicated');
+});
+
+test('merge across scenes into the other scene: the merged shot goes last there', () => {
+    const next = mergeShots(film(), [2, 4], 2);
+    assert.equal(view(next), '1:1.1 3:1.2 5:2.1 2:2.2');
+    assert.equal(next.find((s) => s.shot === 2)?.sceneNumber, 2);
+});
+
+test('merge of three, one without a scene, kept in no scene', () => {
+    const shots = [...film(), full(9, undefined, undefined, { description: 'loose' })];
+    const next = mergeShots(shots, [9, 5, 1], null);
+    assert.equal(view(next), '2:1.1 3:1.2 4:2.1 1:-');
+    assert.equal(next.find((s) => s.shot === 1)?.description, 'desc 1\n\ndesc 5\n\nloose');
+});
+
+// --- shot numbers are never reused -----------------------------------------
+
+const nums = (shots: Array<{ shot: number }>) => shots.map((s) => s.shot).join(',');
+
+test('a new shot that would reuse a deleted number gets a fresh one', () => {
+    // 1..5 existed (highest 5); 5 was deleted, so a producer computing "max + 1" says 5 again.
+    const prev = [{ shot: 1 }, { shot: 2 }, { shot: 3 }, { shot: 4 }];
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [...prev, { shot: 5 }], 5)), '1,2,3,4,6');
+});
+
+test('a whole new list (Director from scratch) starts after the highest number ever used', () => {
+    assert.equal(nums(reissueRetiredShotNumbers([], [{ shot: 1 }, { shot: 2 }], 39)), '40,41');
+});
+
+test('ordinary edits and brand new numbers pass through untouched', () => {
+    const prev = [{ shot: 1 }, { shot: 2 }];
+    const edited = [{ shot: 2 }, { shot: 1 }];
+    assert.equal(reissueRetiredShotNumbers(prev, edited, 2), edited, 'same array back: nothing to do');
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [...prev, { shot: 3 }], 2)), '1,2,3');
+});
+
+test('a duplicate number keeps its first holder; the other becomes a new shot', () => {
+    const prev = [{ shot: 1 }, { shot: 2 }];
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [{ shot: 1 }, { shot: 2 }, { shot: 2 }], 2)), '1,2,3');
 });

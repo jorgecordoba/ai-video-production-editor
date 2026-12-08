@@ -12,7 +12,7 @@ import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferen
 import { RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { deleteShots, insertShotAfter, moveShotToScene, moveShotWithinScene, scenePosition } from '../utils/shotEditing';
+import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
 import {
@@ -139,6 +139,7 @@ import SceneWallWorkspace from './SceneWallWorkspace';
 import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
 import ShotFrameActions from '../components/storyboard/ShotFrameActions';
+import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
 import { attachLibraryTake } from '../utils/shotTakes';
@@ -4062,10 +4063,13 @@ const ShotTile: React.FC<{
     label: string;
     active: boolean;
     mode: 'storyboard' | 'filming';
-    onSelect: () => void;
+    /** Receives the click, so Ctrl/⌘ and Shift can build a multi-selection. */
+    onSelect: (event: React.MouseEvent<HTMLButtonElement>) => void;
     /** CSS aspect-ratio of the frame, e.g. "9 / 16". */
     aspect?: string;
-}> = ({ shot, label, active, mode, onSelect, aspect = '16 / 9' }) => {
+    /** Part of the multi-selection (merge). */
+    selected?: boolean;
+}> = ({ shot, label, active, mode, onSelect, aspect = '16 / 9', selected = false }) => {
     const image = shot.imageUrl || shot.startFrameUrl || shot.sketchUrl || null;
     const busy = mode === 'filming'
         ? Boolean(shot.isFilming)
@@ -4075,7 +4079,7 @@ const ShotTile: React.FC<{
     const critique = shot.cinematographyCritique;
     const score = critique ? Math.round(((critique.lightingScore + critique.compositionScore) / 2) * 10) : null;
     return (
-        <button type="button" className={`shot-tile ${active ? 'shot-tile--active' : ''}`} onClick={onSelect} aria-pressed={active} title={shot.description || shot.prompt}>
+        <button type="button" className={`shot-tile ${active ? 'shot-tile--active' : ''} ${selected ? 'shot-tile--selected' : ''}`} onClick={onSelect} aria-pressed={active} data-selected={selected || undefined} title={shot.description || shot.prompt}>
             <span className="shot-tile__thumb" style={{ aspectRatio: aspect }}>
                 {mode === 'filming' && hasVideo ? (
                     <video src={shot.videoUrl} muted playsInline preload="metadata" />
@@ -4086,6 +4090,7 @@ const ShotTile: React.FC<{
                 )}
                 {busy && <span className="fx-tile__shimmer" />}
                 <span className="shot-tile__label">{label}</span>
+                {selected && <span className="shot-tile__check" aria-label="Selected">✓</span>}
                 <span className="shot-tile__status">
                     {busy && <span className="pk-chip pk-chip--accent">{mode === 'filming' ? 'Filming…' : 'Generating…'}</span>}
                     {!busy && hasVideo && (takeReview
@@ -4343,6 +4348,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     });
     const lastAppliedRequestedPhaseRef = useRef<ProductionPhase | null>(null);
     const [storyboardFocusShot, setStoryboardFocusShot] = useState<number | null>(null);
+    /** Storyboard multi-selection for merging (Ctrl/⌘ + click toggles, Shift + click selects a range). */
+    const [mergeSelection, setMergeSelection] = useState<number[]>([]);
+    const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
+    const mergeAnchorRef = useRef<number | null>(null);
+    // Drop shots that no longer exist (deleted, merged, replaced by the Director) from the selection.
+    useEffect(() => {
+        setMergeSelection((prev) => {
+            if (prev.length === 0) return prev;
+            const existing = new Set(shotPrompts.map((entry) => entry.shot));
+            const next = prev.filter((n) => existing.has(n));
+            return next.length === prev.length ? prev : next;
+        });
+    }, [shotPrompts]);
     /** Shot shown in the Burst Frame dialog (Storyboard → "Burst Frame"). */
     const [burstShotNumber, setBurstShotNumber] = useState<number | null>(null);
     /** Scene whose "Fill scene with Burst Frame" panel is open. */
@@ -10931,6 +10949,50 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (activeInpaintShotId === shot.shot) setActiveInpaintShotId(null);
         if (activeAngleShotId === shot.shot) setActiveAngleShotId(null);
         if (extraShotInsertAfter === shot.shot && neighbour) setExtraShotInsertAfter(neighbour.shot);
+    };
+
+    /** Storyboard tile click: plain = focus; Ctrl/⌘ = toggle in the merge selection; Shift = range from the anchor. */
+    const handleStoryboardTileClick = (shot: ShotPrompt, event: React.MouseEvent<HTMLButtonElement>) => {
+        const toggle = event.ctrlKey || event.metaKey;
+        if (!toggle && !event.shiftKey) {
+            setMergeSelection([]);
+            mergeAnchorRef.current = shot.shot;
+            setStoryboardFocusShot(shot.shot);
+            return;
+        }
+        event.preventDefault();
+        const current = focusedStoryboardShot?.shot ?? null;
+        if (event.shiftKey) {
+            const order = storyboardVisibleShots.map((entry) => entry.shot);
+            const anchor = mergeAnchorRef.current ?? current ?? shot.shot;
+            const from = order.indexOf(anchor);
+            const to = order.indexOf(shot.shot);
+            if (from >= 0 && to >= 0) {
+                const range = order.slice(Math.min(from, to), Math.max(from, to) + 1);
+                setMergeSelection((prev) => Array.from(new Set([...(toggle ? prev : []), ...range])));
+            }
+        } else {
+            setMergeSelection((prev) => {
+                // Starting a selection includes the shot you were on.
+                const base = prev.length === 0 && current !== null && current !== shot.shot ? [current] : prev;
+                return base.includes(shot.shot) ? base.filter((n) => n !== shot.shot) : [...base, shot.shot];
+            });
+            mergeAnchorRef.current = shot.shot;
+        }
+        setStoryboardFocusShot(shot.shot);
+    };
+
+    const handleConfirmMerge = (sceneNumber: number | null) => {
+        const plan = planShotMerge(shotPrompts, mergeSelection);
+        setMergeDialogOpen(false);
+        if (!plan) return;
+        setShotPrompts(mergeShots(shotPrompts, mergeSelection, sceneNumber));
+        setMergeSelection([]);
+        setStoryboardFocusShot(plan.keep);
+        if (filmingFocusShot !== null && plan.remove.includes(filmingFocusShot)) setFilmingFocusShot(plan.keep);
+        if (activeInpaintShotId !== null && plan.remove.includes(activeInpaintShotId)) setActiveInpaintShotId(null);
+        if (activeAngleShotId !== null && plan.remove.includes(activeAngleShotId)) setActiveAngleShotId(null);
+        if (plan.remove.includes(extraShotInsertAfter)) setExtraShotInsertAfter(plan.keep);
     };
 
     const handleMoveShotToScene = (shot: ShotPrompt, sceneNumber: number | null) => {
@@ -18921,12 +18983,67 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     </div>
                                 )}
 
+                                {shotPrompts.length > 0 && storyboardVisibleShots.length > 0 && (() => {
+                                    const selected = screenOrder(shotPrompts.filter((entry) => mergeSelection.includes(entry.shot)));
+                                    const busy = selected.some(isShotBusy);
+                                    return (
+                                        <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-400" data-testid="shot-selection-bar">
+                                            {selected.length === 0 ? (
+                                                <span>Tip: Ctrl/⌘ + click or Shift + click shots to select several and merge them.</span>
+                                            ) : (
+                                                <>
+                                                    <span className="font-semibold text-gray-200">{selected.length} shot{selected.length === 1 ? '' : 's'} selected</span>
+                                                    <span className="font-mono text-gray-500">{selected.map((entry) => formatShotLabel(entry)).join(', ')}</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setMergeDialogOpen(true)}
+                                                        disabled={selected.length < 2 || busy}
+                                                        title={busy ? 'Wait until the selected shots finish rendering' : selected.length < 2 ? 'Select at least 2 shots' : undefined}
+                                                        className="rounded-md bg-indigo-600 px-2.5 py-1 font-semibold text-white hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        data-testid="merge-shots-button"
+                                                    >
+                                                        Merge {selected.length >= 2 ? selected.length : ''} shots…
+                                                    </button>
+                                                    <button type="button" onClick={() => setMergeSelection([])} className="rounded-md bg-gray-700 px-2.5 py-1 font-semibold text-gray-100 hover:bg-gray-600">Clear</button>
+                                                </>
+                                            )}
+                                        </div>
+                                    );
+                                })()}
+                                {mergeDialogOpen && (() => {
+                                    const selected = screenOrder(shotPrompts.filter((entry) => mergeSelection.includes(entry.shot)));
+                                    const plan = planShotMerge(shotPrompts, mergeSelection);
+                                    if (!plan) return null;
+                                    const sceneLabel = (sceneNumber: number | null) => {
+                                        if (sceneNumber === null) return 'No scene';
+                                        const rawSlug = projectScenes.find((entry) => entry.sceneNumber === sceneNumber)?.slugline;
+                                        // Projects without a script call their scenes "Scene N": do not repeat it.
+                                        const slug = rawSlug && rawSlug.trim().toLowerCase() !== `scene ${sceneNumber}` ? rawSlug : undefined;
+                                        return `Scene ${sceneNumber}${slug ? ` · ${slug.length > 40 ? `${slug.slice(0, 40)}…` : slug}` : ''}`;
+                                    };
+                                    return (
+                                        <MergeShotsDialog
+                                            shots={selected.map((entry) => ({
+                                                shot: entry.shot,
+                                                label: formatShotLabel(entry),
+                                                description: entry.description || entry.prompt,
+                                                frames: entry.imageVersions?.length || (entry.imageUrl ? 1 : 0),
+                                                takes: entry.videoVersions?.length || (entry.videoUrl ? 1 : 0),
+                                                sceneNumber: Number.isFinite(entry.sceneNumber) ? Number(entry.sceneNumber) : null,
+                                            }))}
+                                            scenes={plan.scenes.map((sceneNumber) => ({ sceneNumber, label: sceneLabel(sceneNumber) }))}
+                                            onConfirm={handleConfirmMerge}
+                                            onCancel={() => setMergeDialogOpen(false)}
+                                        />
+                                    );
+                                })()}
+
                                 {shotPrompts.length > 0 ? (
                                     storyboardVisibleShots.length > 0 ? (
                                         <div className="shot-page">
                                             <div className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}>
                                                 {storyboardVisibleShots.map((shot) => (
-                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedStoryboardShot?.shot === shot.shot} mode="storyboard" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={() => setStoryboardFocusShot(shot.shot)} />
+                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedStoryboardShot?.shot === shot.shot} selected={mergeSelection.includes(shot.shot)} mode="storyboard" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={(event) => handleStoryboardTileClick(shot, event)} />
                                                 ))}
                                             </div>
                                             <aside className="shot-page__inspector">

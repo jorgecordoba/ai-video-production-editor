@@ -45,6 +45,8 @@ type ProjectSnapshot = {
   waveformCache: WaveformCache;
   projectHub?: {
     shotPrompts: ShotPrompt[];
+    /** Highest shot number ever used in this project; new shots never reuse a number (files are named by it). */
+    lastShotNumber?: number;
   };
   reviewData?: ReviewData;
   namingTemplates?: NamingTemplate[];
@@ -93,6 +95,7 @@ type ProjectShotRecord = Omit<
   | 'imageUrl'
   | 'imageVersions'
   | 'videoUrl'
+  | 'videoVersions'
   | 'sketchUrl'
   | 'startFrameUrl'
   | 'endFrameUrl'
@@ -112,6 +115,8 @@ type ProjectShotRecord = Omit<
   imagePath?: string | null;
   imageVersionPaths?: string[];
   videoPath?: string | null;
+  /** Every take, saved as this shot's own files (shot_NN_video_vK). videoPath is the selected one. */
+  videoVersionPaths?: string[];
   sketchPath?: string | null;
   startFramePath?: string | null;
   endFramePath?: string | null;
@@ -123,6 +128,7 @@ type ProjectShotRecord = Omit<
 };
 type ProjectHubRecord = {
   shotPrompts: ProjectShotRecord[];
+  lastShotNumber?: number;
 };
 
 type ProjectFile = {
@@ -173,6 +179,8 @@ type ProjectLoadResult = {
   waveformCache: WaveformCache;
   projectHub?: {
     shotPrompts: ShotPrompt[];
+    /** Highest shot number ever used in this project; new shots never reuse a number (files are named by it). */
+    lastShotNumber?: number;
   };
   reviewData?: ReviewData;
   namingTemplates?: NamingTemplate[];
@@ -422,6 +430,18 @@ const buildStoryboardEndFramePath = (shotNumber: number, ext: string) => {
   return `media/images/storyboards/shot_${id}_end_frame.${ext}`;
 };
 
+const buildStoryboardVideoVersionPath = (shotNumber: number, ext: string, versionIndex: number) => {
+  const id = String(shotNumber).padStart(2, '0');
+  return `media/videos/storyboards/shot_${id}_video_v${versionIndex + 1}.${ext}`;
+};
+
+/** Extension of a file:// URL, if it has a short one. */
+const fileUrlExtension = (url: string) => {
+  if (!url.startsWith('file:')) return null;
+  const match = /.([a-z0-9]{2,5})$/i.exec(decodeURI(url.split(/[?#]/)[0]));
+  return match ? match[1].toLowerCase() : null;
+};
+
 const buildStoryboardVideoPath = (shotNumber: number, ext: string) => {
   const id = String(shotNumber).padStart(2, '0');
   return `media/videos/storyboards/shot_${id}_video.${ext}`;
@@ -640,8 +660,12 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
   const references: ProjectReferenceRecord[] = [];
   const avatars: ProjectAvatarRecord[] = [];
   const projectHub: ProjectHubRecord | undefined = snapshot.projectHub
-    ? { shotPrompts: [] }
+    ? {
+      shotPrompts: [],
+      lastShotNumber: Math.max(snapshot.projectHub.lastShotNumber || 0, ...snapshot.projectHub.shotPrompts.map((shot) => shot.shot || 0), 0) || undefined,
+    }
     : undefined;
+  const resolvedSaveFolder = resolveProjectFolderPath(folderPath);
   const namingTemplate = resolveNamingTemplate(snapshot.namingTemplates);
   const usedPaths = new Set<string>();
   const baseTokens: NamingTokens = {
@@ -988,6 +1012,7 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
       const {
         imageUrl,
         videoUrl,
+        videoVersions,
         sketchUrl,
         startFrameUrl,
         endFrameUrl,
@@ -1005,6 +1030,12 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
       } = shot;
 
       const record: ProjectShotRecord = { ...rest };
+      // A loaded shot still carries the paths it was saved with; recompute them, or frames and takes
+      // removed since then would come back on the next load.
+      delete (record as { imageVersionPaths?: unknown }).imageVersionPaths;
+      delete (record as { videoVersionPaths?: unknown }).videoVersionPaths;
+      delete (record as { imagePath?: unknown }).imagePath;
+      delete (record as { videoPath?: unknown }).videoPath;
 
       const imageVersionList = (shot.imageVersions || []).filter(Boolean);
       if (imageUrl && !imageVersionList.includes(imageUrl)) {
@@ -1080,7 +1111,35 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
         record.endFramePath = path;
       }
 
-      if (videoUrl) {
+      const takeList = (videoVersions || []).filter(Boolean);
+      if (videoUrl && !takeList.includes(videoUrl)) takeList.push(videoUrl);
+      if (takeList.length > 1 || (takeList.length === 1 && videoVersions?.length)) {
+        // Each take becomes this shot's own file, so merged or moved takes never depend on another
+        // shot's files. A take already stored at its slot is not read or written again.
+        record.videoVersionPaths = [];
+        for (let v = 0; v < takeList.length; v++) {
+          const takeUrl = takeList[v];
+          const tokens = { ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: v + 1 };
+          const knownExt = fileUrlExtension(takeUrl);
+          if (knownExt) {
+            const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, knownExt, v), tokens);
+            if (toFileUrl(resolvedSaveFolder, path) !== takeUrl) {
+              const { buffer } = await fetchAsset(takeUrl, api);
+              assets.push({ relativePath: path, data: buffer });
+            }
+            record.videoVersionPaths.push(path);
+            continue;
+          }
+          const { buffer, mime } = await fetchAsset(takeUrl, api);
+          const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
+          const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, v), tokens);
+          assets.push({ relativePath: path, data: buffer });
+          record.videoVersionPaths.push(path);
+        }
+        const selected = videoUrl ? takeList.indexOf(videoUrl) : (shot.selectedVideoIndex ?? takeList.length - 1);
+        record.videoPath = record.videoVersionPaths[selected] || record.videoVersionPaths[record.videoVersionPaths.length - 1] || null;
+        record.selectedVideoIndex = record.videoPath ? record.videoVersionPaths.indexOf(record.videoPath) : undefined;
+      } else if (videoUrl) {
         const { buffer, mime } = await fetchAsset(videoUrl, api);
         const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
         const fallbackPath = buildStoryboardVideoPath(shot.shot, ext);
@@ -1356,6 +1415,10 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           startFrameUrl: resolveAssetUrl(shot.startFramePath || null) || undefined,
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
           videoUrl: resolveAssetUrl(shot.videoPath || null) || undefined,
+          // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
+          ...(shot.videoVersionPaths?.length
+            ? { videoVersions: shot.videoVersionPaths.map((path) => resolveAssetUrl(path)).filter((value): value is string => Boolean(value)) }
+            : {}),
           voiceoverUrl: resolveAssetUrl(shot.voiceoverPath || null) || undefined,
           motionReferenceUrl: resolveAssetUrl(shot.motionReferencePath || null) || undefined,
           openPoseSourceUrl: resolveAssetUrl(shot.openPoseSourcePath || null) || undefined,
@@ -1373,6 +1436,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           voiceoverIsGenerating: false,
         };
       }),
+      lastShotNumber: Number.isFinite(project.projectHub.lastShotNumber) ? Number(project.projectHub.lastShotNumber) : undefined,
     }
     : undefined;
 

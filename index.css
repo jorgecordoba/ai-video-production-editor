@@ -7686,3 +7686,6 @@ button:focus:not(:focus-visible) { outline: none; }
 body[data-theme="light"] .app-button.app-primary, body[data-theme="light"] .app-button.app-primary:hover,
 .studio-workspace .app-button.app-primary, .project-hub .app-button.app-primary, .page-shell .app-button.app-primary { color: #fff; }
 .app-button.app-primary svg { color: inherit; }
+/* Multi-selection for merging shots (Ctrl/⌘ or Shift + click). */
+.shot-tile--selected .shot-tile__thumb, .shot-tile--selected:hover .shot-tile__thumb { box-shadow: 0 0 0 2px var(--app-warm), 0 0 0 5px rgb(var(--app-warm-rgb) / 0.3); }
+.shot-tile__check { position: absolute; top: 0.3rem; right: 0.3rem; display: flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem; border-radius: 999px; background: var(--app-warm); color: #1a1a1a; font-size: 0.7rem; font-weight: 700; }
