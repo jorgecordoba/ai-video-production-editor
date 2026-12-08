@@ -354,3 +354,21 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 
 ## Upstream sync (2026-12-08)
 - `git merge upstream/main` brought 3 commits: timeline track move, multi-clip selection, one undo step per gesture (`d18345d`). No conflicts. tsc OK; tests 1307 pass / 81 known failures.
+
+## Runway offline contract tests (branch `test/runway-contract`, 2026-12-08, committed, not pushed)
+- Spec vendored in `tests/fixtures/runway/openapi.json`. Refresh with `node scripts/update-runway-spec.mjs`, which prints added or removed variants and changed fields; `--check` compares without writing.
+- Build/send split, with no behaviour change:
+  - New `src/services/runwayVideoOptions.ts`: model ids, aspect, duration and resolution tables, draft/audio helpers, `buildRunwayGenerateInput` (the UI settings → request input mapping that was inline in `generateRunwayVideo`), and the draft-id helpers. `runwayVideoModels.ts` re-exports it, so no importer changed.
+  - `runwayService.ts`: new pure `buildRunwayVideoRequestFromInput`, `buildRunwayRubyRequest`, `buildRunwayDraftEnhanceRequest` and `buildRunwayVoicePreviewBody`, used by the senders. Imports now use `.ts` and `import type`, and `usageTracker.ts` uses `import type`, so Node can load them.
+- devDependencies: `ajv@^8.20.0` and `ajv-formats@^3.0.1` (already installed transitively; package.json gets 2 lines, upstream order kept).
+- `src/services/runwayContract.test.ts`: the matrix comes from the editor's tables (models × aspects × durations × priced resolutions × draft × audio × image mode × start/end × refs 0/1/cap × prompt text/empty/max). Every built body is validated with Ajv 2020 against the model's variant.
+  - Bodies validated per model: gen4.5 72, seedance2_5 6912, kling_4 660, hailuo3 288, wan3 2016, wan3_prime 2016. Plus TTS 800, Ruby 12, voices and preview, and the draft enhance.
+  - Result: **0 invalid**. A sanity test proves the validator rejects bad bodies.
+  - Builder refusals: an empty prompt where the model needs one (gen4.5, hailuo3, wan3*, and Seedance in references mode).
+  - Info only: schema durations the UI does not offer (e.g. Seedance 11, 13…; Kling 7, 9…).
+- Cross-field rules R1–R10 are encoded and quoted at the top of the test.
+- `src/services/runwayTaskFlow.test.ts`: one fake fetch with mocked timers covers PENDING→RUNNING→SUCCEEDED, the draft id and enhance body, THROTTLED, FAILED, HTTP 400, timeout (240 polls), no key, invalid input, and the browser proxy path.
+  - Two real bugs are marked `todo`: `waitForRunwayTask` says "Runway Ruby failed …" for every model, and the timeout says "the HDR conversion".
+  - ProjectHub's inline take/runwayDrafts write-back is not unit-tested; the test covers `runwayDraftTaskId` and `withVideoVersion`.
+- `scripts/runway-smoke.mjs`: dry run by default. Spending needs `--confirm-spend --max-credits N` and aborts before sending if over the cap; it refuses under CI and reads `GET /v1/organization` before and after. The current plan is about 227 credits for all families plus TTS.
+- Checks: tsc OK; full suite 1324 pass / 81 known failures / 2 todo. There is no lint script.

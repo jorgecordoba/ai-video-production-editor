@@ -1,6 +1,6 @@
-import { MediaItem } from '../types';
-import { recordUsage } from '../utils/usageTracker';
-import { trackTask } from './taskCenter';
+import type { MediaItem } from '../types';
+import { recordUsage } from '../utils/usageTracker.ts';
+import { trackTask } from './taskCenter.ts';
 import type { RunwayVoiceRecord } from '../utils/characterVoice';
 import {
   buildRunwayVideoRequest,
@@ -10,7 +10,7 @@ import {
   type RunwayImageInput,
   type RunwayResolution,
   type RunwayVideoModel,
-} from './runwayVideoRequest';
+} from './runwayVideoRequest.ts';
 
 /**
  * Runway Dev API client: Ruby (SDR -> HDR) and video generation (Gen-4.5, Seedance 2.5,
@@ -120,7 +120,8 @@ export type RunwayRubyInput = {
   maxChecks?: number;
 };
 
-export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<string> => {
+/** The Ruby (SDR -> HDR) request. Pure: validates and builds, sends nothing. */
+export const buildRunwayRubyRequest = (input: Pick<RunwayRubyInput, 'videoUri' | 'outputFormat' | 'proresProfile'>) => {
   const videoUri = input.videoUri.trim();
   if (!videoUri) {
     throw new Error('Runway Ruby requires an input video.');
@@ -136,7 +137,12 @@ export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<strin
   if ((input.outputFormat || 'hdr10') === 'hdr_prores') {
     body.proresProfile = input.proresProfile || '422 HQ';
   }
-  const task = await runwayFetch('/video_to_hdr', { method: 'POST', body: JSON.stringify(body) });
+  return { endpoint: '/video_to_hdr' as const, body };
+};
+
+export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<string> => {
+  const request = buildRunwayRubyRequest(input);
+  const task = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
   if (!task?.id) {
     throw new Error('Runway did not return a task id.');
   }
@@ -225,25 +231,28 @@ export type RunwayVideoInput = {
   onStatus?: (message: string) => void;
 };
 
+/** The endpoint and body for a video input. Pure: validates and builds, sends nothing. */
+export const buildRunwayVideoRequestFromInput = (input: Omit<RunwayVideoInput, 'onStatus'>) => buildRunwayVideoRequest({
+  model: input.model || RUNWAY_VIDEO_MODEL,
+  prompt: input.prompt,
+  duration: input.duration,
+  aspect: input.ratio,
+  resolution: input.resolution,
+  startImage: input.startImage || input.image,
+  endImage: input.endImage,
+  referenceImages: input.referenceImages,
+  audio: input.audio,
+  draft: input.draft,
+  hdr: input.hdr,
+});
+
 /** Generate a video with any Runway model in runwayVideoRequest.ts. The output URL expires: keep a copy. */
 export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaItem> => {
   const model = input.model || RUNWAY_VIDEO_MODEL;
   const spec = RUNWAY_VIDEO_SPECS[model];
   return trackTask({ label: spec.label, kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
     // Build (and validate) before any network call.
-    const request = buildRunwayVideoRequest({
-      model,
-      prompt: input.prompt,
-      duration: input.duration,
-      aspect: input.ratio,
-      resolution: input.resolution,
-      startImage: input.startImage || input.image,
-      endImage: input.endImage,
-      referenceImages: input.referenceImages,
-      audio: input.audio,
-      draft: input.draft,
-      hdr: input.hdr,
-    });
+    const request = buildRunwayVideoRequestFromInput(input);
     const submitted = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
     if (!submitted?.id) throw new Error('Runway did not return a task id.');
     const task = await waitForRunwayTask(String(submitted.id), {
@@ -283,10 +292,16 @@ const RUNWAY_ITEM_SLUG: Record<RunwayVideoModel, string> = {
   wan3_prime: 'wan3prime',
 };
 
+/** The request that re-renders a Seedance 2.5 draft at full quality. Pure: validates and builds, sends nothing. */
+export const buildRunwayDraftEnhanceRequest = (draftTaskId: string) => {
+  if (!/^[a-zA-Z0-9-]+$/.test(draftTaskId)) throw new Error('Invalid Runway draft task id.');
+  return { endpoint: '/text_to_video' as const, body: { model: RUNWAY_SEEDANCE_MODEL, draftTaskId } };
+};
+
 export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number, onStatus?: (message: string) => void): Promise<MediaItem> =>
   trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
-    if (!/^[a-zA-Z0-9-]+$/.test(draftTaskId)) throw new Error('Invalid Runway draft task id.');
-    const submitted = await runwayFetch('/text_to_video', { method: 'POST', body: JSON.stringify({ model: RUNWAY_SEEDANCE_MODEL, draftTaskId }) });
+    const request = buildRunwayDraftEnhanceRequest(draftTaskId);
+    const submitted = await runwayFetch(request.endpoint, { method: 'POST', body: JSON.stringify(request.body) });
     if (!submitted?.id) throw new Error('Runway did not return an enhancement task id.');
     const task = await waitForRunwayTask(String(submitted.id), { onStatus: (message) => {
       const status = message.replace('Runway Ruby', 'Runway Seedance 2.5 Enhance');
@@ -347,8 +362,11 @@ export const getRunwayVoice = async (id: string): Promise<RunwayVoiceRecord> =>
   runwayFetch(`/voices/${encodeURIComponent(id)}`, { method: 'GET' });
 
 /** Hear a voice described in text before creating it (POST /v1/voices/preview; the URL lasts 24 h). */
+/** The voice preview request body. Pure. */
+export const buildRunwayVoicePreviewBody = (prompt: string, model: string) => ({ prompt, model });
+
 export const previewRunwayVoice = async (prompt: string, model: string): Promise<{ url: string; durationSecs: number }> =>
-  runwayFetch('/voices/preview', { method: 'POST', body: JSON.stringify({ prompt, model }) });
+  runwayFetch('/voices/preview', { method: 'POST', body: JSON.stringify(buildRunwayVoicePreviewBody(prompt, model)) });
 
 /** Create a custom voice (POST /v1/voices, body from buildRunwayVoiceFromText/Audio); it starts PROCESSING. */
 export const createRunwayVoice = async (body: Record<string, unknown>): Promise<string> => {
