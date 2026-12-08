@@ -317,3 +317,18 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - CI is back on Node 22, like upstream, so those upstream test files stay untouched. The real fix would be `buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)` in the six files; it could go upstream as a PR.
 - **Optional pending task (user decision 2026-12-08: not now):** fix the Node 24+ Float32Array fixture reads in the six fx parity tests (see above), then move CI back to Node 24. Best sent upstream as a PR to avoid merge conflicts.
 - CI on Node 22 (`22e3797`): only `src/services/burstCuts.test.ts` > "cut detection on a real H.264 burst video made with ffmpeg" fails, with 124 frames instead of 120. Probably the Linux ffmpeg-static duplicates frames for constant frame rate in MP4. Added `-fps_mode passthrough` to the test's encode and decode (upstream file, 2 lines). It passes locally (ffmpeg 6.1.1); not yet confirmed on CI.
+- Confirmed: CI is green on `e50800f` (type check, tests, icons, web build). The audit step still reports advisories, but only as an annotation. Next: try a first Fork Release (not run yet).
+
+## Read-only scene script panel in Storyboard (branch `feat/scene-script-panel`, 2026-12-08, committed, not pushed)
+- New `src/components/storyboard/SceneScriptPanel.tsx`: "Scene n of total", the slugline as a monospace heading, and the scene text in a `<pre>` (plain text, never markup). It has Copy, and "Show all / Collapse" only for long scenes (over 18 lines or 1600 chars, otherwise no 40vh cap). The expanded state resets when the scene changes.
+- Hidden in the whole-script view and when the script has no real headings (the "SCENE 1" fallback). A scene number without a heading (e.g. Scene Wall mapping) shows "This scene number has no matching heading in the script."
+- Pure helpers with a test in `sceneScriptText.ts`: `sceneBodyWithoutSlugline` (drops a first line repeating the slugline) and `blockHasHeading`.
+- `ProjectHubWorkspace.tsx`: +3 lines (the import and `<SceneScriptPanel sceneNumber={effectiveSceneNumber} blocks={scriptSceneBlocks} />` right before the "Insert after" panel). Props differ from the brief (`blocks` instead of slugline/text/total), so the lookup lives in the component and the hub diff stays smaller.
+- E2E (Electron, seeded 3-scene script and shots in scenes 1, 2 and 7):
+  - The panel sits above "Insert after"; the indentation is kept and the slugline is not repeated.
+  - `<b>` is shown as literal text.
+  - The long scene is clipped, and Show all expands it.
+  - Sc 7 shows the note; All hides the panel.
+  - Script edits update the panel live.
+  - Copy puts the slugline and text on the clipboard.
+- Checks: tsc OK, new tests 3/3; full suite 1297 pass / 81 known failures (Node 26 fixture reads and Windows-only). There is no lint script in package.json.

@@ -137,6 +137,7 @@ import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
 import SceneWallWorkspace from './SceneWallWorkspace';
 import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
+import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 
@@ -18833,6 +18834,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                     </details>
                                 </div>
+
+                                <SceneScriptPanel sceneNumber={effectiveSceneNumber} blocks={scriptSceneBlocks} />
 
                                 {shotPrompts.length > 0 && canGenerateStoryboard && (
                                     <div className="bg-gray-800/70 border border-gray-700 rounded-xl p-4">
