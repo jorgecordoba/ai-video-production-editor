@@ -6,6 +6,7 @@ import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS
 import { registerLiveCommands } from '../mcp/liveCommands';
 import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
+import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -9757,14 +9758,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (!isQwenAngleModel(resolveAngleModel())) {
             const generatedViews: Array<{ preset: AnglePresetSelection; image: MediaItem }> = [];
             for (const preset of PROP_VIEW_PRESETS) {
-                const viewPrompt = [
-                    stylePrompt,
-                    composeReferencePrompt(reference, { includeCamera: false }),
-                    formatCameraAngleHintFromAngles(preset.yaw, preset.pitch),
-                    `${preset.label.toLowerCase()} view of the same object`,
-                    'keep the exact same subject identity, proportions, materials, and lighting as the reference',
-                    'clean product-style framing, only the camera position changes'
-                ].filter(Boolean).join('. ');
+                const viewPrompt = buildAngleEditPrompt({
+                    cameraHint: formatCameraAngleHintFromAngles(preset.yaw, preset.pitch),
+                    framing: [
+                        `${preset.label.toLowerCase()} view of the same object`,
+                        'keep the exact same proportions as the reference',
+                        'clean product-style framing',
+                    ],
+                    locks: reference.consistencyLocks,
+                });
                 try {
                     const [image] = await editAngleImages(viewPrompt, baseImage, { numOutputs: 1 });
                     if (image) generatedViews.push({ preset, image });
@@ -9780,11 +9782,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const viewUrls = finalViewImage.multiAngleUrls || croppedViews.map(img => img.url);
             return { finalImage: finalViewImage, angleMeta: buildAngleMetaFromPresets(generatedViews.map((item) => item.preset), viewUrls) };
         }
-        const prompt = [
-            stylePrompt,
-            composeReferencePrompt(reference, { includeCamera: true }),
-            'multi-angle turntable, keep same subject identity, materials, and lighting'
-        ].filter(Boolean).join('. ');
+        const prompt = buildAngleEditPrompt({
+            cameraHint: formatCameraAngleHint(reference),
+            framing: ['multi-angle turntable, keep same subject identity'],
+            locks: reference.consistencyLocks,
+        });
         const images = await editAngleImages(prompt, baseImage);
         const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
         const finalImage = await finalizeReferenceImage(reference, cropped[0], cropped.map(img => img.url));
@@ -10449,42 +10451,33 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const buildCharacterAnglePrompt = (character: ReferenceItem, angle?: AnglePreset) => {
+        // Angles come from the base image alone: no visual style or description (see utils/anglePrompt).
         if (angle) {
-            const basePrompt = composeReferencePrompt(character, { includeCamera: false });
-            const angleHint = formatCameraAngleHintFromAngles(angle.yaw, angle.pitch);
             const isFaceCloseup = angle.id === 'face-closeup';
-            return [
-                stylePrompt,
-                basePrompt,
-                'use the base reference image as strict identity anchor',
-                angleHint,
-                isFaceCloseup
-                    ? 'tight close-up portrait of the face (head and shoulders only), neutral expression, keep facial structure exact'
-                    : 'full-body framing, keep full silhouette visible',
-                'single still image, keep identity and wardrobe from the input image, same lighting and materials'
-            ].filter(Boolean).join('. ');
+            return buildAngleEditPrompt({
+                cameraHint: formatCameraAngleHintFromAngles(angle.yaw, angle.pitch),
+                framing: [
+                    isFaceCloseup
+                        ? 'tight close-up portrait of the face (head and shoulders only), neutral expression, keep facial structure exact'
+                        : 'full-body framing, keep full silhouette visible',
+                    'single still image',
+                ],
+                locks: character.consistencyLocks,
+            });
         }
-        const basePrompt = composeReferencePrompt(character, { includeCamera: true });
-        return [
-            stylePrompt,
-            basePrompt,
-            'multi-angle turntable, consistent character identity, same lighting and materials'
-        ].filter(Boolean).join('. ');
+        return buildAngleEditPrompt({
+            cameraHint: formatCameraAngleHint(character),
+            framing: ['multi-angle turntable, consistent character identity'],
+            locks: character.consistencyLocks,
+        });
     };
 
-    const buildOutfitAnglePrompt = (character: ReferenceItem, outfit: CharacterOutfit) => {
-        const basePrompt = composeReferencePrompt(character, { includeCamera: false });
-        const yaw = outfit.cameraYaw ?? 0;
-        const pitch = outfit.cameraPitch ?? 0;
-        const cameraHint = formatCameraAngleHintFromAngles(yaw, pitch);
-        return [
-            stylePrompt,
-            outfit.prompt,
-            basePrompt,
-            cameraHint,
-            'multi-angle turntable, same outfit and character identity, consistent lighting'
-        ].filter(Boolean).join('. ');
-    };
+    const buildOutfitAnglePrompt = (character: ReferenceItem, outfit: CharacterOutfit) =>
+        buildAngleEditPrompt({
+            cameraHint: formatCameraAngleHintFromAngles(outfit.cameraYaw ?? 0, outfit.cameraPitch ?? 0),
+            framing: ['multi-angle turntable, same outfit and character identity'],
+            locks: character.consistencyLocks,
+        });
 
     const generateAnglesForCharacter = async (character: ReferenceItem, angles?: AnglePreset[]) => {
         if (!character.imageUrl) {
