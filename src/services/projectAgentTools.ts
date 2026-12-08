@@ -10,6 +10,7 @@ import type { CharacterOutfit, ReferenceItem, ScriptRevision, ShotPrompt, ShotVi
 import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt.ts';
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
+import { withVideoVersion } from '../utils/shotTakes.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
@@ -55,12 +56,6 @@ export const withImageVersion = <T extends { imageUrl?: string | null; imageVers
   const versions = [...(item.imageVersions && item.imageVersions.length ? item.imageVersions : item.imageUrl ? [item.imageUrl] : [])];
   if (!versions.includes(url)) versions.push(url);
   return { ...item, imageUrl: url, imageVersions: versions, selectedVersionIndex: versions.indexOf(url) };
-};
-
-const withVideoVersion = (shot: ShotPrompt, url: string): ShotPrompt => {
-  const versions = [...(shot.videoVersions && shot.videoVersions.length ? shot.videoVersions : shot.videoUrl ? [shot.videoUrl] : [])];
-  if (!versions.includes(url)) versions.push(url);
-  return { ...shot, videoUrl: url, videoVersions: versions, selectedVideoIndex: versions.indexOf(url) };
 };
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

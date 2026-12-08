@@ -138,6 +138,8 @@ import SceneWallWorkspace from './SceneWallWorkspace';
 import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
+import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
+import { attachLibraryTake } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 
@@ -12892,6 +12894,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
         return shot.burstFrame?.source === 'references' && burstReferences.length ? undefined : (shot.startFrameUrl || shot.imageUrl);
     };
+    const renderLibraryVideoButton = (shot: ShotPrompt, variant: 'overlay' | 'empty') => (
+        <AttachLibraryVideo
+            variant={variant}
+            shotLabel={formatShotLabel(shot)}
+            shotAspectRatio={resolveShotEffectiveAspectRatio(shot)}
+            hasFrame={Boolean(resolveShotStartFrameUrl(shot))}
+            mediaItems={mediaItems || []}
+            projectPath={projectPath}
+            onAttach={(url, name) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === shot.shot ? attachLibraryTake(entry, url, name) : entry)))}
+        />
+    );
     /**
      * The labelled images a reference-capable model receives, in order. Seedance Omni, H3, PixVerse
      * and Runway in references mode get the start frame as Image 1; Kling 4.0 sends its frames
@@ -21082,6 +21095,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         >
                                                                             <SettingsIcon className="w-3.5 h-3.5" /> Advanced
                                                                         </button>
+                                                                        {renderLibraryVideoButton(shot, 'overlay')}
                                                                     </div>
                                                                 ) : (
                                                                     <div className="w-full h-full flex flex-col items-center justify-center bg-gray-900/50 p-6">
@@ -21118,6 +21132,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 <span className="text-xs font-semibold">Advanced</span>
                                                                             </button>
                                                                         )}
+                                                                        {!shot.isFilming && renderLibraryVideoButton(shot, 'empty')}
                                                                     </div>
                                                                 )}
                                                             </div>

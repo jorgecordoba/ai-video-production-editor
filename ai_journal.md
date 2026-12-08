@@ -333,3 +333,21 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Script edits update the panel live.
   - Copy puts the slugline and text on the clipboard.
 - Checks: tsc OK, new tests 3/3; full suite 1297 pass / 81 known failures (Node 26 fixture reads and Windows-only). There is no lint script in package.json.
+
+## Library video → shot take (branch `feat/library-video-to-shot`, 2026-12-08, committed, not pushed)
+- `withVideoVersion` moved from `projectAgentTools.ts` to `src/utils/shotTakes.ts` (exported; the agent tool imports it). Also in that file:
+  - `libraryVideoDurability(url, hasFolder)`: keep (file:// or a path) / copy (blob:, data:, http(s): with a folder) / warn (no folder);
+  - `aspectRatioValue` and `aspectMismatchWarning` (over 3 % off);
+  - `attachLibraryTake`: withVideoVersion plus an `analysisNotes` provenance note, "Take vN attached from the Library: "name"". There is no new schema field.
+- New `src/components/filming/LibraryVideoPicker.tsx`: an opaque modal (inline background, see the theme pitfall). It lists the Library videos with muted metadata previews that play on hover, the name, duration, size and generatedBy/source. It has a filter and the empty state.
+- New `src/components/filming/AttachLibraryVideo.tsx`: the "Use video from Library…" button, in two variants (overlay on the player, or under Film Shot when the shot has no take). It copies blob:, data: and remote URLs with `collectMediaIntoProject` before attaching; with no folder it attaches as is and warns. It also warns about aspect-ratio mismatch and a missing frame (never blocking). The notice lives in a module-level store, so it survives the empty→overlay button swap.
+- `ProjectHubWorkspace.tsx`: +15 lines (imports, a `renderLibraryVideoButton(shot, variant)` helper next to `resolveShotStartFrameUrl`, and two render calls in the Filming shot card). The Advanced window does not show takes, so no button there.
+- E2E (Electron, with a real project folder opened via `onOpenRecentProject`; Library seeded with blob videos served from `node_modules/.e2e/`):
+  - The picker lists only the videos (the image is excluded), and the filter works.
+  - The wide clip on 1.1 is copied to `media/videos/…_2.mp4`, selected and playable, and the notice shows.
+  - The tall clip via the overlay: take v2 with the aspect warning. The prev arrow goes back to v1.
+  - 1.2 with no frame: the "no frame" warning.
+  - After saving and reloading the project, all takes load and play, and the notes are kept.
+  - "Export to Timeline" (rough cut) opens Edit with both shots on their selected takes.
+- Checks: tsc OK, new tests 4/4; full suite 1301 pass / 81 known failures. There is no lint script.
+- Follow-ups: drag-and-drop from the Library onto a shot. Attaching the same Library item twice copies the file twice; it could reuse an earlier copy. After reload, `videoUrl` points to `storyboards/shot_NN_video.*` (the existing save behaviour for every take) rather than to the matching `videoVersions` entry.
