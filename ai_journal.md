@@ -468,3 +468,25 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Screenshot: scratchpad `merge-dialog.png`.
   - Note: one run hung while awaiting `onOpenRecentProject` in the setup script; running the setup steps separately worked. Not related to this change.
 - Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1344 pass / 81 known failures / 1 skipped.
+
+## Shot numbers never reused; every take saved as the shot's own file (branch `feat/shot-merge`, 2026-12-08)
+- Why: files are named by shot number (`shot_NN_image_vK`, `shot_NN_video`), and producers gave new shots "max + 1". After deleting or merging the highest shot, the next new shot reused its number. A save could then overwrite files still used by a merged shot or needed by Undo, and stale reviews, Scene Wall links or Kling slots would attach to the wrong shot.
+  - The user chose this over renumbering and renaming files on merge (which breaks Undo and references).
+- 1) Counter:
+  - `reissueRetiredShotNumbers(prev, next, highest)` in `shotEditing.ts` (+4 tests): a shot whose number is not in `prev` but ≤ the highest ever used, or a duplicate, gets highest + 1, …
+  - App wraps the history setter (`setShotPromptsInHistory` → `setShotPromptsWithHistory`), so every edit path is covered: UI, agent tools, Scene Map, Director, Burst, Insert after. Undo and resets do not go through it, so a restored shot keeps its number.
+  - `highestShotNumberRef` follows every list. It is saved as `projectHub.lastShotNumber`, loaded on open and reset on a new project.
+  - Consequence: a Director run from scratch after deleting everything starts after the old highest number. Visible labels stay "scene.position".
+- 2) Takes on disk (`projectService.ts`):
+  - When a shot has `videoVersions`, each take is saved as `media/videos/storyboards/shot_NN_video_vK` (`videoVersionPaths`). `videoPath` is the selected one, and on load `videoVersions` is rebuilt from the paths.
+  - Before this, only the selected take was saved; the others stayed as raw (often blob:) URLs and were lost on reopen.
+  - A take whose file:// URL already is its slot is neither read nor written again.
+  - A shot with only a `videoUrl` keeps the old `shot_NN_video` path.
+  - Saved `imagePath`, `imageVersionPaths`, `videoPath` and `videoVersionPaths` carried in a loaded shot are dropped before recomputing, so frames or takes removed since the last load do not come back.
+- E2E (Electron + CDP, project `avpe-e2e-project`):
+  - Merged a shot with 1 take into one with 2 → 3 takes.
+  - Deleted the highest shot, then a "max + 1" producer → it got a fresh number (7, because this project had used 6 before).
+  - Save → `shot_01_video_v1..v3.mp4` on disk and `lastShotNumber` 7.
+  - Reopen → the 3 takes are restored as file URLs and are playable; a shot added as 5 became 8.
+  - Second save → the `shot_01_video_v*` modification times are unchanged (not rewritten).
+- Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1348 pass / 81 known failures / 1 skipped.

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, relabelScenes, scenePosition } from './shotEditing.ts';
+import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -135,4 +135,30 @@ test('merge of three, one without a scene, kept in no scene', () => {
     const next = mergeShots(shots, [9, 5, 1], null);
     assert.equal(view(next), '2:1.1 3:1.2 4:2.1 1:-');
     assert.equal(next.find((s) => s.shot === 1)?.description, 'desc 1\n\ndesc 5\n\nloose');
+});
+
+// --- shot numbers are never reused -----------------------------------------
+
+const nums = (shots: Array<{ shot: number }>) => shots.map((s) => s.shot).join(',');
+
+test('a new shot that would reuse a deleted number gets a fresh one', () => {
+    // 1..5 existed (highest 5); 5 was deleted, so a producer computing "max + 1" says 5 again.
+    const prev = [{ shot: 1 }, { shot: 2 }, { shot: 3 }, { shot: 4 }];
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [...prev, { shot: 5 }], 5)), '1,2,3,4,6');
+});
+
+test('a whole new list (Director from scratch) starts after the highest number ever used', () => {
+    assert.equal(nums(reissueRetiredShotNumbers([], [{ shot: 1 }, { shot: 2 }], 39)), '40,41');
+});
+
+test('ordinary edits and brand new numbers pass through untouched', () => {
+    const prev = [{ shot: 1 }, { shot: 2 }];
+    const edited = [{ shot: 2 }, { shot: 1 }];
+    assert.equal(reissueRetiredShotNumbers(prev, edited, 2), edited, 'same array back: nothing to do');
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [...prev, { shot: 3 }], 2)), '1,2,3');
+});
+
+test('a duplicate number keeps its first holder; the other becomes a new shot', () => {
+    const prev = [{ shot: 1 }, { shot: 2 }];
+    assert.equal(nums(reissueRetiredShotNumbers(prev, [{ shot: 1 }, { shot: 2 }, { shot: 2 }], 2)), '1,2,3');
 });

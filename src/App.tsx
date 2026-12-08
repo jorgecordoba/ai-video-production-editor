@@ -65,6 +65,7 @@ import {
     TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
+import { reissueRetiredShotNumbers } from './utils/shotEditing';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
 import Header from './components/Header';
@@ -1025,13 +1026,27 @@ function App() {
     const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
     const [
         shotPrompts,
-        setShotPromptsWithHistory,
+        setShotPromptsInHistory,
         undoShotPrompts,
         redoShotPrompts,
         canUndoShotPrompts,
         canRedoShotPrompts,
         resetShotPrompts,
     ] = useHistoryState<ShotPrompt[]>([]);
+    /** Highest shot number this project has ever used (saved as projectHub.lastShotNumber). */
+    const highestShotNumberRef = useRef(0);
+    useEffect(() => {
+        highestShotNumberRef.current = Math.max(highestShotNumberRef.current, ...shotPrompts.map((shot) => shot.shot || 0));
+    }, [shotPrompts]);
+    // Every shot edit (UI, agents, Scene Map) goes through here: a new shot never takes a number a
+    // deleted or merged shot used, because files on disk and references are named by it.
+    const setShotPromptsWithHistory = useCallback<React.Dispatch<React.SetStateAction<ShotPrompt[]>>>((update) => {
+        setShotPromptsInHistory((prev) => reissueRetiredShotNumbers(
+            prev,
+            typeof update === 'function' ? update(prev) : update,
+            highestShotNumberRef.current,
+        ));
+    }, [setShotPromptsInHistory]);
     const [reviewData, setReviewData] = useState<ReviewData>(INITIAL_REVIEW_DATA);
     const [namingTemplates, setNamingTemplates] = useState<NamingTemplate[]>([]);
     const [usageLedger, setUsageLedger] = useState<UsageLedger>(INITIAL_USAGE_LEDGER);
@@ -3106,6 +3121,7 @@ function App() {
             setProjectSyncStatus({ state: 'idle' });
             resetReferences(project.references || []);
             setAvatars(project.avatars || []);
+            highestShotNumberRef.current = project.projectHub?.lastShotNumber || 0;
             resetShotPrompts(normalizeShotPrompts(project.projectHub?.shotPrompts));
             setReviewData(normalizeReviewData(project.reviewData));
             setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
@@ -3388,7 +3404,7 @@ function App() {
                     sync: projectSync,
                     references,
                     avatars,
-                    projectHub: { shotPrompts },
+                    projectHub: { shotPrompts, lastShotNumber: highestShotNumberRef.current },
                     mediaItems,
                     timelineClips,
                     timelineTracks,
@@ -3471,6 +3487,7 @@ function App() {
         setProjectHubRequestedPhase(null);
         setProjectHubActiveShotNumber(null);
         setLatestAgentActivity(null);
+        highestShotNumberRef.current = 0;
         resetShotPrompts([]);
         setAvatars([]);
         setReviewData(INITIAL_REVIEW_DATA);
@@ -3507,7 +3524,7 @@ function App() {
                     sync: projectSync,
                     references,
                     avatars,
-                    projectHub: { shotPrompts },
+                    projectHub: { shotPrompts, lastShotNumber: highestShotNumberRef.current },
                     mediaItems,
                     timelineClips,
                     timelineTracks,

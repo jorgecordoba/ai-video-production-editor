@@ -197,3 +197,30 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
     if (target === sceneOf(base)) return relabelScenes(rest, touched);
     return relabelScenes(moveShotToScene(rest, plan.keep, target), [...touched, target]);
 };
+
+/**
+ * Shot numbers name the files on disk (shot_NN_image_vK, shot_NN_video_vK) and are referenced by
+ * reviews, Scene Wall links and Kling slots, so a number is never given to a different shot.
+ * `highest` is the highest number this project has ever used. A shot in `next` whose number is
+ * not in `prev` but is ≤ that would reuse a retired number, and a second shot with a number
+ * already taken would clash: both get fresh numbers (highest + 1, …). Undo does not go through
+ * here, so a restored shot keeps its own number.
+ */
+export const reissueRetiredShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(prev: T[], next: T[], highest: number): T[] => {
+    const current = new Set(prev.map((shot) => shot.shot));
+    const ceiling = Math.max(highest, ...prev.map((shot) => shot.shot), 0);
+    let fresh = Math.max(ceiling, ...next.map((shot) => shot.shot), 0);
+    const kept = new Set<number>();
+    let changed = false;
+    const out = next.map((shot) => {
+        const retired = !current.has(shot.shot) && shot.shot <= ceiling;
+        if (!retired && !kept.has(shot.shot)) {
+            kept.add(shot.shot);
+            return shot;
+        }
+        changed = true;
+        fresh += 1;
+        return { ...shot, shot: fresh };
+    });
+    return changed ? out : next;
+};
