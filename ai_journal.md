@@ -351,3 +351,6 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - "Export to Timeline" (rough cut) opens Edit with both shots on their selected takes.
 - Checks: tsc OK, new tests 4/4; full suite 1301 pass / 81 known failures. There is no lint script.
 - Follow-ups: drag-and-drop from the Library onto a shot. Attaching the same Library item twice copies the file twice; it could reuse an earlier copy. After reload, `videoUrl` points to `storyboards/shot_NN_video.*` (the existing save behaviour for every take) rather than to the matching `videoVersions` entry.
+
+## Upstream sync (2026-12-08)
+- `git merge upstream/main` brought 3 commits: timeline track move, multi-clip selection, one undo step per gesture (`d18345d`). No conflicts. tsc OK; tests 1307 pass / 81 known failures.
