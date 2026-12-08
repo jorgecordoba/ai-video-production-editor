@@ -19,11 +19,11 @@ jobs:
     name: Type check, test and build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - name: Install dependencies
@@ -33,7 +33,7 @@ jobs:
         run: npx tsc -p tsconfig.build.json --noEmit
 
       - name: Unit tests
-        run: npm test
+        run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/gh-annotations.mjs --test-reporter-destination=stdout $(find src -name "*.test.ts" -o -name "*.test.tsx" | sort) $(find electron -name "*.test.js" | sort)
 
       - name: Icon check
         run: npm run check:icons
