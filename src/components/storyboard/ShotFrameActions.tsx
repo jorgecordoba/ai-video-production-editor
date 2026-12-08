@@ -9,6 +9,12 @@ export type ShotMenuItem = {
     href?: string;
     disabled?: boolean;
     hint?: string;
+    /** Red, for destructive actions. */
+    danger?: boolean;
+    /** Draw a divider above this item. */
+    separatorBefore?: boolean;
+    /** Opens a second list in place of the menu (e.g. "Move to scene"). */
+    submenu?: { title: string; items: ShotMenuItem[] };
 };
 
 type Props = {
@@ -28,9 +34,13 @@ const pill = 'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs 
 /** The always-visible action bar under a storyboard shot frame: main actions plus a "⋯" menu. */
 export const ShotFrameActions: React.FC<Props> = ({ shotLabel, hasImage, busy, onGenerate, onUpload, onLibrary, icons, menuItems }) => {
     const [open, setOpen] = useState(false);
+    const [submenu, setSubmenu] = useState<ShotMenuItem['submenu'] | null>(null);
     const rootRef = useRef<HTMLDivElement | null>(null);
     const menuId = useId();
-    const close = useCallback(() => setOpen(false), []);
+    const close = useCallback(() => {
+        setOpen(false);
+        setSubmenu(null);
+    }, []);
 
     useEffect(() => {
         if (!open) return;
@@ -66,7 +76,7 @@ export const ShotFrameActions: React.FC<Props> = ({ shotLabel, hasImage, busy, o
             </button>
             <button
                 type="button"
-                onClick={() => setOpen((value) => !value)}
+                onClick={() => (open ? close() : setOpen(true))}
                 disabled={busy}
                 aria-haspopup="menu"
                 aria-expanded={open}
@@ -89,14 +99,26 @@ export const ShotFrameActions: React.FC<Props> = ({ shotLabel, hasImage, busy, o
                     // Inside .project-hub the gray-900 utility turns translucent; keep the menu opaque.
                     style={{ background: '#111827' }}
                 >
-                    {menuItems.map((item) => {
+                    {submenu && (
+                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => setSubmenu(null)}
+                            className="flex w-full items-center gap-2 border-b border-gray-700 px-3 py-1.5 text-left text-[11px] font-semibold uppercase tracking-wider text-gray-400 hover:bg-gray-700"
+                        >
+                            <span aria-hidden="true">‹</span>
+                            {submenu.title}
+                        </button>
+                    )}
+                    <div className="max-h-72 overflow-y-auto">
+                    {(submenu ? submenu.items : menuItems).map((item) => {
                         const content = (
                             <>
                                 <span className="flex h-3.5 w-3.5 items-center justify-center">{item.icon}</span>
                                 <span>{item.label}</span>
                             </>
                         );
-                        const className = 'flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs text-gray-200 hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent';
+                        const className = `flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-gray-700 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${item.danger ? 'text-red-300 hover:text-red-200' : 'text-gray-200'} ${item.separatorBefore ? 'mt-1 border-t border-gray-700 pt-2' : ''}`;
                         if (item.href && !item.disabled) {
                             return (
                                 <a key={item.id} role="menuitem" href={item.href} download className={className} onClick={close} title={item.hint}>
@@ -112,15 +134,22 @@ export const ShotFrameActions: React.FC<Props> = ({ shotLabel, hasImage, busy, o
                                 disabled={item.disabled}
                                 title={item.hint}
                                 className={className}
+                                aria-haspopup={item.submenu ? 'menu' : undefined}
                                 onClick={() => {
+                                    if (item.submenu) {
+                                        setSubmenu(item.submenu);
+                                        return;
+                                    }
                                     close();
                                     item.onSelect?.();
                                 }}
                             >
                                 {content}
+                                {item.submenu && <span aria-hidden="true" className="ml-auto text-gray-500">›</span>}
                             </button>
                         );
                     })}
+                    </div>
                 </div>
             )}
         </div>

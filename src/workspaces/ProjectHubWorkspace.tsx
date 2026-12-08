@@ -12,6 +12,7 @@ import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferen
 import { RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
+import { deleteShots, insertShotAfter, moveShotToScene, moveShotWithinScene, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
 import {
@@ -4829,8 +4830,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         [directorPersona],
     );
     const filteredPersonaShots = useMemo(() => {
-        if (shotPersonaFilter === 'all') return shotPrompts;
-        return shotPrompts.filter((shot) => getShotPersonaId(shot) === shotPersonaFilter);
+        // Screen order (scene, then position): the order shots are edited, filmed and cut in.
+        const ordered = screenOrder(shotPrompts);
+        if (shotPersonaFilter === 'all') return ordered;
+        return ordered.filter((shot) => getShotPersonaId(shot) === shotPersonaFilter);
     }, [shotPersonaFilter, shotPrompts, getShotPersonaId]);
     const continuityReviewedShots = useMemo(
         () => shotPrompts.filter((shot) => Boolean(shot.continuityReview)),
@@ -5093,8 +5096,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return shot.imageUrl || shot.startFrameUrl || shot.sketchUrl || undefined;
     }, []);
     const klingMultiFrameSourceShots = useMemo(() => {
-        return [...shotPrompts]
-            .sort((a, b) => a.shot - b.shot)
+        return screenOrder(shotPrompts)
             .filter((shot) => Boolean(getShotFrameGuideSourceUrl(shot)));
     }, [getShotFrameGuideSourceUrl, shotPrompts]);
     const klingMultiFrameSourceMap = useMemo(() => {
@@ -10824,15 +10826,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         if (isGeneratingExtraShot) return;
 
-        const orderedShots = [...shotPrompts].sort((a, b) => a.shot - b.shot);
-        const afterShot = orderedShots.find(s => s.shot === extraShotInsertAfter);
-        const beforeShot = orderedShots.find(s => s.shot === extraShotInsertAfter + 1);
+        // Screen order, not shot numbers: numbers are stable ids and need not be contiguous.
+        const afterShot = shotPrompts.find(s => s.shot === extraShotInsertAfter) || screenOrder(shotPrompts).at(-1);
+        const beforeShot = afterShot ? nextInScreenOrder(shotPrompts, afterShot.shot) : null;
         const inferredSceneNumber = Number.isFinite(afterShot?.sceneNumber)
             ? Number(afterShot?.sceneNumber)
             : (Number.isFinite(selectedSceneNumber) ? Number(selectedSceneNumber) : undefined);
-        const inferredSceneShotNumber = Number.isFinite(afterShot?.sceneShotNumber)
-            ? Number(afterShot?.sceneShotNumber) + 1
-            : undefined;
 
         setIsGeneratingExtraShot(true);
         setIsLoading("Generating extra shot...");
@@ -10850,10 +10849,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const newShot: ShotPrompt = {
                 shot: 0,
                 sceneNumber: inferredSceneNumber,
-                sceneShotNumber: inferredSceneShotNumber,
-                shotLabel: Number.isFinite(inferredSceneNumber) && Number.isFinite(inferredSceneShotNumber)
-                    ? `${Number(inferredSceneNumber)}.${Number(inferredSceneShotNumber)}`
-                    : undefined,
                 description: result.shot.description,
                 prompt: result.shot.prompt,
                 characters: result.shot.characters || [],
@@ -10888,32 +10883,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 contextReferences: buildContextReferencesFromConcept(alignedShot, references),
             };
 
-            const insertIndex = afterShot
-                ? orderedShots.findIndex(s => s.shot === afterShot.shot)
-                : orderedShots.length - 1;
-            const updatedShots = [...orderedShots];
-            if (updatedShots.length === 0) {
-                updatedShots.push(finalShot);
-            } else if (insertIndex >= 0) {
-                updatedShots.splice(insertIndex + 1, 0, finalShot);
-            } else {
-                updatedShots.push(finalShot);
-            }
-            const renumbered = updatedShots.map((shot, index) => ({ ...shot, shot: index + 1 }));
-            const sceneCounters = new Map<number, number>();
-            const renumberedWithSceneLabels = renumbered.map((shot) => {
-                if (!Number.isFinite(shot.sceneNumber)) return { ...shot, shotLabel: undefined };
-                const sceneNumber = Number(shot.sceneNumber);
-                const nextSceneShot = (sceneCounters.get(sceneNumber) || 0) + 1;
-                sceneCounters.set(sceneNumber, nextSceneShot);
-                return {
-                    ...shot,
-                    sceneShotNumber: nextSceneShot,
-                    shotLabel: `${sceneNumber}.${nextSceneShot}`,
-                };
-            });
+            // The new shot gets the next free number; nobody else is renumbered (their numbers are
+            // referenced by saved frames, reviews, Scene Wall links and Kling slots).
+            const inserted = insertShotAfter(shotPrompts, finalShot, afterShot?.shot ?? null);
 
-            setShotPrompts(renumberedWithSceneLabels);
+            setShotPrompts(inserted.shots);
             setActiveInpaintShotId(null);
             setExtraShotIdea('');
             if (result.references?.length) {
@@ -10922,14 +10896,51 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setExtraShotSuggestions([]);
             }
 
-            const insertedShotNumber = insertIndex >= 0 ? insertIndex + 2 : renumberedWithSceneLabels.length;
-            setExtraShotInsertAfter(Math.min(insertedShotNumber, renumberedWithSceneLabels.length));
+            setExtraShotInsertAfter(inserted.shotNumber);
+            setStoryboardFocusShot(inserted.shotNumber);
         } catch (e) {
             handleError(e);
         } finally {
             setIsGeneratingExtraShot(false);
             setIsLoading(false);
         }
+    };
+
+    /** A shot that is rendering a frame or a video must not be deleted or moved under its own feet. */
+    const isShotBusy = (shot: ShotPrompt) => Boolean(shot.isGenerating || shot.isFilming || shot.isAngleGenerating);
+
+    const handleDeleteShot = (shot: ShotPrompt) => {
+        if (isShotBusy(shot)) return;
+        const label = formatShotLabel(shot);
+        const frames = (shot.imageVersions?.length || (shot.imageUrl ? 1 : 0));
+        const takes = (shot.videoVersions?.length || (shot.videoUrl ? 1 : 0));
+        const media = [
+            frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
+            takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
+        ].filter(Boolean).join(' and ');
+        const confirmed = window.confirm(
+            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. This cannot be undone.`,
+        );
+        if (!confirmed) return;
+        const ordered = screenOrder(shotPrompts);
+        const index = ordered.findIndex((entry) => entry.shot === shot.shot);
+        const neighbour = ordered[index + 1] || ordered[index - 1] || null;
+        setShotPrompts(deleteShots(shotPrompts, [shot.shot]));
+        if (storyboardFocusShot === shot.shot) setStoryboardFocusShot(neighbour?.shot ?? null);
+        if (filmingFocusShot === shot.shot) setFilmingFocusShot(neighbour?.shot ?? null);
+        if (activeInpaintShotId === shot.shot) setActiveInpaintShotId(null);
+        if (activeAngleShotId === shot.shot) setActiveAngleShotId(null);
+        if (extraShotInsertAfter === shot.shot && neighbour) setExtraShotInsertAfter(neighbour.shot);
+    };
+
+    const handleMoveShotToScene = (shot: ShotPrompt, sceneNumber: number | null) => {
+        if (isShotBusy(shot)) return;
+        setShotPrompts(moveShotToScene(shotPrompts, shot.shot, sceneNumber));
+    };
+
+    const handleMoveShotWithinScene = (shot: ShotPrompt, direction: -1 | 1) => {
+        if (isShotBusy(shot)) return;
+        setShotPrompts(moveShotWithinScene(shotPrompts, shot.shot, direction));
     };
 
     const handleGenerateStoryboard = async () => {
@@ -14073,11 +14084,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleExportRoughCut = () => {
-        const videos = shotPrompts
+        const videos = screenOrder(shotPrompts)
             .filter(s => s.videoUrl)
             .map(s => ({
                 id: `video-shot-${s.shot}-${Date.now()}`,
-                name: `Shot ${s.shot}: ${s.description.slice(0, 20)}...`,
+                name: `Shot ${formatShotLabel(s)}: ${s.description.slice(0, 20)}...`,
                 type: 'video' as const,
                 url: s.videoUrl!,
                 source: 'generated' as const,
@@ -14447,7 +14458,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const buildStoryboardExportHtml = async () => {
-        const exportShots = [...storyboardVisibleShots].sort((a, b) => a.shot - b.shot);
+        const exportShots = screenOrder(storyboardVisibleShots);
         if (exportShots.length === 0) {
             throw new Error('No storyboard shots available to export.');
         }
@@ -18862,9 +18873,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onChange={(e) => setExtraShotInsertAfter(Number(e.target.value))}
                                                         className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                                                     >
-                                                        {shotPrompts
-                                                            .slice()
-                                                            .sort((a, b) => a.shot - b.shot)
+                                                        {screenOrder(shotPrompts)
                                                             .map(shot => (
                                                                 <option key={shot.shot} value={shot.shot}>Shot {formatShotLabel(shot)}</option>
                                                             ))}
@@ -19203,6 +19212,34 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     { id: 'download', label: 'Download', icon: <DownloadIcon className="w-3.5 h-3.5" />, href: downloadShotUrl || undefined, disabled: !downloadShotUrl },
                                                                     { id: 'inpaint', label: 'Inpaint shot', icon: <SparklesIcon className="w-3.5 h-3.5" />, disabled: !shot.imageUrl, hint: shot.imageUrl ? undefined : 'Needs a frame first', onSelect: () => setActiveInpaintShotId(shot.shot) },
                                                                     { id: 'relight', label: 'Relight', icon: <SparklesIcon className="w-3.5 h-3.5" />, disabled: !shot.imageUrl, hint: shot.imageUrl ? undefined : 'Needs a frame first', onSelect: () => openRelightForShot(shot.shot) },
+                                                                    ...(() => {
+                                                                        const busyHint = isShotBusy(shot) ? 'Wait until this shot finishes rendering' : undefined;
+                                                                        const position = scenePosition(shotPrompts, shot.shot);
+                                                                        const currentScene = Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : null;
+                                                                        const noScene = position ? undefined : 'Assign a scene first (Move to scene)';
+                                                                        return [
+                                                                            { id: 'earlier', label: 'Move earlier in scene', icon: <ChevronLeftIcon className="w-3.5 h-3.5" />, separatorBefore: true, disabled: isShotBusy(shot) || !position || position.index === 0, hint: busyHint || noScene, onSelect: () => handleMoveShotWithinScene(shot, -1) },
+                                                                            { id: 'later', label: 'Move later in scene', icon: <ChevronRightIcon className="w-3.5 h-3.5" />, disabled: isShotBusy(shot) || !position || position.index >= position.count - 1, hint: busyHint || noScene, onSelect: () => handleMoveShotWithinScene(shot, 1) },
+                                                                            {
+                                                                                id: 'move-scene',
+                                                                                label: 'Move to scene…',
+                                                                                icon: <ListIcon className="w-3.5 h-3.5" />,
+                                                                                disabled: isShotBusy(shot) || projectScenes.length === 0,
+                                                                                hint: busyHint,
+                                                                                submenu: {
+                                                                                    title: 'Move to scene (goes last)',
+                                                                                    items: projectScenes.map((scene) => ({
+                                                                                        id: `scene-${scene.sceneNumber}`,
+                                                                                        label: `${scene.sceneNumber}. ${scene.slugline ? (scene.slugline.length > 38 ? `${scene.slugline.slice(0, 38)}…` : scene.slugline) : `Scene ${scene.sceneNumber}`}${scene.sceneNumber === currentScene ? ' (current)' : ''}`,
+                                                                                        hint: scene.slugline || undefined,
+                                                                                        disabled: scene.sceneNumber === currentScene,
+                                                                                        onSelect: () => handleMoveShotToScene(shot, scene.sceneNumber),
+                                                                                    })),
+                                                                                },
+                                                                            },
+                                                                            { id: 'delete', label: 'Delete shot', icon: <TrashIcon className="w-3.5 h-3.5" />, danger: true, separatorBefore: true, disabled: isShotBusy(shot), hint: busyHint, onSelect: () => handleDeleteShot(shot) },
+                                                                        ];
+                                                                    })(),
                                                                 ]}
                                                             />
                                                         )}
