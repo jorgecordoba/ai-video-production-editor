@@ -372,3 +372,24 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - ProjectHub's inline take/runwayDrafts write-back is not unit-tested; the test covers `runwayDraftTaskId` and `withVideoVersion`.
 - `scripts/runway-smoke.mjs`: dry run by default. Spending needs `--confirm-spend --max-credits N` and aborts before sending if over the cap; it refuses under CI and reads `GET /v1/organization` before and after. The current plan is about 227 credits for all families plus TTS.
 - Checks: tsc OK; full suite 1324 pass / 81 known failures / 2 todo. There is no lint script.
+
+## Runway task messages say what was running (branch `fix/runway-task-errors`, 2026-12-08)
+- `waitForRunwayTask` takes a `label` naming the exact operation. Its status lines and errors start with that label. The hard-coded "Runway Ruby" and "HDR conversion" text and the callers' `.replace('Runway Ruby', …)` hacks are gone.
+- Labels:
+  - Video: `runwayVideoTaskLabel`, e.g. "Runway Seedance 2.5 image-to-video (720p, 5 s)" or "… text-to-video (draft 480p, 5 s)".
+  - Ruby: `runwayRubyTaskLabel`, e.g. "Runway Ruby HDR conversion (HDR10) of clip.mp4".
+  - Enhance: "Runway Seedance 2.5 draft enhancement to 1080p (5 s, draft task …)".
+  - Speech: "<caller label> (Runway text-to-speech, <model>, N characters)".
+- Messages:
+  - FAILED: `<label> failed on Runway: <failure> [<failureCode>] (task <id>).`
+  - CANCELLED: `<label> was cancelled on Runway (task <id>).`
+  - Timeout: `<label> did not finish within 20 min (last status: running, task <id>). It may still finish on Runway: check the dashboard before retrying, so you don't pay twice.`
+  - A failed poll: `<label>: could not check task <id> …`.
+  - Submit errors: `<label> was not started. Runway API error: …`. The new `submitRunwayTask` helper is used by every sender.
+  - Statuses: queued / waiting for a free Runway slot / running N%.
+  - "Finished without output" errors also name the label and the task id.
+- Tests: the 2 `todo` tests in `runwayTaskFlow.test.ts` are now real assertions (exact FAILED text with the code, timeout without HDR/Ruby). Added tests for status lines (PENDING/THROTTLED on a draft), CANCELLED, a failed enhancement, and the submit-error prefix.
+- Checks:
+  - Runway tests: 20/20 pass.
+  - `tsc -p tsconfig.build.json`: 0 errors.
+  - Full suite: 1327 pass / 81 known failures (none Runway) / 1 skipped / 0 todo.

@@ -11,7 +11,7 @@ import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
-type TaskState = { status: string; output?: string[]; failure?: string; progress?: number };
+type TaskState = { status: string; output?: string[]; failure?: string; failureCode?: string; progress?: number };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -131,33 +131,54 @@ test('THROTTLED keeps polling until the task runs', async () => {
 test('FAILED surfaces Runway\'s failure reason', async () => {
   const runway = fakeRunway({ states: [{ status: 'RUNNING' }, { status: 'FAILED', failure: 'Content moderation: the input image was flagged.' }] });
   mock.method(globalThis, 'fetch', runway.fetchMock);
-  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /failed: Content moderation: the input image was flagged\./);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /failed on Runway: Content moderation: the input image was flagged\./);
 });
 
-test('FAILED names the video model, not Ruby', { todo: 'waitForRunwayTask hard-codes "Runway Ruby" in its error messages (runwayService.ts)' }, async () => {
-  const runway = fakeRunway({ states: [{ status: 'FAILED', failure: 'Bad input' }] });
+test('FAILED says exactly which generation failed, with the code and task id', async () => {
+  const runway = fakeRunway({ states: [{ status: 'FAILED', failure: 'Bad input', failureCode: 'INPUT_PREPROCESSING.SAFETY.INPUT.IMAGE' }] });
   mock.method(globalThis, 'fetch', runway.fetchMock);
-  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => !/Ruby/.test(error.message) && /Seedance/.test(error.message));
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+    assert.equal(error.message, 'Runway Seedance 2.5 image-to-video (720p, 5 s) failed on Runway: Bad input [INPUT_PREPROCESSING.SAFETY.INPUT.IMAGE] (task task-0001).');
+    return true;
+  });
+});
+
+test('status lines describe the task, not Ruby', async () => {
+  const runway = fakeRunway({ states: [{ status: 'PENDING' }, { status: 'THROTTLED' }, { status: 'SUCCEEDED', output: ['https://cdn.example.com/x.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const statuses: string[] = [];
+  await drive(generateVideoWithRunway({ ...SEEDANCE, startImage: undefined, draft: true, onStatus: (message) => statuses.push(message) }));
+  assert.deepEqual(statuses, [
+    'Runway Seedance 2.5 text-to-video (draft 480p, 5 s): queued…',
+    'Runway Seedance 2.5 text-to-video (draft 480p, 5 s): waiting for a free Runway slot…',
+  ]);
+});
+
+test('CANCELLED and a failed enhancement name the operation', async () => {
+  const cancelled = fakeRunway({ states: [{ status: 'CANCELLED' }] });
+  mock.method(globalThis, 'fetch', cancelled.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), { message: 'Runway Seedance 2.5 image-to-video (720p, 5 s) was cancelled on Runway (task task-0001).' });
+  const enhance = fakeRunway({ submit: json(200, { id: 'enh-9' }), states: [{ status: 'FAILED', failure: 'Draft expired.' }] });
+  mock.method(globalThis, 'fetch', enhance.fetchMock);
+  await assert.rejects(drive(enhanceRunwaySeedanceDraft('draft-task-7', 5)), { message: 'Runway Seedance 2.5 draft enhancement to 1080p (5 s, draft task draft-task-7) failed on Runway: Draft expired. (task enh-9).' });
 });
 
 test('HTTP 400 with an error body is reported and nothing is polled', async () => {
   const runway = fakeRunway({ submit: json(400, { error: 'Invalid ratio for this model.' }) });
   mock.method(globalThis, 'fetch', runway.fetchMock);
-  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /Runway API error: Invalid ratio for this model\./);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /^Error: Runway Seedance 2\.5 image-to-video \(720p, 5 s\) was not started\. Runway API error: Invalid ratio for this model\./);
   assert.equal(runway.polls(), 0);
 });
 
 test('a task that never finishes times out', async () => {
   const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
   mock.method(globalThis, 'fetch', runway.fetchMock);
-  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /timed out/);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+    assert.match(error.message, /^Runway Seedance 2\.5 image-to-video \(720p, 5 s\) did not finish within 20 min \(last status: running, task task-0001\)\. It may still finish on Runway/);
+    assert.doesNotMatch(error.message, /HDR|Ruby/);
+    return true;
+  });
   assert.equal(runway.polls(), 240, '240 checks, 5 s apart (20 minutes)');
-});
-
-test('a timed-out video task says so in video terms', { todo: 'the timeout message talks about "the HDR conversion" for every model (runwayService.ts)' }, async () => {
-  const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
-  mock.method(globalThis, 'fetch', runway.fetchMock);
-  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => !/HDR/.test(error.message));
 });
 
 test('no API key: refused before any request', async () => {
