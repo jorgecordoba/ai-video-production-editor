@@ -84,3 +84,43 @@ test('image inputs: https, data URI, base64; reject others', () => {
   assert.throws(() => toRunwayImageUri({ base64: 'x', mimeType: 'image/gif' }), /PNG, JPEG, or WebP/);
   assert.throws(() => toRunwayImageUri(`data:image/png;base64,${'A'.repeat(5_242_880)}`), /under about 3.9 MB/);
 });
+
+test('image modes per model', async () => {
+  const { runwayImageModes, runwayUsesEndFrame, runwayUsesReferences } = await import('./runwayVideoRequest.ts');
+  assert.equal(runwayImageModes('gen4.5'), 'start-only');
+  assert.equal(runwayImageModes('kling_4'), 'both');
+  for (const model of ['seedance2_5', 'hailuo3', 'wan3', 'wan3_prime'] as const) {
+    assert.equal(runwayImageModes(model), 'choose');
+    assert.equal(runwayUsesEndFrame(model, 'keyframes'), true);
+    assert.equal(runwayUsesEndFrame(model, 'references'), false);
+    assert.equal(runwayUsesReferences(model, 'keyframes'), false);
+    assert.equal(runwayUsesReferences(model, 'references'), true);
+  }
+  assert.equal(runwayUsesEndFrame('kling_4', 'references'), true);
+  assert.equal(runwayUsesReferences('kling_4', 'keyframes'), true);
+  assert.equal(runwayUsesEndFrame('gen4.5', 'keyframes'), false);
+});
+
+test('pickRunwayImages: keyframes, references, both; every pick builds a valid request', async () => {
+  const { pickRunwayImages } = await import('./runwayVideoRequest.ts');
+  const start = { base64: 'START', mimeType: 'image/png' };
+  const end = { base64: 'END', mimeType: 'image/png' };
+  const refA = { base64: 'REFA', mimeType: 'image/png' };
+  const images = { startImage: start, endImage: end, referenceImages: [start, refA] };
+  assert.deepEqual(pickRunwayImages('wan3', 'keyframes', images), { startImage: start, endImage: end });
+  assert.deepEqual(pickRunwayImages('wan3', 'references', images), { referenceImages: [start, refA] });
+  assert.deepEqual(pickRunwayImages('hailuo3', 'references', { referenceImages: [refA] }), { referenceImages: [refA] });
+  assert.deepEqual(pickRunwayImages('kling_4', 'keyframes', images), { startImage: start, endImage: end, referenceImages: [refA] });
+  assert.deepEqual(pickRunwayImages('gen4.5', 'references', images), { startImage: start });
+  // An end frame without a start frame is dropped instead of failing.
+  assert.deepEqual(pickRunwayImages('seedance2_5', 'keyframes', { endImage: end }), { startImage: undefined, endImage: undefined });
+  for (const model of ['gen4.5', 'seedance2_5', 'kling_4', 'hailuo3', 'wan3', 'wan3_prime'] as const) {
+    for (const mode of ['keyframes', 'references'] as const) {
+      const picked = pickRunwayImages(model, mode, images);
+      assert.doesNotThrow(() => buildRunwayVideoRequest({ model, prompt: 'p', duration: 5, aspect: '16:9', ...picked }), `${model} ${mode}`);
+    }
+  }
+  const wanRefs = buildRunwayVideoRequest({ model: 'wan3', prompt: 'p', duration: 5, aspect: '16:9', ...pickRunwayImages('wan3', 'references', images) });
+  assert.equal(wanRefs.endpoint, '/text_to_video');
+  assert.equal((wanRefs.body.references as unknown[]).length, 2);
+});

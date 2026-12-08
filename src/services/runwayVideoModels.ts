@@ -2,7 +2,7 @@ import type { MediaItem } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
 import { collectMediaIntoProject } from './projectService';
 import { enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService';
-import { RUNWAY_VIDEO_SPECS, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest';
+import { pickRunwayImages, RUNWAY_VIDEO_SPECS, type RunwayImageInput, type RunwayImageMode, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest';
 import { estimateRunwayVideoCost, runwayPricedResolutions, runwayVideoCostDetail } from './runwayVideoPricing';
 
 export { hasRunwayApiKey };
@@ -122,7 +122,12 @@ export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | nu
 
 export type RunwayGenerateRequest = {
   prompt: string;
+  /** Start frame. */
   image?: { base64: string; mimeType: string };
+  endImage?: RunwayImageInput;
+  referenceImages?: RunwayImageInput[];
+  /** Keyframes or references, for models that take one or the other (see runwayImageModes). */
+  imageMode: RunwayImageMode;
   aspectRatio: string;
   duration: number;
   settings: RunwayVideoSettings;
@@ -135,7 +140,11 @@ export const generateRunwayVideo = async (modelId: RunwayVideoModelId, request: 
   const item = await generateVideoWithRunway({
     model: RUNWAY_API_MODEL[modelId],
     prompt: request.prompt,
-    startImage: request.image,
+    ...pickRunwayImages(RUNWAY_API_MODEL[modelId], request.imageMode, {
+      startImage: request.image,
+      endImage: request.endImage,
+      referenceImages: request.referenceImages,
+    }),
     ratio: request.aspectRatio === '9:16' ? '9:16' : '16:9',
     duration: request.duration,
     resolution: effectiveRunwayResolution(modelId, request.settings.resolution),

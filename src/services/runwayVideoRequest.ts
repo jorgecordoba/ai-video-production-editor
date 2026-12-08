@@ -229,3 +229,53 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 /** Key for usage records and pricing: the model, plus the resolution where it changes the rate. */
 export const runwayUsageModelKey = (model: RunwayVideoModel, resolution: RunwayResolution) =>
   model === 'gen4.5' ? model : `${model}:${resolution}`;
+
+/**
+ * How a model uses images:
+ * - 'start-only': a start frame only (Gen-4.5).
+ * - 'choose': keyframes (start and optional end frame) OR reference images, never both in one
+ *   request (Seedance 2.5, MiniMax H3, WAN 3.0): Runway's docs say "the two modes cannot be mixed".
+ * - 'both': keyframes and reference images together (Kling 4.0).
+ */
+export type RunwayImageModes = 'start-only' | 'choose' | 'both';
+export type RunwayImageMode = 'keyframes' | 'references';
+
+export const runwayImageModes = (model: RunwayVideoModel): RunwayImageModes => {
+  const spec = RUNWAY_VIDEO_SPECS[model];
+  if (spec.maxReferences === 0) return 'start-only';
+  return spec.framesWithReferences ? 'both' : 'choose';
+};
+
+/** Is an end frame used for this model in this mode? */
+export const runwayUsesEndFrame = (model: RunwayVideoModel, mode: RunwayImageMode) => {
+  const modes = runwayImageModes(model);
+  return RUNWAY_VIDEO_SPECS[model].endFrame && (modes === 'both' || (modes === 'choose' && mode === 'keyframes'));
+};
+
+/** Are reference images used for this model in this mode? */
+export const runwayUsesReferences = (model: RunwayVideoModel, mode: RunwayImageMode) => {
+  const modes = runwayImageModes(model);
+  return modes === 'both' || (modes === 'choose' && mode === 'references');
+};
+
+const sameImage = (a: RunwayImageInput, b: RunwayImageInput) =>
+  (typeof a === 'string' ? a : a.base64) === (typeof b === 'string' ? b : b.base64);
+
+/**
+ * The images to send for the chosen mode. In reference mode the start frame, if any, becomes the
+ * first reference instead of a keyframe. The start frame is never sent twice.
+ */
+export const pickRunwayImages = (
+  model: RunwayVideoModel,
+  mode: RunwayImageMode,
+  images: { startImage?: RunwayImageInput; endImage?: RunwayImageInput; referenceImages?: RunwayImageInput[] },
+): Pick<RunwayVideoRequestInput, 'startImage' | 'endImage' | 'referenceImages'> => {
+  const start = images.startImage;
+  const references = (images.referenceImages || []).filter((image) => !start || !sameImage(image, start));
+  const endImage = runwayUsesEndFrame(model, mode) ? images.endImage : undefined;
+  const modes = runwayImageModes(model);
+  if (modes === 'start-only') return { startImage: start };
+  if (modes === 'both') return { startImage: start, endImage: start ? endImage : undefined, referenceImages: references };
+  if (mode === 'keyframes') return { startImage: start, endImage: start ? endImage : undefined };
+  return { referenceImages: start ? [start, ...references] : references };
+};

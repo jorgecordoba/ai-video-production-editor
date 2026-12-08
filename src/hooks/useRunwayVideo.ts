@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import type { MediaItem } from '../types';
 import type { RunwayResolution } from '../services/runwayService';
+import { runwayImageModes, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
+  RUNWAY_API_MODEL,
   effectiveRunwayResolution,
   enhanceRunwayDraft,
   estimateRunwayCost,
@@ -15,9 +17,29 @@ import {
   type RunwayVideoModelId,
 } from '../services/runwayVideoModels';
 
+/**
+ * Keyframes or references for the selected Runway model. Separate from useRunwayVideo so the
+ * workspace can read it early, where it decides which frame and reference controls to show.
+ */
+export const useRunwayImageMode = (modelId: string) => {
+  const [mode, setMode] = useState<RunwayImageMode>('keyframes');
+  const model = isRunwayVideoModel(modelId) ? RUNWAY_API_MODEL[modelId] : null;
+  return {
+    mode,
+    setMode,
+    /** 'start-only', 'choose' (keyframes or references) or 'both' (Kling 4.0); null for other models. */
+    modes: model ? runwayImageModes(model) : null,
+    usesEndFrame: model ? runwayUsesEndFrame(model, mode) : false,
+    usesReferences: model ? runwayUsesReferences(model, mode) : false,
+  };
+};
+
+export type RunwayImageModeState = ReturnType<typeof useRunwayImageMode>;
+
 /** Runway state and actions for the Video workspace (resolution, draft, audio, cost, generate, enhance). */
 export const useRunwayVideo = ({
   modelId,
+  images,
   durationSeconds,
   projectPath,
   setStatus,
@@ -25,6 +47,7 @@ export const useRunwayVideo = ({
   onAdd,
 }: {
   modelId: string;
+  images: RunwayImageModeState;
   durationSeconds: number;
   projectPath?: string | null;
   setStatus: (message: string) => void;
@@ -50,8 +73,8 @@ export const useRunwayVideo = ({
   );
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 
-  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'aspectRatio' | 'duration'>) =>
-    generateRunwayVideo(id, { ...request, settings, projectPath, onStatus: setStatus });
+  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'aspectRatio' | 'duration'>) =>
+    generateRunwayVideo(id, { ...request, imageMode: images.mode, settings, projectPath, onStatus: setStatus });
 
   const enhanceDraft = async (item: MediaItem) => {
     setIsGenerating(true);
@@ -72,6 +95,7 @@ export const useRunwayVideo = ({
     draft, setDraft, hasDraft,
     audio, setAudio, hasAudioToggle,
     isRunway: Boolean(runwayModel),
+    images,
     costEstimate, costDetail, generate, enhanceDraft,
   };
 };

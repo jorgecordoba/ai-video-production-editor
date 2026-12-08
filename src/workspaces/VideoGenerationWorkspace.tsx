@@ -4,7 +4,7 @@ import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components
 import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
-import { useRunwayVideo } from '../hooks/useRunwayVideo';
+import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwayModelOptions } from '../components/RunwayVideoControls';
 import {
   generateVideoWithSeedance,
@@ -637,14 +637,15 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const availableAspectRatios = MODEL_ASPECT_RATIOS[modelId] || ASPECT_RATIOS;
   const supportsVeoElements = modelId === 'veo-fast' || modelId === 'veo';
   const supportsKlingAdvanced = modelId === 'kling-o3-pro-fal' || modelId === 'kling-v3-pro-i2v-fal' || modelId === 'kling-v3-pro-t2v-fal';
-  const supportsStoryboardRefs = modelId === 'seedance' || isSeedanceI2V(modelId) || isSeedanceOmni(modelId) || modelId === 'pixverse-c1-ref-fal';
+  const runwayImages = useRunwayImageMode(modelId);
+  const supportsStoryboardRefs = modelId === 'seedance' || isSeedanceI2V(modelId) || isSeedanceOmni(modelId) || modelId === 'pixverse-c1-ref-fal' || runwayImages.usesReferences;
   const usesStoryboardCollageFallback = modelId === 'seedance' || isSeedanceI2V(modelId);
   const supportsElements = supportsVeoElements || supportsKlingAdvanced;
   const needsMotionRef = modelId === 'kling-motion' || (modelId === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3);
   const supportsMotionReference = needsMotionRef || modelId === 'kling-o3-pro-fal' || isSeedanceOmni(modelId) || modelId === 'magi-2';
   const needsAudio = modelOption?.requiresAudio === true || modelId === 'aurora-fal';
   const supportsAudioInput = modelOption?.supportsAudio === true || modelId === 'aurora-fal';
-  const supportsEndFrame = modelOption?.supportsEndFrame === true || supportsKlingAdvanced;
+  const supportsEndFrame = modelOption?.supportsEndFrame === true || supportsKlingAdvanced || runwayImages.usesEndFrame;
   const durationConfig = VIDEO_DURATION_OPTIONS[modelId];
   const hasPrompt = prompt.trim().length > 0;
   const hasStartFrame = Boolean(referenceFile || referenceUrl);
@@ -660,7 +661,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const estimatedDurationSeconds = useMemo(() => {
     return normalizedDurationSeconds;
   }, [normalizedDurationSeconds]);
-  const runway = useRunwayVideo({ modelId, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); } });
+  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); } });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
     const pricing = VIDEO_MODEL_PRICING[modelId];
@@ -1144,7 +1145,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       const klingElements = supportsKlingAdvanced && elements.length > 0
         ? elements.map((entry) => ({ type: 'text' as const, prompt: entry }))
         : undefined;
-      const endFrameHint = endFrameReference
+      // Runway models in reference mode (and Gen-4.5) send no end frame, so they get no end-frame hint.
+      const endFrameHint = endFrameReference && (!isRunwayVideoModel(modelId) || supportsEndFrame)
         ? 'End frame reference provided; match the ending composition and lighting.'
         : '';
       const activeFormat = productionFormatId ? getProductionFormat(productionFormatId) : null;
@@ -1178,7 +1180,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         case 'runway-hailuo3':
         case 'runway-wan3':
         case 'runway-wan3-prime':
-          item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, aspectRatio, duration: normalizedDurationSeconds });
+          item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, aspectRatio, duration: normalizedDurationSeconds });
           break;
         case 'veo-fast':
           item = await generateVideoWithVeo(
@@ -2103,7 +2105,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <p className="text-[11px] text-gray-500">
                   {usesStoryboardCollageFallback
                     ? 'Add multiple library frames to auto-build a storyboard collage for Seedance multi-shot prompting.'
-                    : isSeedanceOmni(modelId)
+                    : isRunwayVideoModel(modelId)
+                      ? 'Sent to Runway as reference images (cast, location, props). Add them from the library below.'
+                      : isSeedanceOmni(modelId)
                       ? 'Start frame, storyboard frames, optional reference video, and optional audio are sent as native Seedance Omni references.'
                       : 'The first image becomes the PixVerse subject; additional frames are sent as background anchors.'}
                 </p>

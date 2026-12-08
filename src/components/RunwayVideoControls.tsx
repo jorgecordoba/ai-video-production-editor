@@ -19,9 +19,27 @@ export const RunwayModelOptGroup: React.FC = () => (
 export const RunwayModelOptions: React.FC<{ runway: RunwayVideoState }> = ({ runway }) => {
   if (!runway.isRunway) return null;
   const showResolution = runway.resolutionOptions.length > 1;
-  if (!showResolution && !runway.hasAudioToggle && !runway.hasDraft) return null;
+  const { images } = runway;
+  if (!showResolution && !runway.hasAudioToggle && !runway.hasDraft && images.modes === 'start-only') return null;
   return (
     <div className="grid gap-4 md:grid-cols-2">
+      {images.modes === 'choose' && (
+        <fieldset className="md:col-span-2 space-y-1">
+          <legend className="text-xs uppercase tracking-[0.12em] text-gray-500">Images</legend>
+          <label className="flex items-center gap-2 text-sm text-gray-300">
+            <input type="radio" name="runway-image-mode" checked={images.mode === 'keyframes'} onChange={() => images.setMode('keyframes')} />
+            Keyframes: start frame and optional end frame
+          </label>
+          <label className="flex items-center gap-2 text-sm text-gray-300">
+            <input type="radio" name="runway-image-mode" checked={images.mode === 'references'} onChange={() => images.setMode('references')} />
+            References: cast, location and prop images (the start frame, if set, is sent as the first reference)
+          </label>
+          <p className="text-xs text-gray-500">This model takes keyframes or references, not both in one request.</p>
+        </fieldset>
+      )}
+      {images.modes === 'both' && (
+        <p className="text-xs text-gray-400 md:col-span-2">Kling 4.0 takes a start frame, an optional end frame and reference images together (10 images at most, frames included).</p>
+      )}
       {showResolution && (
         <label className="text-xs uppercase tracking-[0.12em] text-gray-500">
           Resolution
