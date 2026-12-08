@@ -393,3 +393,13 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Runway tests: 20/20 pass.
   - `tsc -p tsconfig.build.json`: 0 errors.
   - Full suite: 1327 pass / 81 known failures (none Runway) / 1 skipped / 0 todo.
+
+## Storyboard shot actions below the frame (branch `fix/storyboard-shot-actions`, 2026-12-08)
+- Problem: hovering a shot frame showed a stack of 8 buttons on top of the image. With an image they overflowed the frame, and the top one (Generate / Regenerate) was cut off.
+- Removed the hover overlay. New `src/components/storyboard/ShotFrameActions.tsx` is an always-visible bar under the frame:
+  - Buttons: Generate shot / Regenerate (only when `canGenerateStoryboard`), Upload frame, Library.
+  - A "⋯" menu (aria menu, closes on outside click, Escape or selection; opaque inline background because of the `.project-hub` theme) holds Sketch layout / Edit sketch, Full view, Download (a link), Inpaint shot and Relight. Full view, Download, Inpaint and Relight are disabled when there is no frame.
+  - The bar is disabled while the shot is generating, and hidden while sketching (the sketch canvas has its own Done).
+- The badges on the frame (Angle, Compare, versions, End Frame) are unchanged.
+- E2E (Electron + CDP, project `avpe-e2e-project`, shot with a frame): no hover overlay left, the bar shows "Regenerate | Upload frame | Library | ⋯", the menu lists the 5 items, Escape and outside click close it, and Full view opens. Screenshots are in the session scratchpad.
+- Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1327 pass / 81 known failures / 1 skipped.
