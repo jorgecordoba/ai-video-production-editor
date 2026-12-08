@@ -10919,7 +10919,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
         ].filter(Boolean).join(' and ');
         const confirmed = window.confirm(
-            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. This cannot be undone.`,
+            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings it back.`,
         );
         if (!confirmed) return;
         const ordered = screenOrder(shotPrompts);
