@@ -9,7 +9,10 @@ import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionForma
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
-import { RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { RunwayTaskStillRunningError } from '../services/runwayService';
+import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask } from '../utils/runwayPendingTasks';
+import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, scenePosition } from '../utils/shotEditing';
@@ -62,7 +65,7 @@ import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
 import { editImageWithFalGptImage2, editImageWithFalNanoBanana2, editImageWithFalQwenMultiAngle, editImageWithFalGrokImagine, editImageWithFalWanV27Pro, generateImageWithFalGptImage2, generateImageWithFalGrokImagine, generateImageWithFalNanoBanana2, generateImageWithFalQwenImageMax, generateImageWithFalQwenImage21, editImageWithFalQwenImage21, generateImageWithFalSeedreamV5Lite, generateImageWithFalSeedreamV5Pro, editImageWithFalSeedreamV5Pro, generateImageWithFalKrea2, generateImageWithFalIdeogramV4, generateImageWithFalWanV27Pro, generateVideoWithFalKlingO3, generateVideoWithFalKlingV3Image, generateVideoWithFalKlingV3Text, generateVideoWithFalCreatifyAurora, generateVideoWithFalGrokImagineI2V, generateVideoWithFalPixverseC1Reference, generateVideoWithFalSeedanceImage, generateVideoWithFalSeedanceReference, generateVideoWithFalSeedance25Image, generateVideoWithFalSeedance25Reference, generateVideoWithFalSeedance25Text, generateVideoWithFalMinimaxH3Reference, type FalMinimaxH3AspectRatio, generateVideoWithFalWanV27Image, generateVideoWithFalWanV27Text, generateImageWithFalKrea3, editImageWithFalKrea3, generateImageWithFalFlux3, editImageWithFalFlux3, toFlux3Options, editImageWithFalGptImage25, generate3dWithFalHunyuan3dV3, generate3dWithFalRodinV25, generate3dWithFalTrellis2 } from '../services/falAiService';
 import { getMidjourneyConcurrency, generateImagesWithMidjourney, type MidjourneyReference } from '../services/midjourneyAgentService';
-import type { StyleReference, CharacterAgeVariant } from '../types';
+import type { StyleReference, CharacterAgeVariant, RunwayPendingTask } from '../types';
 import { getLocalModel, runLocalModel, sizeForAspect } from '../services/localModelService';
 import { generateImageWithDrawThings, isDrawThingsEditModel, probeDrawThings } from '../services/drawThingsService';
 import { generateImageWithMachgen } from '../services/machgenService';
@@ -13261,7 +13264,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
                 if (isRunwayVideoModel(activeVideoModel)) {
                     const startFrameAsReference = labelledImages[0]?.isStartFrame;
-                    return generateRunwayVideo(activeVideoModel, {
+                    return runTrackedRunwayTask(shot.shot, {
+                        kind: 'video',
+                        duration: normalizedDurationSeconds,
+                        model: RUNWAY_API_MODEL[activeVideoModel],
+                        draft: runwayHasDraft(activeVideoModel) && Boolean(filming.runwayDraft),
+                    }, (onTaskStarted) => generateRunwayVideo(activeVideoModel, {
                         prompt: candidateMotionPrompt,
                         image: referencePayload,
                         endImage: shotSendsEndFrame(shot, filming) ? endFramePayload : undefined,
@@ -13273,7 +13281,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         settings: { resolution: filming.runwayResolution as Parameters<typeof generateRunwayVideo>[1]['settings']['resolution'], draft: filming.runwayDraft, audio: !burstPrompt && filming.runwayAudio },
                         projectPath,
                         onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
-                    });
+                        onTaskStarted,
+                    }));
                 }
                 if (activeVideoModel === 'grok-imagine-video') {
                     const publicImageUrl = referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined;
@@ -13769,10 +13778,68 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const shotDraftTake = (shot: ShotPrompt) => {
         const draft = shot.videoUrl ? shot.runwayDrafts?.find((entry) => entry.videoUrl === shot.videoUrl) : undefined;
         if (!draft) return null;
-        const state: 'ready' | 'upscaling' | 'upscaled' | 'expired' = shot.isUpscalingDraft ? 'upscaling'
+        const state: 'ready' | 'upscaling' | 'upscaled' | 'expired' = shot.isUpscalingDraft || draftEnhancePending(shot, draft.taskId) ? 'upscaling'
             : draft.upscaledUrl ? 'upscaled'
                 : Date.now() - Date.parse(draft.createdAt) > RUNWAY_DRAFT_TTL_MS ? 'expired' : 'ready';
         return { draft, state };
+    };
+
+    /**
+     * Run a Runway task for a shot and keep it on the shot (runwayPendingTasks) from the moment
+     * Runway accepts it until its result is in. If the app stops waiting while the task may still
+     * be running, it stays there to be collected later instead of being paid for again.
+     */
+    const runTrackedRunwayTask = async <T,>(
+        shotNumber: number,
+        meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
+        run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
+    ): Promise<T> => {
+        const started: { taskId?: string } = {};
+        const forget = () => {
+            const taskId = started.taskId;
+            if (taskId) setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
+        };
+        try {
+            const result = await run((task) => {
+                started.taskId = task.taskId;
+                setShotPrompts((prev) => addRunwayPendingTask(prev, shotNumber, { ...meta, taskId: task.taskId, label: task.label, startedAt: new Date().toISOString() }));
+            });
+            forget();
+            return result;
+        } catch (taskError) {
+            if (!(taskError instanceof RunwayTaskStillRunningError)) forget();
+            throw taskError;
+        }
+    };
+
+    const [collectingRunwayTaskIds, setCollectingRunwayTaskIds] = useState<string[]>([]);
+
+    /** Ask Runway for a task the app stopped waiting for and add its result to the shot. */
+    const handleCollectRunwayTask = async (shotNumber: number, taskId: string) => {
+        const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
+        const pending = shot?.runwayPendingTasks?.find((entry) => entry.taskId === taskId);
+        if (!shot || !pending || collectingRunwayTaskIds.includes(taskId)) return;
+        setCollectingRunwayTaskIds((prev) => [...prev, taskId]);
+        try {
+            const item = await collectRunwayTaskResult(pending, projectPath, (msg) => console.log(`Collecting Runway task for Shot ${shotNumber}: ${msg}`));
+            setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? applyCollectedRunwayTask(entry, pending, item) : entry)));
+            pushUiStatus(`Shot ${formatShotLabel(shot)}: Runway result collected as the newest take.`);
+        } catch (collectError) {
+            const message = collectError instanceof Error ? collectError.message : String(collectError);
+            if (collectError instanceof RunwayTaskStillRunningError) {
+                pushUiStatus(`Shot ${formatShotLabel(shot)}: the Runway task is still not done. ${message}`);
+            } else {
+                setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
+                setError(`Could not collect the Runway task for Shot ${shotNumber}: ${message}`);
+            }
+        } finally {
+            setCollectingRunwayTaskIds((prev) => prev.filter((id) => id !== taskId));
+        }
+    };
+
+    const handleForgetRunwayTask = (taskId: string) => {
+        if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added to the shot.')) return;
+        setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
     };
 
     /** Runway re-renders a Seedance draft at 1080p; the result becomes the shot's newest take. */
@@ -13783,7 +13850,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const { draft } = take;
         setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? { ...entry, isUpscalingDraft: true } : entry)));
         try {
-            const video = await enhanceRunwayDraftTask(draft.taskId, draft.duration, projectPath, (msg) => console.log(`Upscaling Shot ${shotNumber}: ${msg}`));
+            const video = await runTrackedRunwayTask(shotNumber, { kind: 'draft-enhance', duration: draft.duration, draftTaskId: draft.taskId }, (onTaskStarted) => (
+                enhanceRunwayDraftTask(draft.taskId, draft.duration, projectPath, (msg) => console.log(`Upscaling Shot ${shotNumber}: ${msg}`), onTaskStarted)
+            ));
             setShotPrompts((prev) => prev.map((entry) => {
                 if (entry.shot !== shotNumber) return entry;
                 const versions = [...(entry.videoVersions || [])];
@@ -21147,6 +21216,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
                                                             {/* Video Result / Action Button */}
                                                             <div className="w-full md:w-1/2 bg-black relative flex items-center justify-center">
+                                                                {(shot.runwayPendingTasks?.length ?? 0) > 0 && (
+                                                                    <RunwayPendingTasksNotice
+                                                                        tasks={shot.runwayPendingTasks!}
+                                                                        collectingTaskIds={collectingRunwayTaskIds}
+                                                                        onCollect={(taskId) => { void handleCollectRunwayTask(shot.shot, taskId); }}
+                                                                        onForget={handleForgetRunwayTask}
+                                                                    />
+                                                                )}
                                                                 {shot.videoUrl ? (
                                                                     <div className="w-full h-full relative group">
                                                                         <video src={shot.videoUrl} controls className="w-full h-full object-cover" />

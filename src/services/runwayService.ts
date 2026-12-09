@@ -1,4 +1,4 @@
-import type { MediaItem, UsageKind } from '../types';
+import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
 import { recordUsage } from '../utils/usageTracker.ts';
 import { trackTask } from './taskCenter.ts';
 import type { RunwayVoiceRecord } from '../utils/characterVoice';
@@ -348,6 +348,8 @@ export type RunwayVideoInput = {
   draft?: boolean;
   hdr?: boolean;
   onStatus?: (message: string) => void;
+  /** Called as soon as Runway accepts the task (it is billed from then on), before waiting. */
+  onTaskStarted?: (task: { taskId: string; label: string }) => void;
 };
 
 /** The endpoint and body for a video input. Pure: validates and builds, sends nothing. */
@@ -374,6 +376,7 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
     const request = buildRunwayVideoRequestFromInput(input);
     const taskLabel = runwayVideoTaskLabel(model, request.endpoint, request.resolution, input.duration, input.draft);
     const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    input.onTaskStarted?.({ taskId, label: taskLabel });
     const task = await waitForRunwayTask(taskId, {
       label: taskLabel,
       onStatus: (status) => {
@@ -417,11 +420,17 @@ export const buildRunwayDraftEnhanceRequest = (draftTaskId: string) => {
   return { endpoint: '/text_to_video' as const, body: { model: RUNWAY_SEEDANCE_MODEL, draftTaskId } };
 };
 
-export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number, onStatus?: (message: string) => void): Promise<MediaItem> =>
+export const enhanceRunwaySeedanceDraft = (
+  draftTaskId: string,
+  duration: number,
+  onStatus?: (message: string) => void,
+  onTaskStarted?: (task: { taskId: string; label: string }) => void,
+): Promise<MediaItem> =>
   trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
     const request = buildRunwayDraftEnhanceRequest(draftTaskId);
     const taskLabel = `Runway Seedance 2.5 draft enhancement to 1080p (${duration} s, draft task ${draftTaskId})`;
     const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    onTaskStarted?.({ taskId, label: taskLabel });
     const task = await waitForRunwayTask(taskId, { label: taskLabel, onStatus: (status) => {
       tracked.update({ message: status });
       onStatus?.(status);
@@ -430,6 +439,39 @@ export const enhanceRunwaySeedanceDraft = (draftTaskId: string, duration: number
     if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     recordRunwayTaskUsage(task, 'video', 'Runway Seedance 2.5 Draft enhancement', () => recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement (estimated)' }));
     return { id: `runway-seedance25-enhanced-${taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
+  });
+
+/**
+ * Collect a task started earlier (see RunwayPendingTask): wait for it like a new generation and
+ * return the same kind of result. Throws RunwayTaskStillRunningError if it still isn't done.
+ */
+export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> =>
+  trackTask({ label: `Collecting ${pending.label}`, kind: 'video', provider: 'runway', estimatedMs: 60_000, message: 'Checking…' }, async (tracked) => {
+    const task = await waitForRunwayTask(pending.taskId, {
+      label: pending.label,
+      onStatus: (status) => {
+        tracked.update({ message: status });
+        onStatus?.(status);
+      },
+    });
+    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    if (!outputUrl) throw new Error(`${pending.label} finished without a video output (task ${pending.taskId}).`);
+    // No estimate fallback: the original resolution isn't stored, and Runway reports the cost.
+    recordRunwayTaskUsage(task, 'video', `${pending.label} (collected later)`, () => undefined);
+    if (pending.kind === 'draft-enhance') {
+      return { id: `runway-seedance25-enhanced-${pending.taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration: pending.duration };
+    }
+    const model = (pending.model && pending.model in RUNWAY_ITEM_SLUG ? pending.model : RUNWAY_VIDEO_MODEL) as RunwayVideoModel;
+    const slug = RUNWAY_ITEM_SLUG[model];
+    return {
+      id: `runway-${slug}-${pending.draft ? 'draft-' : ''}${pending.taskId}`,
+      name: `runway_${slug}_${Date.now()}.mp4`,
+      type: 'video',
+      url: outputUrl,
+      source: 'generated',
+      generatedBy: pending.label,
+      duration: pending.duration,
+    };
   });
 
 /** Custom voices of the Runway organization (GET /v1/voices, all pages). Presets are not listed by the API. */

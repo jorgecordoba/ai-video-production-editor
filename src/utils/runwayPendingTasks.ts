@@ -1,0 +1,45 @@
+import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
+import { withVideoVersion } from './shotTakes.ts';
+
+/**
+ * Runway tasks are billed once started, but the app only learns their result by asking.
+ * Each task is recorded on its shot as soon as Runway accepts it and removed once its result
+ * is on the shot (or the task definitely ended), so a task the app stopped waiting for can be
+ * collected later. Pure helpers; ProjectHubWorkspace wires them to the shot state.
+ */
+
+export const addRunwayPendingTask = (shots: ShotPrompt[], shotNumber: number, task: RunwayPendingTask): ShotPrompt[] =>
+  shots.map((shot) => (shot.shot !== shotNumber || shot.runwayPendingTasks?.some((entry) => entry.taskId === task.taskId)
+    ? shot
+    : { ...shot, runwayPendingTasks: [...(shot.runwayPendingTasks || []), task] }));
+
+export const removeRunwayPendingTask = (shots: ShotPrompt[], taskId: string): ShotPrompt[] =>
+  shots.map((shot) => {
+    if (!shot.runwayPendingTasks?.some((entry) => entry.taskId === taskId)) return shot;
+    const rest = shot.runwayPendingTasks.filter((entry) => entry.taskId !== taskId);
+    return { ...shot, runwayPendingTasks: rest.length ? rest : undefined };
+  });
+
+/** Is a draft's enhancement to 1080p still waiting to be collected? */
+export const draftEnhancePending = (shot: ShotPrompt, draftTaskId: string) =>
+  Boolean(shot.runwayPendingTasks?.some((entry) => entry.kind === 'draft-enhance' && entry.draftTaskId === draftTaskId));
+
+/**
+ * Put a collected result on its shot, as filming or upscaling would have: the video becomes the
+ * newest, shown take; a Seedance draft is remembered as a draft; an enhancement marks its draft
+ * as upscaled. The task is no longer pending.
+ */
+export const applyCollectedRunwayTask = (shot: ShotPrompt, task: RunwayPendingTask, item: MediaItem): ShotPrompt => {
+  let next = withVideoVersion(shot, item.url);
+  if (task.kind === 'video' && task.draft) {
+    const drafts = next.runwayDrafts || [];
+    if (!drafts.some((entry) => entry.taskId === task.taskId)) {
+      next = { ...next, runwayDrafts: [...drafts, { videoUrl: item.url, taskId: task.taskId, duration: task.duration, createdAt: task.startedAt }] };
+    }
+  }
+  if (task.kind === 'draft-enhance' && task.draftTaskId) {
+    next = { ...next, runwayDrafts: (next.runwayDrafts || []).map((entry) => (entry.taskId === task.draftTaskId ? { ...entry, upscaledUrl: item.url } : entry)) };
+  }
+  const rest = (next.runwayPendingTasks || []).filter((entry) => entry.taskId !== task.taskId);
+  return { ...next, runwayPendingTasks: rest.length ? rest : undefined };
+};

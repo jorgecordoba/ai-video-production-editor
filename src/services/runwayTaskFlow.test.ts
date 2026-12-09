@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
@@ -278,4 +278,18 @@ test('usage records what Runway charged when the task reports it, else the price
   } finally {
     unsubscribe();
   }
+});
+
+test('the task id is reported as soon as Runway accepts it, and a task can be collected later', async () => {
+  const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/draft.mp4'], cost: { credits: 100 } }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const started: Array<{ taskId: string; label: string }> = [];
+  await drive(generateVideoWithRunway({ ...SEEDANCE, draft: true, onTaskStarted: (task) => started.push(task) }));
+  assert.deepEqual(started, [{ taskId: 'task-0001', label: 'Runway Seedance 2.5 image-to-video (draft 480p, 5 s)' }]);
+
+  const collected = await drive(collectRunwayTask({ taskId: 'task-0001', kind: 'video', label: started[0].label, startedAt: '2026-12-09T10:00:00.000Z', duration: 5, model: 'seedance2_5', draft: true }));
+  assert.equal(collected.url, 'https://cdn.example.com/draft.mp4');
+  assert.equal(runwayDraftTaskId(collected), 'task-0001', 'a collected draft is still recognised as a draft');
+  const enhanced = await drive(collectRunwayTask({ taskId: 'task-0002', kind: 'draft-enhance', label: 'enhance', startedAt: '2026-12-09T10:00:00.000Z', duration: 5, draftTaskId: 'task-0001' }));
+  assert.match(enhanced.id, /^runway-seedance25-enhanced-task-0002$/);
 });

@@ -1,7 +1,7 @@
-import type { MediaItem } from '../types';
+import type { MediaItem, RunwayPendingTask } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
 import { collectMediaIntoProject } from './projectService.ts';
-import { enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService.ts';
+import { collectRunwayTask, enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService.ts';
 import { estimateRunwayVideoCost, runwayVideoCostDetail } from './runwayVideoPricing.ts';
 import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions.ts';
 
@@ -59,17 +59,27 @@ export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | nu
 
 /** Generate with a Runway model and keep a copy of the result. */
 export const generateRunwayVideo = async (modelId: RunwayVideoModelId, request: RunwayGenerateRequest): Promise<MediaItem> => {
-  const item = await generateVideoWithRunway({ ...buildRunwayGenerateInput(modelId, request), onStatus: request.onStatus });
+  const item = await generateVideoWithRunway({ ...buildRunwayGenerateInput(modelId, request), onStatus: request.onStatus, onTaskStarted: request.onTaskStarted });
   request.onStatus('Saving Runway video to the project…');
   return keepRunwayVideo(item, request.projectPath, request.onStatus);
 };
 
 
 /** Enhance a Seedance draft task to 1080p (billed separately) and keep a copy. */
-export const enhanceRunwayDraftTask = async (taskId: string, duration: number, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
-  const enhanced = await enhanceRunwaySeedanceDraft(taskId, duration, onStatus);
+export const enhanceRunwayDraftTask = async (
+  taskId: string,
+  duration: number,
+  projectPath: string | null | undefined,
+  onStatus: (message: string) => void,
+  onTaskStarted?: (task: { taskId: string; label: string }) => void,
+): Promise<MediaItem> => {
+  const enhanced = await enhanceRunwaySeedanceDraft(taskId, duration, onStatus, onTaskStarted);
   return keepRunwayVideo(enhanced, projectPath, onStatus);
 };
+
+/** Collect a task started earlier and keep a copy, as generating or enhancing would. */
+export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> =>
+  keepRunwayVideo(await collectRunwayTask(pending, onStatus), projectPath, onStatus);
 
 /** Enhance a finished Seedance draft to 1080p (billed separately) and keep a copy. */
 export const enhanceRunwayDraft = (item: MediaItem, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> =>

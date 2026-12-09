@@ -97,6 +97,8 @@ export type RunwayGenerateRequest = {
   settings: RunwayVideoSettings;
   projectPath?: string | null;
   onStatus: (message: string) => void;
+  /** Called as soon as Runway accepts the task (billed from then on); see RunwayPendingTask. */
+  onTaskStarted?: (task: { taskId: string; label: string }) => void;
 };
 
 /** The request input for a UI generation: images picked for the mode, settings clamped to what the model offers. */

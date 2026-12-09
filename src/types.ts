@@ -1717,6 +1717,25 @@ export type CreativeDNAShotOverride = Partial<CreativeDNAProfile> & {
   shotNumber?: number;
 };
 
+/**
+ * A Runway task started for a shot whose result has not been collected yet. Saved with the shot
+ * so a task that outlives the wait (app closed, connection lost, time limit) can be collected
+ * later instead of being generated, and paid for, again.
+ */
+export type RunwayPendingTask = {
+  taskId: string;
+  kind: 'video' | 'draft-enhance';
+  /** What the task makes, e.g. "Runway Seedance 2.5 image-to-video (720p, 5 s)". */
+  label: string;
+  startedAt: string;
+  duration: number;
+  /** Video tasks: the Runway API model and whether it is a Seedance draft. */
+  model?: string;
+  draft?: boolean;
+  /** Draft enhancements: the draft task being re-rendered at 1080p. */
+  draftTaskId?: string;
+};
+
 export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };
 
 export type ShotPrompt = {
@@ -1766,6 +1785,8 @@ export type ShotPrompt = {
   /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];
+  /** Runway tasks started for this shot and not collected yet (see RunwayPendingTask). */
+  runwayPendingTasks?: RunwayPendingTask[];
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;
