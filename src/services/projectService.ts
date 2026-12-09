@@ -28,6 +28,7 @@ import {
   SceneWallState,
 } from '../types';
 import { NamingTokens, renderNamingTemplate } from '../utils/naming';
+import { describeTakeUrl, pickSavedTakePath, type SkippedTake } from '../utils/shotTakes';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -659,6 +660,9 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
   const mediaItems: ProjectMediaRecord[] = [];
   const references: ProjectReferenceRecord[] = [];
   const avatars: ProjectAvatarRecord[] = [];
+  // Takes whose media can no longer be read (dead blob: URLs, expired provider links from older
+  // projects). They are left out of this save instead of failing the whole project.
+  const skippedTakes: SkippedTake[] = [];
   const projectHub: ProjectHubRecord | undefined = snapshot.projectHub
     ? {
       shotPrompts: [],
@@ -1117,28 +1121,38 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
         // Each take becomes this shot's own file, so merged or moved takes never depend on another
         // shot's files. A take already stored at its slot is not read or written again.
         record.videoVersionPaths = [];
+        // Saved path for each entry of takeList; null when that take could not be read.
+        const savedPathByTake: Array<string | null> = [];
         for (let v = 0; v < takeList.length; v++) {
           const takeUrl = takeList[v];
           const tokens = { ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: v + 1 };
-          const knownExt = fileUrlExtension(takeUrl);
-          if (knownExt) {
-            const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, knownExt, v), tokens);
-            if (toFileUrl(resolvedSaveFolder, path) !== takeUrl) {
-              const { buffer } = await fetchAsset(takeUrl, api);
-              assets.push({ relativePath: path, data: buffer });
+          try {
+            const knownExt = fileUrlExtension(takeUrl);
+            if (knownExt) {
+              const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, knownExt, v), tokens);
+              if (toFileUrl(resolvedSaveFolder, path) !== takeUrl) {
+                const { buffer } = await fetchAsset(takeUrl, api);
+                assets.push({ relativePath: path, data: buffer });
+              }
+              record.videoVersionPaths.push(path);
+              savedPathByTake.push(path);
+              continue;
             }
+            const { buffer, mime } = await fetchAsset(takeUrl, api);
+            const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
+            const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, v), tokens);
+            assets.push({ relativePath: path, data: buffer });
             record.videoVersionPaths.push(path);
-            continue;
+            savedPathByTake.push(path);
+          } catch (error) {
+            savedPathByTake.push(null);
+            skippedTakes.push({ shot: shot.shot, take: v + 1, url: describeTakeUrl(takeUrl), reason: error instanceof Error ? error.message : String(error) });
           }
-          const { buffer, mime } = await fetchAsset(takeUrl, api);
-          const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
-          const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, v), tokens);
-          assets.push({ relativePath: path, data: buffer });
-          record.videoVersionPaths.push(path);
         }
         const selected = videoUrl ? takeList.indexOf(videoUrl) : (shot.selectedVideoIndex ?? takeList.length - 1);
-        record.videoPath = record.videoVersionPaths[selected] || record.videoVersionPaths[record.videoVersionPaths.length - 1] || null;
+        record.videoPath = pickSavedTakePath(savedPathByTake, selected);
         record.selectedVideoIndex = record.videoPath ? record.videoVersionPaths.indexOf(record.videoPath) : undefined;
+        if (!record.videoVersionPaths.length) delete (record as { videoVersionPaths?: unknown }).videoVersionPaths;
       } else if (videoUrl) {
         const { buffer, mime } = await fetchAsset(videoUrl, api);
         const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
@@ -1324,7 +1338,10 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
   };
 
   await api.saveProject({ folderPath, project: projectFile, assets });
-  return { savedAt };
+  if (skippedTakes.length) {
+    console.warn('[project] saved without takes that could not be read', skippedTakes);
+  }
+  return { savedAt, skippedTakes };
 };
 
 export const loadProjectFromFolder = async (folderPath: string) => {

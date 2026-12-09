@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, libraryVideoDurability, withVideoVersion } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, pickSavedTakePath, withVideoVersion } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -58,4 +58,38 @@ test('attachLibraryTake selects the new take and notes its origin', () => {
   assert.equal(next.selectedVideoIndex, 1);
   assert.deepEqual(next.analysisNotes, ['Earlier note', 'Take v2 attached from the Library: "Drone pass".']);
   assert.deepEqual(attachLibraryTake(next, 'file:///p/media/lib.mp4', 'Drone pass').analysisNotes, next.analysisNotes, 'no duplicate note');
+});
+
+test('pickSavedTakePath keeps the selected take, else the newest saved one', () => {
+  const saved = ['a.mp4', null, 'c.mp4', null];
+  assert.equal(pickSavedTakePath(saved, 0), 'a.mp4');
+  // The selected take could not be read: fall back to the newest take that was saved.
+  assert.equal(pickSavedTakePath(saved, 1), 'c.mp4');
+  assert.equal(pickSavedTakePath(saved, 3), 'c.mp4');
+  // A missing selection (-1) also falls back.
+  assert.equal(pickSavedTakePath(saved, -1), 'c.mp4');
+  assert.equal(pickSavedTakePath([null, null], 0), null);
+  assert.equal(pickSavedTakePath([], 0), null);
+});
+
+test('describeTakeUrl never logs payloads or query strings', () => {
+  assert.equal(describeTakeUrl('blob:http://localhost/0b6e-11'), 'blob:http://localhost/0b6e-11');
+  assert.equal(describeTakeUrl('https://cdn.example.com/v.mp4?X-Amz-Signature=secret#t=1'), 'https://cdn.example.com/v.mp4');
+  assert.equal(describeTakeUrl('data:video/mp4;base64,AAAAIGZ0eXBpc29t'), 'data:video/mp4;base64,…');
+  assert.ok(describeTakeUrl(`https://example.com/${'x'.repeat(300)}.mp4`).length <= 120);
+});
+
+test('describeSkippedTakes names the count and the shots once each', () => {
+  assert.equal(
+    describeSkippedTakes([{ shot: 7, take: 1, url: 'blob:a', reason: 'x' }]),
+    'Saved. 1 old take could not be read and was left out (shot 7).',
+  );
+  assert.equal(
+    describeSkippedTakes([
+      { shot: 7, take: 1, url: 'blob:a', reason: 'x' },
+      { shot: 4, take: 2, url: 'blob:b', reason: 'x' },
+      { shot: 7, take: 3, url: 'blob:c', reason: 'x' },
+    ]),
+    'Saved. 3 old takes could not be read and were left out (shots 4, 7).',
+  );
 });

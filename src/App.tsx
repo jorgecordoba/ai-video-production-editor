@@ -175,6 +175,7 @@ import {
     statProjectAsset,
     collectMediaIntoProject,
 } from './services/projectService';
+import { describeSkippedTakes } from './utils/shotTakes';
 import {
     generateImageWithFlux,
     editImageWithFlux,
@@ -3396,7 +3397,7 @@ function App() {
             setIsProjectSaving(true);
             const collaborationForSave = buildCollaborationForSave();
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
-            const { savedAt } = await saveProjectToFolder(
+            const { savedAt, skippedTakes } = await saveProjectToFolder(
                 folderPath,
                 {
                     storyBible,
@@ -3433,7 +3434,7 @@ function App() {
             setProjectSyncStatus(prev => ({
                 ...prev,
                 state: projectSync.provider ? 'up-to-date' : prev.state,
-                message: projectSync.provider ? 'Saved to disk.' : prev.message,
+                message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Saved to disk.' : prev.message,
             }));
             refreshProjectFileMtime(folderPath);
             if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
@@ -3516,7 +3517,7 @@ function App() {
         setIsAutoSaving(true);
         try {
             const collaborationForSave = buildCollaborationForSave();
-            const { savedAt } = await saveProjectToFolder(
+            const { savedAt, skippedTakes } = await saveProjectToFolder(
                 projectPath,
                 {
                     storyBible,
@@ -3552,7 +3553,7 @@ function App() {
             setProjectSyncStatus(prev => ({
                 ...prev,
                 state: projectSync.provider ? 'up-to-date' : prev.state,
-                message: projectSync.provider ? 'Auto-saved to disk.' : prev.message,
+                message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Auto-saved to disk.' : prev.message,
             }));
             refreshProjectFileMtime(projectPath);
             if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {

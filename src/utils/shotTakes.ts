@@ -49,3 +49,31 @@ export const attachLibraryTake = <T extends VideoTakes & { analysisNotes?: strin
   const notes = (shot.analysisNotes || []).filter((entry) => entry !== note);
   return { ...next, analysisNotes: [...notes, note] };
 };
+
+export type SkippedTake = { shot: number; take: number; url: string; reason: string };
+
+/** A short, log-safe label for a take URL (no query strings, no data: payloads). */
+export const describeTakeUrl = (url: string) => {
+  if (url.startsWith('data:')) return `${url.slice(0, url.indexOf(',') > 0 ? url.indexOf(',') : 30)},…`;
+  const clean = url.split(/[?#]/)[0];
+  return clean.length > 120 ? `${clean.slice(0, 117)}…` : clean;
+};
+
+/**
+ * The file a shot keeps as its selected take: the selected take if it was saved, otherwise the
+ * newest take that was. `savedPathByTake[i]` is null when take i could not be read.
+ */
+export const pickSavedTakePath = (savedPathByTake: Array<string | null>, selected: number): string | null => {
+  if (selected >= 0 && savedPathByTake[selected]) return savedPathByTake[selected];
+  for (let i = savedPathByTake.length - 1; i >= 0; i--) {
+    if (savedPathByTake[i]) return savedPathByTake[i];
+  }
+  return null;
+};
+
+/** One status line for takes left out of a save, e.g. "Saved. 2 old takes could not be read and were left out (shots 4, 7)." */
+export const describeSkippedTakes = (skipped: SkippedTake[]) => {
+  const shots = [...new Set(skipped.map((entry) => entry.shot))].sort((a, b) => a - b);
+  const count = skipped.length;
+  return `Saved. ${count} old take${count === 1 ? '' : 's'} could not be read and ${count === 1 ? 'was' : 'were'} left out (shot${shots.length === 1 ? '' : 's'} ${shots.join(', ')}).`;
+};
