@@ -1,12 +1,12 @@
 import type { MediaItem } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
-import { collectMediaIntoProject } from './projectService';
-import { enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService';
-import { estimateRunwayVideoCost, runwayVideoCostDetail } from './runwayVideoPricing';
-import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions';
+import { collectMediaIntoProject } from './projectService.ts';
+import { enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService.ts';
+import { estimateRunwayVideoCost, runwayVideoCostDetail } from './runwayVideoPricing.ts';
+import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions.ts';
 
 // The model tables and option helpers live in runwayVideoOptions.ts (pure, used by the contract tests).
-export * from './runwayVideoOptions';
+export * from './runwayVideoOptions.ts';
 
 export { hasRunwayApiKey };
 
@@ -35,16 +35,25 @@ export const runwayApiReadiness = (modelId: string): { detail: string; state: 'r
 
 /**
  * Runway result URLs expire: copy the video into the project folder, or into a session
- * blob URL when no project folder is open.
+ * blob URL when no project folder is open. The generation is already paid for, so a copy that
+ * fails (network, disk, permissions) never discards it: the result keeps its Runway URL, which
+ * still works for a while, and project saves store it as a file (or keep it pending) from there.
  */
-export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | null): Promise<MediaItem> => {
-  if (projectPath) {
-    const collected = await collectMediaIntoProject({ folderPath: projectPath, item });
-    return { ...item, url: collected.url };
+export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | null, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  try {
+    if (projectPath) {
+      const collected = await collectMediaIntoProject({ folderPath: projectPath, item });
+      return { ...item, url: collected.url };
+    }
+    const response = await fetch(item.url);
+    if (!response.ok) throw new Error(`download failed (${response.status})`);
+    return { ...item, url: URL.createObjectURL(await response.blob()) };
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn('[runway] could not copy the result; keeping its Runway URL', reason);
+    onStatus?.(`Could not copy the Runway result into the project yet (${reason}); it stays linked to Runway and is saved with the project.`);
+    return item;
   }
-  const response = await fetch(item.url);
-  if (!response.ok) throw new Error('Could not download the Runway video for the project.');
-  return { ...item, url: URL.createObjectURL(await response.blob()) };
 };
 
 
@@ -52,14 +61,14 @@ export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | nu
 export const generateRunwayVideo = async (modelId: RunwayVideoModelId, request: RunwayGenerateRequest): Promise<MediaItem> => {
   const item = await generateVideoWithRunway({ ...buildRunwayGenerateInput(modelId, request), onStatus: request.onStatus });
   request.onStatus('Saving Runway video to the project…');
-  return keepRunwayVideo(item, request.projectPath);
+  return keepRunwayVideo(item, request.projectPath, request.onStatus);
 };
 
 
 /** Enhance a Seedance draft task to 1080p (billed separately) and keep a copy. */
 export const enhanceRunwayDraftTask = async (taskId: string, duration: number, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
   const enhanced = await enhanceRunwaySeedanceDraft(taskId, duration, onStatus);
-  return keepRunwayVideo(enhanced, projectPath);
+  return keepRunwayVideo(enhanced, projectPath, onStatus);
 };
 
 /** Enhance a finished Seedance draft to 1080p (billed separately) and keep a copy. */
