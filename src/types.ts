@@ -1787,6 +1787,8 @@ export type ShotPrompt = {
   runwayDrafts?: RunwayDraftTake[];
   /** Runway tasks started for this shot and not collected yet (see RunwayPendingTask). */
   runwayPendingTasks?: RunwayPendingTask[];
+  /** Highest take file number (shot_NN_video_vK) this shot has used; new take files go above it. */
+  lastTakeFileNumber?: number;
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;

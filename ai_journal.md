@@ -490,3 +490,8 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Reopen → the 3 takes are restored as file URLs and are playable; a shot added as 5 became 8.
   - Second save → the `shot_01_video_v*` modification times are unchanged (not rewritten).
 - Checks: `tsc -p tsconfig.build.json` 0 errors; full suite 1348 pass / 81 known failures / 1 skipped.
+
+## Merge of `fix/take-files` into main (2026-12-09, local, not pushed)
+- One conflict, in `src/types.ts` `ShotPrompt`: main had added `runwayPendingTasks` and the branch added `lastTakeFileNumber`. Kept both.
+- Checks: `tsc -p tsconfig.build.json` 0 errors; `npm test` 1469 tests, 1387 pass, 81 known failures, 1 skipped. None of the failures are in the save, take or shot-editing tests.
+- The user tests locally before the push.

@@ -1,36 +1,63 @@
-// Saving and loading shot takes when some can't be read: transient failures stay pending in
-// project.json and come back on load; permanent ones are left out; manual saves can decide.
+// Saving and loading shot takes against a fake disk: take files are never overwritten by other
+// takes, files already in the project are kept as they are, unreadable takes stay pending in
+// project.json, and manual saves can decide what to do with them before anything is written.
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { loadProjectFromFolder, ProjectSaveCancelledError, saveProjectToFolder } from './projectService.ts';
+import { mergeShots } from '../utils/shotEditing.ts';
+import { removeShotTakes } from '../utils/shotTakes.ts';
 import type { ShotPrompt } from '../types';
 
-const OK = 'https://cdn.example.com/ok.mp4';
-const FLAKY = 'https://cdn.example.com/flaky.mp4';
-const GONE = 'https://cdn.example.com/expired.mp4';
-const DEAD_BLOB = 'blob:http://localhost/dead';
-
-let saved: any = null;
+const DIR = 'media/videos/storyboards';
+const disk = new Map<string, Uint8Array>();
+const remote = new Map<string, Uint8Array | number>();
+let saved: Record<string, any> = {};
 let saveCalls = 0;
-let flakyWorks = false;
+let takeWrites: string[] = [];
+let fetched: string[] = [];
 const realFetch = globalThis.fetch;
+const pathOf = (url: string) => decodeURIComponent(new URL(url).pathname);
+const fileUrl = (folder: string, relative: string) => `file://${encodeURI(`${folder}/${relative}`)}`;
+const bytes = (value: number) => new Uint8Array([value]);
 
 beforeEach(() => {
-  saved = null;
+  disk.clear();
+  remote.clear();
+  saved = {};
   saveCalls = 0;
-  flakyWorks = false;
+  takeWrites = [];
+  fetched = [];
   const api = new Proxy({
-    saveProject: async ({ project }: { project: unknown }) => { saveCalls += 1; saved = JSON.parse(JSON.stringify(project)); return { ok: true }; },
-    loadProject: async () => ({ project: JSON.parse(JSON.stringify(saved)) }),
-    readFile: async () => { throw new Error('ENOENT: no such file'); },
+    saveProject: async ({ folderPath, project, assets }: { folderPath: string; project: unknown; assets: Array<{ relativePath: string; data: ArrayBuffer }> }) => {
+      saveCalls += 1;
+      for (const asset of assets) {
+        disk.set(`${folderPath}/${asset.relativePath}`, new Uint8Array(asset.data));
+        if (asset.relativePath.includes('_video')) takeWrites.push(asset.relativePath);
+      }
+      saved[folderPath] = JSON.parse(JSON.stringify(project));
+      return { ok: true };
+    },
+    loadProject: async ({ folderPath }: { folderPath: string }) => ({ project: JSON.parse(JSON.stringify(saved[folderPath])) }),
+    statProjectPath: async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => ({ exists: disk.has(`${folderPath}/${relativePath}`) }),
+    readFile: async ({ filePath }: { filePath: string }) => {
+      const data = disk.get(filePath);
+      if (!data) throw new Error('ENOENT: no such file');
+      return data;
+    },
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
   (globalThis as any).window = { electron: { project: api } };
   globalThis.fetch = (async (input: string | URL) => {
     const url = String(input);
-    if (url === OK || (url === FLAKY && flakyWorks)) return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } });
-    if (url === GONE) return new Response('expired', { status: 404 });
-    // Offline, or a revoked blob: URL: fetch rejects without an HTTP answer.
-    throw new TypeError('Failed to fetch');
+    fetched.push(url);
+    if (url.startsWith('file:')) {
+      const data = disk.get(pathOf(url));
+      if (!data) throw new TypeError('Failed to fetch');
+      return new Response(data, { headers: { 'content-type': 'video/mp4' } });
+    }
+    const answer = remote.get(url);
+    if (answer === undefined) throw new TypeError('Failed to fetch'); // offline, or a revoked blob: URL
+    if (typeof answer === 'number') return new Response('x', { status: answer });
+    return new Response(answer, { headers: { 'content-type': 'video/mp4' } });
   }) as typeof fetch;
 });
 
@@ -39,78 +66,156 @@ afterEach(() => {
   delete (globalThis as any).window;
 });
 
-const shot = (extra: Partial<ShotPrompt>): ShotPrompt => ({ shot: 1, prompt: 'p', description: 'p', characters: [], environment: null, ...extra });
+const shot = (extra: Partial<ShotPrompt>): ShotPrompt => ({ shot: 5, prompt: 'p', description: 'p', characters: [], environment: null, ...extra });
 const snapshot = (shots: ShotPrompt[]) => ({
   storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
-  references: [],
-  avatars: [],
-  mediaItems: [],
-  timelineClips: [],
-  timelineTracks: [],
-  waveformCache: {},
+  references: [], avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
   projectHub: { shotPrompts: shots },
 }) as any;
+const load = async (folder: string) => (await loadProjectFromFolder(folder)).projectHub!.shotPrompts;
+const play = async (shotEntry: ShotPrompt) => Promise.all((shotEntry.videoVersions || []).map(async (url) => {
+  if (!url.startsWith('file:')) return `remote ${url}`;
+  const data = disk.get(pathOf(url));
+  return data ? data[0] : 'missing';
+}));
 
-test('autosave keeps a temporarily unreadable take pending, drops a dead one, and both come back right on load', async () => {
-  const takes = shot({ videoVersions: [OK, FLAKY, DEAD_BLOB], videoUrl: FLAKY, selectedVideoIndex: 1 });
-  const result = await saveProjectToFolder('/p', snapshot([takes]));
-  assert.deepEqual(result.skippedTakes.map((take) => [take.take, take.kind]), [[2, 'transient'], [3, 'permanent']]);
-  assert.equal(result.pendingTakes.length, 1);
+test('a take that cannot be read never makes another take overwrite a file (review repro A)', async () => {
+  const A = 'https://cdn/a.mp4';
+  remote.set(A, 404);
+  remote.set('https://cdn/b.mp4', bytes(2));
+  remote.set('https://cdn/c.mp4', bytes(3));
+  const first = await saveProjectToFolder('/pA', snapshot([shot({ videoVersions: [A, 'https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4', selectedVideoIndex: 2 })]));
+  assert.deepEqual(first.skippedTakes.map((take) => take.kind), ['permanent']);
+  assert.equal(first.pendingTakes.length, 1, 'autosave keeps even a permanently unreadable take');
 
-  const record = saved.projectHub.shotPrompts[0];
-  assert.equal(record.videoVersionPaths.length, 1);
+  let shots = await load('/pA');
+  assert.deepEqual(await play(shots[0]), [`remote ${A}`, 2, 3]);
+  assert.equal(shots[0].videoUrl, shots[0].videoVersions![2]);
+  takeWrites = [];
+  await saveProjectToFolder('/pA', snapshot(shots));
+  await saveProjectToFolder('/pA', snapshot(shots));
+  assert.deepEqual(takeWrites, [], 'takes already in the project are not written again');
+  shots = await load('/pA');
+  assert.deepEqual(await play(shots[0]), [`remote ${A}`, 2, 3], 'take B survives');
+});
+
+test('"Remove these takes and save" and then autosaves keep the other takes intact (review repro B)', async () => {
+  remote.set('https://cdn/b.mp4', bytes(2));
+  remote.set('https://cdn/c.mp4', bytes(3));
+  await saveProjectToFolder('/pB', snapshot([shot({ videoVersions: ['https://cdn/offline.mp4', 'https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4', selectedVideoIndex: 2 })]));
+  let shots = await load('/pB');
+  const result = await saveProjectToFolder('/pB', snapshot(shots), undefined, { onTakeFailures: async () => 'remove' });
+  shots = removeShotTakes(shots, result.removedTakes);
+  assert.deepEqual(await play(shots[0]), [2, 3]);
+  await saveProjectToFolder('/pB', snapshot(shots));
+  await saveProjectToFolder('/pB', snapshot(shots));
+  shots = await load('/pB');
+  assert.deepEqual(await play(shots[0]), [2, 3]);
+  assert.equal(shots[0].videoUrl, shots[0].videoVersions![1]);
+});
+
+test('a remote take is downloaded once: later saves of the same state reuse its file', async () => {
+  remote.set('https://cdn/a.mp4', bytes(7));
+  const state = [shot({ videoUrl: 'https://cdn/a.mp4' })];
+  await saveProjectToFolder('/pC', snapshot(state));
+  assert.equal(fetched.filter((url) => url === 'https://cdn/a.mp4').length, 1);
+  takeWrites = [];
+  await saveProjectToFolder('/pC', snapshot(state));
+  assert.equal(fetched.filter((url) => url === 'https://cdn/a.mp4').length, 1, 'not fetched again');
+  assert.deepEqual(takeWrites, []);
+  assert.equal(saved['/pC'].projectHub.shotPrompts[0].videoPath, `${DIR}/shot_05_video_v1.mp4`);
+});
+
+test('merged shots keep their take files where they are', async () => {
+  const folder = '/pD';
+  disk.set(`${folder}/${DIR}/shot_05_video_v1.mp4`, bytes(1));
+  disk.set(`${folder}/${DIR}/shot_05_video_v2.mp4`, bytes(2));
+  disk.set(`${folder}/${DIR}/shot_07_video_v1.mp4`, bytes(3));
+  const five = shot({ shot: 5, videoVersions: [fileUrl(folder, `${DIR}/shot_05_video_v1.mp4`), fileUrl(folder, `${DIR}/shot_05_video_v2.mp4`)], videoUrl: fileUrl(folder, `${DIR}/shot_05_video_v2.mp4`), selectedVideoIndex: 1 });
+  const seven = shot({ shot: 7, videoVersions: [fileUrl(folder, `${DIR}/shot_07_video_v1.mp4`)], videoUrl: fileUrl(folder, `${DIR}/shot_07_video_v1.mp4`), selectedVideoIndex: 0 });
+  const merged = mergeShots([five, seven], [5, 7]);
+  await saveProjectToFolder(folder, snapshot(merged));
+  assert.deepEqual(takeWrites, []);
+  const shots = await load(folder);
+  assert.equal(shots.length, 1);
+  assert.deepEqual(await play(shots[0]), [1, 2, 3]);
+});
+
+test('a new take never reuses the file of a removed take (undo can bring it back)', async () => {
+  const folder = '/pE';
+  remote.set('https://cdn/b.mp4', bytes(2));
+  remote.set('https://cdn/c.mp4', bytes(3));
+  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4' })]));
+  let shots = await load(folder);
+  const cFile = shots[0].videoVersions![1];
+  shots = removeShotTakes(shots, [{ shot: 5, url: cFile }]); // the user deletes take C
+  await saveProjectToFolder(folder, snapshot(shots));
+  remote.set('https://cdn/d.mp4', bytes(4));
+  shots = [{ ...shots[0], videoVersions: [...shots[0].videoVersions!, 'https://cdn/d.mp4'], videoUrl: 'https://cdn/d.mp4' }];
+  await saveProjectToFolder(folder, snapshot(shots));
+  assert.equal(disk.get(pathOf(cFile))![0], 3, "C's file is untouched");
+  shots = await load(folder);
+  assert.deepEqual(await play(shots[0]), [2, 4]);
+  assert.equal(saved[folder].projectHub.shotPrompts[0].lastTakeFileNumber, 3);
+});
+
+test('"Save as" copies the takes into the new folder', async () => {
+  remote.set('https://cdn/a.mp4', bytes(5));
+  await saveProjectToFolder('/pF1', snapshot([shot({ videoUrl: 'https://cdn/a.mp4' })]));
+  const shots = await load('/pF1');
+  await saveProjectToFolder('/pF2', snapshot(shots));
+  const copied = await load('/pF2');
+  assert.ok(copied[0].videoUrl!.startsWith('file:///pF2/'));
+  assert.deepEqual(await play(copied[0]), [5]);
+});
+
+test("a project saved by upstream keeps its single take file as it is", async () => {
+  const folder = '/pG';
+  disk.set(`${folder}/${DIR}/shot_05_video.mp4`, bytes(9));
+  await saveProjectToFolder(folder, snapshot([shot({ videoUrl: fileUrl(folder, `${DIR}/shot_05_video.mp4`) })]));
+  assert.deepEqual(takeWrites, []);
+  assert.equal(saved[folder].projectHub.shotPrompts[0].videoPath, `${DIR}/shot_05_video.mp4`);
+});
+
+test('a temporarily unreadable take stays pending, comes back on load and is stored once online', async () => {
+  const FLAKY = 'https://cdn/flaky.mp4';
+  remote.set('https://cdn/ok.mp4', bytes(1));
+  await saveProjectToFolder('/pH', snapshot([shot({ videoVersions: ['https://cdn/ok.mp4', FLAKY], videoUrl: FLAKY, selectedVideoIndex: 1 })]));
+  const record = saved['/pH'].projectHub.shotPrompts[0];
   assert.deepEqual(record.pendingVideoVersions, [{ url: FLAKY, index: 1 }]);
   assert.equal(record.selectedPendingVideoUrl, FLAKY);
-
-  const loaded = await loadProjectFromFolder('/p');
-  const shotBack = loaded.projectHub!.shotPrompts[0] as ShotPrompt & Record<string, unknown>;
-  assert.equal(shotBack.videoVersions?.length, 2);
-  assert.equal(shotBack.videoVersions?.[1], FLAKY, 'the pending take is back at its place');
-  assert.equal(shotBack.videoUrl, FLAKY, 'and it is still the shown take');
-  assert.equal(shotBack.selectedVideoIndex, 1);
-  assert.equal(shotBack.pendingVideoVersions, undefined);
-
-  // Back online: the next save stores it as a file and nothing is pending any more.
-  flakyWorks = true;
-  const again = await saveProjectToFolder('/p', snapshot([shotBack]));
+  let shots = await load('/pH');
+  assert.equal(shots[0].videoVersions![1], FLAKY);
+  assert.equal(shots[0].videoUrl, FLAKY);
+  remote.set(FLAKY, bytes(2));
+  const again = await saveProjectToFolder('/pH', snapshot(shots));
   assert.equal(again.pendingTakes.length, 0);
-  const recordAgain = saved.projectHub.shotPrompts[0];
-  assert.equal(recordAgain.videoVersionPaths.length, 2);
-  assert.equal(recordAgain.pendingVideoVersions, undefined);
-  assert.equal(recordAgain.videoPath, recordAgain.videoVersionPaths[1]);
+  shots = await load('/pH');
+  assert.deepEqual(await play(shots[0]), [1, 2]);
+  assert.equal(shots[0].videoUrl, shots[0].videoVersions![1]);
 });
 
-test('a shot with a single unreadable take keeps it pending too', async () => {
-  await saveProjectToFolder('/p', snapshot([shot({ videoUrl: FLAKY })]));
-  const record = saved.projectHub.shotPrompts[0];
-  assert.deepEqual(record.pendingVideoVersions, [{ url: FLAKY, index: 0 }]);
-  const loaded = await loadProjectFromFolder('/p');
-  assert.equal(loaded.projectHub!.shotPrompts[0].videoUrl, FLAKY);
-});
-
-test('HTTP 404 is permanent; a manual save asks before writing anything', async () => {
-  const shots = [shot({ videoVersions: [OK, FLAKY, GONE], videoUrl: OK, selectedVideoIndex: 0 })];
+test('manual save: cancel writes nothing, remove drops the takes, retry reads them again', async () => {
+  remote.set('https://cdn/ok.mp4', bytes(1));
+  remote.set('https://cdn/gone.mp4', 404);
+  const shots = [shot({ videoVersions: ['https://cdn/ok.mp4', 'https://cdn/flaky.mp4', 'https://cdn/gone.mp4'], videoUrl: 'https://cdn/ok.mp4', selectedVideoIndex: 0 })];
   const asked: string[][] = [];
-
   await assert.rejects(
-    saveProjectToFolder('/p', snapshot(shots), undefined, {
-      onTakeFailures: async (failures) => { asked.push(failures.map((take) => take.kind)); return 'cancel'; },
-    }),
+    saveProjectToFolder('/pI', snapshot(shots), undefined, { onTakeFailures: async (failures) => { asked.push(failures.map((take) => take.kind)); return 'cancel'; } }),
     ProjectSaveCancelledError,
   );
   assert.deepEqual(asked, [['transient', 'permanent']]);
   assert.equal(saveCalls, 0, 'cancel writes nothing');
 
-  const removed = await saveProjectToFolder('/p', snapshot(shots), undefined, { onTakeFailures: async () => 'remove' });
+  const removed = await saveProjectToFolder('/pI', snapshot(shots), undefined, { onTakeFailures: async () => 'remove' });
   assert.equal(removed.removedTakes.length, 2);
-  assert.equal(removed.pendingTakes.length, 0);
-  assert.equal(saved.projectHub.shotPrompts[0].pendingVideoVersions, undefined);
+  assert.equal(saved['/pI'].projectHub.shotPrompts[0].pendingVideoVersions, undefined);
 
   let attempts = 0;
-  const retried = await saveProjectToFolder('/p', snapshot(shots), undefined, {
-    onTakeFailures: async () => { attempts += 1; flakyWorks = true; return attempts === 1 ? 'retry' : 'keep'; },
+  const retried = await saveProjectToFolder('/pI', snapshot(shots), undefined, {
+    onTakeFailures: async () => { attempts += 1; remote.set('https://cdn/flaky.mp4', bytes(2)); return attempts === 1 ? 'retry' : 'keep'; },
   });
-  assert.equal(attempts, 2, 'retry reads the takes again; the 404 still fails');
-  assert.deepEqual(retried.skippedTakes.map((take) => take.kind), ['permanent']);
-  assert.equal(saved.projectHub.shotPrompts[0].videoVersionPaths.length, 2);
+  assert.equal(attempts, 2, 'the 404 still fails after the retry');
+  assert.deepEqual(retried.pendingTakes.map((take) => take.kind), ['permanent']);
+  assert.equal(saved['/pI'].projectHub.shotPrompts[0].videoVersionPaths.length, 2);
 });

@@ -8,8 +8,9 @@ interface TakeSaveFailuresDialogProps {
 
 /**
  * Asked during a manual save when some takes could not be read, before anything is written.
- * Temporary failures (offline, timeouts) can stay pending and are retried on the next save;
- * permanent ones (dead blob: URLs, missing files, 404) cannot come back.
+ * Unreadable takes stay pending (kept by URL, retried on every save) unless removed here.
+ * Temporary failures (offline, timeouts) will probably load later; permanent ones (dead blob:
+ * URLs, unreadable files, 404) will not, so removing them is the default.
  */
 export const TakeSaveFailuresDialog: React.FC<TakeSaveFailuresDialogProps> = ({ failures, onDecide }) => {
     const transient = failures.filter((failure) => failure.kind === 'transient');
@@ -39,7 +40,7 @@ export const TakeSaveFailuresDialog: React.FC<TakeSaveFailuresDialogProps> = ({ 
                     </h2>
                     <p className="text-sm text-gray-400 mt-1">
                         Nothing has been saved yet. {transient.length > 0 && 'Takes that failed for a temporary reason can stay pending: they are kept and saved on a later save. '}
-                        {permanent.length > 0 && 'Takes that cannot be read any more will be left out of the project file.'}
+                        {permanent.length > 0 && 'Takes that cannot be read any more stay listed until you remove them.'}
                     </p>
                 </div>
                 <ul className="p-6 overflow-y-auto space-y-2 text-sm">
@@ -60,7 +61,7 @@ export const TakeSaveFailuresDialog: React.FC<TakeSaveFailuresDialogProps> = ({ 
                     {button('cancel', 'Cancel save', 'Do not save now.')}
                     {button('remove', 'Remove these takes and save', 'Remove the failed takes from their shots (Undo brings them back) and save the rest.')}
                     {button('retry', 'Retry', 'Try to read the failed takes again.')}
-                    {transient.length > 0 && button('keep', 'Save and keep them pending', 'Save now; temporary failures are kept and retried on the next save.')}
+                    {button('keep', 'Save and keep them pending', 'Save now; the takes stay in the project and are retried on every save.')}
                 </div>
             </div>
         </div>
