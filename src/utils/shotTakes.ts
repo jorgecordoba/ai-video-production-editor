@@ -1,4 +1,4 @@
-import type { ShotPrompt } from '../types';
+import type { RunwayDraftTake, ShotPrompt } from '../types';
 
 type VideoTakes = Pick<ShotPrompt, 'videoUrl' | 'videoVersions' | 'selectedVideoIndex'>;
 
@@ -77,3 +77,18 @@ export const describeSkippedTakes = (skipped: SkippedTake[]) => {
   const count = skipped.length;
   return `Saved. ${count} old take${count === 1 ? '' : 's'} could not be read and ${count === 1 ? 'was' : 'were'} left out (shot${shots.length === 1 ? '' : 's'} ${shots.join(', ')}).`;
 };
+
+/**
+ * Saving renames every take to the shot's own file, so a draft's original videoUrl stops matching
+ * the take it belongs to. Record the file each draft's take was saved as; keep the previous
+ * videoPath when the take was not saved this time.
+ */
+export const linkDraftsToSavedTakes = (drafts: RunwayDraftTake[] | undefined, savedPathByUrl: Map<string, string>) =>
+  drafts?.map((draft) => {
+    const videoPath = savedPathByUrl.get(draft.videoUrl) ?? draft.videoPath;
+    return videoPath ? { ...draft, videoPath } : draft;
+  });
+
+/** On load, point each draft at its take's file again so the shot's take and the draft match. */
+export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, resolve: (path: string) => string | null | undefined) =>
+  drafts?.map((draft) => (draft.videoPath ? { ...draft, videoUrl: resolve(draft.videoPath) || draft.videoUrl } : draft));

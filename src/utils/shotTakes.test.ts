@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, pickSavedTakePath, withVideoVersion } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, withVideoVersion } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -92,4 +92,24 @@ test('describeSkippedTakes names the count and the shots once each', () => {
     ]),
     'Saved. 3 old takes could not be read and were left out (shots 4, 7).',
   );
+});
+
+test('Runway drafts keep finding their take after a save renames it and a reload resolves it', () => {
+  const draft = { videoUrl: 'file:///p/media/runway/draft-abc.mp4', taskId: 'abc', duration: 5, createdAt: '2026-12-09T10:00:00Z' };
+  const other = { videoUrl: 'blob:http://localhost/gone', taskId: 'def', duration: 5, createdAt: '2026-12-09T10:00:00Z' };
+  const saved = linkDraftsToSavedTakes([draft, other], new Map([[draft.videoUrl, 'media/videos/storyboards/shot_03_video_v2.mp4']]));
+  assert.deepEqual(saved?.[0], { ...draft, videoPath: 'media/videos/storyboards/shot_03_video_v2.mp4' });
+  // A draft whose take was not saved is left as it was.
+  assert.deepEqual(saved?.[1], other);
+
+  const loaded = resolveDraftTakeUrls(saved, (path) => `file:///p/${path}`);
+  assert.equal(loaded?.[0].videoUrl, 'file:///p/media/videos/storyboards/shot_03_video_v2.mp4');
+  assert.equal(loaded?.[1].videoUrl, other.videoUrl);
+
+  // Saving again after the reload: the draft's URL is now the shot file, which maps to the same path.
+  const resaved = linkDraftsToSavedTakes(loaded, new Map([[loaded![0].videoUrl, 'media/videos/storyboards/shot_03_video_v2.mp4']]));
+  assert.equal(resaved?.[0].videoPath, 'media/videos/storyboards/shot_03_video_v2.mp4');
+  // If that take could not be read this time, the previous path is kept.
+  assert.equal(linkDraftsToSavedTakes(loaded, new Map())?.[0].videoPath, 'media/videos/storyboards/shot_03_video_v2.mp4');
+  assert.equal(linkDraftsToSavedTakes(undefined, new Map()), undefined);
 });

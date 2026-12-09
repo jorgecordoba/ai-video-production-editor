@@ -1717,6 +1717,8 @@ export type CreativeDNAShotOverride = Partial<CreativeDNAProfile> & {
   shotNumber?: number;
 };
 
+export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };
+
 export type ShotPrompt = {
   shot: number;
   sceneNumber?: number;
@@ -1762,7 +1764,8 @@ export type ShotPrompt = {
   /** Reference images edited in the Advanced window; unset = built from Concept and Context References. */
   filmingReferences?: import('./utils/filmingShotReferences').ShotFilmingReference[];
   /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
-  runwayDrafts?: Array<{ videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string }>;
+  /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
+  runwayDrafts?: RunwayDraftTake[];
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;

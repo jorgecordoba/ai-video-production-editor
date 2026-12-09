@@ -28,7 +28,7 @@ import {
   SceneWallState,
 } from '../types';
 import { NamingTokens, renderNamingTemplate } from '../utils/naming';
-import { describeTakeUrl, pickSavedTakePath, type SkippedTake } from '../utils/shotTakes';
+import { describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, type SkippedTake } from '../utils/shotTakes';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -1119,6 +1119,8 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
 
       const takeList = (videoVersions || []).filter(Boolean);
       if (videoUrl && !takeList.includes(videoUrl)) takeList.push(videoUrl);
+      // The file each take URL was saved as, so Runway drafts can find their take after a reload.
+      const savedTakePathByUrl = new Map<string, string>();
       if (takeList.length > 1 || (takeList.length === 1 && videoVersions?.length)) {
         // Each take becomes this shot's own file, so merged or moved takes never depend on another
         // shot's files. A take already stored at its slot is not read or written again.
@@ -1138,6 +1140,7 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
               }
               record.videoVersionPaths.push(path);
               savedPathByTake.push(path);
+              savedTakePathByUrl.set(takeUrl, path);
               continue;
             }
             const { buffer, mime } = await fetchAsset(takeUrl, api);
@@ -1146,6 +1149,7 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
             assets.push({ relativePath: path, data: buffer });
             record.videoVersionPaths.push(path);
             savedPathByTake.push(path);
+            savedTakePathByUrl.set(takeUrl, path);
           } catch (error) {
             savedPathByTake.push(null);
             skippedTakes.push({ shot: shot.shot, take: v + 1, url: describeTakeUrl(takeUrl), reason: error instanceof Error ? error.message : String(error) });
@@ -1169,7 +1173,9 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
         });
         assets.push({ relativePath: path, data: buffer });
         record.videoPath = path;
+        savedTakePathByUrl.set(videoUrl, path);
       }
+      if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
 
       if (voiceoverUrl) {
         const { buffer, mime } = await fetchAsset(voiceoverUrl, api);
@@ -1434,6 +1440,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           startFrameUrl: resolveAssetUrl(shot.startFramePath || null) || undefined,
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
           videoUrl: resolveAssetUrl(shot.videoPath || null) || undefined,
+          runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => resolveAssetUrl(path)),
           // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
           ...(shot.videoVersionPaths?.length
             ? { videoVersions: shot.videoVersionPaths.map((path) => resolveAssetUrl(path)).filter((value): value is string => Boolean(value)) }
