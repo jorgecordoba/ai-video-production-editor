@@ -294,3 +294,35 @@ test('project_review_videos reports takes as 1-based versions and the best take 
   assert.deepEqual(shot4.best, { take: 2, reason: 'The crowd moves.', decidedBy: 'comparison', ranking: ['v2: alive', 'v1: frozen'] });
   assert.deepEqual(shot9, { shot: 9, error: 'No shot 9.' });
 });
+
+test('project_renumber_shots only relabels: shot numbers never change', async () => {
+  const make = (shot: number, sceneNumber: number, sceneShotNumber: number) => ({ shot, sceneNumber, sceneShotNumber, prompt: '', description: '', characters: [], environment: null });
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+    references: [],
+    // Shots 2, 3 and 5–8 were deleted; positions have gaps.
+    shotPrompts: [make(9, 2, 4), make(4, 1, 3), make(1, 1, 1)],
+    projectPath: null,
+    projectName: 'Test',
+    activePhase: 'storyboard',
+    activeWorkspace: 'PROJECT',
+  };
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined,
+    setReferences: () => undefined,
+    setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    openPhase: async () => undefined,
+    automation: async () => { throw new Error('not used'); },
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined,
+    openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  const result = await executor.project_renumber_shots({}) as { labels: Array<{ shot: number; label: string }>; firstShotOfScene: Record<string, number> };
+  assert.deepEqual(result.labels, [{ shot: 1, label: '1.1' }, { shot: 4, label: '1.2' }, { shot: 9, label: '2.1' }]);
+  assert.deepEqual(result.firstShotOfScene, { 1: 1, 2: 9 });
+  assert.deepEqual(state.shotPrompts.map((shot) => shot.shot).sort((a, b) => a - b), [1, 4, 9]);
+});

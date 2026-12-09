@@ -11,6 +11,7 @@ import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, t
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
+import { relabelScenes } from '../utils/shotEditing.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
@@ -326,7 +327,7 @@ const AGENT_TOOL_LABELS: Record<string, string> = {
   project_director_review: 'Reviewing coverage',
   project_set_models: 'Choosing models',
   project_generate_shot_images: 'Rendering storyboard frames',
-  project_renumber_shots: 'Renumbering shots',
+  project_renumber_shots: 'Tidying shot labels',
   project_cancel_job: 'Stopping a job',
   project_review_continuity: 'Reviewing continuity',
   project_review_videos: 'Watching the takes',
@@ -708,7 +709,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_renumber_shots',
-    description: 'Renumber all storyboard shots 1…n in screen order (scene, then shot within the scene), e.g. after scene-by-scene directing appended new numbers. Refuses while any shot is rendering or filming.',
+    description: 'Tidy the shot labels: give every shot its position within its scene in screen order (labels like 3.1, 3.2…), e.g. after scene-by-scene directing appended new shots. Shot numbers never change: they name the shots\' files on disk and are referenced by reviews, Scene Wall links and Kling slots, so keep using the numbers from project_list_shots. Refuses while any shot is rendering or filming.',
     parameters: { type: 'object', properties: {} },
   },
   {
@@ -1388,20 +1389,28 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
     },
 
     project_renumber_shots: async () => {
+      // Kept under its old name for agents that call it; it only relabels. Renumbering shots would
+      // point their files, reviews, Scene Wall links and Kling slots at other shots.
       const current = state().shotPrompts;
       const busy = current.filter((shot) => shot.isGenerating || shot.isFilming || shot.isAngleGenerating);
-      if (busy.length) throw new Error(`Shots ${busy.map((shot) => shot.shot).join(', ')} are still rendering; renumber when they are done.`);
-      const sceneKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : Number.POSITIVE_INFINITY);
-      const orderKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneShotNumber) ? Number(shot.sceneShotNumber) : shot.shot);
-      const ordered = [...current].sort((a, b) => sceneKey(a) - sceneKey(b) || orderKey(a) - orderKey(b) || a.shot - b.shot);
-      const renumber = (list: ShotPrompt[]) => [...list]
-        .sort((a, b) => sceneKey(a) - sceneKey(b) || orderKey(a) - orderKey(b) || a.shot - b.shot)
-        .map((shot, index) => ({ ...shot, shot: index + 1 }));
-      const next = renumber(ordered);
+      if (busy.length) throw new Error(`Shots ${busy.map((shot) => shot.shot).join(', ')} are still rendering; tidy the labels when they are done.`);
+      const relabel = (list: ShotPrompt[]) => relabelScenes(list, list.map((shot) => (Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : null)));
+      const next = relabel(current);
       pending.shotPrompts = next;
-      ctx.setShotPrompts((latest) => renumber(latest));
+      ctx.setShotPrompts((latest) => relabel(latest));
       settle();
-      return { ok: true, shotCount: next.length, firstShotOfScene: Object.fromEntries([...new Set(next.map((shot) => shot.sceneNumber))].map((scene) => [String(scene), next.find((shot) => shot.sceneNumber === scene)?.shot])) };
+      const firstShotOfScene: Record<string, number> = {};
+      for (const shot of next) {
+        const key = String(shot.sceneNumber);
+        if (!(key in firstShotOfScene)) firstShotOfScene[key] = shot.shot;
+      }
+      return {
+        ok: true,
+        shotCount: next.length,
+        note: 'Shot numbers are unchanged; only the scene.position labels were updated.',
+        labels: next.map((shot) => ({ shot: shot.shot, label: shot.shotLabel ?? null })),
+        firstShotOfScene,
+      };
     },
 
     project_generate_shot_videos: async (args: Record<string, unknown>) => {

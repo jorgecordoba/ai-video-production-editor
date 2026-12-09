@@ -44,7 +44,7 @@ format to <short | commercial | microdrama | feature>:
 Then read project_director_guide, get the scenes with project_director_scenes, and write
 each scene's shot list with project_director_write_scene, using the exact cast, location
 and prop names from the guide. When every scene is done, run project_director_review,
-fix what it flags, renumber with project_renumber_shots, and open the storyboard phase
+fix what it flags, tidy the shot labels with project_renumber_shots (shot numbers stay as they are), and open the storyboard phase
 (project_open_phase). Do not render anything.
 ```
 
