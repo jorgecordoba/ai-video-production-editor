@@ -6,12 +6,12 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
-type TaskState = { status: string; output?: string[]; failure?: string; failureCode?: string; progress?: number };
+type TaskState = { status?: string; output?: string[]; failure?: string; failureCode?: string; progress?: number; cost?: { credits: number }; network?: boolean; httpStatus?: number };
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
@@ -34,6 +34,8 @@ const fakeRunway = (opts: { submit?: Response; states?: TaskState[] }) => {
       const states = opts.states || [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] }];
       const state = states[Math.min(poll, states.length - 1)];
       poll += 1;
+      if (state.network) throw new TypeError('Failed to fetch');
+      if (state.httpStatus) return json(state.httpStatus, { error: `HTTP ${state.httpStatus}` });
       return json(200, { id: match[1], ...state });
     }
     return json(404, { error: `unexpected ${url}` });
@@ -212,4 +214,47 @@ test('the hosted web proxy refuses bodies Vercel would reject, with a clear mess
   assert.doesNotThrow(() => checkRunwayProxyBodySize(10_000_000, { hostedProxy: false }));
   assert.doesNotThrow(() => checkRunwayProxyBodySize(RUNWAY_HOSTED_PROXY_BODY_MAX, { hostedProxy: true }));
   assert.throws(() => checkRunwayProxyBodySize(5_300_000, { hostedProxy: true }), /5\.3 MB; the web version can send at most about 4\.4 MB/);
+});
+
+test('losing contact with Runway while polling does not abandon a running task', async () => {
+  const runway = fakeRunway({ states: [
+    { status: 'RUNNING' },
+    { network: true },
+    { httpStatus: 503 },
+    { httpStatus: 429 },
+    { status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] },
+  ] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const statuses: string[] = [];
+  const item = await drive(generateVideoWithRunway({ ...SEEDANCE, onStatus: (status) => statuses.push(status) }));
+  assert.equal(item.url, 'https://cdn.example.com/out.mp4');
+  assert.ok(statuses.some((status) => /lost contact with Runway/.test(status)));
+});
+
+test('a task Runway does not know ends the wait; an auth error leaves it to collect later', async () => {
+  const gone = fakeRunway({ states: [{ httpStatus: 404 }] });
+  mock.method(globalThis, 'fetch', gone.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+    assert.ok(!(error instanceof RunwayTaskStillRunningError));
+    assert.match(error.message, /Runway has no task task-0001/);
+    return true;
+  });
+  mock.restoreAll();
+  const denied = fakeRunway({ states: [{ httpStatus: 401 }] });
+  mock.method(globalThis, 'fetch', denied.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+    assert.ok(error instanceof RunwayTaskStillRunningError);
+    assert.equal((error as RunwayTaskStillRunningError).taskId, 'task-0001');
+    return true;
+  });
+});
+
+test('a timeout keeps the task id so the result can be collected later', async () => {
+  const runway = fakeRunway({ states: [{ network: true }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+    assert.ok(error instanceof RunwayTaskStillRunningError);
+    assert.match(error.message, /did not finish within 20 min \(last status: Runway not reachable, task task-0001\)/);
+    return true;
+  });
 });

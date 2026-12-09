@@ -67,6 +67,35 @@ type RunwayTask = {
   progress?: number;
 };
 
+/** An HTTP error answer from Runway (or the proxy), with its status code. */
+export class RunwayHttpError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'RunwayHttpError';
+    this.status = status;
+  }
+}
+
+/**
+ * The app stopped waiting for a task that may still be running (and be billed) on Runway. Callers
+ * keep the task id so the result can be collected later instead of being generated and paid again.
+ */
+export class RunwayTaskStillRunningError extends Error {
+  readonly taskId: string;
+  constructor(message: string, taskId: string) {
+    super(message);
+    this.name = 'RunwayTaskStillRunningError';
+    this.taskId = taskId;
+  }
+}
+
+/** Errors worth asking again about: no answer at all, a timeout, rate limiting, or a server error. */
+export const isTransientRunwayError = (error: unknown) => {
+  if (error instanceof RunwayHttpError) return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
+  return true; // network errors (TypeError: Failed to fetch) and anything without an HTTP answer
+};
+
 const readError = async (response: Response) => {
   const text = await response.text().catch(() => '');
   if (!text) return `${response.status} ${response.statusText}`;
@@ -116,7 +145,7 @@ const runwayFetch = async (path: string, init: RequestInit) => {
       });
     })();
   if (!response.ok) {
-    throw new Error(`Runway API error: ${await readError(response)}`);
+    throw new RunwayHttpError(`Runway API error: ${await readError(response)}`, response.status);
   }
   // DELETE answers 204 with no body.
   const text = await response.text();
@@ -187,13 +216,31 @@ export const waitForRunwayTask = async (
   const label = opts?.label || 'Runway task';
   const interval = opts?.pollIntervalMs ?? 5000;
   const maxChecks = opts?.maxChecks ?? 240;
+  // How long to wait in total. A failed check does not end the wait: the task keeps running (and
+  // is billed) on Runway whether or not we can reach it, so only a definite answer stops us.
+  const budget = interval * maxChecks;
+  let waited = 0;
+  let failures = 0;
   let lastStatus = 'not checked yet';
-  for (let attempt = 0; attempt < maxChecks; attempt += 1) {
+  while (waited < budget) {
     let task: RunwayTask;
     try {
       task = await getRunwayTask(taskId);
+      failures = 0;
     } catch (error) {
-      throw new Error(`${label}: could not check task ${taskId} on Runway (${error instanceof Error ? error.message : String(error)}). It may still be running there.`);
+      const reason = error instanceof Error ? error.message : String(error);
+      if (error instanceof RunwayHttpError && error.status === 404) {
+        throw new Error(`${label}: Runway has no task ${taskId} (${reason}).`);
+      }
+      if (!isTransientRunwayError(error)) {
+        throw new RunwayTaskStillRunningError(`${label}: could not check task ${taskId} on Runway (${reason}). It may still be running there; collect it later from the shot instead of generating it again.`, taskId);
+      }
+      failures += 1;
+      const delay = Math.min(interval * 2 ** Math.min(failures, 4), 60_000);
+      opts?.onStatus?.(`${label}: lost contact with Runway (${reason}); trying again in ${formatWait(delay)}…`);
+      await sleep(delay);
+      waited += delay;
+      continue;
     }
     if (task.status === 'SUCCEEDED') return task;
     if (task.status === 'FAILED') {
@@ -205,8 +252,9 @@ export const waitForRunwayTask = async (
     const progress = typeof task.progress === 'number' ? ` ${Math.round(task.progress * 100)}%` : '';
     opts?.onStatus?.(`${label}: ${lastStatus}${progress}…`);
     await sleep(interval);
+    waited += interval;
   }
-  throw new Error(`${label} did not finish within ${formatWait(interval * maxChecks)} (last status: ${lastStatus}, task ${taskId}). It may still finish on Runway: check the task in your Runway dashboard before retrying, so you don't pay twice.`);
+  throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: collect it later from the shot instead of generating it again, so you don't pay twice.`, taskId);
 };
 
 /** POST a generation and return its task id; errors say which request Runway refused. */
