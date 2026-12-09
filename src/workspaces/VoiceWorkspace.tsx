@@ -398,7 +398,7 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
                   <input className={INPUT} value={description} maxLength={1024} placeholder="What this voice is for" onChange={(event) => setDescription(event.target.value)} />
                 </label>
                 <div className="space-y-1">
-                  <span className={LABEL}>{provider === 'runway' ? 'Sample: one recording, 10 seconds to 5 minutes, up to 5 MB' : 'Samples: one or more recordings of the same speaker'}</span>
+                  <span className={LABEL}>{provider === 'runway' ? 'Sample: one recording, 10 seconds to 5 minutes, up to about 3.9 MB' : 'Samples: one or more recordings of the same speaker'}</span>
                   <div className="flex flex-wrap gap-2">
                     <label className={`${BUTTON} cursor-pointer bg-gray-700 text-white hover:bg-gray-600`}>
                       Upload audio

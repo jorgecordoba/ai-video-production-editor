@@ -317,7 +317,7 @@ test('voice creation and preview requests match the schema (R10)', () => {
   const sample = { name: 's.mp3', bytes: 1_000_000, durationSecs: 40, mimeType: 'audio/mpeg' };
   assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...sample, durationSecs: 9 }], consent: true }) || '', /at least 10 seconds/);
   assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...sample, durationSecs: 301 }], consent: true }) || '', /5 min/);
-  assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...sample, bytes: 6 * 1024 * 1024 }], consent: true }) || '', /5 MB/);
+  assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...sample, bytes: 6 * 1024 * 1024 }], consent: true }) || '', /about 3\.9 MB/);
 });
 
 test('the validator really rejects bodies Runway would refuse (sanity check)', () => {

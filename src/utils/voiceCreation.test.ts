@@ -25,7 +25,10 @@ test('clone checks', () => {
   assert.equal(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [ok], consent: true }), null);
   assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [ok], consent: false }) || '', /right to clone/);
   assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...ok, durationSecs: 6 }], consent: true }) || '', /at least 10 seconds/);
-  assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...ok, bytes: 6 * 1024 * 1024 }], consent: true }) || '', /5 MB/);
+  assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...ok, bytes: 6 * 1024 * 1024 }], consent: true }) || '', /about 3\.9 MB/);
+  // Sent as base64, a 4.5 MB file is over Runway's 5,242,880-character data URI limit.
+  assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...ok, bytes: 4_500_000 }], consent: true }) || '', /about 3\.9 MB/);
+  assert.equal(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [{ ...ok, bytes: 3_900_000 }], consent: true }), null);
   assert.match(voiceCloneProblem({ provider: 'runway', name: 'Mara', samples: [ok, ok], consent: true }) || '', /one sample/);
   assert.equal(voiceCloneProblem({ provider: 'elevenlabs', name: 'Mara', samples: [ok, { ...ok, bytes: 9e6, durationSecs: 4 }], consent: true }), null);
   assert.match(voiceCloneProblem({ provider: 'elevenlabs', name: 'Mara', samples: [{ ...ok, mimeType: 'video/mp4' }], consent: true }) || '', /audio files/);

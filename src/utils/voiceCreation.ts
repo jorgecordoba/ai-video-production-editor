@@ -6,7 +6,7 @@ import type { VoiceProvider } from './characterVoice';
  *
  * Limits come from the providers' API references (2026-12-08):
  * - Runway POST /v1/voices: name 1–100, description ≤ 1024, prompt 20–1000 characters; audio sample
- *   10 s – 5 min, ≤ 5 MB as a data URI. Models eleven_ttv_v3 (latest) and eleven_multilingual_ttv_v2.
+ *   10 s – 5 min, a data URI of at most 5,242,880 characters (about 3.9 MB of audio once base64-encoded). Models eleven_ttv_v3 (latest) and eleven_multilingual_ttv_v2.
  * - ElevenLabs POST /v1/text-to-voice/design: voice_description, model_id (same two models), optional
  *   preview text of 100–1000 characters or auto_generate_text. Cloning: POST /v1/voices/add.
  */
@@ -27,8 +27,12 @@ export const VOICE_LIMITS = {
   previewTextMax: 1000,
   runwaySampleMinSecs: 10,
   runwaySampleMaxSecs: 300,
-  runwaySampleMaxBytes: 5 * 1024 * 1024,
+  /** Runway's limit on the inline data URI the sample is sent as (characters, not bytes). */
+  runwaySampleMaxDataUriChars: 5_242_880,
 } as const;
+
+/** Length of `data:<mime>;base64,<payload>` for a file of `bytes` bytes. */
+export const dataUriLength = (bytes: number, mimeType = 'audio/mpeg') => `data:${mimeType};base64,`.length + 4 * Math.ceil(bytes / 3);
 
 export type VoiceDesignInput = {
   provider: VoiceProvider;
@@ -63,7 +67,8 @@ export const voiceCloneProblem = (input: { provider: VoiceProvider; name: string
   if (input.provider === 'runway') {
     if (input.samples.length > 1) return 'Runway clones from one sample: keep a single file.';
     const [sample] = input.samples;
-    if (sample.bytes > VOICE_LIMITS.runwaySampleMaxBytes) return 'Runway takes samples up to 5 MB here: use a shorter or more compressed file (e.g. MP3).';
+    // The sample travels as a base64 data URI, a third larger than the file itself.
+    if (dataUriLength(sample.bytes, sample.mimeType) > VOICE_LIMITS.runwaySampleMaxDataUriChars) return 'Runway takes samples up to about 3.9 MB here: use a shorter or more compressed file (e.g. MP3).';
     if (typeof sample.durationSecs === 'number') {
       if (sample.durationSecs < VOICE_LIMITS.runwaySampleMinSecs) return `Runway needs at least ${VOICE_LIMITS.runwaySampleMinSecs} seconds of speech (this sample is ${Math.round(sample.durationSecs)} s).`;
       if (sample.durationSecs > VOICE_LIMITS.runwaySampleMaxSecs) return 'Runway takes samples up to 5 minutes long.';
