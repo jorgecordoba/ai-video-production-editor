@@ -439,7 +439,7 @@ const buildStoryboardVideoVersionPath = (shotNumber: number, ext: string, versio
 /** Extension of a file:// URL, if it has a short one. */
 const fileUrlExtension = (url: string) => {
   if (!url.startsWith('file:')) return null;
-  const match = /.([a-z0-9]{2,5})$/i.exec(decodeURI(url.split(/[?#]/)[0]));
+  const match = /\.([a-z0-9]{2,5})$/i.exec(decodeURI(url.split(/[?#]/)[0]));
   return match ? match[1].toLowerCase() : null;
 };
 

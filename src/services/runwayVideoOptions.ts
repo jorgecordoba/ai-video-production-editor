@@ -30,7 +30,7 @@ export const RUNWAY_MODEL_OPTIONS = [
   { id: 'runway-kling4' as const, label: 'Runway Kling 4.0', provider: 'Runway', supportsImage: true, hint: 'text or start frame, 3–30 s, audio' },
   { id: 'runway-hailuo3' as const, label: 'Runway MiniMax H3', provider: 'Runway', supportsImage: true, hint: 'text or start frame, 5–15 s, 768p/2K' },
   { id: 'runway-wan3' as const, label: 'Runway WAN 3.0', provider: 'Runway', supportsImage: true, hint: 'text or start frame, 2–30 s, audio' },
-  { id: 'runway-wan3-prime' as const, label: 'Runway WAN 3.0 Prime', provider: 'Runway', supportsImage: true, hint: 'faster WAN 3.0, 2–30 s, audio' },
+  { id: 'runway-wan3-prime' as const, label: 'Runway WAN 3.0 Prime', provider: 'Runway', supportsImage: true, hint: 'text or start frame, 2–30 s, audio; costs more than WAN 3.0' },
 ];
 
 const BOTH_ASPECTS: Array<'16:9' | '9:16'> = ['16:9', '9:16'];
