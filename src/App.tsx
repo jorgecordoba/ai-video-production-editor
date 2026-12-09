@@ -1039,8 +1039,11 @@ function App() {
     useEffect(() => {
         highestShotNumberRef.current = Math.max(highestShotNumberRef.current, ...shotPrompts.map((shot) => shot.shot || 0));
     }, [shotPrompts]);
-    // Every shot edit (UI, agents, Scene Map) goes through here: a new shot never takes a number a
-    // deleted or merged shot used, because files on disk and references are named by it.
+    const getHighestShotNumber = useCallback(() => highestShotNumberRef.current, []);
+    // Safety net for every shot edit (UI, agents, Scene Map): a new shot never takes a number a
+    // deleted or merged shot used, because files on disk and references are named by it. Inserting
+    // a shot (insertShotAfter) and the agents' project_upsert_shots already pick unused numbers from
+    // getHighestShotNumber, so the numbers they report are final; this only catches other paths.
     const setShotPromptsWithHistory = useCallback<React.Dispatch<React.SetStateAction<ShotPrompt[]>>>((update) => {
         setShotPromptsInHistory((prev) => reissueRetiredShotNumbers(
             prev,
@@ -7544,6 +7547,7 @@ function App() {
         setStoryBible: (update) => setStoryBible(update),
         setReferences: (update) => setReferencesWithHistory(update),
         setShotPrompts: (update) => setShotPromptsWithHistory(update),
+        highestShotNumber: getHighestShotNumber,
         openPhase: async (phase) => {
             setActiveWorkspace('PROJECT');
             setProjectHubRequestedPhase(phase);
@@ -8817,6 +8821,7 @@ function App() {
                                 pullProjectFromCloud();
                             }
                         }}
+                        getHighestShotNumber={getHighestShotNumber}
                         shotPrompts={shotPrompts}
                         setShotPrompts={setShotPrompts}
                         onRoughCutReady={(newMedia) => {

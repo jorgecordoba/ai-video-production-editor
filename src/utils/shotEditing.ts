@@ -90,10 +90,12 @@ export const scenePosition = (shots: Shot[], shotNumber: number): { index: numbe
 
 /**
  * Insert a new shot right after `afterShotNumber` (same scene), or at the end when it is null.
- * The new shot gets the next free number; no other shot is renumbered.
+ * The new shot gets the next number never used in this project: above every current shot and
+ * above `highestEver` (the highest number the project has used, deleted shots included), so the
+ * number returned is final and is not reissued later. No other shot is renumbered.
  */
-export const insertShotAfter = <T extends Shot>(shots: T[], newShot: T, afterShotNumber: number | null): { shots: T[]; shotNumber: number } => {
-    const shotNumber = nextShotNumber(shots);
+export const insertShotAfter = <T extends Shot>(shots: T[], newShot: T, afterShotNumber: number | null, highestEver = 0): { shots: T[]; shotNumber: number } => {
+    const shotNumber = Math.max(nextShotNumber(shots), highestEver + 1);
     const after = afterShotNumber === null ? null : shots.find((entry) => entry.shot === afterShotNumber) ?? null;
     const scene = after ? sceneOf(after) : sceneOf(newShot);
     if (scene === null) {

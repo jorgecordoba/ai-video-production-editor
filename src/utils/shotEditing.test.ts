@@ -162,3 +162,15 @@ test('a duplicate number keeps its first holder; the other becomes a new shot', 
     const prev = [{ shot: 1 }, { shot: 2 }];
     assert.equal(nums(reissueRetiredShotNumbers(prev, [{ shot: 1 }, { shot: 2 }, { shot: 2 }], 2)), '1,2,3');
 });
+
+test('insertShotAfter numbers above the highest number ever used, so the number it returns is final', () => {
+    const shots = [{ shot: 1 }, { shot: 2 }];
+    // Shot 3 was the highest and was deleted: a new shot must not take 3 again.
+    const inserted = insertShotAfter(shots, { shot: 0 }, null, 3);
+    assert.equal(inserted.shotNumber, 4);
+    assert.ok(inserted.shots.some((entry) => entry.shot === 4));
+    // The App's safety net then has nothing to change.
+    assert.equal(reissueRetiredShotNumbers(shots, inserted.shots, 3), inserted.shots);
+    // Without a history the next number is still max + 1.
+    assert.equal(insertShotAfter(shots, { shot: 0 }, null).shotNumber, 3);
+});

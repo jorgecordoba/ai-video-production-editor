@@ -230,6 +230,8 @@ interface ProjectHubWorkspaceProps {
     onPullFromCloud: () => void;
     shotPrompts: ShotPrompt[];
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
+    /** Highest shot number the project has ever used; new shots are numbered above it. */
+    getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
     apiKeyReady: boolean;
     setApiKeyReady: (isReady: boolean) => void;
@@ -4238,6 +4240,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     onPullFromCloud,
     shotPrompts,
     setShotPrompts,
+    getHighestShotNumber,
     onRoughCutReady,
     setMediaItems,
     mediaItems,
@@ -10901,9 +10904,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 contextReferences: buildContextReferencesFromConcept(alignedShot, references),
             };
 
-            // The new shot gets the next free number; nobody else is renumbered (their numbers are
-            // referenced by saved frames, reviews, Scene Wall links and Kling slots).
-            const inserted = insertShotAfter(shotPrompts, finalShot, afterShot?.shot ?? null);
+            // The new shot gets the next number never used in this project, so the number we focus is
+            // final; nobody else is renumbered (their numbers are referenced by saved frames,
+            // reviews, Scene Wall links and Kling slots).
+            const inserted = insertShotAfter(shotPrompts, finalShot, afterShot?.shot ?? null, getHighestShotNumber?.() ?? 0);
 
             setShotPrompts(inserted.shots);
             setActiveInpaintShotId(null);

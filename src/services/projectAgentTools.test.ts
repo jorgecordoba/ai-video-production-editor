@@ -49,6 +49,57 @@ test('upsertShots replace swaps the whole list', () => {
   assert.deepEqual(shots.map((shot) => shot.shot), [3]);
 });
 
+test('upsertShots never reuses a deleted shot number and reports final numbers', () => {
+  const shot = (n: number) => ({ shot: n, prompt: `s${n}`, description: `s${n}`, characters: [], environment: null });
+  // Shots 3–5 existed once (highestEver 5) and were deleted.
+  const base = [shot(1), shot(2)];
+  const { shots, touched } = upsertShots(base, [{ prompt: 'new' }, { shot: 2, prompt: 'edited' }, { prompt: 'newer' }], false, 5);
+  assert.deepEqual(touched, [6, 2, 7]);
+  assert.deepEqual(shots.map((entry) => entry.shot), [1, 2, 6, 7]);
+  assert.equal(shots[1].prompt, 'edited');
+  // Asking for a deleted number is an error, not a new shot under a different number.
+  assert.throws(() => upsertShots(base, [{ shot: 4, prompt: 'x' }], false, 5), /Shot 4 was deleted or merged.*it will be 6/);
+  // A number above everything ever used is a new shot with exactly that number.
+  assert.deepEqual(upsertShots(base, [{ shot: 9, prompt: 'x' }], false, 5).touched, [9]);
+  // replace keeps existing numbers, rejects deleted ones and numbers new shots above highestEver.
+  const replaced = upsertShots(base, [{ shot: 1, prompt: 'a' }, { prompt: 'b' }], true, 5);
+  assert.deepEqual(replaced.shots.map((entry) => entry.shot), [1, 6]);
+  assert.throws(() => upsertShots(base, [{ shot: 3, prompt: 'x' }], true, 5), /Shot 3 was deleted/);
+  // Nothing applied when one input is rejected.
+  assert.throws(() => upsertShots(base, [{ prompt: 'ok' }, { shot: 5 }], false, 5));
+});
+
+test('project_upsert_shots tells the agent the numbers the shots really get', async () => {
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+    references: [],
+    shotPrompts: [{ shot: 1, prompt: 'a', description: 'a', characters: [], environment: null }],
+    projectPath: null,
+    projectName: 'Test',
+    activePhase: 'storyboard',
+    activeWorkspace: 'PROJECT',
+  };
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined,
+    setReferences: () => undefined,
+    setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    highestShotNumber: () => 8, // shots 2–8 were deleted
+    openPhase: async () => undefined,
+    automation: async () => { throw new Error('not used'); },
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined,
+    openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  const result = await executor.project_upsert_shots({ shots: [{ prompt: 'Opening' }] }) as { touched: number[] };
+  assert.deepEqual(result.touched, [9]);
+  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 9]);
+  await assert.rejects(executor.project_upsert_shots({ shots: [{ shot: 4, prompt: 'x' }] }), /Shot 4 was deleted/);
+});
+
 test('withImageVersion keeps the legacy single image as the first version', () => {
   const next = withImageVersion<{ imageUrl?: string | null; imageVersions?: string[]; selectedVersionIndex?: number }>({ imageUrl: 'https://old.png' }, 'https://new.png');
   assert.deepEqual(next.imageVersions, ['https://old.png', 'https://new.png']);

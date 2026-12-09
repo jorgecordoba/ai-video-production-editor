@@ -112,10 +112,25 @@ export const upsertReference = (references: ReferenceItem[], input: Record<strin
 const SHOT_TEXT_FIELDS = ['prompt', 'description', 'shotLabel', 'sceneSlugline', 'cameraAngle', 'shotTypePresetId', 'lightingPresetId', 'cameraPresetId', 'lensPresetId', 'motionPrompt', 'voiceoverText'] as const;
 
 /** Merge shot edits by shot number; new numbers become new shots. `replace` swaps the whole list. */
-export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false) => {
+/**
+ * Shot numbers are never reused: they name the shot's files on disk and are referenced by reviews,
+ * Scene Wall links and Kling slots. `highestEver` is the highest number the project has used,
+ * deleted and merged shots included. New shots without a number get the next unused one, so the
+ * numbers returned in `touched` are final. Passing the number of a shot that was deleted or merged
+ * is an error instead of silently creating a different shot under another number.
+ */
+export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false, highestEver = 0) => {
   const base = replace ? [] : shots;
   const byNumber = new Map(base.map((shot) => [shot.shot, shot]));
-  let nextNumber = Math.max(0, ...base.map((shot) => shot.shot)) + 1;
+  const existing = new Set(shots.map((shot) => shot.shot));
+  const ceiling = Math.max(highestEver, 0, ...shots.map((shot) => shot.shot));
+  let nextNumber = ceiling + 1;
+  for (const input of inputs) {
+    const asked = asNumber(input.shot);
+    if (asked !== undefined && !existing.has(asked) && asked <= ceiling) {
+      throw new Error(`Shot ${asked} was deleted or merged, and shot numbers are never reused. Omit "shot" to add a new shot (it will be ${nextNumber}), or use an existing number (see project_list_shots).`);
+    }
+  }
   const touched: number[] = [];
   for (const input of inputs) {
     const number = asNumber(input.shot) ?? nextNumber;
@@ -457,7 +472,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_upsert_shots',
-    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change), new numbers are added. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script). Frames and videos you made elsewhere can be attached per shot.',
+    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change); omit the number to add a new shot, which gets the next unused number (returned in touched). Numbers of deleted or merged shots are never reused. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script). Frames and videos you made elsewhere can be attached per shot.',
     parameters: {
       type: 'object',
       properties: {
@@ -803,6 +818,8 @@ export type ProjectAgentContext = {
   settle: () => Promise<void>;
   /** Image URL → base64 JPEG (downscaled), for project_view_image. */
   loadImage: (url: string, maxSize: number) => Promise<{ base64: string; mimeType: string }>;
+  /** Highest shot number the project has ever used (deleted shots included); new shots go above it. */
+  highestShotNumber?: () => number;
 };
 
 /** Marker the tool server understands: pass MCP content blocks (e.g. images) through as-is. */
@@ -942,9 +959,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
     project_upsert_shots: async (args: Record<string, unknown>) => {
       const inputs = Array.isArray(args.shots) ? args.shots.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
       if (inputs.length === 0) throw new Error('Pass at least one shot.');
-      const result = upsertShots(state().shotPrompts, inputs, args.replace === true);
+      const highestEver = ctx.highestShotNumber?.() ?? 0;
+      const result = upsertShots(state().shotPrompts, inputs, args.replace === true, highestEver);
       pending.shotPrompts = result.shots;
-      ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true).shots);
+      ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver).shots);
       settle();
       return { ok: true, shotCount: result.shots.length, touched: result.touched };
     },
