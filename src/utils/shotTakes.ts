@@ -51,11 +51,10 @@ export const attachLibraryTake = <T extends VideoTakes & { analysisNotes?: strin
 };
 
 /**
- * A take whose media could not be read while saving.
- * - transient: offline, timeout, 408/425/429/5xx: kept in project.json as a pending take (its
- *   original URL) and retried on every save until it is stored as a file.
- * - permanent: dead blob: URL, missing local file, 401/403/404/410: it cannot come back, so it is
- *   left out of project.json.
+ * A take whose media could not be read while saving. Either way it stays in project.json as a
+ * pending take (its original URL) and is retried on every save; only the user removes it.
+ * - transient: offline, timeout, 408/425/429/5xx: it will probably load later.
+ * - permanent: dead blob: URL, unreadable local file, 401/403/404/410: it will not come back.
  * `url` is the take's real URL (used to remove it); `label` is a log-safe version of it.
  */
 export type SkippedTake = { shot: number; take: number; url: string; label: string; reason: string; kind: 'transient' | 'permanent' };
@@ -128,7 +127,7 @@ export const pickSavedTakePath = (savedPathByTake: Array<string | null>, selecte
 
 /**
  * One status line for a save with unreadable takes, e.g.
- * "Saved. 2 takes are waiting to be saved (shot 4); 1 old take could not be read and was left out (shot 7)."
+ * "Saved. 2 takes are waiting to be saved (shot 4); 1 take can no longer be read and stays until you remove it (shot 7)."
  */
 export const describeSkippedTakes = (skipped: SkippedTake[]) => {
   const part = (list: SkippedTake[], one: string, many: string) => {
@@ -139,7 +138,7 @@ export const describeSkippedTakes = (skipped: SkippedTake[]) => {
   const lost = skipped.filter((entry) => entry.kind === 'permanent');
   const parts = [
     pending.length ? part(pending, 'take is waiting to be saved', 'takes are waiting to be saved') : '',
-    lost.length ? part(lost, 'old take could not be read and was left out', 'old takes could not be read and were left out') : '',
+    lost.length ? part(lost, 'take can no longer be read and stays until you remove it', 'takes can no longer be read and stay until you remove them') : '',
   ].filter(Boolean);
   return `Saved. ${parts.join('; ')}.`;
 };
@@ -158,3 +157,23 @@ export const linkDraftsToSavedTakes = (drafts: RunwayDraftTake[] | undefined, sa
 /** On load, point each draft at its take's file again so the shot's take and the draft match. */
 export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, resolve: (path: string) => string | null | undefined) =>
   drafts?.map((draft) => (draft.videoPath ? { ...draft, videoUrl: resolve(draft.videoPath) || draft.videoUrl } : draft));
+
+/**
+ * The project-relative path of a file URL inside the project folder, or null. `folderUrl` is the
+ * project folder as a file URL without a trailing slash (what the save and load code build).
+ */
+export const projectRelativePath = (url: string, folderUrl: string): string | null => {
+  if (!url.startsWith('file:') || !folderUrl || !url.startsWith(`${folderUrl}/`)) return null;
+  try {
+    const relative = decodeURI(url.slice(folderUrl.length + 1).split(/[?#]/)[0]);
+    return relative && !relative.split('/').includes('..') ? relative : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The K of a take file named ..._video_vK.ext, or 0. */
+export const takeFileNumber = (path: string) => {
+  const match = /_video_v(\d+)(?:_\d+)?\.[a-z0-9]+$/i.exec(path);
+  return match ? Number(match[1]) : 0;
+};

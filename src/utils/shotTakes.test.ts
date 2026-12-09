@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, withVideoVersion } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, withVideoVersion } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -79,12 +79,12 @@ test('describeTakeUrl never logs payloads or query strings', () => {
   assert.ok(describeTakeUrl(`https://example.com/${'x'.repeat(300)}.mp4`).length <= 120);
 });
 
-test('describeSkippedTakes separates pending takes from lost ones', () => {
+test('describeSkippedTakes separates takes that may load later from those that will not', () => {
   const take = (shot: number, kind: 'transient' | 'permanent') => ({ shot, take: 1, url: 'u', label: 'u', reason: 'x', kind });
-  assert.equal(describeSkippedTakes([take(7, 'permanent')]), 'Saved. 1 old take could not be read and was left out (shot 7).');
+  assert.equal(describeSkippedTakes([take(7, 'permanent')]), 'Saved. 1 take can no longer be read and stays until you remove it (shot 7).');
   assert.equal(
     describeSkippedTakes([take(7, 'transient'), take(4, 'transient'), take(7, 'permanent')]),
-    'Saved. 2 takes are waiting to be saved (shots 4, 7); 1 old take could not be read and was left out (shot 7).',
+    'Saved. 2 takes are waiting to be saved (shots 4, 7); 1 take can no longer be read and stays until you remove it (shot 7).',
   );
 });
 
@@ -139,4 +139,20 @@ test('Runway drafts keep finding their take after a save renames it and a reload
   // If that take could not be read this time, the previous path is kept.
   assert.equal(linkDraftsToSavedTakes(loaded, new Map())?.[0].videoPath, 'media/videos/storyboards/shot_03_video_v2.mp4');
   assert.equal(linkDraftsToSavedTakes(undefined, new Map()), undefined);
+});
+
+test('projectRelativePath recognises files inside the project folder only', () => {
+  const folder = 'file:///Users/x/My%20Film';
+  assert.equal(projectRelativePath('file:///Users/x/My%20Film/media/videos/a%20b.mp4', folder), 'media/videos/a b.mp4');
+  assert.equal(projectRelativePath('file:///Users/x/My%20Film2/media/a.mp4', folder), null, 'a sibling folder is not the project');
+  assert.equal(projectRelativePath('file:///Users/x/My%20Film/../other/a.mp4', folder), null);
+  assert.equal(projectRelativePath('https://cdn/a.mp4', folder), null);
+  assert.equal(projectRelativePath('file:///C:/Films/p/media/a.mp4', 'file:///C:/Films/p'), 'media/a.mp4');
+});
+
+test('takeFileNumber reads K from shot_NN_video_vK files', () => {
+  assert.equal(takeFileNumber('media/videos/storyboards/shot_05_video_v12.mp4'), 12);
+  assert.equal(takeFileNumber('media/videos/storyboards/shot_05_video_v3_2.mov'), 3);
+  assert.equal(takeFileNumber('media/videos/storyboards/shot_05_video.mp4'), 0);
+  assert.equal(takeFileNumber('media/videos/library/clip.mp4'), 0);
 });

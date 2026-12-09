@@ -1766,6 +1766,8 @@ export type ShotPrompt = {
   /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];
+  /** Highest take file number (shot_NN_video_vK) this shot has used; new take files go above it. */
+  lastTakeFileNumber?: number;
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;

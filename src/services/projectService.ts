@@ -28,7 +28,7 @@ import type {
   SceneWallState,
 } from '../types';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
-import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, restorePendingTakes, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
+import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -448,11 +448,6 @@ const fileUrlExtension = (url: string) => {
   return match ? match[1].toLowerCase() : null;
 };
 
-const buildStoryboardVideoPath = (shotNumber: number, ext: string) => {
-  const id = String(shotNumber).padStart(2, '0');
-  return `media/videos/storyboards/shot_${id}_video.${ext}`;
-};
-
 const buildStoryboardMotionRefPath = (shotNumber: number, ext: string) => {
   const id = String(shotNumber).padStart(2, '0');
   return `media/videos/storyboards/shot_${id}_motion_ref.${ext}`;
@@ -668,10 +663,17 @@ export class ProjectSaveCancelledError extends Error {
 export type SaveProjectOptions = {
   /**
    * Called before anything is written when some takes could not be read (manual saves).
-   * Without it (autosave) the save goes on: transient failures stay pending, permanent ones are left out.
+   * Without it (autosave) the save goes on and every unreadable take stays pending, kept by URL.
    */
   onTakeFailures?: (failures: SkippedTake[]) => Promise<TakeFailureDecision>;
 };
+
+/**
+ * Take URLs this session has already written into a project folder: folder → (take URL → path).
+ * The app keeps a saved take's original URL in memory (remote, blob: or data:), so without this
+ * every save would download it and write it again.
+ */
+const savedTakeFiles = new Map<string, Map<string, string>>();
 
 const isOnline = () => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine);
 
@@ -1049,6 +1051,30 @@ export const saveProjectToFolder = async (
     };
   }
 
+  // Take files: a take that is already a file of this project stays in that file, and a new file
+  // never takes a path another take uses or a file that exists on disk (undo may bring its take
+  // back). File names are not tied to a take's position, so removing or reordering takes never
+  // makes one take's file overwrite another's.
+  const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
+  const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
+  const newTakeFiles: Array<[string, string]> = [];
+  const keptTakePath = (url: string) => projectRelativePath(url, takeFolderUrl) ?? takeRegistry.get(url) ?? null;
+  const reservedTakePaths = new Set<string>();
+  for (const entry of snapshot.projectHub?.shotPrompts || []) {
+    for (const url of [...(entry.videoVersions || []), entry.videoUrl]) {
+      const kept = url ? keptTakePath(url) : null;
+      if (kept) reservedTakePaths.add(kept);
+    }
+  }
+  const takePathExists = async (relativePath: string) => {
+    if (!api.statProjectPath) return false;
+    try {
+      return Boolean((await api.statProjectPath({ folderPath: resolvedSaveFolder, relativePath }))?.exists);
+    } catch {
+      return false;
+    }
+  };
+
   if (snapshot.projectHub?.shotPrompts) {
     for (const shot of snapshot.projectHub.shotPrompts) {
       const {
@@ -1161,71 +1187,51 @@ export const saveProjectToFolder = async (
       if (videoUrl && !takeList.includes(videoUrl)) takeList.push(videoUrl);
       // The file each take URL was saved as, so Runway drafts can find their take after a reload.
       const savedTakePathByUrl = new Map<string, string>();
-      if (takeList.length > 1 || (takeList.length === 1 && videoVersions?.length)) {
-        // Each take becomes this shot's own file, so merged or moved takes never depend on another
-        // shot's files. A take already stored at its slot is not read or written again.
+      if (takeList.length) {
         record.videoVersionPaths = [];
         // Saved path for each entry of takeList; null when that take could not be read.
         const savedPathByTake: Array<string | null> = [];
+        let takeNumber = Math.max(shot.lastTakeFileNumber || 0, ...takeList.map((url) => takeFileNumber(keptTakePath(url) || '')));
         for (let v = 0; v < takeList.length; v++) {
           const takeUrl = takeList[v];
-          const tokens = { ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: v + 1 };
+          const kept = keptTakePath(takeUrl);
+          if (kept) {
+            record.videoVersionPaths.push(kept);
+            savedPathByTake.push(kept);
+            savedTakePathByUrl.set(takeUrl, kept);
+            continue;
+          }
           try {
-            const knownExt = fileUrlExtension(takeUrl);
-            if (knownExt) {
-              const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, knownExt, v), tokens);
-              if (toFileUrl(resolvedSaveFolder, path) !== takeUrl) {
-                const { buffer } = await fetchAsset(takeUrl, api);
-                assets.push({ relativePath: path, data: buffer });
-              }
-              record.videoVersionPaths.push(path);
-              savedPathByTake.push(path);
-              savedTakePathByUrl.set(takeUrl, path);
-              continue;
-            }
             const { buffer, mime } = await fetchAsset(takeUrl, api);
-            const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
-            const path = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, v), tokens);
+            const ext = fileUrlExtension(takeUrl) || resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
+            let path = '';
+            for (let guard = 0; guard < 10_000 && !path; guard++) {
+              takeNumber += 1;
+              const candidate = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, takeNumber - 1), {
+                ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: takeNumber,
+              });
+              if (!reservedTakePaths.has(candidate) && !(await takePathExists(candidate))) path = candidate;
+            }
+            if (!path) throw new Error('no free file name for this take');
+            reservedTakePaths.add(path);
             assets.push({ relativePath: path, data: buffer });
+            newTakeFiles.push([takeUrl, path]);
             record.videoVersionPaths.push(path);
             savedPathByTake.push(path);
             savedTakePathByUrl.set(takeUrl, path);
           } catch (error) {
+            // Kept by URL whatever the reason: only the user removes a take (manual-save dialog).
             savedPathByTake.push(null);
-            const failure = takeFailure(shot.shot, v + 1, takeUrl, error);
-            skippedTakes.push(failure);
-            if (failure.kind === 'transient') pendingTakes.push({ url: takeUrl, index: v });
+            skippedTakes.push(takeFailure(shot.shot, v + 1, takeUrl, error));
+            pendingTakes.push({ url: takeUrl, index: v });
           }
         }
+        if (takeNumber > 0) record.lastTakeFileNumber = takeNumber;
         const selected = videoUrl ? takeList.indexOf(videoUrl) : (shot.selectedVideoIndex ?? takeList.length - 1);
         if (pendingTakes.some((take) => take.index === selected)) record.selectedPendingVideoUrl = takeList[selected];
         record.videoPath = pickSavedTakePath(savedPathByTake, selected);
         record.selectedVideoIndex = record.videoPath ? record.videoVersionPaths.indexOf(record.videoPath) : undefined;
         if (!record.videoVersionPaths.length) delete (record as { videoVersionPaths?: unknown }).videoVersionPaths;
-      } else if (videoUrl) {
-        try {
-          const { buffer, mime } = await fetchAsset(videoUrl, api);
-          const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
-          const fallbackPath = buildStoryboardVideoPath(shot.shot, ext);
-          const path = applyNamingTemplate(fallbackPath, {
-            ...baseTokens,
-            type: 'storyboard_video',
-            shot: shot.shot,
-            scene: shot.shot,
-            name: `shot_${shot.shot}`,
-            version: 1,
-          });
-          assets.push({ relativePath: path, data: buffer });
-          record.videoPath = path;
-          savedTakePathByUrl.set(videoUrl, path);
-        } catch (error) {
-          const failure = takeFailure(shot.shot, 1, videoUrl, error);
-          skippedTakes.push(failure);
-          if (failure.kind === 'transient') {
-            pendingTakes.push({ url: videoUrl, index: 0 });
-            record.selectedPendingVideoUrl = videoUrl;
-          }
-        }
       }
       if (pendingTakes.length) {
         record.pendingVideoVersions = pendingTakes;
@@ -1419,10 +1425,15 @@ export const saveProjectToFolder = async (
   }
 
   await api.saveProject({ folderPath, project: projectFile, assets });
+  if (newTakeFiles.length) {
+    for (const [url, path] of newTakeFiles) takeRegistry.set(url, path);
+    savedTakeFiles.set(resolvedSaveFolder, takeRegistry);
+  }
   if (skippedTakes.length) {
     console.warn('[project] saved without takes that could not be read', skippedTakes.map(({ shot, take, label, reason, kind }) => ({ shot, take, label, reason, kind })));
   }
-  const pendingTakes = removedTakes.length ? [] : skippedTakes.filter((take) => take.kind === 'transient');
+  // Every take that could not be read stays in project.json by URL unless the user removed it.
+  const pendingTakes = removedTakes.length ? [] : skippedTakes;
   return { savedAt, skippedTakes, pendingTakes, removedTakes };
 };
 
