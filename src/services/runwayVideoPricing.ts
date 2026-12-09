@@ -10,6 +10,24 @@ import { runwayUsageModelKey, type RunwayResolution, type RunwayVideoModel } fro
  */
 export const RUNWAY_USD_PER_CREDIT = 0.01;
 
+/**
+ * Usage records for what Runway actually charged: units are credits, read from the finished
+ * task's `cost.credits` (0 when Runway refunded it). Priced by runwayCreditCostRates.
+ */
+export const RUNWAY_CREDITS_USAGE_MODEL = 'credits';
+
+/** Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. */
+export const runwayCreditCostRates = (withMargin: (usd: number) => number): CostRate[] =>
+  (['video', 'audio', 'edit'] as const).map((kind) => ({
+    id: `runway-credits-${kind}`,
+    provider: 'runway' as const,
+    model: RUNWAY_CREDITS_USAGE_MODEL,
+    kind,
+    unitCost: withMargin(RUNWAY_USD_PER_CREDIT),
+    unitLabel: 'credit' as const,
+    label: `Runway credits charged (${kind})`,
+  }));
+
 export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<RunwayResolution, number>>> = {
   'gen4.5': { '720p': 12 },
   seedance2_5: { '480p': 20, '720p': 30, '1080p': 68, '4k': 110 },
@@ -75,7 +93,7 @@ export const runwayVideoCostDetail = (
   unitSummary: string,
   opts: { draft?: boolean } = {},
 ): string => {
-  const output = opts.draft && model === 'seedance2_5' ? 'Draft renders at 480p' : `Output ${resolution.replace(/k$/, 'K')}`;
+  const output = opts.draft && model === 'seedance2_5' ? 'Draft renders at 480p (draft price is an estimate)' : `Output ${resolution.replace(/k$/, 'K')}`;
   const extras = [
     MIN_CREDITS[model] ? `minimum ${MIN_CREDITS[model]} credits` : '',
     CREDITS_PER_IMAGE[model] ? `plus ${CREDITS_PER_IMAGE[model]} credits per start frame or reference image` : '',

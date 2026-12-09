@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateRunwayVideoCost, runwayPricedResolutions, runwayVideoCostDetail, runwayVideoCostRates } from './runwayVideoPricing.ts';
+import { estimateRunwayVideoCost, runwayCreditCostRates, runwayPricedResolutions, runwayVideoCostDetail, runwayVideoCostRates } from './runwayVideoPricing.ts';
 import { RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayVideoModel } from './runwayVideoRequest.ts';
 
 test('credits per second at list price, rounded up per generation', () => {
@@ -50,4 +50,14 @@ test('dashboard rates keep the old ids and match usage keys', () => {
   assert.equal(byId.get('runway-kling_4-1080p')!.model, runwayUsageModelKey('kling_4', '1080p'));
   assert.equal(byId.get('runway-wan3_prime-720p')!.unitCost, Number((0.14 * 1.02).toFixed(6)));
   assert.equal(new Set(rates.map((rate) => rate.id)).size, rates.length, 'ids are unique');
+});
+
+test('charged credits are priced at $0.01 each, for every kind of Runway task', () => {
+  const rates = runwayCreditCostRates((usd) => usd);
+  assert.deepEqual(rates.map((rate) => [rate.model, rate.kind, rate.unitLabel, rate.unitCost]), [
+    ['credits', 'video', 'credit', 0.01],
+    ['credits', 'audio', 'credit', 0.01],
+    ['credits', 'edit', 'credit', 0.01],
+  ]);
+  assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /draft price is an estimate/);
 });

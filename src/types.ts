@@ -2083,7 +2083,7 @@ export type ShotAnnotation = {
 
 export type UsageProvider = 'gemini' | 'replicate' | 'fal' | 'higgsfield' | 'byteplus' | 'ltx' | 'elevenlabs' | 'worldlabs' | 'xai' | 'sonauto' | 'sonilo' | 'local' | 'runway' | 'machgen' | 'sandai' | 'wavespeed';
 export type UsageKind = 'image' | 'video' | 'audio' | 'edit' | 'analysis' | '3d-world' | 'other';
-export type UsageUnit = 'image' | 'second' | 'minute' | 'request' | 'clip' | 'stem';
+export type UsageUnit = 'image' | 'second' | 'minute' | 'request' | 'clip' | 'stem' | 'credit';
 
 export type UsageEntry = {
   id: string;

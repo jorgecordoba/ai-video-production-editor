@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 
 import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
+import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
@@ -257,4 +258,24 @@ test('a timeout keeps the task id so the result can be collected later', async (
     assert.match(error.message, /did not finish within 20 min \(last status: Runway not reachable, task task-0001\)/);
     return true;
   });
+});
+
+test('usage records what Runway charged when the task reports it, else the price table', async () => {
+  const records: Array<{ model?: string; units: number; unitLabel: string }> = [];
+  const unsubscribe = subscribeUsage((entry) => records.push(entry));
+  try {
+    const charged = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'], cost: { credits: 150 } }] });
+    mock.method(globalThis, 'fetch', charged.fetchMock);
+    await drive(generateVideoWithRunway(SEEDANCE));
+    assert.deepEqual(records.map(({ model, units, unitLabel }) => ({ model, units, unitLabel })), [{ model: 'credits', units: 150, unitLabel: 'credit' }]);
+
+    mock.restoreAll();
+    records.length = 0;
+    const unreported = fakeRunway({});
+    mock.method(globalThis, 'fetch', unreported.fetchMock);
+    await drive(generateVideoWithRunway(SEEDANCE));
+    assert.deepEqual(records.map(({ model, units, unitLabel }) => ({ model, units, unitLabel })), [{ model: 'seedance2_5:720p', units: 5, unitLabel: 'second' }]);
+  } finally {
+    unsubscribe();
+  }
 });

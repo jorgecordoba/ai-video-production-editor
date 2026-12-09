@@ -1,6 +1,6 @@
 
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
-import { runwayVideoCostRates } from './services/runwayVideoPricing';
+import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
 import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
 import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
@@ -497,6 +497,7 @@ const DEFAULT_COST_RATES: CostRate[] = [
     { id: 'xai-video', provider: 'xai', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'xAI Grok Video (avg/sec)' },
     // Runway video models, one rate per model and resolution (prices in services/runwayVideoPricing.ts).
     ...runwayVideoCostRates(withMargin),
+    ...runwayCreditCostRates(withMargin),
 ];
 
 const DEFAULT_MODEL_RATES: CostRate[] = [
@@ -723,7 +724,10 @@ const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
         ...DEFAULT_COST_SETTINGS.visibility,
         ...(value?.visibility || {}),
     },
-    rates: value?.rates && value.rates.length > 0 ? value.rates : DEFAULT_COST_SETTINGS.rates,
+    rates: value?.rates && value.rates.length > 0
+        // Saved rates win; rates added later (Runway's charged credits) are appended so their usage isn't priced at 0.
+        ? [...value.rates, ...runwayCreditCostRates(withMargin).filter((rate) => !value.rates!.some((saved) => saved.id === rate.id))]
+        : DEFAULT_COST_SETTINGS.rates,
     extraLineItems: value?.extraLineItems ?? [],
     invoiceNotes: value?.invoiceNotes ?? '',
 });
