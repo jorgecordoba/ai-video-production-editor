@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const SPEC_URL = 'https://docs.dev.runwayml.com/openapi.json';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const target = join(root, 'tests', 'fixtures', 'runway', 'openapi.json');
+const target = join(root, 'src', 'services', '__fixtures__', 'runway-openapi.json');
 const checkOnly = process.argv.includes('--check');
 
 /** endpoint → model → { field: compact schema summary } for every POST requestBody oneOf variant. */

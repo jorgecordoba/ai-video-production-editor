@@ -356,7 +356,7 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - `git merge upstream/main` brought 3 commits: timeline track move, multi-clip selection, one undo step per gesture (`d18345d`). No conflicts. tsc OK; tests 1307 pass / 81 known failures.
 
 ## Runway offline contract tests (branch `test/runway-contract`, 2026-12-08, committed, not pushed)
-- Spec vendored in `tests/fixtures/runway/openapi.json`. Refresh with `node scripts/update-runway-spec.mjs`, which prints added or removed variants and changed fields; `--check` compares without writing.
+- Spec vendored in `src/services/__fixtures__/runway-openapi.json`. Refresh with `node scripts/update-runway-spec.mjs`, which prints added or removed variants and changed fields; `--check` compares without writing.
 - Build/send split, with no behaviour change:
   - New `src/services/runwayVideoOptions.ts`: model ids, aspect, duration and resolution tables, draft/audio helpers, `buildRunwayGenerateInput` (the UI settings → request input mapping that was inline in `generateRunwayVideo`), and the draft-id helpers. `runwayVideoModels.ts` re-exports it, so no importer changed.
   - `runwayService.ts`: new pure `buildRunwayVideoRequestFromInput`, `buildRunwayRubyRequest`, `buildRunwayDraftEnhanceRequest` and `buildRunwayVoicePreviewBody`, used by the senders. Imports now use `.ts` and `import type`, and `usageTracker.ts` uses `import type`, so Node can load them.

@@ -1,6 +1,6 @@
 /**
  * Offline contract tests: every Runway request the editor can build must match Runway's
- * official OpenAPI schema (tests/fixtures/runway/openapi.json, refreshed with
+ * official OpenAPI schema (src/services/__fixtures__/runway-openapi.json, refreshed with
  * `node scripts/update-runway-spec.mjs`). No network, no spend.
  *
  * The combination matrix is built from the editor's own option tables (runwayVideoOptions.ts,
@@ -56,8 +56,7 @@ import { filmingModelFlags } from '../utils/filmingShotSettings.ts';
 import { buildRunwaySpeechBody, RUNWAY_PRESET_VOICES, RUNWAY_TTS_MODELS } from '../utils/characterVoice.ts';
 import { buildRunwayVoiceFromAudio, buildRunwayVoiceFromText, VOICE_DESIGN_MODELS, voiceCloneProblem, voiceDesignProblem } from '../utils/voiceCreation.ts';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const spec = JSON.parse(readFileSync(join(root, 'tests', 'fixtures', 'runway', 'openapi.json'), 'utf8'));
+const spec = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '__fixtures__', 'runway-openapi.json'), 'utf8'));
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const ajv = new (Ajv2020 as any)({ strict: false, allErrors: true });
