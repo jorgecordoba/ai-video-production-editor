@@ -113,8 +113,14 @@ export const insertShotAfter = <T extends Shot>(shots: T[], newShot: T, afterSho
 
 const unique = <T>(values: T[]) => Array.from(new Set(values));
 const nonEmpty = (value: string | undefined | null): value is string => Boolean(value && value.trim());
-/** A shot's takes or frames as one list: the versions, or the single URL when there are none. */
-const versionsOf = (versions: string[] | undefined, current: string | undefined) => (versions?.length ? versions : current ? [current] : []);
+/**
+ * A shot's takes or frames as one list: the versions plus the current URL when the list lacks it
+ * (projects saved by upstream keep the shown take apart from its raw-URL versions).
+ */
+const versionsOf = (versions: string[] | undefined, current: string | undefined) => {
+    const list = (versions || []).filter(Boolean);
+    return current && !list.includes(current) ? [...list, current] : list;
+};
 
 export type MergePlan = {
     /** The shot that survives (first in screen order); it keeps its number. */

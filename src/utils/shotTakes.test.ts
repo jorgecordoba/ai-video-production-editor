@@ -15,6 +15,10 @@ test('withVideoVersion appends, de-duplicates and selects', () => {
   assert.deepEqual(added.videoVersions, ['a.mp4', 'b.mp4', 'c.mp4', 'd.mp4']);
   assert.equal(added.selectedVideoIndex, 3);
   assert.equal(added.prompt, 'keep me');
+
+  // A project saved by upstream: the shown take (a project file) is not in its raw-URL versions.
+  const upstream = withVideoVersion({ videoUrl: 'file:///p/shot_05_video.mp4', videoVersions: ['https://cdn/old1.mp4', 'https://cdn/old2.mp4'] }, 'new.mp4');
+  assert.deepEqual(upstream.videoVersions, ['https://cdn/old1.mp4', 'https://cdn/old2.mp4', 'file:///p/shot_05_video.mp4', 'new.mp4']);
   assert.deepEqual(shot.videoVersions, ['a.mp4', 'b.mp4', 'c.mp4'], 'input not mutated');
 
   const again = withVideoVersion(shot, 'a.mp4');

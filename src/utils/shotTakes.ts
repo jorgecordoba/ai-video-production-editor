@@ -2,9 +2,19 @@ import type { RunwayDraftTake, ShotPrompt } from '../types';
 
 type VideoTakes = Pick<ShotPrompt, 'videoUrl' | 'videoVersions' | 'selectedVideoIndex'>;
 
-/** Append a take (unless it is already there) and select it; earlier takes stay untouched. */
+/**
+ * A shot's takes as one list: its versions plus the shown take when the list lacks it. Projects
+ * saved by upstream keep the shown take (a project file) apart from videoVersions (raw URLs), so
+ * on load the shown take is often missing from the list.
+ */
+export const takesOf = (shot: VideoTakes) => {
+  const versions = (shot.videoVersions || []).filter(Boolean);
+  return shot.videoUrl && !versions.includes(shot.videoUrl) ? [...versions, shot.videoUrl] : versions;
+};
+
+/** Append a take (unless it is already there) and select it; earlier takes, and the shown one, stay. */
 export const withVideoVersion = <T extends VideoTakes>(shot: T, url: string): T => {
-  const versions = [...(shot.videoVersions && shot.videoVersions.length ? shot.videoVersions : shot.videoUrl ? [shot.videoUrl] : [])];
+  const versions = takesOf(shot);
   if (!versions.includes(url)) versions.push(url);
   return { ...shot, videoUrl: url, videoVersions: versions, selectedVideoIndex: versions.indexOf(url) };
 };

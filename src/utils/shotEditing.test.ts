@@ -174,3 +174,16 @@ test('insertShotAfter numbers above the highest number ever used, so the number 
     // Without a history the next number is still max + 1.
     assert.equal(insertShotAfter(shots, { shot: 0 }, null).shotNumber, 3);
 });
+
+test('mergeShots keeps the shown take of shots saved by upstream (not in their versions list)', () => {
+    const upstreamShot = (shot: number, shown: string, raw: string[]) => ({ shot, prompt: '', description: '', characters: [], environment: null, videoUrl: shown, videoVersions: raw });
+    const merged = mergeShots([
+        upstreamShot(1, 'file:///p/shot_01_video.mp4', ['https://cdn/1a.mp4']),
+        upstreamShot(2, 'file:///p/shot_02_video.mp4', ['https://cdn/2a.mp4']),
+    ] as any, [1, 2]);
+    assert.equal(merged.length, 1);
+    for (const url of ['file:///p/shot_01_video.mp4', 'https://cdn/1a.mp4', 'file:///p/shot_02_video.mp4', 'https://cdn/2a.mp4']) {
+        assert.ok(merged[0].videoVersions?.includes(url), `${url} is kept`);
+    }
+    assert.equal(merged[0].videoUrl, 'file:///p/shot_01_video.mp4', 'the surviving shot keeps showing its take');
+});
