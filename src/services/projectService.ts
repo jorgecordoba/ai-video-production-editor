@@ -108,6 +108,7 @@ type ProjectShotRecord = Omit<
   | 'isEditing'
   | 'isSketching'
   | 'isFilming'
+  | 'isUpscalingDraft'
   | 'voiceoverIsGenerating'
   | 'motionPromptIsGenerating'
   | 'openPoseIsGenerating'
@@ -1028,6 +1029,7 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
         isEditing,
         isSketching,
         isFilming,
+        isUpscalingDraft,
         voiceoverIsGenerating,
         contextReferences,
         ...rest
@@ -1448,6 +1450,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           isEditing: false,
           isSketching: false,
           isFilming: false,
+          // Projects saved while a draft was upscaling kept this flag; a reload never resumes the job.
+          isUpscalingDraft: false,
           motionPromptIsGenerating: false,
           openPoseIsGenerating: false,
           voiceoverIsGenerating: false,
