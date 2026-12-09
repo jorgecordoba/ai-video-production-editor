@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
-const { findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode } = require('./agent-utils');
+const { textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode } = require('./agent-utils');
 
 test('pickRestrictedMode moves Codex from auto review to read-only', () => {
   const modes = { currentModeId: 'agent', availableModes: [{ id: 'read-only' }, { id: 'workspace-write' }, { id: 'agent' }, { id: 'agent-full-access' }] };
@@ -58,4 +58,13 @@ test('describeAgentError maps auth failures to the login hint', () => {
 
 test('appendTail keeps the newest characters', () => {
   assert.equal(appendTail('abc', 'def', 4), 'cdef');
+});
+
+test('textOnlySessionParams isolates Claude Code from user settings, MCP servers and tools', () => {
+  assert.deepEqual(textOnlySessionParams('claude-code'), {
+    _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [] } } },
+  });
+  // No equivalent for the others: nothing extra is sent.
+  assert.deepEqual(textOnlySessionParams('codex'), {});
+  assert.deepEqual(textOnlySessionParams('antigravity'), {});
 });

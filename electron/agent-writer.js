@@ -2,9 +2,11 @@
 //
 // One short-lived ACP session per request, separate from the assistant chat session in
 // local-agents.js so the two never share output or permissions: an empty temp folder as the
-// working directory, no MCP tools, no file access, every permission request rejected, and the
-// session switched to the agent's restricted mode. The agent signs in with its own CLI login;
-// we never read or copy its tokens.
+// working directory, no studio MCP, no client file access, every permission request rejected,
+// and the session switched to the agent's restricted mode. Claude Code also runs without the
+// user's settings files, MCP servers or built-in tools; Codex and Antigravity keep their own
+// config (see agentUtils.textOnlySessionParams). The agent signs in with its own CLI login; we
+// never read or copy its tokens.
 
 const path = require('path');
 const fs = require('fs');

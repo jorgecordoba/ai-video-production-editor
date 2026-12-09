@@ -149,8 +149,9 @@ const list = async ({ includeWriterOnly = false } = {}) => {
 const sessions = new Map();
 
 class AcpConnection {
-  // textOnly: a writer turn — no MCP tools, no file access, every permission request rejected,
-  // and events go to the caller's `emit` instead of the shared chat stream.
+  // textOnly: a writer turn — no studio MCP, no client file access, every permission request
+  // rejected (see agentUtils.textOnlySessionParams for what each agent can be isolated from), and
+  // events go to the caller's `emit` instead of the shared chat stream.
   constructor(id, agent, adapterPath, binaryPath, { textOnly = false, emit: emitFn = emit } = {}) {
     this.textOnly = textOnly;
     this.emit = emitFn;
@@ -293,6 +294,7 @@ class AcpConnection {
       clientInfo: { name: 'ai-video-production-editor', version: '1.0.0' },
     });
     const session = await this.request('session/new', {
+      ...(this.textOnly ? agentUtils.textOnlySessionParams(this.id) : {}),
       cwd,
       mcpServers: mcpUrl && !this.textOnly ? [{ name: 'studio', type: 'http', url: mcpUrl, headers: [{ name: 'Authorization', value: `Bearer ${studioMcp.getToken()}` }] }] : [],
     });

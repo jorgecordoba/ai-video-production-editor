@@ -82,4 +82,22 @@ const pickRestrictedMode = (modes) => {
 
 const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
 
-module.exports = { findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+/**
+ * Extra session/new params for a text-only turn.
+ *
+ * Claude Code: claude-agent-acp merges `_meta.claudeCode.options` over its own defaults, which
+ * load the user's settings (`settingSources: ['user', 'project', 'local']`), user MCP servers and
+ * all built-in tools. For a writer turn we load no settings files (so no allow rules, hooks or
+ * CLAUDE.md), use only the MCP servers we pass (none), and expose no built-in tools at all.
+ * Sign-in still comes from the CLI's own login.
+ *
+ * Codex and Antigravity have no equivalent here: they keep the user's own config (e.g. Codex
+ * config.toml and its MCP servers). Their turns rely on the restricted mode, the rejected
+ * permission requests, the empty temp folder and no client fs; reads the sandbox allows are not
+ * prevented.
+ */
+const textOnlySessionParams = (agentId) => (agentId === 'claude-code'
+  ? { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [] } } } }
+  : {});
+
+module.exports = { textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

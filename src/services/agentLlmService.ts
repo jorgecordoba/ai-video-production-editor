@@ -9,8 +9,9 @@ import { writeTextWithLocalAgent } from './agentWriterClient.ts';
  * Same pattern as `withLocalLlm`: the app's text steps call Gemini through
  * `ai.models.generateContent`; when an agent is the selected text provider,
  * `withAgentLlm` answers text-only requests with one text-only agent turn
- * (electron/agent-writer.js: no MCP tools, no file access, permission requests
- * refused, restricted session mode, empty temp folder) and returns a Gemini-shaped
+ * (electron/agent-writer.js: no studio MCP, no client file access, permission
+ * requests refused, restricted session mode, empty temp folder; Claude Code also
+ * without user settings, MCP servers or tools) and returns a Gemini-shaped
  * response. Requests with images, video, audio or function calling are passed on
  * to the local model or Gemini.
  */

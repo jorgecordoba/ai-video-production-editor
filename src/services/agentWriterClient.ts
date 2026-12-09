@@ -3,8 +3,8 @@ import type { LocalAgentId, LocalAgentInfo } from './localAgentsService.ts';
 
 /**
  * Renderer side of electron/agent-writer.js: text-only turns for the AI Writer and the
- * text steps, each on a fresh agent session (no tools, no file access, permission
- * requests refused), separate from the assistant chat in localAgentsService.ts.
+ * text steps, each on a fresh, restricted agent session (see electron/agent-writer.js),
+ * separate from the assistant chat in localAgentsService.ts.
  */
 
 /** Agents usable for text: the chat agents plus Antigravity (`agy acp`). */
