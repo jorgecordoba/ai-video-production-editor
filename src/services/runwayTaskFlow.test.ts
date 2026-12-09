@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, enhanceRunwaySeedanceDraft, generateVideoWithRunway, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
 
@@ -205,4 +205,11 @@ test('the browser build goes through /api/runway/proxy with the same body', asyn
   assert.equal(submit.url, '/api/runway/proxy');
   assert.equal(submit.headers['X-Runway-API-Key'], 'test-key-not-real');
   assert.deepEqual(submit.body, { path: '/image_to_video', method: 'POST', body: buildRunwayVideoRequestFromInput(SEEDANCE).body });
+});
+
+test('the hosted web proxy refuses bodies Vercel would reject, with a clear message', () => {
+  // Electron and the Vite dev proxy have no 4.5 MB limit.
+  assert.doesNotThrow(() => checkRunwayProxyBodySize(10_000_000, { hostedProxy: false }));
+  assert.doesNotThrow(() => checkRunwayProxyBodySize(RUNWAY_HOSTED_PROXY_BODY_MAX, { hostedProxy: true }));
+  assert.throws(() => checkRunwayProxyBodySize(5_300_000, { hostedProxy: true }), /5\.3 MB; the web version can send at most about 4\.4 MB/);
 });

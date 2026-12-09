@@ -78,6 +78,20 @@ const readError = async (response: Response) => {
   }
 };
 
+/**
+ * The hosted web build reaches Runway through a Vercel function, and Vercel rejects request
+ * bodies above 4.5 MB with a bare 413. Electron calls Runway directly and `npm run dev` uses a
+ * local proxy, so neither has this limit. A little margin is left for the JSON wrapper.
+ */
+export const RUNWAY_HOSTED_PROXY_BODY_MAX = 4_400_000;
+
+/** Throws a clear error when a request would be too large for the hosted proxy. */
+export const checkRunwayProxyBodySize = (bodyBytes: number, { hostedProxy }: { hostedProxy: boolean }) => {
+  if (!hostedProxy || bodyBytes <= RUNWAY_HOSTED_PROXY_BODY_MAX) return;
+  const mb = (bodyBytes / 1_000_000).toFixed(1);
+  throw new Error(`This Runway request is ${mb} MB; the web version can send at most about 4.4 MB. Use smaller or more compressed images, video or audio, or the desktop app, which has no such limit.`);
+};
+
 const runwayFetch = async (path: string, init: RequestInit) => {
   const apiKey = getRunwayApiKeyOptional();
   if (!apiKey) {
@@ -92,11 +106,15 @@ const runwayFetch = async (path: string, init: RequestInit) => {
       ...init,
       headers: { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': RUNWAY_API_VERSION, 'Content-Type': 'application/json', ...(init.headers || {}) },
     })
-    : await fetch('/api/runway/proxy', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Runway-API-Key': apiKey },
-      body: JSON.stringify({ path, method: init.method || 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined }),
-    });
+    : await (async () => {
+      const proxyBody = JSON.stringify({ path, method: init.method || 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
+      checkRunwayProxyBodySize(new TextEncoder().encode(proxyBody).length, { hostedProxy: !import.meta.env?.DEV });
+      return fetch('/api/runway/proxy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Runway-API-Key': apiKey },
+        body: proxyBody,
+      });
+    })();
   if (!response.ok) {
     throw new Error(`Runway API error: ${await readError(response)}`);
   }
