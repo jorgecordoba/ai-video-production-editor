@@ -5,6 +5,7 @@ import {
   batchDirectorChunks,
   isSceneHeading,
   mergeShotsIntoScenes,
+  numberNewShots,
   orderDirectorShots,
   shotsReplacedByMerge,
   splitScenesForDirector,
@@ -148,4 +149,18 @@ test('replaces only the treated scenes and keeps unnumbered shots unless asked',
   assert.deepEqual(whole.map((item) => item.sceneNumber), [1, 2]);
 
   assert.deepEqual(shotsReplacedByMerge(existing, [2], { replaceUnnumbered: true }).map((item) => item.shot), [2, 3]);
+});
+
+test('new director shots never take the number of a shot they replace or a deleted one', () => {
+  // Scene 2 holds the highest number (9); shots 10–12 were deleted earlier.
+  const existing = [storyboardShot(1, 1), storyboardShot(9, 2)];
+  const incoming = [storyboardShot(1, 2), storyboardShot(2, 2)];
+  const merged = mergeShotsIntoScenes(existing, incoming, [2], { highestEver: 12 });
+  assert.deepEqual(merged.map((item) => item.shot).sort((a, b) => a - b), [1, 13, 14]);
+  // Without history the replaced number 9 is still not reused.
+  assert.deepEqual(mergeShotsIntoScenes(existing, incoming, [2]).map((item) => item.shot).sort((a, b) => a - b), [1, 10, 11]);
+  // A whole regeneration numbers above everything ever used; a first one keeps its numbers.
+  assert.deepEqual(numberNewShots(incoming, existing, 12).map((item) => item.shot), [13, 14]);
+  assert.deepEqual(numberNewShots(incoming, [], 0).map((item) => item.shot), [1, 2]);
+  assert.deepEqual(numberNewShots(incoming, [], 5).map((item) => item.shot), [6, 7]);
 });

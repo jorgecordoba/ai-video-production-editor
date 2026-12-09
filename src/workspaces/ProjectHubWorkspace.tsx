@@ -118,7 +118,7 @@ import lensVintage58 from '../assets/lenses/vintage-58.png';
 import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingService';
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
-import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
+import { mergeShotsIntoScenes, numberNewShots, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext } from '../utils/shotContextComposer';
@@ -11145,11 +11145,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     voiceoverIsGenerating: false,
                 };
             });
-            setShotPrompts(scopedForFeature ? mergeShotsIntoScenes(shotPrompts, nextShotPrompts, directorSceneScope.selectedSceneNumbers) : nextShotPrompts);
+            // New shots get final numbers above every number the project has used (the ones they
+            // replace included); the Scene Wall is linked with those same numbers.
+            const highestEver = getHighestShotNumber?.() ?? 0;
+            const numberedShotPrompts = numberNewShots(nextShotPrompts, shotPrompts, highestEver);
+            setShotPrompts(scopedForFeature
+                ? mergeShotsIntoScenes(shotPrompts, nextShotPrompts, directorSceneScope.selectedSceneNumbers, { highestEver })
+                : numberedShotPrompts);
             if (canUseSceneWall && sceneWallEnabled && onChangeSceneWallState) {
                 const nextSceneWall = buildSceneWallFromProjectContext({
                     scriptText: storyBible.script || '',
-                    shotPrompts: nextShotPrompts,
+                    shotPrompts: numberedShotPrompts,
                     references,
                     existing: sceneWallState || null,
                     enabled: true,
@@ -14029,7 +14035,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             );
             if (!confirmed) return { shotCount: 0 };
         }
-        const merged = mergeShotsIntoScenes(shotPrompts, alignedShots, treatmentScenes, replaceOptions);
+        const merged = mergeShotsIntoScenes(shotPrompts, alignedShots, treatmentScenes, { ...replaceOptions, highestEver: getHighestShotNumber?.() ?? 0 });
         setShotPrompts(merged);
         if (treatmentToApply.coverage?.scope === 'scenes' && treatmentScenes.length > 0) {
             selectScene(treatmentScenes[0]);
@@ -18605,6 +18611,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         sceneText={scriptSceneBlocks.find((block) => block.sceneNumber === burstSceneNumber)?.text}
                                         shotPrompts={shotPrompts}
                                         setShotPrompts={setShotPrompts}
+                                        getHighestShotNumber={getHighestShotNumber}
                                         references={references}
                                         addMedia={(items) => setMediaItems((prev) => [...prev, ...items.filter((item) => !prev.some((entry) => entry.id === item.id))])}
                                         analysisReady={apiKeyReady}

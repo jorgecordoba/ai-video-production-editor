@@ -22,6 +22,8 @@ type Props = {
   sceneText?: string;
   shotPrompts: ShotPrompt[];
   setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
+  /** Highest shot number the project has ever used; new shots are numbered above it. */
+  getHighestShotNumber?: () => number;
   references: ReferenceItem[];
   addMedia: (items: MediaItem[]) => void;
   analysisReady: boolean;
@@ -42,7 +44,7 @@ const readLastModel = () => {
   try { const id = localStorage.getItem(LAST_MODEL_KEY); return getBurstModel(id)?.id ?? DEFAULT_BURST_MODEL_ID; } catch { return DEFAULT_BURST_MODEL_ID; }
 };
 
-const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, sceneText, shotPrompts, setShotPrompts, references, addMedia, analysisReady, formatShotLabel, onClose }) => {
+const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, sceneText, shotPrompts, setShotPrompts, getHighestShotNumber, references, addMedia, analysisReady, formatShotLabel, onClose }) => {
   const shots = useMemo(() => sceneShots(shotPrompts, sceneNumber), [shotPrompts, sceneNumber]);
   const slugline = scenes.find((scene) => scene.sceneNumber === sceneNumber)?.slugline || shots[0]?.sceneSlugline || `SCENE ${sceneNumber}`;
   const sources = useMemo<Source[]>(() => {
@@ -154,7 +156,7 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
       }
     }
     try {
-      const out = applyBurstStills(shotPrompts, sceneNumber, job.stills, { assignments, fillEmpty, createShots }, { modelLabel: job.modelLabel, sourceShot: job.sourceShot, jobId: job.id });
+      const out = applyBurstStills(shotPrompts, sceneNumber, job.stills, { assignments, fillEmpty, createShots }, { modelLabel: job.modelLabel, sourceShot: job.sourceShot, jobId: job.id, highestEver: getHighestShotNumber?.() ?? 0 });
       if (out.changes.length) {
         setShotPrompts(out.shotPrompts);
         markBurstJobApplied(job.id);

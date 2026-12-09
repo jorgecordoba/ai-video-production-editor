@@ -136,24 +136,36 @@ export const orderDirectorShots = (shots: DirectorShot[], sceneOrder: number[]):
 };
 
 /**
+ * Final numbers for new shots: above every existing shot, including the ones they replace, and
+ * above `highestEver` (the highest number the project has used, deleted shots included). Shot
+ * numbers are never reused: they name files on disk and are referenced by reviews, Scene Wall
+ * links and Kling slots. With no existing shots and no history the shots keep their numbers.
+ */
+export const numberNewShots = <T extends Pick<ShotPrompt, 'shot'>>(incoming: T[], existing: Array<Pick<ShotPrompt, 'shot'>>, highestEver = 0): T[] => {
+    const base = Math.max(highestEver, 0, ...existing.map((shot) => shot.shot));
+    if (base === 0) return incoming;
+    return incoming.map((shot, index) => ({ ...shot, shot: base + index + 1 }));
+};
+
+/**
  * A new shot list for some scenes replaces only those scenes; everything else keeps its
  * numbers, frames and videos. replaceUnnumbered also drops shots without a scene number
- * (used when the treatment covers the whole script).
+ * (used when the treatment covers the whole script). New shots get final numbers from
+ * numberNewShots, so they never take a number a replaced or deleted shot used.
  */
 export const mergeShotsIntoScenes = (
     existing: ShotPrompt[],
     incoming: ShotPrompt[],
     sceneNumbers: number[],
-    options: { replaceUnnumbered?: boolean } = {},
+    options: { replaceUnnumbered?: boolean; highestEver?: number } = {},
 ): ShotPrompt[] => {
-    if (existing.length === 0 || sceneNumbers.length === 0) return incoming;
+    const renumbered = numberNewShots(incoming, existing, options.highestEver ?? 0);
+    if (existing.length === 0 || sceneNumbers.length === 0) return renumbered;
     const replaced = new Set(sceneNumbers);
     const isReplaced = (shot: ShotPrompt) => (Number.isFinite(shot.sceneNumber)
         ? replaced.has(Number(shot.sceneNumber))
         : Boolean(options.replaceUnnumbered));
     const kept = existing.filter((shot) => !isReplaced(shot));
-    let nextNumber = kept.reduce((max, shot) => Math.max(max, shot.shot), 0);
-    const renumbered = incoming.map((shot) => ({ ...shot, shot: ++nextNumber }));
     const sceneKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : Number.POSITIVE_INFINITY);
     const orderKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneShotNumber) ? Number(shot.sceneShotNumber) : shot.shot);
     return [...kept, ...renumbered].sort((a, b) => sceneKey(a) - sceneKey(b) || orderKey(a) - orderKey(b) || a.shot - b.shot);

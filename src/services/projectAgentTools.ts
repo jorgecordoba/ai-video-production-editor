@@ -1160,9 +1160,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.length} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
       }
       const { shots, warnings } = buildSceneShots(scene, inputs, s.references);
-      const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber]);
+      const highestEver = ctx.highestShotNumber?.() ?? 0;
+      const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber], { highestEver });
       pending.shotPrompts = merged;
-      ctx.setShotPrompts((latest) => mergeShotsIntoScenes(latest, shots, [scene.sceneNumber]));
+      ctx.setShotPrompts((latest) => mergeShotsIntoScenes(latest, shots, [scene.sceneNumber], { highestEver }));
       settle();
       const review = reviewScene(scene, merged.filter((shot) => shot.sceneNumber === scene.sceneNumber), s.references, s.storyBible.productionFormat);
       return { ok: true, sceneNumber: scene.sceneNumber, slugline: scene.slugline, shotCount: shots.length, replacedShots: replaced.length, totalShots: merged.length, warnings, review };

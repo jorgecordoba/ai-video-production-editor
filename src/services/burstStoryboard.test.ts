@@ -153,3 +153,10 @@ test('short (MiniMax) shot lines are named too', () => {
   assert.equal(burstShotNaming(2, 'Three-quarter left, eye level').label, '[02] medium from camera-left');
   assert.equal(burstShotNaming(11, 'Macro of the wardrobe fabric').shotTypePresetId, 'extreme_closeup');
 });
+
+test('createShots numbers new shots above every number the project has used', () => {
+  // board() goes up to shot 6; shots 7–11 were deleted earlier.
+  const result = applyBurstStills(board(), 2, stills, { createShots: [5, 9] }, { highestEver: 11 });
+  const created = result.shotPrompts.filter((s) => s.shot > 6).map((s) => s.shot);
+  assert.deepEqual(created, [12, 13]);
+});

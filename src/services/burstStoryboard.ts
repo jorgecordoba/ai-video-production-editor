@@ -274,7 +274,7 @@ export function applyBurstStills(
   sceneNumber: number,
   stills: BurstStill[],
   selection: BurstApplySelection,
-  meta: { modelLabel?: string; sourceShot?: number | null; jobId?: string } = {},
+  meta: { modelLabel?: string; sourceShot?: number | null; jobId?: string; highestEver?: number } = {},
 ): BurstApplyResult {
   const byIndex = new Map(stills.map((still) => [still.index, still]));
   const changes: BurstApplyChange[] = [];
@@ -321,7 +321,8 @@ export function applyBurstStills(
 
   const created: Array<{ shot: ShotPrompt; still: BurstStill; label: string }> = [];
   const template = sceneList[sceneList.length - 1];
-  let nextNumber = shots.reduce((max, shot) => Math.max(max, shot.shot), 0);
+  // New shots go above every number the project has used (deleted shots included); numbers are never reused.
+  let nextNumber = shots.reduce((max, shot) => Math.max(max, shot.shot), meta.highestEver ?? 0);
   let nextSceneShot = sceneList.reduce((max, shot, i) => Math.max(max, Number.isFinite(shot.sceneShotNumber) ? Number(shot.sceneShotNumber) : i + 1), 0);
   for (const index of selection.createShots || []) {
     const still = takeStill(index);
