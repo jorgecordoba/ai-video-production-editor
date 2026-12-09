@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, withVideoVersion } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, withVideoVersion } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -79,19 +79,46 @@ test('describeTakeUrl never logs payloads or query strings', () => {
   assert.ok(describeTakeUrl(`https://example.com/${'x'.repeat(300)}.mp4`).length <= 120);
 });
 
-test('describeSkippedTakes names the count and the shots once each', () => {
+test('describeSkippedTakes separates pending takes from lost ones', () => {
+  const take = (shot: number, kind: 'transient' | 'permanent') => ({ shot, take: 1, url: 'u', label: 'u', reason: 'x', kind });
+  assert.equal(describeSkippedTakes([take(7, 'permanent')]), 'Saved. 1 old take could not be read and was left out (shot 7).');
   assert.equal(
-    describeSkippedTakes([{ shot: 7, take: 1, url: 'blob:a', reason: 'x' }]),
-    'Saved. 1 old take could not be read and was left out (shot 7).',
+    describeSkippedTakes([take(7, 'transient'), take(4, 'transient'), take(7, 'permanent')]),
+    'Saved. 2 takes are waiting to be saved (shots 4, 7); 1 old take could not be read and was left out (shot 7).',
   );
-  assert.equal(
-    describeSkippedTakes([
-      { shot: 7, take: 1, url: 'blob:a', reason: 'x' },
-      { shot: 4, take: 2, url: 'blob:b', reason: 'x' },
-      { shot: 7, take: 3, url: 'blob:c', reason: 'x' },
-    ]),
-    'Saved. 3 old takes could not be read and were left out (shots 4, 7).',
-  );
+});
+
+test('classifyTakeFailure: what may still load later and what never will', () => {
+  const network = new TypeError('Failed to fetch');
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', network), 'transient');
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', new Error('Failed to fetch asset: 503')), 'transient');
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', new Error('Failed to fetch asset: 429')), 'transient');
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', new Error('Failed to fetch asset: 404')), 'permanent');
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', new Error('Failed to fetch asset: 403')), 'permanent');
+  // A revoked blob: URL fails exactly like being offline, but never comes back.
+  assert.equal(classifyTakeFailure('blob:http://localhost/1', network), 'permanent');
+  assert.equal(classifyTakeFailure('file:///p/missing.mp4', new Error('ENOENT')), 'permanent');
+  // Offline: even a 404-looking answer may be a captive portal; retry later.
+  assert.equal(classifyTakeFailure('https://cdn/x.mp4', new Error('Failed to fetch asset: 404'), false), 'transient');
+});
+
+test('restorePendingTakes puts pending takes back at their places', () => {
+  assert.deepEqual(restorePendingTakes(['a', 'c'], [{ url: 'b', index: 1 }]), ['a', 'b', 'c']);
+  assert.deepEqual(restorePendingTakes(['a'], [{ url: 'z', index: 9 }, { url: 'p', index: 0 }]), ['p', 'a', 'z']);
+  assert.deepEqual(restorePendingTakes(['a', 'b'], [{ url: 'b', index: 0 }]), ['a', 'b'], 'no duplicates');
+  assert.deepEqual(restorePendingTakes(['a'], undefined), ['a']);
+});
+
+test('removeShotTakes drops only the given takes and keeps a valid selection', () => {
+  const shots = [
+    { shot: 1, videoVersions: ['a', 'b', 'c'], videoUrl: 'b', selectedVideoIndex: 1 },
+    { shot: 2, videoVersions: ['b'], videoUrl: 'b', selectedVideoIndex: 0 },
+  ];
+  const [one, two] = removeShotTakes(shots, [{ shot: 1, url: 'b' }]);
+  assert.deepEqual(one, { shot: 1, videoVersions: ['a', 'c'], videoUrl: 'c', selectedVideoIndex: 1 });
+  assert.equal(two, shots[1], 'other shots untouched, even with the same URL');
+  const [emptied] = removeShotTakes([shots[1]], [{ shot: 2, url: 'b' }]);
+  assert.deepEqual(emptied, { shot: 2, videoVersions: undefined, videoUrl: undefined, selectedVideoIndex: undefined });
 });
 
 test('Runway drafts keep finding their take after a save renames it and a reload resolves it', () => {

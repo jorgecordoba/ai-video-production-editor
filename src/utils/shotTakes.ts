@@ -50,7 +50,62 @@ export const attachLibraryTake = <T extends VideoTakes & { analysisNotes?: strin
   return { ...next, analysisNotes: [...notes, note] };
 };
 
-export type SkippedTake = { shot: number; take: number; url: string; reason: string };
+/**
+ * A take whose media could not be read while saving.
+ * - transient: offline, timeout, 408/425/429/5xx: kept in project.json as a pending take (its
+ *   original URL) and retried on every save until it is stored as a file.
+ * - permanent: dead blob: URL, missing local file, 401/403/404/410: it cannot come back, so it is
+ *   left out of project.json.
+ * `url` is the take's real URL (used to remove it); `label` is a log-safe version of it.
+ */
+export type SkippedTake = { shot: number; take: number; url: string; label: string; reason: string; kind: 'transient' | 'permanent' };
+
+/** A take saved by URL because it could not be read; `index` is its place among the shot's takes. */
+export type PendingTake = { url: string; index: number };
+
+/** What a manual save does when takes could not be read (asked before anything is written). */
+export type TakeFailureDecision = 'retry' | 'keep' | 'remove' | 'cancel';
+
+const PERMANENT_HTTP_STATUS = new Set([401, 403, 404, 410]);
+
+/** Decide whether a take that failed to load may still work later. */
+export const classifyTakeFailure = (url: string, error: unknown, online = true): SkippedTake['kind'] => {
+  // A blob: URL lives only as long as the page that made it; a local file that can't be read is gone.
+  if (url.startsWith('blob:') || url.startsWith('file:')) return 'permanent';
+  if (!online) return 'transient';
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const status = /Failed to fetch asset: (\d{3})/.exec(message);
+  if (status) return PERMANENT_HTTP_STATUS.has(Number(status[1])) ? 'permanent' : 'transient';
+  // No HTTP answer at all (network error, DNS, timeout): try again on the next save.
+  return 'transient';
+};
+
+/** Put pending takes back among the saved ones, at their original places. */
+export const restorePendingTakes = (saved: string[], pending?: PendingTake[]) => {
+  if (!pending?.length) return saved;
+  const out = [...saved];
+  for (const take of [...pending].sort((a, b) => a.index - b.index)) {
+    if (!out.includes(take.url)) out.splice(Math.min(Math.max(take.index, 0), out.length), 0, take.url);
+  }
+  return out;
+};
+
+/** Remove the given takes from their shots; a shot whose shown take goes shows its newest remaining take. */
+export const removeShotTakes = <T extends VideoTakes & { shot: number }>(shots: T[], takes: Array<{ shot: number; url: string }>): T[] => {
+  if (!takes.length) return shots;
+  return shots.map((shot) => {
+    const gone = new Set(takes.filter((take) => take.shot === shot.shot).map((take) => take.url));
+    if (!gone.size) return shot;
+    const versions = (shot.videoVersions || []).filter((url) => !gone.has(url));
+    const videoUrl = shot.videoUrl && !gone.has(shot.videoUrl) ? shot.videoUrl : versions[versions.length - 1];
+    return {
+      ...shot,
+      videoVersions: versions.length ? versions : undefined,
+      videoUrl,
+      selectedVideoIndex: videoUrl ? versions.indexOf(videoUrl) : undefined,
+    };
+  });
+};
 
 /** A short, log-safe label for a take URL (no query strings, no data: payloads). */
 export const describeTakeUrl = (url: string) => {
@@ -71,11 +126,22 @@ export const pickSavedTakePath = (savedPathByTake: Array<string | null>, selecte
   return null;
 };
 
-/** One status line for takes left out of a save, e.g. "Saved. 2 old takes could not be read and were left out (shots 4, 7)." */
+/**
+ * One status line for a save with unreadable takes, e.g.
+ * "Saved. 2 takes are waiting to be saved (shot 4); 1 old take could not be read and was left out (shot 7)."
+ */
 export const describeSkippedTakes = (skipped: SkippedTake[]) => {
-  const shots = [...new Set(skipped.map((entry) => entry.shot))].sort((a, b) => a - b);
-  const count = skipped.length;
-  return `Saved. ${count} old take${count === 1 ? '' : 's'} could not be read and ${count === 1 ? 'was' : 'were'} left out (shot${shots.length === 1 ? '' : 's'} ${shots.join(', ')}).`;
+  const part = (list: SkippedTake[], one: string, many: string) => {
+    const shots = [...new Set(list.map((entry) => entry.shot))].sort((a, b) => a - b);
+    return `${list.length} ${list.length === 1 ? one : many} (shot${shots.length === 1 ? '' : 's'} ${shots.join(', ')})`;
+  };
+  const pending = skipped.filter((entry) => entry.kind === 'transient');
+  const lost = skipped.filter((entry) => entry.kind === 'permanent');
+  const parts = [
+    pending.length ? part(pending, 'take is waiting to be saved', 'takes are waiting to be saved') : '',
+    lost.length ? part(lost, 'old take could not be read and was left out', 'old takes could not be read and were left out') : '',
+  ].filter(Boolean);
+  return `Saved. ${parts.join('; ')}.`;
 };
 
 /**

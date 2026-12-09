@@ -16,6 +16,8 @@ interface HeaderProps {
     lastAutoSavedAt?: string | null;
     isProjectSaving?: boolean;
     isAutoSaving?: boolean;
+    /** Takes that could not be read at the last save (e.g. offline); kept pending and retried. */
+    pendingTakeCount?: number;
     isProjectLoading?: boolean;
     onSelectProjectFolder?: () => void;
     onSaveProject?: () => void;
@@ -94,6 +96,7 @@ const Header: React.FC<HeaderProps> = ({
     lastAutoSavedAt,
     isProjectSaving,
     isAutoSaving,
+    pendingTakeCount = 0,
     isProjectLoading,
     onSelectProjectFolder,
     onSaveProject,
@@ -147,9 +150,11 @@ const Header: React.FC<HeaderProps> = ({
             ? { label: 'Saving', tone: 'busy' }
             : isAutoSaving
                 ? { label: 'Auto-saving', tone: 'busy' }
-                : projectPath
-                    ? { label: 'Saved', tone: 'ready' }
-                    : { label: 'No folder', tone: 'attention' };
+                : projectPath && pendingTakeCount > 0
+                    ? { label: `${pendingTakeCount} take${pendingTakeCount === 1 ? '' : 's'} pending`, tone: 'attention' }
+                    : projectPath
+                        ? { label: 'Saved', tone: 'ready' }
+                        : { label: 'No folder', tone: 'attention' };
     const themeOptions: Array<{ id: Theme; label: string }> = [
         { id: 'dark', label: 'Dark' },
         { id: 'light', label: 'Light' },
@@ -220,6 +225,21 @@ const Header: React.FC<HeaderProps> = ({
                                     )}
                                     {formattedAutoSavedAt && (
                                         <p className="text-[11px] app-muted mt-0.5">Auto-saved {formattedAutoSavedAt}</p>
+                                    )}
+                                    {projectPath && pendingTakeCount > 0 && (
+                                        <div className="mt-2 flex items-center justify-between gap-2">
+                                            <p className="text-[11px] text-amber-300">
+                                                {pendingTakeCount === 1 ? '1 take is' : `${pendingTakeCount} takes are`} waiting to be saved (could not be read, e.g. offline).
+                                            </p>
+                                            <button
+                                                type="button"
+                                                onClick={() => { onSaveProject?.(); setShowProjectMenu(false); }}
+                                                disabled={isProjectSaving}
+                                                className="text-[11px] font-semibold underline shrink-0"
+                                            >
+                                                Retry now
+                                            </button>
+                                        </div>
                                     )}
                                 </div>
                                 <div className="app-menu__section app-menu__section--list">

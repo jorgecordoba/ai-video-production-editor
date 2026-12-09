@@ -1,5 +1,5 @@
 import type { PrevisState } from '../previs/types.ts';
-import {
+import type {
   ElectronProjectApi,
   AngleMetadata,
   CharacterOutfit,
@@ -27,8 +27,8 @@ import {
   SceneMapState,
   SceneWallState,
 } from '../types';
-import { NamingTokens, renderNamingTemplate } from '../utils/naming';
-import { describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, type SkippedTake } from '../utils/shotTakes';
+import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
+import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, restorePendingTakes, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -119,6 +119,10 @@ type ProjectShotRecord = Omit<
   videoPath?: string | null;
   /** Every take, saved as this shot's own files (shot_NN_video_vK). videoPath is the selected one. */
   videoVersionPaths?: string[];
+  /** Takes that could not be read when saving (e.g. offline): kept by URL and retried on the next save. */
+  pendingVideoVersions?: PendingTake[];
+  /** Set when the shown take is one of the pending ones. */
+  selectedPendingVideoUrl?: string;
   sketchPath?: string | null;
   startFramePath?: string | null;
   endFramePath?: string | null;
@@ -653,7 +657,30 @@ export const initializeProjectFolder = async (folderPath: string) => {
   return api.initFolder({ folderPath });
 };
 
-export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectSnapshot, nameOverride?: string) => {
+/** Thrown when the user cancels a manual save from the unreadable-takes dialog. */
+export class ProjectSaveCancelledError extends Error {
+  constructor() {
+    super('Save cancelled.');
+    this.name = 'ProjectSaveCancelledError';
+  }
+}
+
+export type SaveProjectOptions = {
+  /**
+   * Called before anything is written when some takes could not be read (manual saves).
+   * Without it (autosave) the save goes on: transient failures stay pending, permanent ones are left out.
+   */
+  onTakeFailures?: (failures: SkippedTake[]) => Promise<TakeFailureDecision>;
+};
+
+const isOnline = () => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine);
+
+export const saveProjectToFolder = async (
+  folderPath: string,
+  snapshot: ProjectSnapshot,
+  nameOverride?: string,
+  options: SaveProjectOptions = {},
+): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[] }> => {
   const api = ensureProjectApi();
   const savedAt = new Date().toISOString();
   const projectName = nameOverride || snapshot.storyBible.title || 'Untitled Project';
@@ -664,6 +691,16 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
   // Takes whose media can no longer be read (dead blob: URLs, expired provider links from older
   // projects). They are left out of this save instead of failing the whole project.
   const skippedTakes: SkippedTake[] = [];
+  // Shot records that keep pending takes, so a "remove" decision can drop them before writing.
+  const recordsWithPendingTakes: ProjectShotRecord[] = [];
+  const takeFailure = (shotNumber: number, take: number, url: string, error: unknown): SkippedTake => ({
+    shot: shotNumber,
+    take,
+    url,
+    label: describeTakeUrl(url),
+    reason: error instanceof Error ? error.message : String(error),
+    kind: classifyTakeFailure(url, error, isOnline()),
+  });
   const projectHub: ProjectHubRecord | undefined = snapshot.projectHub
     ? {
       shotPrompts: [],
@@ -1040,6 +1077,9 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
       // removed since then would come back on the next load.
       delete (record as { imageVersionPaths?: unknown }).imageVersionPaths;
       delete (record as { videoVersionPaths?: unknown }).videoVersionPaths;
+      delete record.pendingVideoVersions;
+      delete record.selectedPendingVideoUrl;
+      const pendingTakes: PendingTake[] = [];
       delete (record as { imagePath?: unknown }).imagePath;
       delete (record as { videoPath?: unknown }).videoPath;
 
@@ -1152,28 +1192,46 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
             savedTakePathByUrl.set(takeUrl, path);
           } catch (error) {
             savedPathByTake.push(null);
-            skippedTakes.push({ shot: shot.shot, take: v + 1, url: describeTakeUrl(takeUrl), reason: error instanceof Error ? error.message : String(error) });
+            const failure = takeFailure(shot.shot, v + 1, takeUrl, error);
+            skippedTakes.push(failure);
+            if (failure.kind === 'transient') pendingTakes.push({ url: takeUrl, index: v });
           }
         }
         const selected = videoUrl ? takeList.indexOf(videoUrl) : (shot.selectedVideoIndex ?? takeList.length - 1);
+        if (pendingTakes.some((take) => take.index === selected)) record.selectedPendingVideoUrl = takeList[selected];
         record.videoPath = pickSavedTakePath(savedPathByTake, selected);
         record.selectedVideoIndex = record.videoPath ? record.videoVersionPaths.indexOf(record.videoPath) : undefined;
         if (!record.videoVersionPaths.length) delete (record as { videoVersionPaths?: unknown }).videoVersionPaths;
       } else if (videoUrl) {
-        const { buffer, mime } = await fetchAsset(videoUrl, api);
-        const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
-        const fallbackPath = buildStoryboardVideoPath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_video',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
-        });
-        assets.push({ relativePath: path, data: buffer });
-        record.videoPath = path;
-        savedTakePathByUrl.set(videoUrl, path);
+        try {
+          const { buffer, mime } = await fetchAsset(videoUrl, api);
+          const ext = resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
+          const fallbackPath = buildStoryboardVideoPath(shot.shot, ext);
+          const path = applyNamingTemplate(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_video',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
+          assets.push({ relativePath: path, data: buffer });
+          record.videoPath = path;
+          savedTakePathByUrl.set(videoUrl, path);
+        } catch (error) {
+          const failure = takeFailure(shot.shot, 1, videoUrl, error);
+          skippedTakes.push(failure);
+          if (failure.kind === 'transient') {
+            pendingTakes.push({ url: videoUrl, index: 0 });
+            record.selectedPendingVideoUrl = videoUrl;
+          }
+        }
+      }
+      if (pendingTakes.length) {
+        record.pendingVideoVersions = pendingTakes;
+        recordsWithPendingTakes.push(record);
+      } else {
+        delete record.selectedPendingVideoUrl;
       }
       if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
 
@@ -1345,11 +1403,48 @@ export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectS
     worldGen: snapshot.worldGen,
   };
 
+  let removedTakes: SkippedTake[] = [];
+  if (skippedTakes.length && options.onTakeFailures) {
+    const decision = await options.onTakeFailures(skippedTakes);
+    if (decision === 'cancel') throw new ProjectSaveCancelledError();
+    // Read every asset again: a take that failed may load now.
+    if (decision === 'retry') return saveProjectToFolder(folderPath, snapshot, nameOverride, options);
+    if (decision === 'remove') {
+      for (const record of recordsWithPendingTakes) {
+        delete record.pendingVideoVersions;
+        delete record.selectedPendingVideoUrl;
+      }
+      removedTakes = skippedTakes;
+    }
+  }
+
   await api.saveProject({ folderPath, project: projectFile, assets });
   if (skippedTakes.length) {
-    console.warn('[project] saved without takes that could not be read', skippedTakes);
+    console.warn('[project] saved without takes that could not be read', skippedTakes.map(({ shot, take, label, reason, kind }) => ({ shot, take, label, reason, kind })));
   }
-  return { savedAt, skippedTakes };
+  const pendingTakes = removedTakes.length ? [] : skippedTakes.filter((take) => take.kind === 'transient');
+  return { savedAt, skippedTakes, pendingTakes, removedTakes };
+};
+
+/** The takes of a saved shot: files, plus pending takes kept by URL, with the shown take selected. */
+const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string | null) => string | null | undefined) => {
+  const savedUrl = resolveAssetUrl(shot.videoPath || null) || undefined;
+  const pending = shot.pendingVideoVersions?.filter((take) => take && typeof take.url === 'string') || [];
+  const base = {
+    videoUrl: savedUrl,
+    pendingVideoVersions: undefined,
+    selectedPendingVideoUrl: undefined,
+  };
+  if (!shot.videoVersionPaths?.length && !pending.length) return base;
+  const saved = (shot.videoVersionPaths || []).map((path) => resolveAssetUrl(path)).filter((value): value is string => Boolean(value));
+  const videoVersions = restorePendingTakes(saved, pending);
+  const videoUrl = shot.selectedPendingVideoUrl && videoVersions.includes(shot.selectedPendingVideoUrl) ? shot.selectedPendingVideoUrl : savedUrl;
+  return {
+    ...base,
+    videoUrl,
+    videoVersions: videoVersions.length ? videoVersions : undefined,
+    selectedVideoIndex: videoUrl ? videoVersions.indexOf(videoUrl) : undefined,
+  };
 };
 
 export const loadProjectFromFolder = async (folderPath: string) => {
@@ -1439,12 +1534,10 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           sketchUrl: resolveAssetUrl(shot.sketchPath || null) || undefined,
           startFrameUrl: resolveAssetUrl(shot.startFramePath || null) || undefined,
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
-          videoUrl: resolveAssetUrl(shot.videoPath || null) || undefined,
           runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => resolveAssetUrl(path)),
           // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
-          ...(shot.videoVersionPaths?.length
-            ? { videoVersions: shot.videoVersionPaths.map((path) => resolveAssetUrl(path)).filter((value): value is string => Boolean(value)) }
-            : {}),
+          // Pending takes (unreadable at save time) go back to their places and are retried on save.
+          ...loadShotTakes(shot, resolveAssetUrl),
           voiceoverUrl: resolveAssetUrl(shot.voiceoverPath || null) || undefined,
           motionReferenceUrl: resolveAssetUrl(shot.motionReferencePath || null) || undefined,
           openPoseSourceUrl: resolveAssetUrl(shot.openPoseSourcePath || null) || undefined,

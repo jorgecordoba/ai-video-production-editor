@@ -174,8 +174,10 @@ import {
     writeProjectBinaryFile,
     statProjectAsset,
     collectMediaIntoProject,
+    ProjectSaveCancelledError,
 } from './services/projectService';
-import { describeSkippedTakes } from './utils/shotTakes';
+import { describeSkippedTakes, removeShotTakes, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
+import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
 import {
     generateImageWithFlux,
     editImageWithFlux,
@@ -1087,6 +1089,10 @@ function App() {
     const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
     const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string | null>(null);
     const [isProjectSaving, setIsProjectSaving] = useState(false);
+    /** Manual save waiting for the user to decide about takes that could not be read. */
+    const [takeFailurePrompt, setTakeFailurePrompt] = useState<{ failures: SkippedTake[]; resolve: (decision: TakeFailureDecision) => void } | null>(null);
+    /** Takes saved as pending (unreadable at the last save, e.g. offline); retried on every save. */
+    const [pendingTakeCount, setPendingTakeCount] = useState(0);
     const [isAutoSaving, setIsAutoSaving] = useState(false);
     const [isProjectLoading, setIsProjectLoading] = useState(false);
     const [showDesignSystem, setShowDesignSystem] = useState(false);
@@ -3400,7 +3406,7 @@ function App() {
             setIsProjectSaving(true);
             const collaborationForSave = buildCollaborationForSave();
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
-            const { savedAt, skippedTakes } = await saveProjectToFolder(
+            const { savedAt, skippedTakes, pendingTakes, removedTakes } = await saveProjectToFolder(
                 folderPath,
                 {
                     storyBible,
@@ -3428,7 +3434,13 @@ function App() {
                     costSettings,
                 },
                 savedName,
+                // Agents' saves (throwOnError) don't stop to ask; failed takes stay pending as in autosave.
+                opts?.throwOnError ? {} : {
+                    onTakeFailures: (failures) => new Promise<TakeFailureDecision>((resolve) => setTakeFailurePrompt({ failures, resolve })),
+                },
             );
+            if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));
+            setPendingTakeCount(pendingTakes.length);
             setLastSavedAt(savedAt);
             setProjectName(savedName);
             setLastAutoSavedAt(null);
@@ -3453,6 +3465,10 @@ function App() {
             });
             return { folderPath, savedAt, name: savedName };
         } catch (e) {
+            if (e instanceof ProjectSaveCancelledError) {
+                setProjectSyncStatus(prev => ({ ...prev, message: 'Save cancelled.' }));
+                return null;
+            }
             if (opts?.throwOnError) throw e;
             const msg = e instanceof Error ? e.message : String(e);
             alert(`Project save failed: ${msg}`);
@@ -3506,6 +3522,7 @@ function App() {
         setSceneWallState(null);
         setWorldGenState(null);
         setVideoGenSeed(null);
+        setPendingTakeCount(0);
         projectFileMtimeRef.current = null;
     };
 
@@ -3520,7 +3537,7 @@ function App() {
         setIsAutoSaving(true);
         try {
             const collaborationForSave = buildCollaborationForSave();
-            const { savedAt, skippedTakes } = await saveProjectToFolder(
+            const { savedAt, skippedTakes, pendingTakes } = await saveProjectToFolder(
                 projectPath,
                 {
                     storyBible,
@@ -3551,6 +3568,7 @@ function App() {
             );
             lastAutoSaveRef.current = Date.now();
             setLastAutoSavedAt(savedAt);
+            setPendingTakeCount(pendingTakes.length);
             suppressAutosaveRef.current = true;
             setProjectCollaboration(collaborationForSave);
             setProjectSyncStatus(prev => ({
@@ -9279,6 +9297,7 @@ function App() {
                 isProjectLoading={isProjectLoading}
                 onSelectProjectFolder={handleSelectProjectFolder}
                 onSaveProject={handleSaveProject}
+                pendingTakeCount={pendingTakeCount}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
                 user={user}
@@ -9512,6 +9531,16 @@ function App() {
                 uiMode={uiMode}
                 onSelectUIMode={setUiMode}
             />
+
+            {takeFailurePrompt && (
+                <TakeSaveFailuresDialog
+                    failures={takeFailurePrompt.failures}
+                    onDecide={(decision) => {
+                        takeFailurePrompt.resolve(decision);
+                        setTakeFailurePrompt(null);
+                    }}
+                />
+            )}
 
             {(!showOnboarding && showSettings) && (
                 <ApiKeyModal
