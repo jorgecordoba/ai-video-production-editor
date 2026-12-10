@@ -170,4 +170,9 @@ contextBridge.exposeInMainWorld('electron', {
     setup: (payload) => ipcRenderer.invoke('surfaceMaps:setup', payload),
     process: (payload) => ipcRenderer.invoke('surfaceMaps:process', payload),
   },
+  window: {
+    // Windows: after a native alert/confirm/prompt, text fields stop taking focus and keys until
+    // the window is blurred and focused again (Electron bug). The renderer calls this after each one.
+    refocus: () => ipcRenderer.send('window:refocus'),
+  },
 });

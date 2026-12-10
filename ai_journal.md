@@ -573,3 +573,17 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - Harness notes:
   - The E2E profile reopens its last project on start. If that folder is gone, an `alert` blocks every CDP call. Recreate it, or stub `alert` before opening.
   - An earlier `sed` on `rows={4}` also hit a persona textarea; it was restored, and only the RowLimitedGrid prop changed.
+
+## Text fields dead after a native confirm (Windows + Electron) (main, 2026-12-10, local, not pushed)
+- User report: in Storyboard, after the shot tests, they could neither type in the extra-shot textarea nor open the position combo.
+- Not reproduced in dev:
+  - With a temporary copy of the user's project (39 shots, deleted afterwards), real CDP mouse and keyboard input typed into the textarea and changed the combo.
+  - CDP input bypasses OS focus, so it cannot show this bug.
+- Likely cause: the known Electron bug on Windows. After a native `alert`/`confirm`/`prompt`, the page still looks focused, but inputs no longer take the caret or keys until the window is blurred and focused again. Step 4 of the test plan starts with "Delete shot" → `confirm`.
+- Fix:
+  - `ipcMain.on('window:refocus')` in `electron/main.js` does `win.blur(); win.focus(); webContents.focus()`.
+  - Preload exposes `window.electron.window.refocus`.
+  - `src/index.tsx` wraps `window.alert`, `confirm` and `prompt` so every one refocuses when it closes; this covers all 24 call sites.
+  - E2E: the bridge exists, the three functions are wrapped, and calling it raises no error.
+- Pending: the user to confirm on their build. Diagnostic: Alt+Tab away and back; if the fields work again, it was this bug.
+- Checks: tsc 0 errors; npm test 1391 pass / 81 known failures / 1 skipped.

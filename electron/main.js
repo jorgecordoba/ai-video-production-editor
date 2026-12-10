@@ -257,6 +257,16 @@ if (!hasSingleInstanceLock) {
   });
 }
 
+// Windows: after a native alert/confirm/prompt the page keeps showing focus but text fields no
+// longer take the caret or keys (Electron bug). Blurring and focusing the window restores them.
+ipcMain.on('window:refocus', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (!win || win.isDestroyed()) return;
+  win.blur();
+  win.focus();
+  event.sender.focus();
+});
+
 ipcMain.handle('project:selectFolder', async () => {
   const result = await dialog.showOpenDialog({
     properties: ['openDirectory', 'createDirectory'],

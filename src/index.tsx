@@ -43,6 +43,25 @@ window.addEventListener('unhandledrejection', (event) => {
   renderFatalError(event.reason);
 });
 
+// Windows + Electron: after a native alert/confirm/prompt, inputs and textareas stop taking the
+// caret and keys until the window loses and regains focus. Refocus the window after each one.
+const installNativeDialogRefocus = () => {
+  const refocus = (window as unknown as { electron?: { window?: { refocus?: () => void } } }).electron?.window?.refocus;
+  if (typeof refocus !== 'function') return;
+  const wrap = <A extends unknown[], R>(original: (...args: A) => R) => (...args: A): R => {
+    try {
+      return original(...args);
+    } finally {
+      refocus();
+    }
+  };
+  window.alert = wrap(window.alert.bind(window));
+  window.confirm = wrap(window.confirm.bind(window));
+  window.prompt = wrap(window.prompt.bind(window));
+};
+
+installNativeDialogRefocus();
+
 const applyPlatformAttributes = () => {
   const root = document.documentElement;
   const ua = navigator.userAgent.toLowerCase();
