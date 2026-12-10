@@ -541,3 +541,9 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Width sweep from 900 to 2400px in 37px steps: no window errors and no ResizeObserver messages.
   - A synthetic ResizeObserver `ErrorEvent` no longer shows the overlay; the app stays alive.
 - Checks: tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.
+
+## Decision: Library takes keep their own file (2026-12-10)
+- The user attached two Library videos to shot 39. Both takes were saved as their existing `media/videos/<original name>` files, which the Library items also use, and not as `storyboards/shot_39_video_vK`. This is the `fix/take-files` rule: a take that is already a project file stays where it is.
+- The user decided to keep this. Videos must not be duplicated on disk just to give them per-shot names.
+- Only new take data (remote, blob: or data: URLs) gets a `shot_NN_video_vK` file.
+- Saving never deletes, so files from earlier attempts stay in the folder; for example `cassandra_natalia_mp4_library_collect_….mp4`, which nothing references.
