@@ -526,3 +526,18 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - Storyboard keeps its old layout, because every rule is scoped to `--filming`.
 - Project width: `.project-hub__inner` had `max-width: 96rem` and centred itself. The cap is removed, so Project fills the window like Timeline.
 - E2E checked at 2560, 1440 and 1100px (shot with a take, shot without one; max-height 555px = 4 × 129px tile + gaps). tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.
+
+## Fix: ResizeObserver loop on opening a project (main, 2026-12-10, local, not pushed)
+- User report: opening their project (39 shots), the app flickered and then showed "Renderer error: ResizeObserver loop completed with undelivered notifications".
+- Cause:
+  - `RowLimitedGrid` observed the grid itself and wrote the grid's `maxHeight` inside the observer callback. That resized the observed element in the same frame. In addition, the inner scrollbar appearing changed the tile width, then the tile height, then the max-height, in a loop.
+  - The old code also measured badly: in a 40-shot copy, max-height came out as 1892px instead of about 540px.
+- Fix:
+  - Observe only the first tile. Write `maxHeight` in the next `requestAnimationFrame`, and only when the value changes.
+  - `scrollbar-gutter: stable` on the Filming grid, so the scrollbar no longer changes tile width.
+- Hardening (`src/index.tsx`): the global `error` handler replaced the whole app with the fatal overlay for any window error. The ResizeObserver loop warning is benign (the browser delivers the notifications next frame), so it is now logged with `console.warn` and no longer kills the app. Real errors (with `event.error`) still show the overlay.
+- E2E:
+  - Copy of the E2E project with 40 shots (`$TEMP/avpe-e2e-many`): grid 547px tall, 4 rows, scrolls inside.
+  - Width sweep from 900 to 2400px in 37px steps: no window errors and no ResizeObserver messages.
+  - A synthetic ResizeObserver `ErrorEvent` no longer shows the overlay; the app stays alive.
+- Checks: tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.

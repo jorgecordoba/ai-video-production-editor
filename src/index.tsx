@@ -26,7 +26,16 @@ const renderFatalError = (error: unknown) => {
   overlay.textContent = `Renderer error:\n${message}\n\n${stack}`.trim();
 };
 
+// "ResizeObserver loop completed with undelivered notifications" (and the older "loop limit
+// exceeded") is a browser warning, not a failure: the notifications are delivered next frame.
+// It must not replace the whole app with the fatal overlay.
+const BENIGN_ERROR = /^ResizeObserver loop (completed with undelivered notifications|limit exceeded)/;
+
 window.addEventListener('error', (event) => {
+  if (!event.error && BENIGN_ERROR.test(String(event.message || ''))) {
+    console.warn(event.message);
+    return;
+  }
   renderFatalError(event.error || event.message);
 });
 

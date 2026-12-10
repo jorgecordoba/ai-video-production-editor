@@ -19,20 +19,28 @@ const RowLimitedGrid: React.FC<{
   useEffect(() => {
     const grid = ref.current;
     if (!grid) return;
+    // Only the first tile is observed: writing maxHeight on the grid while observing the grid
+    // itself re-triggers the observer ("ResizeObserver loop completed with undelivered notifications").
+    // The write happens in the next frame and only when the value changes.
+    let frame = 0;
     const measure = () => {
       const first = grid.firstElementChild as HTMLElement | null;
-      if (!first) { grid.style.maxHeight = ''; return; }
       const style = getComputedStyle(grid);
       const rowGap = parseFloat(style.rowGap) || 0;
       const padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
-      grid.style.maxHeight = `${Math.ceil(first.offsetHeight * rows + rowGap * (rows - 1) + padding)}px`;
+      const next = first ? `${Math.ceil(first.offsetHeight * rows + rowGap * (rows - 1) + padding)}px` : '';
+      if (grid.style.maxHeight !== next) grid.style.maxHeight = next;
+    };
+    const schedule = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(measure);
     };
     measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(grid);
-    if (grid.firstElementChild) observer.observe(grid.firstElementChild);
-    return () => observer.disconnect();
+    const first = grid.firstElementChild;
+    if (typeof ResizeObserver === 'undefined' || !first) return () => cancelAnimationFrame(frame);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(first);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
   }, [rows, itemCount]);
 
   useEffect(() => {
