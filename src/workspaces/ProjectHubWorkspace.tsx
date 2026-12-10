@@ -142,6 +142,7 @@ import SceneWallWorkspace from './SceneWallWorkspace';
 import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
 import ShotFrameActions from '../components/storyboard/ShotFrameActions';
+import RowLimitedGrid from '../components/filming/RowLimitedGrid';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
@@ -20671,15 +20672,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     </details>
                                 </div>
 
-                                <div className="shot-page">
+                                <div className="shot-page shot-page--filming">
                                     {shotPrompts.length > 0 ? (
                                         filmingVisibleShots.length > 0 ? (
                                             <>
-                                            <div className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}>
-                                                {filmingVisibleShots.map((shot) => (
-                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedFilmingShot?.shot === shot.shot} mode="filming" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={() => setFilmingFocusShot(shot.shot)} />
-                                                ))}
-                                            </div>
+                                            <section className="shot-page__shots" aria-label="Shots" data-testid="filming-shots">
+                                                <div className="shot-page__shots-head">Shots <span>{filmingVisibleShots.length}</span></div>
+                                                <RowLimitedGrid
+                                                    rows={4}
+                                                    activeKey={focusedFilmingShot?.shot ?? null}
+                                                    testId="filming-shots-grid"
+                                                    className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}
+                                                >
+                                                    {filmingVisibleShots.map((shot) => (
+                                                        <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedFilmingShot?.shot === shot.shot} mode="filming" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={() => setFilmingFocusShot(shot.shot)} />
+                                                    ))}
+                                                </RowLimitedGrid>
+                                            </section>
                                             <aside className="shot-page__inspector">
                                             <div className="shot-page__inspector-head">
                                                 <span>{focusedFilmingShot ? `Shot ${formatShotLabel(focusedFilmingShot)}` : 'Inspector'}</span>

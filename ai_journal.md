@@ -509,3 +509,20 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - The S/M/L size control is hidden in narrow windows. That was already the case and is not part of this change.
 - E2E harness note: `onOpenRecentProject` takes a path string. Passing the recent-project object raised a blocking `alert`, which froze every CDP call (this was the earlier "hang").
 - Checks: tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.
+
+## Filming in three bands; Project uses the full window width (main, 2026-12-10, local, not pushed)
+- Filming layout:
+  - The shot panel was a 28rem side column next to the shot grid, and CSS forced the shot card (storyboard | details | take) into a single column. Once a shot had a video, the take ended up squeezed into a narrow strip.
+  - Filming (`shot-page--filming`) is now three bands:
+    - Principal Photography;
+    - a full-width "Shots" box (`data-testid=filming-shots`) whose grid is at most 4 rows tall and scrolls inside;
+    - the shot panel at full width.
+  - New `src/components/filming/RowLimitedGrid.tsx` measures the first tile with a ResizeObserver, so the 4-row limit follows the tile size. It also scrolls the focused shot into view.
+  - With fewer than 4 rows the box is only as tall as its shots (max-height, not a fixed height), so no empty space.
+  - The shot card is full width:
+    - ≥1700px: storyboard 30% | controls | take, in three columns;
+    - 768–1699px: storyboard and take side by side, controls below at full width (CSS grid with `display: contents` on the middle wrapper, no JSX change);
+    - videos use `object-fit: contain`.
+  - Storyboard keeps its old layout, because every rule is scoped to `--filming`.
+- Project width: `.project-hub__inner` had `max-width: 96rem` and centred itself. The cap is removed, so Project fills the window like Timeline.
+- E2E checked at 2560, 1440 and 1100px (shot with a take, shot without one; max-height 555px = 4 × 129px tile + gaps). tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.
