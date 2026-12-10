@@ -15,7 +15,7 @@ import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, re
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, scenePosition } from '../utils/shotEditing';
+import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
 import {
@@ -4628,7 +4628,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [relightIsRunning, setRelightIsRunning] = useState(false);
     const [activeAngleShotId, setActiveAngleShotId] = useState<number | null>(null);
     const [extraShotIdea, setExtraShotIdea] = useState('');
-    const [extraShotInsertAfter, setExtraShotInsertAfter] = useState<number>(1);
+    /** Chosen position for "Add Extra Shot" (encodeInsertPosition); empty or stale falls back to a default. */
+    const [extraShotPosition, setExtraShotPosition] = useState<string>('');
     const [extraShotSuggestions, setExtraShotSuggestions] = useState<ReferenceSuggestion[]>([]);
     const [isGeneratingExtraShot, setIsGeneratingExtraShot] = useState(false);
     const [fullResView, setFullResView] = useState<{ url: string; title?: string } | null>(null);
@@ -5085,6 +5086,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const filmingVisibleShots = storyboardVisibleShots;
     const focusedFilmingShot = filmingVisibleShots.find((entry) => entry.shot === filmingFocusShot) || filmingVisibleShots[0] || null;
     const focusedStoryboardShot = storyboardVisibleShots.find((entry) => entry.shot === storyboardFocusShot) || storyboardVisibleShots[0] || null;
+    // "Add Extra Shot" positions: the scene tab's shots only (all scenes under "All"), each scene
+    // with a "start" option so a shot can go first. Default: after the focused shot, else last.
+    const extraShotPositionGroups = useMemo(
+        () => insertPositionGroups(shotPrompts, effectiveSceneNumber, formatShotLabel),
+        [shotPrompts, effectiveSceneNumber, formatShotLabel],
+    );
+    const effectiveExtraShotPosition = useMemo(() => {
+        const values = extraShotPositionGroups.flatMap((group) => group.options.map((option) => option.value));
+        if (values.includes(extraShotPosition)) return extraShotPosition;
+        const focused = focusedStoryboardShot ? encodeInsertPosition({ kind: 'after', shot: focusedStoryboardShot.shot }) : '';
+        return values.includes(focused) ? focused : (values.at(-1) ?? '');
+    }, [extraShotPositionGroups, extraShotPosition, focusedStoryboardShot]);
     const storyboardSceneHasNoLinkedShots = storyboardSceneFilteringAvailable
         && storyboardSceneView === 'selected'
         && storyboardVisibleShots.length === 0;
@@ -5435,15 +5448,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
         return merged;
     };
-
-    useEffect(() => {
-        if (shotPrompts.length === 0) return;
-        setExtraShotInsertAfter(prev => {
-            if (!prev || prev < 1) return shotPrompts.length;
-            if (prev > shotPrompts.length) return shotPrompts.length;
-            return prev;
-        });
-    }, [shotPrompts.length]);
 
     const activeCharacter = activeCharacterSheetId
         ? references.find(ref => ref.id === activeCharacterSheetId && ref.type === 'character')
@@ -10852,11 +10856,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (isGeneratingExtraShot) return;
 
         // Screen order, not shot numbers: numbers are stable ids and need not be contiguous.
-        const afterShot = shotPrompts.find(s => s.shot === extraShotInsertAfter) || screenOrder(shotPrompts).at(-1);
-        const beforeShot = afterShot ? nextInScreenOrder(shotPrompts, afterShot.shot) : null;
-        const inferredSceneNumber = Number.isFinite(afterShot?.sceneNumber)
-            ? Number(afterShot?.sceneNumber)
-            : (Number.isFinite(selectedSceneNumber) ? Number(selectedSceneNumber) : undefined);
+        const position = parseInsertPosition(effectiveExtraShotPosition)
+            ?? { kind: 'after' as const, shot: screenOrder(shotPrompts).at(-1)?.shot ?? 0 };
+        let afterShot: ShotPrompt | null | undefined;
+        let beforeShot: ShotPrompt | null | undefined;
+        let inferredSceneNumber: number | undefined;
+        if (position.kind === 'start') {
+            beforeShot = screenOrder(shotPrompts).find((entry) => Number(entry.sceneNumber) === position.scene) ?? null;
+            afterShot = beforeShot ? previousInScreenOrder(shotPrompts, beforeShot.shot) : null;
+            inferredSceneNumber = position.scene;
+        } else {
+            afterShot = shotPrompts.find(s => s.shot === position.shot) || screenOrder(shotPrompts).at(-1);
+            beforeShot = afterShot ? nextInScreenOrder(shotPrompts, afterShot.shot) : null;
+            inferredSceneNumber = Number.isFinite(afterShot?.sceneNumber)
+                ? Number(afterShot?.sceneNumber)
+                : (Number.isFinite(selectedSceneNumber) ? Number(selectedSceneNumber) : undefined);
+        }
 
         setIsGeneratingExtraShot(true);
         setIsLoading("Generating extra shot...");
@@ -10911,7 +10926,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // The new shot gets the next number never used in this project, so the number we focus is
             // final; nobody else is renumbered (their numbers are referenced by saved frames,
             // reviews, Scene Wall links and Kling slots).
-            const inserted = insertShotAfter(shotPrompts, finalShot, afterShot?.shot ?? null, getHighestShotNumber?.() ?? 0);
+            const target = position.kind === 'start' ? position : { kind: 'after' as const, shot: afterShot?.shot ?? position.shot };
+            const inserted = insertShotAt(shotPrompts, finalShot, target, getHighestShotNumber?.() ?? 0);
 
             setShotPrompts(inserted.shots);
             setActiveInpaintShotId(null);
@@ -10922,7 +10938,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setExtraShotSuggestions([]);
             }
 
-            setExtraShotInsertAfter(inserted.shotNumber);
+            setExtraShotPosition(encodeInsertPosition({ kind: 'after', shot: inserted.shotNumber }));
             setStoryboardFocusShot(inserted.shotNumber);
         } catch (e) {
             handleError(e);
@@ -10956,7 +10972,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (filmingFocusShot === shot.shot) setFilmingFocusShot(neighbour?.shot ?? null);
         if (activeInpaintShotId === shot.shot) setActiveInpaintShotId(null);
         if (activeAngleShotId === shot.shot) setActiveAngleShotId(null);
-        if (extraShotInsertAfter === shot.shot && neighbour) setExtraShotInsertAfter(neighbour.shot);
+        if (extraShotPosition === encodeInsertPosition({ kind: 'after', shot: shot.shot })) {
+            // Keep the same place: after the shot before it in its scene, or the scene's start.
+            const previous = previousInScreenOrder(shotPrompts, shot.shot, { sameScene: true });
+            const scene = Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : null;
+            setExtraShotPosition(previous ? encodeInsertPosition({ kind: 'after', shot: previous.shot }) : scene !== null ? encodeInsertPosition({ kind: 'start', scene }) : '');
+        }
     };
 
     /** Storyboard tile click: plain = focus; Ctrl/⌘ = toggle in the merge selection; Shift = range from the anchor. */
@@ -11000,7 +11021,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (filmingFocusShot !== null && plan.remove.includes(filmingFocusShot)) setFilmingFocusShot(plan.keep);
         if (activeInpaintShotId !== null && plan.remove.includes(activeInpaintShotId)) setActiveInpaintShotId(null);
         if (activeAngleShotId !== null && plan.remove.includes(activeAngleShotId)) setActiveAngleShotId(null);
-        if (plan.remove.includes(extraShotInsertAfter)) setExtraShotInsertAfter(plan.keep);
+        const positionShot = parseInsertPosition(extraShotPosition);
+        if (positionShot?.kind === 'after' && plan.remove.includes(positionShot.shot)) setExtraShotPosition(encodeInsertPosition({ kind: 'after', shot: plan.keep }));
     };
 
     const handleMoveShotToScene = (shot: ShotPrompt, sceneNumber: number | null) => {
@@ -19010,15 +19032,24 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <div className="flex flex-col gap-4">
                                             <div className="flex flex-col lg:flex-row gap-3 items-start">
                                                 <div className="flex items-center gap-2">
-                                                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Insert after</span>
+                                                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Insert</span>
                                                     <select
-                                                        value={extraShotInsertAfter}
-                                                        onChange={(e) => setExtraShotInsertAfter(Number(e.target.value))}
+                                                        value={effectiveExtraShotPosition}
+                                                        onChange={(e) => setExtraShotPosition(e.target.value)}
+                                                        data-testid="extra-shot-position"
+                                                        title="Where the new shot goes"
                                                         className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                                                     >
-                                                        {screenOrder(shotPrompts)
-                                                            .map(shot => (
-                                                                <option key={shot.shot} value={shot.shot}>Shot {formatShotLabel(shot)}</option>
+                                                        {extraShotPositionGroups.length === 1
+                                                            ? extraShotPositionGroups[0].options.map((option) => (
+                                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                                            ))
+                                                            : extraShotPositionGroups.map((group) => (
+                                                                <optgroup key={group.label} label={group.label}>
+                                                                    {group.options.map((option) => (
+                                                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                                                    ))}
+                                                                </optgroup>
                                                             ))}
                                                     </select>
                                                 </div>
@@ -19030,7 +19061,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 />
                                                 <button
                                                     onClick={handleGenerateExtraShot}
-                                                    disabled={isGeneratingExtraShot || !extraShotIdea.trim()}
+                                                    disabled={isGeneratingExtraShot || !extraShotIdea.trim() || !effectiveExtraShotPosition}
+                                                    title={!extraShotIdea.trim() ? 'Describe the extra shot first' : undefined}
+                                                    data-testid="add-extra-shot"
                                                     className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm"
                                                 >
                                                     {isGeneratingExtraShot ? 'Generating...' : 'Add Extra Shot'}
@@ -20679,7 +20712,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             <section className="shot-page__shots" aria-label="Shots" data-testid="filming-shots">
                                                 <div className="shot-page__shots-head">Shots <span>{filmingVisibleShots.length}</span></div>
                                                 <RowLimitedGrid
-                                                    rows={4}
+                                                    rows={3}
                                                     activeKey={focusedFilmingShot?.shot ?? null}
                                                     testId="filming-shots-grid"
                                                     className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}

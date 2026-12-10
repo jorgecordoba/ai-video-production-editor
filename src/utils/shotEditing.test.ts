@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, insertShotAfter, mergeShots, moveShotToScene, moveShotWithinScene, planShotMerge, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
+import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -186,4 +186,35 @@ test('mergeShots keeps the shown take of shots saved by upstream (not in their v
         assert.ok(merged[0].videoVersions?.includes(url), `${url} is kept`);
     }
     assert.equal(merged[0].videoUrl, 'file:///p/shot_01_video.mp4', 'the surviving shot keeps showing its take');
+});
+
+test('insert positions: All lists every scene with a start option; a scene tab lists only that scene', () => {
+    const label = (shot: S) => shot.shotLabel ?? String(shot.shot);
+    const all = insertPositionGroups(base(), null, label);
+    assert.deepEqual(all.map((g) => g.label), ['Scene 1', 'Scene 2', 'No scene']);
+    assert.deepEqual(all[0].options.map((o) => o.value), ['start:1', 'after:1', 'after:2', 'after:3']);
+    assert.deepEqual(all[2].options.map((o) => o.label), ['After shot 6'], 'shots without a scene have no start option');
+    const scene2 = insertPositionGroups(base(), 2, label);
+    assert.deepEqual(scene2.map((g) => g.options.map((o) => o.label)), [['At the start of Scene 2', 'After shot 2.1', 'After shot 2.2']]);
+    assert.deepEqual(insertPositionGroups(base(), 7, label).map((g) => g.options.map((o) => o.value)), [['start:7']], 'an empty scene can still get its first shot');
+});
+
+test('insert positions round-trip and reject junk', () => {
+    assert.deepEqual(parseInsertPosition(encodeInsertPosition({ kind: 'start', scene: 3 })), { kind: 'start', scene: 3 });
+    assert.deepEqual(parseInsertPosition(encodeInsertPosition({ kind: 'after', shot: 12 })), { kind: 'after', shot: 12 });
+    assert.equal(parseInsertPosition('12'), null);
+});
+
+test('insert at the start of a scene puts the new shot first and relabels only that scene', () => {
+    const { shots, shotNumber } = insertShotAt(base(), { shot: 0, tag: 'new' }, { kind: 'start', scene: 2 }, 10);
+    assert.equal(shotNumber, 11);
+    assert.equal(view(shots), '1:1.1 2:1.2 3:1.3 11:2.1 4:2.2 5:2.3 6:-');
+    const first = insertShotAt(base(), { shot: 0 }, { kind: 'start', scene: 1 });
+    assert.equal(view(first.shots).split(' ')[0], '7:1.1', 'the very first shot of the film');
+});
+
+test('insert after delegates to insertShotAfter', () => {
+    const viaAt = insertShotAt(base(), { shot: 0 }, { kind: 'after', shot: 1 });
+    const direct = insertShotAfter(base(), { shot: 0 }, 1);
+    assert.equal(view(viaAt.shots), view(direct.shots));
 });

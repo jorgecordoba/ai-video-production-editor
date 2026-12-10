@@ -111,6 +111,50 @@ export const insertShotAfter = <T extends Shot>(shots: T[], newShot: T, afterSho
     return { shots: relabelScenes([...normalised, inserted], [scene]), shotNumber };
 };
 
+/** Where "Add Extra Shot" puts the new shot: first in a scene, or right after a shot. */
+export type InsertPosition = { kind: 'start'; scene: number } | { kind: 'after'; shot: number };
+
+export const encodeInsertPosition = (position: InsertPosition) =>
+    (position.kind === 'start' ? `start:${position.scene}` : `after:${position.shot}`);
+
+export const parseInsertPosition = (value: string): InsertPosition | null => {
+    const match = /^(start|after):(-?\d+(?:\.\d+)?)$/.exec(value);
+    if (!match) return null;
+    const number = Number(match[2]);
+    return match[1] === 'start' ? { kind: 'start', scene: number } : { kind: 'after', shot: number };
+};
+
+export type InsertPositionGroup = { scene: number | null; label: string; options: Array<{ value: string; label: string }> };
+
+/**
+ * The positions offered for a new shot, grouped by scene in screen order. With a scene given
+ * (a scene tab instead of "All"), only that scene is offered, even when it has no shots yet.
+ * Each scene starts with "At the start of Scene N", so a shot can go first. Shots without a
+ * scene can only be followed (their order comes from the shot number).
+ */
+export const insertPositionGroups = <T extends Shot>(shots: T[], onlyScene: number | null, labelOf: (shot: T) => string): InsertPositionGroup[] => {
+    const ordered = screenOrder(shots);
+    const scenes: Array<number | null> = [];
+    if (onlyScene !== null) scenes.push(onlyScene);
+    else for (const shot of ordered) { const scene = sceneOf(shot); if (!scenes.includes(scene)) scenes.push(scene); }
+    return scenes.map((scene) => {
+        const inScene = ordered.filter((shot) => sceneOf(shot) === scene);
+        const options = inScene.map((shot) => ({ value: encodeInsertPosition({ kind: 'after', shot: shot.shot }), label: `After shot ${labelOf(shot)}` }));
+        if (scene !== null) options.unshift({ value: encodeInsertPosition({ kind: 'start', scene }), label: `At the start of Scene ${scene}` });
+        return { scene, label: scene === null ? 'No scene' : `Scene ${scene}`, options };
+    }).filter((group) => group.options.length > 0);
+};
+
+/** Insert a new shot at a position from insertPositionGroups (same numbering rules as insertShotAfter). */
+export const insertShotAt = <T extends Shot>(shots: T[], newShot: T, position: InsertPosition, highestEver = 0): { shots: T[]; shotNumber: number } => {
+    if (position.kind === 'after') return insertShotAfter(shots, newShot, position.shot, highestEver);
+    const shotNumber = Math.max(nextShotNumber(shots), highestEver + 1);
+    const normalised = relabelScenes(shots, [position.scene]);
+    // Half a step before position 1, then relabel turns it into position 1.
+    const inserted = { ...newShot, shot: shotNumber, sceneNumber: position.scene, sceneShotNumber: 0.5, shotLabel: undefined };
+    return { shots: relabelScenes([...normalised, inserted], [position.scene]), shotNumber };
+};
+
 const unique = <T>(values: T[]) => Array.from(new Set(values));
 const nonEmpty = (value: string | undefined | null): value is string => Boolean(value && value.trim());
 /**

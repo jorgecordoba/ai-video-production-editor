@@ -547,3 +547,29 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - The user decided to keep this. Videos must not be duplicated on disk just to give them per-shot names.
 - Only new take data (remote, blob: or data: URLs) gets a `shot_NN_video_vK` file.
 - Saving never deletes, so files from earlier attempts stay in the folder; for example `cassandra_natalia_mp4_library_collect_….mp4`, which nothing references.
+
+## Storyboard "Add Extra Shot" positions; Filming 3 rows, one shot-panel layout (main, 2026-12-10, local, not pushed)
+- User feedback:
+  - The "Insert after" combo should always be usable, with only "Add Extra Shot" needing a description.
+  - A scene tab should offer only that scene's shots.
+  - There was no way to insert a shot first.
+- The combo is now "Insert" (`data-testid=extra-shot-position`):
+  - Positions come from `insertPositionGroups` (`shotEditing.ts`): "At the start of Scene N" plus "After shot N.M" for each shot. Under "All" they are grouped per scene (`<optgroup>`); in a scene tab only that scene is listed, even when it is empty. Shots without a scene get only "after" options.
+  - Values are `start:<scene>` or `after:<shot>`.
+  - New `insertShotAt` puts a start insert at position 0.5 and then relabels.
+  - The state is `extraShotPosition`. A stale or empty value falls back to "after the focused shot", otherwise the last option.
+  - Delete and merge keep the place (after the previous shot in the scene, or the scene start).
+  - The generation context for a start insert is the shot before in screen order plus the first shot of the scene.
+  - Button (`data-testid=add-extra-shot`): disabled with the title "Describe the extra shot first".
+- The user's "combo unusable until a description is typed" could not be reproduced: in E2E the old select opened and changed with mouse and keys. Found and removed a related bug: an effect clamped the select value to `shotPrompts.length`, which was wrong since shot numbers became stable ids.
+- Filming:
+  - The Shots box is limited to 3 rows.
+  - The shot panel always uses storyboard | take on top with the controls below at full width (from 768px); the 3-column layout for wide screens is removed.
+- Tests: 4 new tests in `shotEditing.test.ts` (groups for All, a scene tab and an empty scene; round-trip; start insert; after delegates). tsc 0 errors; npm test 1391 pass / 81 known failures / 1 skipped.
+- E2E:
+  - All shows 2 groups with start options; Sc2 lists only its own options.
+  - The value changes with an empty description (real mouse and arrow keys); the button stays disabled with its title.
+  - Filming at 2560px: storyboard and take side by side, grid max-height 455px = 3 rows.
+- Harness notes:
+  - The E2E profile reopens its last project on start. If that folder is gone, an `alert` blocks every CDP call. Recreate it, or stub `alert` before opening.
+  - An earlier `sed` on `rows={4}` also hit a persona textarea; it was restored, and only the RowLimitedGrid prop changed.
