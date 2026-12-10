@@ -66,6 +66,8 @@ interface AssetLibraryWorkspaceProps {
   onEditImage?: (asset: LibraryAsset) => void;
   onEditVideo?: (asset: LibraryAsset) => void;
   onAddStockImage?: (item: MediaItem) => void;
+  /** Imports files into the project media (same path as the Edit media bin). */
+  onImportFiles?: (files: FileList) => void | Promise<void>;
 }
 
 type Collection = 'all' | 'image' | 'video' | 'audio' | 'reference' | 'shots' | 'generated' | 'stock' | 'packs' | 'local';
@@ -159,6 +161,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   onEditImage,
   onEditVideo,
   onAddStockImage,
+  onImportFiles,
 }) => {
   const [remoteAssets, setRemoteAssets] = useState<LibraryAsset[]>([]);
   const [search, setSearch] = useState('');
@@ -179,6 +182,19 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const [packStatus, setPackStatus] = useState<string | null>(null);
   const [selectedPackId, setSelectedPackId] = useState(BUILTIN_ASSET_PACKS[0]?.id || '');
   const packImportInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaImportInputRef = useRef<HTMLInputElement | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const importFiles = async (files: FileList | null) => {
+    if (!onImportFiles || !files || files.length === 0) return;
+    setIsImporting(true);
+    try {
+      await onImportFiles(files);
+    } finally {
+      setIsImporting(false);
+    }
+  };
   const gridRef = useRef<HTMLDivElement | null>(null);
 
   const currentAssets = useMemo(() => {
@@ -532,6 +548,14 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             <span className="lib-toolbar__count">{collection === 'local' ? '' : collection === 'stock' ? stockResults.length : collection === 'packs' ? assetPacks.length : filteredAssets.length}</span>
           </div>
           <div className="lib-toolbar__controls">
+            {onImportFiles && (
+              <>
+                <input ref={mediaImportInputRef} type="file" multiple accept="video/*,image/*,audio/*,.exr" className="hidden" data-testid="library-import-input" onChange={(e) => { void importFiles(e.target.files); e.target.value = ''; }} />
+                <button type="button" className="app-button app-secondary text-xs" data-testid="library-import-button" disabled={isImporting} onClick={() => mediaImportInputRef.current?.click()} title="Import video, image or audio files into this project (or drop them on the library)">
+                  <UploadIcon className="w-3.5 h-3.5" /> {isImporting ? 'Importing…' : 'Import media'}
+                </button>
+              </>
+            )}
             {collection !== 'stock' && collection !== 'packs' && collection !== 'local' && (
               <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} className="app-select app-select--compact" aria-label="Sort">
                 <option value="recent">Recent first</option>
@@ -549,14 +573,21 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="lib-content" ref={gridRef} tabIndex={0}>
+        <div
+          className={`lib-content ${isDragOver ? 'lib-content--drop' : ''}`}
+          ref={gridRef}
+          tabIndex={0}
+          onDragOver={onImportFiles ? (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setIsDragOver(true); } } : undefined}
+          onDragLeave={onImportFiles ? (e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setIsDragOver(false); } : undefined}
+          onDrop={onImportFiles ? (e) => { if (e.dataTransfer.files.length === 0) return; e.preventDefault(); setIsDragOver(false); void importFiles(e.dataTransfer.files); } : undefined}
+        >
           {collection === 'local' ? <LocalLibraryPanel density={density} onAdd={onAddStockImage} /> : collection === 'stock' ? renderStock() : collection === 'packs' ? renderPacks() : (
             <>
               {filteredAssets.length === 0 ? (
                 <div className="lib-empty">
                   <ImageIcon className="w-8 h-8 app-muted" />
                   <p className="font-semibold">Nothing here yet</p>
-                  <p className="app-muted text-sm">{search ? 'No assets match your search.' : 'Generate or import media and it shows up here automatically.'}</p>
+                  <p className="app-muted text-sm">{search ? 'No assets match your search.' : (onImportFiles ? 'Generate media, use Import media, or drop files here.' : 'Generate or import media and it shows up here automatically.')}</p>
                 </div>
               ) : (
                 <div className={`lib-grid lib-grid--${density}`}>

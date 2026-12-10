@@ -5662,6 +5662,7 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-toolbar__count { color: var(--app-muted); font-size: 0.76rem; font-weight: 500; }
 .lib-toolbar__controls { display: flex; align-items: center; gap: 0.5rem; }
 .lib-content { min-height: 0; overflow: auto; padding: 1rem; outline: none; }
+.lib-content--drop { box-shadow: inset 0 0 0 2px rgb(var(--app-accent-rgb) / 0.7); background: rgb(var(--app-accent-rgb) / 0.06); border-radius: var(--radius-md); }
 .lib-grid { display: grid; gap: 0.75rem; }
 .lib-grid--small { grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); }
 .lib-grid--medium { grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); }

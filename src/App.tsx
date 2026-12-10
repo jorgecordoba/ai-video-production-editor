@@ -8962,6 +8962,7 @@ function App() {
                         setActiveWorkspace('COMPOSITING');
                     }}
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
+                    onImportFiles={handleAddMedia}
                 />
             );
             case 'IMPORT': return (

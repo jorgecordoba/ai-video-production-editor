@@ -5,6 +5,7 @@
  * the project defaults are kept. The Final prompt is read-only and mirrors what Filming sends.
  */
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ShotPrompt } from '../../types';
 import {
   filmingModelFlags,
@@ -228,7 +229,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
     || settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal' || settings.videoModel === 'magi-2';
   const startFrameUrl = shot.startFrameUrl || shot.imageUrl;
 
-  return (
+  // Rendered on <body>: inside the shot card it sat under the sticky Principal Photography bar.
+  return createPortal(
     <div
       role="dialog"
       aria-label={`Advanced filming settings for shot ${props.shotLabel}`}
@@ -427,7 +429,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           {shot.isFilming ? 'Filming…' : `${shot.videoUrl ? 'Re-Film' : 'Film'} ${settings.videoModel === 'runway-seedance25' && settings.runwayDraft ? 'draft (480p)' : 'shot'}`}
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 };
 

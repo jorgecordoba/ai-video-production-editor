@@ -495,3 +495,17 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - One conflict, in `src/types.ts` `ShotPrompt`: main had added `runwayPendingTasks` and the branch added `lastTakeFileNumber`. Kept both.
 - Checks: `tsc -p tsconfig.build.json` 0 errors; `npm test` 1469 tests, 1387 pass, 81 known failures, 1 skipped. None of the failures are in the save, take or shot-editing tests.
 - The user tests locally before the push.
+
+## Filming Advanced window above the phase bar; Library can import media (main, 2026-12-10, local, not pushed)
+- Advanced window under the bar:
+  - The Filming → Advanced window (`ShotAdvancedWindow`, `fixed z-[200]`) was rendered inside the shot card. Its stacking context sat below the sticky Principal Photography `.phase-bar` (z-index 20), so the bar covered the window.
+  - It is now rendered on `document.body` with `createPortal`.
+  - E2E (sticky bar overlapping the window): all 9 sampled points over the overlap hit the window, and its parent is `<body>`.
+- Library import:
+  - The Library (`AssetLibraryWorkspace`) had no way to import files; "Import pack" only takes pack manifests (JSON).
+  - New "Import media" button in the toolbar, plus drag and drop onto the grid (with a highlight, `.lib-content--drop`). Both go through App `handleAddMedia`, the same import as the Edit media bin: project media, desktop proxy for heavy video, duration and waveform.
+  - Prop `onImportFiles`. The empty-state text mentions it.
+  - E2E: imported `my-clip.mp4` through the file input → the count went from 9 to 10, shown as Video / upload.
+- The S/M/L size control is hidden in narrow windows. That was already the case and is not part of this change.
+- E2E harness note: `onOpenRecentProject` takes a path string. Passing the recent-project object raised a blocking `alert`, which froze every CDP call (this was the earlier "hang").
+- Checks: tsc 0 errors; npm test 1387 pass / 81 known failures / 1 skipped.
