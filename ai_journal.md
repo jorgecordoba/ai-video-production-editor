@@ -587,3 +587,4 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
   - E2E: the bridge exists, the three functions are wrapped, and calling it raises no error.
 - Pending: the user to confirm on their build. Diagnostic: Alt+Tab away and back; if the fields work again, it was this bug.
 - Checks: tsc 0 errors; npm test 1391 pass / 81 known failures / 1 skipped.
+- Confirmed by the user (2026-12-11): on the old build, Alt+Tab brought the fields back. The dialog that triggered it was the one shown on opening the project. With the new build it no longer happens.
