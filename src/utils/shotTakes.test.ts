@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, withVideoVersion } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -159,4 +159,32 @@ test('takeFileNumber reads K from shot_NN_video_vK files', () => {
   assert.equal(takeFileNumber('media/videos/storyboards/shot_05_video_v3_2.mov'), 3);
   assert.equal(takeFileNumber('media/videos/storyboards/shot_05_video.mp4'), 0);
   assert.equal(takeFileNumber('media/videos/library/clip.mp4'), 0);
+});
+
+test('withVideoVersions keeps a shown take missing from videoVersions (upstream projects)', () => {
+  // Upstream saved the shown take only in videoUrl.
+  const shot = { shot: 1, videoUrl: 'old.mp4', videoVersions: ['a.mp4'], selectedVideoIndex: 0 };
+  const next = withVideoVersions(shot, ['p1.mp4', 'p2.mp4', 'a.mp4'], 'p2.mp4');
+  assert.deepEqual(next.videoVersions, ['a.mp4', 'old.mp4', 'p1.mp4', 'p2.mp4']);
+  assert.equal(next.videoUrl, 'p2.mp4');
+  assert.equal(next.selectedVideoIndex, 3);
+  // The selected take is added even when it is not in urls.
+  assert.deepEqual(withVideoVersions({ videoVersions: [] }, [], 'x.mp4').videoVersions, ['x.mp4']);
+});
+
+test('withVideoVersion (upscale) keeps the shown take of an upstream project', () => {
+  const next = withVideoVersion({ videoUrl: 'old.mp4', videoVersions: [] }, 'hd.mp4');
+  assert.deepEqual(next.videoVersions, ['old.mp4', 'hd.mp4']);
+  assert.equal(next.selectedVideoIndex, 1);
+});
+
+test('stepTake walks every take and keeps the upstream shown take in the list', () => {
+  const upstream = { videoUrl: 'old.mp4', videoVersions: ['a.mp4', 'b.mp4'] };
+  assert.equal(shownTakeIndex(upstream), 2);
+  const back = stepTake(upstream, -1);
+  assert.equal(back.videoUrl, 'b.mp4');
+  assert.deepEqual(back.videoVersions, ['a.mp4', 'b.mp4', 'old.mp4']);
+  assert.equal(stepTake(back, 1).videoUrl, 'old.mp4');
+  assert.equal(stepTake(stepTake(back, -1), -1).videoUrl, 'a.mp4', 'clamped at the first take');
+  assert.equal(stepTake(upstream, 1).videoUrl, 'old.mp4', 'clamped at the last take');
 });

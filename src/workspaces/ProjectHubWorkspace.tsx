@@ -147,7 +147,7 @@ import { runFilmingAttempts } from '../utils/filmingAttempts';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
-import { attachLibraryTake } from '../utils/shotTakes';
+import { attachLibraryTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 
@@ -13718,23 +13718,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setShotPrompts((prev) => {
                 const withVideo = prev.map((entry) => {
                     if (entry.shot !== shotNumber) return entry;
-                    const nextVersions = [...(entry.videoVersions || [])];
-                    attemptedUrls.forEach((url) => {
-                        if (!nextVersions.includes(url)) {
-                            nextVersions.push(url);
-                        }
-                    });
+                    // takesOf-based: keeps a shown take that is missing from videoVersions (upstream projects).
+                    const withTakes = withVideoVersions(entry, attemptedUrls, bestAttempt.video.url);
                     const cleanedNotes = (entry.analysisNotes || []).filter((item) => !item.startsWith('Filming Continuity Auto-Refine'));
                     const newDrafts = attemptResults.flatMap(({ video }) => {
                         const taskId = runwayDraftTaskId(video);
                         return taskId ? [{ videoUrl: video.url, taskId, duration: video.duration || normalizedDurationSeconds, createdAt: new Date().toISOString() }] : [];
                     });
                     return {
-                        ...entry,
-                        videoUrl: bestAttempt.video.url,
-                        videoVersions: nextVersions,
+                        ...withTakes,
                         ...(newDrafts.length > 0 ? { runwayDrafts: [...(entry.runwayDrafts || []), ...newDrafts] } : {}),
-                        selectedVideoIndex: nextVersions.indexOf(bestAttempt.video.url),
                         motionPrompt: bestAttempt.promptText,
                         isFilming: false,
                         filmingContinuityRefinedPrompt: bestAttempt.promptText !== originalMotionPrompt ? bestAttempt.promptText : undefined,
@@ -13858,14 +13851,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             ));
             setShotPrompts((prev) => prev.map((entry) => {
                 if (entry.shot !== shotNumber) return entry;
-                const versions = [...(entry.videoVersions || [])];
-                if (!versions.includes(video.url)) versions.push(video.url);
                 return {
-                    ...entry,
+                    ...withVideoVersion(entry, video.url),
                     isUpscalingDraft: false,
-                    videoUrl: video.url,
-                    videoVersions: versions,
-                    selectedVideoIndex: versions.indexOf(video.url),
                     runwayDrafts: (entry.runwayDrafts || []).map((item) => (item.taskId === draft.taskId ? { ...item, upscaledUrl: video.url } : item)),
                 };
             }));
@@ -21269,33 +21257,21 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 </div>
                                                                             );
                                                                         })()}
-                                                                        {(shot.videoVersions?.length ?? 0) > 1 && (
+                                                                        {takesOf(shot).length > 1 && (
                                                                             <div className="absolute top-2 left-2 flex items-center gap-1 bg-black/60 backdrop-blur-md rounded-md border border-white/10 p-0.5 z-10">
                                                                                 <button
-                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => {
-                                                                                        if (s.shot !== shot.shot) return s;
-                                                                                        const versions = s.videoVersions || [];
-                                                                                        const idx = s.selectedVideoIndex ?? versions.length - 1;
-                                                                                        const newIdx = Math.max(0, idx - 1);
-                                                                                        return { ...s, selectedVideoIndex: newIdx, videoUrl: versions[newIdx] };
-                                                                                    }))}
-                                                                                    disabled={(shot.selectedVideoIndex ?? (shot.videoVersions!.length - 1)) === 0}
+                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => (s.shot === shot.shot ? stepTake(s, -1) : s)))}
+                                                                                    disabled={shownTakeIndex(shot) === 0}
                                                                                     className="p-1 hover:text-white text-gray-400 disabled:opacity-30"
                                                                                 >
                                                                                     <ChevronLeftIcon className="w-3 h-3" />
                                                                                 </button>
                                                                                 <span className="text-[9px] font-bold text-gray-300 min-w-[20px] text-center">
-                                                                                    v{(shot.selectedVideoIndex ?? (shot.videoVersions!.length - 1)) + 1}
+                                                                                    v{shownTakeIndex(shot) + 1}
                                                                                 </span>
                                                                                 <button
-                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => {
-                                                                                        if (s.shot !== shot.shot) return s;
-                                                                                        const versions = s.videoVersions || [];
-                                                                                        const idx = s.selectedVideoIndex ?? versions.length - 1;
-                                                                                        const newIdx = Math.min(versions.length - 1, idx + 1);
-                                                                                        return { ...s, selectedVideoIndex: newIdx, videoUrl: versions[newIdx] };
-                                                                                    }))}
-                                                                                    disabled={(shot.selectedVideoIndex ?? (shot.videoVersions!.length - 1)) === shot.videoVersions!.length - 1}
+                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => (s.shot === shot.shot ? stepTake(s, 1) : s)))}
+                                                                                    disabled={shownTakeIndex(shot) === takesOf(shot).length - 1}
                                                                                     className="p-1 hover:text-white text-gray-400 disabled:opacity-30"
                                                                                 >
                                                                                     <ChevronRightIcon className="w-3 h-3" />

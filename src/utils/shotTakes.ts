@@ -20,6 +20,34 @@ export const withVideoVersion = <T extends VideoTakes>(shot: T, url: string): T 
 };
 
 /**
+ * Append several takes (skipping ones already there) and select `selected`. Builds on takesOf,
+ * so a shown take missing from videoVersions (projects saved by upstream) is kept.
+ */
+export const withVideoVersions = <T extends VideoTakes>(shot: T, urls: string[], selected: string): T => {
+  const versions = takesOf(shot);
+  for (const url of [...urls, selected]) if (url && !versions.includes(url)) versions.push(url);
+  return { ...shot, videoUrl: selected, videoVersions: versions, selectedVideoIndex: versions.indexOf(selected) };
+};
+
+/** Index of the shown take in takesOf(shot) (the last one when nothing is shown). */
+export const shownTakeIndex = (shot: VideoTakes) => {
+  const versions = takesOf(shot);
+  const index = shot.videoUrl ? versions.indexOf(shot.videoUrl) : -1;
+  return index >= 0 ? index : Math.max(0, versions.length - 1);
+};
+
+/**
+ * Show the previous (-1) or next (+1) take. Walks takesOf, and stores that list, so a shown take
+ * missing from videoVersions (upstream projects) stays a take instead of being replaced.
+ */
+export const stepTake = <T extends VideoTakes>(shot: T, delta: number): T => {
+  const versions = takesOf(shot);
+  if (!versions.length) return shot;
+  const index = Math.min(versions.length - 1, Math.max(0, shownTakeIndex(shot) + delta));
+  return { ...shot, videoVersions: versions, selectedVideoIndex: index, videoUrl: versions[index] };
+};
+
+/**
  * What to do with a Library video before it becomes a take:
  * - keep: already a file on disk (file:// or a plain path), it survives a reload;
  * - copy: a blob:, data: or remote URL, copy it into the open project folder first;

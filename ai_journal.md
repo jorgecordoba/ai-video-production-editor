@@ -611,7 +611,7 @@ Reviewer's environment and side notes:
    - B. "Save as" calls `setProjectPath` before the save succeeds. A failed or cancelled save leaves the path pointing at the new empty folder, and autosave then writes there.
    - C. While `TakeSaveFailuresDialog` is open, a Runway completion updates the shots, but confirming writes the stale snapshot.
    - Fix: one ref-backed save lock or queue; set the path only after success; rebuild or check the snapshot after the dialog.
-4. [ ] **Re-film or draft upscale drops the shown take of upstream-saved projects.** `ProjectHubWorkspace.tsx` ~13747-13752 and ~13881-13889 copy `[...entry.videoVersions]` instead of using `takesOf(entry)` / `withVideoVersion`. A `videoUrl` that is not in `videoVersions` is lost.
+4. [x] **Re-film or draft upscale drops the shown take of upstream-saved projects.** **DONE 2026-12-11, see "Review #4" below.** `ProjectHubWorkspace.tsx` ~13747-13752 and ~13881-13889 copy `[...entry.videoVersions]` instead of using `takesOf(entry)` / `withVideoVersion`. A `videoUrl` that is not in `videoVersions` is lost.
 5. [ ] **A naming template without `{type}` lets `motionReferenceUrl` overwrite a kept take.** `projectService.ts` ~1062-1068, ~1197-1203, ~1260-1274: `reservedTakePaths` are never added to `usedPaths`. Fix: seed `usedPaths` with them.
 6. [ ] **A project folder with `#` (or `?`) breaks `file://` URLs.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
 
@@ -724,3 +724,17 @@ Reviewer's environment and side notes:
   - The same run on the old `App.tsx` did not complete (the harness lost the project after reload), so no live before/after comparison.
   - Save As failure was not tested live.
 - **Harness note:** the profile's last-opened project was `$TEMP/avpe-user-copy` (deleted earlier); it was recreated as a copy of avpe-e2e-project so the app starts without the blocking alert.
+
+### Review #4: re-film, upscale and take arrows keep the upstream shown take (2026-12-11, main, local, not pushed)
+- **Verified by code trace.** Upstream projects keep the shown take in `videoUrl` only. Two places built the list from `[...entry.videoVersions]` and then replaced `videoUrl`, so the old take vanished from the shot and from the next save:
+  - the filming commit (`filmShot`);
+  - `handleUpscaleShotDraft`.
+- **Also found:** the ‹ v › take arrows on the shot card walked only `videoVersions`, so one click dropped that take the same way.
+- **Fix** (in `shotTakes.ts`):
+  - `withVideoVersions(shot, urls, selected)`, built on `takesOf`, used by `filmShot`;
+  - `handleUpscaleShotDraft` now uses `withVideoVersion`;
+  - `shownTakeIndex` and `stepTake` drive the arrows (visible when `takesOf` has more than 1 take, label and disabled state from the shown index).
+- **Left as is:**
+  - `selectShotTake` and the comparison's "select best" set only `videoUrl`, and the index only when the URL is found. They lose nothing.
+  - `projectService` save already merges `videoUrl`.
+- **Tests:** 3 new in `shotTakes.test.ts` (16/16). tsc 0 errors; npm test 1405 pass / 81 known failures / 1 skipped. No live check (needs an upstream-saved project plus a generation).
