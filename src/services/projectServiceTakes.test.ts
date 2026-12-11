@@ -235,3 +235,16 @@ test('a naming template without {type} never lets another shot file overwrite a 
   assert.notEqual(motionPath, saved['/pN'].projectHub.shotPrompts[0].videoVersionPaths[0]);
   assert.equal(disk.get(`/pN/${motionPath}`)?.[0], 9);
 });
+
+test('a project folder with # or ? keeps its takes across save, load and save (review #6)', async () => {
+  const folder = '/Ep #1?draft';
+  remote.set('https://cdn/take.mp4', bytes(4));
+  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn/take.mp4'], videoUrl: 'https://cdn/take.mp4' })]));
+  let shots = await load(folder);
+  assert.deepEqual(await play(shots[0]), [4], 'the loaded take URL points at the file');
+  takeWrites = [];
+  await saveProjectToFolder(folder, snapshot(shots));
+  assert.deepEqual(takeWrites, [], 'the take is recognised as a project file, not copied again');
+  shots = await load(folder);
+  assert.deepEqual(await play(shots[0]), [4]);
+});

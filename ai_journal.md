@@ -613,7 +613,7 @@ Reviewer's environment and side notes:
    - Fix: one ref-backed save lock or queue; set the path only after success; rebuild or check the snapshot after the dialog.
 4. [x] **Re-film or draft upscale drops the shown take of upstream-saved projects.** **DONE 2026-12-11, see "Review #4" below.** `ProjectHubWorkspace.tsx` ~13747-13752 and ~13881-13889 copy `[...entry.videoVersions]` instead of using `takesOf(entry)` / `withVideoVersion`. A `videoUrl` that is not in `videoVersions` is lost.
 5. [x] **A naming template without `{type}` lets `motionReferenceUrl` overwrite a kept take.** **DONE 2026-12-11, see "Review #5" below.** `projectService.ts` ~1062-1068, ~1197-1203, ~1260-1274: `reservedTakePaths` are never added to `usedPaths`. Fix: seed `usedPaths` with them.
-6. [ ] **A project folder with `#` (or `?`) breaks `file://` URLs.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
+6. [x] **A project folder with `#` (or `?`) breaks `file://` URLs.** **DONE 2026-12-12, see "Review #6" below.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
 
 ### Medium
 7. [ ] **The Video workspace does not track pending Runway tasks.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
@@ -748,3 +748,18 @@ Reviewer's environment and side notes:
   - `applyNamingTemplate` is split into `renderTemplatePath` + `ensureUniquePath`. New takes use the rendered path and move on to the next take number when it is taken, instead of getting a `_2` suffix.
 - **Still possible:** a non-take file can still overwrite an unreferenced take file kept on disk for undo, as before. Non-take files rewrite their own path every save, so checking the disk would rename them each time.
 - **Tests:** 1 new in `projectServiceTakes.test.ts` (10/10, plus Runway tasks 1/1). tsc 0 errors; npm test 1406 pass / 81 known failures / 1 skipped.
+
+### Review #6: file:// URLs encode '#' and '?' like Electron main (2026-12-12, main, local, not pushed)
+- **Reproduced in a test:** save, load, then save a project in `/Ep #1?draft`. Old code: the loaded take URL was cut at '#', so the take could not be read or recognised (the test fails).
+- **Fix:**
+  - New `src/utils/fileUrl.ts`:
+    - `filePathToUrl` handles Windows drives, UNC and POSIX paths and encodes each segment exactly like Node's `pathToFileURL` (a test compares both on tricky names: # ? % [ ] ^ | ~ * spaces, accents, UNC);
+    - `trimFolderPath`.
+  - `projectService`:
+    - `toFileUrl` uses them;
+    - `fileUrlToPath` keeps the UNC host (it dropped `//server`).
+  - `shotTakes.projectRelativePath` decodes each segment with `decodeURIComponent` (`decodeURI` leaves %23/%3F).
+- **Left as is (follow-up):** other renderer builders still use `encodeURI`: `mediaBrowserModel.ts`, `setdesign/builderCommands.ts`, `mcp/modules/photoTools.ts`, `photoAiTools.ts`, `soundMediaTools.ts` / `mcp/mediaInput.ts` (raw paths). They are not the project save path.
+- **#10 note:** `toFileUrl` now trims trailing slashes. A same-session test with `/pT/` passed even on old code, because the in-session take registry hides the problem; #10 needs a cross-session check.
+- **Tests:** 4 in `fileUrl.test.ts`, plus 1 save/load test in `projectServiceTakes.test.ts` (fails on old code). tsc 0 errors; npm test 1411 pass / 81 known failures / 1 skipped.
+- **Pending with the user:** do any real project folders contain '#' or '?'?

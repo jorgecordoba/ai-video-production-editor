@@ -203,7 +203,8 @@ export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, reso
 export const projectRelativePath = (url: string, folderUrl: string): string | null => {
   if (!url.startsWith('file:') || !folderUrl || !url.startsWith(`${folderUrl}/`)) return null;
   try {
-    const relative = decodeURI(url.slice(folderUrl.length + 1).split(/[?#]/)[0]);
+    // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
+    const relative = url.slice(folderUrl.length + 1).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');
     return relative && !relative.split('/').includes('..') ? relative : null;
   } catch {
     return null;

@@ -1,4 +1,5 @@
 import type { PrevisState } from '../previs/types.ts';
+import { filePathToUrl, trimFolderPath } from '../utils/fileUrl.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -256,6 +257,8 @@ const resolveNamingTemplate = (templates?: NamingTemplate[]) => {
 const fileUrlToPath = (url: string) => {
   const parsed = new URL(url);
   let filePath = decodeURIComponent(parsed.pathname);
+  // UNC share: file://server/share/x → //server/share/x
+  if (parsed.host) return `//${parsed.host}${filePath}`;
   if (/^\/[A-Za-z]:/.test(filePath)) {
     filePath = filePath.slice(1);
   }
@@ -492,13 +495,10 @@ const resolveProjectFolderPath = (pathValue: string) => {
   return normalized;
 };
 
-const toFileUrl = (rootPath: string, relativePath: string) => {
-  const joined = [rootPath, relativePath].filter(Boolean).join('/');
-  const normalized = joined.replace(/\\/g, '/').replace(/\/{2,}/g, '/');
-  const isWindowsDrive = /^[a-zA-Z]:/.test(normalized);
-  const prefix = isWindowsDrive ? 'file:///' : 'file://';
-  return `${prefix}${encodeURI(normalized)}`;
-};
+// Same encoding as Electron main's pathToFileURL ('#' and '?' in a folder name included).
+const toFileUrl = (rootPath: string, relativePath: string) => (
+  filePathToUrl([trimFolderPath(rootPath), relativePath].filter(Boolean).join('/'))
+);
 
 const ensureUniqueProjectPath = async (api: ElectronProjectApi, folderPath: string, relativePath: string) => {
   if (!api.statProjectPath) {
