@@ -588,3 +588,80 @@ Verified locally: both YAML files parse, and `tsc`, `check:icons` pass. Nothing 
 - Pending: the user to confirm on their build. Diagnostic: Alt+Tab away and back; if the fields work again, it was this bug.
 - Checks: tsc 0 errors; npm test 1391 pass / 81 known failures / 1 skipped.
 - Confirmed by the user (2026-12-11): on the old build, Alt+Tab brought the fields back. The dialog that triggered it was the one shown on opening the project. With the new build it no longer happens.
+
+## Current request and investigation: external code review backlog (2026-12-11)
+
+The user pasted an independent review of `main` at `8c99c7f`. We will go through the items one at a time, with the user, in the order below.
+- **Status of every item: NOT verified by us yet.** The reviewer says each is "verified" (10 reproduction tests, or a code trace). Its repro file (`review-repros.test.ts`) is on the reviewer's Linux machine and is not in this repo.
+- **For each item:** reproduce it here, ideally as a failing test, then fix it, then mark it done in this list with the commit.
+- **Line numbers** are the reviewer's, at `8c99c7f`.
+
+Reviewer's environment and side notes:
+- On Linux: tsc 0 errors, `npm test` 1471 pass / 0 fail / 2 skipped, `build:web` OK. Our 81 failures are Windows/Node 26-specific.
+- `fork/fix/take-files` is already merged (`4bf1129`); the stale remote branch can be deleted.
+
+### High
+1. [ ] **Merge drops paid Runway tasks.** `mergeShots` (`src/utils/shotEditing.ts` ~213-238) spreads the base shot. It never merges `runwayPendingTasks` (or `filmingReferences`) from the shots it removes, so a pending paid task becomes uncollectable. Fix:
+   - concatenate the tasks, deduplicated by `taskId`;
+   - union `filmingReferences` by URL;
+   - make `handleDeleteShot` warn or block when the shot has pending Runway tasks.
+2. [ ] **Filming continuity auto-refine loses a paid attempt.** `ProjectHubWorkspace.tsx` ~13666-13836: `runTrackedRunwayTask` calls `forget()` as soon as attempt 1 finishes and keeps the video only in the local `attemptResults`. If attempt 2 throws, the catch discards `attemptResults`. Fix: attach each finished attempt to the shot (and drop its pending entry in the same update) before the next pass, or keep the results in catch/finally.
+3. [ ] **Save races and Save As** (`App.tsx` ~3399-3572):
+   - A. Manual save and autosave can run at the same time. They pick the same `shot_NN_video_vK` names and race on `project.json` and its `.tmp`.
+   - B. "Save as" calls `setProjectPath` before the save succeeds. A failed or cancelled save leaves the path pointing at the new empty folder, and autosave then writes there.
+   - C. While `TakeSaveFailuresDialog` is open, a Runway completion updates the shots, but confirming writes the stale snapshot.
+   - Fix: one ref-backed save lock or queue; set the path only after success; rebuild or check the snapshot after the dialog.
+4. [ ] **Re-film or draft upscale drops the shown take of upstream-saved projects.** `ProjectHubWorkspace.tsx` ~13747-13752 and ~13881-13889 copy `[...entry.videoVersions]` instead of using `takesOf(entry)` / `withVideoVersion`. A `videoUrl` that is not in `videoVersions` is lost.
+5. [ ] **A naming template without `{type}` lets `motionReferenceUrl` overwrite a kept take.** `projectService.ts` ~1062-1068, ~1197-1203, ~1260-1274: `reservedTakePaths` are never added to `usedPaths`. Fix: seed `usedPaths` with them.
+6. [ ] **A project folder with `#` (or `?`) breaks `file://` URLs.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
+
+### Medium
+7. [ ] **The Video workspace does not track pending Runway tasks.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
+8. [ ] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
+9. [ ] **`filmingReferences` are not saved as project files.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
+10. [ ] **A trailing slash in `folderPath` disables take deduplication.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
+11. [ ] **Collect without a Runway key spins for 20 min.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
+12. [ ] **Credits charged on FAILED/CANCELLED tasks are not recorded.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
+13. [ ] **Undo/redo interferes with `runwayPendingTasks`.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
+14. [ ] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** The paths:
+   - MCP `storyboard_burst_apply_stills` (`src/mcp/modules/storyboardBurstTools.ts` ~299);
+   - Scene Map "Alle ins Storyboard" (`src/shotdesigner/ui/ScenePlanPanels.tsx` ~364-366);
+   - Microdrama (`MicrodramaWorkspace.tsx` ~297-309).
+
+   They report or link the retired number before App reissues it (a dangling Scene Map link). The ref (`App.tsx` ~1045-1059) is updated in an effect. Fix: pass the highest number to these callers, and update the ref synchronously inside `setShotPromptsWithHistory`.
+15. [ ] **Local agent writer** (`electron/agent-writer.js` ~53-96, `electron/local-agents.js` ~183-185, ~314-318):
+   - (a) There is no `initialize` timeout, so a hung `agy acp` holds 15 min and one of the two queue slots.
+   - (b) `stop()` only sends SIGTERM. It needs SIGKILL, or `taskkill /T /F` on Windows for `.cmd` grandchildren, and it never rejects `pending`, so `cancelWrite` does not unblock.
+   - (c) `rmSync(cwd)` right after SIGTERM fails with EBUSY on Windows and leaks `avpe-writer-*` temp folders; `dispose()` does not clean them either.
+   - Text-only hardening, which matches the standing rule:
+     - Claude Code adapter: also pass `persistSession: false` (otherwise every turn writes a session JSONL into `~/.claude/projects/`).
+     - Codex adapter: read-only sandbox, but it still merges `~/.codex/config.toml`, so user MCP servers can run, and it can read files outside cwd.
+   - Proposed fixes: a 15–30 s init timeout; `stop()` rejects pending, escalates the kill, and removes cwd on `close`; cleanup in `dispose()`.
+
+### Low
+16. [ ] `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
+17. [ ] The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
+18. [ ] Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
+19. [ ] Small leaks and polish:
+   - `VoiceWorkspace.tsx` ~414: unrevoked `createObjectURL` on each play.
+   - `characterVoiceService.ts` ~68: caches expiring Runway URLs when the copy fails, and stores UI sample MP3s in the project's `media/audio/`.
+   - `window:refocus` (`electron/main.js` ~262-268) runs on every platform; gate it to `win32`.
+   - `waitForRunwayVoice` (`runwayService.ts` ~539-549) has no transient retry.
+   - `App.tsx` ~729 adds `runwayCreditCostRates` to loaded projects but not `runwayVideoCostRates`.
+
+### Test gaps the reviewer noted (to grow as items are fixed)
+- `projectServiceTakes.test.ts`: only POSIX paths. Add Windows drive paths, UNC, `#`, trailing slashes, naming templates, imageVersions, filmingReferences and concurrent saves.
+- `runwayTaskFlow.test.ts`: covers the service in isolation and misses the workspace flows (auto-refine, merge, Video workspace, missing key, FAILED with credits).
+- No tests for `electron/agent-writer.js` / `local-agents.js`, nor for App save/autosave/Save As, `TakeSaveFailuresDialog`, the voice UI, `ShotAdvancedWindow`, `AttachLibraryVideo` or `api/runway/proxy.js`.
+- `runwayContract.test.ts` line ~123 hardcodes Filming's `10 - frames` cap instead of testing how the Video workspace builds its payload.
+
+### Upstream PR candidates (reviewer's view; decide later, not part of the fixes)
+- Ready-ish:
+  - the collaborative undo fix (`8352624`);
+  - the single-instance lock (`c255be6`) plus the dialog refocus (`81a94bb`, after gating it to win32);
+  - stable shot numbers and shot editing (after #1 and #14);
+  - non-overwriting take files (after #3, #5, #6 and #10);
+  - Runway models, contract tests and task tracking;
+  - the RowLimitedGrid fix;
+  - the `burstCuts.test.ts` ffmpeg fix (`e50800f`).
+- Fork-only: CI and release workflows, the handoff files, the Vercel `api/runway/proxy.js`, `agy acp`, and the layout tweaks (Filming bands, full-width Project) unless discussed upstream first.
