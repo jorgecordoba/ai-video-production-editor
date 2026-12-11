@@ -1,0 +1,35 @@
+/**
+ * Saving a project reads every asset and writes files plus project.json (through one fixed
+ * project.json.tmp). Two saves at once (manual + autosave, Save As + autosave, an agent's save)
+ * race on that temp file and can pick the same new take file name for different takes, so all
+ * saves go through one serial runner.
+ */
+export type SerialRunner = {
+  /** Run `task` after every task queued before it has finished (whether it failed or not). */
+  run: <T>(task: () => Promise<T>) => Promise<T>;
+  /** True while a task runs or waits. */
+  isBusy: () => boolean;
+};
+
+export const createSerialRunner = (): SerialRunner => {
+  let tail: Promise<unknown> = Promise.resolve();
+  let queued = 0;
+  return {
+    run: <T,>(task: () => Promise<T>) => {
+      queued += 1;
+      const result = tail.then(task);
+      const settle = () => { queued -= 1; };
+      tail = result.then(settle, settle);
+      return result;
+    },
+    isBusy: () => queued > 0,
+  };
+};
+
+/**
+ * Which parts of the project state changed while a save ran: the save wrote what it read at the
+ * start, so anything changed since (a Runway result, an edit while the take dialog was open)
+ * still needs saving. Compares by identity, as React state is replaced, never mutated.
+ */
+export const changedSinceSnapshot = (before: Record<string, unknown>, after: Record<string, unknown>): string[] =>
+  Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter((key) => before[key] !== after[key]);

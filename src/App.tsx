@@ -178,6 +178,7 @@ import {
 } from './services/projectService';
 import { describeSkippedTakes, removeShotTakes, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
+import { changedSinceSnapshot, createSerialRunner } from './utils/saveCoordinator';
 import {
     generateImageWithFlux,
     editImageWithFlux,
@@ -3393,56 +3394,87 @@ function App() {
         }));
     }, []);
 
+    // Every save (manual, Save As, autosave, agents) runs through one queue and reads the latest
+    // state when its turn comes: two saves at once raced on project.json.tmp and on new take names.
+    const saveRunnerRef = useRef(createSerialRunner());
+    const saveState = {
+        storyBible,
+        sync: projectSync,
+        references,
+        avatars,
+        shotPrompts,
+        mediaItems,
+        timelineClips,
+        timelineTracks,
+        sequenceMarkers,
+        moduleExtras: mcpExtras,
+        waveformCache,
+        nodeGraph,
+        designCanvas: designCanvasState,
+        setDesign: setDesignState,
+        sceneMap: sceneMapState,
+        previs: previsState,
+        sceneWall: sceneWallState,
+        worldGen: worldGenState,
+        reviewData,
+        namingTemplates,
+        usageLedger,
+        costSettings,
+    };
+    const latestSaveStateRef = useRef(saveState);
+    latestSaveStateRef.current = saveState;
+    const toSaveSnapshot = (state: typeof saveState, collaboration: ReturnType<typeof buildCollaborationForSave>): Parameters<typeof saveProjectToFolder>[1] => {
+        const { shotPrompts: shots, ...rest } = state;
+        return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: highestShotNumberRef.current } };
+    };
+    /** Bumped when state changed while a save ran, so an autosave picks it up afterwards. */
+    const [resaveRequest, setResaveRequest] = useState(0);
+    const requestResaveIfChanged = (state: typeof saveState) => {
+        if (changedSinceSnapshot(state, latestSaveStateRef.current).length) setResaveRequest((value) => value + 1);
+    };
+
     const handleSaveProject = () => saveProjectAt();
 
     /** Save the project; a new project goes to targetFolder (agents) or a folder the user picks. */
     const saveProjectAt = async (targetFolder?: string, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }) => {
-        try {
-            // asNew: "Save as" — write the current project into targetFolder and keep working there.
-            let folderPath = opts?.asNew ? null : projectPath;
-            if (!folderPath) {
+        // asNew: "Save as" — write the current project into targetFolder and keep working there.
+        // The folder is picked before queueing (the dialog must not wait for an autosave).
+        let folderPath = opts?.asNew ? null : projectPath;
+        const isNewFolder = !folderPath;
+        if (!folderPath) {
+            try {
                 folderPath = targetFolder || await selectProjectFolder();
-                if (!folderPath) return null;
-                await initializeProjectFolder(folderPath);
-                setProjectPath(folderPath);
+            } catch (e) {
+                if (opts?.throwOnError) throw e;
+                alert(`Project save failed: ${e instanceof Error ? e.message : String(e)}`);
+                return null;
             }
-            if (opts?.name) setProjectName(opts.name);
+            if (!folderPath) return null;
+        }
+        const targetPath = folderPath;
+        return saveRunnerRef.current.run(() => saveProjectNow(targetPath, isNewFolder, opts));
+    };
+
+    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }) => {
+        try {
+            if (isNewFolder) await initializeProjectFolder(folderPath);
             setIsProjectSaving(true);
             const collaborationForSave = buildCollaborationForSave();
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
+            // The latest state, not this render's: the save may have waited for another one.
+            const stateAtStart = latestSaveStateRef.current;
             const { savedAt, skippedTakes, pendingTakes, removedTakes } = await saveProjectToFolder(
                 folderPath,
-                {
-                    storyBible,
-                    collaboration: collaborationForSave,
-                    sync: projectSync,
-                    references,
-                    avatars,
-                    projectHub: { shotPrompts, lastShotNumber: highestShotNumberRef.current },
-                    mediaItems,
-                    timelineClips,
-                    timelineTracks,
-                    sequenceMarkers,
-                    moduleExtras: mcpExtras,
-                    waveformCache,
-                    nodeGraph,
-                    designCanvas: designCanvasState,
-                    setDesign: setDesignState,
-                    sceneMap: sceneMapState,
-                    previs: previsState,
-                    sceneWall: sceneWallState,
-                    worldGen: worldGenState,
-                    reviewData,
-                    namingTemplates,
-                    usageLedger,
-                    costSettings,
-                },
+                toSaveSnapshot(stateAtStart, collaborationForSave),
                 savedName,
                 // Agents' saves (throwOnError) don't stop to ask; failed takes stay pending as in autosave.
                 opts?.throwOnError ? {} : {
                     onTakeFailures: (failures) => new Promise<TakeFailureDecision>((resolve) => setTakeFailurePrompt({ failures, resolve })),
                 },
             );
+            // Only now does the project live in the new folder (Save As / first save): a failed or
+            // cancelled save leaves the app on its previous folder.
+            if (isNewFolder) setProjectPath(folderPath);
             if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));
             setPendingTakeCount(pendingTakes.length);
             setLastSavedAt(savedAt);
@@ -3467,6 +3499,7 @@ function App() {
                 projectGroup: storyBible.projectGroup,
                 projectSubgroup: storyBible.projectSubgroup,
             });
+            requestResaveIfChanged(stateAtStart);
             return { folderPath, savedAt, name: savedName };
         } catch (e) {
             if (e instanceof ProjectSaveCancelledError) {
@@ -3533,78 +3566,65 @@ function App() {
     const runAutoSave = useCallback(async () => {
         if (!autosaveSettings.enabled) return;
         if (!projectPath || isProjectSaving || isProjectLoading || isAutoSaving) return;
+        // Another save is running or queued: it re-requests an autosave if state changed meanwhile.
+        if (saveRunnerRef.current.isBusy()) return;
         if (projectSyncStatus.state === 'incoming') return;
         const now = Date.now();
-        if (now - lastAutoSaveRef.current < autosaveSettings.minIntervalMs) {
+        const sinceLast = now - lastAutoSaveRef.current;
+        if (sinceLast < autosaveSettings.minIntervalMs) {
+            // Too soon after the last autosave: try again when allowed instead of dropping the change.
+            if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
+            autosaveTimerRef.current = window.setTimeout(() => { void runAutoSaveRef.current(); }, autosaveSettings.minIntervalMs - sinceLast);
             return;
         }
-        setIsAutoSaving(true);
-        try {
-            const collaborationForSave = buildCollaborationForSave();
-            const { savedAt, skippedTakes, pendingTakes } = await saveProjectToFolder(
-                projectPath,
-                {
-                    storyBible,
-                    collaboration: collaborationForSave,
-                    sync: projectSync,
-                    references,
-                    avatars,
-                    projectHub: { shotPrompts, lastShotNumber: highestShotNumberRef.current },
-                    mediaItems,
-                    timelineClips,
-                    timelineTracks,
-                    sequenceMarkers,
-                    moduleExtras: mcpExtras,
-                    waveformCache,
-                    nodeGraph,
-                    designCanvas: designCanvasState,
-                    setDesign: setDesignState,
-                    sceneMap: sceneMapState,
-                    previs: previsState,
-                    sceneWall: sceneWallState,
-                    worldGen: worldGenState,
-                    reviewData,
-                    namingTemplates,
-                    usageLedger,
-                    costSettings,
-                },
-                projectName || storyBible.title || 'Untitled Project',
-            );
-            lastAutoSaveRef.current = Date.now();
-            setLastAutoSavedAt(savedAt);
-            setPendingTakeCount(pendingTakes.length);
-            suppressAutosaveRef.current = true;
-            setProjectCollaboration(collaborationForSave);
-            setProjectSyncStatus(prev => ({
-                ...prev,
-                state: projectSync.provider ? 'up-to-date' : prev.state,
-                message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Auto-saved to disk.' : prev.message,
-            }));
-            refreshProjectFileMtime(projectPath);
-            if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
-                await pushProjectToCloud(projectPath);
-            }
-            localStorage.setItem(
-                AUTOSAVE_META_KEY,
-                JSON.stringify({
-                    projectPath,
+        const saveFolder = projectPath;
+        await saveRunnerRef.current.run(async () => {
+            setIsAutoSaving(true);
+            try {
+                const collaborationForSave = buildCollaborationForSave();
+                const stateAtStart = latestSaveStateRef.current;
+                const { savedAt, skippedTakes, pendingTakes } = await saveProjectToFolder(
+                    saveFolder,
+                    toSaveSnapshot(stateAtStart, collaborationForSave),
+                    projectName || storyBible.title || 'Untitled Project',
+                );
+                lastAutoSaveRef.current = Date.now();
+                setLastAutoSavedAt(savedAt);
+                setPendingTakeCount(pendingTakes.length);
+                suppressAutosaveRef.current = true;
+                setProjectCollaboration(collaborationForSave);
+                setProjectSyncStatus(prev => ({
+                    ...prev,
+                    state: projectSync.provider ? 'up-to-date' : prev.state,
+                    message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Auto-saved to disk.' : prev.message,
+                }));
+                refreshProjectFileMtime(projectPath);
+                if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
+                    await pushProjectToCloud(projectPath);
+                }
+                localStorage.setItem(
+                    AUTOSAVE_META_KEY,
+                    JSON.stringify({
+                        projectPath,
+                        name: projectName || storyBible.title || 'Untitled Project',
+                        savedAt,
+                    }),
+                );
+                upsertRecentProject({
+                    path: projectPath,
                     name: projectName || storyBible.title || 'Untitled Project',
-                    savedAt,
-                }),
-            );
-            upsertRecentProject({
-                path: projectPath,
-                name: projectName || storyBible.title || 'Untitled Project',
-                lastOpened: new Date().toISOString(),
-                lastSavedAt: savedAt,
-                projectGroup: storyBible.projectGroup,
-                projectSubgroup: storyBible.projectSubgroup,
-            });
-        } catch (e) {
-            console.error('Auto-save failed', e);
-        } finally {
-            setIsAutoSaving(false);
-        }
+                    lastOpened: new Date().toISOString(),
+                    lastSavedAt: savedAt,
+                    projectGroup: storyBible.projectGroup,
+                    projectSubgroup: storyBible.projectSubgroup,
+                });
+                requestResaveIfChanged(stateAtStart);
+            } catch (e) {
+                console.error('Auto-save failed', e);
+            } finally {
+                setIsAutoSaving(false);
+            }
+        });
     }, [
         projectPath,
         storyBible,
@@ -3657,6 +3677,18 @@ function App() {
             runAutoSave();
         }, autosaveSettings.debounceMs);
     }, [projectPath, isProjectSaving, isProjectLoading, isAutoSaving, runAutoSave, autosaveSettings]);
+
+    const runAutoSaveRef = useRef(runAutoSave);
+    runAutoSaveRef.current = runAutoSave;
+
+    // State changed while a save ran (its own scheduling was skipped then): autosave it once the
+    // save flags are down.
+    const handledResaveRef = useRef(0);
+    useEffect(() => {
+        if (resaveRequest <= handledResaveRef.current || isProjectSaving || isAutoSaving) return;
+        handledResaveRef.current = resaveRequest;
+        scheduleAutoSave();
+    }, [resaveRequest, isProjectSaving, isAutoSaving, scheduleAutoSave]);
 
     useEffect(() => {
         if (suppressAutosaveRef.current) {

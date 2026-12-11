@@ -606,7 +606,7 @@ Reviewer's environment and side notes:
    - union `filmingReferences` by URL;
    - make `handleDeleteShot` warn or block when the shot has pending Runway tasks.
 2. [x] **Filming continuity auto-refine loses a paid attempt.** **DONE 2026-12-11, see "Review #2" below.** `ProjectHubWorkspace.tsx` ~13666-13836: `runTrackedRunwayTask` calls `forget()` as soon as attempt 1 finishes and keeps the video only in the local `attemptResults`. If attempt 2 throws, the catch discards `attemptResults`. Fix: attach each finished attempt to the shot (and drop its pending entry in the same update) before the next pass, or keep the results in catch/finally.
-3. [ ] **Save races and Save As** (`App.tsx` ~3399-3572):
+3. [x] **Save races and Save As** (`App.tsx` ~3399-3572): **DONE 2026-12-11, see "Review #3" below.**
    - A. Manual save and autosave can run at the same time. They pick the same `shot_NN_video_vK` names and race on `project.json` and its `.tmp`.
    - B. "Save as" calls `setProjectPath` before the save succeeds. A failed or cancelled save leaves the path pointing at the new empty folder, and autosave then writes there.
    - C. While `TakeSaveFailuresDialog` is open, a Runway completion updates the shots, but confirming writes the stale snapshot.
@@ -698,3 +698,29 @@ Reviewer's environment and side notes:
   - aligned or refine error → stops early.
 - **Not changed here:** the take list still uses `[...entry.videoVersions]`. That is review #4.
 - **Checks:** tsc 0 errors; npm test 1398 pass / 81 known failures / 1 skipped. No live generation was run.
+
+### Review #3: one save at a time; Save As switches folder only on success (2026-12-11, main, local, not pushed)
+- **Verified by code trace:**
+  - `saveProjectAt` never checked `isAutoSaving`.
+  - The autosave timer runs the `runAutoSave` from the render that scheduled it, so its `isProjectSaving` check read a stale `false` when a manual save started during the debounce.
+  - Both write through the single fixed `project.json.tmp` and pick new take names from the same `lastTakeFileNumber`, so the two could collide.
+  - Save As / first save called `setProjectPath(newFolder)` before writing: a failed or cancelled save (take dialog → Cancel) left the app on the new, half-written folder and autosaving there.
+  - An autosave inside `minIntervalMs` returned without rescheduling, and changes made while a save ran (`scheduleAutoSave` skips while flags are up) were never autosaved.
+- **Fix:**
+  - New `src/utils/saveCoordinator.ts`:
+    - `createSerialRunner` (a promise queue; a failure does not block the next; `isBusy`);
+    - `changedSinceSnapshot` (identity diff).
+  - App:
+    - Every save (manual, Save As, autosave, agents through `saveProjectAtRef`) runs through `saveRunnerRef`. The folder picker runs before queueing.
+    - Saves read `latestSaveStateRef` when their turn comes, not their render's closure. One shared `saveState` and `toSaveSnapshot` replace the two duplicated 25-field literals.
+    - `setProjectPath` runs only after `saveProjectToFolder` succeeds.
+    - The autosave is skipped while the runner is busy, and retried after `minIntervalMs` instead of being dropped.
+    - After any save, if the state changed since it started, `resaveRequest` is bumped, and an effect schedules an autosave once the flags are down.
+- **Tests:**
+  - `saveCoordinator.test.ts`, 4 tests: order with 3 saves; a failure does not block and reaches its caller; `isBusy`; the diff.
+  - tsc 0 errors; npm test 1402 pass / 81 known failures / 1 skipped.
+- **E2E (partial):**
+  - Logpoints on `saveProjectToFolder` in the E2E app; two `onSaveProject()` calls at once: start/write/done of the first, then the second (serial).
+  - The same run on the old `App.tsx` did not complete (the harness lost the project after reload), so no live before/after comparison.
+  - Save As failure was not tested live.
+- **Harness note:** the profile's last-opened project was `$TEMP/avpe-user-copy` (deleted earlier); it was recreated as a copy of avpe-e2e-project so the app starts without the blocking alert.
