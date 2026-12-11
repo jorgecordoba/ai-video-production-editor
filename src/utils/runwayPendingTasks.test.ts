@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
 
@@ -54,4 +55,35 @@ test('a task left waiting on a shot that is merged away can still be collected o
   assert.equal(collected.videoUrl, 'file:///p/two.mp4', 'the collected video is the shown take');
   assert.deepEqual(collected.videoVersions, ['file:///p/one.mp4', 'file:///p/two.mp4'], 'the earlier take stays');
   assert.equal(collected.runwayPendingTasks, undefined, 'nothing left pending');
+});
+
+const trackingStore = () => {
+  let tasks: RunwayPendingTask[] = [];
+  return { get: () => tasks, add: (task: RunwayPendingTask) => { tasks = withPendingTask(tasks, task); }, remove: (id: string) => { tasks = withoutPendingTask(tasks, id); } };
+};
+const META = { kind: 'video' as const, duration: 5, model: 'seedance2', draft: false };
+
+test('trackRunwayTask records a task while it runs and forgets it when it finishes', async () => {
+  const store = trackingStore();
+  const result = await trackRunwayTask(META, async (started) => {
+    started({ taskId: 't1', label: 'Seedance 5 s' });
+    assert.deepEqual(store.get().map((task) => task.taskId), ['t1'], 'recorded as soon as Runway accepts it');
+    return 'video';
+  }, store);
+  assert.equal(result, 'video');
+  assert.deepEqual(store.get(), []);
+});
+
+test('trackRunwayTask keeps a task the app stopped waiting for, and forgets one that failed', async () => {
+  const store = trackingStore();
+  await assert.rejects(trackRunwayTask(META, async (started) => {
+    started({ taskId: 'slow', label: 'x' });
+    throw new RunwayTaskStillRunningError('still running', 'slow');
+  }, store), RunwayTaskStillRunningError);
+  assert.deepEqual(store.get().map((task) => ({ id: task.taskId, kind: task.kind, model: task.model })), [{ id: 'slow', kind: 'video', model: 'seedance2' }]);
+  await assert.rejects(trackRunwayTask(META, async (started) => {
+    started({ taskId: 'bad', label: 'x' });
+    throw new Error('moderation');
+  }, store), /moderation/);
+  assert.deepEqual(store.get().map((task) => task.taskId), ['slow'], 'a failed task is not kept');
 });

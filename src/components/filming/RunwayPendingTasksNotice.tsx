@@ -6,6 +6,10 @@ interface RunwayPendingTasksNoticeProps {
     collectingTaskIds: string[];
     onCollect: (taskId: string) => void;
     onForget: (taskId: string) => void;
+    /** overlay: over a shot's video (default); inline: in the page flow (Video workspace). */
+    placement?: 'overlay' | 'inline';
+    /** Where a collected result goes, for the Collect tooltip. */
+    destination?: string;
 }
 
 const startedLabel = (iso: string) => {
@@ -14,12 +18,12 @@ const startedLabel = (iso: string) => {
 };
 
 /**
- * Runway tasks started for a shot whose result was never collected (the app was closed, the
+ * Runway tasks started for a shot (or in the Video workspace) whose result was never collected (the app was closed, the
  * connection dropped or the wait ran out). Runway bills them once started, so collecting the
  * result is better than generating it again.
  */
-export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> = ({ tasks, collectingTaskIds, onCollect, onForget }) => (
-    <div className="absolute bottom-2 left-2 right-2 z-20 flex flex-col gap-1" data-testid="runway-pending-tasks">
+export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> = ({ tasks, collectingTaskIds, onCollect, onForget, placement = 'overlay', destination = 'this shot as a take' }) => (
+    <div className={`${placement === 'overlay' ? 'absolute bottom-2 left-2 right-2 z-20' : ''} flex flex-col gap-1`} data-testid="runway-pending-tasks">
         {tasks.map((task) => {
             const collecting = collectingTaskIds.includes(task.taskId);
             return (
@@ -32,7 +36,7 @@ export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> =
                         type="button"
                         onClick={() => onCollect(task.taskId)}
                         disabled={collecting}
-                        title="Ask Runway for the result and add it to this shot as a take"
+                        title={`Ask Runway for the result and add it to ${destination}`}
                         className="shrink-0 rounded bg-amber-500 text-black font-semibold px-2 py-0.5 hover:bg-amber-400 disabled:opacity-60"
                     >
                         {collecting ? 'Collecting…' : 'Collect'}

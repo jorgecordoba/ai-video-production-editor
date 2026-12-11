@@ -616,7 +616,7 @@ Reviewer's environment and side notes:
 6. [x] **A project folder with `#` (or `?`) breaks `file://` URLs.** **DONE 2026-12-12, see "Review #6" below.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
 
 ### Medium
-7. [ ] **The Video workspace does not track pending Runway tasks.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
+7. [x] **The Video workspace does not track pending Runway tasks.** **DONE 2026-12-12, see "Review #7" below.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
 8. [ ] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
 9. [ ] **`filmingReferences` are not saved as project files.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
 10. [ ] **A trailing slash in `folderPath` disables take deduplication.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
@@ -763,3 +763,31 @@ Reviewer's environment and side notes:
 - **#10 note:** `toFileUrl` now trims trailing slashes. A same-session test with `/pT/` passed even on old code, because the in-session take registry hides the problem; #10 needs a cross-session check.
 - **Tests:** 4 in `fileUrl.test.ts`, plus 1 save/load test in `projectServiceTakes.test.ts` (fails on old code). tsc 0 errors; npm test 1411 pass / 81 known failures / 1 skipped.
 - **Pending with the user:** do any real project folders contain '#' or '?'?
+
+### Review #7: the Video workspace tracks its Runway tasks (2026-12-12, main, local, not pushed)
+- **Verified by code trace:**
+  - `useRunwayVideo.generate` and `enhanceDraft` passed no `onTaskStarted`, so a timed-out Runway task from Video was recorded nowhere.
+  - The timeout message said "collect it later from the shot", but Video has no shot.
+- **Fix:**
+  - `utils/runwayPendingTasks.ts`:
+    - new `trackRunwayTask(meta, run, {add, remove})` (the old `runTrackedRunwayTask` logic: add on start, remove on finish or definite failure, keep on `RunwayTaskStillRunningError`);
+    - `withPendingTask` / `withoutPendingTask`.
+    - ProjectHub's `runTrackedRunwayTask` now calls `trackRunwayTask`.
+  - Project-level `videoRunwayPendingTasks`:
+    - saved, loaded and reset in App;
+    - part of the save state and of the autosave trigger;
+    - stored in project.json only when non-empty.
+  - `useRunwayVideo`:
+    - generate and enhance are tracked;
+    - new `collectTask` (adds the result to the project media; drops the task if it ended without a result; "still not done" otherwise) and `forgetTask` (with a confirm).
+  - `VideoGenerationWorkspace` shows `RunwayPendingTasksNotice` (new props: `placement="inline"`, `destination`) above the status.
+  - Timeout messages now say "Collect, on the shot or in Video".
+- **Tests:**
+  - 2 new for `trackRunwayTask` in `runwayPendingTasks.test.ts` (6/6).
+  - Save/load of `videoRunwayPendingTasks` added to `projectServiceRunwayTasks.test.ts`.
+  - tsc 0 errors; npm test 1413 pass / 81 known failures / 1 skipped.
+- **E2E:**
+  - A task injected through the Video props shows the amber notice in Video (screenshot).
+  - A manual save writes it to project.json.
+  - Forget removes the notice, and the autosave dropped it from project.json in about 20 s.
+  - A real Collect was not run (it needs a real Runway task).

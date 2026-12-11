@@ -48,6 +48,7 @@ import {
     NamingTemplate,
     UsageLedger,
     CostSettings,
+    RunwayPendingTask,
     CostRate,
     UsageKind,
     UsageProvider,
@@ -1062,6 +1063,8 @@ function App() {
     const [namingTemplates, setNamingTemplates] = useState<NamingTemplate[]>([]);
     const [usageLedger, setUsageLedger] = useState<UsageLedger>(INITIAL_USAGE_LEDGER);
     const [costSettings, setCostSettings] = useState<CostSettings>(DEFAULT_COST_SETTINGS);
+    // Runway tasks started in the Video workspace whose result is not collected yet.
+    const [videoRunwayPendingTasks, setVideoRunwayPendingTasks] = useState<RunwayPendingTask[]>([]);
     const [waveformCache, setWaveformCache] = useState<WaveformCache>({});
     const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
     const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);
@@ -3142,6 +3145,7 @@ function App() {
             setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
             setUsageLedger(project.usageLedger ?? INITIAL_USAGE_LEDGER);
             setCostSettings(normalizeCostSettings(project.costSettings));
+            setVideoRunwayPendingTasks(Array.isArray(project.videoRunwayPendingTasks) ? project.videoRunwayPendingTasks : []);
             resetMediaItems(project.mediaItems || []);
             const loadedClips = Array.isArray(project.timelineClips)
                 ? project.timelineClips.map((clip) => {
@@ -3244,6 +3248,7 @@ function App() {
             setProjectSyncStatus({ state: 'idle' });
             setUsageLedger(INITIAL_USAGE_LEDGER);
             setCostSettings(DEFAULT_COST_SETTINGS);
+            setVideoRunwayPendingTasks([]);
             setNodeGraph(null);
             setSetDesignState(null);
             setSceneMapState(null);
@@ -3420,6 +3425,7 @@ function App() {
         namingTemplates,
         usageLedger,
         costSettings,
+        videoRunwayPendingTasks,
     };
     const latestSaveStateRef = useRef(saveState);
     latestSaveStateRef.current = saveState;
@@ -3551,6 +3557,7 @@ function App() {
         setNamingTemplates([]);
         setUsageLedger(INITIAL_USAGE_LEDGER);
         setCostSettings(DEFAULT_COST_SETTINGS);
+        setVideoRunwayPendingTasks([]);
         setNodeGraph(null);
         setDesignCanvasState(null);
         setSetDesignState(null);
@@ -3720,6 +3727,7 @@ function App() {
         previsState,
         sceneWallState,
         worldGenState,
+        videoRunwayPendingTasks,
         autosaveSettings.enabled,
         scheduleAutoSave,
     ]);
@@ -9090,6 +9098,8 @@ function App() {
                     onValidateHostedGeneration={validateHostedGeneration}
                     seedImage={videoGenSeed}
                     onConsumeSeed={() => setVideoGenSeed(null)}
+                    runwayPendingTasks={videoRunwayPendingTasks}
+                    onRunwayPendingTasksChange={setVideoRunwayPendingTasks}
                 />
             );
             case 'SOUND': return (

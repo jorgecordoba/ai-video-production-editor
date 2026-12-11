@@ -249,7 +249,7 @@ export const waitForRunwayTask = async (
         throw new Error(`${label}: Runway has no task ${taskId} (${reason}).`);
       }
       if (!isTransientRunwayError(error)) {
-        throw new RunwayTaskStillRunningError(`${label}: could not check task ${taskId} on Runway (${reason}). It may still be running there; collect it later from the shot instead of generating it again.`, taskId);
+        throw new RunwayTaskStillRunningError(`${label}: could not check task ${taskId} on Runway (${reason}). It may still be running there; collect it later (Collect, on the shot or in Video) instead of generating it again.`, taskId);
       }
       failures += 1;
       const delay = Math.min(interval * 2 ** Math.min(failures, 4), 60_000);
@@ -270,7 +270,7 @@ export const waitForRunwayTask = async (
     await sleep(interval);
     waited += interval;
   }
-  throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: collect it later from the shot instead of generating it again, so you don't pay twice.`, taskId);
+  throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: collect it later (Collect, on the shot or in Video) instead of generating it again, so you don't pay twice.`, taskId);
 };
 
 /** POST a generation and return its task id; errors say which request Runway refused. */

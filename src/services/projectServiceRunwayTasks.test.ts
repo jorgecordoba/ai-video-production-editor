@@ -22,7 +22,10 @@ test('pending Runway tasks survive save and reload', async () => {
     storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
     references: [], avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
     projectHub: { shotPrompts: [shot] },
+    videoRunwayPendingTasks: [{ ...task, taskId: 'video-ws-1' }],
   } as never);
   const loaded = await loadProjectFromFolder('/p');
   assert.deepEqual(loaded.projectHub!.shotPrompts[0].runwayPendingTasks, [task]);
+  // Started in the Video workspace (no shot): kept at project level.
+  assert.deepEqual(loaded.videoRunwayPendingTasks, [{ ...task, taskId: 'video-ws-1' }]);
 });

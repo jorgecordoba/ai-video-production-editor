@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
+import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwayModelOptions } from '../components/RunwayVideoControls';
+import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import {
   generateVideoWithSeedance,
   generateVideoWithWanI2V,
@@ -92,6 +93,9 @@ interface VideoGenerationWorkspaceProps {
   seedImage?: MediaItem | null;
   onConsumeSeed?: () => void;
   productionFormatId?: ProductionFormatId | null;
+  /** Runway tasks started here whose result is not collected yet (saved with the project). */
+  runwayPendingTasks?: RunwayPendingTask[];
+  onRunwayPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
 }
 
 type VideoModelId =
@@ -566,6 +570,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   seedImage,
   onConsumeSeed,
   productionFormatId,
+  runwayPendingTasks,
+  onRunwayPendingTasksChange,
 }) => {
   const uiPrefsScope = useMemo(
     () => buildWorkspaceUiPrefsScope(currentProjectPath, currentProjectName),
@@ -661,7 +667,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const estimatedDurationSeconds = useMemo(() => {
     return normalizedDurationSeconds;
   }, [normalizedDurationSeconds]);
-  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); } });
+  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
     const pricing = VIDEO_MODEL_PRICING[modelId];
@@ -2595,6 +2601,16 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   )}
                   <div className="text-[11px] app-muted mt-1">{generationCostDetail}</div>
                 </div>
+                {runway.pendingTasks.length > 0 && (
+                  <RunwayPendingTasksNotice
+                    tasks={runway.pendingTasks}
+                    collectingTaskIds={runway.collectingTaskIds}
+                    onCollect={(taskId) => { void runway.collectTask(taskId); }}
+                    onForget={runway.forgetTask}
+                    placement="inline"
+                    destination="the project's media"
+                  />
+                )}
                 {status && (
                   <div className="rounded-xl border border-white/8 bg-black/10 px-4 py-3 text-sm text-gray-300">
                     {status}

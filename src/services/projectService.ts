@@ -21,6 +21,7 @@ import type {
   ShotAnnotation,
   UsageLedger,
   CostSettings,
+  RunwayPendingTask,
   DesignCanvasState,
   NodeGraphState,
   SetDesignState,
@@ -54,6 +55,8 @@ type ProjectSnapshot = {
   namingTemplates?: NamingTemplate[];
   usageLedger?: UsageLedger;
   costSettings?: CostSettings;
+  /** Runway tasks started from the Video workspace whose result is not collected yet. */
+  videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
   setDesign?: SetDesignState | null;
@@ -159,6 +162,8 @@ type ProjectFile = {
   namingTemplates?: NamingTemplate[];
   usageLedger?: UsageLedger;
   costSettings?: CostSettings;
+  /** Runway tasks started from the Video workspace whose result is not collected yet. */
+  videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
   setDesign?: SetDesignState | null;
@@ -193,6 +198,8 @@ type ProjectLoadResult = {
   namingTemplates?: NamingTemplate[];
   usageLedger?: UsageLedger;
   costSettings?: CostSettings;
+  /** Runway tasks started from the Video workspace whose result is not collected yet. */
+  videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
   setDesign?: SetDesignState | null;
@@ -1408,6 +1415,7 @@ export const saveProjectToFolder = async (
     namingTemplates: snapshot.namingTemplates,
     usageLedger: snapshot.usageLedger,
     costSettings: snapshot.costSettings,
+    videoRunwayPendingTasks: snapshot.videoRunwayPendingTasks?.length ? snapshot.videoRunwayPendingTasks : undefined,
     nodeGraph: snapshot.nodeGraph,
     designCanvas: snapshot.designCanvas,
     setDesign: snapshot.setDesign,

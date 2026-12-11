@@ -11,7 +11,7 @@ import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type F
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { RunwayTaskStillRunningError } from '../services/runwayService';
-import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask } from '../utils/runwayPendingTasks';
+import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
@@ -13789,24 +13789,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         shotNumber: number,
         meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
         run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
-    ): Promise<T> => {
-        const started: { taskId?: string } = {};
-        const forget = () => {
-            const taskId = started.taskId;
-            if (taskId) setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
-        };
-        try {
-            const result = await run((task) => {
-                started.taskId = task.taskId;
-                setShotPrompts((prev) => addRunwayPendingTask(prev, shotNumber, { ...meta, taskId: task.taskId, label: task.label, startedAt: new Date().toISOString() }));
-            });
-            forget();
-            return result;
-        } catch (taskError) {
-            if (!(taskError instanceof RunwayTaskStillRunningError)) forget();
-            throw taskError;
-        }
-    };
+    ): Promise<T> => trackRunwayTask(meta, run, {
+        add: (task) => setShotPrompts((prev) => addRunwayPendingTask(prev, shotNumber, task)),
+        remove: (taskId) => setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId)),
+    });
 
     const [collectingRunwayTaskIds, setCollectingRunwayTaskIds] = useState<string[]>([]);
 

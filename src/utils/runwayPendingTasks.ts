@@ -1,4 +1,5 @@
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
+import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import { withVideoVersion } from './shotTakes.ts';
 
 /**
@@ -19,6 +20,38 @@ export const removeRunwayPendingTask = (shots: ShotPrompt[], taskId: string): Sh
     const rest = shot.runwayPendingTasks.filter((entry) => entry.taskId !== taskId);
     return { ...shot, runwayPendingTasks: rest.length ? rest : undefined };
   });
+
+/**
+ * Run a Runway task and keep it recorded while its result is unknown: added as soon as Runway
+ * accepts it, removed when it finishes or definitely fails. A task the app stopped waiting for
+ * (RunwayTaskStillRunningError) stays, to be collected later. Used by shots and the Video workspace.
+ */
+export const trackRunwayTask = async <T,>(
+  meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
+  run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
+  store: { add: (task: RunwayPendingTask) => void; remove: (taskId: string) => void },
+  now: () => Date = () => new Date(),
+): Promise<T> => {
+  let startedId: string | undefined;
+  const forget = () => { if (startedId) store.remove(startedId); };
+  try {
+    const result = await run((task) => {
+      startedId = task.taskId;
+      store.add({ ...meta, taskId: task.taskId, label: task.label, startedAt: now().toISOString() });
+    });
+    forget();
+    return result;
+  } catch (error) {
+    if (!(error instanceof RunwayTaskStillRunningError)) forget();
+    throw error;
+  }
+};
+
+/** Project-level pending tasks (Video workspace): add once, remove by id. */
+export const withPendingTask = (tasks: RunwayPendingTask[], task: RunwayPendingTask) =>
+  (tasks.some((entry) => entry.taskId === task.taskId) ? tasks : [...tasks, task]);
+export const withoutPendingTask = (tasks: RunwayPendingTask[], taskId: string) =>
+  tasks.filter((entry) => entry.taskId !== taskId);
 
 /** Is a draft's enhancement to 1080p still waiting to be collected? */
 export const draftEnhancePending = (shot: ShotPrompt, draftTaskId: string) =>

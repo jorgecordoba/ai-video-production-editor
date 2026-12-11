@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
-import type { MediaItem } from '../types';
-import type { RunwayResolution } from '../services/runwayService';
+import type { MediaItem, RunwayPendingTask } from '../types';
+import { RunwayTaskStillRunningError, type RunwayResolution } from '../services/runwayService';
+import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
+import { trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { runwayImageModes, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
   effectiveRunwayResolution,
-  enhanceRunwayDraft,
+  collectRunwayTaskResult,
+  enhanceRunwayDraftTask,
   estimateRunwayCost,
   generateRunwayVideo,
   isRunwayVideoModel,
@@ -45,6 +48,8 @@ export const useRunwayVideo = ({
   setStatus,
   setIsGenerating,
   onAdd,
+  pendingTasks = [],
+  onPendingTasksChange,
 }: {
   modelId: string;
   images: RunwayImageModeState;
@@ -53,7 +58,16 @@ export const useRunwayVideo = ({
   setStatus: (message: string) => void;
   setIsGenerating: (value: boolean) => void;
   onAdd: (item: MediaItem) => void;
+  /** Runway tasks started here whose result is not collected yet (saved with the project). */
+  pendingTasks?: RunwayPendingTask[];
+  onPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
 }) => {
+  const [collectingTaskIds, setCollectingTaskIds] = useState<string[]>([]);
+  // Recorded as soon as Runway accepts a task, so one the app stops waiting for can be collected.
+  const taskStore = {
+    add: (task: RunwayPendingTask) => onPendingTasksChange?.((prev) => withPendingTask(prev, task)),
+    remove: (taskId: string) => onPendingTasksChange?.((prev) => withoutPendingTask(prev, taskId)),
+  };
   const [pickedResolution, setResolution] = useState<RunwayResolution>('720p');
   const [draft, setDraft] = useState(false);
   const [audio, setAudio] = useState(true);
@@ -74,13 +88,23 @@ export const useRunwayVideo = ({
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 
   const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'aspectRatio' | 'duration'>) =>
-    generateRunwayVideo(id, { ...request, imageMode: images.mode, settings, projectPath, onStatus: setStatus });
+    trackRunwayTask(
+      { kind: 'video', duration: request.duration, model: RUNWAY_API_MODEL[id], draft: runwayHasDraft(id) && settings.draft },
+      (onTaskStarted) => generateRunwayVideo(id, { ...request, imageMode: images.mode, settings, projectPath, onStatus: setStatus, onTaskStarted }),
+      taskStore,
+    );
 
   const enhanceDraft = async (item: MediaItem) => {
     setIsGenerating(true);
     setStatus('Enhancing Seedance draft to 1080p…');
     try {
-      const enhanced = await enhanceRunwayDraft(item, projectPath, setStatus);
+      const draftTaskId = item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length);
+      const duration = item.duration || 5;
+      const enhanced = await trackRunwayTask(
+        { kind: 'draft-enhance', duration, draftTaskId },
+        (onTaskStarted) => enhanceRunwayDraftTask(draftTaskId, duration, projectPath, setStatus, onTaskStarted),
+        taskStore,
+      );
       onAdd(enhanced);
       setStatus('Enhanced 1080p video added to the project.');
     } catch (error) {
@@ -90,7 +114,37 @@ export const useRunwayVideo = ({
     }
   };
 
+  /** Ask Runway for a task the app stopped waiting for and add its result to the project. */
+  const collectTask = async (taskId: string) => {
+    const pending = pendingTasks.find((task) => task.taskId === taskId);
+    if (!pending || collectingTaskIds.includes(taskId)) return;
+    setCollectingTaskIds((prev) => [...prev, taskId]);
+    try {
+      const item = await collectRunwayTaskResult(pending, projectPath, setStatus);
+      onAdd(item);
+      taskStore.remove(taskId);
+      setStatus('Runway result collected and added to the project.');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (error instanceof RunwayTaskStillRunningError) {
+        setStatus(`The Runway task is still not done. ${message}`);
+      } else {
+        // The task ended without a result (failed, cancelled or expired): nothing left to collect.
+        taskStore.remove(taskId);
+        setStatus(`Runway task could not be collected: ${message}`);
+      }
+    } finally {
+      setCollectingTaskIds((prev) => prev.filter((id) => id !== taskId));
+    }
+  };
+
+  const forgetTask = (taskId: string) => {
+    if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added.')) return;
+    taskStore.remove(taskId);
+  };
+
   return {
+    pendingTasks, collectingTaskIds, collectTask, forgetTask,
     resolution, setResolution, resolutionOptions,
     draft, setDraft, hasDraft,
     audio, setAudio, hasAudioToggle,
