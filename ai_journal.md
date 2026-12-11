@@ -605,7 +605,7 @@ Reviewer's environment and side notes:
    - concatenate the tasks, deduplicated by `taskId`;
    - union `filmingReferences` by URL;
    - make `handleDeleteShot` warn or block when the shot has pending Runway tasks.
-2. [ ] **Filming continuity auto-refine loses a paid attempt.** `ProjectHubWorkspace.tsx` ~13666-13836: `runTrackedRunwayTask` calls `forget()` as soon as attempt 1 finishes and keeps the video only in the local `attemptResults`. If attempt 2 throws, the catch discards `attemptResults`. Fix: attach each finished attempt to the shot (and drop its pending entry in the same update) before the next pass, or keep the results in catch/finally.
+2. [x] **Filming continuity auto-refine loses a paid attempt.** **DONE 2026-12-11, see "Review #2" below.** `ProjectHubWorkspace.tsx` ~13666-13836: `runTrackedRunwayTask` calls `forget()` as soon as attempt 1 finishes and keeps the video only in the local `attemptResults`. If attempt 2 throws, the catch discards `attemptResults`. Fix: attach each finished attempt to the shot (and drop its pending entry in the same update) before the next pass, or keep the results in catch/finally.
 3. [ ] **Save races and Save As** (`App.tsx` ~3399-3572):
    - A. Manual save and autosave can run at the same time. They pick the same `shot_NN_video_vK` names and race on `project.json` and its `.tmp`.
    - B. "Save as" calls `setProjectPath` before the save succeeds. A failed or cancelled save leaves the path pointing at the new empty folder, and autosave then writes there.
@@ -680,3 +680,21 @@ Reviewer's environment and side notes:
   - merge keeps filming references;
   - in `runwayPendingTasks.test.ts`, merge then `applyCollectedRunwayTask`: the collected video becomes the shown take, the earlier take stays, nothing is left pending.
 - **Checks:** tsc 0 errors; npm test 1394 pass / 81 known failures / 1 skipped. The delete warning text was not exercised in E2E (native confirm).
+
+### Review #2: auto-refine keeps passes already rendered (2026-12-11, main, local, not pushed)
+- **Verified by code trace** (the loop was inline in the 20k-line component and could not be tested as it was):
+  - `renderVideoAttempt` → `runTrackedRunwayTask` calls `forget()` once a Runway task finishes; the video then lived only in the local `attemptResults`.
+  - When pass 2 threw (moderation, timeout, network), the outer `catch` only cleared `isFilming`, so pass 1's video was lost.
+  - This was not Runway-only: the paid pass 1 video was lost the same way with every provider (Veo, Kling, fal…).
+- **Fix:**
+  - The loop moved to `src/utils/filmingAttempts.ts` (`runFilmingAttempts`), with the same behaviour: prepare prompt → render → review → keep best (later wins ties) → refine (stops when aligned, at the last pass, when the refine says no retry or repeats the prompt, or on a refine error).
+  - New rule: once one pass has a video, a failing render no longer throws. It returns the passes so far plus `failure` and `failedPass`. If pass 1 fails, it still throws as before.
+  - `filmShot` commits the kept passes to the shot as usual (best one shown), then shows "continuity pass N failed (…). The K takes already rendered were kept on the shot."
+  - If the failure is `RunwayTaskStillRunningError`, that pass's task stays pending to be collected (unchanged).
+- **Tests:** 4 in `filmingAttempts.test.ts`:
+  - pass 2 fails → take 1 kept, with `failedPass` 2;
+  - pass 1 fails → throws;
+  - 3 passes refine the prompt, best wins and ties go to the later one;
+  - aligned or refine error → stops early.
+- **Not changed here:** the take list still uses `[...entry.videoVersions]`. That is review #4.
+- **Checks:** tsc 0 errors; npm test 1398 pass / 81 known failures / 1 skipped. No live generation was run.

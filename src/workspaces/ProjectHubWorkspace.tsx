@@ -143,6 +143,7 @@ import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSlug
 import BurstScenePanel from '../components/BurstScenePanel';
 import ShotFrameActions from '../components/storyboard/ShotFrameActions';
 import RowLimitedGrid from '../components/filming/RowLimitedGrid';
+import { runFilmingAttempts } from '../utils/filmingAttempts';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
@@ -13657,44 +13658,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
             };
 
-            const attemptResults: Array<{
-                promptText: string;
-                video: MediaItem;
-                review: ShotContinuityReview | null;
-                refinementSummary?: string;
-            }> = [];
-
-            let promptText = shot.filmingContinuityRefinedPrompt?.trim() || originalMotionPrompt;
-            let bestAttemptIndex = -1;
-            const totalAttempts = shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1;
-
-            for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
-                const ratioAwarePrompt = applyFilmingAspectRatioToPrompt(promptText, shot, filming);
-                const renderedVideo = await renderVideoAttempt(ratioAwarePrompt);
-                const review = await reviewVideoAttempt(renderedVideo.url, ratioAwarePrompt);
-                attemptResults.push({
-                    promptText: ratioAwarePrompt,
-                    video: renderedVideo,
-                    review,
-                });
-
-                const currentIndex = attemptResults.length - 1;
-                const currentScore = review?.score ?? -1;
-                const bestScore = bestAttemptIndex >= 0 ? (attemptResults[bestAttemptIndex].review?.score ?? -1) : -1;
-                if (bestAttemptIndex === -1 || currentScore >= bestScore) {
-                    bestAttemptIndex = currentIndex;
-                }
-
-                if (!shouldAutoRefineFilmingContinuity || !review || review.status === 'aligned' || attempt >= totalAttempts) {
-                    break;
-                }
-
-                try {
-                    const refinement = await refineFilmingPromptForContinuity({
+            // Every pass is paid: passes rendered before a later one fails still go to the shot.
+            const attemptsRun = await runFilmingAttempts<MediaItem, ShotContinuityReview>({
+                initialPrompt: shot.filmingContinuityRefinedPrompt?.trim() || originalMotionPrompt,
+                totalAttempts: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1,
+                preparePrompt: (prompt) => applyFilmingAspectRatioToPrompt(prompt, shot, filming),
+                render: renderVideoAttempt,
+                review: (video, prompt) => reviewVideoAttempt(video.url, prompt),
+                refine: (currentPrompt, review) => {
+                    return refineFilmingPromptForContinuity({
                         script: storyBible.script,
                         projectTitle: storyBible.title,
                         projectStyle: storyBible.selectedStyle,
-                        currentPrompt: promptText,
+                        currentPrompt,
                         shot: {
                             shot: shot.shot,
                             description: shot.description,
@@ -13725,18 +13701,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             : null,
                         review,
                     });
-
-                    attemptResults[currentIndex].refinementSummary = refinement.summary;
-                    const nextPrompt = refinement.refinedPrompt?.trim();
-                    if (!refinement.shouldRetry || !nextPrompt || nextPrompt === promptText.trim()) {
-                        break;
-                    }
-                    promptText = nextPrompt;
-                } catch (refinementError) {
-                    console.warn(`Filming continuity auto-refine failed for shot ${shotNumber}.`, refinementError);
-                    break;
-                }
-            }
+                },
+                onRefineError: (refinementError) => console.warn(`Filming continuity auto-refine failed for shot ${shotNumber}.`, refinementError),
+            });
+            const attemptResults = attemptsRun.attempts;
+            const bestAttemptIndex = attemptsRun.bestIndex;
 
             const bestAttempt = attemptResults[Math.max(0, bestAttemptIndex)];
             const attemptedUrls = attemptResults.map((entry) => entry.video.url);
@@ -13789,6 +13758,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 } else {
                     pushUiStatus(`Shot ${formatShotLabel(shot)} ran ${attemptResults.length} filmed continuity passes.`);
                 }
+            }
+            if (attemptsRun.failure !== undefined) {
+                const failure = attemptsRun.failure;
+                const msg = failure instanceof Error ? failure.message : String(failure);
+                const kept = attemptResults.length;
+                setError(`Shot ${formatShotLabel(shot)}: continuity pass ${attemptsRun.failedPass} failed (${msg}). The ${kept} take${kept === 1 ? '' : 's'} already rendered ${kept === 1 ? 'was' : 'were'} kept on the shot.`);
             }
         } catch (e) {
             console.error(e);
