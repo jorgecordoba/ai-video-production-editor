@@ -601,7 +601,7 @@ Reviewer's environment and side notes:
 - `fork/fix/take-files` is already merged (`4bf1129`); the stale remote branch can be deleted.
 
 ### High
-1. [ ] **Merge drops paid Runway tasks.** `mergeShots` (`src/utils/shotEditing.ts` ~213-238) spreads the base shot. It never merges `runwayPendingTasks` (or `filmingReferences`) from the shots it removes, so a pending paid task becomes uncollectable. Fix:
+1. [x] **Merge drops paid Runway tasks.** **DONE 2026-12-11, see "Review #1" below.** `mergeShots` (`src/utils/shotEditing.ts` ~213-238) spreads the base shot. It never merges `runwayPendingTasks` (or `filmingReferences`) from the shots it removes, so a pending paid task becomes uncollectable. Fix:
    - concatenate the tasks, deduplicated by `taskId`;
    - union `filmingReferences` by URL;
    - make `handleDeleteShot` warn or block when the shot has pending Runway tasks.
@@ -665,3 +665,18 @@ Reviewer's environment and side notes:
   - the RowLimitedGrid fix;
   - the `burstCuts.test.ts` ffmpeg fix (`e50800f`).
 - Fork-only: CI and release workflows, the handoff files, the Vercel `api/runway/proxy.js`, `agy acp`, and the layout tweaks (Filming bands, full-width Project) unless discussed upstream first.
+
+### Review #1: merge kept paid Runway tasks (2026-12-11, main, local, not pushed)
+- **Verified first** with failing tests in `shotEditing.test.ts`:
+  - pending tasks `['a']` on shot 1 and `['b','a']` on shot 2 → after the merge, only `['a']` was left;
+  - `filmingReferences` of the removed shot were also lost.
+- **Real-world case:** a task the app stopped waiting for (20-min timeout, app closed). That shot is not busy, so it could be merged or deleted. A shot that is still filming cannot be merged or deleted (`isShotBusy`), so live generations were never at risk.
+- **Fix in `mergeShots`:**
+  - `runwayPendingTasks` of all parts are concatenated, deduplicated by `taskId`, and moved to the surviving shot. Its Filming banner (Collect/Forget) works there, because `handleCollectRunwayTask` uses the merged shot's number.
+  - `filmingReferences` are unioned by URL. These are the explicit lists; a shot without a list uses automatic Concept references.
+- **Delete:** when the shot has uncollected Runway tasks, the confirmation now adds a WARNING (already paid; collect first or merge instead). It warns rather than blocks.
+- **Tests (3 new):**
+  - merge keeps pending tasks;
+  - merge keeps filming references;
+  - in `runwayPendingTasks.test.ts`, merge then `applyCollectedRunwayTask`: the collected video becomes the shown take, the earlier take stays, nothing is left pending.
+- **Checks:** tsc 0 errors; npm test 1394 pass / 81 known failures / 1 skipped. The delete warning text was not exercised in E2E (native confirm).

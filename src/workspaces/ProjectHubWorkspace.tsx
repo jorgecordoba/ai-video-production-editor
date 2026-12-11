@@ -10960,8 +10960,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
             takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
         ].filter(Boolean).join(' and ');
+        // Runway tasks still waiting on this shot are paid; once the shot is gone they can no longer be collected.
+        const pendingRunway = shot.runwayPendingTasks?.length || 0;
+        const pendingWarning = pendingRunway
+            ? `\n\nWARNING: this shot still has ${pendingRunway} Runway task${pendingRunway === 1 ? '' : 's'} not collected (already paid). Deleting the shot loses ${pendingRunway === 1 ? 'it' : 'them'}: collect ${pendingRunway === 1 ? 'it' : 'them'} first in Filming, or merge this shot into another one instead.`
+            : '';
         const confirmed = window.confirm(
-            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings it back.`,
+            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings it back.${pendingWarning}`,
         );
         if (!confirmed) return;
         const ordered = screenOrder(shotPrompts);

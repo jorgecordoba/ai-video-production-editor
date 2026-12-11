@@ -218,3 +218,19 @@ test('insert after delegates to insertShotAfter', () => {
     const direct = insertShotAfter(base(), { shot: 0 }, 1);
     assert.equal(view(viaAt.shots), view(direct.shots));
 });
+
+test('merge keeps the Runway tasks still waiting on removed shots (they are already paid)', () => {
+    const task = (taskId: string) => ({ taskId, kind: 'video' as const, label: `Runway ${taskId}`, startedAt: '2026-12-11T10:00:00Z', duration: 5 });
+    const shots = film().map((shot) => (shot.shot === 1 ? { ...shot, runwayPendingTasks: [task('a')] }
+        : shot.shot === 2 ? { ...shot, runwayPendingTasks: [task('b'), task('a')] } : shot));
+    const merged = mergeShots(shots as never[], [1, 2]) as Array<Full & { runwayPendingTasks?: Array<{ taskId: string }> }>;
+    assert.deepEqual(merged.find((shot) => shot.shot === 1)?.runwayPendingTasks?.map((t) => t.taskId), ['a', 'b'], 'both tasks, once each, on the surviving shot');
+});
+
+test('merge keeps the filming reference images of every shot, once per URL', () => {
+    const ref = (id: string, url: string) => ({ id, url, label: id, role: 'other', source: 'upload' });
+    const shots = film().map((shot) => (shot.shot === 1 ? { ...shot, filmingReferences: [ref('x', 'u1')] }
+        : shot.shot === 2 ? { ...shot, filmingReferences: [ref('y', 'u1'), ref('z', 'u2')] } : shot));
+    const merged = mergeShots(shots as never[], [1, 2]) as Array<Full & { filmingReferences?: Array<{ url: string }> }>;
+    assert.deepEqual(merged.find((shot) => shot.shot === 1)?.filmingReferences?.map((r) => r.url), ['u1', 'u2']);
+});

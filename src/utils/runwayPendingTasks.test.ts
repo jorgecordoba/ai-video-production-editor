@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask } from './runwayPendingTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
+import { mergeShots } from './shotEditing.ts';
 
 const shot = (extra: Partial<ShotPrompt> = {}): ShotPrompt => ({ shot: 3, prompt: '', description: '', characters: [], environment: null, ...extra });
 const video: RunwayPendingTask = { taskId: 'task-v', kind: 'video', label: 'Runway Seedance 2.5 image-to-video (draft 480p, 5 s)', startedAt: '2026-12-09T10:00:00.000Z', duration: 5, model: 'seedance2_5', draft: true };
@@ -38,4 +39,19 @@ test('a collected enhancement marks its draft as upscaled; while pending the dra
   assert.equal(after.runwayDrafts?.[0].upscaledUrl, 'hd.mp4');
   assert.equal(after.videoUrl, 'hd.mp4');
   assert.equal(draftEnhancePending(after, 'task-v'), false);
+});
+
+test('a task left waiting on a shot that is merged away can still be collected on the merged shot', () => {
+  const task: RunwayPendingTask = { taskId: 't-2', kind: 'video', label: 'Runway Gen-4.5', startedAt: '2026-12-11T10:00:00Z', duration: 5 };
+  const shots = [
+    { shot: 1, sceneNumber: 1, sceneShotNumber: 1, description: 'a', prompt: 'a', characters: [], environment: null, videoUrl: 'file:///p/one.mp4', videoVersions: ['file:///p/one.mp4'] },
+    { shot: 2, sceneNumber: 1, sceneShotNumber: 2, description: 'b', prompt: 'b', characters: [], environment: null, runwayPendingTasks: [task] },
+  ] as unknown as ShotPrompt[];
+  const merged = mergeShots(shots, [1, 2]);
+  assert.equal(merged.length, 1);
+  assert.deepEqual(merged[0].runwayPendingTasks?.map((entry) => entry.taskId), ['t-2']);
+  const collected = applyCollectedRunwayTask(merged[0], task, { id: 'm', name: 'take', type: 'video', url: 'file:///p/two.mp4', duration: 5 } as never);
+  assert.equal(collected.videoUrl, 'file:///p/two.mp4', 'the collected video is the shown take');
+  assert.deepEqual(collected.videoVersions, ['file:///p/one.mp4', 'file:///p/two.mp4'], 'the earlier take stays');
+  assert.equal(collected.runwayPendingTasks, undefined, 'nothing left pending');
 });

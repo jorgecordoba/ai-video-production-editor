@@ -209,6 +209,16 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         return parts.flatMap((shot) => shot.contextReferences || []).filter((ref) => (seen.has(ref.id) ? false : (seen.add(ref.id), true)));
     })();
     const labels = parts.map((shot) => shot.shotLabel || String(shot.shot));
+    // Runway tasks still waiting on any of the shots are already paid: they move to the merged
+    // shot so they can still be collected there.
+    const runwayPendingTasks = (() => {
+        const seen = new Set<string>();
+        return parts.flatMap((shot) => shot.runwayPendingTasks || []).filter((task) => (seen.has(task.taskId) ? false : (seen.add(task.taskId), true)));
+    })();
+    const filmingReferences = (() => {
+        const seen = new Set<string>();
+        return parts.flatMap((shot) => shot.filmingReferences || []).filter((ref) => (seen.has(ref.url) ? false : (seen.add(ref.url), true)));
+    })();
 
     const merged: T = {
         ...base,
@@ -229,6 +239,8 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         videoVersions: videoVersions.length ? videoVersions : undefined,
         selectedVideoIndex: videoUrl ? videoVersions.indexOf(videoUrl) : undefined,
         runwayDrafts: parts.flatMap((shot) => shot.runwayDrafts || []),
+        runwayPendingTasks: runwayPendingTasks.length ? runwayPendingTasks : undefined,
+        filmingReferences: filmingReferences.length ? filmingReferences : undefined,
         videoReviews: parts.flatMap((shot) => shot.videoReviews || []),
         voiceoverText: joinText((shot) => shot.voiceoverText) || undefined,
         motionPrompt: joinText((shot) => shot.motionPrompt) || undefined,
@@ -236,6 +248,8 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
     };
     if (!merged.runwayDrafts?.length) delete merged.runwayDrafts;
     if (!merged.videoReviews?.length) delete merged.videoReviews;
+    if (!merged.runwayPendingTasks) delete merged.runwayPendingTasks;
+    if (!merged.filmingReferences) delete merged.filmingReferences;
 
     const removed = new Set(plan.remove);
     const rest = shots
