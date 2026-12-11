@@ -219,3 +219,19 @@ test('manual save: cancel writes nothing, remove drops the takes, retry reads th
   assert.deepEqual(retried.pendingTakes.map((take) => take.kind), ['permanent']);
   assert.equal(saved['/pI'].projectHub.shotPrompts[0].videoVersionPaths.length, 2);
 });
+
+test('a naming template without {type} never lets another shot file overwrite a kept take (review #5)', async () => {
+  const template = [{ id: 't', scope: 'project', template: '{name}_v{version}', isDefault: true }];
+  remote.set('https://cdn/take.mp4', bytes(1));
+  remote.set('https://cdn/motion.mp4', bytes(9));
+  await saveProjectToFolder('/pN', { ...snapshot([shot({ videoVersions: ['https://cdn/take.mp4'], videoUrl: 'https://cdn/take.mp4' })]), namingTemplates: template });
+  let shots = await load('/pN');
+  assert.deepEqual(await play(shots[0]), [1]);
+  // The motion reference renders the same name (shot_5, version 1) as the kept take.
+  await saveProjectToFolder('/pN', { ...snapshot([{ ...shots[0], motionReferenceUrl: 'https://cdn/motion.mp4' }]), namingTemplates: template });
+  shots = await load('/pN');
+  assert.deepEqual(await play(shots[0]), [1], 'the take keeps its own bytes');
+  const motionPath = saved['/pN'].projectHub.shotPrompts[0].motionReferencePath;
+  assert.notEqual(motionPath, saved['/pN'].projectHub.shotPrompts[0].videoVersionPaths[0]);
+  assert.equal(disk.get(`/pN/${motionPath}`)?.[0], 9);
+});

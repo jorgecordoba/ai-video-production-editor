@@ -612,7 +612,7 @@ Reviewer's environment and side notes:
    - C. While `TakeSaveFailuresDialog` is open, a Runway completion updates the shots, but confirming writes the stale snapshot.
    - Fix: one ref-backed save lock or queue; set the path only after success; rebuild or check the snapshot after the dialog.
 4. [x] **Re-film or draft upscale drops the shown take of upstream-saved projects.** **DONE 2026-12-11, see "Review #4" below.** `ProjectHubWorkspace.tsx` ~13747-13752 and ~13881-13889 copy `[...entry.videoVersions]` instead of using `takesOf(entry)` / `withVideoVersion`. A `videoUrl` that is not in `videoVersions` is lost.
-5. [ ] **A naming template without `{type}` lets `motionReferenceUrl` overwrite a kept take.** `projectService.ts` ~1062-1068, ~1197-1203, ~1260-1274: `reservedTakePaths` are never added to `usedPaths`. Fix: seed `usedPaths` with them.
+5. [x] **A naming template without `{type}` lets `motionReferenceUrl` overwrite a kept take.** **DONE 2026-12-11, see "Review #5" below.** `projectService.ts` ~1062-1068, ~1197-1203, ~1260-1274: `reservedTakePaths` are never added to `usedPaths`. Fix: seed `usedPaths` with them.
 6. [ ] **A project folder with `#` (or `?`) breaks `file://` URLs.** `toFileUrl` (`projectService.ts` ~495-501, ~256-263) uses `encodeURI`, which does not encode `#`, so `new URL` cuts the path there. Main uses `pathToFileURL` (`%23`), so main and renderer disagree. Fix: encode each segment with `encodeURIComponent`; handle UNC paths. **This also applies to the user's real folders**: check whether any path has `#`.
 
 ### Medium
@@ -738,3 +738,13 @@ Reviewer's environment and side notes:
   - `selectShotTake` and the comparison's "select best" set only `videoUrl`, and the index only when the URL is found. They lose nothing.
   - `projectService` save already merges `videoUrl`.
 - **Tests:** 3 new in `shotTakes.test.ts` (16/16). tsc 0 errors; npm test 1405 pass / 81 known failures / 1 skipped. No live check (needs an upstream-saved project plus a generation).
+
+### Review #5: kept take files are reserved before any other file is named (2026-12-11, main, local, not pushed)
+- **Reproduced in a test:** template `{name}_v{version}`; save a take (`storyboards/shot_5_v1.mp4`), then add a motion reference and save. The motion ref rendered the same name and overwrote the take's bytes (the test read 9 instead of 1).
+- **Cause:** `reservedTakePaths` were never in `usedPaths`, so `ensureUniquePath` handed the kept take's path to other files.
+- **Fix** (`projectService.ts`):
+  - The kept-take reservation now runs before anything is named.
+  - `ensureUniquePath` treats reserved take paths as taken (`isPathTaken`).
+  - `applyNamingTemplate` is split into `renderTemplatePath` + `ensureUniquePath`. New takes use the rendered path and move on to the next take number when it is taken, instead of getting a `_2` suffix.
+- **Still possible:** a non-take file can still overwrite an unreferenced take file kept on disk for undo, as before. Non-take files rewrite their own path every save, so checking the disk would rename them each time.
+- **Tests:** 1 new in `projectServiceTakes.test.ts` (10/10, plus Runway tasks 1/1). tsc 0 errors; npm test 1406 pass / 81 known failures / 1 skipped.

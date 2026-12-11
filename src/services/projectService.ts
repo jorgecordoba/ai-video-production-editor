@@ -717,8 +717,23 @@ export const saveProjectToFolder = async (
     date: savedAt,
   };
 
+  const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
+  const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
+  const newTakeFiles: Array<[string, string]> = [];
+  const keptTakePath = (url: string) => projectRelativePath(url, takeFolderUrl) ?? takeRegistry.get(url) ?? null;
+  const reservedTakePaths = new Set<string>();
+  for (const entry of snapshot.projectHub?.shotPrompts || []) {
+    for (const url of [...(entry.videoVersions || []), entry.videoUrl]) {
+      const kept = url ? keptTakePath(url) : null;
+      if (kept) reservedTakePaths.add(kept);
+    }
+  }
+  // Kept take files are taken before anything else is named: with a naming template without
+  // {type}, a motion reference or frame could otherwise render a take's name and overwrite it.
+  const isPathTaken = (path: string) => usedPaths.has(path) || reservedTakePaths.has(path);
+
   const ensureUniquePath = (path: string) => {
-    if (!usedPaths.has(path)) {
+    if (!isPathTaken(path)) {
       usedPaths.add(path);
       return path;
     }
@@ -728,7 +743,7 @@ export const saveProjectToFolder = async (
     const base = hasExt ? path.slice(0, dotIndex) : path;
     let counter = 2;
     let nextPath = `${base}_${counter}${hasExt ? `.${ext}` : ''}`;
-    while (usedPaths.has(nextPath)) {
+    while (isPathTaken(nextPath)) {
       counter += 1;
       nextPath = `${base}_${counter}${hasExt ? `.${ext}` : ''}`;
     }
@@ -736,9 +751,10 @@ export const saveProjectToFolder = async (
     return nextPath;
   };
 
-  const applyNamingTemplate = (fallbackPath: string, tokens: NamingTokens) => {
+  /** The path a file gets from the naming template, before it is made unique. */
+  const renderTemplatePath = (fallbackPath: string, tokens: NamingTokens) => {
     if (!namingTemplate?.template) {
-      return ensureUniquePath(fallbackPath);
+      return fallbackPath;
     }
     const dotIndex = fallbackPath.lastIndexOf('.');
     const hasExt = dotIndex !== -1 && dotIndex > fallbackPath.lastIndexOf('/');
@@ -747,9 +763,10 @@ export const saveProjectToFolder = async (
     const fallbackBase = hasExt ? fallbackPath.slice(folder.length + 1, dotIndex) : fallbackPath.slice(folder.length + 1);
     const rendered = renderNamingTemplate(namingTemplate.template, tokens);
     const baseName = rendered || sanitizeName(fallbackBase) || fallbackBase;
-    const nextPath = `${folder}/${baseName}${hasExt ? `.${ext}` : ''}`;
-    return ensureUniquePath(nextPath);
+    return `${folder}/${baseName}${hasExt ? `.${ext}` : ''}`;
   };
+
+  const applyNamingTemplate = (fallbackPath: string, tokens: NamingTokens) => ensureUniquePath(renderTemplatePath(fallbackPath, tokens));
 
   for (let i = 0; i < snapshot.mediaItems.length; i++) {
     const item = snapshot.mediaItems[i];
@@ -1054,18 +1071,7 @@ export const saveProjectToFolder = async (
   // Take files: a take that is already a file of this project stays in that file, and a new file
   // never takes a path another take uses or a file that exists on disk (undo may bring its take
   // back). File names are not tied to a take's position, so removing or reordering takes never
-  // makes one take's file overwrite another's.
-  const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
-  const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
-  const newTakeFiles: Array<[string, string]> = [];
-  const keptTakePath = (url: string) => projectRelativePath(url, takeFolderUrl) ?? takeRegistry.get(url) ?? null;
-  const reservedTakePaths = new Set<string>();
-  for (const entry of snapshot.projectHub?.shotPrompts || []) {
-    for (const url of [...(entry.videoVersions || []), entry.videoUrl]) {
-      const kept = url ? keptTakePath(url) : null;
-      if (kept) reservedTakePaths.add(kept);
-    }
-  }
+  // makes one take's file overwrite another's. Kept take paths are reserved up front (reservedTakePaths).
   const takePathExists = async (relativePath: string) => {
     if (!api.statProjectPath) return false;
     try {
@@ -1207,12 +1213,14 @@ export const saveProjectToFolder = async (
             let path = '';
             for (let guard = 0; guard < 10_000 && !path; guard++) {
               takeNumber += 1;
-              const candidate = applyNamingTemplate(buildStoryboardVideoVersionPath(shot.shot, ext, takeNumber - 1), {
+              // Not made unique by a suffix: a taken name moves on to the next take number.
+              const candidate = renderTemplatePath(buildStoryboardVideoVersionPath(shot.shot, ext, takeNumber - 1), {
                 ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: takeNumber,
               });
-              if (!reservedTakePaths.has(candidate) && !(await takePathExists(candidate))) path = candidate;
+              if (!isPathTaken(candidate) && !(await takePathExists(candidate))) path = candidate;
             }
             if (!path) throw new Error('no free file name for this take');
+            usedPaths.add(path);
             reservedTakePaths.add(path);
             assets.push({ relativePath: path, data: buffer });
             newTakeFiles.push([takeUrl, path]);
