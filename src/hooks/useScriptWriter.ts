@@ -53,7 +53,7 @@ export const useScriptWriter = () => {
     try {
       return await writeScriptWithProvider(current, { idea, length, mode }, {
         gemini: generateScriptWithMode,
-        agent: (agentId, prompt) => writeTextWithLocalAgent(agentId, prompt, requestId),
+        agent: (agentId, prompt) => writeTextWithLocalAgent(agentId, prompt, requestId, 'AI Writer script'),
       });
     } catch (err) {
       if (agent) fail(err);

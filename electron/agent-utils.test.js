@@ -128,3 +128,15 @@ test('cmdShimTarget: absolute targets and .exe work; unknown shims and other fil
   assert.equal(agentUtils.directExecutable('C:\\bin\\claude.exe', 'win32'), 'C:\\bin\\claude.exe');
   assert.equal(agentUtils.directExecutable('/usr/local/bin/claude', 'linux'), '/usr/local/bin/claude');
 });
+
+test('writerActivity keeps text, thoughts, tool calls and plans; mergeActivity joins pieces', () => {
+  const { writerActivity, mergeActivity } = agentUtils;
+  assert.deepEqual(writerActivity({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hi' } }), { kind: 'text', text: 'Hi' });
+  assert.deepEqual(writerActivity({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'hm' } }), { kind: 'thought', text: 'hm' });
+  assert.deepEqual(writerActivity({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'Read', status: 'pending', rawInput: { secret: 1 } }), { kind: 'tool', id: 'c1', title: 'Read', status: 'pending' });
+  assert.deepEqual(writerActivity({ sessionUpdate: 'tool_call_update', toolCallId: 'c1', status: 'failed' }), { kind: 'tool', id: 'c1', status: 'failed' });
+  assert.deepEqual(writerActivity({ sessionUpdate: 'plan', entries: [{ content: 'a', status: 'pending', priority: 'high' }] }), { kind: 'plan', entries: [{ content: 'a', status: 'pending' }] });
+  assert.equal(writerActivity({ sessionUpdate: 'current_mode_update', currentModeId: 'x' }), null);
+  assert.equal(writerActivity({ sessionUpdate: 'agent_message_chunk', content: { type: 'image' } }), null);
+  assert.deepEqual(mergeActivity([{ kind: 'text', text: 'a' }, { kind: 'text', text: 'b' }, { kind: 'thought', text: 'c' }, { kind: 'text', text: 'd' }]), [{ kind: 'text', text: 'ab' }, { kind: 'thought', text: 'c' }, { kind: 'text', text: 'd' }]);
+});

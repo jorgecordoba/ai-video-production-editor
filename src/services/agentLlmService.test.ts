@@ -9,6 +9,7 @@ import {
   routeAgentRequest,
   selectedAgentTextProvider,
   trackedAgentWrite,
+  agentStep,
   validateJson,
   withAgentLlm,
 } from './agentLlmService.ts';
@@ -214,4 +215,14 @@ test('a failed turn is recorded as failed with its message', async () => {
   const write = trackedAgentWrite(async () => { throw new Error('sent nothing for 5 minutes; the turn was stopped'); }, () => undefined);
   await assert.rejects(write('codex', 'p', 'req-fail'), /sent nothing/);
   assert.ok(getTasks().some((t) => t.status === 'failed' && /sent nothing/.test(t.error || '')));
+});
+
+test('the step name reaches the writer: the caller\'s label, else the request\'s first line; the retry says so', async () => {
+  const labels: Array<string | undefined> = [];
+  const replies = ['not json', '{"scenes":[{"heading":"A"}]}'];
+  const params = agentStep('Scene breakdown', { contents: 'Break down.', config: { responseMimeType: 'application/json', responseSchema: schema } });
+  await generateContentWithAgent(params, 'codex', async (_agent, _prompt, _id, label) => { labels.push(label); return replies.shift()!; });
+  await generateContentWithAgent({ contents: 'Write a logline for a heist film' }, 'codex', async (_agent, _prompt, _id, label) => { labels.push(label); return 'ok'; });
+  assert.deepEqual(labels, ['Scene breakdown', 'Scene breakdown (retry)', 'Write a logline for a heist film']);
+  assert.deepEqual(Object.keys(params), ['contents', 'config'], 'nothing is added to the request');
 });

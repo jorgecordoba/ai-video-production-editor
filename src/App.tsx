@@ -81,6 +81,7 @@ import AppSidebar from './components/AppSidebar';
 import { resolveWorkspaceNav } from './config/workspaceNav';
 import { STUDIO_AGENT_STATUS_STYLES } from './components/StudioAgentStrip';
 import ActivityCenter from './components/ActivityCenter';
+import AgentActivityWindow, { useAgentTurns } from './components/AgentActivityWindow';
 import { useTaskCenter } from './hooks/useTaskCenter';
 import { useAgentTaskBridge } from './hooks/useAgentTaskBridge';
 import { estimateProgress, startTask, summarizeTasks } from './services/taskCenter';
@@ -972,6 +973,9 @@ function App() {
         }
     });
     const [activityDrawerOpen, setActivityDrawerOpen] = useState(false);
+    const [agentActivityOpen, setAgentActivityOpen] = useState(false);
+    const agentTurns = useAgentTurns();
+    const runningAgentTurns = agentTurns.filter((turn) => turn.status === 'queued' || turn.status === 'running').length;
     const [projectMenuOpen, setProjectMenuOpen] = useState(false);
     const taskCenterTasks = useTaskCenter();
     useAgentTaskBridge();
@@ -9554,6 +9558,11 @@ function App() {
                     workspace: workspaceNav.activeItem?.name,
                     description: workspaceNav.activeItem?.description,
                 }}
+                agentActivity={agentTurns.length > 0 ? {
+                    open: agentActivityOpen,
+                    running: runningAgentTurns,
+                    onToggle: () => setAgentActivityOpen((value) => !value),
+                } : undefined}
                 activity={{
                     open: activityDrawerOpen,
                     onToggle: () => setActivityDrawerOpen((value) => !value),
@@ -9843,6 +9852,8 @@ function App() {
                     onClose={() => setShowAbout(false)}
                 />
             )}
+
+            <AgentActivityWindow open={agentActivityOpen} onOpenChange={setAgentActivityOpen} />
         </div>
     );
 }

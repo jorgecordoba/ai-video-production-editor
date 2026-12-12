@@ -3,6 +3,7 @@ import { geminiSchemaToJsonSchema, getLocalLlmConfig, isLocalServable, shouldUse
 import { isLocalAgentsAvailable } from './localAgentsService.ts';
 import { cancelLocalAgentWrite, writeTextWithLocalAgent } from './agentWriterClient.ts';
 import { startTask } from './taskCenter.ts';
+import { describeAgentPrompt } from './agentActivity.ts';
 
 /**
  * Terminal agents (Claude Code, Codex, Antigravity) as the text provider.
@@ -244,7 +245,25 @@ const toGeminiResponse = (text: string, agent: AgentTextProvider) => ({
   modelVersion: agent,
 });
 
-type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string) => Promise<string>;
+type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string, label?: string) => Promise<string>;
+
+/**
+ * Names a request's step in the Agent activity window ("Shot prompts", "Script breakdown"…).
+ * The name is kept beside the params object, so nothing extra is sent to Gemini.
+ */
+const stepLabels = new WeakMap<object, string>();
+export const agentStep = <T extends object>(label: string, params: T): T => {
+  stepLabels.set(params, label);
+  return params;
+};
+
+/** The step's name: the caller's label, else the first meaningful line of the request. */
+export const agentStepLabel = (params: GenerateParams) => {
+  const given = params && typeof params === 'object' ? stepLabels.get(params as object) : undefined;
+  if (given) return given;
+  const firstUser = normalizeContents(params.contents).find((content) => content.role !== 'model');
+  return describeAgentPrompt(firstUser ? partsText(firstUser.parts || []) : '', 'Text step');
+};
 
 /**
  * One text-step turn, shown in the Activity center with a Cancel button (review 4, #19): the
@@ -253,18 +272,18 @@ type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string) 
 export const trackedAgentWrite = (
   write: AgentWrite = writeTextWithLocalAgent,
   cancelWrite: (requestId: string) => unknown = cancelLocalAgentWrite,
-): AgentWrite => async (agent, prompt, requestId) => {
+): AgentWrite => async (agent, prompt, requestId, step) => {
   const label = AGENT_TEXT_PROVIDER_LABELS[agent];
   let cancelled = false;
   const task = startTask({
-    label: `${label} text step`,
+    label: step ? `${step} (${label})` : `${label} text step`,
     kind: 'agent',
     provider: label,
     message: 'Waiting for the agent…',
     cancel: () => { cancelled = true; void cancelWrite(requestId); },
   });
   try {
-    const reply = await write(agent, prompt, requestId);
+    const reply = await write(agent, prompt, requestId, step);
     task.complete();
     return reply;
   } catch (error) {
@@ -291,7 +310,8 @@ export const generateContentWithAgent = async (
 ) => {
   const label = AGENT_TEXT_PROVIDER_LABELS[agent];
   const prompt = buildAgentPrompt(params);
-  const reply = await write(agent, prompt, nextRequestId());
+  const step = agentStepLabel(params);
+  const reply = await write(agent, prompt, nextRequestId(), step);
   if (!expectsJson(params)) {
     const text = cleanAgentText(reply);
     if (!text) throw new Error(`${label} returned an empty reply.`);
@@ -309,7 +329,7 @@ export const generateContentWithAgent = async (
       `Previous reply:\n${reply.slice(0, 6000)}`,
       'Reply again with only the corrected JSON value.',
     ].join('\n\n');
-    const retry = await write(agent, retryPrompt, nextRequestId());
+    const retry = await write(agent, retryPrompt, nextRequestId(), `${step} (retry)`);
     try {
       return toGeminiResponse(JSON.stringify(parseReply(retry, schema)), agent);
     } catch (retryError) {

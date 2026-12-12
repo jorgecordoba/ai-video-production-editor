@@ -2,7 +2,7 @@ import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, 
 import { SHOT_VIDEO_PROMPT_GUIDE, buildShotVideoPromptRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
-import { selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
+import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
 import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, AudioScoreRequest, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, AudioPsychoacousticsResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
@@ -161,7 +161,7 @@ export const rewritePromptForModeration = async (prompt: string, reason: string)
     const body = paramsMatch && paramsMatch.index !== undefined ? prompt.slice(0, paramsMatch.index).trim() : prompt.trim();
     const params = paramsMatch && paramsMatch.index !== undefined ? prompt.slice(paramsMatch.index).trim() : '';
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Prompt rewrite for moderation', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: `An image generator refused this prompt for content moderation (${reason.slice(0, 200)}).
 Rewrite it so it passes moderation: no nudity, gore, graphic violence, drugs, hate symbols or sexualised wording; never describe minors as undressed. Keep the subject, composition, camera, lighting, mood and art style. Same length or shorter. Return only the rewritten prompt, no quotes, no explanation.
@@ -169,7 +169,7 @@ Rewrite it so it passes moderation: no nudity, gore, graphic violence, drugs, ha
 Prompt:
 ${body}`,
         config: { temperature: 0.4 },
-    }));
+    })));
     const rewritten = (response.text || '').trim().replace(/^["'`]+|["'`]+$/g, '');
     if (!rewritten) return prompt;
     return params ? `${rewritten} ${params}` : rewritten;
@@ -326,7 +326,7 @@ ${JSON.stringify(shotSummaries)}
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Concept matching', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -352,7 +352,7 @@ ${JSON.stringify(shotSummaries)}
                 required: ["shots"],
             },
         },
-    }));
+    })));
 
     const jsonStr = response.text.trim();
     const parsed = JSON.parse(jsonStr) as {
@@ -429,7 +429,7 @@ ${payload.instruction}
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Set design command', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -499,7 +499,7 @@ ${payload.instruction}
                 required: ["reply", "actions"],
             },
         },
-    }));
+    })));
 
     const jsonStr = response.text.trim();
     return JSON.parse(jsonStr) as { reply: string; actions: SetDesignCopilotAction[] };
@@ -1565,11 +1565,11 @@ export const runGeminiAgentStep = async (
     opts?: { model?: 'flash' | 'pro' },
 ): Promise<{ content: any; functionCalls: Array<{ id?: string; name?: string; args?: Record<string, unknown> }>; text: string }> => {
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Agent step', {
         model: opts?.model === 'pro' ? GEMINI_TEXT_MODEL_PRO : GEMINI_TEXT_MODEL_FLASH,
         contents,
         config: { systemInstruction, tools: [{ functionDeclarations: tools }] },
-    }));
+    })));
     const content = response.candidates?.[0]?.content || { role: 'model', parts: [] };
     const functionCalls = (response.functionCalls || []) as Array<{ id?: string; name?: string; args?: Record<string, unknown> }>;
     let text = '';
@@ -1675,7 +1675,7 @@ export const runChat = async (
             break;
     }
 
-    const response = await withRetry(() => ai.models.generateContent({ model, contents, config }));
+    const response = await withRetry(() => ai.models.generateContent(agentStep('Chat', { model, contents, config })));
     return response;
 };
 
@@ -1710,7 +1710,7 @@ export const analyzeScriptQuality = async (script: string): Promise<ScriptQualit
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Script quality review', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -1739,7 +1739,7 @@ export const analyzeScriptQuality = async (script: string): Promise<ScriptQualit
                 required: ["score", "pacingAnalysis", "characterConsistency", "plotHoles", "goldenShots", "dialogueNotes"]
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -1790,7 +1790,7 @@ Output JSON schema:
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Script doctor', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -1805,7 +1805,7 @@ Output JSON schema:
                 required: ['revisedScript', 'diff', 'summary'],
             },
         },
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -1860,7 +1860,7 @@ export const analyzeAudioRequirements = async (
         });
     }
 
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Audio requirements', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: { parts },
         config: {
@@ -1883,7 +1883,7 @@ export const analyzeAudioRequirements = async (
                 }
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -1992,11 +1992,11 @@ export const analyzeScriptForReferences = async (script: string): Promise<Script
     for (const modelName of modelCandidates) {
         try {
             const isFastModel = /flash/i.test(modelName);
-            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Script references', {
                 model: modelName,
                 contents: content,
                 config,
-            }), isFastModel ? 2 : 4, isFastModel ? 700 : 1500);
+            })), isFastModel ? 2 : 4, isFastModel ? 700 : 1500);
             return parseJsonFromText<ScriptAnalysisResult>(response.text, 'ScriptAnalysisResult');
         } catch (error) {
             lastError = error;
@@ -2106,11 +2106,11 @@ ${excerpt}
     for (const modelName of modelCandidates) {
         try {
             const isFastModel = /flash/i.test(modelName);
-            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Scene breakdown', {
                 model: modelName,
                 contents: content,
                 config,
-            }), isFastModel ? 2 : 4, isFastModel ? 700 : 1500);
+            })), isFastModel ? 2 : 4, isFastModel ? 700 : 1500);
             const parsed = parseJsonFromText<SceneWallChunkAnalysisResult>(response.text, 'SceneWallChunkAnalysisResult');
             return {
                 scenes: Array.isArray(parsed?.scenes) ? parsed.scenes : [],
@@ -2167,11 +2167,11 @@ export const generateScriptWithMode = async (
 
         for (const modelName of candidates) {
             try {
-                const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+                const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Script', {
                     model: modelName,
                     contents: content,
                     config: { thinkingConfig: { thinkingBudget: fast ? 1024 : 4096 } }
-                }), fast ? 2 : 5, fast ? 700 : 2000);
+                })), fast ? 2 : 5, fast ? 700 : 2000);
                 return response.text;
             } catch (error) {
                 lastError = error;
@@ -2267,10 +2267,10 @@ export const editScriptSelection = async (fullScript: string, selection: string,
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Script edit', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
-    }));
+    })));
     return response.text;
 };
 
@@ -2296,7 +2296,7 @@ export const suggestNextPlotPoints = async (script: string): Promise<string[]> =
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Plot suggestions', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -2308,7 +2308,7 @@ export const suggestNextPlotPoints = async (script: string): Promise<string[]> =
                 maxItems: 3
             }
         }
-    }));
+    })));
     try {
         return JSON.parse(response.text.trim());
     } catch (e) {
@@ -2335,7 +2335,7 @@ export const suggestVisualStyles = async (script: string): Promise<string[]> => 
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Visual styles', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -2345,7 +2345,7 @@ export const suggestVisualStyles = async (script: string): Promise<string[]> => 
                 items: { type: Type.STRING }
             }
         }
-    }));
+    })));
     try {
         return JSON.parse(response.text.trim());
     } catch (e) {
@@ -2361,10 +2361,10 @@ export const generateProductionGuidelines = async (bible: StoryBible): Promise<s
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Production guidelines', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
-    }));
+    })));
     return response.text;
 };
 
@@ -2413,11 +2413,11 @@ export const generateReferenceDetails = async (
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Reference details', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: userPrompt,
         config: { responseMimeType: "application/json" },
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -2468,7 +2468,7 @@ Return JSON only with: personalityNotes, voiceNotes, backstory, characterGoals, 
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Character profile', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -2486,7 +2486,7 @@ Return JSON only with: personalityNotes, voiceNotes, backstory, characterGoals, 
                 required: ["personalityNotes", "voiceNotes", "backstory", "characterGoals", "characterArc", "designNotes"]
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -2531,7 +2531,7 @@ Return JSON with an array "outfits" (name, description, prompt). The description
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Outfit plan', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -2555,7 +2555,7 @@ Return JSON with an array "outfits" (name, description, prompt). The description
                 required: ["outfits"]
             }
         }
-    }));
+    })));
 
     try {
         const result = JSON.parse(response.text.trim());
@@ -2642,7 +2642,7 @@ Return JSON only with:
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Environment coverage plan', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -2671,7 +2671,7 @@ Return JSON only with:
                 required: ["environmentType", "inferredZones", "shots"]
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -2781,7 +2781,7 @@ export const generateShotImagePrompts = async (
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Shot prompts', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -2808,7 +2808,7 @@ export const generateShotImagePrompts = async (
                 required: ['shots']
             },
         },
-    }));
+    })));
 
     try {
         const jsonStr = response.text.trim();
@@ -2923,7 +2923,7 @@ export const generateExtraShotPrompt = async (payload: {
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Extra shot prompt', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -2958,7 +2958,7 @@ export const generateExtraShotPrompt = async (payload: {
                 required: ["shot"]
             }
         },
-    }));
+    })));
 
     try {
         const result = JSON.parse(response.text.trim());
@@ -3010,7 +3010,7 @@ Prompt: ${payload.currentShot.prompt || 'n/a'}
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Continuity check', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -3024,7 +3024,7 @@ Prompt: ${payload.currentShot.prompt || 'n/a'}
                 required: ["usePreviousShot", "reason"]
             }
         },
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -3306,7 +3306,7 @@ ${JSON.stringify(reviewContext)}
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Storyboard continuity prompt', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -3321,7 +3321,7 @@ ${JSON.stringify(reviewContext)}
                 required: ["shouldRetry", "refinedPrompt", "summary"],
             },
         },
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -3454,7 +3454,7 @@ ${JSON.stringify(reviewContext)}
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Filming continuity prompt', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -3469,7 +3469,7 @@ ${JSON.stringify(reviewContext)}
                 required: ["shouldRetry", "refinedPrompt", "summary"],
             },
         },
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -3516,7 +3516,7 @@ export const analyzeProjectDraft = async (
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Project review', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -3544,7 +3544,7 @@ export const analyzeProjectDraft = async (
                 required: ["overallScore", "summary", "strengths", "weaknesses", "shotSpecificFeedback"]
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -3726,11 +3726,11 @@ export const generateMotionPromptForShot = async (
             return (await generateTextWithGemini3ProReplicate(`${SHOT_VIDEO_PROMPT_GUIDE}\n\n---\n\n${userText}`)).trim();
         }
         const ai = getAiClient();
-        const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+        const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Motion prompt', {
             model: GEMINI_TEXT_MODEL_PRO,
             contents: userText,
             config: { systemInstruction: SHOT_VIDEO_PROMPT_GUIDE },
-        }));
+        })));
         return (response.text || '').replace(/^```[a-z]*\n?|```$/g, '').trim();
     }
     const resolvedStyle = stylePrompt?.trim();
@@ -3759,10 +3759,10 @@ export const generateMotionPromptForShot = async (
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Motion prompt', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
-    }));
+    })));
     return response.text;
 };
 
@@ -3781,10 +3781,10 @@ export const getAudioSuggestions = async (timelineClips: any[], mediaItems: Medi
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Audio suggestions', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
-    }));
+    })));
     return response.text;
 };
 
@@ -3816,7 +3816,7 @@ export const generateSmartScore = async (timelineClips: TimelineClip[], mediaIte
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Smart score', {
         model: GEMINI_TEXT_MODEL_FLASH,
         contents: content,
         config: {
@@ -3835,7 +3835,7 @@ export const generateSmartScore = async (timelineClips: TimelineClip[], mediaIte
                 }
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -3890,7 +3890,7 @@ Return JSON with:
     }
 
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Music prompt', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: content,
         config: {
@@ -3908,7 +3908,7 @@ Return JSON with:
                 required: ["prompt", "duration", "mood"]
             }
         }
-    }));
+    })));
 
     try {
         return JSON.parse(response.text.trim());
@@ -4295,12 +4295,12 @@ export const analyzeTargetAudience = async (
     }
 
     const ai = getAiClient();
-    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Audience analysis', {
         model: modelId,
         contents: {
             parts: [{ text: prompt }]
         }
-    }));
+    })));
 
     const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
     return text || "Analysis failed.";
@@ -4311,12 +4311,12 @@ export const generateTextWithGemini3Pro = async (prompt: string): Promise<string
         return generateTextWithGemini3ProReplicate(prompt);
     }
     const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Text', {
         model: GEMINI_TEXT_MODEL_PRO,
         contents: {
             parts: [{ text: prompt }],
         },
-    }));
+    })));
 
     return response.text.trim();
 };
@@ -4438,14 +4438,14 @@ const generateDirectorChunkJson = async <T>(
     for (const modelName of DIRECTOR_FAST_MODEL_CANDIDATES) {
         const isFlashFamily = /flash/i.test(modelName);
         try {
-            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+            const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Text', {
                 model: modelName,
                 contents: { role: 'user', parts: [{ text: prompt }] },
                 config: {
                     responseMimeType: 'application/json',
                     responseSchema,
                 },
-            }), isFlashFamily ? 2 : 3, isFlashFamily ? 700 : 1200);
+            })), isFlashFamily ? 2 : 3, isFlashFamily ? 700 : 1200);
             return parseJsonFromText<T>(String(response.text || ''), label);
         } catch (error) {
             lastError = error;

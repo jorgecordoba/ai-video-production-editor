@@ -39,7 +39,7 @@ class FakeConnection {
 }
 
 const fakes = {
-  electron: { app: { on: (event, handler) => { if (event === 'before-quit') quitHandlers.push(handler); } } },
+  electron: { app: { on: (event, handler) => { if (event === 'before-quit') quitHandlers.push(handler); } }, BrowserWindow: { getAllWindows: () => [] } },
   './local-agents': {
     AGENTS: { fake: { label: 'Fake agent', binary: 'fake' } },
     AcpConnection: FakeConnection,
@@ -109,4 +109,18 @@ test('cancelWrite ends a running turn with a cancelled message', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.equal(writer.cancelWrite({ requestId: 'r6' }).ok, true);
   await assert.rejects(running, /Fake agent turn was cancelled/);
+});
+
+test('a turn streams its activity to the renderer, batched, and flushes it before returning', async () => {
+  const sent = [];
+  writer.setActivityBroadcast((payload) => sent.push(payload));
+  try {
+    promptBehaviour = 'slow-stream';
+    await writer.writeText({ agent: 'fake', text: 'Write', requestId: 'r7' });
+    const items = sent.filter((payload) => payload.requestId === 'r7').flatMap((payload) => payload.items);
+    assert.equal(items.map((item) => item.text).join(''), 'abcdef');
+    assert.ok(items.every((item) => item.kind === 'text'));
+  } finally {
+    writer.setActivityBroadcast(null);
+  }
 });

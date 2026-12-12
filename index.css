@@ -7707,3 +7707,52 @@ body[data-theme="light"] .app-button.app-primary, body[data-theme="light"] .app-
 /* Multi-selection for merging shots (Ctrl/⌘ or Shift + click). */
 .shot-tile--selected .shot-tile__thumb, .shot-tile--selected:hover .shot-tile__thumb { box-shadow: 0 0 0 2px var(--app-warm), 0 0 0 5px rgb(var(--app-warm-rgb) / 0.3); }
 .shot-tile__check { position: absolute; top: 0.3rem; right: 0.3rem; display: flex; align-items: center; justify-content: center; width: 1.15rem; height: 1.15rem; border-radius: 999px; background: var(--app-warm); color: #1a1a1a; font-size: 0.7rem; font-weight: 700; }
+
+/* Agent activity window (components/AgentActivityWindow.tsx) */
+.agent-activity { position: fixed; right: 1rem; bottom: 1rem; z-index: 60; display: flex; flex-direction: column; width: min(46rem, calc(100vw - 2rem)); height: min(26rem, calc(100vh - 6rem)); border: 1px solid var(--app-border); border-radius: var(--radius-lg); background: rgb(var(--app-panel-rgb) / 0.97); box-shadow: 0 18px 50px rgb(0 0 0 / 0.38); color: var(--app-text); backdrop-filter: blur(10px); animation: agent-activity-in 160ms ease-out; }
+@keyframes agent-activity-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.agent-activity__head { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem 0.5rem 0.8rem; border-bottom: 1px solid var(--app-border); }
+.agent-activity__title { font-size: var(--fs-sm); font-weight: 650; }
+.agent-activity__meta { color: var(--app-muted); font-size: var(--fs-xs); }
+.agent-activity__head-actions { display: flex; gap: 0.25rem; margin-left: auto; }
+.agent-activity__button { padding: 0.15rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--app-muted); font-size: var(--fs-xs); cursor: pointer; }
+.agent-activity__button:hover { background: rgb(var(--app-muted-rgb) / 0.12); color: var(--app-text); }
+.agent-activity__button--on { border-color: rgb(var(--app-accent-rgb) / 0.45); color: var(--app-accent-strong); }
+.agent-activity__button--danger { border-color: rgb(221 124 124 / 0.4); color: var(--app-danger); }
+.agent-activity__body { display: grid; grid-template-columns: 14rem minmax(0, 1fr); flex: 1 1 auto; min-height: 0; }
+.agent-activity__turns { margin: 0; padding: 0.35rem; overflow-y: auto; list-style: none; border-right: 1px solid var(--app-border); }
+.agent-activity__empty { padding: 0.6rem; color: var(--app-muted); font-size: var(--fs-xs); line-height: var(--lh-body); }
+.agent-activity__turn { display: grid; gap: 0.15rem; width: 100%; padding: 0.4rem 0.5rem; border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.agent-activity__turn:hover { background: rgb(var(--app-muted-rgb) / 0.08); }
+.agent-activity__turn--selected { border-color: rgb(var(--app-accent-rgb) / 0.4); background: rgb(var(--app-accent-rgb) / 0.1); }
+.agent-activity__turn-label { overflow: hidden; font-size: var(--fs-xs); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+.agent-activity__turn-meta { display: flex; align-items: center; gap: 0.35rem; color: var(--app-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.agent-activity__turn-dot { width: 0.4rem; height: 0.4rem; border-radius: 999px; background: var(--app-muted); }
+.agent-activity__turn--running .agent-activity__turn-dot { background: var(--app-accent-strong); animation: pulse-dot 1.4s ease-in-out infinite; }
+.agent-activity__turn--queued .agent-activity__turn-dot { background: var(--app-warm); }
+.agent-activity__turn--done .agent-activity__turn-dot { background: var(--app-success); }
+.agent-activity__turn--failed .agent-activity__turn-dot { background: var(--app-danger); }
+.agent-activity__detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.agent-activity__detail-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.75rem 0.35rem; }
+.agent-activity__detail-title { display: grid; gap: 0.1rem; min-width: 0; flex: 1 1 auto; }
+.agent-activity__detail-title strong { overflow: hidden; font-size: var(--fs-sm); white-space: nowrap; text-overflow: ellipsis; }
+.agent-activity__detail-title span { color: var(--app-muted); font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; }
+.agent-activity__prompt { margin: 0 0.75rem; color: var(--app-muted); font-size: var(--fs-xs); }
+.agent-activity__prompt summary, .agent-activity__thought summary { cursor: pointer; }
+.agent-activity__prompt pre { max-height: 8rem; margin: 0.3rem 0 0; padding: 0.45rem; overflow: auto; border-radius: var(--radius-sm); background: rgb(var(--app-bg-rgb) / 0.6); font-size: var(--fs-2xs); white-space: pre-wrap; word-break: break-word; }
+.agent-activity__log { display: flex; flex-direction: column; gap: 0.45rem; flex: 1 1 auto; min-height: 0; margin-top: 0.4rem; padding: 0.5rem 0.75rem 0.75rem; overflow-y: auto; border-top: 1px solid rgb(var(--app-muted-rgb) / 0.12); }
+.agent-activity__placeholder { color: var(--app-muted); font-size: var(--fs-xs); font-style: italic; }
+.agent-activity__text { font-size: var(--fs-xs); line-height: var(--lh-body); white-space: pre-wrap; word-break: break-word; }
+.agent-activity__thought { color: var(--app-muted); font-size: var(--fs-xs); }
+.agent-activity__thought-text { margin-top: 0.25rem; padding-left: 0.6rem; border-left: 2px solid rgb(var(--app-muted-rgb) / 0.25); font-style: italic; line-height: var(--lh-body); white-space: pre-wrap; word-break: break-word; }
+.agent-activity__tool { display: flex; align-items: center; gap: 0.4rem; min-width: 0; font-size: var(--fs-xs); }
+.agent-activity__tool-tag { flex: 0 0 auto; padding: 0.02rem 0.35rem; border-radius: 999px; background: rgb(var(--app-warm-rgb) / 0.16); color: var(--app-warm); font-size: var(--fs-2xs); font-weight: 650; }
+.agent-activity__tool-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.agent-activity__tool-status { flex: 0 0 auto; color: var(--app-muted); font-size: var(--fs-2xs); }
+.agent-activity__tool--failed .agent-activity__tool-status { color: var(--app-danger); }
+.agent-activity__plan { margin: 0; padding-left: 1.1rem; list-style: disc; font-size: var(--fs-xs); }
+.agent-activity__plan-entry--completed { color: var(--app-muted); text-decoration: line-through; }
+.agent-activity__plan-entry--in_progress { color: var(--app-accent-strong); }
+.agent-activity__error { padding: 0.4rem 0.55rem; border: 1px solid rgb(221 124 124 / 0.35); border-radius: var(--radius-sm); color: var(--app-danger); font-size: var(--fs-xs); }
+.agent-activity__error--muted { border-color: var(--app-border); color: var(--app-muted); }
+.toolbar-agents--running .toolbar-activity__dot { background: var(--app-accent-strong); opacity: 1; animation: pulse-dot 1.4s ease-in-out infinite; }

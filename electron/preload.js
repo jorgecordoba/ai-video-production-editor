@@ -98,6 +98,11 @@ contextBridge.exposeInMainWorld('electron', {
     listWriters: () => ipcRenderer.invoke('localAgents:listWriters'),
     writeText: (payload) => ipcRenderer.invoke('localAgents:writeText', payload),
     cancelWrite: (payload) => ipcRenderer.invoke('localAgents:cancelWrite', payload),
+    onWriteActivity: (callback) => {
+      const handler = (_event, value) => callback(value);
+      ipcRenderer.on('localAgents:writeActivity', handler);
+      return () => ipcRenderer.removeListener('localAgents:writeActivity', handler);
+    },
     onEvent: (callback) => {
       const handler = (_event, value) => callback(value);
       ipcRenderer.on('localAgents:event', handler);

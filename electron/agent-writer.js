@@ -11,7 +11,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { app } = require('electron');
+const { app, BrowserWindow } = require('electron');
 const agentUtils = require('./agent-utils');
 const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, list } = require('./local-agents');
 
@@ -24,6 +24,34 @@ const WRITER_INIT_TIMEOUT_MS = 45 * 1000;
  */
 const WRITER_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const { TEMP_PREFIX, removeFolder, sweepStaleFolders, leftoverFolders, withTimeout } = require('./writer-temp');
+
+/**
+ * Live activity of each turn for the renderer's Agent activity window: batched every
+ * ACTIVITY_FLUSH_MS on 'localAgents:writeActivity' as { requestId, items }.
+ */
+const ACTIVITY_FLUSH_MS = 150;
+let broadcast = () => {};
+const setActivityBroadcast = (fn) => { broadcast = typeof fn === 'function' ? fn : () => {}; };
+const activityBatcher = (requestId) => {
+  let items = [];
+  let timer = null;
+  const flush = () => {
+    clearTimeout(timer);
+    timer = null;
+    if (!items.length) return;
+    const batch = agentUtils.mergeActivity(items);
+    items = [];
+    try { broadcast({ requestId, items: batch }); } catch { /* a closed window: nothing to show it in */ }
+  };
+  return {
+    push: (item) => {
+      if (!item) return;
+      items.push(item);
+      if (!timer) timer = setTimeout(flush, ACTIVITY_FLUSH_MS);
+    },
+    flush,
+  };
+};
 
 /** Running turns by request id, and their working folders (removed on quit too). */
 const activeWrites = new Map();
@@ -49,12 +77,14 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
   let output = '';
   let stderrTail = '';
   let lastActivity = Date.now();
+  const activity = activityBatcher(key);
   const connection = new AcpConnection(id, agent, adapter, binary, {
     textOnly: true,
     emit: (event) => {
       if (event.type === 'update' && event.sessionId === connection.sessionId) {
         lastActivity = Date.now();
         output += agentUtils.messageChunkText(event.update);
+        activity.push(agentUtils.writerActivity(event.update));
       }
       else if (event.type === 'log' && event.text) stderrTail = agentUtils.appendTail(stderrTail, `${event.text}\n`);
     },
@@ -106,6 +136,7 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
   } finally {
     clearTimeout(timer);
     clearInterval(idleTimer);
+    activity.flush();
     activeWrites.delete(key);
     activeFolders.delete(key);
     // Wait for the agent (and anything it started) to exit before removing its working folder:
@@ -140,8 +171,11 @@ const register = (ipcMain) => {
   ipcMain.handle('localAgents:listWriters', async () => list({ includeWriterOnly: true }));
   ipcMain.handle('localAgents:writeText', async (_event, payload) => writeText(payload));
   ipcMain.handle('localAgents:cancelWrite', async (_event, payload) => cancelWrite(payload));
+  setActivityBroadcast((payload) => {
+    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('localAgents:writeActivity', payload);
+  });
   app.on('before-quit', dispose);
   sweepStaleFolders();
 };
 
-module.exports = { register, writeText, cancelWrite, dispose };
+module.exports = { register, writeText, cancelWrite, dispose, setActivityBroadcast };

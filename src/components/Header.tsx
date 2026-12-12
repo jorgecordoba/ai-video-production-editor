@@ -60,6 +60,8 @@ interface HeaderProps {
     };
     projectMenuOpen?: boolean;
     onProjectMenuOpenChange?: (open: boolean) => void;
+    /** Reopens the Agent activity window; shown once an agent turn has run this session. */
+    agentActivity?: { open: boolean; running: number; onToggle: () => void };
 }
 
 const SidebarToggleIcon: React.FC<{ className?: string }> = ({ className }) => (
@@ -131,6 +133,7 @@ const Header: React.FC<HeaderProps> = ({
     onToggleSidebar,
     breadcrumb,
     activity,
+    agentActivity,
     projectMenuOpen,
     onProjectMenuOpenChange,
 }) => {
@@ -341,6 +344,19 @@ const Header: React.FC<HeaderProps> = ({
                                     <span style={{ width: `${Math.round(Math.min(1, Math.max(0.04, activity.progress)) * 100)}%` }} />
                                 </span>
                             )}
+                        </button>
+                    )}
+
+                    {agentActivity && (
+                        <button
+                            type="button"
+                            className={`toolbar-activity ${agentActivity.running > 0 ? 'toolbar-agents--running' : ''} ${agentActivity.open ? 'toolbar-activity--open' : ''}`}
+                            onClick={agentActivity.onToggle}
+                            aria-pressed={agentActivity.open}
+                            title={agentActivity.open ? 'Hide agent activity' : 'Show agent activity'}
+                        >
+                            <span className="toolbar-activity__dot" />
+                            <span className="toolbar-activity__label">{agentActivity.running > 0 ? `Agents · ${agentActivity.running}` : 'Agents'}</span>
                         </button>
                     )}
 

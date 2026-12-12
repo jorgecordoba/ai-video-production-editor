@@ -56,6 +56,42 @@ const cmdShimTarget = (cmdPath, { readFile = (file) => fs.readFileSync(file, 'ut
 /** What to hand a library that spawns without a shell: a .cmd shim's target when it has one. */
 const directExecutable = (binaryPath, platform = process.platform, deps) => (needsShell(binaryPath, platform) ? cmdShimTarget(binaryPath, deps) || binaryPath : binaryPath);
 
+/**
+ * What the Agent activity window shows of one ACP session update: reply text, thoughts, tool
+ * calls and plans, kept small. Anything else (mode changes, usage, commands) is null.
+ */
+const writerActivity = (update) => {
+  if (!update || typeof update !== 'object') return null;
+  const chunkText = (content) => (content && content.type === 'text' && typeof content.text === 'string' ? content.text : '');
+  switch (update.sessionUpdate) {
+    case 'agent_message_chunk': { const text = chunkText(update.content); return text ? { kind: 'text', text } : null; }
+    case 'agent_thought_chunk': { const text = chunkText(update.content); return text ? { kind: 'thought', text } : null; }
+    case 'tool_call':
+    case 'tool_call_update':
+      if (!update.toolCallId) return null;
+      return {
+        kind: 'tool',
+        id: String(update.toolCallId),
+        ...(update.title ? { title: String(update.title).slice(0, 300) } : {}),
+        ...(update.status ? { status: String(update.status) } : {}),
+      };
+    case 'plan':
+      return Array.isArray(update.entries)
+        ? { kind: 'plan', entries: update.entries.slice(0, 30).map((entry) => ({ content: String((entry && entry.content) || '').slice(0, 300), status: String((entry && entry.status) || 'pending') })) }
+        : null;
+    default:
+      return null;
+  }
+};
+
+/** Joins consecutive text or thought pieces of a batch, so the renderer gets fewer, larger pieces. */
+const mergeActivity = (items) => items.reduce((out, item) => {
+  const last = out[out.length - 1];
+  if (last && (item.kind === 'text' || item.kind === 'thought') && last.kind === item.kind) out[out.length - 1] = { ...last, text: last.text + item.text };
+  else out.push(item);
+  return out;
+}, []);
+
 /** Text of an ACP agent_message_chunk update, or '' for anything else (thoughts, tool calls, plans). */
 const messageChunkText = (update) => {
   if (!update || update.sessionUpdate !== 'agent_message_chunk') return '';
@@ -155,4 +191,4 @@ const textOnlyEnv = (agentId) => (agentId === 'codex'
   ? { CODEX_CONFIG: JSON.stringify({ mcp_servers: {}, web_search: 'disabled' }) }
   : {});
 
-module.exports = { textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+module.exports = { writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

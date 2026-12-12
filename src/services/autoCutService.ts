@@ -6,7 +6,7 @@
 import { GoogleGenAI, Type, GenerateContentResponse } from "@google/genai";
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
-import { selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
+import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
 import { recordUsage } from '../utils/usageTracker';
 import { prepareVideoFileDataForGemini } from './geminiService';
 
@@ -595,7 +595,7 @@ Return a PURE JSON object (no markdown, no extra text) with this structure:
         return { fileData: { fileUri: videoFileUri, mimeType: safeMimeType } };
     };
 
-    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Auto cut', {
         model: config.modelId,
         contents: {
             parts: [
@@ -642,7 +642,7 @@ Return a PURE JSON object (no markdown, no extra text) with this structure:
                 },
             },
         },
-    }));
+    })));
 
     const parsed = parseJsonFromText<{
         segments: Array<{
@@ -752,7 +752,7 @@ Return PURE JSON:
     "reasoning": "Explanation of the effect created by this cut."
 }`;
 
-    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Auto cut', {
         model: modelId,
         contents: {
             parts: [
@@ -766,7 +766,7 @@ Return PURE JSON:
         config: {
             responseMimeType: "application/json",
         },
-    }));
+    })));
 
     recordUsage({
         provider: 'gemini',
@@ -811,7 +811,7 @@ Return JSON:
     "isPassing": false
 }`;
 
-    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Auto cut', {
         model: modelId,
         contents: {
             parts: [
@@ -825,7 +825,7 @@ Return JSON:
         config: {
             responseMimeType: "application/json",
         },
-    }));
+    })));
 
     recordUsage({
         provider: 'gemini',

@@ -1,7 +1,7 @@
 import { GoogleGenAI, Type } from '@google/genai';
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
-import { selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
+import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
 import {
     EditPlan,
     EditPlanFinding,
@@ -542,7 +542,7 @@ export const generateEditPlan = async (payload: {
         .filter(Boolean)
         .join('\n');
 
-    const response = await ai.models.generateContent({
+    const response = await ai.models.generateContent(agentStep('Editor agent', {
         model: EDIT_AGENT_MODEL,
         contents: prompt,
         config: {
@@ -591,7 +591,7 @@ export const generateEditPlan = async (payload: {
                 },
             },
         },
-    });
+    }));
 
     const parsed = parseJson<any>(response.text);
     return sanitizePlan(parsed, { objective, clipIds, trackIds }, 'ai');

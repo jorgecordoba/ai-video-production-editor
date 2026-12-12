@@ -1574,3 +1574,46 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - Unchanged shots keep their identity.
 - **Tests:** `runwayPendingTasks.test.ts` +3: merge undo and redo, merge then collect then undo, a task started after the snapshot, and delete undo. npm test: 1512 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **Limit (not new):** after merge → collect → undo, the restored shot 2 shows the collected task again, just as undoing a delete already did. The carry cannot tell a collected task from one whose shot was deleted. Collecting it again would download the take again.
+
+### Agent activity window (user request, 2026-12-12, between R4-L1 and R4-L2)
+- **Asked for:** feedback while agents work, through a floating window that appears and closes by itself, keeps a history, and has a turn selector.
+- **Before:**
+  - only the assistant chat showed live agent output;
+  - the AI Writer showed a spinner;
+  - text steps showed only an Activity center row (added in R4-19).
+- **Main process:**
+  - `agent-utils.writerActivity(update)` turns an ACP update into `{kind: text|thought|tool|plan}`. A tool call carries only its id, title and status: raw tool inputs are not forwarded.
+  - `mergeActivity` joins pieces.
+  - `agent-writer.js` batches each turn's activity every 150 ms, sends it on `localAgents:writeActivity` (`{requestId, items}`), and flushes before returning. `setActivityBroadcast` is used in tests.
+  - Preload: `localAgents.onWriteActivity`.
+- **Renderer:**
+  - `services/agentActivity.ts` is a store that lives in memory only:
+    - each turn goes queued → running → done/failed/cancelled;
+    - the last 50 turns are kept;
+    - prompts are cut to 20k characters, and stored text per turn is limited to 200k (the newest is kept);
+    - tool updates merge in place, and the latest plan replaces the previous one.
+  - `agentWriterClient.writeTextWithLocalAgent(agent, text, id, label?)` records each turn: begin, start when a queue slot frees, then finish. It subscribes to the activity once.
+  - Step names:
+    - `agentLlmService.agentStep(label, params)` keeps the name in a WeakMap, so nothing extra is sent to Gemini.
+    - 33 text calls in geminiService are labelled (Script, Shot prompts, Scene breakdown, …), as are autoCut ("Auto cut") and the editor agent. The AI Writer is "AI Writer script".
+    - Other calls are named after the first meaningful line of the request. A JSON retry is "<step> (retry)".
+    - The Activity center row now reads "<step> (<agent>)".
+  - `components/AgentActivityWindow.tsx`, shown bottom right:
+    - it opens on a new turn, selecting the active one;
+    - it closes 6 s after nothing runs, unless pinned or under the pointer;
+    - the list shows each turn's status dot, agent and duration;
+    - the detail shows the prompt sent (folded), then the stream: thoughts folded except the live one, tool rows, the plan, the reply text with auto-scroll, and the error;
+    - it has Cancel, Clear and Pin buttons.
+  - Header: an "Agents" button (with "· n" while turns run) appears after the first turn of the session and reopens the window.
+- **Tests:**
+  - `agentActivity.test.ts` (5);
+  - `agent-utils.test.js` +1;
+  - `agent-writer.test.js` +1 (batched stream, flushed);
+  - `agentLlmService.test.ts` +1 (step names, retry, request object untouched).
+  - npm test: 1520 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **E2E (fake turns fed to the store, no agent started):**
+  - the window opened, listed the turns, and showed the stream (thinking, plan, failed tool, text) with Cancel;
+  - it closed by itself after about 6 s, and "Agents" reopened it;
+  - the real client path with an unknown agent id recorded a failed turn named after the prompt, with the main process error;
+  - preload exposes `onWriteActivity`.
+  - The live stream from a real agent through IPC is covered by the writer test only, so the user should watch a real text step.
