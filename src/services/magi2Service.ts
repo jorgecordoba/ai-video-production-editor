@@ -22,6 +22,9 @@
  * Generation requests are never sent twice: they are not idempotent and every send is billed.
  */
 
+import type { RunwayPendingTask } from '../types';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
+
 export const SANDAI_API_KEY_STORAGE_KEY = 'sandai_api_key';
 export const WAVESPEED_API_KEY_STORAGE_KEY = 'wavespeed_api_key';
 export const MAGI2_PROVIDER_STORAGE_KEY = 'magi2_provider';
@@ -258,23 +261,8 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
     status(`MAGI-2 (Sand AI): submitting (${describeMagi2Cost(duration)})…`);
     const created = (await submitOnce(f, SANDAI_TASKS, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(buildSandAiBody(prompt, opts, uploaded)) }, 'MAGI-2 (Sand AI)')) as { id?: string };
     if (!created.id) throw new Error('Sand AI returned no task id.');
-    const started = Date.now();
-    for (;;) {
-      await sleep(pollMs);
-      const poll = await f(`${SANDAI_TASKS}/${encodeURIComponent(created.id)}`, { headers: { Authorization: `Bearer ${key}` } });
-      if (!poll.ok) throw new Error(`Sand AI status (${poll.status}): ${await readError(poll)}`);
-      const state = (await poll.json()) as { status?: string; content?: { video_url?: string }; error?: { message?: string } | string };
-      if (state.status === 'succeeded') {
-        const url = state.content?.video_url;
-        if (!url) throw new Error('Sand AI finished without a video URL.');
-        return { url, host, taskId: created.id, duration, mode };
-      }
-      if (state.status === 'failed' || state.status === 'cancelled' || state.status === 'canceled' || state.status === 'expired') {
-        throw new Error(`MAGI-2 (Sand AI) ${state.status}: ${typeof state.error === 'string' ? state.error : state.error?.message || 'no reason given'}`);
-      }
-      status(state.status === 'running' ? 'MAGI-2 (Sand AI): rendering…' : 'MAGI-2 (Sand AI): waiting in queue…');
-      if (Date.now() - started > timeoutMs) throw new Error(`MAGI-2 (Sand AI) is taking long; task ${created.id} keeps running on their side.`);
-    }
+    const url = await waitForMagi2Job({ host, id: created.id, key, duration, f, sleep, pollMs, timeoutMs, status });
+    return { url, host, taskId: created.id, duration, mode };
   }
 
   const key = getWaveSpeedApiKey();
@@ -285,20 +273,98 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   const created = (await submitOnce(f, `${WAVESPEED_BASE}/${request.path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request.body) }, 'MAGI-2 (WaveSpeed)')) as { data?: { id?: string } };
   const id = created.data?.id;
   if (!id) throw new Error('WaveSpeed returned no prediction id.');
-  const started = Date.now();
-  for (;;) {
-    await sleep(pollMs);
-    const poll = await f(`${WAVESPEED_BASE}/predictions/${encodeURIComponent(id)}/result`, { headers: { Authorization: `Bearer ${key}` } });
-    if (!poll.ok) throw new Error(`WaveSpeed status (${poll.status}): ${await readError(poll)}`);
-    const data = ((await poll.json()) as { data?: { status?: string; outputs?: Array<string | { url?: string }>; error?: string } }).data || {};
-    if (data.status === 'completed') {
-      const first = data.outputs?.[0];
-      const url = typeof first === 'string' ? first : first?.url;
-      if (!url) throw new Error('WaveSpeed finished without a video URL.');
-      return { url, host: 'wavespeed', taskId: id, duration, mode };
+  const url = await waitForMagi2Job({ host: 'wavespeed', id, key, duration, f, sleep, pollMs, timeoutMs, status });
+  return { url, host: 'wavespeed', taskId: id, duration, mode };
+};
+
+const hostName = (host: Magi2Host) => (host === 'sandai' ? 'Sand AI' : 'WaveSpeed');
+const magi2StatusUrl = (host: Magi2Host, id: string) => (host === 'sandai'
+  ? `${SANDAI_TASKS}/${encodeURIComponent(id)}`
+  : `${WAVESPEED_BASE}/predictions/${encodeURIComponent(id)}/result`);
+const hostOfStatusUrl = (url: string): Magi2Host => (url.startsWith(WAVESPEED_BASE) ? 'wavespeed' : 'sandai');
+
+/** One status read: the video URL once done, an error once it failed, else the running status. */
+const readMagi2Job = async (f: typeof fetch, statusUrl: string, key: string): Promise<{ url?: string; failed?: string; status?: string }> => {
+  const host = hostOfStatusUrl(statusUrl);
+  const poll = await f(statusUrl, { headers: { Authorization: `Bearer ${key}` } });
+  if (!poll.ok) throw new Error(`${hostName(host)} status (${poll.status}): ${await readError(poll)}`);
+  if (host === 'sandai') {
+    const state = (await poll.json()) as { status?: string; content?: { video_url?: string }; error?: { message?: string } | string };
+    if (state.status === 'succeeded') return state.content?.video_url ? { url: state.content.video_url } : { failed: 'Sand AI finished without a video URL' };
+    if (state.status === 'failed' || state.status === 'cancelled' || state.status === 'canceled' || state.status === 'expired') {
+      return { failed: `${state.status}: ${typeof state.error === 'string' ? state.error : state.error?.message || 'no reason given'}` };
     }
-    if (['failed', 'cancelled', 'timeout', 'deleted'].includes(String(data.status))) throw new Error(`MAGI-2 (WaveSpeed) ${data.status}: ${data.error || 'no reason given'}`);
-    status(data.status === 'processing' ? 'MAGI-2 (WaveSpeed): rendering…' : 'MAGI-2 (WaveSpeed): waiting in queue…');
-    if (Date.now() - started > timeoutMs) throw new Error(`MAGI-2 (WaveSpeed) is taking long; prediction ${id} keeps running on their side.`);
+    return { status: state.status };
   }
+  const data = ((await poll.json()) as { data?: { status?: string; outputs?: Array<string | { url?: string }>; error?: string } }).data || {};
+  if (data.status === 'completed') {
+    const first = data.outputs?.[0];
+    const url = typeof first === 'string' ? first : first?.url;
+    return url ? { url } : { failed: 'WaveSpeed finished without a video URL' };
+  }
+  if (['failed', 'cancelled', 'timeout', 'deleted'].includes(String(data.status))) return { failed: `${data.status}: ${data.error || 'no reason given'}` };
+  return { status: data.status };
+};
+
+/**
+ * Wait for an accepted (billed) job. It is listed as soon as it is accepted; a failed status check
+ * is asked again, and a wait that ends without an answer throws TaskStillRunningError with the id,
+ * so it stays to be collected later (review 4, #15).
+ */
+const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; duration: number; f: typeof fetch; sleep: (ms: number) => Promise<void>; pollMs: number; timeoutMs: number; status: (message: string) => void }): Promise<string> => {
+  const { host, id, key, f, sleep, status } = job;
+  const statusUrl = magi2StatusUrl(host, id);
+  const label = `MAGI-2 (${hostName(host)})`;
+  providerJobs.emit({ type: 'started', task: { taskId: id, provider: 'magi2', model: MAGI2_MODEL_ID, statusUrl, kind: 'video', label: `MAGI-2 · ${hostName(host)}`, duration: job.duration, startedAt: new Date().toISOString() } });
+  let kept = false;
+  try {
+    const started = Date.now();
+    let failedChecks = 0;
+    for (;;) {
+      await sleep(job.pollMs);
+      let state: { url?: string; failed?: string; status?: string };
+      try {
+        state = await readMagi2Job(f, statusUrl, key);
+        failedChecks = 0;
+      } catch (statusError) {
+        failedChecks += 1;
+        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('magi2', label, id, statusError);
+        continue;
+      }
+      if (state.url) return state.url;
+      if (state.failed) throw new Error(`${label} ${state.failed}`);
+      const rendering = state.status === 'running' || state.status === 'processing';
+      status(`${label}: ${rendering ? 'rendering…' : 'waiting in queue…'}`);
+      if (Date.now() - started > job.timeoutMs) throw waitRanOut('magi2', label, id, state.status);
+    }
+  } catch (error) {
+    kept = error instanceof TaskStillRunningError;
+    throw error;
+  } finally {
+    providerJobs.emit({ type: 'ended', taskId: id, kept });
+  }
+};
+
+/**
+ * Ask for a MAGI-2 job the app stopped waiting for (review 4, #15) and return its video URL.
+ * WaveSpeed keeps results for about 7 days; Sand AI does not say. Throws TaskStillRunningError
+ * (kept) while it runs or cannot be asked; a plain error when it failed or is gone (404/410).
+ */
+export const checkMagi2Job = async (pending: RunwayPendingTask, deps: Pick<Deps, 'fetch'> = {}): Promise<string> => {
+  const statusUrl = pending.statusUrl || magi2StatusUrl('sandai', pending.taskId);
+  const host = hostOfStatusUrl(statusUrl);
+  const label = `MAGI-2 (${hostName(host)})`;
+  const key = host === 'sandai' ? getSandAiApiKey() : getWaveSpeedApiKey();
+  let state: { url?: string; failed?: string; status?: string };
+  try {
+    if (!key) throw new Error(`no ${hostName(host)} API key; add it in Settings`);
+    state = await readMagi2Job(deps.fetch || fetch, statusUrl, key);
+  } catch (error) {
+    const code = errorStatus(error);
+    if (code === 404 || code === 410) throw new Error(`${hostName(host)} no longer has MAGI-2 job ${pending.taskId} (${code}).`);
+    throw statusCheckFailed('magi2', label, pending.taskId, error);
+  }
+  if (state.failed) throw new Error(`${label} job ${pending.taskId} ended without a result (${state.failed}).`);
+  if (!state.url) throw waitRanOut('magi2', label, pending.taskId, state.status);
+  return state.url;
 };

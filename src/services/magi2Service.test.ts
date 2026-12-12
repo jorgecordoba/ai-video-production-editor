@@ -132,3 +132,60 @@ test('failed tasks surface the reason', async () => {
   });
   await assert.rejects(runMagi2('x', {}, { fetch: f, sleep: async () => {}, pollMs: 0 }), /content policy/);
 });
+
+test('MAGI-2 jobs (review 4, #15): announced when accepted, hiccups asked again, kept with their id when the wait stops', async () => {
+  const { checkMagi2Job } = await import('./magi2Service.ts');
+  const { providerJobs } = await import('./providerTasks.ts');
+  const events: unknown[] = [];
+  const stop = providerJobs.subscribe((event) => events.push(event));
+  const noSleep = async () => undefined;
+  try {
+    store.clear();
+    store.set(SANDAI_API_KEY_STORAGE_KEY, 'sk-test');
+    let n = 0;
+    const flaky = mockFetch((call) => {
+      if (call.url.endsWith('/tasks')) return json({ id: 'sa-1' });
+      n += 1;
+      if (n === 1) throw new TypeError('offline');
+      if (n === 2) return json({}, 503);
+      return json({ status: 'succeeded', content: { video_url: 'https://sand/v.mp4' } });
+    });
+    const result = await runMagi2('p', { duration: 6 }, { fetch: flaky.f, sleep: noSleep, pollMs: 0 });
+    assert.equal(result.url, 'https://sand/v.mp4');
+    assert.equal(flaky.calls.filter((c) => c.url.endsWith('/tasks')).length, 1, 'submitted once');
+    const started = events[0] as { type: string; task: { taskId: string; provider: string; statusUrl: string; duration: number } };
+    assert.equal(started.type, 'started');
+    assert.deepEqual([started.task.taskId, started.task.provider, started.task.duration], ['sa-1', 'magi2', 6]);
+    assert.match(started.task.statusUrl, /\/contents\/generations\/tasks\/sa-1$/);
+    assert.deepEqual(events[1], { type: 'ended', taskId: 'sa-1', kept: false });
+
+    events.length = 0;
+    store.clear();
+    store.set(WAVESPEED_API_KEY_STORAGE_KEY, 'ws-test');
+    const down = mockFetch((call) => (call.url.includes('/sand-ai/magi-2/') ? json({ data: { id: 'ws-1' } }) : json({}, 500)));
+    await assert.rejects(runMagi2('p', { image: undefined }, { fetch: down.f, sleep: noSleep, pollMs: 0 }), (error: unknown) =>
+      (error as { name?: string }).name === 'TaskStillRunningError' && (error as { taskId?: string }).taskId === 'ws-1');
+    assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'ws-1', kept: true });
+    const wsStatusUrl = (events[0] as { task: { statusUrl: string } }).task.statusUrl;
+    assert.match(wsStatusUrl, /\/predictions\/ws-1\/result$/);
+
+    events.length = 0;
+    const slow = mockFetch((call) => (call.url.includes('/sand-ai/magi-2/') ? json({ data: { id: 'ws-2' } }) : json({ data: { status: 'processing' } })));
+    await assert.rejects(runMagi2('p', {}, { fetch: slow.f, sleep: noSleep, pollMs: 0, timeoutMs: -1 }), (error: unknown) => (error as { name?: string }).name === 'TaskStillRunningError');
+    assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'ws-2', kept: true });
+
+    // Collect: done → URL; running or unreachable → kept; failed or gone → not kept.
+    const pending = { taskId: 'ws-1', provider: 'magi2' as const, statusUrl: wsStatusUrl, kind: 'video' as const, label: 'MAGI-2 · WaveSpeed', startedAt: '2026-12-12T10:00:00Z' };
+    assert.equal(await checkMagi2Job(pending, { fetch: mockFetch(() => json({ data: { status: 'completed', outputs: ['https://ws/v.mp4'] } })).f }), 'https://ws/v.mp4');
+    for (const reply of [() => json({ data: { status: 'processing' } }), () => { throw new TypeError('offline'); }, () => json({}, 401)]) {
+      await assert.rejects(checkMagi2Job(pending, { fetch: mockFetch(reply).f }), (error: unknown) => (error as { name?: string }).name === 'TaskStillRunningError');
+    }
+    for (const reply of [() => json({ data: { status: 'failed', error: 'x' } }), () => json({}, 404), () => json({ data: { status: 'completed', outputs: [] } })]) {
+      await assert.rejects(checkMagi2Job(pending, { fetch: mockFetch(reply).f }), (error: unknown) => (error as { name?: string }).name !== 'TaskStillRunningError');
+    }
+    store.clear();
+    await assert.rejects(checkMagi2Job(pending, { fetch: mockFetch(() => json({})).f }), (error: unknown) => (error as { name?: string }).name === 'TaskStillRunningError', 'no key: kept');
+  } finally {
+    stop();
+  }
+});

@@ -1461,3 +1461,17 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - xAI calls result URLs temporary, without saying for how long.
 - `collectRunwayTaskResult` routes `provider: 'xai'`.
 - Tests: `providerTaskWait.test.ts` +2, including the documented reply shape. npm test: 1491 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-15 phase 3e (done): MAGI-2 (Sand AI and WaveSpeed)
+- **`magi2Service.ts`:** the two poll loops became one `waitForMagi2Job` over `readMagi2Job`, which parses by host, read from the status URL.
+  - The job is announced on acceptance with `statusUrl` (the host can be read from it), then `ended` in a `finally`.
+  - A transient failed check is retried (up to 5 in a row); otherwise `statusCheckFailed`.
+  - The 30-minute limit is now `waitRanOut` (the old plain error lost the id).
+  - The imports use `.ts` because the file is loaded by node tests.
+- **`checkMagi2Job(pending, deps)`:**
+  - kept: running, network/5xx, 401, no key for that host;
+  - dropped: failed/cancelled/timeout/deleted, 404/410, or done without a URL.
+  - **`magi2Editor.collectMagi2VideoJob`** builds the media item and records usage.
+  - WaveSpeed keeps results about 7 days. Sand AI has no public retention docs; its endpoints follow the platform docs the code already cites.
+- `collectRunwayTaskResult` routes `provider: 'magi2'`.
+- Tests: `magi2Service.test.ts` +1 (both hosts: announce, retry, kept on outage or timeout, collect cases). npm test: 1492 pass / 81 known failures / 1 skipped. tsc: 0 errors.

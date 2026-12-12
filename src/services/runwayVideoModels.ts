@@ -79,7 +79,7 @@ export const enhanceRunwayDraftTask = async (
 
 /**
  * Collect a task started earlier and keep a copy, as generating or enhancing would. fal jobs are
- * asked from fal, Higgsfield, BytePlus, MachGen and xAI jobs from their providers (review 4, #15); their services load only then.
+ * asked from fal, Higgsfield, BytePlus, MachGen, xAI and MAGI-2 jobs from their providers (review 4, #15); their services load only then.
  */
 export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
   if (pending.provider === 'fal') {
@@ -101,6 +101,10 @@ export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projec
   if (pending.provider === 'xai') {
     const { collectGrokVideoJob } = await import('./xaiService');
     return keepRunwayVideo(await collectGrokVideoJob(pending, onStatus), projectPath, onStatus, 'xAI');
+  }
+  if (pending.provider === 'magi2') {
+    const { collectMagi2VideoJob } = await import('./magi2Editor');
+    return keepRunwayVideo(await collectMagi2VideoJob(pending, onStatus), projectPath, onStatus, 'MAGI-2');
   }
   return keepRunwayVideo(await collectRunwayTask(pending, onStatus), projectPath, onStatus);
 };
