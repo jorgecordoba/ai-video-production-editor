@@ -10,6 +10,7 @@ import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
@@ -20620,7 +20621,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         <select
                                                             key={key}
                                                             title={control.label}
-                                                            value={String(runwayFilming[key])}
+                                                            value={key === 'runwayResolution' ? shownRunwayResolution(videoModel, String(runwayFilming.runwayResolution)) : String(runwayFilming[key])}
                                                             onChange={(e) => setRunwayFilming((prev) => ({ ...prev, [key]: e.target.value }))}
                                                             className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                                                         >

@@ -1742,7 +1742,7 @@ The user pasted another independent review (line numbers from a snapshot before 
 - [x] R5-2 (H4): `selectShotTake`, review "select best" and `removeShotTakes` work on `videoVersions`, not `takesOf(shot)`: on upstream projects the shown take drops out of the list.
 
 **Medium**
-- [ ] R5-3 (M2): Runway resolution selects (Filming toolbar, ShotAdvancedWindow) show the raw value, not `effectiveRunwayResolution`: after a model switch they can show 480p and bill 720p.
+- [x] R5-3 (M2): Runway resolution selects (Filming toolbar, ShotAdvancedWindow) show the raw value, not `effectiveRunwayResolution`: after a model switch they can show 480p and bill 720p.
 
 **Low**
 - [ ] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
@@ -1771,3 +1771,8 @@ The user pasted another independent review (line numbers from a snapshot before 
   - `stepTake` (the arrows) was already right.
 - **Fix:** new `shotTakes.selectTake(shot, url)`, which works over `takesOf` and stores that list, and ignores a URL that is not a take of the shot. Both ProjectHub paths use it. `removeShotTakes` filters `takesOf(shot)`.
 - **Tests:** `shotTakes.test.ts` +1. npm test: 1542 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R5-3 (done): Runway resolution selects show the resolution that is sent and billed
+- **Verified by reading:** the Filming toolbar and the ShotAdvancedWindow bound the select to the raw `runwayResolution`. Filming sends `effectiveRunwayResolution(model, value)`, which falls back to the model's default. A value kept from another model (2K on MiniMax H3, then Seedance 2.5) matched no option, so the select showed its first option (480p) while 720p was sent and billed.
+- **Fix:** new `runwayVideoOptions.shownRunwayResolution(model, picked)`, which gives the effective resolution for Runway models and the value unchanged otherwise. Both selects use it. The stored value is unchanged until the user picks another one.
+- **Tests:** new `runwayVideoOptions.test.ts` (1). npm test: 1543 pass / 81 known failures / 1 skipped. tsc: 0 errors.

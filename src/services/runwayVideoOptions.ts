@@ -81,6 +81,14 @@ export const effectiveRunwayResolution = (modelId: RunwayVideoModelId, picked: R
   return options.includes(fallback) ? fallback : options[0];
 };
 
+/**
+ * The resolution a settings select must show: the one that is sent and billed (review 5, R5-3).
+ * A value kept from another model (2K, then Seedance 2.5) matched no option, so the select showed
+ * its first option (480p) while filming sent the model's default (720p).
+ */
+export const shownRunwayResolution = (model: string, picked: string): string =>
+  (isRunwayVideoModel(model) ? effectiveRunwayResolution(model, picked as RunwayResolution) : picked);
+
 export const runwayHasAudioToggle = (modelId: RunwayVideoModelId) => RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[modelId]].audio === 'toggle';
 export const runwayHasDraft = (modelId: RunwayVideoModelId) => Boolean(RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[modelId]].draft);
 

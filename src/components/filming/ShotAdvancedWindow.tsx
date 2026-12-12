@@ -22,6 +22,7 @@ import {
   type LabelledFilmingImage,
   type ShotFilmingReference,
 } from '../../utils/filmingShotReferences';
+import { shownRunwayResolution } from '../../services/runwayVideoOptions';
 
 export type LibraryImage = { url: string; label: string; group: string };
 
@@ -280,7 +281,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           {controls.length > 0 && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {controls.map((control) => (
-                <SettingControl key={control.key} control={control} value={settings[control.key]} overridden={shot.filmingOverride?.[control.key] !== undefined}
+                <SettingControl key={control.key} control={control} value={control.key === 'runwayResolution' ? shownRunwayResolution(settings.videoModel, String(settings.runwayResolution)) : settings[control.key]} overridden={shot.filmingOverride?.[control.key] !== undefined}
                   onChange={(value) => setOverride({ [control.key]: value } as Partial<FilmingModelSettings>)} />
               ))}
             </div>
