@@ -34,6 +34,7 @@ const {
 const fontList = require('font-list');
 const midjourneyAgent = require('./midjourney-agent');
 const localAgents = require('./local-agents');
+const { untilRendererResets } = require('./renderer-lifecycle');
 const studioMcp = require('./studio-mcp-server');
 const agentConnect = require('./agent-connect');
 const localAi = require('./local-ai');
@@ -639,7 +640,8 @@ ipcMain.handle('corridorKey:process', async (_event, payload) => {
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
 localAi.register(ipcMain);
 ipcMain.handle('localAgents:list', async () => localAgents.list());
-ipcMain.handle('localAgents:prompt', async (_event, payload) => localAgents.prompt(payload));
+// A reload or a closed window cancels the turn it started (review 4, L7).
+ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => localAgents.prompt(payload)));
 ipcMain.handle('localAgents:cancel', async (_event, payload) => localAgents.cancel(payload));
 ipcMain.handle('localAgents:stop', async (_event, payload) => localAgents.stop(payload));
 ipcMain.handle('localAgents:answerPermission', async (_event, payload) => localAgents.answerPermission(payload));

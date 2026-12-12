@@ -1136,7 +1136,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
 - [x] R4-L5: a failed POST always says the task "was not started", even after a network error.
 - [x] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
-- [ ] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
+- [x] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
 - [ ] R4-L8: upstream:
   - saving into a folder that holds another project overwrites it, and the `.bak` is a copy of the new file;
   - a load with duplicate numbers renumbers every shot.
@@ -1668,3 +1668,21 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - The job summary has the same line.
   - `docs/BUILD_GUIDE.md`: a new "Fork release workflow" entry.
 - **No code change, so no tests.** The workflow change has not been run; it applies at the next Fork Release.
+
+### R4-L7 (done): a reload cancels the agent turns the page started; a hanging version probe no longer leaks a process
+- **Probe leak, verified with a real process:**
+  - `readVersion` used `execFile(…, { shell: true, timeout: 8000 })` for a .cmd shim. On timeout it killed cmd.exe only. A hanging `.cmd` reproduced it: "killed cmd.exe | program still alive: true".
+  - Fix: new `process-tree.runShortCommand(command, args, {timeoutMs, shell, env})` resolves with stdout, or null on failure or timeout. On timeout it calls `stopProcessTree` (`taskkill /T /F` on Windows). `readVersion` uses it.
+- **Orphaned turns:** after a reload or a closed window, the main process kept running the page's turns.
+  - A text turn held an agent slot, up to the idle limit or the 15-minute cap.
+  - A chat turn waiting for a permission could never be answered: the waiter timed out only after 10 minutes.
+  - Fix:
+    - New `electron/renderer-lifecycle.js`: `whileRendererLives(sender, onReset)` and `untilRendererResets(sender, onReset, work)` watch the requesting webContents for `did-navigate` (a full main-frame navigation, which includes a reload), `render-process-gone` and `destroyed`.
+    - `localAgents:writeText` cancels its request (`cancelWrite`) when that happens, and `localAgents:prompt` (main.js) cancels the agent's turn.
+    - `AcpConnection.cancel()` now also answers every waiting permission request with "cancelled", as ACP requires.
+- **Tests:**
+  - `renderer-lifecycle.test.js` (5);
+  - `local-agents-cancel.test.js` (1);
+  - `process-tree.test.js` +2, including a real hanging .cmd whose program must end.
+  - npm test: 1533 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **App boot check:** the main process was rebuilt and the E2E app booted; `listWriters` (which uses the new probe) listed the three agents. A reload during a real agent turn was not tested, because no real agent turns are run.

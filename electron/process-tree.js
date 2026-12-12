@@ -40,4 +40,32 @@ const stopProcessTree = (proc, { platform = process.platform, graceMs = 3000, wa
   }, graceMs));
 });
 
-module.exports = { stopProcessTree };
+/**
+ * Run a short command (a `--version` probe) and resolve with its stdout, or null on failure or
+ * timeout. On timeout the whole tree is stopped: execFile's own timeout kills only cmd.exe for a
+ * .cmd shim and left the program it started running (review 4, L7).
+ */
+const runShortCommand = (command, args, { timeoutMs = 8000, shell = false, env = process.env, spawnFn = spawn, stopOptions } = {}) => new Promise((resolve) => {
+  let proc;
+  try {
+    proc = spawnFn(command, args, { shell, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch {
+    resolve(null);
+    return;
+  }
+  let stdout = '';
+  let settled = false;
+  const settle = (value) => { if (!settled) { settled = true; clearTimeout(timer); resolve(value); } };
+  const timer = setTimeout(() => {
+    settle(null);
+    void stopProcessTree(proc, stopOptions);
+  }, timeoutMs);
+  if (proc.stdout) {
+    proc.stdout.setEncoding('utf8');
+    proc.stdout.on('data', (chunk) => { if (stdout.length < 64 * 1024) stdout += chunk; });
+  }
+  proc.on('error', () => settle(null));
+  proc.on('close', (code) => settle(code === 0 ? stdout : null));
+});
+
+module.exports = { stopProcessTree, runShortCommand };

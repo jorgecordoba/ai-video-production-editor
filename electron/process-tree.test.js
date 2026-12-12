@@ -5,7 +5,7 @@ const { spawn } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { stopProcessTree } = require('./process-tree');
+const { stopProcessTree, runShortCommand } = require('./process-tree');
 
 const fakeProc = (pid = 4242) => {
   const proc = new EventEmitter();
@@ -88,4 +88,28 @@ test('Windows: an agent started through a .cmd shim (cmd.exe → node) ends, so 
   assert.equal(alive(agentPid), false, 'the node agent behind the .cmd shim ended');
   fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   assert.equal(fs.existsSync(cwd), false);
+});
+
+// Review 4, L7: a `--version` probe of a .cmd shim that hangs must not leave its program running.
+test('runShortCommand returns stdout, and null on failure', async () => {
+  assert.equal((await runShortCommand(process.execPath, ['-e', 'console.log("v1.2.3")'])).trim(), 'v1.2.3');
+  assert.equal(await runShortCommand(process.execPath, ['-e', 'process.exit(3)']), null);
+  assert.equal(await runShortCommand('definitely-not-a-command-avpe', ['--version']), null);
+});
+
+test('Windows: a hanging .cmd probe is stopped with the program it started', { skip: process.platform !== 'win32', timeout: 20000 }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-probe-cmd-'));
+  const pidFile = path.join(dir, 'pid.txt');
+  const js = path.join(dir, 'hang.js');
+  fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  const cmd = path.join(dir, 'hang.cmd');
+  fs.writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${js}"\r\n`);
+  const started = Date.now();
+  assert.equal(await runShortCommand(`"${cmd}"`, ['--version'], { timeoutMs: 1500, shell: true }), null);
+  assert.ok(Date.now() - started < 5000, 'gave up at the timeout');
+  const pid = Number(fs.readFileSync(pidFile, 'utf8'));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 50 && alive(); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(alive(), false, 'the program the .cmd started was stopped too');
+  fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });

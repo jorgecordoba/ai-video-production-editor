@@ -14,7 +14,7 @@ const { promisify } = require('util');
 const { BrowserWindow } = require('electron');
 const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
-const { stopProcessTree } = require('./process-tree');
+const { stopProcessTree, runShortCommand } = require('./process-tree');
 
 const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
@@ -62,13 +62,10 @@ const pathWithExtras = () => [process.env.PATH || '', ...EXTRA_PATHS].filter(Boo
 const findBinary = (name) => agentUtils.findBinary(name, { extraPaths: EXTRA_PATHS });
 
 const readVersion = async (binary) => {
-  try {
-    const shell = agentUtils.needsShell(binary);
-    const { stdout } = await execFileAsync(shell ? `"${binary}"` : binary, ['--version'], { timeout: 8000, env: { ...process.env, PATH: pathWithExtras() }, shell, windowsHide: true });
-    return String(stdout || '').trim().split('\n')[0];
-  } catch {
-    return null;
-  }
+  const shell = agentUtils.needsShell(binary);
+  // A probe that hangs is stopped with everything it started (review 4, L7).
+  const stdout = await runShortCommand(shell ? `"${binary}"` : binary, ['--version'], { timeoutMs: 8000, shell, env: { ...process.env, PATH: pathWithExtras() } });
+  return stdout === null ? null : String(stdout).trim().split('\n')[0];
 };
 
 const resolveAdapter = (agent) => {
@@ -317,6 +314,11 @@ class AcpConnection {
 
   cancel() {
     if (this.sessionId) this.notify('session/cancel', { sessionId: this.sessionId });
+    // ACP: on cancel the client answers its pending permission requests with "cancelled".
+    for (const [requestId, waiter] of [...this.permissionWaiters]) {
+      this.permissionWaiters.delete(requestId);
+      waiter(null);
+    }
   }
 
   /**

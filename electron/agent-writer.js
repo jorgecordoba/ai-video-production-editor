@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const { app, BrowserWindow } = require('electron');
 const agentUtils = require('./agent-utils');
+const { untilRendererResets } = require('./renderer-lifecycle');
 const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, list } = require('./local-agents');
 
 const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
@@ -169,7 +170,8 @@ const dispose = () => {
 /** IPC for the renderer (preload: localAgents.listWriters / writeText / cancelWrite). */
 const register = (ipcMain) => {
   ipcMain.handle('localAgents:listWriters', async () => list({ includeWriterOnly: true }));
-  ipcMain.handle('localAgents:writeText', async (_event, payload) => writeText(payload));
+  // A reload or a closed window cancels the turns that page started (review 4, L7).
+  ipcMain.handle('localAgents:writeText', async (event, payload) => untilRendererResets(event.sender, () => cancelWrite({ requestId: payload && payload.requestId }), () => writeText(payload)));
   ipcMain.handle('localAgents:cancelWrite', async (_event, payload) => cancelWrite(payload));
   setActivityBroadcast((payload) => {
     for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('localAgents:writeActivity', payload);
