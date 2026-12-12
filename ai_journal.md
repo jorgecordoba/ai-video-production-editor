@@ -1097,7 +1097,7 @@ The user asked to record every item and go through them one by one, as before. T
 **High**
 - [x] R4-1: "Film all" (and single Film/Re-Film, agent film) pays again for shots with an uncollected Runway task (ProjectHubWorkspace ~14159, ~21304, ~21332, ~14330).
 - [x] R4-2: one unreadable non-take asset (frame, sketch, voiceover, reference, Library media) aborts every save; autosave failures are only logged (= open #8).
-- [ ] R4-3: Codex/Antigravity text turns are not isolated:
+- [x] R4-3: Codex/Antigravity text turns are not isolated:
   - no-modes agents proceed unrestricted;
   - Codex keeps `config.toml`, MCP servers (including the editor's own) and the full environment;
   - the UI label promises "no tools or files".
@@ -1167,3 +1167,27 @@ The user asked to record every item and go through them one by one, as before. T
   - New test: a start frame, storyboard image, reference and Library video are all unreadable. The take and `project.json` are written, all four load back by URL, and once the reference is reachable the next save stores it as a file.
   - tsc 0 errors; npm test 1451 pass / 81 known failures / 1 skipped.
   - E2E: a media item with an unreachable URL added to the e2e project's `project.json` (restored afterwards). The save completed, the header showed "1 file not saved" with the detail, and the item stayed in `project.json` by URL. A normal save still shows "Saved".
+
+### R4-3: text steps fail closed without a read-only mode; Codex without MCP or web search; honest labels (2026-12-12, main, local, not pushed)
+- **Verified by reading:**
+  - `agent-writer` ran the turn when an agent reported no session modes.
+  - Codex kept `config.toml` with every MCP server, including this editor's, which is only excluded from the session/new list.
+  - The label promised "no tools or files" for all three agents.
+- **User's choice** (AskUserQuestion): fail closed + labels, **and** try `CODEX_CONFIG`. The user will test one Codex text step; I did not start Codex (quota).
+- **Fix:**
+  - `agent-utils.textOnlyModePlan(agentId, modes)` returns `{switchTo}`, `{}` or `{error}`. No modes, or no read-only mode, means refusal.
+    - Claude Code may run without modes because it has no tools in a text turn, but it is refused in a non-restricted mode.
+    - `agent-writer` uses it.
+  - `agent-utils.textOnlyEnv('codex')` sets `CODEX_CONFIG={"mcp_servers":{},"web_search":"disabled"}`. codex-acp 2.2.2 reads it at startup and passes it to every `thread/start` as config overrides. `AcpConnection.start` adds it for text-only connections only. Sign-in is untouched.
+  - **Not verified:** whether Codex replaces (rather than merges) `mcp_servers` with `{}`, and whether `web_search = "disabled"` is the key for the user's Codex version.
+  - **Labels:** new `AGENT_TEXT_PROVIDER_ISOLATION` per agent, used in Local AI (`AgentTextProviderOptions`) and the Script writer status line.
+    - Claude Code: fully isolated.
+    - Codex: read-only, no MCP or web search, can still read files.
+    - Antigravity: read-only mode required, keeps its settings, can read files.
+  - **Not done:** a minimal environment for the agent process (it still inherits the app's environment).
+- **Tests:** 3 new (mode plan, Codex env, writer refuses a no-modes agent). The writer test's fake now reports a read-only mode. tsc 0 errors; npm test 1454 pass / 81 known failures / 1 skipped; main bundle builds.
+- **User to test:**
+  1. One Codex text step: it should still answer.
+  2. Ask it which MCP tools it has.
+  3. If it fails with a config error, report the message.
+  4. With Antigravity: whether text steps are now refused (no modes).

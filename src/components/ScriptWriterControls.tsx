@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ScriptWriterState } from '../hooks/useScriptWriter';
 import { openLocalAgentLogin } from '../services/localAgentsService';
+import { AGENT_TEXT_PROVIDER_ISOLATION, isAgentTextProvider } from '../services/agentLlmService';
 import { SCRIPT_AGENT_PROVIDERS, SCRIPT_PROVIDER_LABELS, type ScriptProvider } from '../services/scriptWriter';
 
 /** Who writes the script: the app-wide text provider (Gemini, Local AI or a terminal agent). */
@@ -38,7 +39,7 @@ export const ScriptWriterStatus: React.FC<{ writer: ScriptWriterState }> = ({ wr
             ? `${SCRIPT_PROVIDER_LABELS[agent]} uses the CLI login on your computer, so it only works in the desktop app.`
             : !agentInfo?.installed
               ? `${SCRIPT_PROVIDER_LABELS[agent]} CLI not found on PATH. ${agentInfo?.loginHint || ''}`
-              : `${SCRIPT_PROVIDER_LABELS[agent]}${agentInfo.version ? ` ${agentInfo.version}` : ''} writes with your own terminal login, text only: no tools, files or commands.`}
+              : `${SCRIPT_PROVIDER_LABELS[agent]}${agentInfo.version ? ` ${agentInfo.version}` : ''} writes with your own terminal login; ${isAgentTextProvider(agent) ? AGENT_TEXT_PROVIDER_ISOLATION[agent] : 'text only'}.`}
         </p>
       )}
       {error && (

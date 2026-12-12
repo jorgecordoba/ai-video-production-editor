@@ -9,6 +9,7 @@ const Module = require('module');
 const quitHandlers = [];
 let lastConnection = null;
 let promptBehaviour = 'answer';
+let sessionModes = { currentModeId: 'read-only', availableModes: [{ id: 'read-only' }] };
 
 class FakeConnection {
   constructor(id, agent, adapter, binary, opts) {
@@ -18,7 +19,7 @@ class FakeConnection {
     lastConnection = this;
   }
   start(cwd) { this.cwd = cwd; }
-  async initialize() { return { modes: null }; }
+  async initialize() { return { modes: sessionModes }; }
   async request() { return {}; }
   async prompt() {
     // Like AcpConnection: stopping fails the waiting request.
@@ -67,4 +68,16 @@ test('cancelWrite and dispose work on a running turn', async () => {
   assert.ok(connection.stopped);
   assert.equal(fs.existsSync(connection.cwd), false, 'the running turn\'s temp folder is removed on quit');
   await assert.rejects(running, /Fake agent was stopped/, 'the waiting call returns at once');
+});
+
+test('an agent that reports no session modes is refused before it gets the prompt (review 4, #3)', async () => {
+  promptBehaviour = 'answer';
+  sessionModes = null;
+  try {
+    await assert.rejects(writer.writeText({ agent: 'fake', text: 'Write', requestId: 'r3' }), /no session modes/);
+    assert.ok(lastConnection.stopped);
+    assert.equal(fs.existsSync(lastConnection.cwd), false);
+  } finally {
+    sessionModes = { currentModeId: 'read-only', availableModes: [{ id: 'read-only' }] };
+  }
 });

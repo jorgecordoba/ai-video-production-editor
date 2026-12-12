@@ -68,3 +68,22 @@ test('textOnlySessionParams isolates Claude Code from user settings, MCP servers
   assert.deepEqual(textOnlySessionParams('codex'), {});
   assert.deepEqual(textOnlySessionParams('antigravity'), {});
 });
+
+test('text-only turns fail closed without a confirmed read-only mode (review 4, #3)', () => {
+  const { textOnlyModePlan } = require('./agent-utils');
+  const modes = (current, ...ids) => ({ currentModeId: current, availableModes: ids.map((id) => ({ id })) });
+  assert.deepEqual(textOnlyModePlan('codex', modes('auto', 'auto', 'read-only')), { switchTo: 'read-only' });
+  assert.deepEqual(textOnlyModePlan('codex', modes('read-only', 'auto', 'read-only')), {});
+  assert.match(textOnlyModePlan('antigravity', undefined).error, /no session modes/);
+  assert.match(textOnlyModePlan('antigravity', modes('agent', 'agent', 'yolo')).error, /could not switch.*agent/);
+  // Claude Code has no tools in a text turn, so it may run without modes; not in an unsafe one.
+  assert.deepEqual(textOnlyModePlan('claude-code', undefined), {});
+  assert.match(textOnlyModePlan('claude-code', modes('bypassPermissions', 'bypassPermissions')).error, /could not switch/);
+});
+
+test('Codex text turns get no MCP servers and no web search (review 4, #3)', () => {
+  const { textOnlyEnv } = require('./agent-utils');
+  assert.deepEqual(JSON.parse(textOnlyEnv('codex').CODEX_CONFIG), { mcp_servers: {}, web_search: 'disabled' });
+  assert.deepEqual(textOnlyEnv('claude-code'), {});
+  assert.deepEqual(textOnlyEnv('antigravity'), {});
+});

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AGENT_TEXT_PROVIDERS, AGENT_TEXT_PROVIDER_LABELS, type AgentTextProvider } from '../services/agentLlmService';
+import { AGENT_TEXT_PROVIDERS, AGENT_TEXT_PROVIDER_ISOLATION, AGENT_TEXT_PROVIDER_LABELS, type AgentTextProvider } from '../services/agentLlmService';
 import { isLocalAgentsAvailable } from '../services/localAgentsService';
 import { listScriptWriterAgents, type WriterAgentInfo } from '../services/agentWriterClient';
 import type { LocalLlmConfig } from '../services/localLlmService';
@@ -30,7 +30,7 @@ const AgentTextProviderOptions: React.FC<{
           <label key={id}>
             <input type="radio" checked={value === id} disabled={!available} onChange={() => onChange(id)} />
             <span>
-              <strong>{AGENT_TEXT_PROVIDER_LABELS[id]}</strong> for all text steps, text only (no tools or files) <em className="text-gray-400">({status})</em>
+              <strong>{AGENT_TEXT_PROVIDER_LABELS[id]}</strong> for all text steps, {AGENT_TEXT_PROVIDER_ISOLATION[id]} <em className="text-gray-400">({status})</em>
             </span>
           </label>
         );

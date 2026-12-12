@@ -91,14 +91,43 @@ const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
  * CLAUDE.md), use only the MCP servers we pass (none), and expose no built-in tools at all.
  * Sign-in still comes from the CLI's own login.
  *
- * Codex and Antigravity have no equivalent here: they keep the user's own config (e.g. Codex
- * config.toml and its MCP servers). Their turns rely on the restricted mode, the rejected
- * permission requests, the empty temp folder and no client fs; reads the sandbox allows are not
- * prevented.
+ * Codex: see textOnlyEnv (no MCP servers, no web search). Codex and Antigravity otherwise keep
+ * the user's own config; their turns also rely on a confirmed read-only mode (textOnlyModePlan),
+ * the rejected permission requests, the empty temp folder and no client fs. Reads the read-only
+ * sandbox allows (files outside the temp folder) are not prevented.
  */
 const textOnlySessionParams = (agentId) => (agentId === 'claude-code'
   // persistSession: false, or every text turn leaves a session transcript in ~/.claude/projects/.
   ? { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } } }
   : {});
 
-module.exports = { textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+/**
+ * What a text-only session must do about its mode, from session/new's `modes`:
+ * { switchTo } to change mode, {} when already restricted, or { error } to refuse the turn.
+ * Fails closed: an agent that reports no modes, or none of them read-only, is not used for text
+ * steps (it could act without asking). Claude Code is isolated by its session options instead
+ * (no tools at all), so it may run without modes.
+ */
+const textOnlyModePlan = (agentId, modes) => {
+  const switchTo = pickRestrictedMode(modes);
+  if (switchTo) return { switchTo };
+  const current = modes && modes.currentModeId;
+  if (current && isRestrictedMode(current)) return {};
+  if (agentId === 'claude-code' && !current) return {};
+  return {
+    error: current
+      ? `could not switch to a read-only mode (current mode: ${current})`
+      : 'reported no session modes, so a read-only mode cannot be confirmed; text steps need one',
+  };
+};
+
+/**
+ * Extra environment for a text-only turn. Codex: codex-acp passes CODEX_CONFIG to every new
+ * thread as config overrides, here no MCP servers (the user's own, this editor's tool server
+ * included) and no web search. Sign-in is untouched (Codex reads its own login).
+ */
+const textOnlyEnv = (agentId) => (agentId === 'codex'
+  ? { CODEX_CONFIG: JSON.stringify({ mcp_servers: {}, web_search: 'disabled' }) }
+  : {});
+
+module.exports = { textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

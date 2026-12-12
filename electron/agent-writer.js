@@ -62,12 +62,11 @@ const writeText = async ({ agent: id, text, requestId }) => {
         const session = await connection.initialize(cwd, null);
         // Rejecting permission requests is not enough on its own: Codex's default "Auto review"
         // mode makes changes it deems safe without asking. Switch to the agent's restricted mode.
-        const modes = session && session.modes;
-        const restricted = agentUtils.pickRestrictedMode(modes);
-        if (restricted) {
-          await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: restricted });
-        } else if (modes && modes.currentModeId && !agentUtils.isRestrictedMode(modes.currentModeId)) {
-          throw new Error(`could not switch to a read-only mode (current mode: ${modes.currentModeId})`);
+        // Fails closed: no confirmed read-only mode, no turn (see textOnlyModePlan).
+        const plan = agentUtils.textOnlyModePlan(id, session && session.modes);
+        if (plan.error) throw new Error(plan.error);
+        if (plan.switchTo) {
+          await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: plan.switchTo });
         }
       })(), WRITER_INIT_TIMEOUT_MS, `did not start within ${Math.round(WRITER_INIT_TIMEOUT_MS / 1000)} s`);
       if (connection.cancelled) throw new Error('cancelled');

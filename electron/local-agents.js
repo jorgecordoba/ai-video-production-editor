@@ -175,6 +175,7 @@ class AcpConnection {
     if (this.id === 'claude-code' && this.binaryPath) env.CLAUDE_CODE_EXECUTABLE = this.binaryPath;
     // Unset, the adapter runs the Codex bundled with it; see pickCodexPath.
     if (this.id === 'codex' && this.codexPath) env.CODEX_PATH = this.codexPath;
+    if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id));
     if (this.agent.adapterPackage) {
       // The adapter needs a node binary; Electron can act as one.
       env.ELECTRON_RUN_AS_NODE = '1';
