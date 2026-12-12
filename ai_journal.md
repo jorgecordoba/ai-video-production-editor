@@ -1107,7 +1107,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
 - [x] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
 - [x] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
-- [ ] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
+- [x] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
 
 **Medium: money**
 - [ ] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
@@ -1235,3 +1235,12 @@ The user asked to record every item and go through them one by one, as before. T
   - Director apply merges in a functional update (`prev`); its confirmation counts the shots replaced in `latestShotsRef.current`.
   - Extra-shot insert and storyboard generation build from `latestShotsRef.current`. Storyboard generation needs the result for the Scene Wall too.
 - **Tests:** 1 new in `directorScenes.test.ts`: merging into the current list keeps the deleted shot deleted and clears its Kling slot. It documents the contract; the component wiring itself is not covered by a test, and there was no E2E because the paths need model calls. tsc 0 errors; npm test 1461 pass / 81 known failures / 1 skipped.
+
+### R4-8: "After shot N" is no longer offered for shots without a scene (2026-12-12, main, local, not pushed)
+- **Verified by reading:**
+  - Shots without a scene are ordered by shot number (`screenOrder`, which uses `sceneShotNumber` when set, else the number).
+  - `insertShotAfter` gives a new shot the highest number and appends it when the anchor has no scene.
+  - So "After shot 1" put the shot at the end.
+- **Choice:** say what happens instead of faking a position. A fractional `sceneShotNumber` without a scene would sort correctly, but Previs shows it as the label (`staging.ts` ~260), and Scene Wall inference also labels shots without a scene.
+- **Fix:** `insertPositionGroups` offers one "At the end (no scene)" option (`after:<last shot>`) in the "No scene" group. The default position falls back to it when the focused shot has no scene. The model's context already names the last shot without a scene as the anchor.
+- **Tests:** 1 updated, 1 new in `shotEditing.test.ts`. tsc 0 errors; npm test 1462 pass / 81 known failures / 1 skipped.

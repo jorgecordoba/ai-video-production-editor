@@ -130,7 +130,9 @@ export type InsertPositionGroup = { scene: number | null; label: string; options
  * The positions offered for a new shot, grouped by scene in screen order. With a scene given
  * (a scene tab instead of "All"), only that scene is offered, even when it has no shots yet.
  * Each scene starts with "At the start of Scene N", so a shot can go first. Shots without a
- * scene can only be followed (their order comes from the shot number).
+ * scene are ordered by shot number and a new shot gets the highest number, so it can only go at
+ * their end: one "At the end (no scene)" option instead of an "After shot N" that would not be
+ * kept (review 4, #8).
  */
 export const insertPositionGroups = <T extends Shot>(shots: T[], onlyScene: number | null, labelOf: (shot: T) => string): InsertPositionGroup[] => {
     const ordered = screenOrder(shots);
@@ -139,6 +141,10 @@ export const insertPositionGroups = <T extends Shot>(shots: T[], onlyScene: numb
     else for (const shot of ordered) { const scene = sceneOf(shot); if (!scenes.includes(scene)) scenes.push(scene); }
     return scenes.map((scene) => {
         const inScene = ordered.filter((shot) => sceneOf(shot) === scene);
+        if (scene === null) {
+            const last = inScene.at(-1);
+            return { scene, label: 'No scene', options: last ? [{ value: encodeInsertPosition({ kind: 'after', shot: last.shot }), label: 'At the end (no scene)' }] : [] };
+        }
         const options = inScene.map((shot) => ({ value: encodeInsertPosition({ kind: 'after', shot: shot.shot }), label: `After shot ${labelOf(shot)}` }));
         if (scene !== null) options.unshift({ value: encodeInsertPosition({ kind: 'start', scene }), label: `At the start of Scene ${scene}` });
         return { scene, label: scene === null ? 'No scene' : `Scene ${scene}`, options };

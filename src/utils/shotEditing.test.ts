@@ -193,7 +193,7 @@ test('insert positions: All lists every scene with a start option; a scene tab l
     const all = insertPositionGroups(base(), null, label);
     assert.deepEqual(all.map((g) => g.label), ['Scene 1', 'Scene 2', 'No scene']);
     assert.deepEqual(all[0].options.map((o) => o.value), ['start:1', 'after:1', 'after:2', 'after:3']);
-    assert.deepEqual(all[2].options.map((o) => o.label), ['After shot 6'], 'shots without a scene have no start option');
+    assert.deepEqual(all[2].options.map((o) => o.label), ['At the end (no scene)'], 'shots without a scene have no start option');
     const scene2 = insertPositionGroups(base(), 2, label);
     assert.deepEqual(scene2.map((g) => g.options.map((o) => o.label)), [['At the start of Scene 2', 'After shot 2.1', 'After shot 2.2']]);
     assert.deepEqual(insertPositionGroups(base(), 7, label).map((g) => g.options.map((o) => o.value)), [['start:7']], 'an empty scene can still get its first shot');
@@ -233,4 +233,12 @@ test('merge keeps the filming reference images of every shot, once per URL', () 
         : shot.shot === 2 ? { ...shot, filmingReferences: [ref('y', 'u1'), ref('z', 'u2')] } : shot));
     const merged = mergeShots(shots as never[], [1, 2]) as Array<Full & { filmingReferences?: Array<{ url: string }> }>;
     assert.deepEqual(merged.find((shot) => shot.shot === 1)?.filmingReferences?.map((r) => r.url), ['u1', 'u2']);
+});
+
+test('shots without a scene offer only "At the end", which is where a new shot goes (review 4, #8)', () => {
+    const shots: S[] = [{ shot: 1 }, { shot: 2 }, { shot: 3 }];
+    const groups = insertPositionGroups(shots, null, (shot) => String(shot.shot));
+    assert.deepEqual(groups.map((g) => g.options), [[{ value: 'after:3', label: 'At the end (no scene)' }]], 'no "After shot 1" that would put it at the end anyway');
+    const { shots: next, shotNumber } = insertShotAt(shots, { shot: 0 }, parseInsertPosition(groups[0].options[0].value)!, 3);
+    assert.deepEqual(next.map((shot) => shot.shot), [1, 2, 3, shotNumber]);
 });
