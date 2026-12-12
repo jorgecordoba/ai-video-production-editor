@@ -1475,3 +1475,24 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - WaveSpeed keeps results about 7 days. Sand AI has no public retention docs; its endpoints follow the platform docs the code already cites.
 - `collectRunwayTaskResult` routes `provider: 'magi2'`.
 - Tests: `magi2Service.test.ts` +1 (both hosts: announce, retry, kept on outage or timeout, collect cases). npm test: 1492 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-15 phase 3f (done): Replicate and LTX HDR; R4-15 closed (Veo deferred to R4-L9)
+- **Replicate, pre-existing upstream defects fixed:**
+  - Both prediction waits (direct and hosted proxy) gave up after about 60 checks a second apart, about a minute, with a plain "Prediction timed out." That loses most paid video predictions, which take minutes.
+  - The direct wait retried 5xx without counting them.
+  - `generateVideoWithVeoReplicate` re-ran the model with a reduced payload after *any* error, which creates a second paid prediction when the first only timed out. It now rethrows a TaskStillRunningError.
+- **Replicate, changes:**
+  - New `getPrediction` (direct or proxy) and `createPrediction` (the old submit logic, unchanged).
+  - New `waitForPrediction`: videos get 30 minutes at 3 s; other predictions keep about 60 checks at 1 s. A transient failed check is retried (up to 5 in a row). A timeout is `waitRanOut`; a check that cannot be made is `statusCheckFailed`.
+  - `runReplicateInner` announces video predictions (`statusUrl` = `urls.get`) and `ended` in a `finally`.
+  - `replicateTaskKind` also treats omni-human and rife as video (longer wait, tracked).
+  - `collectReplicateVideoJob`:
+    - kept: starting, processing, network/5xx, 401;
+    - dropped: failed/canceled, `data_removed` or null output (Replicate keeps API results for an hour), 404/410.
+- **LTX HDR (`ltxService.ts`, `.ts` imports for the node tests):**
+  - `waitForCompletedJob` retries transient checks; the timeout becomes `waitRanOut`, a failed check `statusCheckFailed`.
+  - `upscaleVideoToAcesHdr` announces the job (`statusUrl` = base + `/video-to-video-hdr/{id}`, duration 0, because `duration` is required) and `ended` in a `finally`.
+  - New `collectHdrJob` and `collectLtxHdrJob`. LTX keeps finished jobs for up to 24 h. The result is the same EXR ZIP media item as a normal run, and Collect puts it in the project's media.
+- `collectRunwayTaskResult` routes `replicate` and `ltx`.
+- **Tests:** `providerTaskWait.test.ts` +1 (Replicate: 70 checks with hiccups succeed, announce, kept, collect cases) and `ltxService.test.ts` +1. npm test: 1494 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **R4-15 status:** done for fal, Higgsfield, BytePlus, MachGen, xAI, MAGI-2, Replicate and LTX. Veo (Gemini) is deferred with R4-L9. Next: R4-16.

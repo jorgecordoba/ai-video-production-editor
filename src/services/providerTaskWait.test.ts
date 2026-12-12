@@ -394,3 +394,34 @@ test('xAI collect: a done request becomes a video; pending or unreachable reques
     await assert.rejects(collectGrokVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(reply));
   }
 });
+
+test('Replicate: a video prediction is waited for beyond a minute, announced, and kept with its id when the wait stops', async () => {
+  store.set('replicate_api_key', 'r8_k');
+  const { generateVideoWithSeedance, collectReplicateVideoJob } = await load('replicateService');
+  const created = { id: 'rp-1', status: 'starting', urls: { get: 'https://api.replicate.com/v1/predictions/rp-1' } };
+  // 70 status checks (over a minute at the old pace) before it succeeds, with two hiccups.
+  const replies: Reply[] = [{ body: created }, new TypeError('offline'), { status: 502, body: {} }, ...Array.from({ length: 70 }, () => ({ body: { status: 'processing' } })), { body: { status: 'succeeded', output: 'https://replicate.delivery/rp1.mp4' } }, { body: 'video bytes' }];
+  let item: { url: string } | undefined;
+  scriptFetch(replies);
+  const events = await recordJobs(async () => { item = await generateVideoWithSeedance('p'); });
+  assert.match(item?.url || '', /rp1\.mp4|^blob:/);
+  const started = events[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.deepEqual([started.task.taskId, started.task.provider, started.task.statusUrl], ['rp-1', 'replicate', created.urls.get]);
+  assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'rp-1', kept: false });
+
+  scriptFetch([{ body: { ...created, id: 'rp-2' } }, ...Array.from({ length: 6 }, () => new TypeError('offline'))]);
+  const lost = await recordJobs(() => generateVideoWithSeedance('p'));
+  assert.deepEqual(lost.at(-1), { type: 'ended', taskId: 'rp-2', kept: true });
+
+  const pending: RunwayPendingTask = { taskId: 'rp-9', provider: 'replicate', statusUrl: 'https://api.replicate.com/v1/predictions/rp-9', kind: 'video', label: 'Replicate · Seedance', duration: 5, startedAt: '2026-12-12T10:00:00Z' };
+  scriptFetch([{ body: { status: 'succeeded', output: 'https://replicate.delivery/rp9.mp4' } }]);
+  assert.equal((await collectReplicateVideoJob(pending)).url, 'https://replicate.delivery/rp9.mp4');
+  for (const reply of [{ body: { status: 'processing' } }, new TypeError('offline'), { status: 401, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectReplicateVideoJob(pending), (error: unknown) => kept(error) && error.taskId === 'rp-9', JSON.stringify(reply));
+  }
+  for (const reply of [{ body: { status: 'failed', error: 'x' } }, { body: { status: 'succeeded', output: null, data_removed: true } }, { status: 404, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectReplicateVideoJob(pending), (error: unknown) => !kept(error), JSON.stringify(reply));
+  }
+});

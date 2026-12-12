@@ -1,5 +1,6 @@
 
-import { MediaItem } from '../types';
+import { MediaItem, type RunwayPendingTask } from '../types';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
@@ -383,111 +384,65 @@ const mapWan27ImageSize = (
     return `${roundedWidth}*${roundedHeight}`;
 };
 
-const waitForPredictionDirect = async (url: string, token: string): Promise<any> => {
-    let attempts = 0;
-    while (attempts < 60) { // Timeout after 60 seconds
-        const response = await fetch(proxyUrl(url), {
-            headers: {
-                'Authorization': `Bearer ${token}`,
-                'Content-Type': 'application/json',
-            },
-        });
-
-        if (!response.ok) {
-            // Handle rate limits or temporary errors
-            if (response.status === 429 || response.status === 500 || response.status === 502 || response.status === 503 || response.status === 504) {
-                await new Promise(resolve => setTimeout(resolve, 2000));
-                continue;
-            }
-            throw new Error(`Replicate Polling Error: ${response.statusText}`);
-        }
-
-        const prediction = await response.json();
-
-        if (prediction.status === 'succeeded') {
-            return prediction.output;
-        } else if (prediction.status === 'failed' || prediction.status === 'canceled') {
-            throw new Error(`Replicate Prediction Failed: ${prediction.error}`);
-        }
-
-        // Wait 1s before polling again
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        attempts++;
-    }
-    throw new Error("Prediction timed out.");
-};
-
-const waitForPredictionViaByok = async (url: string): Promise<any> => {
-    let attempts = 0;
-    while (attempts < 60) {
-        const prediction = await byokProxyJson<any>({
+/** GET a prediction with the user's token, or through the hosted proxy without one. */
+const getPrediction = async (url: string, token: string | null): Promise<any> => {
+    if (!token) {
+        return byokProxyJson<any>({
             provider: 'replicate',
             url,
             method: 'GET',
-            usage: {
-                kind: 'other',
-                model: 'replicate/poll',
-                units: 1,
-            },
-            meta: {
-                billable: false,
-                note: 'Replicate prediction polling',
-            },
+            usage: { kind: 'other', model: 'replicate/poll', units: 1 },
+            meta: { billable: false, note: 'Replicate prediction polling' },
         });
-
-        if (prediction?.status === 'succeeded') {
-            return prediction.output;
-        }
-        if (prediction?.status === 'failed' || prediction?.status === 'canceled') {
-            throw new Error(`Replicate Prediction Failed: ${prediction?.error || 'Unknown error'}`);
-        }
-
-        await new Promise(resolve => setTimeout(resolve, 1000));
-        attempts += 1;
     }
-    throw new Error("Prediction timed out.");
-};
-
-const runReplicateViaByok = async (model: string, input: any): Promise<any> => {
-    const modelParts = model.split('/');
-    const owner = modelParts[0];
-    const nameWithVersion = modelParts.slice(1).join('/');
-    const versionSeparator = nameWithVersion.includes('@') ? '@' : nameWithVersion.includes(':') ? ':' : null;
-    const [name, version] = versionSeparator
-        ? nameWithVersion.split(versionSeparator)
-        : [nameWithVersion, undefined];
-    const apiUrl = version
-        ? 'https://api.replicate.com/v1/predictions'
-        : `https://api.replicate.com/v1/models/${owner}/${name}/predictions`;
-    const payload = version ? { version, input } : { input };
-
-    const prediction = await byokProxyJson<any>({
-        provider: 'replicate',
-        url: apiUrl,
-        method: 'POST',
-        body: payload,
-        usage: buildReplicateUsage(model, input),
-        meta: {
-            billable: true,
-            note: `Replicate generation ${normalizeReplicateModelForUsage(model)}`,
+    const response = await fetch(proxyUrl(url), {
+        headers: {
+            'Authorization': `Bearer ${token}`,
+            'Content-Type': 'application/json',
         },
     });
-
-    if (!prediction?.urls?.get) {
-        throw new Error('Replicate did not return a polling URL.');
+    if (!response.ok) {
+        const errorText = await response.text().catch(() => '');
+        throw new Error(`Replicate Polling Error (${response.status}): ${errorText || response.statusText}`);
     }
-    return waitForPredictionViaByok(prediction.urls.get);
+    return response.json();
 };
 
-const runReplicateInner = async (model: string, input: any): Promise<any> => {
-    const token = getReplicateKeyOptional();
-    if (!token && shouldUseByokProxy('replicate')) {
-        return runReplicateViaByok(model, input);
+/**
+ * Wait for a created (billed) prediction. Videos get 30 minutes (the old limit of about 60 checks a
+ * second apart gave up on most videos after a minute); other predictions keep about a minute. A
+ * failed check is asked again while transient, and a wait that ends without an answer throws
+ * TaskStillRunningError with the prediction id (review 4, #15).
+ */
+const waitForPrediction = async (prediction: any, token: string | null, model: string, kind: TaskKind): Promise<any> => {
+    const id = String(prediction?.id || '');
+    const url = prediction?.urls?.get || (id ? `https://api.replicate.com/v1/predictions/${id}` : '');
+    if (!url) throw new Error('Replicate did not return a polling URL.');
+    const label = `Replicate ${describeReplicateModel(model)}`;
+    const isVideo = kind === 'video';
+    const intervalMs = isVideo ? 3000 : 1000;
+    const maxChecks = isVideo ? (30 * 60 * 1000) / intervalMs : 60;
+    let state = prediction;
+    let failedChecks = 0;
+    for (let checks = 0; ; checks += 1) {
+        if (state?.status === 'succeeded') return state.output;
+        if (state?.status === 'failed' || state?.status === 'canceled') {
+            throw new Error(`Replicate Prediction Failed: ${state?.error || 'Unknown error'}`);
+        }
+        if (checks >= maxChecks) throw waitRanOut('replicate', label, id || url, state?.status);
+        await new Promise(resolve => setTimeout(resolve, intervalMs));
+        try {
+            state = await getPrediction(url, token);
+            failedChecks = 0;
+        } catch (statusError) {
+            failedChecks += 1;
+            if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('replicate', label, id || url, statusError);
+        }
     }
-    if (!token) {
-        throw new Error("Replicate API Token is missing. Please add it in settings.");
-    }
+};
 
+/** Create a prediction (once through the proxy; direct submits retry rate limits and server errors). */
+const createPrediction = async (model: string, input: any, token: string | null): Promise<any> => {
     const modelParts = model.split('/');
     const owner = modelParts[0];
     const nameWithVersion = modelParts.slice(1).join('/');
@@ -498,9 +453,23 @@ const runReplicateInner = async (model: string, input: any): Promise<any> => {
     const apiUrl = version
         ? 'https://api.replicate.com/v1/predictions'
         : `https://api.replicate.com/v1/models/${owner}/${name}/predictions`;
+
+    if (!token) {
+        return byokProxyJson<any>({
+            provider: 'replicate',
+            url: apiUrl,
+            method: 'POST',
+            body: version ? { version, input } : { input },
+            usage: buildReplicateUsage(model, input),
+            meta: {
+                billable: true,
+                note: `Replicate generation ${normalizeReplicateModelForUsage(model)}`,
+            },
+        });
+    }
+
     const maxRetries = 3;
     let attempt = 0;
-
     while (true) {
         const body = version
             ? JSON.stringify({ version, input })
@@ -514,10 +483,7 @@ const runReplicateInner = async (model: string, input: any): Promise<any> => {
             body,
         });
 
-        if (predictionResponse.ok) {
-            const prediction = await predictionResponse.json();
-            return await waitForPredictionDirect(prediction.urls.get, token);
-        }
+        if (predictionResponse.ok) return predictionResponse.json();
 
         const errorText = await predictionResponse.text().catch(() => '');
         const status = predictionResponse.status;
@@ -532,6 +498,40 @@ const runReplicateInner = async (model: string, input: any): Promise<any> => {
     }
 };
 
+const runReplicateInner = async (model: string, input: any): Promise<any> => {
+    const token = getReplicateKeyOptional() || null;
+    if (!token && !shouldUseByokProxy('replicate')) {
+        throw new Error("Replicate API Token is missing. Please add it in settings.");
+    }
+    const kind = replicateTaskKind(model);
+    const prediction = await createPrediction(model, input, token);
+    const id = prediction?.id ? String(prediction.id) : null;
+    // A video prediction is listed as soon as Replicate creates it, so one the app stops waiting
+    // for can be collected later from the Video tasks list (review 4, #15). Replicate removes API
+    // results after an hour.
+    if (kind !== 'video' || !id) return waitForPrediction(prediction, token, model, kind);
+    const duration = Number(input?.duration);
+    providerJobs.emit({ type: 'started', task: {
+        taskId: id,
+        provider: 'replicate',
+        model,
+        statusUrl: prediction?.urls?.get || `https://api.replicate.com/v1/predictions/${id}`,
+        kind: 'video',
+        label: `Replicate · ${describeReplicateModel(model)}`,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+        startedAt: new Date().toISOString(),
+    } });
+    let kept = false;
+    try {
+        return await waitForPrediction(prediction, token, model, kind);
+    } catch (error) {
+        kept = error instanceof TaskStillRunningError;
+        throw error;
+    } finally {
+        providerJobs.emit({ type: 'ended', taskId: id, kept });
+    }
+};
+
 const describeReplicateModel = (model: string) => {
     const name = model.split('/').pop() || model;
     return name.split(/[@:]/)[0].replace(/-/g, ' ').replace(/^\w/, (char) => char.toUpperCase());
@@ -540,7 +540,7 @@ const describeReplicateModel = (model: string) => {
 const replicateTaskKind = (model: string): TaskKind => {
     const normalized = model.toLowerCase();
     if (normalized.includes('3d') || normalized.includes('rodin')) return '3d';
-    if (normalized.includes('video') || normalized.includes('veo') || normalized.includes('kling') || normalized.includes('wan') || normalized.includes('seedance') || normalized.includes('ltx')) return 'video';
+    if (normalized.includes('video') || normalized.includes('veo') || normalized.includes('kling') || normalized.includes('wan') || normalized.includes('seedance') || normalized.includes('ltx') || normalized.includes('omni-human') || normalized.includes('rife')) return 'video';
     if (normalized.includes('whisper') || normalized.includes('audio') || normalized.includes('music')) return 'audio';
     return 'image';
 };
@@ -2684,7 +2684,9 @@ export const generateVideoWithVeoReplicate = async (
     onProgress?.('Starting Veo on Replicate...');
     try {
         output = await runReplicate(modelId, basePayload);
-    } catch {
+    } catch (error) {
+        // A prediction the app stopped waiting for may still finish and is paid: never send a second one.
+        if (error instanceof TaskStillRunningError) throw error;
         const fallbackPayload: Record<string, any> = { prompt };
         if (imageUri) {
             fallbackPayload.image = imageUri;
@@ -3445,4 +3447,41 @@ export const getReplicateTraining = async (trainingId: string): Promise<Replicat
     const url = `https://api.replicate.com/v1/trainings/${id}`;
     const payload = await requestReplicateTraining(url, 'GET');
     return mapReplicateTraining(payload);
+};
+
+/**
+ * Collect a Replicate video prediction the app stopped waiting for (review 4, #15). Replicate
+ * removes API results after an hour. Throws TaskStillRunningError (kept) while it runs or cannot
+ * be asked; a plain error when it failed, its result was removed, or it is gone (404/410).
+ */
+export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+    const id = pending.taskId;
+    const label = pending.label || 'Replicate video';
+    const token = getReplicateKeyOptional() || null;
+    onStatus?.(`Asking Replicate for prediction ${id}…`);
+    let state: any;
+    try {
+        if (!token && !shouldUseByokProxy('replicate')) throw new Error('Replicate API Token is missing; add it in Settings');
+        state = await getPrediction(pending.statusUrl || `https://api.replicate.com/v1/predictions/${id}`, token);
+    } catch (error) {
+        const code = errorStatus(error);
+        if (code === 404 || code === 410) throw new Error(`Replicate no longer has prediction ${id} (${code}).`);
+        throw statusCheckFailed('replicate', label, id, error);
+    }
+    if (state?.status === 'failed' || state?.status === 'canceled') throw new Error(`Replicate prediction ${id} ended without a result (${state?.error || state.status}).`);
+    if (state?.status !== 'succeeded') throw waitRanOut('replicate', label, id, state?.status);
+    if (state?.data_removed || state?.output == null) throw new Error(`Replicate removed the result of prediction ${id}; it keeps API results for an hour.`);
+    const videoUrl = pickBestImageUrl(state.output);
+    if (!videoUrl) throw new Error(`Replicate prediction ${id} finished but returned no video.`);
+    let duration = pending.duration || 5;
+    try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
+    recordUsage({ provider: 'replicate', model: pending.model || 'replicate', kind: 'video', units: duration, unitLabel: 'second', note: `Replicate prediction collected (${id})` });
+    return {
+        id: `replicate-${id}`,
+        name: 'replicate_video.mp4',
+        type: 'video',
+        url: videoUrl,
+        source: 'generated',
+        duration,
+    };
 };

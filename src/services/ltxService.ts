@@ -1,4 +1,5 @@
-import type { MediaItem, UsageEntry } from '../types';
+import type { MediaItem, RunwayPendingTask, UsageEntry } from '../types';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
 
 export const LTX_API_BASE_URL = 'https://api.ltx.video/v2';
 export const LTX_VIDEO_TO_VIDEO_HDR_ENDPOINT = 'video-to-video-hdr';
@@ -254,25 +255,94 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     const timeoutMs = Math.max(pollIntervalMs, opts?.timeoutMs ?? 10 * 60 * 1000);
     const startedAt = now();
 
+    // A failed status check is asked again while transient; a wait that ends without an answer
+    // keeps the job id (TaskStillRunningError) so it can be collected later (review 4, #15).
+    let failedChecks = 0;
+    let lastStatus: string | undefined;
     while (true) {
-      const job = await getJobStatus(id);
-      if (job.status === 'completed') return job;
-      if (job.status === 'failed') {
+      let job: LtxJobResponse | null = null;
+      try {
+        job = await getJobStatus(id);
+        failedChecks = 0;
+      } catch (statusError) {
+        failedChecks += 1;
+        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('ltx', 'LTX ACES HDR', id, statusError);
+      }
+      if (job?.status === 'completed') return job;
+      if (job?.status === 'failed') {
         throw new Error(stringifyErrorValue(job.error || job.message) || 'LTX HDR job failed.');
       }
-      if (now() - startedAt >= timeoutMs) {
-        throw new Error(`LTX HDR job timed out after ${Math.round(timeoutMs / 1000)}s.`);
-      }
+      if (job?.status) lastStatus = job.status;
+      if (now() - startedAt >= timeoutMs) throw waitRanOut('ltx', 'LTX ACES HDR', id, lastStatus);
       await sleep(pollIntervalMs);
     }
   };
 
+  const recordHdrUsage = async (note: string) => {
+    const usage: UsageInput = {
+      provider: 'ltx',
+      model: LTX_VIDEO_TO_VIDEO_HDR_MODEL,
+      kind: 'edit',
+      units: 1,
+      unitLabel: 'clip',
+      note,
+    };
+    if (deps.recordUsage) {
+      deps.recordUsage(usage);
+    } else {
+      await defaultRecordUsage(usage);
+    }
+  };
+
+  /**
+   * Collect an HDR job the app stopped waiting for (review 4, #15). LTX keeps a finished job for
+   * up to 24 hours. Throws TaskStillRunningError (kept) while it runs or cannot be asked; a plain
+   * error when it failed, is gone (404/410) or has no result.
+   */
+  const collectHdrJob = async (pending: RunwayPendingTask): Promise<MediaItem> => {
+    const id = pending.taskId;
+    let job: LtxJobResponse;
+    try {
+      job = await getJobStatus(id);
+    } catch (error) {
+      const code = errorStatus(error);
+      if (code === 404 || code === 410) throw new Error(`LTX no longer has HDR job ${id} (${code}); it keeps finished jobs for up to 24 hours.`);
+      throw statusCheckFailed('ltx', 'LTX ACES HDR', id, error);
+    }
+    if (job.status === 'failed') throw new Error(`LTX HDR job ${id} failed: ${stringifyErrorValue(job.error || job.message) || 'no reason given'}`);
+    if (job.status !== 'completed') throw waitRanOut('ltx', 'LTX ACES HDR', id, job.status);
+    const item = buildMediaItem({ url: extractExrFramesUrl(job), sourceName: pending.label.replace(/^LTX · ACES HDR · /, ''), jobId: id, createdAt: pending.startedAt, now });
+    await recordHdrUsage(`LTX ACES HDR job collected (${id})`);
+    return item;
+  };
+
   const upscaleVideoToAcesHdr = async (input: LtxUpscaleInput): Promise<MediaItem> => {
     const submit = await submitVideoToHdr(input.videoUri);
-    const job = await waitForCompletedJob(submit.id, {
-      pollIntervalMs: input.pollIntervalMs,
-      timeoutMs: input.timeoutMs,
-    });
+    // Listed as soon as LTX accepts (and bills) the job, so one the app stops waiting for can be
+    // collected later from the Video tasks list (review 4, #15).
+    providerJobs.emit({ type: 'started', task: {
+      taskId: submit.id,
+      provider: 'ltx',
+      model: LTX_VIDEO_TO_VIDEO_HDR_MODEL,
+      statusUrl: `${baseUrl}${buildJobStatusPath(submit.id)}`,
+      kind: 'video',
+      duration: 0,
+      label: `LTX · ACES HDR${input.sourceName ? ` · ${input.sourceName}` : ''}`,
+      startedAt: new Date(now()).toISOString(),
+    } });
+    let job: LtxJobResponse;
+    let kept = false;
+    try {
+      job = await waitForCompletedJob(submit.id, {
+        pollIntervalMs: input.pollIntervalMs,
+        timeoutMs: input.timeoutMs,
+      });
+    } catch (error) {
+      kept = error instanceof TaskStillRunningError;
+      throw error;
+    } finally {
+      providerJobs.emit({ type: 'ended', taskId: submit.id, kept });
+    }
     const exrFramesUrl = extractExrFramesUrl(job);
     const item = buildMediaItem({
       url: exrFramesUrl,
@@ -282,19 +352,7 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
       now,
     });
 
-    const usage: UsageInput = {
-      provider: 'ltx',
-      model: LTX_VIDEO_TO_VIDEO_HDR_MODEL,
-      kind: 'edit',
-      units: 1,
-      unitLabel: 'clip',
-      note: 'LTX ACES HDR video-to-video upscale',
-    };
-    if (deps.recordUsage) {
-      deps.recordUsage(usage);
-    } else {
-      await defaultRecordUsage(usage);
-    }
+    await recordHdrUsage('LTX ACES HDR video-to-video upscale');
 
     return item;
   };
@@ -304,8 +362,12 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     getJobStatus,
     waitForCompletedJob,
     upscaleVideoToAcesHdr,
+    collectHdrJob,
   };
 };
+
+export const collectLtxHdrJob = (pending: RunwayPendingTask) =>
+  createLtxVideoToVideoHdrClient().collectHdrJob(pending);
 
 export const upscaleVideoToAcesHdrWithLtx = (input: LtxUpscaleInput) =>
   createLtxVideoToVideoHdrClient().upscaleVideoToAcesHdr(input);

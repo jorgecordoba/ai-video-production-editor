@@ -107,3 +107,56 @@ test('formats structured LTX API errors without leaking [object Object]', async 
     },
   );
 });
+
+test('HDR jobs (review 4, #15): announced when accepted, hiccups asked again, kept with their id when the wait stops, collectable later', async () => {
+  const { providerJobs } = await import('./providerTasks.ts');
+  const events: Array<{ type: string; taskId?: string; kept?: boolean; task?: { taskId: string; provider?: string; statusUrl?: string } }> = [];
+  const stop = providerJobs.subscribe((event) => events.push(event as never));
+  const isKept = (error: unknown) => (error as { name?: string }).name === 'TaskStillRunningError';
+  const clientFor = (statusReplies: Array<() => Response>, clock = { t: 0 }) => {
+    let n = 0;
+    return createLtxVideoToVideoHdrClient({
+      apiKey: 'k',
+      now: () => clock.t,
+      sleep: async (ms) => { clock.t += ms; },
+      recordUsage: (entry) => entry as never,
+      fetchImpl: async (url) => {
+        if (String(url).endsWith('/video-to-video-hdr')) return Response.json({ id: 'hdr-1' }, { status: 202 });
+        const reply = statusReplies[Math.min(n, statusReplies.length - 1)];
+        n += 1;
+        return reply();
+      },
+    });
+  };
+  const done = () => Response.json({ id: 'hdr-1', status: 'completed', result: { exr_frames_url: 'https://cdn/x.zip' } });
+  try {
+    const item = await clientFor([() => { throw new TypeError('offline'); }, () => Response.json({}, { status: 503 }), done])
+      .upscaleVideoToAcesHdr({ videoUri: 'https://example.com/a.mp4', sourceName: 'a.mp4', pollIntervalMs: 1000 });
+    assert.equal(item.url, 'https://cdn/x.zip');
+    assert.equal(events[0].type, 'started');
+    assert.equal(events[0].task?.provider, 'ltx');
+    assert.match(events[0].task?.statusUrl || '', /\/video-to-video-hdr\/hdr-1$/);
+    assert.deepEqual(events[1], { type: 'ended', taskId: 'hdr-1', kept: false });
+
+    events.length = 0;
+    await assert.rejects(clientFor([() => Response.json({ status: 'processing' })])
+      .upscaleVideoToAcesHdr({ videoUri: 'https://example.com/a.mp4', pollIntervalMs: 1000, timeoutMs: 3000 }), isKept);
+    assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'hdr-1', kept: true });
+
+    events.length = 0;
+    await assert.rejects(clientFor([() => Response.json({ status: 'failed', error: 'bad input' })])
+      .upscaleVideoToAcesHdr({ videoUri: 'https://example.com/a.mp4' }), (error: unknown) => !isKept(error));
+    assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'hdr-1', kept: false });
+
+    const pending = { taskId: 'hdr-1', provider: 'ltx' as const, kind: 'video' as const, label: 'LTX · ACES HDR · a.mp4', duration: 0, startedAt: '2026-12-12T10:00:00Z' };
+    assert.equal((await clientFor([done]).collectHdrJob(pending)).url, 'https://cdn/x.zip');
+    for (const reply of [() => Response.json({ status: 'processing' }), () => Response.json({}, { status: 500 }), () => Response.json({}, { status: 401 })]) {
+      await assert.rejects(clientFor([reply]).collectHdrJob(pending), isKept);
+    }
+    for (const reply of [() => Response.json({ status: 'failed' }), () => Response.json({}, { status: 404 }), () => Response.json({ status: 'completed', result: {} })]) {
+      await assert.rejects(clientFor([reply]).collectHdrJob(pending), (error: unknown) => !isKept(error));
+    }
+  } finally {
+    stop();
+  }
+});
