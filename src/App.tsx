@@ -1046,6 +1046,9 @@ function App() {
         // Pending Runway tasks change outside undo: undo must not erase a running task or bring
         // back a collected one (review #13).
         setShotPromptsWithoutHistory,
+        // A Runway result that arrived is put in every undo state: Undo must not remove a paid take
+        // and leave nothing to collect (review 4, #6).
+        setShotPromptsInWholeHistory,
     ] = useHistoryState<ShotPrompt[]>([], { carry: carryRunwayPendingTasks });
     /** Highest shot number this project has ever used (saved as projectHub.lastShotNumber). */
     const highestShotNumberRef = useRef(0);
@@ -8963,6 +8966,7 @@ function App() {
                         shotPrompts={shotPrompts}
                         setShotPrompts={setShotPrompts}
                         updateShotsWithoutHistory={setShotPromptsWithoutHistory}
+                        updateShotsInWholeHistory={setShotPromptsInWholeHistory}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);
                             setActiveWorkspace('EDIT');

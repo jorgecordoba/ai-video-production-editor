@@ -1,5 +1,6 @@
 import { useState, useCallback, type Dispatch, type SetStateAction } from 'react';
 import {
+  applyToWholeHistory,
   beginHistoryBatch,
   createHistoryState,
   endHistoryBatch,
@@ -15,7 +16,7 @@ import {
 export const useHistoryState = <T>(
   initialState: T,
   options?: { carry?: HistoryCarry<T> },
-): [T, Dispatch<SetStateAction<T>>, () => void, () => void, boolean, boolean, (newState: T) => void, (phase: 'begin' | 'end') => void, Dispatch<SetStateAction<T>>] => {
+): [T, Dispatch<SetStateAction<T>>, () => void, () => void, boolean, boolean, (newState: T) => void, (phase: 'begin' | 'end') => void, Dispatch<SetStateAction<T>>, (update: (value: T) => T) => void] => {
   const carry = options?.carry;
   const [state, setState] = useState<HistoryState<T>>(() => createHistoryState(initialState));
 
@@ -36,6 +37,11 @@ export const useHistoryState = <T>(
     setState((currentState) => replaceHistoryPresent(currentState, newState));
   }, []);
 
+  /** Change every state of the history (undo and redo keep the change). */
+  const setInWholeHistory = useCallback((update: (value: T) => T) => {
+    setState((currentState) => applyToWholeHistory(currentState, update));
+  }, []);
+
   const reset = useCallback((newState: T) => {
     setState(resetHistoryState(newState));
   }, []);
@@ -48,5 +54,5 @@ export const useHistoryState = <T>(
   const canUndo = state.past.length > 0;
   const canRedo = state.future.length > 0;
 
-  return [state.present, set, undo, redo, canUndo, canRedo, reset, batch, setWithoutHistory];
+  return [state.present, set, undo, redo, canUndo, canRedo, reset, batch, setWithoutHistory, setInWholeHistory];
 };

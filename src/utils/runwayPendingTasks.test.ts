@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
@@ -89,8 +90,6 @@ test('trackRunwayTask keeps a task the app stopped waiting for, and forgets one 
 });
 
 test('undo and redo keep the current pending tasks (review #13)', async () => {
-  const { createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } = await import('./historyState.ts');
-  const { carryRunwayPendingTasks } = await import('./runwayPendingTasks.ts');
   const T = (id: string): RunwayPendingTask => ({ taskId: id, kind: 'video', label: id, startedAt: '2026-12-12T00:00:00.000Z', duration: 5 });
   const base: ShotPrompt[] = [{ shot: 1, prompt: 'a', description: 'a', characters: [], environment: null }];
   let history = createHistoryState(base);
@@ -164,4 +163,23 @@ test('filming leaves out shots whose Runway take is paid but not collected (revi
   const { ready, waiting } = splitShotsWithUncollectedTakes([make(1, [video]), make(2), make(3, [enhance])]);
   assert.deepEqual(ready.map((shot) => shot.shot), [2, 3]);
   assert.deepEqual(waiting.map((shot) => shot.shot), [1]);
+});
+
+test('a Runway result that arrived survives Undo and Redo: it goes into every undo state (review 4, #6)', () => {
+  let history = createHistoryState([shot({ shot: 3 }), shot({ shot: 7 })]);
+  history = pushHistoryState(history, (prev) => prev.map((s) => (s.shot === 3 ? { ...s, description: 'my edit' } : s)));
+  history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 7, video));
+  const delivered = item('file:///proj/media/videos/r1.mp4');
+  // As ProjectHubWorkspace delivers it now (updateShotsInWholeHistory).
+  history = applyToWholeHistory(history, (prev) => deliverRunwayResult(prev, video.taskId, 7, (s) => applyCollectedRunwayTask(s, video, delivered)).shots);
+  assert.equal(history.past.length, 1, 'no undo step of its own');
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.equal(history.present[0].description, '', 'Undo takes back the edit the user made');
+  const seven = history.present.find((s) => s.shot === 7)!;
+  assert.equal(seven.videoUrl, delivered.url, 'and keeps the paid take');
+  assert.equal(seven.runwayPendingTasks, undefined, 'which is no longer pending');
+  history = redoHistoryState(history, carryRunwayPendingTasks);
+  assert.equal(history.present.find((s) => s.shot === 7)!.videoUrl, delivered.url);
+  // An unrelated change to nothing leaves the history object as it is.
+  assert.equal(applyToWholeHistory(history, (prev) => prev), history);
 });

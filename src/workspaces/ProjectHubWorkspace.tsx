@@ -237,6 +237,8 @@ interface ProjectHubWorkspaceProps {
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Shot changes that must not be an undo step (pending Runway tasks). Falls back to setShotPrompts. */
     updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
+    /** Change every undo state too (a Runway result that arrived: undo must not take it back). */
+    updateShotsInWholeHistory?: (update: (shots: ShotPrompt[]) => ShotPrompt[]) => void;
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
@@ -4248,6 +4250,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     shotPrompts,
     setShotPrompts,
     updateShotsWithoutHistory,
+    updateShotsInWholeHistory,
     getHighestShotNumber,
     onRoughCutReady,
     setMediaItems,
@@ -13812,6 +13815,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      */
     // Pending Runway tasks are not undo steps (review #13).
     const updatePendingTasks = updateShotsWithoutHistory ?? setShotPrompts;
+    // A delivered result goes into every undo state: Undo right after it must not remove a paid take
+    // while the task is gone too (review 4, #6). Redo and older states keep it as well.
+    const deliverToShots = updateShotsInWholeHistory ?? setShotPrompts;
 
     const latestShotsRef = useRef(shotPrompts);
     latestShotsRef.current = shotPrompts;
@@ -13834,7 +13840,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const url = (result as { url?: string } | null)?.url;
                     throw new Error(`its shot no longer exists, so the result was not attached to any shot${url ? ` (the video is at ${url})` : ''}`);
                 }
-                setShotPrompts((prev) => deliverRunwayResult(prev, taskId, shotNumber, (shot) => deliver(shot, result)).shots);
+                deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (shot) => deliver(shot, result)).shots);
             }
             : undefined,
     });
@@ -13852,7 +13858,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (entry) => entry).deliveredTo === null) {
                 throw new Error(`its shot no longer exists, so the result was not attached to any shot (the video is at ${item.url})`);
             }
-            setShotPrompts((prev) => deliverRunwayResult(prev, taskId, shotNumber, (entry) => applyCollectedRunwayTask(entry, pending, item)).shots);
+            deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (entry) => applyCollectedRunwayTask(entry, pending, item)).shots);
             pushUiStatus(`Shot ${formatShotLabel(shot)}: Runway result collected as the newest take.`);
         } catch (collectError) {
             const message = collectError instanceof Error ? collectError.message : String(collectError);

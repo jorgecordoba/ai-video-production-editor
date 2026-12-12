@@ -66,6 +66,20 @@ export const replaceHistoryPresent = <T>(state: HistoryState<T>, update: SetStat
 };
 
 /**
+ * Change every state of the history, past and future included, without an undo step: for facts
+ * that undo and redo must not take back, such as a paid Runway result that arrived (review 4, #6).
+ */
+export const applyToWholeHistory = <T>(state: HistoryState<T>, update: (value: T) => T): HistoryState<T> => {
+  const present = update(state.present);
+  const past = state.past.map(update);
+  const future = state.future.map(update);
+  const same = Object.is(present, state.present)
+    && past.every((value, index) => Object.is(value, state.past[index]))
+    && future.every((value, index) => Object.is(value, state.future[index]));
+  return same ? state : { ...state, past, present, future };
+};
+
+/**
  * carry(from, to): what the restored state keeps from the state being left (e.g. which Runway
  * tasks are still pending, a fact about the outside world that undo cannot change).
  */

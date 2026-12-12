@@ -1105,7 +1105,7 @@ The user asked to record every item and go through them one by one, as before. T
 **Medium: data**
 - [x] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
 - [x] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
-- [ ] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
+- [x] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
 - [ ] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
 - [ ] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
 
@@ -1213,3 +1213,14 @@ The user asked to record every item and go through them one by one, as before. T
 - **Test harness:** the fake fetch now answers `image/png` for `.png` file URLs. Before, it said `video/mp4`, which renamed references to `.mp4` and hid the defect.
 - **Tests:** 4 new (3 fail on the old code). tsc 0 errors; npm test 1459 pass / 81 known failures / 1 skipped.
 - **E2E (packaged build untouched, E2E profile only):** opened `avpe-e2e-project` and saved: "Saved". Library files were not rewritten (mtimes unchanged), and `project.json` only changed its timestamps.
+
+### R4-6: a Runway result that arrived survives Undo (2026-12-12, main, local, not pushed)
+- **Verified by reading:** `runTrackedRunwayTask`'s `finish` (draft 1080p enhancement) and `handleCollectRunwayTask` delivered with `setShotPrompts`, which is an undo step. The task was removed in the same update, so Ctrl+Z right after (meant for an earlier edit) removed the take and left nothing to collect. The reviewer's repro is `review-notes/save-load/undoDelivery.repro.test.ts`.
+- **Fix:**
+  - `historyState.applyToWholeHistory(state, update)` applies the change to past, present and future without adding a step.
+  - `useHistoryState` returns it as a 10th element.
+  - App passes it as `updateShotsInWholeHistory`.
+  - ProjectHubWorkspace delivers both results through it (`deliverToShots`).
+  - In older states the take goes to the shot holding the task, or else the shot with the same number (`deliverRunwayResult`).
+- **Not changed:** a normal filming result (the user waited for it) is still an undo step. R4-9 covers that flow.
+- **Tests:** 1 new in `runwayPendingTasks.test.ts` (the reviewer's scenario: Undo removes the edit and keeps the take; Redo too). tsc 0 errors; npm test 1460 pass / 81 known failures / 1 skipped.
