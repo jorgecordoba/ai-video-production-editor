@@ -993,6 +993,8 @@ export type CollaborativeReviewThread = {
 
 export type CollaborativeProjectDoc = {
   storyboard: CollaborativeStoryboardShot[];
+  /** Highest shot number any collaborator has used (never reissued; review 5, R5-6). */
+  lastShotNumber?: number;
   timeline: CollaborativeTimelineDoc;
   review: {
     data: ReviewData;

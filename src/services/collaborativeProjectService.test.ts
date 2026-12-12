@@ -38,3 +38,18 @@ test('a change from another collaborator is reported', () => {
     assert.deepEqual(seen, ['edited by peer']);
     session.disconnect();
 });
+
+test('the shot-number high-water mark is shared and only ever raised (review 5, R5-6)', () => {
+    const session = createCollaborativeProjectSession({ projectId: 'local-test' });
+    session.seedFromSnapshot({ ...snapshot([shot(1, 'a')]), lastShotNumber: 8 });
+    assert.equal(session.readSnapshot().lastShotNumber, 8);
+    session.syncLocalSnapshot({ ...snapshot([shot(1, 'a')]), lastShotNumber: 5 });
+    assert.equal(session.readSnapshot().lastShotNumber, 8, 'a lower value never lowers it');
+    // A peer that used shot 12 raises it for everyone.
+    const peer = new Y.Doc();
+    Y.applyUpdate(peer, Y.encodeStateAsUpdate(session.doc));
+    peer.getMap('storyboard-meta').set('lastShotNumber', 12);
+    Y.applyUpdate(session.doc, Y.encodeStateAsUpdate(peer), { remote: true });
+    assert.equal(session.readSnapshot().lastShotNumber, 12);
+    session.disconnect();
+});

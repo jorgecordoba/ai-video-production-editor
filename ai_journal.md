@@ -1747,7 +1747,7 @@ The user pasted another independent review (line numbers from a snapshot before 
 **Low**
 - [x] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
 - [x] R5-5 (M4 rest): Codex sessions are not ephemeral (`~/.codex/sessions/`); Antigravity has no `disableBuiltInTools` / extra flags and its login command opens the TUI (flags not verified against `agy`); POSIX stop does not reach grandchildren; `dispose` removes temp folders without awaiting `stop()`.
-- [ ] R5-6 (L1): without `lastShotNumber`, the high-water mark ignores numbers still referenced by reviews, Scene Wall and Set Design; `lastShotNumber` is not synced over Yjs.
+- [x] R5-6 (L1): without `lastShotNumber`, the high-water mark ignores numbers still referenced by reviews, Scene Wall and Set Design; `lastShotNumber` is not synced over Yjs.
 
 ### R5-1 (done): regenerating the storyboard or applying the director no longer drops shots that are filming or hold paid tasks
 - **Verified by reading:**
@@ -1811,3 +1811,17 @@ The user pasted another independent review (line numbers from a snapshot before 
   - `agent-utils.test.js`: Antigravity params.
   - npm test: 1548 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **App check:** the main process was rebuilt and the E2E app booted. `listWriters` showed Claude Code 2.1.346 and Codex 0.174.0 (version probes through the new spawn), and Antigravity not installed. POSIX behaviour is not run here (Windows).
+
+### R5-6 (done): numbers still referenced elsewhere are not reissued; the high-water mark is shared in collaboration
+- **Verified by reading:**
+  - On load, the high-water mark was `lastShotNumber`, or (since R4-L8) the highest loaded shot. For a project saved without `lastShotNumber` whose last shots were deleted, numbers still named by review tasks and annotations, Scene Wall links or provenance were reissued, and the new shot inherited the old one's notes and links.
+  - The collaborative doc had no `lastShotNumber`.
+- **Fix:**
+  - New `src/utils/referencedShotNumbers.ts`: `highestReferencedShotNumber(...sources)` reads `shotNumber`, `sourceShot`, a numeric `shot`, and arrays named `…ShotNumbers`. It counts integers 1–100000 only, and is bounded in depth and node count. Overcounting only skips numbers.
+  - Load uses the max of `lastShotNumber` and the numbers referenced in reviewData, sceneWall, sceneMap, setDesign, previs and mediaItems. Duplicates found on load are renumbered above it.
+  - Collaboration: `storyboard-meta.lastShotNumber` in the Yjs doc is only ever raised. `fromProjectSnapshot`/`toProjectSnapshot` and the doc reader carry it. App sends `highestShotNumberRef` with its snapshot and raises its own mark from a peer's.
+- **Tests:**
+  - `referencedShotNumbers.test.ts` (2);
+  - `collaborativeProjectService.test.ts` +1 (only raised, a peer's value arrives).
+  - npm test: 1551 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **Review 5 status:** R5-1..R5-6 done. Left open: Codex persistent sessions (needs an adapter change); Antigravity flags and login command (unverified, `agy` not installed here).

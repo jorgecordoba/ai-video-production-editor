@@ -72,6 +72,7 @@ import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProj
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
+import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
 import Header from './components/Header';
@@ -1333,6 +1334,8 @@ function App() {
         timelineClips,
         timelineTracks,
         selectedClipId,
+        // A ref: it changes together with the shots, which recompute this (review 5, R5-6).
+        lastShotNumber: highestShotNumberRef.current,
     }), [reviewData, selectedClipId, shotPrompts, timelineClips, timelineTracks]);
     const collaborativeSnapshotSignature = useMemo(
         () => JSON.stringify(collaborativeSnapshot),
@@ -2374,7 +2377,11 @@ function App() {
                 return;
             }
             skipCollaborativePushSignatureRef.current = nextSignature;
-            resetShotPrompts(normalizeShotPromptList(next.shotPrompts, highestShotNumberRef.current));
+            // A collaborator's high-water mark counts too, so nobody reissues a number another used.
+            highestShotNumberRef.current = Math.max(highestShotNumberRef.current, next.lastShotNumber || 0);
+            const nextShots = normalizeShotPromptList(next.shotPrompts, highestShotNumberRef.current);
+            highestShotNumberRef.current = Math.max(highestShotNumberRef.current, 0, ...nextShots.map((shot) => shot.shot || 0));
+            resetShotPrompts(nextShots);
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);
             setTimelineTracks(next.timelineTracks.length > 0 ? next.timelineTracks : INITIAL_TRACKS);
@@ -3176,8 +3183,15 @@ function App() {
             setProjectSyncStatus({ state: 'idle' });
             resetReferences(project.references || []);
             setAvatars(project.avatars || []);
-            const loadedShots = normalizeShotPrompts(project.projectHub?.shotPrompts, project.projectHub?.lastShotNumber || 0);
-            highestShotNumberRef.current = Math.max(project.projectHub?.lastShotNumber || 0, 0, ...loadedShots.map((shot) => shot.shot || 0));
+            // Numbers still named by reviews, Scene Wall, Scene Map, Set Design or media provenance
+            // count too: a project without lastShotNumber whose last shots were deleted would reissue
+            // them, and the new shot would inherit the old one's notes and links (review 5, R5-6).
+            const savedHighest = Math.max(
+                project.projectHub?.lastShotNumber || 0,
+                highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems),
+            );
+            const loadedShots = normalizeShotPrompts(project.projectHub?.shotPrompts, savedHighest);
+            highestShotNumberRef.current = Math.max(savedHighest, 0, ...loadedShots.map((shot) => shot.shot || 0));
             resetShotPrompts(loadedShots);
             // The header's "N takes not saved yet" belongs to this project, not the one before.
             setPendingTakeCount(project.pendingTakeCount);

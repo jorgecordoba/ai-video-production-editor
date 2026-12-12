@@ -16,6 +16,8 @@ type SnapshotInput = {
   timelineClips: TimelineClip[];
   timelineTracks?: TimelineTrack[];
   selectedClipId?: string | null;
+  /** Highest shot number this project has used (review 5, R5-6). */
+  lastShotNumber?: number;
 };
 
 type CollaborativeProjectSessionStatus =
@@ -137,6 +139,7 @@ export const fromProjectSnapshot = (
     shotId: String(shot.shot),
     updatedAt: nowIso(),
   })),
+  lastShotNumber: snapshot.lastShotNumber || 0,
   timeline: {
     clips: snapshot.timelineClips.map((clip) => ({
       ...clip,
@@ -183,6 +186,7 @@ export const toProjectSnapshot = (doc: CollaborativeProjectDoc) => ({
   timelineClips: (doc.timeline.clips || []).sort((a, b) => a.start - b.start),
   timelineTracks: doc.timeline.tracks || [],
   selectedClipId: doc.timeline.activeClipId || null,
+  lastShotNumber: doc.lastShotNumber || 0,
 });
 
 export type CollaborativeProjectSession = ReturnType<
@@ -199,6 +203,8 @@ export const createCollaborativeProjectSession = (
   const storyboardMap = doc.getMap<any>('storyboard');
   const timelineClipMap = doc.getMap<any>('timeline-clips');
   const timelineMetaMap = doc.getMap<any>('timeline-meta');
+  // Shared high-water mark of shot numbers: only ever raised (review 5, R5-6).
+  const storyboardMetaMap = doc.getMap<any>('storyboard-meta');
   const reviewSetMap = doc.getMap<any>('review-sets');
   const reviewVariantMap = doc.getMap<any>('review-variants');
   const reviewCommentMap = doc.getMap<any>('review-comments');
@@ -263,6 +269,7 @@ export const createCollaborativeProjectSession = (
       storyboardMap,
       (a, b) => (Number(a.shot) || 0) - (Number(b.shot) || 0),
     ),
+    lastShotNumber: Number(storyboardMetaMap.get('lastShotNumber')) || 0,
     timeline: {
       clips: mapValuesSorted(
         timelineClipMap,
@@ -349,6 +356,8 @@ export const createCollaborativeProjectSession = (
         normalized.timeline.clips,
         (entry) => entry.id,
       );
+      const sharedLast = Number(storyboardMetaMap.get('lastShotNumber')) || 0;
+      if ((normalized.lastShotNumber || 0) > sharedLast) storyboardMetaMap.set('lastShotNumber', normalized.lastShotNumber);
       timelineMetaMap.set('tracks', normalized.timeline.tracks || []);
       timelineMetaMap.set(
         'activeClipId',
