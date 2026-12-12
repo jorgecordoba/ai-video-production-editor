@@ -35,7 +35,13 @@ class FakeConnection {
     return { stopReason: 'end_turn' };
   }
   cancel() {}
-  async stop() { this.stopped = true; if (this.rejectPrompt) this.rejectPrompt(new Error('Fake agent was stopped.')); }
+  async stop() {
+    this.stopped = true;
+    if (this.rejectPrompt) this.rejectPrompt(new Error('Fake agent was stopped.'));
+    // Like a real agent, stopping takes a moment; its folder must still be there when it ends.
+    await new Promise((resolve) => setImmediate(resolve));
+    if (this.folderAtStop === undefined) this.folderAtStop = this.cwd ? fs.existsSync(this.cwd) : null;
+  }
 }
 
 const fakes = {
@@ -71,8 +77,9 @@ test('cancelWrite and dispose work on a running turn', async () => {
   await new Promise((resolve) => setTimeout(resolve, 20));
   const connection = lastConnection;
   assert.equal(writer.cancelWrite({ requestId: 'nope' }).ok, false);
-  writer.dispose(); // app quit while the turn runs
+  await writer.dispose(); // app quit while the turn runs
   assert.ok(connection.stopped);
+  assert.equal(connection.folderAtStop, true, 'the folder is removed only after the agent was stopped (review 5, R5-5)');
   assert.equal(fs.existsSync(connection.cwd), false, 'the running turn\'s temp folder is removed on quit');
   await assert.rejects(running, /Fake agent was stopped/, 'the waiting call returns at once');
 });

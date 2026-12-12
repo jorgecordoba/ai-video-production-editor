@@ -14,7 +14,7 @@ const { promisify } = require('util');
 const { BrowserWindow } = require('electron');
 const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
-const { stopProcessTree, runShortCommand } = require('./process-tree');
+const { stopProcessTree, runShortCommand, treeSpawnOptions } = require('./process-tree');
 
 const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
@@ -182,11 +182,11 @@ class AcpConnection {
     if (this.agent.adapterPackage) {
       // The adapter needs a node binary; Electron can act as one.
       env.ELECTRON_RUN_AS_NODE = '1';
-      this.proc = spawn(process.execPath, [this.adapterPath], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+      this.proc = spawn(process.execPath, [this.adapterPath], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...treeSpawnOptions() });
     } else {
       // Native ACP server (Antigravity): run the CLI itself.
       const shell = agentUtils.needsShell(this.binaryPath);
-      this.proc = spawn(shell ? `"${this.binaryPath}"` : this.binaryPath, this.agent.args || [], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell, windowsHide: true });
+      this.proc = spawn(shell ? `"${this.binaryPath}"` : this.binaryPath, this.agent.args || [], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell, windowsHide: true, ...treeSpawnOptions() });
     }
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (chunk) => this.onData(chunk));

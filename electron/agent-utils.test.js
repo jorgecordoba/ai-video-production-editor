@@ -66,7 +66,7 @@ test('textOnlySessionParams isolates Claude Code from user settings, MCP servers
   });
   // No equivalent for the others: nothing extra is sent.
   assert.deepEqual(textOnlySessionParams('codex'), {});
-  assert.deepEqual(textOnlySessionParams('antigravity'), {});
+  assert.deepEqual(textOnlySessionParams('antigravity'), { _meta: { disableBuiltInTools: true } }, 'review 5, R5-5');
 });
 
 test('text-only turns fail closed without a confirmed read-only mode (review 4, #3)', () => {

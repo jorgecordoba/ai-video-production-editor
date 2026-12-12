@@ -1746,7 +1746,7 @@ The user pasted another independent review (line numbers from a snapshot before 
 
 **Low**
 - [x] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
-- [ ] R5-5 (M4 rest): Codex sessions are not ephemeral (`~/.codex/sessions/`); Antigravity has no `disableBuiltInTools` / extra flags and its login command opens the TUI (flags not verified against `agy`); POSIX stop does not reach grandchildren; `dispose` removes temp folders without awaiting `stop()`.
+- [x] R5-5 (M4 rest): Codex sessions are not ephemeral (`~/.codex/sessions/`); Antigravity has no `disableBuiltInTools` / extra flags and its login command opens the TUI (flags not verified against `agy`); POSIX stop does not reach grandchildren; `dispose` removes temp folders without awaiting `stop()`.
 - [ ] R5-6 (L1): without `lastShotNumber`, the high-water mark ignores numbers still referenced by reviews, Scene Wall and Set Design; `lastShotNumber` is not synced over Yjs.
 
 ### R5-1 (done): regenerating the storyboard or applying the director no longer drops shots that are filming or hold paid tasks
@@ -1791,3 +1791,23 @@ The user pasted another independent review (line numbers from a snapshot before 
   - `shotTakes.test.ts` +1 (drive case).
   - The App Save As loop is not covered by a test.
   - npm test: 1545 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R5-5 (done, in part): agents stopped as a process group on macOS/Linux; quit removes temp folders after the agent stops; Antigravity asks for no built-in tools
+- **Verified by reading:**
+  - `stopProcessTree` signalled only the child's pid outside Windows. codex-acp starts `codex app-server` and has no SIGTERM handler (it shuts down on stdin close), so its children could be orphaned.
+  - `agent-writer.dispose` called `stop()` without waiting and removed the folder at once.
+  - Antigravity's text-only session params were `{}`.
+- **Fix:**
+  - `process-tree`: new `treeSpawnOptions()` returns `{ detached: true }` outside Windows. Agents and the version probe are spawned with it, so each is a process-group leader.
+  - Outside Windows, `stopProcessTree` closes stdin, then sends SIGTERM and, after the grace period, SIGKILL to `-pid` (the group). It falls back to the child alone when that fails. `killFn` is injectable. Windows is unchanged (`taskkill /T /F`).
+  - `dispose()` removes each running turn's folder once its agent's `stop()` has settled, and returns that promise. Quitting does not wait for it; a busy folder is still swept at the next start.
+  - `textOnlySessionParams('antigravity')` returns `{ _meta: { disableBuiltInTools: true } }`.
+- **Not done:**
+  - **Codex sessions stay persistent:** codex-acp 2.2.2 calls `threadStart` without `ephemeral` in `newSession` and reads no ACP parameter for it (only its own title helper uses `ephemeral: true`). Changing it would mean patching the adapter.
+  - **Antigravity:** the reviewer's `--include-default-customizations=false` / `--sandbox` flags and `agy acp --login` were not applied. `agy` is not installed here, so they cannot be verified, and an unknown flag could stop it from starting. The `disableBuiltInTools` key is also the reviewer's finding, unverified. An unknown `_meta` key is ignored.
+- **Tests:**
+  - `process-tree.test.js` +3 (group signals and stdin, fallback, spawn options). The old Linux tests now use a fake `killFn`, so a fake pid never reaches the real `process.kill` (on Linux, `-pid` is a real group). The real-process test spawns like the agents.
+  - `agent-writer.test.js`: dispose waits for stop before removing the folder. The fake stop takes a tick; the test fails with the old dispose.
+  - `agent-utils.test.js`: Antigravity params.
+  - npm test: 1548 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **App check:** the main process was rebuilt and the E2E app booted. `listWriters` showed Claude Code 2.1.346 and Codex 0.174.0 (version probes through the new spawn), and Antigravity not installed. POSIX behaviour is not run here (Windows).

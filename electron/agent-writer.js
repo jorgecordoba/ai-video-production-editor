@@ -159,12 +159,21 @@ const cancelWrite = ({ requestId }) => {
 };
 
 const dispose = () => {
-  for (const connection of activeWrites.values()) void connection.stop();
+  // A running turn's folder is removed once its agent has stopped (review 5, R5-5): removing it
+  // while the agent still runs there fails on Windows. One still busy is kept for the next start's
+  // sweep. Returns a promise for tests; quitting does not wait for it.
+  const stopping = [...activeWrites].map(([key, connection]) => {
+    const folder = activeFolders.get(key);
+    return Promise.resolve()
+      .then(() => connection.stop())
+      .catch(() => undefined)
+      .finally(() => { if (folder) removeFolder(folder); });
+  });
+  for (const [key, folder] of activeFolders) if (!activeWrites.has(key)) removeFolder(folder);
   activeWrites.clear();
-  // Running turns' folders too (one still busy on Windows is kept for the next start's sweep).
-  for (const folder of activeFolders.values()) removeFolder(folder);
   activeFolders.clear();
   for (const folder of [...leftoverFolders]) removeFolder(folder);
+  return Promise.all(stopping);
 };
 
 /** IPC for the renderer (preload: localAgents.listWriters / writeText / cancelWrite). */

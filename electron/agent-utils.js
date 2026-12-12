@@ -157,10 +157,14 @@ const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
  * the rejected permission requests, the empty temp folder and no client fs. Reads the read-only
  * sandbox allows (files outside the temp folder) are not prevented.
  */
-const textOnlySessionParams = (agentId) => (agentId === 'claude-code'
+const textOnlySessionParams = (agentId) => {
   // persistSession: false, or every text turn leaves a session transcript in ~/.claude/projects/.
-  ? { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } } }
-  : {});
+  if (agentId === 'claude-code') return { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } } };
+  // Antigravity: ask for no built-in tools (review 5, R5-5). The reviewer found this key in the agy
+  // binary; it is not verified here, and an agent that does not know a _meta key ignores it.
+  if (agentId === 'antigravity') return { _meta: { disableBuiltInTools: true } };
+  return {};
+};
 
 /**
  * What a text-only session must do about its mode, from session/new's `modes`:

@@ -3,17 +3,32 @@
 // proc.kill() alone is not enough for the local agents: on Windows an agent started through a
 // .cmd shim runs as cmd.exe → node, and killing cmd.exe leaves node running (holding the temp
 // working folder, so it cannot be removed); on macOS/Linux an agent may ignore SIGTERM.
-// Windows: `taskkill /T /F` ends the whole tree. Elsewhere: SIGTERM, then SIGKILL after graceMs.
+// Windows: `taskkill /T /F` ends the whole tree. Elsewhere: stdin is closed (codex-acp shuts its
+// app-server down on that, and has no SIGTERM handler), then SIGTERM and, after graceMs, SIGKILL go
+// to the process group, so the processes it started get them too (review 5, R5-5). That needs the
+// child spawned as a group leader: see treeSpawnOptions.
 
 const { spawn } = require('child_process');
 
 const hasExited = (proc) => proc.exitCode !== null || proc.signalCode !== null;
 
+/** Spawn options for a child stopped with stopProcessTree: its own process group outside Windows. */
+const treeSpawnOptions = (platform = process.platform) => (platform === 'win32' ? {} : { detached: true });
+
+/** Signal the child's process group; when it is not a group leader, the child alone. */
+const signalGroup = (proc, signal, killFn) => {
+  try {
+    killFn(-proc.pid, signal);
+  } catch {
+    try { proc.kill(signal); } catch { /* gone */ }
+  }
+};
+
 /**
  * Resolves once the process has exited, or after `waitMs` even if it has not (never rejects),
  * so callers can go on to clean up.
  */
-const stopProcessTree = (proc, { platform = process.platform, graceMs = 3000, waitMs = 8000, spawnFn = spawn } = {}) => new Promise((resolve) => {
+const stopProcessTree = (proc, { platform = process.platform, graceMs = 3000, waitMs = 8000, spawnFn = spawn, killFn = process.kill.bind(process) } = {}) => new Promise((resolve) => {
   if (!proc || hasExited(proc)) { resolve(); return; }
   let done = false;
   const timers = [];
@@ -34,9 +49,17 @@ const stopProcessTree = (proc, { platform = process.platform, graceMs = 3000, wa
     }
     return;
   }
-  try { proc.kill('SIGTERM'); } catch { /* gone */ }
+  try { if (proc.stdin && !proc.stdin.destroyed) proc.stdin.end(); } catch { /* closed */ }
+  if (!proc.pid) {
+    try { proc.kill('SIGTERM'); } catch { /* gone */ }
+  } else {
+    signalGroup(proc, 'SIGTERM', killFn);
+  }
   timers.push(setTimeout(() => {
-    if (!hasExited(proc)) { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
+    if (!hasExited(proc)) {
+      if (proc.pid) signalGroup(proc, 'SIGKILL', killFn);
+      else { try { proc.kill('SIGKILL'); } catch { /* gone */ } }
+    }
   }, graceMs));
 });
 
@@ -48,7 +71,7 @@ const stopProcessTree = (proc, { platform = process.platform, graceMs = 3000, wa
 const runShortCommand = (command, args, { timeoutMs = 8000, shell = false, env = process.env, spawnFn = spawn, stopOptions } = {}) => new Promise((resolve) => {
   let proc;
   try {
-    proc = spawnFn(command, args, { shell, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    proc = spawnFn(command, args, { shell, env, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'], ...treeSpawnOptions() });
   } catch {
     resolve(null);
     return;
@@ -68,4 +91,4 @@ const runShortCommand = (command, args, { timeoutMs = 8000, shell = false, env =
   proc.on('close', (code) => settle(code === 0 ? stdout : null));
 });
 
-module.exports = { stopProcessTree, runShortCommand };
+module.exports = { stopProcessTree, runShortCommand, treeSpawnOptions };
