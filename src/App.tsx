@@ -1058,11 +1058,19 @@ function App() {
     // a shot (insertShotAfter) and the agents' project_upsert_shots already pick unused numbers from
     // getHighestShotNumber, so the numbers they report are final; this only catches other paths.
     const setShotPromptsWithHistory = useCallback<React.Dispatch<React.SetStateAction<ShotPrompt[]>>>((update) => {
-        setShotPromptsInHistory((prev) => reissueRetiredShotNumbers(
-            prev,
-            typeof update === 'function' ? update(prev) : update,
-            highestShotNumberRef.current,
-        ));
+        // Read once, outside the updater: React may run the updater twice, and the second run must
+        // not see the first run's new numbers as retired.
+        const highestBefore = highestShotNumberRef.current;
+        setShotPromptsInHistory((prev) => {
+            const next = reissueRetiredShotNumbers(
+                prev,
+                typeof update === 'function' ? update(prev) : update,
+                highestBefore,
+            );
+            // Right away, not in an effect one render later (review #14).
+            highestShotNumberRef.current = Math.max(highestShotNumberRef.current, ...next.map((shot) => shot.shot || 0));
+            return next;
+        });
     }, [setShotPromptsInHistory]);
     const [reviewData, setReviewData] = useState<ReviewData>(INITIAL_REVIEW_DATA);
     const [namingTemplates, setNamingTemplates] = useState<NamingTemplate[]>([]);
@@ -1153,6 +1161,7 @@ function App() {
         setSetDesign: setSetDesignState,
         shotPrompts,
         setShotPrompts: (next) => setShotPrompts(next),
+        getHighestShotNumber,
         references,
         sceneMap: sceneMapState,
         setSceneMap: setSceneMapState,
@@ -7713,6 +7722,7 @@ function App() {
             uiMode,
             isDirector,
             allowedWorkspaces,
+            lastShotNumber: highestShotNumberRef.current,
         },
     };
     const mcpAnalysisVideoUrlRef = useRef(analysisVideoUrl);
@@ -9037,6 +9047,7 @@ function App() {
                     references={references}
                     setReferences={setReferences}
                     apiKeyReady={apiKeyReady}
+                    getHighestShotNumber={getHighestShotNumber}
                 />
             );
             case 'DESIGN': return (

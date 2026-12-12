@@ -32,6 +32,8 @@ export type SceneMapBridge = {
   getSetDesign: () => SetDesignState | StageHost | null | undefined;
   setSetDesign: (next: StageHost) => void;
   getShotPrompts?: () => ShotPrompt[];
+  /** Highest shot number the project ever used (deleted shots included). */
+  getHighestShotNumber?: () => number;
   setShotPrompts?: (next: ShotPrompt[]) => void;
   getReferences?: () => ReferenceItem[];
   getSceneMap?: () => SceneMapState | null | undefined;

@@ -30,13 +30,15 @@ export type StoryboardSync = { shotPrompts: ShotPrompt[]; links: Array<{ shotId:
 export const syncStoryboard = (
   stage: StageState,
   shotPrompts: ShotPrompt[],
-  opts: { shotIds?: string[]; frames?: Record<string, string>; references?: ReferenceItem[] } = {},
+  /** highestEver: the highest shot number the project ever used; new shots go above it. */
+  opts: { shotIds?: string[]; frames?: Record<string, string>; references?: ReferenceItem[]; highestEver?: number } = {},
 ): StoryboardSync => {
   const wanted = opts.shotIds && opts.shotIds.length ? new Set(opts.shotIds) : null;
   const rows = shotRows(stage).filter((r) => !wanted || wanted.has(r.id));
   let list = [...shotPrompts];
   const links: StoryboardSync['links'] = [];
-  let nextNumber = list.reduce((m, s) => Math.max(m, s.shot || 0), 0) + 1;
+  // Above every number ever used: a deleted shot's number names files and old links.
+  let nextNumber = list.reduce((m, s) => Math.max(m, s.shot || 0), opts.highestEver || 0) + 1;
   const castName = (chrId: string) => {
     const chr = stage.characters.find((c) => c.id === chrId);
     const ref = chr?.referenceId ? opts.references?.find((r) => r.id === chr.referenceId) : undefined;

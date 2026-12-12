@@ -11,6 +11,8 @@ interface MicrodramaWorkspaceProps {
     references: ReferenceItem[];
     setReferences: React.Dispatch<React.SetStateAction<ReferenceItem[]>>;
     apiKeyReady: boolean;
+    /** Highest shot number the project ever used; a new shot goes above it. */
+    getHighestShotNumber?: () => number;
 }
 
 // Inline custom SVGs for complete independence and robustness
@@ -192,7 +194,8 @@ const MicrodramaWorkspace: React.FC<MicrodramaWorkspaceProps> = ({
     setMediaItems,
     references,
     setReferences,
-    apiKeyReady
+    apiKeyReady,
+    getHighestShotNumber,
 }) => {
     const [activeTab, setActiveTab] = useState<'script' | 'video' | 'audio'>('script');
 
@@ -294,7 +297,7 @@ const MicrodramaWorkspace: React.FC<MicrodramaWorkspaceProps> = ({
     }, [selectedSubgenre, selectedEngine, focalLength, shotDescription, characterName]);
 
     const handleAddShotPrompt = () => {
-        const nextNum = shotPrompts.length > 0 ? Math.max(...shotPrompts.map(s => s.shot)) + 1 : 1;
+        const nextNum = Math.max(getHighestShotNumber?.() ?? 0, ...shotPrompts.map(s => s.shot), 0) + 1;
         const newShot: ShotPrompt = {
             shot: nextNum,
             prompt: outputPrompt,

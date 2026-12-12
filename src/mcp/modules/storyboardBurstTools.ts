@@ -296,7 +296,7 @@ export const STORYBOARD_BURST_TOOL_MODULE: StudioToolModule = guardPaidTools({
           : undefined;
         const selection: BurstApplySelection = { fillEmpty: intList(args.fillEmpty), assignments, createShots: intList(args.createShots) };
         if (!selection.fillEmpty?.length && !selection.assignments?.length && !selection.createShots?.length) throw new Error('Choose stills: fillEmpty, assignments or createShots.');
-        const result = applyBurstStills(shotsOf(ctx), source.sceneNumber, source.stills, selection, { modelLabel: source.modelLabel, sourceShot: source.sourceShot, jobId });
+        const result = applyBurstStills(shotsOf(ctx), source.sceneNumber, source.stills, selection, { modelLabel: source.modelLabel, sourceShot: source.sourceShot, jobId, highestEver: getExtra(ctx, 'lastShotNumber') ?? 0 });
         if (result.changes.length) {
           setExtra(ctx, 'shotPrompts', result.shotPrompts);
           markBurstJobApplied(jobId);

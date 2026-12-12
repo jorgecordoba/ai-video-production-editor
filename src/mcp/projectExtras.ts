@@ -46,6 +46,8 @@ export type ProjectExtras = {
   uiMode: 'beginner' | 'advanced' | 'pro';
   isDirector: boolean;
   allowedWorkspaces: Workspace[];
+  /** Highest shot number the project ever used (read-only; new shots go above it). */
+  lastShotNumber: number;
 };
 
 export type ProjectExtraKey = keyof ProjectExtras;

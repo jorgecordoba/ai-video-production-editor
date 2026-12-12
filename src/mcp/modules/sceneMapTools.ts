@@ -254,7 +254,7 @@ const EXTRA_TOOLS: StudioTool[] = [
           if (url) frames[s.id] = url;
         }
       }
-      const out = syncStoryboard(host.stage, b.getShotPrompts(), { shotIds: ids, frames, references: b.getReferences?.() });
+      const out = syncStoryboard(host.stage, b.getShotPrompts(), { shotIds: ids, frames, references: b.getReferences?.(), highestEver: b.getHighestShotNumber?.() });
       b.setShotPrompts(out.shotPrompts);
       const linkCommands = out.links.map((l) => ({ command: 'shot.link', params: { id: l.shotId, storyboardShot: l.storyboardShot, ...(frames[l.shotId] ? { frameUrl: frames[l.shotId] } : {}) } }));
       if (linkCommands.length) requireOk(dispatchBatch(linkCommands));

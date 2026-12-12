@@ -361,7 +361,7 @@ const ShotList: React.FC<PanelProps> = ({ host, session, run, flash, shotPrompts
       const url = await renderFrameUrl(h, s.cameraId, s.startS, 960, `${s.number}${s.version}`);
       if (url) frames[s.id] = url;
     }
-    const out = syncStoryboard(h.stage, b.getShotPrompts(), { frames, references: b.getReferences?.() });
+    const out = syncStoryboard(h.stage, b.getShotPrompts(), { frames, references: b.getReferences?.(), highestEver: b.getHighestShotNumber?.() });
     b.setShotPrompts(out.shotPrompts);
     dispatchBatch(out.links.map((l) => ({ command: 'shot.link', params: { id: l.shotId, storyboardShot: l.storyboardShot, ...(frames[l.shotId] ? { frameUrl: frames[l.shotId] } : {}) } })));
     flash(`${out.links.length} Shots im Storyboard (${out.links.filter((l) => l.created).length} neu)`);

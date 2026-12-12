@@ -623,7 +623,7 @@ Reviewer's environment and side notes:
 11. [x] **Collect without a Runway key spins for 20 min.** **DONE 2026-12-12, see "Review #11" below.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
 12. [x] **Credits charged on FAILED/CANCELLED tasks are not recorded.** **DONE 2026-12-12, see "Review #12" below.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
 13. [x] **Undo/redo interferes with `runwayPendingTasks`.** **DONE 2026-12-12, see "Review #13" below.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
-14. [ ] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** The paths:
+14. [x] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** **DONE 2026-12-12, see "Review #14" below.** The paths:
    - MCP `storyboard_burst_apply_stills` (`src/mcp/modules/storyboardBurstTools.ts` ~299);
    - Scene Map "Alle ins Storyboard" (`src/shotdesigner/ui/ScenePlanPanels.tsx` ~364-366);
    - Microdrama (`MicrodramaWorkspace.tsx` ~297-309).
@@ -872,3 +872,20 @@ Reviewer's environment and side notes:
   - ProjectHub routes all pending-only changes through it: track add/remove, collect failure, Forget.
   - Collecting (a new take plus removing the task) stays one undo step; undoing it removes the take and does not bring the banner back.
 - **Tests:** 1 new in `runwayPendingTasks.test.ts` (tracking adds no step; undo keeps a running task; redo does not resurrect a collected one). tsc 0 errors; npm test 1421 pass / 81 known failures / 1 skipped. No live E2E.
+
+### Review #14: every shot-creation path numbers above the highest number ever used (2026-12-12, main, local, not pushed)
+- **Verified:**
+  - Scene Map `syncStoryboard` started at max(current)+1. Reproduced in a test: after shot 3 was deleted, it reused 3. App then reissued it, so the Scene Map link pointed at the wrong number.
+  - MCP `storyboard_burst_apply_stills` did not pass `highestEver` (the Burst panel did).
+  - Microdrama used max(current)+1.
+  - `highestShotNumberRef` was only raised in an effect, one render late.
+- **Fix:**
+  - `syncStoryboard` takes `opts.highestEver`.
+  - The Scene Map bridge exposes `getHighestShotNumber`, used by "Alle ins Storyboard" and the MCP `scene_map` sync tool.
+  - New read-only MCP extra `lastShotNumber`, used by burst apply.
+  - Microdrama gets a `getHighestShotNumber` prop.
+  - App's `setShotPromptsWithHistory` raises the ref inside the updater. The ceiling is read once outside the updater, so a second updater run (StrictMode) does not treat the first run's new numbers as retired.
+- **Tests:** new `shotdesigner/storyboardLink.test.ts` (2):
+  - numbering above `highestEver` (fails on old code: got 3);
+  - reissue stable across two updater runs.
+  - tsc 0 errors; npm test 1423 pass / 81 known failures / 1 skipped.

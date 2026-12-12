@@ -12,6 +12,7 @@ export type SceneMapBridgeInput = {
   setSetDesign: (next: SetDesignState) => void;
   shotPrompts: ShotPrompt[];
   setShotPrompts: (next: ShotPrompt[]) => void;
+  getHighestShotNumber?: () => number;
   references: ReferenceItem[];
   sceneMap: SceneMapState | null | undefined;
   setSceneMap: (next: SceneMapState) => void;
@@ -33,6 +34,7 @@ export const useSceneMapBridge = (input: SceneMapBridgeInput, enabled = true) =>
         ref.current.setSetDesign(next as unknown as SetDesignState);
       },
       getShotPrompts: () => ref.current.shotPrompts,
+      getHighestShotNumber: () => ref.current.getHighestShotNumber?.() ?? 0,
       setShotPrompts: (next: ShotPrompt[]) => { ref.current = { ...ref.current, shotPrompts: next }; ref.current.setShotPrompts(next); },
       getReferences: () => ref.current.references,
       getSceneMap: () => ref.current.sceneMap,
