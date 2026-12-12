@@ -201,3 +201,9 @@ test('upstream shot (shown take missing from videoVersions): selecting or removi
   assert.equal(removed.videoUrl, upstream.videoUrl);
   assert.equal(removed.selectedVideoIndex, 1, 'no -1 index');
 });
+
+test('projectRelativePath: the drive letter case does not count (review 5, R5-4)', () => {
+  assert.equal(projectRelativePath('file:///c:/Films/Ep1/media/videos/a.mp4', 'file:///C:/Films/Ep1'), 'media/videos/a.mp4');
+  assert.equal(projectRelativePath('file:///C:/Films/Ep1/media/videos/a.mp4', 'file:///c:/Films/Ep1/'), 'media/videos/a.mp4');
+  assert.equal(projectRelativePath('file:///D:/Films/Ep1/a.mp4', 'file:///C:/Films/Ep1'), null, 'another drive is another folder');
+});

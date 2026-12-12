@@ -785,6 +785,21 @@ export const saveProjectToFolder = async (
 
   const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
   const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
+  // A file this session wrote may have been deleted or moved outside the app since (review 5,
+  // R5-4): forget it, so its take is read and written again (or reported as unreadable) instead of
+  // being saved as a path to a file that is gone. A failed check keeps the entry.
+  if (api.statProjectPath && takeRegistry.size) {
+    const entries = [...takeRegistry];
+    const present = await Promise.all(entries.map(async ([, relativePath]) => {
+      try {
+        const result = await api.statProjectPath!({ folderPath: resolvedSaveFolder, relativePath });
+        return result?.exists !== false;
+      } catch {
+        return true;
+      }
+    }));
+    entries.forEach(([url], index) => { if (!present[index]) takeRegistry.delete(url); });
+  }
   const newTakeFiles: Array<[string, string]> = [];
   const keptTakePath = (url: string) => projectRelativePath(asFileUrl(url), takeFolderUrl) ?? takeRegistry.get(url) ?? null;
   const reservedTakePaths = new Set<string>();

@@ -3607,7 +3607,7 @@ function App() {
         return saveRunnerRef.current.run(() => saveProjectNow(targetPath, isNewFolder, opts, session));
     };
 
-    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }, session = projectSessionRef.current) => {
+    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; asNewAttempt?: number }, session = projectSessionRef.current): Promise<{ folderPath: string; savedAt: string; name: string } | null> => {
         // Queued for a project that has since been closed or replaced: the state now in memory
         // belongs to another project and must not be written into this folder.
         if (session !== projectSessionRef.current) {
@@ -3666,9 +3666,14 @@ function App() {
             });
             // Save As: the state in memory still points at the old folder's files (Save As may also
             // rename takes). Reopen the project from the new folder, unless something changed while
-            // saving (a reload would drop it): then it stays flagged as not saved.
-            if (opts?.asNew && !changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length) {
+            // saving (a reload would drop it). Then save again first, so the changes are on disk too,
+            // and reopen once a save finishes with nothing changed (review 5, R5-4); before, the
+            // project kept using the old folder's files until it was reopened by hand.
+            const changedDuringSave = changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length > 0;
+            if (opts?.asNew && !changedDuringSave) {
                 await handleLoadProject(folderPath);
+            } else if (opts?.asNew && (opts.asNewAttempt ?? 0) < 2) {
+                return await saveProjectNow(folderPath, false, { ...opts, asNewAttempt: (opts.asNewAttempt ?? 0) + 1 }, session);
             } else {
                 requestResaveIfChanged(stateAtStart);
             }

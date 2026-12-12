@@ -213,10 +213,17 @@ export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, reso
  * The project-relative path of a file URL inside the project folder, or null. `folderUrl` is the
  * project folder as a file URL without a trailing slash (what the save and load code build).
  */
+/** "file:///c:/x" and "file:///C:/x" are the same file on Windows (review 5, R5-4). */
+const withUpperDrive = (url: string) => url.replace(/^file:\/\/\/([a-z])(:|%3A)/i, (_match, drive: string, colon: string) => `file:///${drive.toUpperCase()}${colon}`);
+
 export const projectRelativePath = (url: string, folderUrl: string): string | null => {
-  // A folder at a root ("file:///C:/", "file:///") already ends in a slash.
-  const prefix = folderUrl.endsWith('/') ? folderUrl : `${folderUrl}/`;
-  if (!url.startsWith('file:') || !folderUrl || !url.startsWith(prefix)) return null;
+  if (!folderUrl) return null;
+  // A folder at a root ("file:///C:/", "file:///") already ends in a slash. The drive letter's
+  // case does not count: a folder opened as "c:\…" and saved as "C:\…" is the same folder.
+  const folder = withUpperDrive(folderUrl);
+  const prefix = folder.endsWith('/') ? folder : `${folder}/`;
+  url = withUpperDrive(url);
+  if (!url.startsWith('file:') || !url.startsWith(prefix)) return null;
   try {
     // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
     const relative = url.slice(prefix.length).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');

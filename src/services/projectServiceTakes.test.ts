@@ -568,3 +568,17 @@ test('loading reads pending-tasks.json and the older runway-tasks.json, keeping 
   assert.deepEqual(written, ['pending-tasks.json', 'pending-tasks.json']);
   assert.deepEqual(deleted, ['runway-tasks.json'], 'deleted once');
 });
+
+test('a take file deleted outside the app is written again at the next save, not saved as a dangling path (review 5, R5-4)', async () => {
+  remote.set('https://cdn/r54.mp4', bytes(6));
+  const state = [shot({ videoUrl: 'https://cdn/r54.mp4' })];
+  await saveProjectToFolder('/pR54', snapshot(state));
+  const path = `/pR54/${DIR}/shot_05_video_v1.mp4`;
+  assert.equal(disk.get(path)?.[0], 6);
+  disk.delete(path); // deleted in Explorer while the app is open
+  takeWrites = [];
+  await saveProjectToFolder('/pR54', snapshot(state));
+  assert.equal(takeWrites.length, 1, 'the take is written again');
+  const written = saved['/pR54'].projectHub.shotPrompts[0].videoPath;
+  assert.equal(disk.get(`/pR54/${written}`)?.[0], 6, 'project.json names a file that exists');
+});

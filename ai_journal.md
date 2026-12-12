@@ -1745,7 +1745,7 @@ The user pasted another independent review (line numbers from a snapshot before 
 - [x] R5-3 (M2): Runway resolution selects (Filming toolbar, ShotAdvancedWindow) show the raw value, not `effectiveRunwayResolution`: after a model switch they can show 480p and bill 720p.
 
 **Low**
-- [ ] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
+- [x] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
 - [ ] R5-5 (M4 rest): Codex sessions are not ephemeral (`~/.codex/sessions/`); Antigravity has no `disableBuiltInTools` / extra flags and its login command opens the TUI (flags not verified against `agy`); POSIX stop does not reach grandchildren; `dispose` removes temp folders without awaiting `stop()`.
 - [ ] R5-6 (L1): without `lastShotNumber`, the high-water mark ignores numbers still referenced by reviews, Scene Wall and Set Design; `lastShotNumber` is not synced over Yjs.
 
@@ -1776,3 +1776,18 @@ The user pasted another independent review (line numbers from a snapshot before 
 - **Verified by reading:** the Filming toolbar and the ShotAdvancedWindow bound the select to the raw `runwayResolution`. Filming sends `effectiveRunwayResolution(model, value)`, which falls back to the model's default. A value kept from another model (2K on MiniMax H3, then Seedance 2.5) matched no option, so the select showed its first option (480p) while 720p was sent and billed.
 - **Fix:** new `runwayVideoOptions.shownRunwayResolution(model, picked)`, which gives the effective resolution for Runway models and the value unchanged otherwise. Both selects use it. The stored value is unchanged until the user picks another one.
 - **Tests:** new `runwayVideoOptions.test.ts` (1). npm test: 1543 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R5-4 (done): take files deleted outside the app are written again; Save As with edits during it ends on the new folder; drive-letter case
+- **Verified by reading:**
+  - `savedTakeFiles` (URL → path this session wrote) was trusted without checking the file. A take deleted or moved in Explorer while the app was open was not written again, and project.json named a missing file.
+  - App: a Save As with changes made during it skipped the reopen from the new folder, so the project kept using the old folder's files until reopened by hand. The registry prevented duplicate copies.
+  - `projectRelativePath` compared file URLs case-sensitively, so `file:///c:/…` and `file:///C:/…` were different folders and an in-project take was copied again.
+- **Fix:**
+  - `saveProjectToFolder` checks every registry entry with `statProjectPath` (in parallel) and forgets the missing ones. Those takes are read and written again, or reported as unreadable. A failed check keeps the entry.
+  - `saveProjectNow`: after a Save As with changes during it, save again into the new folder (up to two more times), then reopen from it once a save finishes with nothing changed.
+  - `projectRelativePath` upper-cases the drive letter of both URLs before comparing.
+- **Tests:**
+  - `projectServiceTakes.test.ts` +1 (deleted take written again, project.json names an existing file);
+  - `shotTakes.test.ts` +1 (drive case).
+  - The App Save As loop is not covered by a test.
+  - npm test: 1545 pass / 81 known failures / 1 skipped. tsc: 0 errors.
