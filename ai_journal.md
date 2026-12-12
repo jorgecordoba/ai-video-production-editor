@@ -642,7 +642,7 @@ Reviewer's environment and side notes:
 16. [x] **DONE 2026-12-12 (see "Review #16")** `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
 17. [x] **DONE 2026-12-12 (see "Review #17")** The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
 18. [x] **DONE 2026-12-12 (see "Review #18")** Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
-19. [ ] Small leaks and polish:
+19. [x] **DONE 2026-12-12 (see "Review #19")** Small leaks and polish:
    - `VoiceWorkspace.tsx` ~414: unrevoked `createObjectURL` on each play.
    - `characterVoiceService.ts` ~68: caches expiring Runway URLs when the copy fails, and stores UI sample MP3s in the project's `media/audio/`.
    - `window:refocus` (`electron/main.js` ~262-268) runs on every platform; gate it to `win32`.
@@ -939,3 +939,23 @@ Reviewer's environment and side notes:
   - ProjectHub builds one `finalShotPrompts` and uses it for both `setShotPrompts` and `buildSceneWallFromProjectContext`.
   - `sceneWallTypes.ts` now imports its types with `import type` (no runtime change), so it loads in node tests.
 - **Tests:** 1 new in `directorScenes.test.ts`: the merged list keeps scene 1's links; the old input unlinks them. tsc 0 errors; npm test 1434 pass / 81 known failures / 1 skipped.
+
+### Review #19: small leaks and polish (2026-12-12, main, local, not pushed)
+- **VoiceWorkspace:** each ▶ on a sample created a `blob:` URL that was never revoked, even on the click that stopped playback.
+  - `play()` now takes a Blob, creates the URL only when it really plays, and revokes it on the next play/stop and on unmount.
+- **Character voice preset samples** (`characterVoiceService`):
+  - They were copied into the open project's `media/audio/` (orphan files, not in the media list).
+  - When that copy failed, the expiring Runway URL was stored in localStorage.
+  - Now:
+    - Samples go to `userData/voice-samples`, through the new IPC `voice:sampleCacheDir` (preload `electron.voice.sampleCacheDir`).
+    - Only `file:` URLs are remembered (`isDurableSampleUrl`); stored non-file URLs from older builds are ignored.
+    - `generatePresetSample(name)` no longer takes a project path.
+- **`window:refocus`:** the main handler returns at once unless `process.platform === 'win32'`.
+- **Checks:**
+  - tsc 0 errors; npm test 1434 pass / 81 known failures / 1 skipped; main bundle builds.
+  - E2E app: `sampleCacheDir` returns `<profile>/voice-samples`; with a stored Runway URL and a `file:` URL, `cachedPresetSample` drops the first and keeps the second.
+  - No paid sample was generated.
+- **The external review backlog (1–19) is complete.** Open follow-ups noted in the entries above:
+  - #8: a new unreadable image, reference or frame still aborts a save;
+  - #15: Codex config isolation;
+  - #6: other renderer `file://` builders still use `encodeURI`.

@@ -44,6 +44,9 @@ export const speakWithVoice = async (
 };
 
 const SAMPLE_STORAGE_KEY = 'runway_preset_voice_samples';
+
+/** Only a file on disk is worth remembering: blob: URLs die with the session, Runway URLs expire. */
+export const isDurableSampleUrl = (url: string) => url.startsWith('file:');
 const sessionSamples = new Map<string, string>();
 
 const storedSamples = (): Record<string, string> => {
@@ -55,17 +58,34 @@ const storedSamples = (): Record<string, string> => {
 };
 
 /** A sample of a Runway preset made earlier (this session, or saved in a project folder). */
-export const cachedPresetSample = (name: string): string | undefined => sessionSamples.get(name) || storedSamples()[name];
+export const cachedPresetSample = (name: string): string | undefined => {
+  const stored = storedSamples()[name];
+  // Older builds also stored Runway URLs (they expire) when the copy failed: ignore those.
+  return sessionSamples.get(name) || (stored && isDurableSampleUrl(stored) ? stored : undefined);
+};
 
-/** Speak a short line with a Runway preset (1 credit) and remember it. */
-export const generatePresetSample = async (name: string, projectPath?: string | null): Promise<string> => {
+/** The app's own folder for preset samples (desktop); null in the web build. */
+const sampleCacheDir = async (): Promise<string | null> => {
+  const api = (window as unknown as { electron?: { voice?: { sampleCacheDir?: () => Promise<{ ok: boolean; path?: string }> } } }).electron?.voice;
+  try {
+    const result = await api?.sampleCacheDir?.();
+    return result?.ok && result.path ? result.path : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Speak a short line with a Runway preset (1 credit) and remember it. The sample is a UI preview,
+ * so it is kept in the app's folder (userData/voice-samples), not in the open project's media.
+ */
+export const generatePresetSample = async (name: string): Promise<string> => {
   const item = await speakWithVoice(presetSampleLine(name), { provider: 'runway', id: name, kind: 'preset', modelId: DEFAULT_RUNWAY_TTS_MODEL }, {
-    projectPath,
+    projectPath: await sampleCacheDir(),
     label: `Runway voice sample: ${name}`,
   });
   sessionSamples.set(name, item.url);
-  // Blob URLs die with the session; project files survive, so only those are remembered.
-  if (!item.url.startsWith('blob:')) {
+  if (isDurableSampleUrl(item.url)) {
     try {
       localStorage.setItem(SAMPLE_STORAGE_KEY, JSON.stringify({ ...storedSamples(), [name]: item.url }));
     } catch {

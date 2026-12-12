@@ -260,11 +260,24 @@ if (!hasSingleInstanceLock) {
 // Windows: after a native alert/confirm/prompt the page keeps showing focus but text fields no
 // longer take the caret or keys (Electron bug). Blurring and focusing the window restores them.
 ipcMain.on('window:refocus', (event) => {
+  // The lost-focus bug after native dialogs is Windows-only; elsewhere blur/focus would only flicker.
+  if (process.platform !== 'win32') return;
   const win = BrowserWindow.fromWebContents(event.sender);
   if (!win || win.isDestroyed()) return;
   win.blur();
   win.focus();
   event.sender.focus();
+});
+
+// Runway preset voice samples (UI previews, not project media): kept per user, outside projects.
+ipcMain.handle('voice:sampleCacheDir', async () => {
+  try {
+    const dir = path.join(app.getPath('userData'), 'voice-samples');
+    await fs.mkdir(dir, { recursive: true });
+    return { ok: true, path: dir };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
 });
 
 ipcMain.handle('project:selectFolder', async () => {

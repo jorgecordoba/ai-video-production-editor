@@ -127,7 +127,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, projectPath, clearLab
     setBusy(`sample:${name}`);
     setMessage(null);
     try {
-      const url = await generatePresetSample(name, projectPath);
+      const url = await generatePresetSample(name);
       setSamples((prev) => ({ ...prev, [name]: url }));
       play(`runway:${name}`, url);
     } catch (error) {

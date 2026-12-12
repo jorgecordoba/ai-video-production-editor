@@ -136,11 +136,21 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider]);
 
-  useEffect(() => () => audioRef.current?.pause(), []);
+  /** A blob: URL play() created for a local sample; revoked when that audio stops or is replaced. */
+  const ownedUrlRef = useRef<string | null>(null);
+  const releaseOwnedUrl = () => {
+    if (ownedUrlRef.current) URL.revokeObjectURL(ownedUrlRef.current);
+    ownedUrlRef.current = null;
+  };
+  useEffect(() => () => { audioRef.current?.pause(); releaseOwnedUrl(); }, []);
 
-  const play = (key: string, url: string) => {
+  /** url: a URL, or a Blob to play through a blob: URL that is revoked afterwards. */
+  const play = (key: string, source: string | Blob) => {
     audioRef.current?.pause();
+    releaseOwnedUrl();
     if (playing === key) { setPlaying(null); return; }
+    const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+    if (typeof source !== 'string') ownedUrlRef.current = url;
     const audio = new Audio(url);
     audioRef.current = audio;
     setPlaying(key);
@@ -411,7 +421,7 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
                   </div>
                   {samples.map((sample) => (
                     <div key={sample.id} data-testid="voice-sample" className="flex items-center gap-2 rounded border border-gray-800 px-2 py-1 text-xs">
-                      <button type="button" className="h-6 w-6 rounded-full border border-gray-600 text-[10px]" onClick={() => play(`sample-${sample.id}`, URL.createObjectURL(sample.blob))}>{playing === `sample-${sample.id}` ? '■' : '▶'}</button>
+                      <button type="button" className="h-6 w-6 rounded-full border border-gray-600 text-[10px]" onClick={() => play(`sample-${sample.id}`, sample.blob)}>{playing === `sample-${sample.id}` ? '■' : '▶'}</button>
                       <span className="min-w-0 flex-1 truncate">{sample.name}</span>
                       <span className="text-gray-400">{formatSecs(sample.durationSecs)} · {formatMb(sample.bytes)}</span>
                       <button type="button" className="text-red-300 hover:text-red-200" onClick={() => { setSamples((prev) => prev.filter((entry) => entry.id !== sample.id)); setConsent(false); }}>Remove</button>

@@ -38,6 +38,9 @@ contextBridge.exposeInMainWorld('electron', {
     cacheClear: (payload) => ipcRenderer.invoke('playback:cacheClear', payload || {}),
     prepareMedia: (payload) => ipcRenderer.invoke('playback:prepareMedia', payload),
   },
+  voice: {
+    sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),
+  },
   library3d: {
     fetchJson: (payload) => ipcRenderer.invoke('library3d:fetchJson', payload),
     fetchBytes: (payload) => ipcRenderer.invoke('library3d:fetchBytes', payload),
