@@ -14,6 +14,7 @@ const { promisify } = require('util');
 const { BrowserWindow } = require('electron');
 const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
+const { stopProcessTree } = require('./process-tree');
 
 const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
@@ -311,10 +312,18 @@ class AcpConnection {
     if (this.sessionId) this.notify('session/cancel', { sessionId: this.sessionId });
   }
 
+  /**
+   * Ends the agent and everything it started (see process-tree.js) and fails any request still
+   * waiting, so a caller blocked on it unblocks at once. Resolves when the process has exited
+   * (or after a bounded wait), so its working folder can then be removed.
+   */
   stop() {
-    if (this.proc && !this.proc.killed) this.proc.kill('SIGTERM');
+    for (const { reject } of this.pending.values()) reject(new Error(`${this.agent.label} was stopped.`));
+    this.pending.clear();
+    const proc = this.proc;
     this.proc = null;
     if (sessions.get(this.id) === this) sessions.delete(this.id);
+    return proc && proc.exitCode === null && proc.signalCode === null ? stopProcessTree(proc) : Promise.resolve();
   }
 }
 

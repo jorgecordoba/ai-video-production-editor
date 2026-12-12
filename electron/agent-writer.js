@@ -16,8 +16,9 @@ const agentUtils = require('./agent-utils');
 const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, list } = require('./local-agents');
 
 const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
-
-const activeWrites = new Map();
+/** Starting the agent and opening its session; a hung `agy acp` must not hold a queue slot for 15 min. */
+const WRITER_INIT_TIMEOUT_MS = 45 * 1000;
+const { TEMP_PREFIX, removeFolder, sweepStaleFolders, leftoverFolders, withTimeout } = require('./writer-temp');
 
 const writeText = async ({ agent: id, text, requestId }) => {
   const agent = AGENTS[id];
@@ -34,7 +35,7 @@ const writeText = async ({ agent: id, text, requestId }) => {
   }
 
   // An empty scratch folder as the working directory: there are no project files to look at.
-  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-writer-'));
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
   let output = '';
   let stderrTail = '';
   const connection = new AcpConnection(id, agent, adapter, binary, {
@@ -52,16 +53,18 @@ const writeText = async ({ agent: id, text, requestId }) => {
     if (connection.cancelled) throw new Error('cancelled');
     connection.start(cwd);
     const turn = (async () => {
-      const session = await connection.initialize(cwd, null);
-      // Rejecting permission requests is not enough on its own: Codex's default "Auto review"
-      // mode makes changes it deems safe without asking. Switch to the agent's restricted mode.
-      const modes = session && session.modes;
-      const restricted = agentUtils.pickRestrictedMode(modes);
-      if (restricted) {
-        await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: restricted });
-      } else if (modes && modes.currentModeId && !agentUtils.isRestrictedMode(modes.currentModeId)) {
-        throw new Error(`could not switch to a read-only mode (current mode: ${modes.currentModeId})`);
-      }
+      await withTimeout((async () => {
+        const session = await connection.initialize(cwd, null);
+        // Rejecting permission requests is not enough on its own: Codex's default "Auto review"
+        // mode makes changes it deems safe without asking. Switch to the agent's restricted mode.
+        const modes = session && session.modes;
+        const restricted = agentUtils.pickRestrictedMode(modes);
+        if (restricted) {
+          await connection.request('session/set_mode', { sessionId: connection.sessionId, modeId: restricted });
+        } else if (modes && modes.currentModeId && !agentUtils.isRestrictedMode(modes.currentModeId)) {
+          throw new Error(`could not switch to a read-only mode (current mode: ${modes.currentModeId})`);
+        }
+      })(), WRITER_INIT_TIMEOUT_MS, `did not start within ${Math.round(WRITER_INIT_TIMEOUT_MS / 1000)} s`);
       if (connection.cancelled) throw new Error('cancelled');
       return connection.prompt(String(text));
     })();
@@ -80,8 +83,10 @@ const writeText = async ({ agent: id, text, requestId }) => {
   } finally {
     clearTimeout(timer);
     activeWrites.delete(key);
-    connection.stop();
-    try { fs.rmSync(cwd, { recursive: true, force: true }); } catch { /* temp folder */ }
+    // Wait for the agent (and anything it started) to exit before removing its working folder:
+    // on Windows a running process keeps the folder busy (EBUSY/EPERM).
+    await connection.stop();
+    removeFolder(cwd);
   }
 };
 
@@ -90,14 +95,16 @@ const cancelWrite = ({ requestId }) => {
   if (!connection) return { ok: false };
   connection.cancelled = true;
   try { connection.cancel(); } catch { /* not started or already gone */ }
-  // Give the agent a moment to end the turn cleanly, then stop it.
-  setTimeout(() => connection.stop(), 2000);
+  // Give the agent a moment to end the turn cleanly, then stop it (which also fails the waiting
+  // request, so writeText returns at once).
+  setTimeout(() => { void connection.stop(); }, 2000);
   return { ok: true };
 };
 
 const dispose = () => {
-  for (const connection of activeWrites.values()) connection.stop();
+  for (const connection of activeWrites.values()) void connection.stop();
   activeWrites.clear();
+  for (const folder of [...leftoverFolders]) removeFolder(folder);
 };
 
 /** IPC for the renderer (preload: localAgents.listWriters / writeText / cancelWrite). */
@@ -106,6 +113,7 @@ const register = (ipcMain) => {
   ipcMain.handle('localAgents:writeText', async (_event, payload) => writeText(payload));
   ipcMain.handle('localAgents:cancelWrite', async (_event, payload) => cancelWrite(payload));
   app.on('before-quit', dispose);
+  sweepStaleFolders();
 };
 
 module.exports = { register, writeText, cancelWrite, dispose };

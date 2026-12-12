@@ -1,0 +1,91 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { EventEmitter } = require('events');
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { stopProcessTree } = require('./process-tree');
+
+const fakeProc = (pid = 4242) => {
+  const proc = new EventEmitter();
+  proc.pid = pid;
+  proc.exitCode = null;
+  proc.signalCode = null;
+  proc.signals = [];
+  proc.kill = (signal = 'SIGTERM') => { proc.signals.push(signal); return true; };
+  proc.exit = (signal) => { proc.signalCode = signal; proc.emit('exit', null, signal); };
+  return proc;
+};
+
+test('Windows: taskkill /T /F ends the whole tree', async () => {
+  const proc = fakeProc();
+  const calls = [];
+  const spawnFn = (cmd, args) => { calls.push([cmd, ...args]); setImmediate(() => proc.exit('SIGKILL')); return new EventEmitter(); };
+  await stopProcessTree(proc, { platform: 'win32', spawnFn });
+  assert.deepEqual(calls, [['taskkill', '/PID', '4242', '/T', '/F']]);
+});
+
+test('macOS/Linux: SIGTERM, then SIGKILL when the agent ignores it', async () => {
+  // Exits only on SIGKILL.
+  const proc2 = fakeProc();
+  const origKill = proc2.kill;
+  proc2.kill = (signal) => { origKill(signal); if (signal === 'SIGKILL') setImmediate(() => proc2.exit('SIGKILL')); return true; };
+  await stopProcessTree(proc2, { platform: 'linux', graceMs: 10, waitMs: 1000 });
+  assert.deepEqual(proc2.signals, ['SIGTERM', 'SIGKILL']);
+});
+
+test('never hangs: resolves after waitMs even if the process does not exit', async () => {
+  const proc = fakeProc();
+  const started = Date.now();
+  await stopProcessTree(proc, { platform: 'linux', graceMs: 5, waitMs: 30 });
+  assert.ok(Date.now() - started < 1000);
+});
+
+test('real processes: the child and its grandchild end, and their working folder can be removed', { timeout: 20000 }, async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-writer-test-'));
+  const pidFile = path.join(os.tmpdir(), `avpe-grandchild-${process.pid}.txt`);
+  // child: ignores SIGTERM and starts a grandchild that also runs in cwd.
+  const script = `
+    process.on('SIGTERM', () => {});
+    const { spawn } = require('child_process');
+    const g = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: process.cwd(), stdio: 'ignore' });
+    require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(g.pid));
+    setInterval(() => {}, 1000);
+  `;
+  const child = spawn(process.execPath, ['-e', script], { cwd, stdio: 'ignore', windowsHide: true });
+  for (let i = 0; i < 100 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const grandchildPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  fs.rmSync(pidFile, { force: true });
+  await stopProcessTree(child, { graceMs: 300, waitMs: 8000 });
+  assert.ok(child.exitCode !== null || child.signalCode !== null, 'child exited');
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  if (process.platform === 'win32') {
+    for (let i = 0; i < 40 && alive(grandchildPid); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.equal(alive(grandchildPid), false, 'grandchild ended too (taskkill /T)');
+  } else if (alive(grandchildPid)) {
+    process.kill(grandchildPid, 'SIGKILL'); // POSIX: SIGKILL reaches the child only; clean up the test grandchild.
+  }
+  fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  assert.equal(fs.existsSync(cwd), false);
+});
+
+test('Windows: an agent started through a .cmd shim (cmd.exe → node) ends, so its temp folder can be removed (review #15)', { skip: process.platform !== 'win32', timeout: 20000 }, async () => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-writer-cmd-'));
+  const pidFile = path.join(os.tmpdir(), `avpe-cmd-agent-${process.pid}.txt`);
+  const js = path.join(cwd, 'agent.js');
+  fs.writeFileSync(js, `require('fs').writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => {}, 1000);`);
+  const cmd = path.join(cwd, 'agent.cmd');
+  fs.writeFileSync(cmd, `@echo off\r\n"${process.execPath}" "${js}"\r\n`);
+  // As local-agents.js starts a .cmd agent (shell: true). proc.kill() would end cmd.exe only.
+  const child = spawn(`"${cmd}"`, [], { cwd, shell: true, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  for (let i = 0; i < 200 && !fs.existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const agentPid = Number(fs.readFileSync(pidFile, 'utf8'));
+  fs.rmSync(pidFile, { force: true });
+  await stopProcessTree(child);
+  const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  for (let i = 0; i < 40 && alive(agentPid); i++) await new Promise((r) => setTimeout(r, 100));
+  assert.equal(alive(agentPid), false, 'the node agent behind the .cmd shim ended');
+  fs.rmSync(cwd, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  assert.equal(fs.existsSync(cwd), false);
+});

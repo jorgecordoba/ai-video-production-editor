@@ -62,7 +62,7 @@ test('appendTail keeps the newest characters', () => {
 
 test('textOnlySessionParams isolates Claude Code from user settings, MCP servers and tools', () => {
   assert.deepEqual(textOnlySessionParams('claude-code'), {
-    _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [] } } },
+    _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } },
   });
   // No equivalent for the others: nothing extra is sent.
   assert.deepEqual(textOnlySessionParams('codex'), {});

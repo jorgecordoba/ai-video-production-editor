@@ -629,7 +629,7 @@ Reviewer's environment and side notes:
    - Microdrama (`MicrodramaWorkspace.tsx` ~297-309).
 
    They report or link the retired number before App reissues it (a dangling Scene Map link). The ref (`App.tsx` ~1045-1059) is updated in an effect. Fix: pass the highest number to these callers, and update the ref synchronously inside `setShotPromptsWithHistory`.
-15. [ ] **Local agent writer** (`electron/agent-writer.js` ~53-96, `electron/local-agents.js` ~183-185, ~314-318):
+15. [x] **Local agent writer** **DONE 2026-12-12 (Codex config isolation left open), see "Review #15" below.** (`electron/agent-writer.js` ~53-96, `electron/local-agents.js` ~183-185, ~314-318):
    - (a) There is no `initialize` timeout, so a hung `agy acp` holds 15 min and one of the two queue slots.
    - (b) `stop()` only sends SIGTERM. It needs SIGKILL, or `taskkill /T /F` on Windows for `.cmd` grandchildren, and it never rejects `pending`, so `cancelWrite` does not unblock.
    - (c) `rmSync(cwd)` right after SIGTERM fails with EBUSY on Windows and leaks `avpe-writer-*` temp folders; `dispose()` does not clean them either.
@@ -889,3 +889,29 @@ Reviewer's environment and side notes:
   - numbering above `highestEver` (fails on old code: got 3);
   - reissue stable across two updater runs.
   - tsc 0 errors; npm test 1423 pass / 81 known failures / 1 skipped.
+
+### Review #15: local agent writer: start timeout, process-tree stop, temp folder cleanup (2026-12-12, main, local, not pushed)
+- **Reproduced (Windows):** an agent started through a `.cmd` shim (`shell: true`, so cmd.exe → node) and stopped with the old `proc.kill('SIGTERM')`:
+  - its node process stayed alive;
+  - `rmSync(cwd)` failed with EPERM, so the `avpe-writer-*` folder leaked.
+  - A direct node child did die with the old kill, so the shim case is what matters.
+- **Fix:**
+  - New `electron/process-tree.js` `stopProcessTree`:
+    - Windows: `taskkill /PID … /T /F`;
+    - elsewhere: SIGTERM, then SIGKILL after 3 s;
+    - resolves on exit or after 8 s, and never rejects.
+  - `AcpConnection.stop()` (local-agents.js) rejects every pending request at once (so `cancelWrite` unblocks `writeText`), stops the tree, and returns a promise.
+  - Writer (`agent-writer.js`):
+    - init + `set_mode` limited to 45 s (`WRITER_INIT_TIMEOUT_MS`);
+    - `finally` awaits `stop()` and then removes cwd with `maxRetries`;
+    - folders it cannot remove are kept in `leftoverFolders` and retried in `dispose()`;
+    - `register` sweeps `avpe-writer-*` folders older than 1 h.
+    - The helpers live in the new `electron/writer-temp.js` (testable without Electron).
+  - Text-only hardening: Claude Code text sessions pass `persistSession: false`. The bundled claude-agent-acp spreads user options into the SDK; the SDK documents `persistSession`, default true.
+- **Left open:** Codex text turns still merge `~/.codex/config.toml` (user MCP servers) and can read outside cwd. Isolating that needs a separate CODEX_HOME, which would break its own login; reading or copying its tokens is not allowed. Needs codex-acp support.
+- **Tests:**
+  - `electron/process-tree.test.js` (5): fake Windows/POSIX; a never-exiting process; real child + grandchild; real `.cmd` shim.
+  - `electron/writer-temp.test.js` (2): init timeout; stale-folder sweep.
+  - `agent-utils.test.js` updated for `persistSession`.
+  - npm test 1430 pass / 81 known failures / 1 skipped.
+- **Checked in the app:** main bundle builds (taskkill present); the E2E app starts and `localAgents.listWriters()` answers (claude-code, codex installed). No real agent turn was run (it would spend the user's agent quota).

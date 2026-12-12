@@ -97,7 +97,8 @@ const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
  * prevented.
  */
 const textOnlySessionParams = (agentId) => (agentId === 'claude-code'
-  ? { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [] } } } }
+  // persistSession: false, or every text turn leaves a session transcript in ~/.claude/projects/.
+  ? { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } } }
   : {});
 
 module.exports = { textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
