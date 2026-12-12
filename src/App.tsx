@@ -67,6 +67,7 @@ import {
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
 import { carryRunwayPendingTasks } from './utils/runwayPendingTasks';
+import { buildRunwayTaskJournal } from './utils/runwayTaskJournal';
 import { reissueRetiredShotNumbers } from './utils/shotEditing';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
@@ -167,6 +168,7 @@ import {
     initializeProjectFolder,
     saveProjectToFolder,
     loadProjectFromFolder,
+    writeRunwayTaskJournal,
     openProjectFolder,
     statProjectFile,
     readProjectMetaFile,
@@ -3472,6 +3474,26 @@ function App() {
         const { shotPrompts: shots, ...rest } = state;
         return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: highestShotNumberRef.current } };
     };
+    // Runway tasks are paid when Runway accepts them: write them to the project folder at once
+    // (runway-tasks.json, merged on load), not at the next save, which may never come when autosave
+    // is off or the app closes first (review 4, #10). Nothing is written for a project until its
+    // tasks change after it was opened.
+    const runwayJournalSignature = JSON.stringify(buildRunwayTaskJournal(shotPrompts, videoRunwayPendingTasks));
+    const runwayJournalWrittenRef = useRef<{ path: string | null; signature: string }>({ path: null, signature: '' });
+    useEffect(() => {
+        if (!projectPath || isProjectLoading) return;
+        const last = runwayJournalWrittenRef.current;
+        if (last.path !== projectPath) {
+            runwayJournalWrittenRef.current = { path: projectPath, signature: runwayJournalSignature };
+            return;
+        }
+        if (last.signature === runwayJournalSignature) return;
+        runwayJournalWrittenRef.current = { path: projectPath, signature: runwayJournalSignature };
+        void writeRunwayTaskJournal(projectPath, JSON.parse(runwayJournalSignature)).catch((error) => {
+            console.warn('[project] the Runway task journal could not be written', error);
+        });
+    }, [projectPath, isProjectLoading, runwayJournalSignature]);
+
     /** Bumped when state changed while a save ran, so an autosave picks it up afterwards. */
     const [resaveRequest, setResaveRequest] = useState(0);
     const requestResaveIfChanged = (state: typeof saveState) => {

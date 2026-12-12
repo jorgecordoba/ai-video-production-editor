@@ -1111,7 +1111,7 @@ The user asked to record every item and go through them one by one, as before. T
 
 **Medium: money**
 - [x] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
-- [ ] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
+- [x] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
 - [ ] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
 - [ ] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
 - [ ] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
@@ -1258,3 +1258,21 @@ The user asked to record every item and go through them one by one, as before. T
   - So Undo right after filming takes back the prompt and notes, not the paid takes. This is deliberate and consistent with R4-6: a take is removed with "Remove take", not with Undo.
 - **Interaction:** the Collect notice is shown for these tasks during the review passes too. R4-12 (Collect while the wait still runs) is the next money item and covers this.
 - **Tests:** 1 new in `runwayPendingTasks.test.ts`. tsc 0 errors; npm test 1463 pass / 81 known failures / 1 skipped. No E2E (needs a paid Runway render).
+
+### R4-10: Runway tasks reach disk when Runway accepts them (2026-12-12, main, local, not pushed)
+- **Verified by reading:** a task id was written only by the next save. None ran when autosave was off, and none ran when the app closed first. A paid task then disappeared after a restart.
+- **Choice:** a small task journal instead of forcing a full save, which would ignore "autosave off".
+- **Fix:**
+  - New `src/utils/runwayTaskJournal.ts` writes `runway-tasks.json` in the project folder (`{version: 1, shots: [{shot, tasks}], video: [tasks]}`).
+  - App rewrites it via `writeRunwayTaskJournal` whenever the set of pending tasks (shots + Video workspace) changes. Nothing is written when a project is opened, only on later changes.
+  - `loadProjectFromFolder` merges it (`mergeRunwayTaskJournal`) and returns `journalTaskCount`:
+    - tasks project.json lacks are added;
+    - nothing is removed: a task collected after the last save has an unsaved take, so collecting it again is right;
+    - a task whose shot was never saved goes to the Video workspace list, to be collected into the Library.
+- **Not covered:** a project that was never saved has no folder, so there is no journal until the first save.
+- **Tests:** 2 in the new `runwayTaskJournal.test.ts`, plus 1 load test in `projectServiceTakes.test.ts`. tsc 0 errors; npm test 1466 pass / 81 known failures / 1 skipped.
+- **E2E** (E2E profile, no Runway; a fake task injected through `updateShotsWithoutHistory`):
+  - Opening wrote no file. Adding the task wrote the journal at once, while project.json did not have it.
+  - After killing and relaunching Electron and reopening the project, shot 1 had the task again.
+  - Removing it emptied the journal, and project.json stayed clean.
+  - The test journal was deleted afterwards.

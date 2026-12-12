@@ -523,3 +523,13 @@ test('a new frame never takes the file of a kept frame moved to another field (r
   assert.equal(read(reloaded.endFrameUrl!), 1);
   assert.equal(read(reloaded.startFrameUrl!), 7);
 });
+
+test('loading merges Runway tasks from runway-tasks.json that project.json does not have (review 4, #10)', async () => {
+  await saveProjectToFolder('/r10', snapshot([shot({ shot: 4 })]));
+  const journal = { version: 1, shots: [{ shot: 4, tasks: [{ taskId: 't-1', kind: 'video', label: 'Seedance', startedAt: '2026-12-12T10:00:00Z', duration: 5 }] }], video: [] };
+  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+    folderPath === '/r10' && relativePath === 'runway-tasks.json' ? new TextEncoder().encode(JSON.stringify(journal)) : null);
+  const project = await loadProjectFromFolder('/r10');
+  assert.deepEqual(project.projectHub!.shotPrompts[0].runwayPendingTasks?.map((task) => task.taskId), ['t-1']);
+  assert.equal(project.journalTaskCount, 1);
+});

@@ -1,5 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
+import { mergeRunwayTaskJournal, parseRunwayTaskJournal, RUNWAY_TASK_JOURNAL_FILE, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -599,6 +600,13 @@ const arrayBufferToBase64 = (value: Uint8Array) => {
     binary += String.fromCharCode(...chunk);
   }
   return btoa(binary);
+};
+
+/** Write the Runway task journal (pending tasks) into the project folder; see runwayTaskJournal.ts. */
+export const writeRunwayTaskJournal = async (folderPath: string, journal: RunwayTaskJournal) => {
+  const api = ensureProjectApi();
+  if (!api.writeProjectFile) return;
+  await api.writeProjectFile({ folderPath: resolveProjectFolderPath(folderPath), relativePath: RUNWAY_TASK_JOURNAL_FILE, data: JSON.stringify(journal, null, 2), encoding: 'utf8' });
 };
 
 export const writeProjectBinaryFile = async (folderPath: string, relativePath: string, data: Uint8Array) => {
@@ -1811,8 +1819,24 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     }
     : project.designCanvas;
 
+  // Runway tasks accepted after the last save (autosave off, closed before it): paid, so they come
+  // back from the task journal to be collected (review 4, #10).
+  let journal = null;
+  if (api.readProjectFile) {
+    try {
+      const data = await api.readProjectFile({ folderPath: resolvedFolderPath, relativePath: RUNWAY_TASK_JOURNAL_FILE });
+      journal = parseRunwayTaskJournal(data instanceof Uint8Array ? new TextDecoder().decode(data) : null);
+    } catch (error) {
+      console.warn('[project] the Runway task journal could not be read', error);
+    }
+  }
+  const withJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], project.videoRunwayPendingTasks, journal);
+
   return {
     ...project,
+    videoRunwayPendingTasks: withJournal.videoTasks,
+    /** Runway tasks found only in the task journal (accepted after the last save). */
+    journalTaskCount: withJournal.added,
     /** Takes saved by URL because they could not be read (offline…); shown in the header. */
     pendingTakeCount: (project.projectHub?.shotPrompts || []).reduce((sum, shot) => sum + ((shot as ProjectShotRecord).pendingVideoVersions?.length || 0), 0),
     storyBible,
@@ -1821,7 +1845,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     mediaItems,
     references,
     avatars,
-    projectHub,
+    projectHub: projectHub && withJournal.added ? { ...projectHub, shotPrompts: withJournal.shots } : projectHub,
     reviewData,
     namingTemplates: project.namingTemplates,
     designCanvas,
