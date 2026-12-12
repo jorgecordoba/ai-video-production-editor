@@ -45,8 +45,10 @@ test('upsertShots merges by number, adds new shots in order, and fills prompt/de
 
 test('upsertShots replace swaps the whole list', () => {
   const base = [{ shot: 1, prompt: 'a', description: 'a', characters: [], environment: null }];
-  const { shots } = upsertShots(base, [{ shot: 3, prompt: 'b' }], true);
-  assert.deepEqual(shots.map((shot) => shot.shot), [3]);
+  const { shots, touched } = upsertShots(base, [{ shot: 3, prompt: 'b' }], true);
+  // The old shot 1 is retired; the new one is numbered above it.
+  assert.deepEqual(shots.map((shot) => shot.shot), [2]);
+  assert.deepEqual(touched, [2]);
 });
 
 test('upsertShots never reuses a deleted shot number and reports final numbers', () => {
@@ -61,10 +63,13 @@ test('upsertShots never reuses a deleted shot number and reports final numbers',
   assert.throws(() => upsertShots(base, [{ shot: 4, prompt: 'x' }], false, 5), /Shot 4 was deleted or merged.*it will be 6/);
   // A number above everything ever used is a new shot with exactly that number.
   assert.deepEqual(upsertShots(base, [{ shot: 9, prompt: 'x' }], false, 5).touched, [9]);
-  // replace keeps existing numbers, rejects deleted ones and numbers new shots above highestEver.
-  const replaced = upsertShots(base, [{ shot: 1, prompt: 'a' }, { prompt: 'b' }], true, 5);
-  assert.deepEqual(replaced.shots.map((entry) => entry.shot), [1, 6]);
-  assert.throws(() => upsertShots(base, [{ shot: 3, prompt: 'x' }], true, 5), /Shot 3 was deleted/);
+  // replace retires every current number (review 2, #5): no new shot takes shot 1's files,
+  // reviews or Scene Wall links. Repeated numbers in the input are the same new shot.
+  const replaced = upsertShots(base, [{ shot: 1, prompt: 'a' }, { prompt: 'b' }, { shot: 3, prompt: 'c' }, { shot: 1, description: 'a2' }], true, 5);
+  assert.deepEqual(replaced.touched, [6, 7, 8, 6]);
+  assert.deepEqual(replaced.shots.map((entry) => entry.shot), [6, 7, 8]);
+  assert.equal(replaced.shots[0].prompt, 'a');
+  assert.equal(replaced.shots[0].description, 'a2');
   // Nothing applied when one input is rejected.
   assert.throws(() => upsertShots(base, [{ prompt: 'ok' }, { shot: 5 }], false, 5));
 });
@@ -325,4 +330,53 @@ test('project_renumber_shots only relabels: shot numbers never change', async ()
   assert.deepEqual(result.labels, [{ shot: 1, label: '1.1' }, { shot: 4, label: '1.2' }, { shot: 9, label: '2.1' }]);
   assert.deepEqual(result.firstShotOfScene, { 1: 1, 2: 9 });
   assert.deepEqual(state.shotPrompts.map((shot) => shot.shot).sort((a, b) => a - b), [1, 4, 9]);
+});
+
+test('agents cannot delete or replace rendering shots, nor paid uncollected ones without force (review 2, #5)', async () => {
+  const { shotDeletionBlockers } = await import('./projectAgentTools.ts');
+  const make = (n: number, extra: Record<string, unknown> = {}) => ({ shot: n, prompt: '', description: '', characters: [], environment: null, ...extra }) as never;
+  assert.equal(shotDeletionBlockers([make(1)]), null);
+  assert.match(shotDeletionBlockers([make(1, { isFilming: true })], true)!, /Shot 1 is still rendering/);
+  assert.match(shotDeletionBlockers([make(2, { isUpscalingDraft: true })])!, /still rendering/);
+  const paid = make(3, { runwayPendingTasks: [{ kind: 'video', taskId: 't', label: 'l', startedAt: '', duration: 5 }] });
+  assert.match(shotDeletionBlockers([paid])!, /paid for but not collected.*force=true/);
+  assert.equal(shotDeletionBlockers([paid], true), null);
+});
+
+test('project_delete_shots clears Kling slots, and refuses rendering or paid shots (review 2, #5)', async () => {
+  const shot = (n: number, extra: Record<string, unknown> = {}) => ({ shot: n, prompt: '', description: '', characters: [], environment: null, ...extra }) as ShotPrompt;
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+    references: [],
+    shotPrompts: [
+      shot(1, { multiFrameShotNumbers: [2, null] }),
+      shot(2),
+      shot(3, { isFilming: true }),
+      shot(4, { runwayPendingTasks: [{ kind: 'video', taskId: 't', label: 'l', startedAt: '', duration: 5 }] }),
+    ],
+    projectPath: null, projectName: 'Test', activePhase: 'storyboard', activeWorkspace: 'PROJECT',
+  };
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined,
+    setReferences: () => undefined,
+    setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    openPhase: async () => undefined,
+    automation: async () => { throw new Error('not used'); },
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined,
+    openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  await assert.rejects(executor.project_delete_shots({ shots: [3] }), /still rendering/);
+  await assert.rejects(executor.project_delete_shots({ shots: [4] }), /not collected/);
+  await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'x' }] }), /replace would remove/);
+  assert.equal(state.shotPrompts.length, 4, 'nothing deleted');
+  await executor.project_delete_shots({ shots: [2] });
+  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3, 4]);
+  assert.deepEqual(state.shotPrompts[0].multiFrameShotNumbers, [null, null], 'no Kling slot points at the deleted shot');
+  await executor.project_delete_shots({ shots: [4], force: true });
+  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3]);
 });

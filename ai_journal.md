@@ -973,7 +973,7 @@ The user pasted a second review (9 items). Checked against the current code:
   - [x] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
   - [x] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
   - [x] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
-  - [ ] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
+  - [x] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
   - [ ] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
   - [ ] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
 
@@ -1025,3 +1025,18 @@ The user pasted a second review (9 items). Checked against the current code:
   - The button is disabled and relabelled: "Enhancing to 1080p…", "Enhancement pending: Collect it above", "Enhanced to 1080p".
   - Session scope is enough: the button only appears in "Latest results", which is session-only.
 - **Tests:** 1 new (status per case). tsc 0 errors; npm test 1440 pass / 81 known failures / 1 skipped. No paid UI check.
+
+### R2-5: agent shot tools never reuse numbers nor delete working or paid shots (2026-12-12, main, local, not pushed)
+- **Reproduced.** The old code failed 4 tests:
+  - `upsertShots(..., replace=true)` accepted an existing number and created a blank new shot under it, so it collided with that number's files, reviews, Scene Wall links and Kling slots. An old test even asserted this.
+  - `project_delete_shots` filtered the list directly: no Kling slot cleanup or scene relabel, and rendering or paid shots could be deleted.
+- **Fix** (`projectAgentTools.ts`):
+  - **`replace`:**
+    - retires every current number; inputs get new numbers above the ceiling, in order, and a repeated input number maps to the same new shot;
+    - refused while a shot is rendering, or has uncollected Runway tasks (unless `force`).
+    - I first planned to keep the existing shot for its number, but rejected that: it would keep old frames and takes under a new prompt.
+  - **`project_delete_shots`:** goes through `deleteShots`, and is refused by the new exported `shotDeletionBlockers`:
+    - always for rendering shots (generating, filming, angle, upscaling, editing, sketching);
+    - for shots with `runwayPendingTasks` unless `force=true`.
+  - Tool descriptions and schemas updated (`force`).
+- **Tests:** 2 updated, 2 new (including executor-level). tsc 0 errors; npm test 1442 pass / 81 known failures / 1 skipped.

@@ -11,7 +11,7 @@ import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, t
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
-import { relabelScenes } from '../utils/shotEditing.ts';
+import { deleteShots, relabelScenes } from '../utils/shotEditing.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
@@ -126,15 +126,24 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
   const existing = new Set(shots.map((shot) => shot.shot));
   const ceiling = Math.max(highestEver, 0, ...shots.map((shot) => shot.shot));
   let nextNumber = ceiling + 1;
+  // replace retires the whole current list: its numbers are not reused either (they name files
+  // on disk and are referenced by reviews, Scene Wall links and Kling slots). The numbers the
+  // agent passes only group its entries; each gets a new number above the ceiling.
+  const renumbered = new Map<number, number>();
+  const numberFor = (asked: number | undefined) => {
+    if (!replace || asked === undefined) return asked;
+    if (!renumbered.has(asked)) renumbered.set(asked, nextNumber++);
+    return renumbered.get(asked);
+  };
   for (const input of inputs) {
     const asked = asNumber(input.shot);
-    if (asked !== undefined && !existing.has(asked) && asked <= ceiling) {
+    if (!replace && asked !== undefined && !existing.has(asked) && asked <= ceiling) {
       throw new Error(`Shot ${asked} was deleted or merged, and shot numbers are never reused. Omit "shot" to add a new shot (it will be ${nextNumber}), or use an existing number (see project_list_shots).`);
     }
   }
   const touched: number[] = [];
   for (const input of inputs) {
-    const number = asNumber(input.shot) ?? nextNumber;
+    const number = numberFor(asNumber(input.shot)) ?? nextNumber;
     nextNumber = Math.max(nextNumber, number + 1);
     const current: ShotPrompt = byNumber.get(number) || { shot: number, prompt: '', description: '', characters: [], environment: null };
     let next: ShotPrompt = { ...current };
@@ -182,6 +191,20 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
     touched.push(number);
   }
   return { shots: [...byNumber.values()].sort((a, b) => a.shot - b.shot), touched };
+};
+
+/**
+ * Why an agent may not delete these shots, or null. Rendering shots are always refused (the result
+ * would land nowhere); shots with a Runway task still to collect only with force.
+ */
+export const shotDeletionBlockers = (shots: ShotPrompt[], force = false): string | null => {
+  const busy = shots.filter((shot) => shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.isEditing || shot.isSketching);
+  if (busy.length) return `Shot ${busy.map((shot) => shot.shot).join(', ')} is still rendering; delete it when it has finished.`;
+  const paid = shots.filter((shot) => shot.runwayPendingTasks?.length);
+  if (paid.length && !force) {
+    return `Shot ${paid.map((shot) => shot.shot).join(', ')} has a Runway task that is paid for but not collected yet. Ask the user to collect it on the shot first, or pass force=true to delete anyway (its result is lost).`;
+  }
+  return null;
 };
 
 const WORLD_TEXT_FIELDS = ['universeName', 'genre', 'tone', 'era', 'coreConflict', 'magicSystem', 'technologyLevel', 'rules', 'history', 'factionsSummary', 'lookNotes'] as const;
@@ -473,20 +496,21 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_upsert_shots',
-    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change); omit the number to add a new shot, which gets the next unused number (returned in touched). Numbers of deleted or merged shots are never reused. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script). Frames and videos you made elsewhere can be attached per shot.',
+    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change); omit the number to add a new shot, which gets the next unused number (returned in touched). Numbers of deleted or merged shots are never reused. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script): every shot then gets a new number (returned in touched, in the order passed) and the old shots are removed; refused while a shot is rendering, and when a shot has an uncollected Runway task unless force=true. Frames and videos you made elsewhere can be attached per shot.',
     parameters: {
       type: 'object',
       properties: {
         shots: { type: 'array', items: SHOT_SCHEMA, description: 'Shots to add or edit.' },
-        replace: { type: 'boolean', description: 'Replace the entire shot list with these shots.' },
+        replace: { type: 'boolean', description: 'Replace the entire shot list with these shots (all get new numbers).' },
+        force: { type: 'boolean', description: 'With replace: also drop shots with Runway tasks still to collect (their results are lost).' },
       },
       required: ['shots'],
     },
   },
   {
     name: 'project_delete_shots',
-    description: 'Remove storyboard shots by number (undo is available in the editor).',
-    parameters: { type: 'object', properties: { shots: { type: 'array', items: { type: 'number' }, description: 'Shot numbers.' } }, required: ['shots'] },
+    description: 'Remove storyboard shots by number (undo is available in the editor). Shots that are rendering are refused. Shots with a Runway task still to collect (already paid) are refused unless force=true.',
+    parameters: { type: 'object', properties: { shots: { type: 'array', items: { type: 'number' }, description: 'Shot numbers.' }, force: { type: 'boolean', description: 'Also delete shots with Runway tasks still to collect (their results are lost).' } }, required: ['shots'] },
   },
   {
     name: 'project_view_image',
@@ -961,6 +985,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const inputs = Array.isArray(args.shots) ? args.shots.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
       if (inputs.length === 0) throw new Error('Pass at least one shot.');
       const highestEver = ctx.highestShotNumber?.() ?? 0;
+      if (args.replace === true) {
+        const blocked = shotDeletionBlockers(state().shotPrompts, args.force === true);
+        if (blocked) throw new Error(`replace would remove the current shots. ${blocked}`);
+      }
       const result = upsertShots(state().shotPrompts, inputs, args.replace === true, highestEver);
       pending.shotPrompts = result.shots;
       ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver).shots);
@@ -971,9 +999,13 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
     project_delete_shots: async (args: Record<string, unknown>) => {
       const numbers = new Set((Array.isArray(args.shots) ? args.shots : []).filter((value): value is number => typeof value === 'number'));
       if (numbers.size === 0) throw new Error('Pass shot numbers.');
-      const next = state().shotPrompts.filter((shot) => !numbers.has(shot.shot));
+      const current = state().shotPrompts;
+      const blocked = shotDeletionBlockers(current.filter((shot) => numbers.has(shot.shot)), args.force === true);
+      if (blocked) throw new Error(blocked);
+      // deleteShots also clears Kling slots that point at them and renumbers scene positions.
+      const next = deleteShots(current, [...numbers]);
       pending.shotPrompts = next;
-      ctx.setShotPrompts((latest) => latest.filter((shot) => !numbers.has(shot.shot)));
+      ctx.setShotPrompts((latest) => deleteShots(latest, [...numbers]));
       settle();
       return { ok: true, shotCount: next.length };
     },
