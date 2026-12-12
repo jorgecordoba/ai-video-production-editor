@@ -43,6 +43,10 @@ const record = async (entry: Row, dryRun = false) => {
 test('Runway usage on the user\'s own key is never charged to the hosted balance (review 4, #13)', async () => {
   assert.equal(usesOwnKeyOnly('runway'), true);
   assert.equal(usesOwnKeyOnly('fal'), false);
+  assert.equal(usesOwnKeyOnly('machgen'), true);
+  const machgen = await record({ provider: 'machgen', model: 'MiniMax-H3', kind: 'video', units: 6 });
+  assert.equal(machgen.payload.billed, false, 'MachGen runs on the user\'s MGA_ key too');
+  assert.deepEqual(machgen.writes, []);
   const runway = await record({ provider: 'runway', model: 'credits', kind: 'video', units: 150 });
   assert.equal(runway.status, 200);
   assert.equal(runway.payload.billed, false);

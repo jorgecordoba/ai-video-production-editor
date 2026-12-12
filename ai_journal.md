@@ -1329,3 +1329,8 @@ The user asked to record every item and go through them one by one, as before. T
   - `creatingRef` refuses a second Create before re-render.
 - **Not done:** REPRO V2 to V4 from the same notes (test line writes files, upstream legacy voice fields, typeless clone sample) were not in the R4 list and are left as they are.
 - **Tests:** new `src/services/runwayVoiceWait.test.ts` (503 then READY: one voice, three checks; a non-transient error gives the "created on Runway" error). tsc 0 errors; npm test 1471 pass / 81 known failures / 1 skipped. No E2E (needs Runway).
+
+### R4-13 follow-up: MachGen is not charged to the hosted balance either (2026-12-12, main)
+- **Verified:** `machgenService.ts` calls `https://api.machgen.ai` from the browser with the user's own `MGA_` key (`machgen_api_key`), with no platform proxy. Yet `record.js` had MachGen rates ("BYOK only"), so the hosted web build charged the team's balance as well.
+- **User approved:** `'machgen'` was added to `OWN_KEY_ONLY_PROVIDERS` in `src/utils/hostedBilling.ts` and `api/usage/record.js`. The rate table was left in place, unused for billing.
+- **Tests:** `hostedBilling.test.ts` also checks MachGen (not billed, nothing written). npm test 1471 pass / 81 known failures / 1 skipped. Takes effect on the next Vercel deploy.

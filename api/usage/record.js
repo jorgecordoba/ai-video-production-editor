@@ -28,9 +28,9 @@ const resolveAuthUser = async (supabase, req) => {
 const PROFIT_MARGIN_MULTIPLIER = 1.02;
 
 // Providers the app only calls with the user's own key, also in the hosted build (api/runway/proxy
-// forwards the user's key): the platform pays nothing, so they are never charged to the hosted
+// forwards the user's key; MachGen is called from the browser with the user's key): the platform pays nothing, so they are never charged to the hosted
 // balance (review 4, #13). Keep in sync with src/utils/hostedBilling.ts.
-const OWN_KEY_ONLY_PROVIDERS = new Set(['runway']);
+const OWN_KEY_ONLY_PROVIDERS = new Set(['runway', 'machgen']);
 
 const roundUsd = (value) => Math.round(value * 100000) / 100000;
 
