@@ -65,49 +65,14 @@ const ensureProjectFolders = async (rootPath) => {
   );
 };
 
-const PROJECT_FILE_NAME = 'project.json';
-const PROJECT_FILE_BACKUP_NAME = 'project.backup.json';
-const PROJECT_FILE_TEMP_NAME = 'project.json.tmp';
-
-const projectFilePath = (rootPath) => path.join(rootPath, PROJECT_FILE_NAME);
-const projectBackupFilePath = (rootPath) => path.join(rootPath, PROJECT_FILE_BACKUP_NAME);
-const projectTempFilePath = (rootPath) => path.join(rootPath, PROJECT_FILE_TEMP_NAME);
-
-const stripBom = (value) => (value && value.charCodeAt(0) === 0xfeff ? value.slice(1) : value);
-
-const parseProjectJson = (raw, sourceLabel = PROJECT_FILE_NAME) => {
-  try {
-    return JSON.parse(stripBom(raw));
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid JSON in ${sourceLabel}: ${reason}`);
-  }
-};
-
-const safeUnlink = async (targetPath) => {
-  try {
-    await fs.unlink(targetPath);
-  } catch (error) {
-    if (!error || error.code !== 'ENOENT') {
-      throw error;
-    }
-  }
-};
-
-const writeProjectJsonAtomic = async (rootPath, project) => {
-  const payload = JSON.stringify(project, null, 2);
-  const tempPath = projectTempFilePath(rootPath);
-  const primaryPath = projectFilePath(rootPath);
-  const backupPath = projectBackupFilePath(rootPath);
-  try {
-    await fs.writeFile(tempPath, payload, 'utf8');
-    await fs.rename(tempPath, primaryPath);
-  } finally {
-    await safeUnlink(tempPath).catch(() => undefined);
-  }
-  await fs.writeFile(backupPath, payload, 'utf8');
-  return payload;
-};
+const {
+  PROJECT_FILE_NAME,
+  PROJECT_FILE_BACKUP_NAME,
+  projectFilePath,
+  projectBackupFilePath,
+  parseProjectJson,
+  writeProjectJsonAtomic,
+} = require('./project-file');
 
 const toFileUrl = (rootPath, relativePath) => {
   return pathToFileURL(path.join(rootPath, relativePath)).toString();

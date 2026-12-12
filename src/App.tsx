@@ -70,7 +70,8 @@ import { carryRunwayPendingTasks, runwayTasksInFlight, trackProviderJobs, withou
 import { buildRunwayTaskJournal, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
-import { reissueRetiredShotNumbers } from './utils/shotEditing';
+import { reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
+import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
 import Header from './components/Header';
@@ -708,20 +709,10 @@ const normalizeReviewData = (value?: ReviewData | null): ReviewData => ({
     shotAnnotations: value?.shotAnnotations ?? [],
 });
 
-const normalizeShotPromptList = (shots?: ShotPrompt[]) => {
+/** Loaded shots keep their numbers; only duplicates and missing numbers get new ones (review 4, L8). */
+const normalizeShotPromptList = (shots?: ShotPrompt[], highest = 0) => {
     if (!Array.isArray(shots)) return [];
-    const used = new Set<number>();
-    let needsRenumber = false;
-    const normalized = shots.map((shot, index) => {
-        const numericShot = Number.isFinite(shot.shot) ? shot.shot : index + 1;
-        if (used.has(numericShot)) {
-            needsRenumber = true;
-        }
-        used.add(numericShot);
-        return { ...shot, shot: numericShot };
-    });
-    if (!needsRenumber) return normalized;
-    return normalized.map((shot, index) => ({ ...shot, shot: index + 1 }));
+    return uniqueShotNumbers(shots, highest);
 };
 
 const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
@@ -2383,7 +2374,7 @@ function App() {
                 return;
             }
             skipCollaborativePushSignatureRef.current = nextSignature;
-            resetShotPrompts(normalizeShotPromptList(next.shotPrompts));
+            resetShotPrompts(normalizeShotPromptList(next.shotPrompts, highestShotNumberRef.current));
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);
             setTimelineTracks(next.timelineTracks.length > 0 ? next.timelineTracks : INITIAL_TRACKS);
@@ -3096,8 +3087,8 @@ function App() {
         }
     }, []);
 
-    const normalizeShotPrompts = useCallback((shots?: ShotPrompt[]) => {
-        return normalizeShotPromptList(shots);
+    const normalizeShotPrompts = useCallback((shots?: ShotPrompt[], highest = 0) => {
+        return normalizeShotPromptList(shots, highest);
     }, []);
 
     const buildSceneWallFromCurrentProject = useCallback((sourceName?: string) => {
@@ -3185,8 +3176,9 @@ function App() {
             setProjectSyncStatus({ state: 'idle' });
             resetReferences(project.references || []);
             setAvatars(project.avatars || []);
-            highestShotNumberRef.current = project.projectHub?.lastShotNumber || 0;
-            resetShotPrompts(normalizeShotPrompts(project.projectHub?.shotPrompts));
+            const loadedShots = normalizeShotPrompts(project.projectHub?.shotPrompts, project.projectHub?.lastShotNumber || 0);
+            highestShotNumberRef.current = Math.max(project.projectHub?.lastShotNumber || 0, 0, ...loadedShots.map((shot) => shot.shot || 0));
+            resetShotPrompts(loadedShots);
             // The header's "N takes not saved yet" belongs to this project, not the one before.
             setPendingTakeCount(project.pendingTakeCount);
             setReviewData(normalizeReviewData(project.reviewData));
@@ -3287,6 +3279,8 @@ function App() {
                     await handleLoadProject(folderPath, true);
                     return;
                 }
+                // Starting here instead would replace that project at the first save (review 4, L8).
+                if (!window.confirm(`${otherProjectInFolderMessage(folderPath)}\n\nStart the current project in this folder anyway?`)) return;
             }
             await initializeProjectFolder(folderPath);
             startProjectSession();
@@ -3596,6 +3590,17 @@ function App() {
                 return null;
             }
             if (!folderPath) return null;
+            // Another project already lives there (review 4, L8): saving would replace its
+            // project.json and overwrite its files with the same names. Agents get an error; the
+            // user is asked. Save As into the open project's own folder is not "another project".
+            if (!sameProjectFolder(folderPath, projectPath)) {
+                const probe = await probeProjectFolder(folderPath).catch(() => ({ exists: false }));
+                if (probe?.exists) {
+                    const warning = otherProjectInFolderMessage(folderPath);
+                    if (opts?.throwOnError) throw new Error(`${warning} Choose an empty folder.`);
+                    if (!window.confirm(`${warning}\n\nSave here anyway?`)) return null;
+                }
+            }
         }
         const targetPath = folderPath;
         const session = projectSessionRef.current;

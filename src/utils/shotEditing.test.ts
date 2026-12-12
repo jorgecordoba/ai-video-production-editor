@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
+import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -255,4 +255,13 @@ test('guardShotNumbers keeps the mark across a delete, so the next insert and a 
   ({ shots, highest } = guardShotNumbers(shots, [...shots, s(3)], highest));
   assert.deepEqual(shots.map((entry) => entry.shot), [1, 2, 4]);
   assert.equal(highest, 4);
+});
+
+test('uniqueShotNumbers: a load with a duplicate keeps every other number; only the later duplicate moves (review 4, L8)', () => {
+    const shots = [{ shot: 3 }, { shot: 7 }, { shot: 3 }, { shot: 9 }];
+    assert.deepEqual(uniqueShotNumbers(shots, 0).map((s) => s.shot), [3, 7, 10, 9]);
+    assert.deepEqual(uniqueShotNumbers(shots, 12).map((s) => s.shot), [3, 7, 13, 9], 'never reuses a number the project already used');
+    assert.deepEqual(uniqueShotNumbers([{ shot: 2 }, { shot: Number.NaN }, { shot: undefined as unknown as number }], 0).map((s) => s.shot), [2, 3, 4]);
+    const clean = [{ shot: 1 }, { shot: 4 }];
+    assert.equal(uniqueShotNumbers(clean, 0), clean, 'an already unique list comes back unchanged');
 });

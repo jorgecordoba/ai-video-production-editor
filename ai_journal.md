@@ -1137,7 +1137,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L5: a failed POST always says the task "was not started", even after a network error.
 - [x] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
 - [x] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
-- [ ] R4-L8: upstream:
+- [x] R4-L8: upstream:
   - saving into a folder that holds another project overwrites it, and the `.bak` is a copy of the new file;
   - a load with duplicate numbers renumbers every shot.
 
@@ -1686,3 +1686,21 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - `process-tree.test.js` +2, including a real hanging .cmd whose program must end.
   - npm test: 1533 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **App boot check:** the main process was rebuilt and the E2E app booted; `listWriters` (which uses the new probe) listed the three agents. A reload during a real agent turn was not tested, because no real agent turns are run.
+
+### R4-L8 (done): saving into another project's folder asks first; the backup keeps the replaced file; a load with a duplicate shot number keeps the other numbers
+- **Verified by reading:**
+  - Save As, a first save, and the agents' `project_save`/`project_save_as` wrote into any folder; a `project.json` already there was replaced without a word. "Open folder" offered to load an existing project, and on "Cancel" it started the open project there, so the next save replaced it.
+  - `writeProjectJsonAtomic` wrote `project.backup.json` with the NEW content after every save, so the backup could never bring back what a save replaced.
+  - `normalizeShotPromptList` (App, used on load and on collaborative snapshots) renumbered every shot 1..n when two shots shared a number, which moved every shot away from its frames, takes, Kling slots and pending tasks.
+- **Fix:**
+  - New `src/utils/projectFolder.ts`: `sameProjectFolder(a, b)` (slashes, trailing slash, drive-path case) and `otherProjectInFolderMessage`.
+  - `saveProjectAt`: when the target folder is not the open project's own folder and already holds a `project.json`, agents get an error ("Choose an empty folder.") and the user is asked "Save here anyway?". "Open folder" asks a second time before starting the open project in a folder that holds another one.
+  - New `electron/project-file.js` (moved from main.js): `writeProjectJsonAtomic` copies the previous `project.json` to the backup before the rename, if it parses. A torn previous file is not copied over a good backup. The first save of a folder still writes a backup. The load fallback (primary unreadable → backup) is unchanged.
+  - New `shotEditing.uniqueShotNumbers(shots, highest)`: the first shot with a number keeps it; only a later duplicate or a missing number gets a new one above every number in use and above `lastShotNumber`. Load raises `highestShotNumberRef` to the highest number loaded.
+- **Not changed:** the files of the other project are still overwritten if the user confirms "Save here anyway?".
+- **Tests:**
+  - `electron/project-file.test.js` (2, real temp folder);
+  - `projectFolder.test.ts` (1);
+  - `shotEditing.test.ts` +1.
+  - npm test: 1537 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **App check:** the main process was rebuilt and the E2E app booted. Two saves through `window.electron.project.saveProject` into a scratch folder left `project.json` = second and `project.backup.json` = first. The confirmation dialogs were not clicked through in the app.

@@ -305,3 +305,28 @@ export const reissueRetiredShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(pr
     });
     return changed ? out : next;
 };
+
+/**
+ * Shot numbers for a list read from disk or from a collaborator (review 4, L8). Each number is
+ * kept by the first shot that has it; only a later duplicate, or a shot without a usable number,
+ * gets a new one above every number in use and above `highest`. Renumbering the whole list 1..n
+ * (what loading used to do) moved every shot's number away from its frames, takes, Kling slots
+ * and pending tasks.
+ */
+export const uniqueShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(shots: T[], highest = 0): T[] => {
+    const valid = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+    let fresh = Math.max(Number.isFinite(highest) ? highest : 0, 0, ...shots.map((shot) => (valid(shot.shot) ? shot.shot : 0)));
+    const used = new Set<number>();
+    let changed = false;
+    const out = shots.map((shot) => {
+        if (valid(shot.shot) && !used.has(shot.shot)) {
+            used.add(shot.shot);
+            return shot;
+        }
+        changed = true;
+        fresh += 1;
+        used.add(fresh);
+        return { ...shot, shot: fresh };
+    });
+    return changed ? out : shots;
+};
