@@ -68,6 +68,7 @@ import {
 import { useHistoryState } from './hooks/useHistoryState';
 import { carryRunwayPendingTasks } from './utils/runwayPendingTasks';
 import { buildRunwayTaskJournal } from './utils/runwayTaskJournal';
+import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers } from './utils/shotEditing';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
@@ -2612,7 +2613,8 @@ function App() {
     useEffect(() => {
         const unsubscribe = subscribeUsage((entry) => {
             setUsageLedger((prev) => ({ entries: [...prev.entries, entry] }));
-            if (!isElectron && teamId) {
+            // Runway runs on the user's own key: never charged to the hosted balance (review 4, #13).
+            if (!isElectron && teamId && !usesOwnKeyOnly(entry.provider)) {
                 (async () => {
                     const client = getSupabase();
                     if (!client) return;
@@ -7983,6 +7985,8 @@ function App() {
     }) => {
         if (isElectron || isByokMode) return { ok: true as const };
         if (!isHostedPlan) return { ok: true as const };
+        // Paid on the user's own key, not from hosted credits (review 4, #13).
+        if (usesOwnKeyOnly(opts.provider)) return { ok: true as const };
 
         const requiredCredits =
             typeof opts.credits === 'number'

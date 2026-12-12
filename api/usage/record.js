@@ -27,6 +27,11 @@ const resolveAuthUser = async (supabase, req) => {
 
 const PROFIT_MARGIN_MULTIPLIER = 1.02;
 
+// Providers the app only calls with the user's own key, also in the hosted build (api/runway/proxy
+// forwards the user's key): the platform pays nothing, so they are never charged to the hosted
+// balance (review 4, #13). Keep in sync with src/utils/hostedBilling.ts.
+const OWN_KEY_ONLY_PROVIDERS = new Set(['runway']);
+
 const roundUsd = (value) => Math.round(value * 100000) / 100000;
 
 const applyMargin = (providerCost) => roundUsd(providerCost * PROFIT_MARGIN_MULTIPLIER);
@@ -230,6 +235,16 @@ module.exports = async (req, res) => {
 
   if (!billing) {
     return res.status(200).json({ ok: true, billed: false, dryRun: Boolean(dryRun), balanceCents: null });
+  }
+
+  if (OWN_KEY_ONLY_PROVIDERS.has(normalizedEntry.provider)) {
+    return res.status(200).json({
+      ok: true,
+      billed: false,
+      ownKey: true,
+      dryRun: Boolean(dryRun),
+      balanceCents: typeof billing.credit_balance_cents === 'number' ? billing.credit_balance_cents : null,
+    });
   }
 
   const billable = ['hosted_lite', 'hosted_plan'].includes(billing.mode);

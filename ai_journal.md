@@ -1114,7 +1114,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
 - [x] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
 - [x] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
-- [ ] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
+- [x] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
 - [ ] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
 - [ ] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
   - Plan:
@@ -1307,3 +1307,14 @@ The user asked to record every item and go through them one by one, as before. T
 - **Tests:** 1 new (registry lifecycle: during the wait, released on result and on timeout, kept by a filming-style finish). tsc 0 errors; npm test 1468 pass / 81 known failures / 1 skipped.
 - **E2E** (E2E profile, fake task): the notice showed Collect/Forget, switched to "Runway task running" with no buttons when the app's own module instance marked the task in flight, and went back when it was released.
   - The fake task was removed afterwards. An autosave had written it into the E2E project's project.json and project.backup.json, so it was removed from both by hand.
+
+### R4-13: Runway usage is not charged to the hosted balance (2026-12-12, main, local, not pushed)
+- **Verified:**
+  - `api/runway/proxy.js` always forwards the user's own key (`x-runway-api-key`).
+  - The hosted web build still POSTed every usage entry to `/api/usage/record`. With no Runway rate there, each Runway credit was priced at the generic video rate and debited from the team's hosted balance; Runway's own preflight could also be blocked by it.
+  - The new test reproduces it on the old handler: 150 credits gave a 402 "blocked".
+- **Fix:**
+  - New `src/utils/hostedBilling.ts` (`OWN_KEY_ONLY_PROVIDERS = ['runway']`, `usesOwnKeyOnly`). App no longer posts those entries, and `validateHostedGeneration` lets them through. They stay in the project's own usage ledger.
+  - `api/usage/record.js` answers `billed: false, ownKey: true` for them (defence for older clients).
+- **Open question for the user:** MachGen is described as "BYOK only" in the rate table but still has hosted rates, so it is still charged. It was not changed without knowing whether the hosted build calls it with a platform key.
+- **Tests:** new `src/utils/hostedBilling.test.ts` loads the real handler with a fake Supabase: Runway is not billed and not blocked, and fal is still billed. tsc 0 errors; npm test 1469 pass / 81 known failures / 1 skipped. Not deployed; the Vercel function changes only on the next deploy.
