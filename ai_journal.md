@@ -640,7 +640,7 @@ Reviewer's environment and side notes:
 
 ### Low
 16. [x] **DONE 2026-12-12 (see "Review #16")** `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
-17. [ ] The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
+17. [x] **DONE 2026-12-12 (see "Review #17")** The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
 18. [ ] Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
 19. [ ] Small leaks and polish:
    - `VoiceWorkspace.tsx` ~414: unrevoked `createObjectURL` on each play.
@@ -922,3 +922,12 @@ Reviewer's environment and side notes:
   - `loadProjectFromFolder` returns `pendingTakeCount` (the sum of the raw records' `pendingVideoVersions`).
   - `handleLoadProject` sets it right after `resetShotPrompts`.
 - **Tests:** 1 new in `projectServiceTakes.test.ts`: 2 pending after an offline save, 0 once they are stored. 16/16. tsc 0 errors; npm test 1431 pass / 81 known failures / 1 skipped.
+
+### Review #17: Video workspace Runway estimate counts input images (2026-12-12, main, local, not pushed)
+- **Verified by code trace.** `useRunwayVideo` called `estimateRunwayCost` without `imageCount`, so MiniMax H3 (2 credits per input image) was estimated as text-only.
+  - Example: 768p, 5 s, start frame + 3 references: 50 credits shown, 58 billed.
+- **Fix:**
+  - New `runwayInputImageCount(model, mode, {hasStart, hasEnd, referenceCount})` in `runwayVideoRequest.ts`. It applies `pickRunwayImages` to placeholders, so it follows the same rules: keyframes vs references, an end frame only with a start frame, the start frame deduplicated from references.
+  - `useRunwayVideo` takes `pickedImages` and passes the count.
+  - `VideoGenerationWorkspace` passes what is picked: the start/end frame file or URL, and storyboard references other than the start frame.
+- **Tests:** 2 new in `runwayVideoRequest.test.ts`: counts per mode; H3 estimate 50 → 58 credits. tsc 0 errors; npm test 1433 pass / 81 known failures / 1 skipped. No live UI check.

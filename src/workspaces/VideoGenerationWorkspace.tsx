@@ -667,7 +667,13 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const estimatedDurationSeconds = useMemo(() => {
     return normalizedDurationSeconds;
   }, [normalizedDurationSeconds]);
-  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange });
+  // Same picks the generate call will send (start frame, end frame, storyboard references).
+  const runwayPickedImages = {
+    hasStart: Boolean(referenceFile || referenceUrl),
+    hasEnd: Boolean(endFrameFile || endFrameUrl),
+    referenceCount: storyboardReferenceAssets.filter((item) => item.url && item.url !== (referencePreviewUrl || referenceUrl)).length,
+  };
+  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
     const pricing = VIDEO_MODEL_PRICING[modelId];

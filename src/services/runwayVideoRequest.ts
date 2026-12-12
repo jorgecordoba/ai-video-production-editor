@@ -279,3 +279,21 @@ export const pickRunwayImages = (
   if (mode === 'keyframes') return { startImage: start, endImage: start ? endImage : undefined };
   return { referenceImages: start ? [start, ...references] : references };
 };
+
+/**
+ * How many images a request will send (some models, e.g. MiniMax H3, bill per input image), from
+ * what the user has picked, before the images are loaded. Same rules as pickRunwayImages.
+ */
+export const runwayInputImageCount = (
+  model: RunwayVideoModel,
+  mode: RunwayImageMode,
+  picked: { hasStart?: boolean; hasEnd?: boolean; referenceCount?: number },
+) => {
+  const placeholder = (id: string): RunwayImageInput => ({ base64: id, mimeType: 'image/png' });
+  const images = pickRunwayImages(model, mode, {
+    startImage: picked.hasStart ? placeholder('start') : undefined,
+    endImage: picked.hasEnd ? placeholder('end') : undefined,
+    referenceImages: Array.from({ length: Math.max(0, picked.referenceCount || 0) }, (_, index) => placeholder(`ref-${index}`)),
+  });
+  return (images.startImage ? 1 : 0) + (images.endImage ? 1 : 0) + (images.referenceImages?.length || 0);
+};

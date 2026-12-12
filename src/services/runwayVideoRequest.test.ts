@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunwayVideoRequest, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+import { buildRunwayVideoRequest, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+import { estimateRunwayCost } from './runwayVideoModels.ts';
 
 const PNG = { base64: 'iVBORw0KGgo=', mimeType: 'image/png' };
 const PNG_URI = 'data:image/png;base64,iVBORw0KGgo=';
@@ -123,4 +124,22 @@ test('pickRunwayImages: keyframes, references, both; every pick builds a valid r
   const wanRefs = buildRunwayVideoRequest({ model: 'wan3', prompt: 'p', duration: 5, aspect: '16:9', ...pickRunwayImages('wan3', 'references', images) });
   assert.equal(wanRefs.endpoint, '/text_to_video');
   assert.equal((wanRefs.body.references as unknown[]).length, 2);
+});
+
+test('runwayInputImageCount counts the images each mode sends (review #17)', () => {
+  // MiniMax H3 'choose': keyframes send start + end; references send start + the references.
+  assert.equal(runwayInputImageCount('hailuo3', 'keyframes', { hasStart: true, hasEnd: true, referenceCount: 3 }), 2);
+  assert.equal(runwayInputImageCount('hailuo3', 'references', { hasStart: true, hasEnd: true, referenceCount: 3 }), 4);
+  assert.equal(runwayInputImageCount('hailuo3', 'keyframes', { hasEnd: true }), 0, 'no end frame without a start frame');
+  assert.equal(runwayInputImageCount('hailuo3', 'keyframes', {}), 0);
+});
+
+test('the Video workspace estimate for MiniMax H3 includes its per-image credits', () => {
+  const settings = { resolution: '768p' as const, draft: false, audio: true };
+  const textOnly = estimateRunwayCost('runway-hailuo3' as never, settings, 5, 0);
+  const withImages = estimateRunwayCost('runway-hailuo3' as never, settings, 5, runwayInputImageCount('hailuo3', 'references', { hasStart: true, referenceCount: 3 }));
+  // 768p: 10 credits/s × 5 s = 50; plus 2 credits for each of the 4 images = 58.
+  assert.equal(textOnly!.credits, 50);
+  assert.equal(withImages!.credits, 58);
+  assert.ok(withImages!.providerUsd > textOnly!.providerUsd);
 });
