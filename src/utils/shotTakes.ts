@@ -211,6 +211,12 @@ export const projectRelativePath = (url: string, folderUrl: string): string | nu
   }
 };
 
+/** The K of a storyboard image file named ..._image_vK.ext, or 0. */
+export const imageFileNumber = (path: string) => {
+  const match = /_image_v(\d+)(?:_\d+)?\.[a-z0-9]+$/i.exec(path);
+  return match ? Number(match[1]) : 0;
+};
+
 /** The K of a take file named ..._video_vK.ext, or 0. */
 export const takeFileNumber = (path: string) => {
   const match = /_video_v(\d+)(?:_\d+)?\.[a-z0-9]+$/i.exec(path);

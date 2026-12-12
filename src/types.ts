@@ -1789,6 +1789,8 @@ export type ShotPrompt = {
   runwayPendingTasks?: RunwayPendingTask[];
   /** Highest take file number (shot_NN_video_vK) this shot has used; new take files go above it. */
   lastTakeFileNumber?: number;
+  /** Highest storyboard image file number used for this shot (shot_NN_image_vK); new images go above it. */
+  lastImageFileNumber?: number;
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
   usePreviousShotContext?: boolean;

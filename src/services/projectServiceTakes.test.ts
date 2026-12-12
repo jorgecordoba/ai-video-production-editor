@@ -248,3 +248,32 @@ test('a project folder with # or ? keeps its takes across save, load and save (r
   shots = await load(folder);
   assert.deepEqual(await play(shots[0]), [4]);
 });
+
+test('storyboard images: undo then a new image never overwrites the undone file (review #8)', async () => {
+  const IMG = 'media/images/storyboards';
+  remote.set('https://cdn/i1.png', bytes(1));
+  remote.set('https://cdn/i2.png', bytes(2));
+  remote.set('https://cdn/i3.png', bytes(3));
+  await saveProjectToFolder('/pI', snapshot([shot({ imageVersions: ['https://cdn/i1.png', 'https://cdn/i2.png'], imageUrl: 'https://cdn/i2.png', selectedVersionIndex: 1 })]));
+  const [loaded] = await load('/pI');
+  const [v1, v2] = loaded.imageVersions!;
+  assert.equal(disk.get(pathOf(v2))?.[0], 2);
+  // Undo v2 (the image is gone from the shot, its file stays for redo), then a new image v3.
+  await saveProjectToFolder('/pI', snapshot([{ ...loaded, imageVersions: [v1, 'https://cdn/i3.png'], imageUrl: 'https://cdn/i3.png', selectedVersionIndex: 1 }]));
+  assert.equal(disk.get(pathOf(v2))?.[0], 2, 'redo still finds v2');
+  const paths: string[] = saved['/pI'].projectHub.shotPrompts[0].imageVersionPaths;
+  assert.equal(paths.length, 2);
+  assert.ok(paths[0].startsWith(`${IMG}/`) && paths[1].startsWith(`${IMG}/`));
+  assert.notEqual(`/pI/${paths[1]}`, pathOf(v2));
+  assert.equal(disk.get(`/pI/${paths[1]}`)?.[0], 3);
+});
+
+test('storyboard images already in the project are not read or written again', async () => {
+  remote.set('https://cdn/a.png', bytes(5));
+  await saveProjectToFolder('/pJ', snapshot([shot({ imageVersions: ['https://cdn/a.png'], imageUrl: 'https://cdn/a.png' })]));
+  const shots = await load('/pJ');
+  fetched = [];
+  await saveProjectToFolder('/pJ', snapshot(shots));
+  assert.deepEqual(fetched.filter((url) => url.includes('/media/images/')), [], 'kept images are not fetched');
+  assert.deepEqual(saved['/pJ'].projectHub.shotPrompts[0].imageVersionPaths, (await load('/pJ'))[0].imageVersions!.map((url) => decodeURIComponent(new URL(url).pathname).slice('/pJ/'.length)));
+});

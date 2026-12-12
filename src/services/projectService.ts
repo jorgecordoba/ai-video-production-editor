@@ -30,7 +30,7 @@ import type {
   SceneWallState,
 } from '../types';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
-import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
+import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -730,7 +730,8 @@ export const saveProjectToFolder = async (
   const keptTakePath = (url: string) => projectRelativePath(url, takeFolderUrl) ?? takeRegistry.get(url) ?? null;
   const reservedTakePaths = new Set<string>();
   for (const entry of snapshot.projectHub?.shotPrompts || []) {
-    for (const url of [...(entry.videoVersions || []), entry.videoUrl]) {
+    // Storyboard images follow the same rule as takes (review #8).
+    for (const url of [...(entry.videoVersions || []), entry.videoUrl, ...(entry.imageVersions || []), entry.imageUrl]) {
       const kept = url ? keptTakePath(url) : null;
       if (kept) reservedTakePaths.add(kept);
     }
@@ -1088,6 +1089,25 @@ export const saveProjectToFolder = async (
     }
   };
 
+  /**
+   * A new numbered file (take or storyboard image): the first number after `lastNumber` whose
+   * rendered path no other file of this save uses, no kept file uses, and is not on disk (undo may
+   * bring its owner back). Never a '_2' suffix: a taken name moves on to the next number.
+   */
+  const pickNewNumberedPath = async (lastNumber: number, render: (fileNumber: number) => string) => {
+    let fileNumber = lastNumber;
+    for (let guard = 0; guard < 10_000; guard++) {
+      fileNumber += 1;
+      const candidate = render(fileNumber);
+      if (!isPathTaken(candidate) && !(await takePathExists(candidate))) {
+        usedPaths.add(candidate);
+        reservedTakePaths.add(candidate);
+        return { path: candidate, fileNumber };
+      }
+    }
+    throw new Error('no free file name');
+  };
+
   if (snapshot.projectHub?.shotPrompts) {
     for (const shot of snapshot.projectHub.shotPrompts) {
       const {
@@ -1128,22 +1148,32 @@ export const saveProjectToFolder = async (
       }
       if (imageVersionList.length > 0) {
         record.imageVersionPaths = [];
+        // An image already in the project stays in its file (not read or written again); a new one
+        // gets the next free number, so after an undo it never overwrites the undone image's file.
+        let imageNumber = Math.max(shot.lastImageFileNumber || 0, ...imageVersionList.map((url) => imageFileNumber(keptTakePath(url) || '')));
         for (let v = 0; v < imageVersionList.length; v++) {
           const versionUrl = imageVersionList[v];
+          const kept = keptTakePath(versionUrl);
+          if (kept) {
+            record.imageVersionPaths.push(kept);
+            continue;
+          }
           const { buffer, mime } = await fetchAsset(versionUrl, api);
-          const ext = resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
-          const fallbackPath = buildStoryboardImageVersionPath(shot.shot, ext, v);
-          const path = applyNamingTemplate(fallbackPath, {
+          const ext = fileUrlExtension(versionUrl) || resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
+          const picked = await pickNewNumberedPath(imageNumber, (fileNumber) => renderTemplatePath(buildStoryboardImageVersionPath(shot.shot, ext, fileNumber - 1), {
             ...baseTokens,
             type: 'storyboard_image',
             shot: shot.shot,
             scene: shot.shot,
             name: `shot_${shot.shot}`,
-            version: v + 1,
-          });
-          assets.push({ relativePath: path, data: buffer });
-          record.imageVersionPaths.push(path);
+            version: fileNumber,
+          }));
+          imageNumber = picked.fileNumber;
+          assets.push({ relativePath: picked.path, data: buffer });
+          newTakeFiles.push([versionUrl, picked.path]);
+          record.imageVersionPaths.push(picked.path);
         }
+        if (imageNumber > 0) record.lastImageFileNumber = imageNumber;
         const selectedIndex = shot.selectedVersionIndex ?? record.imageVersionPaths.length - 1;
         record.imagePath = record.imageVersionPaths[selectedIndex] || record.imageVersionPaths[record.imageVersionPaths.length - 1] || null;
       }
@@ -1217,18 +1247,11 @@ export const saveProjectToFolder = async (
           try {
             const { buffer, mime } = await fetchAsset(takeUrl, api);
             const ext = fileUrlExtension(takeUrl) || resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
-            let path = '';
-            for (let guard = 0; guard < 10_000 && !path; guard++) {
-              takeNumber += 1;
-              // Not made unique by a suffix: a taken name moves on to the next take number.
-              const candidate = renderTemplatePath(buildStoryboardVideoVersionPath(shot.shot, ext, takeNumber - 1), {
-                ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: takeNumber,
-              });
-              if (!isPathTaken(candidate) && !(await takePathExists(candidate))) path = candidate;
-            }
-            if (!path) throw new Error('no free file name for this take');
-            usedPaths.add(path);
-            reservedTakePaths.add(path);
+            const picked = await pickNewNumberedPath(takeNumber, (fileNumber) => renderTemplatePath(buildStoryboardVideoVersionPath(shot.shot, ext, fileNumber - 1), {
+              ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: fileNumber,
+            }));
+            takeNumber = picked.fileNumber;
+            const { path } = picked;
             assets.push({ relativePath: path, data: buffer });
             newTakeFiles.push([takeUrl, path]);
             record.videoVersionPaths.push(path);

@@ -617,7 +617,7 @@ Reviewer's environment and side notes:
 
 ### Medium
 7. [x] **The Video workspace does not track pending Runway tasks.** **DONE 2026-12-12, see "Review #7" below.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
-8. [ ] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
+8. [x] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** **DONE 2026-12-12 (overwrite fixed; abort-on-unreadable only partly), see "Review #8" below.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
 9. [ ] **`filmingReferences` are not saved as project files.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
 10. [ ] **A trailing slash in `folderPath` disables take deduplication.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
 11. [ ] **Collect without a Runway key spins for 20 min.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
@@ -791,3 +791,20 @@ Reviewer's environment and side notes:
   - A manual save writes it to project.json.
   - Forget removes the notice, and the autosave dropped it from project.json in about 20 s.
   - A real Collect was not run (it needs a real Runway task).
+
+### Review #8: storyboard images stay in their files; new ones get the next free number (2026-12-12, main, local, not pushed)
+- **Reproduced in tests:**
+  - Images were saved by position (`shot_NN_image_v{index+1}`) and re-read and rewritten on every save.
+  - Undo v2 and a new image v3 → v3 written over v2's file, so redo showed v3.
+  - Kept images were fetched again on every save.
+  - Both new tests failed on the old code.
+- **Fix** (`projectService.ts`), the same rule as takes:
+  - An image already in the project (file URL in the folder, or in the session registry) keeps its path and is not read or written.
+  - A new image gets the first number after `max(lastImageFileNumber, numbers of kept images)` whose path is free in this save, not kept, and not on disk.
+  - New `ShotPrompt.lastImageFileNumber` and `shotTakes.imageFileNumber`.
+  - Kept image paths are reserved up front with the takes.
+  - New helper `pickNewNumberedPath` is shared by takes and images (the take loop now uses it).
+- **Partly done:** "one unreadable image, reference or frame aborts the whole save".
+  - Kept images are no longer read, so a missing kept image no longer aborts the save.
+  - A new unreadable image, a reference, a sketch or a frame still aborts it (they have no pending mechanism like takes). Left open.
+- **Tests:** 2 new in `projectServiceTakes.test.ts` (13/13). tsc 0 errors; npm test 1415 pass / 81 known failures / 1 skipped.
