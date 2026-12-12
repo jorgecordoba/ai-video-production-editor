@@ -1116,6 +1116,14 @@ function App() {
     const [pendingTakeCount, setPendingTakeCount] = useState(0);
     /** Autosave off and state changed while a manual save ran: shown in the header until the next save. */
     const [changesAfterSave, setChangesAfterSave] = useState(false);
+    /** The last save's problem, shown in the header: files kept by URL, or a failed autosave. */
+    const [saveIssue, setSaveIssue] = useState<{ label: string; detail: string } | null>(null);
+    const unreadableIssue = (unreadable: Array<{ url: string; reason: string }>) => (unreadable.length
+        ? {
+            label: `${unreadable.length} file${unreadable.length === 1 ? '' : 's'} not saved`,
+            detail: `Saved, but these could not be read and are kept by their address (retried on the next save):\n${unreadable.map((entry) => `• ${entry.url.slice(0, 120)}: ${entry.reason}`).join('\n')}`,
+        }
+        : null);
     const [isAutoSaving, setIsAutoSaving] = useState(false);
     const [isProjectLoading, setIsProjectLoading] = useState(false);
     const [showDesignSystem, setShowDesignSystem] = useState(false);
@@ -3143,6 +3151,7 @@ function App() {
             const project = await loadProjectFromFolder(folderPath);
             projectSessionRef.current += 1;
             setChangesAfterSave(false);
+            setSaveIssue(null);
             setStoryBible(project.storyBible || INITIAL_BIBLE);
             const loadedCollaboration = project.collaboration || DEFAULT_PROJECT_COLLABORATION;
             setProjectCollaboration({
@@ -3511,7 +3520,7 @@ function App() {
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
             // The latest state, not this render's: the save may have waited for another one.
             const stateAtStart = latestSaveStateRef.current;
-            const { savedAt, skippedTakes, pendingTakes, removedTakes } = await saveProjectToFolder(
+            const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets } = await saveProjectToFolder(
                 folderPath,
                 toSaveSnapshot(stateAtStart, collaborationForSave),
                 savedName,
@@ -3527,6 +3536,7 @@ function App() {
             // cancelled save leaves the app on its previous folder.
             if (isNewFolder) setProjectPath(folderPath);
             setChangesAfterSave(false);
+            setSaveIssue(unreadableIssue(unreadableAssets));
             if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));
             setPendingTakeCount(pendingTakes.length);
             setLastSavedAt(savedAt);
@@ -3587,6 +3597,7 @@ function App() {
     const handleCloseProject = () => {
         projectSessionRef.current += 1;
         setChangesAfterSave(false);
+        setSaveIssue(null);
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
             autosaveTimerRef.current = null;
@@ -3647,7 +3658,7 @@ function App() {
             try {
                 const collaborationForSave = buildCollaborationForSave();
                 const stateAtStart = latestSaveStateRef.current;
-                const { savedAt, skippedTakes, pendingTakes } = await saveProjectToFolder(
+                const { savedAt, skippedTakes, pendingTakes, unreadableAssets } = await saveProjectToFolder(
                     saveFolder,
                     toSaveSnapshot(stateAtStart, collaborationForSave),
                     projectName || storyBible.title || 'Untitled Project',
@@ -3655,6 +3666,7 @@ function App() {
                 if (session !== projectSessionRef.current) return;
                 lastAutoSaveRef.current = Date.now();
                 setChangesAfterSave(false);
+                setSaveIssue(unreadableIssue(unreadableAssets));
                 setLastAutoSavedAt(savedAt);
                 setPendingTakeCount(pendingTakes.length);
                 suppressAutosaveRef.current = true;
@@ -3687,6 +3699,10 @@ function App() {
                 requestResaveIfChanged(stateAtStart);
             } catch (e) {
                 console.error('Auto-save failed', e);
+                // Not only in the console: everything since the last good save is at risk.
+                if (session === projectSessionRef.current) {
+                    setSaveIssue({ label: 'Auto-save failed', detail: `Auto-save failed: ${e instanceof Error ? e.message : String(e)}. Save manually (Ctrl+S) to see the error.` });
+                }
             } finally {
                 setIsAutoSaving(false);
             }
@@ -9408,6 +9424,7 @@ function App() {
                 onSaveProject={handleSaveProject}
                 pendingTakeCount={pendingTakeCount}
                 hasUnsavedChanges={changesAfterSave}
+                saveIssue={saveIssue}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
                 user={user}

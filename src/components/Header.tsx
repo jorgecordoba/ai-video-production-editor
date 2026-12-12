@@ -20,6 +20,8 @@ interface HeaderProps {
     pendingTakeCount?: number;
     /** Changes arrived during the last manual save and autosave is off. */
     hasUnsavedChanges?: boolean;
+    /** The last save's problem (files kept by URL, failed autosave); detail is the tooltip. */
+    saveIssue?: { label: string; detail: string } | null;
     isProjectLoading?: boolean;
     onSelectProjectFolder?: () => void;
     onSaveProject?: () => void;
@@ -100,6 +102,7 @@ const Header: React.FC<HeaderProps> = ({
     isAutoSaving,
     pendingTakeCount = 0,
     hasUnsavedChanges = false,
+    saveIssue = null,
     isProjectLoading,
     onSelectProjectFolder,
     onSaveProject,
@@ -153,6 +156,8 @@ const Header: React.FC<HeaderProps> = ({
             ? { label: 'Saving', tone: 'busy' }
             : isAutoSaving
                 ? { label: 'Auto-saving', tone: 'busy' }
+                : projectPath && saveIssue
+                    ? { label: saveIssue.label, tone: 'attention', detail: saveIssue.detail }
                 : projectPath && hasUnsavedChanges
                     ? { label: 'Changes not saved', tone: 'attention' }
                 : projectPath && pendingTakeCount > 0
@@ -213,7 +218,7 @@ const Header: React.FC<HeaderProps> = ({
                         >
                             <FolderIcon className="w-4 h-4 toolbar-project__icon" />
                             <span className="toolbar-project__name">{projectName || 'Choose project'}</span>
-                            <span className={`toolbar-project__status toolbar-project__status--${projectStatus.tone}`} title={projectStatus.label}>
+                            <span className={`toolbar-project__status toolbar-project__status--${projectStatus.tone}`} title={('detail' in projectStatus && projectStatus.detail) || projectStatus.label}>
                                 <span className="toolbar-project__dot" />
                                 <span className="toolbar-project__status-text">{projectStatus.label}</span>
                             </span>

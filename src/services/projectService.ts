@@ -305,6 +305,19 @@ const fetchAsset = async (source: string, api: ElectronProjectApi) => {
   }
 };
 
+/** A file the save could not read; it stays in project.json by URL and is retried next time. */
+export type UnreadableAsset = { url: string; reason: string };
+
+/** A copy of value with every string equal to a key replaced by its value. */
+const replaceExactStrings = <T,>(value: T, replacements: Map<string, string>): T => {
+  if (typeof value === 'string') return (replacements.get(value) ?? value) as T;
+  if (Array.isArray(value)) return value.map((entry) => replaceExactStrings(entry, replacements)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, replaceExactStrings(entry, replacements)])) as T;
+  }
+  return value;
+};
+
 const resolveExtension = (name: string, mime: string, fallback: string) => {
   const lower = name.toLowerCase();
   const parts = lower.split('.');
@@ -698,8 +711,24 @@ export const saveProjectToFolder = async (
   snapshot: ProjectSnapshot,
   nameOverride?: string,
   options: SaveProjectOptions = {},
-): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[] }> => {
+): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[] }> => {
   const api = ensureProjectApi();
+  // Frames, sketches, voiceovers, references, Library media… that cannot be read (offline, an
+  // expired provider URL, a revoked blob:) used to abort the whole save, new takes included.
+  // Now each one is kept by its URL in project.json (the loader accepts URLs there) and retried
+  // on the next save. The marker buffer stands in for its data until the assets are written.
+  const unreadableMarkers = new Map<ArrayBuffer, string>();
+  const unreadableAssets: UnreadableAsset[] = [];
+  const readAssetForSave = async (url: string, _api?: ElectronProjectApi) => {
+    try {
+      return await fetchAsset(url, api);
+    } catch (error) {
+      const marker = new ArrayBuffer(0);
+      unreadableMarkers.set(marker, url);
+      unreadableAssets.push({ url, reason: error instanceof Error ? error.message : String(error) });
+      return { buffer: marker, mime: '' };
+    }
+  };
   const savedAt = new Date().toISOString();
   const projectName = nameOverride || snapshot.storyBible.title || 'Untitled Project';
   const assets: ProjectAsset[] = [];
@@ -790,7 +819,7 @@ export const saveProjectToFolder = async (
 
   for (let i = 0; i < snapshot.mediaItems.length; i++) {
     const item = snapshot.mediaItems[i];
-    const { buffer, mime } = await fetchAsset(item.url, api);
+    const { buffer, mime } = await readAssetForSave(item.url);
     const storageName = item.type === 'video' && item.sourceUrl && item.url !== item.sourceUrl
       ? `${item.name.replace(/\.[^/.]+$/, '') || item.name}.mp4`
       : item.name;
@@ -821,7 +850,7 @@ export const saveProjectToFolder = async (
       imageVersionPaths = [];
       for (let v = 0; v < versionList.length; v++) {
         const versionUrl = versionList[v];
-        const { buffer, mime } = await fetchAsset(versionUrl, api);
+        const { buffer, mime } = await readAssetForSave(versionUrl);
         const ext = resolveExtension(reference.name || 'reference', mime, 'png');
         const fallbackPath = buildReferenceVersionPath(reference, ext, i, v);
         const path = applyNamingTemplate(fallbackPath, {
@@ -843,7 +872,7 @@ export const saveProjectToFolder = async (
       multiAnglePaths = [];
       for (let a = 0; a < multiAngleUrls.length; a++) {
         const angleUrl = multiAngleUrls[a];
-        const { buffer, mime } = await fetchAsset(angleUrl, api);
+        const { buffer, mime } = await readAssetForSave(angleUrl);
         const ext = resolveExtension(`${reference.name || 'reference'}_angle_${a + 1}`, mime, 'png');
         const fallbackPath = buildReferenceAnglePath(reference, ext, i, a);
         const path = applyNamingTemplate(fallbackPath, {
@@ -860,7 +889,7 @@ export const saveProjectToFolder = async (
 
     let swimsuitBasePath: string | null = null;
     if (swimsuitBaseUrl) {
-      const { buffer, mime } = await fetchAsset(swimsuitBaseUrl, api);
+      const { buffer, mime } = await readAssetForSave(swimsuitBaseUrl);
       const ext = resolveExtension(`${reference.name || 'reference'}_swimsuit_base`, mime, 'png');
       const fallbackPath = buildReferenceSwimsuitBasePath(reference, ext, i);
       swimsuitBasePath = applyNamingTemplate(fallbackPath, {
@@ -882,7 +911,7 @@ export const saveProjectToFolder = async (
 
         let outfitImagePath: string | null = null;
         if (outfitImageUrl) {
-          const { buffer, mime } = await fetchAsset(outfitImageUrl, api);
+          const { buffer, mime } = await readAssetForSave(outfitImageUrl);
           const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}`, mime, 'png');
           outfitImagePath = applyNamingTemplate(buildOutfitImagePath(reference, outfit, ext, i, o), {
             ...baseTokens,
@@ -899,7 +928,7 @@ export const saveProjectToFolder = async (
           clothingReferencePaths = [];
           for (let r = 0; r < clothingReferenceUrls.length; r++) {
             const refUrl = clothingReferenceUrls[r];
-            const { buffer, mime } = await fetchAsset(refUrl, api);
+            const { buffer, mime } = await readAssetForSave(refUrl);
             const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_ref_${r + 1}`, mime, 'png');
             const refPath = applyNamingTemplate(buildOutfitReferencePath(reference, outfit, ext, i, o, r), {
               ...baseTokens,
@@ -918,7 +947,7 @@ export const saveProjectToFolder = async (
           outfitMultiAnglePaths = [];
           for (let a = 0; a < outfitMultiAngleUrls.length; a++) {
             const angleUrl = outfitMultiAngleUrls[a];
-            const { buffer, mime } = await fetchAsset(angleUrl, api);
+            const { buffer, mime } = await readAssetForSave(angleUrl);
             const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_angle_${a + 1}`, mime, 'png');
             const anglePath = applyNamingTemplate(buildOutfitAnglePath(reference, outfit, ext, i, o, a), {
               ...baseTokens,
@@ -939,7 +968,7 @@ export const saveProjectToFolder = async (
             const { referenceUrls, imageUrl: pieceImageUrl, ...pieceRest } = piece;
             let pieceImagePath: string | null = null;
             if (pieceImageUrl) {
-              const { buffer, mime } = await fetchAsset(pieceImageUrl, api);
+              const { buffer, mime } = await readAssetForSave(pieceImageUrl);
               const ext = resolveExtension(`${piece.name || piece.category || 'piece'}`, mime, 'png');
               pieceImagePath = applyNamingTemplate(buildGarmentPieceImagePath(reference, outfit, piece, ext, i, o), {
                 ...baseTokens,
@@ -956,7 +985,7 @@ export const saveProjectToFolder = async (
               referencePaths = [];
               for (let r = 0; r < referenceUrls.length; r++) {
                 const refUrl = referenceUrls[r];
-                const { buffer, mime } = await fetchAsset(refUrl, api);
+                const { buffer, mime } = await readAssetForSave(refUrl);
                 const ext = resolveExtension(`${piece.name || piece.category || 'piece'}_ref_${r + 1}`, mime, 'png');
                 const refPath = applyNamingTemplate(buildGarmentPieceReferencePath(reference, outfit, piece, ext, i, o, r), {
                   ...baseTokens,
@@ -1004,7 +1033,7 @@ export const saveProjectToFolder = async (
       avatars.push({ ...avatar, imagePath: null });
       continue;
     }
-    const { buffer, mime } = await fetchAsset(avatar.imageUrl, api);
+    const { buffer, mime } = await readAssetForSave(avatar.imageUrl);
     const ext = resolveExtension(avatar.name || 'avatar', mime, 'png');
     const fallbackPath = buildAvatarPath(avatar, ext, i);
     const path = applyNamingTemplate(fallbackPath, {
@@ -1021,7 +1050,7 @@ export const saveProjectToFolder = async (
 
   let posterPath: string | null = null;
   if (snapshot.storyBible.posterUrl) {
-    const { buffer, mime } = await fetchAsset(snapshot.storyBible.posterUrl, api);
+    const { buffer, mime } = await readAssetForSave(snapshot.storyBible.posterUrl);
     const ext = resolveExtension('poster', mime, 'png');
     const fallbackPath = buildPosterPath(snapshot.storyBible).replace(/\.png$/, `.${ext}`);
     posterPath = applyNamingTemplate(fallbackPath, {
@@ -1039,7 +1068,7 @@ export const saveProjectToFolder = async (
     for (let i = 0; i < snapshot.storyBible.moodboard.length; i++) {
       const entry = snapshot.storyBible.moodboard[i];
       if (!entry?.url) continue;
-      const { buffer, mime } = await fetchAsset(entry.url, api);
+      const { buffer, mime } = await readAssetForSave(entry.url);
       const ext = resolveExtension(entry.id || `moodboard_${i + 1}`, mime, 'png');
       const fallbackPath = buildMoodboardPath(entry.id || `moodboard_${i + 1}`, ext, i);
       const path = applyNamingTemplate(fallbackPath, {
@@ -1070,7 +1099,7 @@ export const saveProjectToFolder = async (
         savedItems.push(item);
         continue;
       }
-      const { buffer, mime } = await fetchAsset(item.url, api);
+      const { buffer, mime } = await readAssetForSave(item.url);
       const ext = resolveExtension(item.label || `moodboard_cat_${i + 1}`, mime, 'png');
       const fallbackPath = `media/images/moodboard/${sanitizeName(item.categoryId) || 'uncategorized'}/${sanitizeName(item.id) || `item_${i + 1}`}.${ext}`;
       const path = applyNamingTemplate(fallbackPath, {
@@ -1181,7 +1210,7 @@ export const saveProjectToFolder = async (
             record.imageVersionPaths.push(kept);
             continue;
           }
-          const { buffer, mime } = await fetchAsset(versionUrl, api);
+          const { buffer, mime } = await readAssetForSave(versionUrl);
           const ext = fileUrlExtension(asFileUrl(versionUrl)) || resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
           const picked = await pickNewNumberedPath(imageNumber, (fileNumber) => renderTemplatePath(buildStoryboardImageVersionPath(shot.shot, ext, fileNumber - 1), {
             ...baseTokens,
@@ -1206,7 +1235,7 @@ export const saveProjectToFolder = async (
       }
 
       if (sketchUrl) {
-        const { buffer, mime } = await fetchAsset(sketchUrl, api);
+        const { buffer, mime } = await readAssetForSave(sketchUrl);
         const ext = resolveExtension(`shot_${shot.shot}_sketch`, mime, 'png');
         const fallbackPath = buildStoryboardSketchPath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1222,7 +1251,7 @@ export const saveProjectToFolder = async (
       }
 
       if (startFrameUrl) {
-        const { buffer, mime } = await fetchAsset(startFrameUrl, api);
+        const { buffer, mime } = await readAssetForSave(startFrameUrl);
         const ext = resolveExtension(`shot_${shot.shot}_start_frame`, mime, 'png');
         const fallbackPath = buildStoryboardStartFramePath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1238,7 +1267,7 @@ export const saveProjectToFolder = async (
       }
 
       if (endFrameUrl) {
-        const { buffer, mime } = await fetchAsset(endFrameUrl, api);
+        const { buffer, mime } = await readAssetForSave(endFrameUrl);
         const ext = resolveExtension(`shot_${shot.shot}_end_frame`, mime, 'png');
         const fallbackPath = buildStoryboardEndFramePath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1307,7 +1336,7 @@ export const saveProjectToFolder = async (
       if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
 
       if (voiceoverUrl) {
-        const { buffer, mime } = await fetchAsset(voiceoverUrl, api);
+        const { buffer, mime } = await readAssetForSave(voiceoverUrl);
         const ext = resolveExtension(`shot_${shot.shot}_voice`, mime, 'mp3');
         const fallbackPath = buildStoryboardVoicePath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1323,7 +1352,7 @@ export const saveProjectToFolder = async (
       }
 
       if (motionReferenceUrl) {
-        const { buffer, mime } = await fetchAsset(motionReferenceUrl, api);
+        const { buffer, mime } = await readAssetForSave(motionReferenceUrl);
         const ext = resolveExtension(`shot_${shot.shot}_motion_ref`, mime, 'mp4');
         const fallbackPath = buildStoryboardMotionRefPath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1339,7 +1368,7 @@ export const saveProjectToFolder = async (
       }
 
       if (openPoseSourceUrl) {
-        const { buffer, mime } = await fetchAsset(openPoseSourceUrl, api);
+        const { buffer, mime } = await readAssetForSave(openPoseSourceUrl);
         const ext = resolveExtension(`shot_${shot.shot}_openpose_source`, mime, 'png');
         const fallbackPath = buildStoryboardOpenPoseSourcePath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1355,7 +1384,7 @@ export const saveProjectToFolder = async (
       }
 
       if (openPoseReferenceUrl) {
-        const { buffer, mime } = await fetchAsset(openPoseReferenceUrl, api);
+        const { buffer, mime } = await readAssetForSave(openPoseReferenceUrl);
         const ext = resolveExtension(`shot_${shot.shot}_openpose`, mime, 'png');
         const fallbackPath = buildStoryboardOpenPosePath(shot.shot, ext);
         const path = applyNamingTemplate(fallbackPath, {
@@ -1377,7 +1406,7 @@ export const saveProjectToFolder = async (
           const { imageUrl: ctxImageUrl, ...ctxRest } = ctx;
           const ctxRecord: ProjectShotContextReferenceRecord = { ...ctxRest, imagePath: null };
           if (ctxImageUrl) {
-            const { buffer, mime } = await fetchAsset(ctxImageUrl, api);
+            const { buffer, mime } = await readAssetForSave(ctxImageUrl);
             const ext = resolveExtension(ctx.name || `context_${i + 1}`, mime, 'png');
             const fallbackPath = buildStoryboardContextPath(shot.shot, i, ext, ctx.name);
             const path = applyNamingTemplate(fallbackPath, {
@@ -1443,7 +1472,7 @@ export const saveProjectToFolder = async (
         nextAnnotations.push(annotation);
         continue;
       }
-      const { buffer, mime } = await fetchAsset(annotation.imageUrl, api);
+      const { buffer, mime } = await readAssetForSave(annotation.imageUrl);
       const ext = resolveExtension(`shot_${annotation.shotNumber}_${annotation.assetType}`, mime, 'png');
       const fallbackPath = buildAnnotationPath(annotation.shotNumber, annotation.assetType, annotation.id, ext);
       const path = applyNamingTemplate(fallbackPath, {
@@ -1526,9 +1555,20 @@ export const saveProjectToFolder = async (
     }
   }
 
-  await api.saveProject({ folderPath, project: projectFile, assets });
+  // Files that could not be read are not written; project.json keeps their URL where the path
+  // would be (paths are unique per save, so an exact match is that file).
+  const unreadablePaths = new Map<string, string>();
+  const writtenAssets = assets.filter((asset) => {
+    const url = unreadableMarkers.get(asset.data as ArrayBuffer);
+    if (url === undefined) return true;
+    unreadablePaths.set(asset.relativePath, url);
+    return false;
+  });
+  const savedProjectFile = unreadablePaths.size ? replaceExactStrings(projectFile, unreadablePaths) : projectFile;
+
+  await api.saveProject({ folderPath, project: savedProjectFile, assets: writtenAssets });
   if (newTakeFiles.length) {
-    for (const [url, path] of newTakeFiles) takeRegistry.set(url, path);
+    for (const [url, path] of newTakeFiles) if (!unreadablePaths.has(path)) takeRegistry.set(url, path);
     savedTakeFiles.set(resolvedSaveFolder, takeRegistry);
   }
   if (skippedTakes.length) {
@@ -1536,7 +1576,8 @@ export const saveProjectToFolder = async (
   }
   // Every take that could not be read stays in project.json by URL unless the user removed it.
   const pendingTakes = removedTakes.length ? [] : skippedTakes;
-  return { savedAt, skippedTakes, pendingTakes, removedTakes };
+  if (unreadableAssets.length) console.warn('[project] saved; these files could not be read and are kept by URL', unreadableAssets);
+  return { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets };
 };
 
 /** The takes of a saved shot: files, plus pending takes kept by URL, with the shown take selected. */
@@ -1566,13 +1607,14 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   const { project } = (await api.loadProject({ folderPath: resolvedFolderPath })) as { project: ProjectLoadResult };
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
-    if (/^https?:|^data:|^file:/.test(value)) return value;
+    // A URL here is a file the save could not read (kept to retry), or an older project's URL.
+    if (/^https?:|^data:|^file:|^blob:/.test(value)) return value;
     return toFileUrl(resolvedFolderPath, value);
   };
 
   const mediaItems = (project.mediaItems || []).map((item) => ({
     ...item,
-    url: item.path ? toFileUrl(resolvedFolderPath, item.path) : '',
+    url: resolveAssetUrl(item.path || null) || '',
   }));
   const mediaById = new Map(mediaItems.map((item) => [item.id, item]));
 
@@ -1580,7 +1622,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     const imageVersions = (ref.imageVersionPaths || [])
       .map((path) => resolveAssetUrl(path) || null)
       .filter((value): value is string => Boolean(value));
-    let imageUrl = ref.imagePath ? toFileUrl(resolvedFolderPath, ref.imagePath) : null;
+    let imageUrl = resolveAssetUrl(ref.imagePath || null);
     if (!imageUrl && imageVersions.length > 0) {
       const idx = ref.selectedVersionIndex ?? imageVersions.length - 1;
       imageUrl = imageVersions[idx] || imageVersions[imageVersions.length - 1];
@@ -1623,7 +1665,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
 
   const avatars = (project.avatars || []).map((avatar) => ({
     ...avatar,
-    imageUrl: avatar.imagePath ? toFileUrl(resolvedFolderPath, avatar.imagePath) : null,
+    imageUrl: resolveAssetUrl(avatar.imagePath || null),
   }));
 
   const projectHub = project.projectHub
@@ -1681,7 +1723,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   const storyBible = project.storyBible
     ? {
       ...project.storyBible,
-      posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:/.test(project.storyBible.posterUrl)
+      posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? toFileUrl(resolvedFolderPath, project.storyBible.posterUrl)
         : project.storyBible.posterUrl,
       moodboard: (project.storyBible.moodboard || []).map((entry) => ({

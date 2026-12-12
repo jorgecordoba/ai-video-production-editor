@@ -1096,7 +1096,7 @@ The user asked to record every item and go through them one by one, as before. T
 
 **High**
 - [x] R4-1: "Film all" (and single Film/Re-Film, agent film) pays again for shots with an uncollected Runway task (ProjectHubWorkspace ~14159, ~21304, ~21332, ~14330).
-- [ ] R4-2: one unreadable non-take asset (frame, sketch, voiceover, reference, Library media) aborts every save; autosave failures are only logged (= open #8).
+- [x] R4-2: one unreadable non-take asset (frame, sketch, voiceover, reference, Library media) aborts every save; autosave failures are only logged (= open #8).
 - [ ] R4-3: Codex/Antigravity text turns are not isolated:
   - no-modes agents proceed unrestricted;
   - Codex keeps `config.toml`, MCP servers (including the editor's own) and the full environment;
@@ -1148,3 +1148,22 @@ The user asked to record every item and go through them one by one, as before. T
     - every other caller (batch, agents, MCP) gets an error asking to Collect first.
   - "Film all" and the continuity re-film skip those shots and say which, in the status line and in the returned message.
 - **Tests:** 1 new (helpers). The ProjectHub wiring has no test (as the review notes). tsc 0 errors; npm test 1450 pass / 81 known failures / 1 skipped. No live check (it would need a real paid task).
+
+### R4-2: an unreadable asset no longer aborts the save; save problems shown in the header (2026-12-12, main, local, not pushed)
+- **Verified with the reviewer's repro.** Any non-take asset that could not be read (offline, expired URL, revoked `blob:`) threw out of `saveProjectToFolder`, so nothing was written, not even new takes. Autosave only logged it. This also closes open item #8.
+- **Fix** (`projectService.ts`):
+  - The 23 non-take reads in the save go through `readAssetForSave`. On failure it returns an empty marker buffer and records the asset in `unreadableAssets`.
+  - Before writing:
+    - assets with a marker are dropped;
+    - their paths are replaced by the original URL everywhere in `project.json` (`replaceExactStrings`; paths are unique per save);
+    - the take registry ignores those paths.
+  - The loader's `resolveAssetUrl` accepts `blob:` too. Media items, reference `imagePath` and avatars now use it, so a URL kept there loads back and is retried on the next save.
+  - The save result has `unreadableAssets`.
+- **Header** (`App` `saveIssue` → Header prop `saveIssue`):
+  - shows "N file(s) not saved", with the URLs and reasons in the tooltip;
+  - shows "Auto-save failed" when autosave throws;
+  - is cleared by the next clean save, load or close.
+- **Checks:**
+  - New test: a start frame, storyboard image, reference and Library video are all unreadable. The take and `project.json` are written, all four load back by URL, and once the reference is reachable the next save stores it as a file.
+  - tsc 0 errors; npm test 1451 pass / 81 known failures / 1 skipped.
+  - E2E: a media item with an unreachable URL added to the e2e project's `project.json` (restored afterwards). The save completed, the header showed "1 file not saved" with the detail, and the item stayed in `project.json` by URL. A normal save still shows "Saved".

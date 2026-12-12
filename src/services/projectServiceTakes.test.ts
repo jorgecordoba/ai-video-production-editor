@@ -415,3 +415,30 @@ test('plain-path takes: a missing one is permanent, a readable one keeps its ext
   const missing = result.skippedTakes.find((take: { shot: number }) => take.shot === 2);
   assert.equal(missing?.kind, 'permanent', 'a missing local file is gone, not "try again when online"');
 });
+
+test('an unreadable frame, reference or Library item no longer aborts the save (review 4, #2)', async () => {
+  remote.set('https://cdn/take.mp4', bytes(7));
+  remote.set('https://provider/expired.png', 403);
+  const snap = snapshot([shot({ startFrameUrl: 'blob:null/dead-after-reload', imageUrl: 'https://provider/expired.png', imageVersions: ['https://provider/expired.png'], videoUrl: 'https://cdn/take.mp4', videoVersions: ['https://cdn/take.mp4'] })]);
+  snap.references = [{ id: 'r1', name: 'Ana', type: 'character', description: '', imageUrl: 'https://provider/ref-offline.png', imageVersions: ['https://provider/ref-offline.png'] }];
+  snap.mediaItems = [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn/lib-gone.mp4' }];
+  const result = await saveProjectToFolder('/pA', snap);
+  assert.ok(saved['/pA'], 'project.json was written');
+  assert.ok(takeWrites.length === 1, 'and the new take too');
+  assert.equal(result.unreadableAssets.length, 4, 'start frame, storyboard image, reference, Library video');
+  // Reopened: every unreadable item is still there by its URL, to retry later.
+  const project = await loadProjectFromFolder('/pA');
+  const [loaded] = project.projectHub!.shotPrompts;
+  assert.equal(loaded.startFrameUrl, 'blob:null/dead-after-reload');
+  assert.equal(loaded.imageUrl, 'https://provider/expired.png');
+  assert.equal(project.references[0].imageUrl, 'https://provider/ref-offline.png');
+  assert.equal(project.mediaItems[0].url, 'https://cdn/lib-gone.mp4');
+  assert.equal(disk.get(pathOf(loaded.videoUrl!))?.[0], 7);
+  // Back online: the next save stores the file.
+  remote.set('https://provider/ref-offline.png', bytes(3));
+  const again = await saveProjectToFolder('/pA', { ...snapshot(project.projectHub!.shotPrompts), references: project.references, mediaItems: project.mediaItems });
+  assert.equal(again.unreadableAssets.length, 3);
+  const reloaded = await loadProjectFromFolder('/pA');
+  assert.ok(reloaded.references[0].imageUrl!.startsWith('file://'));
+  assert.equal(disk.get(pathOf(reloaded.references[0].imageUrl!))?.[0], 3);
+});
