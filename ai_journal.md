@@ -1103,7 +1103,7 @@ The user asked to record every item and go through them one by one, as before. T
   - the UI label promises "no tools or files".
 
 **Medium: data**
-- [ ] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
+- [x] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
 - [ ] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
 - [ ] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
 - [ ] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
@@ -1191,3 +1191,9 @@ The user asked to record every item and go through them one by one, as before. T
   2. Ask it which MCP tools it has.
   3. If it fails with a config error, report the message.
   4. With Antigravity: whether text steps are now refused (no modes).
+
+### R4-4: a cleared frame, sketch, voiceover or reference stays cleared after reload (2026-12-12, main, local, not pushed)
+- **Reproduced:** a test saves a shot with all seven single-file fields, loads it, clears them, saves and loads again. `sketchUrl` (and the rest) came back, because the loaded shot still carried `sketchPath`, `startFramePath`, `endFramePath`, `voiceoverPath`, `motionReferencePath`, `openPoseSourcePath` and `openPoseReferencePath` in `...rest`, and save only overwrote them when the URL was set.
+- **Fix:** `saveProjectToFolder` deletes those seven fields from the shot record before recomputing them, as it already did for `imagePath`/`videoPath`.
+- **Checked, not affected:** references, outfits, garment pieces and avatars always write their path fields explicitly.
+- **Tests:** 1 new in `projectServiceTakes.test.ts`. tsc 0 errors; npm test 1455 pass / 81 known failures / 1 skipped.

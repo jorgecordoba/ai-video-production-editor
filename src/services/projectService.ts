@@ -1193,6 +1193,15 @@ export const saveProjectToFolder = async (
       const pendingTakes: PendingTake[] = [];
       delete (record as { imagePath?: unknown }).imagePath;
       delete (record as { videoPath?: unknown }).videoPath;
+      // Same for the single-file fields: a frame, sketch, voiceover or reference cleared since the
+      // last load must not come back from the path it was saved with.
+      delete record.sketchPath;
+      delete record.startFramePath;
+      delete record.endFramePath;
+      delete record.voiceoverPath;
+      delete record.motionReferencePath;
+      delete record.openPoseSourcePath;
+      delete record.openPoseReferencePath;
 
       const imageVersionList = (shot.imageVersions || []).filter(Boolean);
       if (imageUrl && !imageVersionList.includes(imageUrl)) {

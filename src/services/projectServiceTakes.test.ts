@@ -442,3 +442,17 @@ test('an unreadable frame, reference or Library item no longer aborts the save (
   assert.ok(reloaded.references[0].imageUrl!.startsWith('file://'));
   assert.equal(disk.get(pathOf(reloaded.references[0].imageUrl!))?.[0], 3);
 });
+
+test('a cleared frame, sketch, voiceover or reference stays cleared after save and reload (review 4, #4)', async () => {
+  const png = (value: number) => `data:image/png;base64,${Buffer.from([value]).toString('base64')}`;
+  const fields = ['sketchUrl', 'startFrameUrl', 'endFrameUrl', 'voiceoverUrl', 'motionReferenceUrl', 'openPoseSourceUrl', 'openPoseReferenceUrl'] as const;
+  const filled = Object.fromEntries(fields.map((field, index) => [field, png(index + 1)]));
+  await saveProjectToFolder('/pC', snapshot([shot({ shot: 1, ...filled } as Partial<ShotPrompt>)]));
+  const [loaded] = await load('/pC');
+  for (const field of fields) assert.ok((loaded as any)[field], `${field} saved`);
+  const cleared = { ...loaded } as any;
+  for (const field of fields) cleared[field] = undefined;
+  await saveProjectToFolder('/pC', snapshot([cleared]));
+  const [reloaded] = await load('/pC');
+  for (const field of fields) assert.equal((reloaded as any)[field], undefined, `${field} stays cleared`);
+});
