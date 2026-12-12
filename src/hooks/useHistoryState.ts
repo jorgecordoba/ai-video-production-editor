@@ -5,14 +5,18 @@ import {
   endHistoryBatch,
   pushHistoryState,
   redoHistoryState,
+  replaceHistoryPresent,
   resetHistoryState,
   undoHistoryState,
+  type HistoryCarry,
   type HistoryState,
 } from '../utils/historyState';
 
 export const useHistoryState = <T>(
   initialState: T,
-): [T, Dispatch<SetStateAction<T>>, () => void, () => void, boolean, boolean, (newState: T) => void, (phase: 'begin' | 'end') => void] => {
+  options?: { carry?: HistoryCarry<T> },
+): [T, Dispatch<SetStateAction<T>>, () => void, () => void, boolean, boolean, (newState: T) => void, (phase: 'begin' | 'end') => void, Dispatch<SetStateAction<T>>] => {
+  const carry = options?.carry;
   const [state, setState] = useState<HistoryState<T>>(() => createHistoryState(initialState));
 
   const set = useCallback<Dispatch<SetStateAction<T>>>((newState) => {
@@ -20,11 +24,16 @@ export const useHistoryState = <T>(
   }, []);
 
   const undo = useCallback(() => {
-    setState((currentState) => undoHistoryState(currentState));
-  }, []);
+    setState((currentState) => undoHistoryState(currentState, carry));
+  }, [carry]);
 
   const redo = useCallback(() => {
-    setState((currentState) => redoHistoryState(currentState));
+    setState((currentState) => redoHistoryState(currentState, carry));
+  }, [carry]);
+
+  /** Change the present without an undo step. */
+  const setWithoutHistory = useCallback<Dispatch<SetStateAction<T>>>((newState) => {
+    setState((currentState) => replaceHistoryPresent(currentState, newState));
   }, []);
 
   const reset = useCallback((newState: T) => {
@@ -39,5 +48,5 @@ export const useHistoryState = <T>(
   const canUndo = state.past.length > 0;
   const canRedo = state.future.length > 0;
 
-  return [state.present, set, undo, redo, canUndo, canRedo, reset, batch];
+  return [state.present, set, undo, redo, canUndo, canRedo, reset, batch, setWithoutHistory];
 };

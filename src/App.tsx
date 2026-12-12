@@ -66,6 +66,7 @@ import {
     TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
+import { carryRunwayPendingTasks } from './utils/runwayPendingTasks';
 import { reissueRetiredShotNumbers } from './utils/shotEditing';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
@@ -1041,7 +1042,11 @@ function App() {
         canUndoShotPrompts,
         canRedoShotPrompts,
         resetShotPrompts,
-    ] = useHistoryState<ShotPrompt[]>([]);
+        ,
+        // Pending Runway tasks change outside undo: undo must not erase a running task or bring
+        // back a collected one (review #13).
+        setShotPromptsWithoutHistory,
+    ] = useHistoryState<ShotPrompt[]>([], { carry: carryRunwayPendingTasks });
     /** Highest shot number this project has ever used (saved as projectHub.lastShotNumber). */
     const highestShotNumberRef = useRef(0);
     useEffect(() => {
@@ -8886,6 +8891,7 @@ function App() {
                         getHighestShotNumber={getHighestShotNumber}
                         shotPrompts={shotPrompts}
                         setShotPrompts={setShotPrompts}
+                        updateShotsWithoutHistory={setShotPromptsWithoutHistory}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);
                             setActiveWorkspace('EDIT');

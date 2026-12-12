@@ -87,3 +87,23 @@ test('trackRunwayTask keeps a task the app stopped waiting for, and forgets one 
   }, store), /moderation/);
   assert.deepEqual(store.get().map((task) => task.taskId), ['slow'], 'a failed task is not kept');
 });
+
+test('undo and redo keep the current pending tasks (review #13)', async () => {
+  const { createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } = await import('./historyState.ts');
+  const { carryRunwayPendingTasks } = await import('./runwayPendingTasks.ts');
+  const T = (id: string): RunwayPendingTask => ({ taskId: id, kind: 'video', label: id, startedAt: '2026-12-12T00:00:00.000Z', duration: 5 });
+  const base: ShotPrompt[] = [{ shot: 1, prompt: 'a', description: 'a', characters: [], environment: null }];
+  let history = createHistoryState(base);
+  history = pushHistoryState(history, (prev) => prev.map((shot) => ({ ...shot, prompt: 'edited' })));
+  // A task starts: recorded without an undo step.
+  history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 1, T('run')));
+  assert.equal(history.past.length, 1, 'tracking a task adds no undo step');
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.equal(history.present[0].prompt, 'a', 'the edit is undone');
+  assert.deepEqual(history.present[0].runwayPendingTasks?.map((task) => task.taskId), ['run'], 'the running task survives undo');
+  // The task is collected (removed), then redo must not bring it back from the future snapshot.
+  history = replaceHistoryPresent(history, (prev) => removeRunwayPendingTask(prev, 'run'));
+  history = redoHistoryState(history, carryRunwayPendingTasks);
+  assert.equal(history.present[0].prompt, 'edited');
+  assert.equal(history.present[0].runwayPendingTasks, undefined, 'a collected task does not come back');
+});

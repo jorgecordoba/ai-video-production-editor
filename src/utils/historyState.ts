@@ -59,7 +59,19 @@ export const endHistoryBatch = <T>(state: HistoryState<T>): HistoryState<T> => {
   return rest;
 };
 
-export const undoHistoryState = <T>(state: HistoryState<T>): HistoryState<T> => {
+/** Change the present without an undo step (state that undo must not touch, e.g. pending tasks). */
+export const replaceHistoryPresent = <T>(state: HistoryState<T>, update: SetStateAction<T>): HistoryState<T> => {
+  const next = resolveHistoryUpdate(state.present, update);
+  return Object.is(next, state.present) ? state : { ...state, present: next };
+};
+
+/**
+ * carry(from, to): what the restored state keeps from the state being left (e.g. which Runway
+ * tasks are still pending, a fact about the outside world that undo cannot change).
+ */
+export type HistoryCarry<T> = (from: T, to: T) => T;
+
+export const undoHistoryState = <T>(state: HistoryState<T>, carry?: HistoryCarry<T>): HistoryState<T> => {
   if (state.past.length === 0) {
     return state;
   }
@@ -67,12 +79,12 @@ export const undoHistoryState = <T>(state: HistoryState<T>): HistoryState<T> => 
   const previous = state.past[state.past.length - 1];
   return {
     past: state.past.slice(0, -1),
-    present: previous,
+    present: carry ? carry(state.present, previous) : previous,
     future: [state.present, ...state.future],
   };
 };
 
-export const redoHistoryState = <T>(state: HistoryState<T>): HistoryState<T> => {
+export const redoHistoryState = <T>(state: HistoryState<T>, carry?: HistoryCarry<T>): HistoryState<T> => {
   if (state.future.length === 0) {
     return state;
   }
@@ -80,7 +92,7 @@ export const redoHistoryState = <T>(state: HistoryState<T>): HistoryState<T> => 
   const next = state.future[0];
   return {
     past: [...state.past, state.present],
-    present: next,
+    present: carry ? carry(state.present, next) : next,
     future: state.future.slice(1),
   };
 };

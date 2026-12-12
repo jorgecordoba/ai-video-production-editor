@@ -622,7 +622,7 @@ Reviewer's environment and side notes:
 10. [x] **A trailing slash in `folderPath` disables take deduplication.** **DONE 2026-12-12 (fixed by #6's `trimFolderPath`), see "Review #10" below.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
 11. [x] **Collect without a Runway key spins for 20 min.** **DONE 2026-12-12, see "Review #11" below.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
 12. [x] **Credits charged on FAILED/CANCELLED tasks are not recorded.** **DONE 2026-12-12, see "Review #12" below.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
-13. [ ] **Undo/redo interferes with `runwayPendingTasks`.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
+13. [x] **Undo/redo interferes with `runwayPendingTasks`.** **DONE 2026-12-12, see "Review #13" below.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
 14. [ ] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** The paths:
    - MCP `storyboard_burst_apply_stills` (`src/mcp/modules/storyboardBurstTools.ts` ~299);
    - Scene Map "Alle ins Storyboard" (`src/shotdesigner/ui/ScenePlanPanels.tsx` ~364-366);
@@ -856,3 +856,19 @@ Reviewer's environment and side notes:
   - New opt `usageKind` (default video): Ruby passes `edit`, speech passes `audio`.
   - Voice creation (`/voices`) reports no task cost; not changed.
 - **Tests:** 1 new in `runwayTaskFlow.test.ts`: a charged failure is recorded; a cancel with 0 credits is not. 21/21; failed on old code. tsc 0 errors; npm test 1420 pass / 81 known failures / 1 skipped.
+
+### Review #13: pending Runway tasks are outside undo/redo (2026-12-12, main, local, not pushed)
+- **Verified by code trace.** Adding or removing a shot's pending task went through `setShotPrompts`, which pushes an undo step. Undo then restored an old `runwayPendingTasks`:
+  - it erased a running task;
+  - or it brought back the banner of a task already collected.
+  - Forgetting a task was itself an undo step.
+- **Fix:**
+  - `historyState`:
+    - `replaceHistoryPresent` changes the present without an undo step;
+    - `undoHistoryState` / `redoHistoryState` take an optional `carry(from, to)`.
+  - `useHistoryState(initial, { carry })` returns a 9th element, `setWithoutHistory`.
+  - `runwayPendingTasks.carryRunwayPendingTasks`: a restored shot keeps the pending tasks of its current version; a shot only in the restored state (undoing a delete) keeps its own.
+  - App: shots history uses that carry and passes `updateShotsWithoutHistory` to ProjectHub.
+  - ProjectHub routes all pending-only changes through it: track add/remove, collect failure, Forget.
+  - Collecting (a new take plus removing the task) stays one undo step; undoing it removes the take and does not bring the banner back.
+- **Tests:** 1 new in `runwayPendingTasks.test.ts` (tracking adds no step; undo keeps a running task; redo does not resurrect a collected one). tsc 0 errors; npm test 1421 pass / 81 known failures / 1 skipped. No live E2E.

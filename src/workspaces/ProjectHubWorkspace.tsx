@@ -235,6 +235,8 @@ interface ProjectHubWorkspaceProps {
     onPullFromCloud: () => void;
     shotPrompts: ShotPrompt[];
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
+    /** Shot changes that must not be an undo step (pending Runway tasks). Falls back to setShotPrompts. */
+    updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
@@ -4245,6 +4247,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     onPullFromCloud,
     shotPrompts,
     setShotPrompts,
+    updateShotsWithoutHistory,
     getHighestShotNumber,
     onRoughCutReady,
     setMediaItems,
@@ -13785,13 +13788,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * Runway accepts it until its result is in. If the app stops waiting while the task may still
      * be running, it stays there to be collected later instead of being paid for again.
      */
+    // Pending Runway tasks are not undo steps (review #13).
+    const updatePendingTasks = updateShotsWithoutHistory ?? setShotPrompts;
+
     const runTrackedRunwayTask = async <T,>(
         shotNumber: number,
         meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
         run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
     ): Promise<T> => trackRunwayTask(meta, run, {
-        add: (task) => setShotPrompts((prev) => addRunwayPendingTask(prev, shotNumber, task)),
-        remove: (taskId) => setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId)),
+        add: (task) => updatePendingTasks((prev) => addRunwayPendingTask(prev, shotNumber, task)),
+        remove: (taskId) => updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId)),
     });
 
     const [collectingRunwayTaskIds, setCollectingRunwayTaskIds] = useState<string[]>([]);
@@ -13811,7 +13817,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (collectError instanceof RunwayTaskStillRunningError) {
                 pushUiStatus(`Shot ${formatShotLabel(shot)}: the Runway task is still not done. ${message}`);
             } else {
-                setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
+                updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
                 setError(`Could not collect the Runway task for Shot ${shotNumber}: ${message}`);
             }
         } finally {
@@ -13821,7 +13827,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     const handleForgetRunwayTask = (taskId: string) => {
         if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added to the shot.')) return;
-        setShotPrompts((prev) => removeRunwayPendingTask(prev, taskId));
+        updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
     };
 
     /** Runway re-renders a Seedance draft at 1080p; the result becomes the shot's newest take. */

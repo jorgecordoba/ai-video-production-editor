@@ -53,6 +53,25 @@ export const withPendingTask = (tasks: RunwayPendingTask[], task: RunwayPendingT
 export const withoutPendingTask = (tasks: RunwayPendingTask[], taskId: string) =>
   tasks.filter((entry) => entry.taskId !== taskId);
 
+/**
+ * Undo/redo carry (see historyState): a restored shot keeps the pending tasks its current version
+ * has, so undo never erases a running task nor brings back one already collected. A shot that
+ * only exists in the restored state (undoing a delete) keeps its own.
+ */
+export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): ShotPrompt[] => {
+  const current = new Map(from.map((shot) => [shot.shot, shot.runwayPendingTasks]));
+  let changed = false;
+  const next = to.map((shot) => {
+    if (!current.has(shot.shot)) return shot;
+    const tasks = current.get(shot.shot);
+    if (tasks === shot.runwayPendingTasks) return shot;
+    changed = true;
+    const { runwayPendingTasks: _old, ...rest } = shot;
+    return tasks?.length ? { ...rest, runwayPendingTasks: tasks } : rest;
+  });
+  return changed ? next : to;
+};
+
 /** Is a draft's enhancement to 1080p still waiting to be collected? */
 export const draftEnhancePending = (shot: ShotPrompt, draftTaskId: string) =>
   Boolean(shot.runwayPendingTasks?.some((entry) => entry.kind === 'draft-enhance' && entry.draftTaskId === draftTaskId));
