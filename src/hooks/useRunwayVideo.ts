@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { MediaItem, RunwayPendingTask } from '../types';
 import { RunwayTaskStillRunningError, type RunwayResolution } from '../services/runwayService';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
-import { trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
+import { draftEnhanceStatus, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
@@ -99,11 +99,23 @@ export const useRunwayVideo = ({
       taskStore,
     );
 
+  // Drafts being enhanced (a ref too, so a double click cannot start two paid tasks) and drafts
+  // enhanced this session: the button only lists this session's results.
+  const enhancingRef = useRef(new Set<string>());
+  const [enhancingDraftIds, setEnhancingDraftIds] = useState<string[]>([]);
+  const [enhancedDraftIds, setEnhancedDraftIds] = useState<string[]>([]);
+  const enhanceStatus = (item: MediaItem) => draftEnhanceStatus(item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length), {
+    running: enhancingDraftIds, done: enhancedDraftIds, pendingTasks,
+  });
+
   const enhanceDraft = async (item: MediaItem) => {
+    const draftTaskId = item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length);
+    if (enhancingRef.current.has(draftTaskId) || enhanceStatus(item)) return;
+    enhancingRef.current.add(draftTaskId);
+    setEnhancingDraftIds((prev) => [...prev, draftTaskId]);
     setIsGenerating(true);
     setStatus('Enhancing Seedance draft to 1080p…');
     try {
-      const draftTaskId = item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length);
       const duration = item.duration || 5;
       const enhanced = await trackRunwayTask(
         { kind: 'draft-enhance', duration, draftTaskId },
@@ -111,10 +123,13 @@ export const useRunwayVideo = ({
         taskStore,
       );
       onAdd(enhanced);
+      setEnhancedDraftIds((prev) => [...prev, draftTaskId]);
       setStatus('Enhanced 1080p video added to the project.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Runway enhancement failed.');
     } finally {
+      enhancingRef.current.delete(draftTaskId);
+      setEnhancingDraftIds((prev) => prev.filter((id) => id !== draftTaskId));
       setIsGenerating(false);
     }
   };
@@ -127,6 +142,7 @@ export const useRunwayVideo = ({
     try {
       const item = await collectRunwayTaskResult(pending, projectPath, setStatus);
       onAdd(item);
+      if (pending.kind === 'draft-enhance' && pending.draftTaskId) setEnhancedDraftIds((prev) => [...prev, pending.draftTaskId as string]);
       taskStore.remove(taskId);
       setStatus('Runway result collected and added to the project.');
     } catch (error) {
@@ -155,7 +171,7 @@ export const useRunwayVideo = ({
     audio, setAudio, hasAudioToggle,
     isRunway: Boolean(runwayModel),
     images,
-    costEstimate, costDetail, generate, enhanceDraft,
+    costEstimate, costDetail, generate, enhanceDraft, enhanceStatus,
   };
 };
 

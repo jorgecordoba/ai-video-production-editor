@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
@@ -143,4 +143,14 @@ test('deliverRunwayResult falls back to the shot it started on, and reports a de
   const gone = deliverRunwayResult(shots, 'missing', 9, (shot) => ({ ...shot, videoUrl: 'v' }));
   assert.equal(gone.deliveredTo, null);
   assert.equal(gone.shots, shots);
+});
+
+test('a Video workspace draft cannot be enhanced again while running, pending or done (review 2, #3)', () => {
+  const none = { running: [], done: [], pendingTasks: [] };
+  assert.equal(draftEnhanceStatus('d1', none), null, 'a fresh draft can be enhanced');
+  assert.equal(draftEnhanceStatus('d1', { ...none, running: ['d1'] }), 'running');
+  const pendingTasks: RunwayPendingTask[] = [{ kind: 'draft-enhance', draftTaskId: 'd1', taskId: 'e1', label: 'e', startedAt: '', duration: 5 }];
+  assert.equal(draftEnhanceStatus('d1', { ...none, pendingTasks }), 'pending', 'timed out: waiting to be collected');
+  assert.equal(draftEnhanceStatus('d2', { ...none, pendingTasks }), null, 'another draft is not blocked');
+  assert.equal(draftEnhanceStatus('d1', { ...none, done: ['d1'] }), 'done');
 });

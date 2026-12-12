@@ -70,9 +70,15 @@ export const RunwayModelOptions: React.FC<{ runway: RunwayVideoState }> = ({ run
 /** "Enhance draft to 1080p" under a finished Seedance draft in Latest results. */
 export const RunwayDraftEnhanceButton: React.FC<{ runway: RunwayVideoState; item: MediaItem; disabled: boolean }> = ({ runway, item, disabled }) => {
   if (!isRunwaySeedanceDraft(item)) return null;
+  // Started, waiting to be collected, or done: another click would pay Runway again.
+  const status = runway.enhanceStatus(item);
+  const label = status === 'running' ? 'Enhancing to 1080p…'
+    : status === 'pending' ? 'Enhancement pending: Collect it above'
+      : status === 'done' ? 'Enhanced to 1080p'
+        : 'Enhance draft to 1080p';
   return (
-    <button type="button" className="app-button app-secondary text-xs w-full" disabled={disabled} onClick={() => { void runway.enhanceDraft(item); }}>
-      Enhance draft to 1080p
+    <button type="button" className="app-button app-secondary text-xs w-full" disabled={disabled || Boolean(status)} onClick={() => { void runway.enhanceDraft(item); }}>
+      {label}
     </button>
   );
 };

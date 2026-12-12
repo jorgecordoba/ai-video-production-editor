@@ -971,7 +971,7 @@ The user pasted a second review (9 items). Checked against the current code:
 - **Open, done one by one in this order:**
   - [x] R2-1: kept filming references overwritten on disk.
   - [x] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
-  - [ ] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
+  - [x] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
   - [x] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
   - [ ] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
   - [ ] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
@@ -1013,3 +1013,15 @@ The user pasted a second review (9 items). Checked against the current code:
   - `imagePath` is the version equal to `imageUrl` (like video takes), falling back to the index.
   - `selectedVersionIndex` is rewritten to match.
 - **Tests:** 1 new. tsc 0 errors; npm test 1439 pass / 81 known failures / 1 skipped.
+
+### R2-3: Video workspace draft enhance cannot be paid twice (2026-12-12, main, local, not pushed)
+- **Verified by code trace.** `RunwayDraftEnhanceButton` was only disabled while generating. After a timeout (task pending) or a finished enhancement, another click started a second paid task.
+- **Fix:**
+  - New pure `draftEnhanceStatus(draftTaskId, {running, done, pendingTasks})` in `runwayPendingTasks.ts`, returning `running`, `pending` or `done`.
+  - `useRunwayVideo`:
+    - tracks running drafts (with a ref against double clicks) and drafts enhanced this session, including ones collected later;
+    - `enhanceDraft` refuses when a status is set;
+    - exposes `enhanceStatus`.
+  - The button is disabled and relabelled: "Enhancing to 1080p…", "Enhancement pending: Collect it above", "Enhanced to 1080p".
+  - Session scope is enough: the button only appears in "Latest results", which is session-only.
+- **Tests:** 1 new (status per case). tsc 0 errors; npm test 1440 pass / 81 known failures / 1 skipped. No paid UI check.

@@ -77,6 +77,21 @@ export const deliverRunwayResult = (
   return { shots: next, deliveredTo: holder.shot };
 };
 
+/**
+ * Where a draft's 1080p enhancement stands in the Video workspace: running now, started and
+ * waiting to be collected, or done this session. Any of these means another click pays again.
+ */
+export type DraftEnhanceStatus = 'running' | 'pending' | 'done' | null;
+export const draftEnhanceStatus = (
+  draftTaskId: string,
+  state: { running: readonly string[]; done: readonly string[]; pendingTasks: readonly RunwayPendingTask[] },
+): DraftEnhanceStatus => {
+  if (state.running.includes(draftTaskId)) return 'running';
+  if (state.pendingTasks.some((task) => task.kind === 'draft-enhance' && task.draftTaskId === draftTaskId)) return 'pending';
+  if (state.done.includes(draftTaskId)) return 'done';
+  return null;
+};
+
 /** Project-level pending tasks (Video workspace): add once, remove by id. */
 export const withPendingTask = (tasks: RunwayPendingTask[], task: RunwayPendingTask) =>
   (tasks.some((entry) => entry.taskId === task.taskId) ? tasks : [...tasks, task]);
