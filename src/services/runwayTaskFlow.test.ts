@@ -293,3 +293,25 @@ test('the task id is reported as soon as Runway accepts it, and a task can be co
   const enhanced = await drive(collectRunwayTask({ taskId: 'task-0002', kind: 'draft-enhance', label: 'enhance', startedAt: '2026-12-09T10:00:00.000Z', duration: 5, draftTaskId: 'task-0001' }));
   assert.match(enhanced.id, /^runway-seedance25-enhanced-task-0002$/);
 });
+
+test('Collect without a Runway key ends at once and keeps the task (review #11)', async () => {
+  storage.delete('runway_api_key');
+  const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const statuses: string[] = [];
+  await assert.rejects(drive(collectRunwayTask({ taskId: 'task-7', kind: 'video', label: 'Seedance', startedAt: '2026-12-09T10:00:00.000Z', duration: 5 }, (status) => statuses.push(status))), (error: Error) => {
+    assert.ok(error instanceof RunwayTaskStillRunningError, 'kept to collect once the key is added');
+    assert.match(error.message, /API key/);
+    return true;
+  });
+  assert.deepEqual(statuses.filter((status) => /lost contact/.test(status)), [], 'no 20-minute retry loop');
+});
+
+test('an unexpected non-network error while polling is not retried for 20 minutes', async () => {
+  const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
+  mock.method(globalThis, 'fetch', async () => { throw new RangeError('bad state'); });
+  const statuses: string[] = [];
+  await assert.rejects(drive(collectRunwayTask({ taskId: 'task-8', kind: 'video', label: 'Seedance', startedAt: '2026-12-09T10:00:00.000Z', duration: 5 }, (status) => statuses.push(status))), RunwayTaskStillRunningError);
+  assert.deepEqual(statuses.filter((status) => /lost contact/.test(status)), []);
+  void runway;
+});

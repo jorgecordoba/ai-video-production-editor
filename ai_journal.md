@@ -620,7 +620,7 @@ Reviewer's environment and side notes:
 8. [x] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** **DONE 2026-12-12 (overwrite fixed; abort-on-unreadable only partly), see "Review #8" below.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
 9. [x] **`filmingReferences` are not saved as project files.** **DONE 2026-12-12, see "Review #9" below.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
 10. [x] **A trailing slash in `folderPath` disables take deduplication.** **DONE 2026-12-12 (fixed by #6's `trimFolderPath`), see "Review #10" below.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
-11. [ ] **Collect without a Runway key spins for 20 min.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
+11. [x] **Collect without a Runway key spins for 20 min.** **DONE 2026-12-12, see "Review #11" below.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
 12. [ ] **Credits charged on FAILED/CANCELLED tasks are not recorded.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
 13. [ ] **Undo/redo interferes with `runwayPendingTasks`.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
 14. [ ] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** The paths:
@@ -834,3 +834,17 @@ Reviewer's environment and side notes:
   - On the code before #6 (`e7e7ab2~1`): reopening `/pT/` and saving wrote `shot_05_video_v2.mp4`, a duplicate of a take already in the project.
 - **Fix:** already in place since #6. `toFileUrl` trims trailing slashes (`trimFolderPath`), so `projectRelativePath` matches. No code change here; the test only.
 - **Tests:** projectServiceTakes 15/15; npm test 1417 pass / 81 known failures / 1 skipped.
+
+### Review #11: Collect without a key, and which polling errors are retried (2026-12-12, main, local, not pushed)
+- **Reproduced in tests:**
+  - Without a key, `runwayFetch` throws a plain Error, and `isTransientRunwayError` treated every non-HTTP error as transient, so polling retried with backoff for the full 20 minutes.
+  - Any unexpected error (for example a RangeError) behaved the same.
+- **Fix** (`runwayService.ts`):
+  - `waitForRunwayTask` checks `hasRunwayApiKey()` first and throws `RunwayTaskStillRunningError` ("add the key in Settings, then Collect; the task is kept").
+  - `isTransientRunwayError` now retries:
+    - HTTP 408/425/429/5xx;
+    - `TypeError` (fetch's network failure);
+    - `SyntaxError` (an unreadable reply);
+    - errors named AbortError/TimeoutError/NetworkError.
+  - Any other error ends the wait at once as `RunwayTaskStillRunningError`, so the task is kept.
+- **Tests:** 2 new in `runwayTaskFlow.test.ts` (20/20; both failed on old code). tsc 0 errors; npm test 1419 pass / 81 known failures / 1 skipped.

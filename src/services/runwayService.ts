@@ -106,10 +106,16 @@ export class RunwayTaskStillRunningError extends Error {
   }
 }
 
-/** Errors worth asking again about: no answer at all, a timeout, rate limiting, or a server error. */
+/**
+ * Errors worth asking again about: no answer at all (fetch's TypeError, an aborted or timed-out
+ * request), an unreadable reply, a timeout, rate limiting, or a server error. Anything else (a
+ * missing key, a bug) would fail the same way for 20 minutes, so it is not retried.
+ */
 export const isTransientRunwayError = (error: unknown) => {
   if (error instanceof RunwayHttpError) return error.status === 408 || error.status === 425 || error.status === 429 || error.status >= 500;
-  return true; // network errors (TypeError: Failed to fetch) and anything without an HTTP answer
+  if (error instanceof TypeError || error instanceof SyntaxError) return true;
+  const name = (error as { name?: unknown } | null)?.name;
+  return name === 'AbortError' || name === 'TimeoutError' || name === 'NetworkError';
 };
 
 const readError = async (response: Response) => {
@@ -238,6 +244,10 @@ export const waitForRunwayTask = async (
   let waited = 0;
   let failures = 0;
   let lastStatus = 'not checked yet';
+  // Without a key every check fails at once: say so and keep the task to collect later.
+  if (!hasRunwayApiKey()) {
+    throw new RunwayTaskStillRunningError(`${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings, then use Collect (on the shot or in Video); the task is kept.`, taskId);
+  }
   while (waited < budget) {
     let task: RunwayTask;
     try {
