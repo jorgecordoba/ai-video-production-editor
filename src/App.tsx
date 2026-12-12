@@ -1114,6 +1114,8 @@ function App() {
     const [takeFailurePrompt, setTakeFailurePrompt] = useState<{ failures: SkippedTake[]; resolve: (decision: TakeFailureDecision) => void } | null>(null);
     /** Takes saved as pending (unreadable at the last save, e.g. offline); retried on every save. */
     const [pendingTakeCount, setPendingTakeCount] = useState(0);
+    /** Autosave off and state changed while a manual save ran: shown in the header until the next save. */
+    const [changesAfterSave, setChangesAfterSave] = useState(false);
     const [isAutoSaving, setIsAutoSaving] = useState(false);
     const [isProjectLoading, setIsProjectLoading] = useState(false);
     const [showDesignSystem, setShowDesignSystem] = useState(false);
@@ -3139,6 +3141,8 @@ function App() {
                 : selectedPath;
             setIsProjectLoading(true);
             const project = await loadProjectFromFolder(folderPath);
+            projectSessionRef.current += 1;
+            setChangesAfterSave(false);
             setStoryBible(project.storyBible || INITIAL_BIBLE);
             const loadedCollaboration = project.collaboration || DEFAULT_PROJECT_COLLABORATION;
             setProjectCollaboration({
@@ -3256,6 +3260,7 @@ function App() {
                 }
             }
             await initializeProjectFolder(folderPath);
+            projectSessionRef.current += 1;
             setProjectPath(folderPath);
             setProjectName(storyBible.title || 'Untitled Project');
             setLastAgentApplyBatch(null);
@@ -3418,6 +3423,12 @@ function App() {
     // Every save (manual, Save As, autosave, agents) runs through one queue and reads the latest
     // state when its turn comes: two saves at once raced on project.json.tmp and on new take names.
     const saveRunnerRef = useRef(createSerialRunner());
+    /**
+     * Bumped whenever another project replaces the open one (load, close, new folder). A save
+     * queued or running for the previous project must not write the new project's state into the
+     * old folder, nor apply its results (removed takes, name, folder) to the new project.
+     */
+    const projectSessionRef = useRef(0);
     const saveState = {
         storyBible,
         sync: projectSync,
@@ -3452,7 +3463,13 @@ function App() {
     /** Bumped when state changed while a save ran, so an autosave picks it up afterwards. */
     const [resaveRequest, setResaveRequest] = useState(0);
     const requestResaveIfChanged = (state: typeof saveState) => {
-        if (changedSinceSnapshot(state, latestSaveStateRef.current).length) setResaveRequest((value) => value + 1);
+        if (!changedSinceSnapshot(state, latestSaveStateRef.current).length) return;
+        if (autosaveSettings.enabled) {
+            setResaveRequest((value) => value + 1);
+            return;
+        }
+        // No autosave to pick them up: say so instead of letting the user think everything is saved.
+        setChangesAfterSave(true);
     };
 
     const handleSaveProject = () => saveProjectAt();
@@ -3474,10 +3491,19 @@ function App() {
             if (!folderPath) return null;
         }
         const targetPath = folderPath;
-        return saveRunnerRef.current.run(() => saveProjectNow(targetPath, isNewFolder, opts));
+        const session = projectSessionRef.current;
+        return saveRunnerRef.current.run(() => saveProjectNow(targetPath, isNewFolder, opts, session));
     };
 
-    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }) => {
+    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }, session = projectSessionRef.current) => {
+        // Queued for a project that has since been closed or replaced: the state now in memory
+        // belongs to another project and must not be written into this folder.
+        if (session !== projectSessionRef.current) {
+            const message = `Save of ${folderPath} skipped: another project was opened before it started.`;
+            if (opts?.throwOnError) throw new Error(message);
+            console.warn('[project]', message);
+            return null;
+        }
         try {
             if (isNewFolder) await initializeProjectFolder(folderPath);
             setIsProjectSaving(true);
@@ -3494,9 +3520,13 @@ function App() {
                     onTakeFailures: (failures) => new Promise<TakeFailureDecision>((resolve) => setTakeFailurePrompt({ failures, resolve })),
                 },
             );
+            // Another project was opened while this one was being written: the files are saved, but
+            // nothing here (folder, name, removed takes) applies to the project now open.
+            if (session !== projectSessionRef.current) return { folderPath, savedAt, name: savedName };
             // Only now does the project live in the new folder (Save As / first save): a failed or
             // cancelled save leaves the app on its previous folder.
             if (isNewFolder) setProjectPath(folderPath);
+            setChangesAfterSave(false);
             if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));
             setPendingTakeCount(pendingTakes.length);
             setLastSavedAt(savedAt);
@@ -3521,7 +3551,14 @@ function App() {
                 projectGroup: storyBible.projectGroup,
                 projectSubgroup: storyBible.projectSubgroup,
             });
-            requestResaveIfChanged(stateAtStart);
+            // Save As: the state in memory still points at the old folder's files (Save As may also
+            // rename takes). Reopen the project from the new folder, unless something changed while
+            // saving (a reload would drop it): then it stays flagged as not saved.
+            if (opts?.asNew && !changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length) {
+                await handleLoadProject(folderPath);
+            } else {
+                requestResaveIfChanged(stateAtStart);
+            }
             return { folderPath, savedAt, name: savedName };
         } catch (e) {
             if (e instanceof ProjectSaveCancelledError) {
@@ -3548,6 +3585,8 @@ function App() {
     };
 
     const handleCloseProject = () => {
+        projectSessionRef.current += 1;
+        setChangesAfterSave(false);
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
             autosaveTimerRef.current = null;
@@ -3601,7 +3640,9 @@ function App() {
             return;
         }
         const saveFolder = projectPath;
+        const session = projectSessionRef.current;
         await saveRunnerRef.current.run(async () => {
+            if (session !== projectSessionRef.current) return; // the project was closed or replaced
             setIsAutoSaving(true);
             try {
                 const collaborationForSave = buildCollaborationForSave();
@@ -3611,7 +3652,9 @@ function App() {
                     toSaveSnapshot(stateAtStart, collaborationForSave),
                     projectName || storyBible.title || 'Untitled Project',
                 );
+                if (session !== projectSessionRef.current) return;
                 lastAutoSaveRef.current = Date.now();
+                setChangesAfterSave(false);
                 setLastAutoSavedAt(savedAt);
                 setPendingTakeCount(pendingTakes.length);
                 suppressAutosaveRef.current = true;
@@ -9364,6 +9407,7 @@ function App() {
                 onSelectProjectFolder={handleSelectProjectFolder}
                 onSaveProject={handleSaveProject}
                 pendingTakeCount={pendingTakeCount}
+                hasUnsavedChanges={changesAfterSave}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
                 user={user}

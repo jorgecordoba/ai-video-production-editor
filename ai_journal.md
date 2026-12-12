@@ -974,7 +974,7 @@ The user pasted a second review (9 items). Checked against the current code:
   - [x] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
   - [x] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
   - [x] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
-  - [ ] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
+  - [x] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
   - [ ] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
 
 ### R2-1: filming references never overwrite each other (2026-12-12, main, local, not pushed)
@@ -1040,3 +1040,20 @@ The user pasted a second review (9 items). Checked against the current code:
     - for shots with `runwayPendingTasks` unless `force=true`.
   - Tool descriptions and schemas updated (`force`).
 - **Tests:** 2 updated, 2 new (including executor-level). tsc 0 errors; npm test 1442 pass / 81 known failures / 1 skipped.
+
+### R2-6: saves stay with their project; Save As reopens from the new folder; unsaved changes shown (2026-12-12, main, local, not pushed)
+- **Verified by code trace:**
+  - A save queued for project A ran after B was opened and wrote B's state (`latestSaveStateRef`) into A's folder. A save running during the switch also applied its results (removed takes, name, folder) to B.
+  - After Save As, the state still pointed at the old folder's files.
+  - With autosave off, changes made during a manual save were silently left unsaved. The app has no dirty indicator.
+- **Fix** (`App.tsx`):
+  - `projectSessionRef` is bumped on load (after it succeeds), on choosing a new folder, and on close.
+    - `saveProjectAt` and autosave capture it when queued.
+    - A queued save for a replaced project is skipped (it throws with `throwOnError`).
+    - A save that finishes after a switch writes its files but applies nothing to the new project.
+  - After Save As (agents only, there is no UI button), the project is reopened from the new folder with `handleLoadProject`. This drops undo history. If state changed during the save, it is not reopened and stays flagged instead.
+  - Autosave off and changes during a save: new `changesAfterSave` state, shown in the header as "Changes not saved" (Header prop `hasUnsavedChanges`). Cleared by the next save, load or close.
+- **Checks:**
+  - tsc 0 errors; npm test 1442 pass / 81 known failures / 1 skipped. No unit test: the logic lives in App.
+  - E2E: a manual save from the project menu still writes `project.json`.
+  - Not reproduced live: the queued-save-across-switch race (timing) and agent Save As.

@@ -18,6 +18,8 @@ interface HeaderProps {
     isAutoSaving?: boolean;
     /** Takes that could not be read at the last save (e.g. offline); kept pending and retried. */
     pendingTakeCount?: number;
+    /** Changes arrived during the last manual save and autosave is off. */
+    hasUnsavedChanges?: boolean;
     isProjectLoading?: boolean;
     onSelectProjectFolder?: () => void;
     onSaveProject?: () => void;
@@ -97,6 +99,7 @@ const Header: React.FC<HeaderProps> = ({
     isProjectSaving,
     isAutoSaving,
     pendingTakeCount = 0,
+    hasUnsavedChanges = false,
     isProjectLoading,
     onSelectProjectFolder,
     onSaveProject,
@@ -150,6 +153,8 @@ const Header: React.FC<HeaderProps> = ({
             ? { label: 'Saving', tone: 'busy' }
             : isAutoSaving
                 ? { label: 'Auto-saving', tone: 'busy' }
+                : projectPath && hasUnsavedChanges
+                    ? { label: 'Changes not saved', tone: 'attention' }
                 : projectPath && pendingTakeCount > 0
                     ? { label: `${pendingTakeCount} take${pendingTakeCount === 1 ? '' : 's'} pending`, tone: 'attention' }
                     : projectPath
