@@ -408,3 +408,17 @@ test('project_director_write_scene refuses to replace rendering or paid shots (r
   await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /not collected/);
   assert.equal(state.shotPrompts[0].shot, 1, 'nothing replaced');
 });
+
+// Review 4, L2: shot numbers name files and set the never-reuse mark, so odd ones are refused.
+test('upsertShots refuses fractional, zero and far-ahead new shot numbers; a small gap is fine', () => {
+  const base: ShotPrompt[] = [1, 2].map((shot) => ({ shot, prompt: `p${shot}`, description: '', characters: [], environment: null }));
+  assert.throws(() => upsertShots(base, [{ shot: 2.5, prompt: 'x' }], false, 2), /whole numbers from 1 \(got 2\.5\).*it will be 3/);
+  assert.throws(() => upsertShots(base, [{ shot: 0, prompt: 'x' }], false, 2), /whole numbers/);
+  assert.throws(() => upsertShots(base, [{ shot: 5000, prompt: 'x' }], false, 2), /Shot 5000 is far above the highest shot number \(2\)/);
+  assert.deepEqual(upsertShots(base, [{ shot: 3, prompt: 'a' }, { shot: 4, prompt: 'b' }], false, 2).touched, [3, 4]);
+  assert.deepEqual(upsertShots(base, [{ shot: 102, prompt: 'gap' }], false, 2).touched, [102]);
+  assert.throws(() => upsertShots(base, [{ shot: 104, prompt: 'x' }], false, 2), /far above/);
+  assert.deepEqual(upsertShots(base, [{ prompt: 'c' }], false, 2).touched, [3]);
+  // replace: the agent's numbers only group its entries and are renumbered, so they are not checked.
+  assert.deepEqual(upsertShots(base, [{ shot: 1.5, prompt: 'r' }], true, 2).touched, [3]);
+});

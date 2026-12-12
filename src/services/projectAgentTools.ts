@@ -110,6 +110,9 @@ export const upsertReference = (references: ReferenceItem[], input: Record<strin
   return { references: [...references, created], reference: created, created: true };
 };
 
+/** How far above the highest shot number an agent may number a new shot. */
+const MAX_NEW_SHOT_NUMBER_GAP = 100;
+
 const SHOT_TEXT_FIELDS = ['prompt', 'description', 'shotLabel', 'sceneSlugline', 'cameraAngle', 'shotTypePresetId', 'lightingPresetId', 'cameraPresetId', 'lensPresetId', 'motionPrompt', 'voiceoverText'] as const;
 
 /** Merge shot edits by shot number; new numbers become new shots. `replace` swaps the whole list. */
@@ -135,8 +138,17 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
     if (!renumbered.has(asked)) renumbered.set(asked, nextNumber++);
     return renumbered.get(asked);
   };
+  // A new number above everything used is that shot's number (a small gap is fine), but not a
+  // jump far ahead: the never-reuse mark would stay there for good (review 4, L2).
+  const highestNew = ceiling + inputs.length + MAX_NEW_SHOT_NUMBER_GAP;
   for (const input of inputs) {
     const asked = asNumber(input.shot);
+    if (!replace && asked !== undefined && (!Number.isInteger(asked) || asked < 1)) {
+      throw new Error(`Shot numbers are whole numbers from 1 (got ${asked}); they name the shot's files. Omit "shot" to add a new shot (it will be ${nextNumber}), or use an existing number (see project_list_shots).`);
+    }
+    if (!replace && asked !== undefined && !existing.has(asked) && asked > highestNew) {
+      throw new Error(`Shot ${asked} is far above the highest shot number (${ceiling}). Omit "shot" to add a new shot (it will be ${nextNumber}), or use an existing number (see project_list_shots).`);
+    }
     if (!replace && asked !== undefined && !existing.has(asked) && asked <= ceiling) {
       throw new Error(`Shot ${asked} was deleted or merged, and shot numbers are never reused. Omit "shot" to add a new shot (it will be ${nextNumber}), or use an existing number (see project_list_shots).`);
     }
