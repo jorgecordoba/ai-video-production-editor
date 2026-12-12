@@ -129,6 +129,8 @@ export type MediaItem = {
   type: 'video' | 'image' | 'audio';
   url: string;
   sourceUrl?: string;
+  /** A Runway Seedance draft's 1080p enhancement: the draft task it re-rendered (saved, so a reopened project never offers to pay for it again). */
+  enhancedFromDraftTaskId?: string;
   source: 'upload' | 'generated' | 'unsplash';
   generatedBy?: string;
   prompt?: string;

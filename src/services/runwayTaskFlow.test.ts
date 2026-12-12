@@ -121,6 +121,12 @@ test('a Seedance draft is recognisable for runwayDrafts, and its enhancement use
   assert.equal(enhance.calls[0].url, 'https://api.dev.runwayml.com/v1/text_to_video');
   assert.deepEqual(enhance.calls[0].body, { model: 'seedance2_5', draftTaskId: 'draft-task-7' });
   assert.equal(enhanced.url, 'https://cdn.example.com/1080p.mp4');
+  assert.equal(enhanced.enhancedFromDraftTaskId, 'draft-task-7', 'saved with the project: the draft is never offered again (review 4, #11)');
+
+  const later = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/1080p-b.mp4'] }] });
+  mock.method(globalThis, 'fetch', later.fetchMock);
+  const collected = await drive(collectRunwayTask({ taskId: 'enh-2', kind: 'draft-enhance', label: 'Enhance', startedAt: '2026-12-12T10:00:00Z', duration: 5, draftTaskId: 'draft-task-8' }));
+  assert.equal(collected.enhancedFromDraftTaskId, 'draft-task-8', 'also when collected later');
 });
 
 test('THROTTLED keeps polling until the task runs', async () => {

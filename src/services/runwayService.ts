@@ -453,7 +453,7 @@ export const enhanceRunwaySeedanceDraft = (
     const outputUrl = task.output?.find((value) => typeof value === 'string');
     if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     recordRunwayTaskUsage(task, 'video', 'Runway Seedance 2.5 Draft enhancement', () => recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement (estimated)' }));
-    return { id: `runway-seedance25-enhanced-${taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration };
+    return { id: `runway-seedance25-enhanced-${taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration, enhancedFromDraftTaskId: draftTaskId };
   });
 
 /**
@@ -474,7 +474,7 @@ export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (messag
     // No estimate fallback: the original resolution isn't stored, and Runway reports the cost.
     recordRunwayTaskUsage(task, 'video', `${pending.label} (collected later)`, () => undefined);
     if (pending.kind === 'draft-enhance') {
-      return { id: `runway-seedance25-enhanced-${pending.taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration: pending.duration };
+      return { id: `runway-seedance25-enhanced-${pending.taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration: pending.duration, ...(pending.draftTaskId ? { enhancedFromDraftTaskId: pending.draftTaskId } : {}) };
     }
     const model = (pending.model && pending.model in RUNWAY_ITEM_SLUG ? pending.model : RUNWAY_VIDEO_MODEL) as RunwayVideoModel;
     const slug = RUNWAY_ITEM_SLUG[model];

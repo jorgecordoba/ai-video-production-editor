@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
-import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
@@ -208,4 +208,13 @@ test('filming: a rendered pass stays pending through review and refine, and leav
   history = pushHistoryState(history, (prev) => prev.map((entry) => ({ ...entry, motionPrompt: 'refined' })));
   history = undoHistoryState(history, carryRunwayPendingTasks);
   assert.equal(history.present[0].videoUrl, pass.url, 'Undo takes back the prompt, not the paid take');
+});
+
+test('drafts enhanced in an earlier session come from the project: Library videos and shot drafts (review 4, #11)', () => {
+  const media = [{ enhancedFromDraftTaskId: 'd-lib' }, {}] as never[];
+  const shots = [shot({ runwayDrafts: [{ videoUrl: 'a', taskId: 'd-shot', duration: 5, createdAt: 'x', upscaledUrl: 'b' }, { videoUrl: 'c', taskId: 'd-not-yet', duration: 5, createdAt: 'x' }] })];
+  const done = enhancedDraftTaskIds(media, shots);
+  assert.deepEqual(done.sort(), ['d-lib', 'd-shot']);
+  assert.equal(draftEnhanceStatus('d-lib', { running: [], done, pendingTasks: [] }), 'done');
+  assert.equal(draftEnhanceStatus('d-not-yet', { running: [], done, pendingTasks: [] }), null);
 });

@@ -1112,16 +1112,22 @@ The user asked to record every item and go through them one by one, as before. T
 **Medium: money**
 - [x] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
 - [x] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
-- [ ] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
+- [x] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
 - [ ] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
 - [ ] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
 - [ ] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
-- [ ] R4-15: opening another project while a shot films: results are applied by shot number to the other project.
+- [ ] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
+  - Plan:
+    1. Generalize `RunwayPendingTask` into a provider-neutral pending task: provider, id, and status/response URLs for fal and Higgsfield.
+    2. Register it when the provider accepts the job; the R4-10 journal becomes `pending-tasks.json`.
+    3. Add one collector per provider.
+  - Check first how long each provider keeps results. Tests use mocked responses (no paid runs).
+- [ ] R4-16: opening another project while a shot films: results are applied by shot number to the other project.
 
 **Medium: other**
-- [ ] R4-16: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
-- [ ] R4-17: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
-- [ ] R4-18: text steps have no idle timeout and no cancel.
+- [ ] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
+- [ ] R4-18: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
+- [ ] R4-19: text steps have no idle timeout and no cancel.
 
 **Low**
 - [ ] R4-L1: undoing a merge leaves one pending task on two shots.
@@ -1276,3 +1282,16 @@ The user asked to record every item and go through them one by one, as before. T
   - After killing and relaunching Electron and reopening the project, shot 1 had the task again.
   - Removing it emptied the journal, and project.json stayed clean.
   - The test journal was deleted afterwards.
+
+### R4-11: a draft enhanced in an earlier session is not offered again (2026-12-12, main, local, not pushed)
+- **User request, same turn:** a generic version of R4-9/R4-10 for every other video provider was added as **R4-15**, to do right after R4-14. The old R4-15..18 became R4-16..19.
+- **Verified by reading:**
+  - `useRunwayVideo` kept "enhanced" in component state only, and VideoGenerationWorkspace unmounts on every workspace switch.
+  - The enhanced MediaItem's id holds the enhancement task id, not the draft's, so nothing linked a saved 1080p video to its draft.
+  - After a switch or a reopen, "Enhance draft to 1080p" was offered and paid again.
+- **Fix:**
+  - New `MediaItem.enhancedFromDraftTaskId`, set by `enhanceRunwaySeedanceDraft` and by `collectRunwayTask` for draft-enhance tasks. It is saved with the Library item.
+  - `runwayPendingTasks.enhancedDraftTaskIds(media, shots)` returns those ids plus shot drafts with `upscaledUrl` (enhanced from Project Hub).
+  - `useRunwayVideo` adds them to the "done" list. VideoGenerationWorkspace passes `mediaItems` and `shotPrompts`.
+- **Not covered:** 1080p videos enhanced before this change carry no link. Their drafts are still offered, unless the draft is a shot's draft with an upscaled take.
+- **Tests:** 2 new assertions in `runwayTaskFlow.test.ts` (enhance and collect both set the link), and 1 new test in `runwayPendingTasks.test.ts`. tsc 0 errors; npm test 1467 pass / 81 known failures / 1 skipped.

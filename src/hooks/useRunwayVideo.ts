@@ -1,8 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
-import type { MediaItem, RunwayPendingTask } from '../types';
+import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { RunwayTaskStillRunningError, type RunwayResolution } from '../services/runwayService';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
-import { draftEnhanceStatus, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
+import { draftEnhanceStatus, enhancedDraftTaskIds, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
@@ -51,6 +51,8 @@ export const useRunwayVideo = ({
   onAdd,
   pendingTasks = [],
   onPendingTasksChange,
+  projectMedia = [],
+  projectShots = [],
 }: {
   modelId: string;
   images: RunwayImageModeState;
@@ -61,6 +63,9 @@ export const useRunwayVideo = ({
   setStatus: (message: string) => void;
   setIsGenerating: (value: boolean) => void;
   onAdd: (item: MediaItem) => void;
+  /** The project's videos and shots: drafts they show as enhanced are never offered again. */
+  projectMedia?: MediaItem[];
+  projectShots?: ShotPrompt[];
   /** Runway tasks started here whose result is not collected yet (saved with the project). */
   pendingTasks?: RunwayPendingTask[];
   onPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
@@ -104,8 +109,9 @@ export const useRunwayVideo = ({
   const enhancingRef = useRef(new Set<string>());
   const [enhancingDraftIds, setEnhancingDraftIds] = useState<string[]>([]);
   const [enhancedDraftIds, setEnhancedDraftIds] = useState<string[]>([]);
+  const savedEnhancedIds = useMemo(() => enhancedDraftTaskIds(projectMedia, projectShots), [projectMedia, projectShots]);
   const enhanceStatus = (item: MediaItem) => draftEnhanceStatus(item.id.slice(RUNWAY_DRAFT_ID_PREFIX.length), {
-    running: enhancingDraftIds, done: enhancedDraftIds, pendingTasks,
+    running: enhancingDraftIds, done: [...enhancedDraftIds, ...savedEnhancedIds], pendingTasks,
   });
 
   const enhanceDraft = async (item: MediaItem) => {

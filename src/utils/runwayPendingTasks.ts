@@ -78,6 +78,19 @@ export const deliverRunwayResult = (
 };
 
 /**
+ * Drafts already enhanced to 1080p according to the project itself, so the state survives a
+ * workspace switch or a reopen (review 4, #11): Library videos made from a draft, and shot drafts
+ * with an upscaled take (Project Hub).
+ */
+export const enhancedDraftTaskIds = (
+  mediaItems: ReadonlyArray<Pick<MediaItem, 'enhancedFromDraftTaskId'>>,
+  shots: ReadonlyArray<Pick<ShotPrompt, 'runwayDrafts'>>,
+): string[] => Array.from(new Set([
+  ...mediaItems.flatMap((item) => (item.enhancedFromDraftTaskId ? [item.enhancedFromDraftTaskId] : [])),
+  ...shots.flatMap((shot) => (shot.runwayDrafts || []).filter((draft) => draft.upscaledUrl).map((draft) => draft.taskId)),
+]));
+
+/**
  * Where a draft's 1080p enhancement stands in the Video workspace: running now, started and
  * waiting to be collected, or done this session. Any of these means another click pays again.
  */
