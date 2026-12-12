@@ -31,7 +31,8 @@ beforeEach(() => {
     saveProject: async ({ folderPath, project, assets }: { folderPath: string; project: unknown; assets: Array<{ relativePath: string; data: ArrayBuffer }> }) => {
       saveCalls += 1;
       for (const asset of assets) {
-        disk.set(`${folderPath}/${asset.relativePath}`, new Uint8Array(asset.data));
+        // Like a real disk: '/p//x' and '/p/x' are the same file.
+        disk.set(`${folderPath}/${asset.relativePath}`.replace(/\/{2,}/g, '/'), new Uint8Array(asset.data));
         if (asset.relativePath.includes('_video')) takeWrites.push(asset.relativePath);
       }
       saved[folderPath] = JSON.parse(JSON.stringify(project));
@@ -301,4 +302,18 @@ test('filming references are saved as project files and follow Save As (review #
   [loaded] = await load('/pG');
   assert.ok(byId(loaded, 'up1').url.includes('/pG/'));
   assert.equal(disk.get(pathOf(byId(loaded, 'up1').url))?.[0], 8);
+});
+
+test('a folder path with a trailing slash recognises its take files after a restart (review #10)', async () => {
+  // A fresh module instance = a new app session, without the in-session take registry.
+  const sessionA = await import(`./projectService.ts?session=a${Date.now()}`);
+  const sessionB = await import(`./projectService.ts?session=b${Date.now()}`);
+  remote.set('https://cdn/t.mp4', bytes(6));
+  await sessionA.saveProjectToFolder('/pT/', snapshot([shot({ videoVersions: ['https://cdn/t.mp4'], videoUrl: 'https://cdn/t.mp4' })]));
+  const shots = (await sessionB.loadProjectFromFolder('/pT/')).projectHub!.shotPrompts;
+  takeWrites = [];
+  await sessionB.saveProjectToFolder('/pT/', snapshot(shots));
+  assert.deepEqual(takeWrites, [], 'no _v2 copy of a take already in the project');
+  const record = Object.entries(saved).find(([key]) => key.startsWith('/pT'))![1];
+  assert.equal(record.projectHub.shotPrompts[0].videoVersionPaths.length, 1);
 });

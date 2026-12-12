@@ -619,7 +619,7 @@ Reviewer's environment and side notes:
 7. [x] **The Video workspace does not track pending Runway tasks.** **DONE 2026-12-12, see "Review #7" below.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
 8. [x] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** **DONE 2026-12-12 (overwrite fixed; abort-on-unreadable only partly), see "Review #8" below.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
 9. [x] **`filmingReferences` are not saved as project files.** **DONE 2026-12-12, see "Review #9" below.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
-10. [ ] **A trailing slash in `folderPath` disables take deduplication.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
+10. [x] **A trailing slash in `folderPath` disables take deduplication.** **DONE 2026-12-12 (fixed by #6's `trimFolderPath`), see "Review #10" below.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
 11. [ ] **Collect without a Runway key spins for 20 min.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
 12. [ ] **Credits charged on FAILED/CANCELLED tasks are not recorded.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
 13. [ ] **Undo/redo interferes with `runwayPendingTasks`.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
@@ -826,3 +826,11 @@ Reviewer's environment and side notes:
   - 1 new in `projectServiceTakes.test.ts` (14/14; fails on old code): upload, Library file outside the folder, revoked blob, then Save As.
   - The test fetch mock now reads `data:` URLs.
   - tsc 0 errors; npm test 1416 pass / 81 known failures / 1 skipped.
+
+### Review #10: trailing slash in the project folder path (2026-12-12, main, local, not pushed)
+- **Reproduced:** new test "…after a restart (review #10)" in `projectServiceTakes.test.ts`.
+  - It uses two fresh module instances (`import('./projectService.ts?session=…')`), so the in-session take registry cannot hide the bug.
+  - The test's fake disk now collapses `//` like a real one; before, it hid the bug by failing to read the take.
+  - On the code before #6 (`e7e7ab2~1`): reopening `/pT/` and saving wrote `shot_05_video_v2.mp4`, a duplicate of a take already in the project.
+- **Fix:** already in place since #6. `toFileUrl` trims trailing slashes (`trimFolderPath`), so `projectRelativePath` matches. No code change here; the test only.
+- **Tests:** projectServiceTakes 15/15; npm test 1417 pass / 81 known failures / 1 skipped.
