@@ -307,3 +307,50 @@ test('BytePlus collect: a finished task becomes a video; running or unreachable 
     await assert.rejects(collectBytePlusVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(reply));
   }
 });
+
+test('MachGen: hiccups are asked again; a task that cannot be checked or downloaded is kept with its id', async () => {
+  store.set('machgen_api_key', 'MGA_a:b');
+  const { generateVideoWithMachgen } = await load('machgenService');
+  const model = 'MiniMax-H3-Turbo';
+  const video = { status: 200, body: 'not json but bytes' };
+  const urls = scriptFetch([{ body: { task_id: 'mg-1' } }, new TypeError('offline'), { status: 502, body: {} }, { body: { task_id: 'mg-1', status: 'COMPLETED', metadata: { duration_secs: 6 } } }, video]);
+  const delivered = await recordJobs(() => generateVideoWithMachgen(model, 'p', { duration: 6 }));
+  const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, model: started.task.model }, { id: 'mg-1', provider: 'machgen', model });
+  assert.deepEqual(delivered[1], { type: 'ended', taskId: 'mg-1', kept: false });
+  assert.equal(urls.filter((u) => u.endsWith('/api/v0/generate')).length, 1, 'submitted (and charged) once');
+  assert.match(urls.at(-1)!, /\/api\/v0\/assets\/mg-1$/);
+
+  scriptFetch([{ body: { task_id: 'mg-2' } }, ...Array.from({ length: 6 }, () => ({ status: 503, body: {} }))]);
+  let caught: unknown;
+  const events = await recordJobs(() => generateVideoWithMachgen(model, 'p').catch((error) => { caught = error; throw error; }));
+  assert.ok(kept(caught) && caught.taskId === 'mg-2');
+  assert.deepEqual(events[1], { type: 'ended', taskId: 'mg-2', kept: true });
+
+  scriptFetch([{ body: { task_id: 'mg-3' } }, { body: { task_id: 'mg-3', status: 'COMPLETED' } }, { status: 500, body: {} }]);
+  const downloadFailed = await recordJobs(() => generateVideoWithMachgen(model, 'p'));
+  assert.deepEqual(downloadFailed[1], { type: 'ended', taskId: 'mg-3', kept: true }, 'a finished, paid video that could not be downloaded is kept');
+
+  scriptFetch([{ body: { task_id: 'mg-4' } }, { body: { task_id: 'mg-4', status: 'FAILED', error_msg: 'nope' } }]);
+  assert.deepEqual((await recordJobs(() => generateVideoWithMachgen(model, 'p')))[1], { type: 'ended', taskId: 'mg-4', kept: false });
+});
+
+test('MachGen collect: a finished task is downloaded; running or unreachable tasks are kept; failed or gone ones are not', async () => {
+  store.set('machgen_api_key', 'MGA_a:b');
+  const { collectMachgenVideoJob } = await load('machgenService');
+  const task: RunwayPendingTask = { taskId: 'mg-9', provider: 'machgen', model: 'MiniMax-H3-Turbo', kind: 'video', label: 'MachGen · H3', duration: 5, startedAt: '2026-12-12T10:00:00Z' };
+  const urls = scriptFetch([{ body: { task_id: 'mg-9', status: 'COMPLETED', metadata: { duration_secs: 7 } } }, { body: 'bytes' }]);
+  const item = await collectMachgenVideoJob(task);
+  assert.match(urls[0], /\/api\/v0\/tasks\/mg-9$/);
+  assert.match(urls[1], /\/api\/v0\/assets\/mg-9$/);
+  assert.match(item.url, /^blob:/);
+  assert.equal(item.duration, 7);
+  for (const replies of [[{ body: { status: 'PENDING' } }], [{ body: { status: 'RUNNING' } }], [new TypeError('offline')], [{ status: 401, body: {} }], [{ body: { status: 'COMPLETED' } }, { status: 503, body: {} }]] as Reply[][]) {
+    scriptFetch(replies);
+    await assert.rejects(collectMachgenVideoJob(task), (error: unknown) => kept(error) && error.taskId === 'mg-9', JSON.stringify(replies));
+  }
+  for (const replies of [[{ body: { status: 'FAILED' } }], [{ status: 404, body: {} }], [{ body: { status: 'COMPLETED' } }, { status: 404, body: {} }]] as Reply[][]) {
+    scriptFetch(replies);
+    await assert.rejects(collectMachgenVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(replies));
+  }
+});

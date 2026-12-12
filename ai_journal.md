@@ -1430,3 +1430,21 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - BytePlus keeps tasks 7 days but video URLs only 24 h. After 24 h a collect gets a dead URL: `keepRunwayVideo` then reports that it could not copy the video and keeps the link.
 - `collectRunwayTaskResult` routes `provider: 'byteplus'`.
 - Tests: `providerTaskWait.test.ts` +2. npm test: 1487 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-15 phase 3c (done): MachGen
+- **`runMachgenTask`:**
+  - status reads go through a new `readMachgenTask`;
+  - a transient failed check is retried (up to 5 in a row); otherwise `statusCheckFailed`;
+  - the 30-minute limit is now `waitRanOut` (the old plain "took too long" error lost the id);
+  - new optional `onAccepted(taskId)`.
+- **`generateVideoWithMachgen`:**
+  - announces the task on acceptance; MachGen charges at submit;
+  - announces `ended` only after the video is downloaded;
+  - a failed download of a COMPLETED task throws `statusCheckFailed` (kept), because that video is paid for and still on MachGen.
+  - Image tasks are not announced.
+- **`collectMachgenVideoJob(pending)`:**
+  - kept: PENDING, RUNNING, network/5xx, 401, or a failed download;
+  - dropped: FAILED (MachGen refunds those) or 404/410 on the task or the asset.
+  - MachGen does not document how long it keeps results.
+- `collectRunwayTaskResult` routes `provider: 'machgen'`.
+- Tests: `providerTaskWait.test.ts` +2. npm test: 1489 pass / 81 known failures / 1 skipped. tsc: 0 errors.
