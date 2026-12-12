@@ -639,7 +639,7 @@ Reviewer's environment and side notes:
    - Proposed fixes: a 15–30 s init timeout; `stop()` rejects pending, escalates the kill, and removes cwd on `close`; cleanup in `dispose()`.
 
 ### Low
-16. [ ] `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
+16. [x] **DONE 2026-12-12 (see "Review #16")** `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
 17. [ ] The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
 18. [ ] Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
 19. [ ] Small leaks and polish:
@@ -915,3 +915,10 @@ Reviewer's environment and side notes:
   - `agent-utils.test.js` updated for `persistSession`.
   - npm test 1430 pass / 81 known failures / 1 skipped.
 - **Checked in the app:** main bundle builds (taskkill present); the E2E app starts and `localAgents.listWriters()` answers (claude-code, codex installed). No real agent turn was run (it would spend the user's agent quota).
+
+### Review #16: pending-take count on project load (2026-12-12, main, local, not pushed)
+- **Verified by code trace.** `handleLoadProject` never set `pendingTakeCount`, so after opening a project the header kept the previous project's count, or 0, until the next save. Closing a project already reset it.
+- **Fix:**
+  - `loadProjectFromFolder` returns `pendingTakeCount` (the sum of the raw records' `pendingVideoVersions`).
+  - `handleLoadProject` sets it right after `resetShotPrompts`.
+- **Tests:** 1 new in `projectServiceTakes.test.ts`: 2 pending after an offline save, 0 once they are stored. 16/16. tsc 0 errors; npm test 1431 pass / 81 known failures / 1 skipped.

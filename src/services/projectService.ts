@@ -1721,6 +1721,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
 
   return {
     ...project,
+    /** Takes saved by URL because they could not be read (offline…); shown in the header. */
+    pendingTakeCount: (project.projectHub?.shotPrompts || []).reduce((sum, shot) => sum + ((shot as ProjectShotRecord).pendingVideoVersions?.length || 0), 0),
     storyBible,
     collaboration: project.collaboration,
     sync: project.sync,

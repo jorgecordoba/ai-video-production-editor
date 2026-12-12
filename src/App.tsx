@@ -3155,6 +3155,8 @@ function App() {
             setAvatars(project.avatars || []);
             highestShotNumberRef.current = project.projectHub?.lastShotNumber || 0;
             resetShotPrompts(normalizeShotPrompts(project.projectHub?.shotPrompts));
+            // The header's "N takes not saved yet" belongs to this project, not the one before.
+            setPendingTakeCount(project.pendingTakeCount);
             setReviewData(normalizeReviewData(project.reviewData));
             setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
             setUsageLedger(project.usageLedger ?? INITIAL_USAGE_LEDGER);

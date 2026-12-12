@@ -317,3 +317,17 @@ test('a folder path with a trailing slash recognises its take files after a rest
   const record = Object.entries(saved).find(([key]) => key.startsWith('/pT'))![1];
   assert.equal(record.projectHub.shotPrompts[0].videoVersionPaths.length, 1);
 });
+
+test('loading a project reports how many takes are still pending (review #16)', async () => {
+  remote.set('https://cdn/ok.mp4', bytes(1));
+  // Two takes cannot be read (offline): saved by URL as pending.
+  await saveProjectToFolder('/pP', snapshot([
+    shot({ shot: 1, videoVersions: ['https://cdn/ok.mp4', 'https://cdn/off1.mp4'], videoUrl: 'https://cdn/ok.mp4' }),
+    shot({ shot: 2, videoVersions: ['https://cdn/off2.mp4'], videoUrl: 'https://cdn/off2.mp4' }),
+  ]));
+  assert.equal((await loadProjectFromFolder('/pP')).pendingTakeCount, 2);
+  remote.set('https://cdn/off1.mp4', bytes(2));
+  remote.set('https://cdn/off2.mp4', bytes(3));
+  await saveProjectToFolder('/pP', snapshot(await load('/pP')));
+  assert.equal((await loadProjectFromFolder('/pP')).pendingTakeCount, 0);
+});
