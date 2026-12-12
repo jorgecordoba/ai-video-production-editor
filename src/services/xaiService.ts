@@ -2,7 +2,8 @@ import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
-import { isTransientProviderError, MAX_STATUS_CHECK_FAILURES, statusCheckFailed, waitRanOut } from './providerTasks';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
+import type { RunwayPendingTask } from '../types';
 
 const XAI_BASE_URL = 'https://api.x.ai/v1';
 export const GROK_IMAGE_MODEL = 'grok-2-image';
@@ -130,6 +131,7 @@ const extractVideoStatus = (payload: any) => {
   const status = data?.status || data?.state || data?.phase;
   const url =
     data?.url ||
+    data?.video?.url ||
     data?.video_url ||
     data?.result?.url ||
     data?.data?.url ||
@@ -139,6 +141,29 @@ const extractVideoStatus = (payload: any) => {
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Where a Grok video request stands: its video URL once done, an error once it failed or expired,
+ * else still running. xAI answers GET /videos/{id} with status pending | done | failed (or expired)
+ * and the result in video.url.
+ */
+const readGrokVideoState = (payload: any): { url?: string; failed?: string } => {
+  const { status, url, error } = extractVideoStatus(payload);
+  const normalized = String(status || '').toLowerCase();
+  if (error) return { failed: typeof error === 'string' ? error : error?.message || JSON.stringify(error) };
+  if (normalized === 'failed' || normalized === 'expired' || normalized === 'cancelled' || normalized === 'canceled') return { failed: normalized };
+  if (url) return { url };
+  if (normalized === 'completed' || normalized === 'succeeded' || normalized === 'done') return { failed: 'completed but returned no URL' };
+  return {};
+};
+
+const pollGrokVideo = (requestId: string) => xaiFetch(`/videos/${requestId}`, { method: 'GET' }, {
+  kind: 'other',
+  model: `${GROK_VIDEO_MODEL}/status`,
+  units: 1,
+  billable: false,
+  note: 'xAI video status poll',
+});
 
 export const generateVideoWithGrok = async (options: {
   prompt: string;
@@ -184,40 +209,36 @@ export const generateVideoWithGrok = async (options: {
     throw new Error('xAI did not return a request_id for video generation.');
   }
 
-  let checks = 0;
-  // A failed status check is asked again; the job is paid and keeps running (review 4, #15).
-  let failedChecks = 0;
-  while (checks < 60) {
-    checks += 1;
-    onProgress?.(`Rendering video... (${checks})`);
-    await sleep(5000);
-    let pollResponse: any;
-    try {
-      pollResponse = await xaiFetch(`/videos/${requestId}`, { method: 'GET' }, {
-        kind: 'other',
-        model: `${GROK_VIDEO_MODEL}/status`,
-        units: 1,
-        billable: false,
-        note: 'xAI video status poll',
-      });
-      failedChecks = 0;
-    } catch (statusError) {
-      failedChecks += 1;
-      if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('xai', 'xAI Grok video', String(requestId), statusError);
-      continue;
-    }
-    const { status, url, error } = extractVideoStatus(pollResponse);
-    if (error) {
-      throw new Error(`xAI video failed: ${error}`);
-    }
-    if (url || status === 'completed' || status === 'succeeded' || status === 'done') {
-      const videoUrl = url || extractVideoStatus(pollResponse).url;
-      if (!videoUrl) {
-        throw new Error('xAI video completed but did not return a URL.');
+  // Listed as soon as xAI accepts the request, so one the app stops waiting for can be collected
+  // later from the Video tasks list (review 4, #15).
+  const jobId = String(requestId);
+  providerJobs.emit({ type: 'started', task: {
+    taskId: jobId, provider: 'xai', model: GROK_VIDEO_MODEL, kind: 'video', label: 'xAI · Grok video', duration, startedAt: new Date().toISOString(),
+  } });
+  let kept = false;
+  try {
+    let checks = 0;
+    // A failed status check is asked again; the job is paid and keeps running (review 4, #15).
+    let failedChecks = 0;
+    while (checks < 60) {
+      checks += 1;
+      onProgress?.(`Rendering video... (${checks})`);
+      await sleep(5000);
+      let pollResponse: any;
+      try {
+        pollResponse = await pollGrokVideo(jobId);
+        failedChecks = 0;
+      } catch (statusError) {
+        failedChecks += 1;
+        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('xai', 'xAI Grok video', jobId, statusError);
+        continue;
       }
+      const state = readGrokVideoState(pollResponse);
+      if (state.failed) throw new Error(`xAI video failed: ${state.failed}`);
+      if (!state.url) continue;
       let clipDuration = duration;
       try {
-        clipDuration = await getVideoDuration(videoUrl);
+        clipDuration = await getVideoDuration(state.url);
       } catch {
         clipDuration = duration;
       }
@@ -235,12 +256,49 @@ export const generateVideoWithGrok = async (options: {
         id: `grok-video-${Date.now()}`,
         name: `grok_video_${prompt.slice(0, 16) || 'clip'}.mp4`,
         type: 'video',
-        url: videoUrl,
+        url: state.url,
         source: 'generated',
         duration: clipDuration,
       };
     }
+    throw waitRanOut('xai', 'xAI Grok video', jobId);
+  } catch (error) {
+    kept = error instanceof TaskStillRunningError;
+    throw error;
+  } finally {
+    providerJobs.emit({ type: 'ended', taskId: jobId, kept });
   }
+};
 
-  throw waitRanOut('xai', 'xAI Grok video', String(requestId));
+/**
+ * Collect a Grok video request the app stopped waiting for (review 4, #15). xAI calls its result
+ * URLs temporary and does not say for how long. Throws TaskStillRunningError (kept) while it runs
+ * or cannot be asked; a plain error when it failed, expired or is gone (404/410).
+ */
+export const collectGrokVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  const requestId = pending.taskId;
+  const label = pending.label || 'xAI · Grok video';
+  onStatus?.(`Asking xAI for video ${requestId}…`);
+  let payload: any;
+  try {
+    payload = await pollGrokVideo(requestId);
+  } catch (error) {
+    const code = errorStatus(error);
+    if (code === 404 || code === 410) throw new Error(`xAI no longer has video ${requestId} (${code}).`);
+    throw statusCheckFailed('xai', label, requestId, error);
+  }
+  const state = readGrokVideoState(payload);
+  if (state.failed) throw new Error(`xAI video ${requestId} ended without a result (${state.failed}).`);
+  if (!state.url) throw waitRanOut('xai', label, requestId, String(extractVideoStatus(payload).status || '') || undefined);
+  let duration = pending.duration || 5;
+  try { duration = await getVideoDuration(state.url); } catch { /* keep requested */ }
+  recordUsage({ provider: 'xai', model: pending.model || GROK_VIDEO_MODEL, kind: 'video', units: duration, unitLabel: 'second', note: `Grok video collected (${requestId})` });
+  return {
+    id: `grok-video-${requestId}`,
+    name: 'grok_video.mp4',
+    type: 'video',
+    url: state.url,
+    source: 'generated',
+    duration,
+  };
 };

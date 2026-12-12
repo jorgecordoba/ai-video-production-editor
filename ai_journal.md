@@ -1448,3 +1448,16 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - MachGen does not document how long it keeps results.
 - `collectRunwayTaskResult` routes `provider: 'machgen'`.
 - Tests: `providerTaskWait.test.ts` +2. npm test: 1489 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-15 phase 3d (done): xAI (Grok direct)
+- **Pre-existing upstream defect, fixed:**
+  - xAI's documented reply to `GET /v1/videos/{id}` is `status: pending | done | failed` with the result in `video.url`. `extractVideoStatus` did not read `video.url`, so a done request threw "completed but did not return a URL". Not verified against the live API (the docs say so; no paid run).
+  - `status: failed` without an `error` field also looped until the 5-minute timeout.
+- **New `readGrokVideoState`:** url / failed (error, failed, expired, cancelled, done without URL) / running. **New `pollGrokVideo`.**
+- **`generateVideoWithGrok`:** announces the request after xAI accepts it, and `ended` in a `finally` (kept on TaskStillRunningError).
+- **`collectGrokVideoJob(pending)`:**
+  - kept: pending, network/5xx, 401;
+  - dropped: failed, expired, done without URL, 404/410.
+  - xAI calls result URLs temporary, without saying for how long.
+- `collectRunwayTaskResult` routes `provider: 'xai'`.
+- Tests: `providerTaskWait.test.ts` +2, including the documented reply shape. npm test: 1491 pass / 81 known failures / 1 skipped. tsc: 0 errors.

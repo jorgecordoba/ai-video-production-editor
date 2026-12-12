@@ -354,3 +354,43 @@ test('MachGen collect: a finished task is downloaded; running or unreachable tas
     await assert.rejects(collectMachgenVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(replies));
   }
 });
+
+test('xAI: the documented reply (status done, video.url) delivers; the request is announced and kept only when the wait stopped', async () => {
+  store.set('xai_api_key', 'k');
+  const { generateVideoWithGrok } = await load('xaiService');
+  scriptFetch([{ body: { request_id: 'x-5' } }, { body: { status: 'pending' } }, { body: { status: 'done', video: { url: 'https://vidgen.x.ai/x5.mp4' } } }]);
+  let item: { url: string } | undefined;
+  const delivered = await recordJobs(async () => { item = await generateVideoWithGrok({ prompt: 'p', duration: 6 }); });
+  assert.equal(item?.url, 'https://vidgen.x.ai/x5.mp4');
+  const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, duration: started.task.duration }, { id: 'x-5', provider: 'xai', duration: 6 });
+  assert.deepEqual(delivered[1], { type: 'ended', taskId: 'x-5', kept: false });
+
+  scriptFetch([{ body: { request_id: 'x-6' } }, { body: { status: 'failed' } }]);
+  let caught: unknown;
+  const failed = await recordJobs(() => generateVideoWithGrok({ prompt: 'p' }).catch((error) => { caught = error; throw error; }));
+  assert.ok(!kept(caught) && /failed/.test((caught as Error).message), 'a failed request ends at once instead of waiting 5 minutes');
+  assert.deepEqual(failed[1], { type: 'ended', taskId: 'x-6', kept: false });
+
+  scriptFetch([{ body: { request_id: 'x-7' } }, ...Array.from({ length: 6 }, () => new TypeError('offline'))]);
+  assert.deepEqual((await recordJobs(() => generateVideoWithGrok({ prompt: 'p' })))[1], { type: 'ended', taskId: 'x-7', kept: true });
+});
+
+test('xAI collect: a done request becomes a video; pending or unreachable requests are kept; failed or gone ones are not', async () => {
+  store.set('xai_api_key', 'k');
+  const { collectGrokVideoJob } = await load('xaiService');
+  const task: RunwayPendingTask = { taskId: 'x-9', provider: 'xai', kind: 'video', label: 'xAI · Grok video', duration: 6, startedAt: '2026-12-12T10:00:00Z' };
+  const urls = scriptFetch([{ body: { status: 'done', video: { url: 'https://vidgen.x.ai/x9.mp4' } } }]);
+  const item = await collectGrokVideoJob(task);
+  assert.match(urls[0], /\/v1\/videos\/x-9$/);
+  assert.equal(item.url, 'https://vidgen.x.ai/x9.mp4');
+  assert.equal(item.duration, 6);
+  for (const reply of [{ body: { status: 'pending' } }, new TypeError('offline'), { status: 401, body: {} }, { status: 500, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectGrokVideoJob(task), (error: unknown) => kept(error) && error.taskId === 'x-9', JSON.stringify(reply));
+  }
+  for (const reply of [{ body: { status: 'failed' } }, { body: { status: 'expired' } }, { status: 404, body: {} }, { body: { status: 'done' } }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectGrokVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(reply));
+  }
+});
