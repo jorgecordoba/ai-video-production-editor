@@ -2,7 +2,8 @@ import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
-import { isTransientProviderError, MAX_STATUS_CHECK_FAILURES, statusCheckFailed, waitRanOut } from './providerTasks';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
+import type { RunwayPendingTask } from '../types';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration, type FalVideoCatalogEntry } from './falVideoCatalog';
 
 /**
@@ -78,7 +79,11 @@ export const runHiggsfieldQueue = async (
   input: Record<string, unknown>,
   opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number },
 ): Promise<HiggsfieldStatus> => {
-  const task = startTask({ label: opts?.label || `Higgsfield · ${model}`, kind: /image|soul/.test(model) && !/video/.test(model) ? 'image' : 'video', provider: 'higgsfield', estimatedMs: opts?.estimatedMs || 3 * 60 * 1000, message: 'Queued…' });
+  const kind = /image|soul/.test(model) && !/video/.test(model) ? 'image' : 'video';
+  const task = startTask({ label: opts?.label || `Higgsfield · ${model}`, kind, provider: 'higgsfield', estimatedMs: opts?.estimatedMs || 3 * 60 * 1000, message: 'Queued…' });
+  // A paid video job is listed as soon as Higgsfield accepts it, so one the app stops waiting for
+  // can be collected later from the Video tasks list (review 4, #15).
+  let announcedId: string | null = null;
   try {
     const submit = await fetch(`${HIGGSFIELD_BASE_URL}/${model}`, {
       method: 'POST',
@@ -88,6 +93,20 @@ export const runHiggsfieldQueue = async (
     if (!submit.ok) throw new Error(`Higgsfield error (${submit.status}): ${await submit.text().catch(() => submit.statusText)}`);
     let state = (await submit.json()) as HiggsfieldStatus;
     const statusUrl = state.status_url || `${HIGGSFIELD_BASE_URL}/requests/${state.request_id}/status`;
+    if (kind === 'video' && state.request_id) {
+      announcedId = state.request_id;
+      const duration = Number(input.duration);
+      providerJobs.emit({ type: 'started', task: {
+        taskId: state.request_id,
+        provider: 'higgsfield',
+        model,
+        statusUrl,
+        kind: 'video',
+        label: opts?.label || `Higgsfield · ${model}`,
+        duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+        startedAt: new Date().toISOString(),
+      } });
+    }
     const pollIntervalMs = opts?.pollIntervalMs ?? 5000;
     const maxChecks = opts?.maxChecks ?? 240;
     let checks = 0;
@@ -114,11 +133,52 @@ export const runHiggsfieldQueue = async (
       throw new Error(state.status === 'nsfw' ? 'Higgsfield blocked the request (nsfw).' : state.error ? `Higgsfield failed: ${state.error}` : `Higgsfield ended with status ${state.status || 'unknown'}.`);
     }
     task.complete();
+    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: false });
     return state;
   } catch (error) {
     task.fail(error instanceof Error ? error.message : String(error));
+    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
     throw error;
   }
+};
+
+/**
+ * Collect a Higgsfield video job the app stopped waiting for (review 4, #15). Higgsfield keeps a
+ * finished request for 7 days. Throws TaskStillRunningError (kept) while it runs or cannot be
+ * asked; a plain error when it failed, was blocked, is gone (404/410) or holds no video.
+ */
+export const collectHiggsfieldVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  const requestId = pending.taskId;
+  const label = pending.label || `Higgsfield ${pending.model || ''}`;
+  onStatus?.(`Asking Higgsfield for job ${requestId}…`);
+  let state: HiggsfieldStatus;
+  try {
+    const response = await fetch(pending.statusUrl || `${HIGGSFIELD_BASE_URL}/requests/${requestId}/status`, { headers: { Authorization: authHeader() } });
+    if (!response.ok) throw new Error(`Higgsfield status error (${response.status}).`);
+    state = (await response.json()) as HiggsfieldStatus;
+  } catch (error) {
+    const code = errorStatus(error);
+    if (code === 404 || code === 410) throw new Error(`Higgsfield no longer has job ${requestId} (${code}); it expired or was deleted.`);
+    throw statusCheckFailed('higgsfield', label, requestId, error);
+  }
+  if (state.status === 'queued' || state.status === 'in_progress' || !state.status) throw waitRanOut('higgsfield', label, requestId, state.status);
+  if (state.status !== 'completed') {
+    throw new Error(state.status === 'nsfw' ? `Higgsfield blocked job ${requestId} (nsfw).` : `Higgsfield job ${requestId} ended without a result (${state.error || state.status}).`);
+  }
+  const videoUrl = state.video?.url;
+  if (!videoUrl) throw new Error(`Higgsfield job ${requestId} finished but returned no video.`);
+  let duration = pending.duration || 5;
+  try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
+  recordUsage({ provider: 'higgsfield', model: pending.model || 'higgsfield', kind: 'video', units: duration, unitLabel: 'second', note: `Higgsfield job collected (${requestId})` });
+  return {
+    id: `hf-${requestId}`,
+    name: `higgsfield_${(pending.model || 'video').replace(/[^a-z0-9]+/gi, '_').slice(0, 40)}.mp4`,
+    type: 'video',
+    url: videoUrl,
+    source: 'generated',
+    generatedBy: label,
+    duration,
+  };
 };
 
 /** Higgsfield ids for the catalog entries that Higgsfield also hosts (console catalog; only some are in the public OpenAPI). */

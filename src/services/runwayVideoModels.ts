@@ -79,12 +79,16 @@ export const enhanceRunwayDraftTask = async (
 
 /**
  * Collect a task started earlier and keep a copy, as generating or enhancing would. fal jobs are
- * asked from fal (review 4, #15); falAiService is loaded only then.
+ * asked from fal and Higgsfield jobs from Higgsfield (review 4, #15); their services load only then.
  */
 export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
   if (pending.provider === 'fal') {
     const { collectFalVideoJob } = await import('./falAiService');
     return keepRunwayVideo(await collectFalVideoJob(pending, onStatus), projectPath, onStatus, 'fal');
+  }
+  if (pending.provider === 'higgsfield') {
+    const { collectHiggsfieldVideoJob } = await import('./higgsfieldService');
+    return keepRunwayVideo(await collectHiggsfieldVideoJob(pending, onStatus), projectPath, onStatus, 'Higgsfield');
   }
   return keepRunwayVideo(await collectRunwayTask(pending, onStatus), projectPath, onStatus);
 };

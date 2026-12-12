@@ -221,3 +221,51 @@ test('fal collect: a failed, expired or empty job is not kept', async () => {
     await assert.rejects(collectFalVideoJob(falTask()), (error: unknown) => !kept(error), JSON.stringify(replies));
   }
 });
+
+test('Higgsfield: a video job is announced when accepted and kept only when the wait stopped; image jobs are not', async () => {
+  store.set('higgsfield_api_key', 'id:secret');
+  const { runHiggsfieldQueue } = await load('higgsfieldService');
+  const video = 'kling-video/v3.0/std/image-to-video';
+  scriptFetch([{ body: { request_id: 'hv-1', status: 'queued', status_url: 'https://hs/1' } }, { body: { status: 'completed', video: { url: 'https://cdn/hv.mp4' } } }]);
+  const delivered = await recordJobs(() => runHiggsfieldQueue(video, { duration: 5 }, { pollIntervalMs: 1, label: 'Kling v3 · Higgsfield' }));
+  const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, statusUrl: started.task.statusUrl, label: started.task.label, duration: started.task.duration },
+    { id: 'hv-1', provider: 'higgsfield', statusUrl: 'https://hs/1', label: 'Kling v3 · Higgsfield', duration: 5 });
+  assert.deepEqual(delivered[1], { type: 'ended', taskId: 'hv-1', kept: false });
+
+  scriptFetch([{ body: { request_id: 'hv-2', status: 'queued' } }, { body: { status: 'in_progress' } }]);
+  assert.deepEqual((await recordJobs(() => runHiggsfieldQueue(video, {}, { pollIntervalMs: 1, maxChecks: 1 })))[1], { type: 'ended', taskId: 'hv-2', kept: true });
+
+  scriptFetch([{ body: { request_id: 'hv-3', status: 'queued' } }, { body: { status: 'nsfw' } }]);
+  assert.deepEqual((await recordJobs(() => runHiggsfieldQueue(video, {}, { pollIntervalMs: 1 })))[1], { type: 'ended', taskId: 'hv-3', kept: false });
+
+  scriptFetch([{ body: { request_id: 'hi-1', status: 'completed', images: [{ url: 'https://cdn/i.png' }] } }]);
+  assert.deepEqual(await recordJobs(() => runHiggsfieldQueue('higgsfield-ai/soul/standard', {}, { pollIntervalMs: 1 })), []);
+});
+
+const hfTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
+  taskId: 'hc-1', provider: 'higgsfield', model: 'kling-video/v3.0/std/image-to-video', statusUrl: 'https://hs/hc-1',
+  kind: 'video', label: 'Kling v3 · Higgsfield', duration: 5, startedAt: '2026-12-12T10:00:00Z', ...over,
+});
+
+test('Higgsfield collect: a finished job becomes a video; running or unreachable jobs are kept; failed or expired ones are not', async () => {
+  store.set('higgsfield_api_key', 'id:secret');
+  const { collectHiggsfieldVideoJob } = await load('higgsfieldService');
+  const urls = scriptFetch([{ body: { status: 'completed', video: { url: 'https://cdn/hc.mp4' } } }]);
+  const item = await collectHiggsfieldVideoJob(hfTask());
+  assert.deepEqual(urls, ['https://hs/hc-1']);
+  assert.equal(item.url, 'https://cdn/hc.mp4');
+  assert.equal(item.duration, 5);
+
+  for (const reply of [{ body: { status: 'queued' } }, { body: { status: 'in_progress' } }, new TypeError('offline'), { status: 401, body: {} }, { status: 502, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectHiggsfieldVideoJob(hfTask()), (error: unknown) => kept(error) && error.taskId === 'hc-1', JSON.stringify(reply));
+  }
+  for (const reply of [{ body: { status: 'failed', error: 'boom' } }, { body: { status: 'nsfw' } }, { status: 404, body: {} }, { body: { status: 'completed' } }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectHiggsfieldVideoJob(hfTask()), (error: unknown) => !kept(error), JSON.stringify(reply));
+  }
+  store.delete('higgsfield_api_key');
+  scriptFetch([]);
+  await assert.rejects(collectHiggsfieldVideoJob(hfTask()), (error: unknown) => kept(error), 'no key: kept until it is added');
+});

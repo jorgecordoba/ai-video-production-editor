@@ -1408,3 +1408,12 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - Forget emptied the list and the journal.
   - Collect itself was not clicked (it would ask fal). The E2E project was left clean.
 - **Next (phase 3, one commit each, asking first):** Higgsfield, BytePlus, MachGen, xAI, MAGI-2, then Replicate/Veo/LTX.
+
+### R4-15 phase 3a (done): Higgsfield
+- `runHiggsfieldQueue` announces video jobs (not Soul image jobs) when Higgsfield accepts them, with `statusUrl`, label and duration. It announces `ended` on success or failure, kept on TaskStillRunningError.
+- `collectHiggsfieldVideoJob(pending)`:
+  - kept: queued, in_progress, network or 5xx failure, 401, no key;
+  - dropped: failed, nsfw, 404/410, or completed with no video.
+  - It records usage like a generation. Higgsfield keeps finished requests for 7 days.
+- `collectRunwayTaskResult` routes `provider: 'higgsfield'` (dynamic import).
+- Tests: `providerTaskWait.test.ts` +2. npm test: 1485 pass / 81 known failures / 1 skipped. tsc: 0 errors. No E2E: App wiring is the same as for fal and was checked in phase 2.
