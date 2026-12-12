@@ -1739,7 +1739,7 @@ The user pasted another independent review (line numbers from a snapshot before 
 
 **High**
 - [x] R5-1 (H1 part 2): storyboard regeneration and director apply replace shots without checking pending Runway/provider tasks or shots being filmed; the confirmation only counts shots with frames or videos.
-- [ ] R5-2 (H4): `selectShotTake`, review "select best" and `removeShotTakes` work on `videoVersions`, not `takesOf(shot)`: on upstream projects the shown take drops out of the list.
+- [x] R5-2 (H4): `selectShotTake`, review "select best" and `removeShotTakes` work on `videoVersions`, not `takesOf(shot)`: on upstream projects the shown take drops out of the list.
 
 **Medium**
 - [ ] R5-3 (M2): Runway resolution selects (Filming toolbar, ShotAdvancedWindow) show the raw value, not `effectiveRunwayResolution`: after a model switch they can show 480p and bill 720p.
@@ -1763,3 +1763,11 @@ The user pasted another independent review (line numbers from a snapshot before 
   - Director apply uses the same check for the shots it replaces.
 - **Not changed:** the pending tasks are not moved anywhere. The user is told to collect them first, as when deleting a shot.
 - **Tests:** `runwayPendingTasks.test.ts` +1. npm test: 1541 pass / 81 known failures / 1 skipped. tsc: 0 errors. No E2E: both paths need model calls.
+
+### R5-2 (done): choosing or removing a take keeps the shown take of an upstream project
+- **Verified by reading:** an upstream project can load with `videoUrl` on its local file and `videoVersions` holding only raw remote URLs. Three paths broke it:
+  - `selectShotTake` ("Use take") and review "select best" set `videoUrl` without folding the shown take into `videoVersions`, so the local take dropped out of `takesOf`, and out of `videoVersionPaths` at the next save.
+  - `removeShotTakes` (removing unreadable takes after a save) filtered `videoVersions` only, which could leave `selectedVideoIndex: -1`.
+  - `stepTake` (the arrows) was already right.
+- **Fix:** new `shotTakes.selectTake(shot, url)`, which works over `takesOf` and stores that list, and ignores a URL that is not a take of the shot. Both ProjectHub paths use it. `removeShotTakes` filters `takesOf(shot)`.
+- **Tests:** `shotTakes.test.ts` +1. npm test: 1542 pass / 81 known failures / 1 skipped. tsc: 0 errors.

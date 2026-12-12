@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, selectTake, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -187,4 +187,17 @@ test('stepTake walks every take and keeps the upstream shown take in the list', 
   assert.equal(stepTake(back, 1).videoUrl, 'old.mp4');
   assert.equal(stepTake(stepTake(back, -1), -1).videoUrl, 'a.mp4', 'clamped at the first take');
   assert.equal(stepTake(upstream, 1).videoUrl, 'old.mp4', 'clamped at the last take');
+});
+
+test('upstream shot (shown take missing from videoVersions): selecting or removing a take keeps the shown take (review 5, R5-2)', () => {
+  const upstream = { shot: 1, videoUrl: 'file:///p/media/videos/storyboards/shot_01_video.mp4', videoVersions: ['https://cdn/a.mp4', 'https://cdn/b.mp4'] };
+  const picked = selectTake(upstream, 'https://cdn/a.mp4');
+  assert.deepEqual(picked.videoVersions, ['https://cdn/a.mp4', 'https://cdn/b.mp4', upstream.videoUrl], 'the local take stays a take');
+  assert.equal(picked.videoUrl, 'https://cdn/a.mp4');
+  assert.equal(picked.selectedVideoIndex, 0);
+  assert.equal(selectTake(upstream, 'https://elsewhere/x.mp4'), upstream, 'a URL that is not a take is ignored');
+  const [removed] = removeShotTakes([upstream], [{ shot: 1, url: 'https://cdn/b.mp4' }]);
+  assert.deepEqual(removed.videoVersions, ['https://cdn/a.mp4', upstream.videoUrl]);
+  assert.equal(removed.videoUrl, upstream.videoUrl);
+  assert.equal(removed.selectedVideoIndex, 1, 'no -1 index');
 });

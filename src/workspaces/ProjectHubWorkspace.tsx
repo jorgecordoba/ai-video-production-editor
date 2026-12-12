@@ -148,7 +148,7 @@ import { runFilmingAttempts } from '../utils/filmingAttempts';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
-import { attachLibraryTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
+import { attachLibraryTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 
@@ -11687,13 +11687,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setShotPrompts((prev) => prev.map((entry) => {
                 if (entry.shot !== shotNumber) return entry;
                 const entryTakes = shotTakes(entry);
-                const next: ShotPrompt = { ...entry, videoReviews: mergeVideoReviews(entry.videoReviews, reviews, entryTakes) };
+                let next: ShotPrompt = { ...entry, videoReviews: mergeVideoReviews(entry.videoReviews, reviews, entryTakes) };
                 if (comparison) next.videoTakeComparison = comparison;
-                if (selectBest && comparison && entryTakes.includes(comparison.bestVideoUrl)) {
-                    const index = (entry.videoVersions || []).indexOf(comparison.bestVideoUrl);
-                    next.videoUrl = comparison.bestVideoUrl;
-                    if (index >= 0) next.selectedVideoIndex = index;
-                }
+                if (selectBest && comparison && entryTakes.includes(comparison.bestVideoUrl)) next = selectTake(next, comparison.bestVideoUrl);
                 return next;
             }));
             return { shot: shotNumber, takes, reviews, comparison, selectedVideoUrl: selectBest && comparison ? comparison.bestVideoUrl : shot.videoUrl, error: errors.length ? errors.join(' · ') : undefined };
@@ -11721,11 +11717,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (failures.length) setError(`Take review: ${failures.join(' · ')}`);
     };
 
-    const selectShotTake = (shotNumber: number, videoUrl: string) => setShotPrompts((prev) => prev.map((entry) => {
-        if (entry.shot !== shotNumber) return entry;
-        const index = (entry.videoVersions || []).indexOf(videoUrl);
-        return { ...entry, videoUrl, ...(index >= 0 ? { selectedVideoIndex: index } : {}) };
-    }));
+    const selectShotTake = (shotNumber: number, videoUrl: string) => setShotPrompts((prev) => prev.map((entry) => (
+        entry.shot === shotNumber ? selectTake(entry, videoUrl) : entry
+    )));
 
     const appendToMotionPrompt = (shotNumber: number, fix: string) => setShotPrompts((prev) => prev.map((entry) => {
         if (entry.shot !== shotNumber) return entry;

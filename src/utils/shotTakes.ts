@@ -29,6 +29,18 @@ export const withVideoVersions = <T extends VideoTakes>(shot: T, urls: string[],
   return { ...shot, videoUrl: selected, videoVersions: versions, selectedVideoIndex: versions.indexOf(selected) };
 };
 
+/**
+ * Show one of the shot's takes (Use take, review "select best"). Works over takesOf and stores that
+ * list, so the take shown before, when it was missing from videoVersions (upstream projects), stays
+ * a take instead of dropping out (review 5, R5-2). A URL that is not a take of the shot is ignored.
+ */
+export const selectTake = <T extends VideoTakes>(shot: T, url: string): T => {
+  const versions = takesOf(shot);
+  const index = versions.indexOf(url);
+  if (index < 0) return shot;
+  return { ...shot, videoVersions: versions, selectedVideoIndex: index, videoUrl: url };
+};
+
 /** Index of the shown take in takesOf(shot) (the last one when nothing is shown). */
 export const shownTakeIndex = (shot: VideoTakes) => {
   const versions = takesOf(shot);
@@ -133,7 +145,8 @@ export const removeShotTakes = <T extends VideoTakes & { shot: number }>(shots: 
   return shots.map((shot) => {
     const gone = new Set(takes.filter((take) => take.shot === shot.shot).map((take) => take.url));
     if (!gone.size) return shot;
-    const versions = (shot.videoVersions || []).filter((url) => !gone.has(url));
+    // Over takesOf (review 5, R5-2): the shown take of an upstream project may be missing from videoVersions.
+    const versions = takesOf(shot).filter((url) => !gone.has(url));
     const videoUrl = shot.videoUrl && !gone.has(shot.videoUrl) ? shot.videoUrl : versions[versions.length - 1];
     return {
       ...shot,
