@@ -152,7 +152,7 @@ export const useRunwayVideo = ({
       onAdd(item);
       if (pending.kind === 'draft-enhance' && pending.draftTaskId) setEnhancedDraftIds((prev) => [...prev, pending.draftTaskId as string]);
       taskStore.remove(taskId);
-      setStatus('Runway result collected and added to the project.');
+      setStatus(`${providerLabel(pending.provider)} result collected and added to the project.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof TaskStillRunningError) {
@@ -160,7 +160,7 @@ export const useRunwayVideo = ({
       } else {
         // The task ended without a result (failed, cancelled or expired): nothing left to collect.
         taskStore.remove(taskId);
-        setStatus(`Runway task could not be collected: ${message}`);
+        setStatus(`${providerLabel(pending.provider)} task could not be collected: ${message}`);
       }
     } finally {
       setCollectingTaskIds((prev) => prev.filter((id) => id !== taskId));
@@ -168,7 +168,8 @@ export const useRunwayVideo = ({
   };
 
   const forgetTask = (taskId: string) => {
-    if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added.')) return;
+    const name = providerLabel(pendingTasks.find((task) => task.taskId === taskId)?.provider);
+    if (!window.confirm(`Stop tracking this ${name} task? ${name} bills it once started; if it finished, its result will not be added.`)) return;
     taskStore.remove(taskId);
   };
 

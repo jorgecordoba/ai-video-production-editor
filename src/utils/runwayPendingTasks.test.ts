@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
-import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, runwayTasksInFlight, trackProviderJobs, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
+import { providerJobs } from '../services/providerTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
 
@@ -245,4 +246,26 @@ test('Collect is not offered while this session still waits for the task (review
   assert.equal(runwayTasksInFlight.has('w-3'), true);
   runwayTasksInFlight.delete('w-3');
   unsubscribe();
+});
+
+test('provider jobs: listed and in flight while running, kept for Collect only when the wait stopped (review 4, #15)', () => {
+  let tasks: RunwayPendingTask[] = [];
+  const stop = trackProviderJobs({ add: (task) => { tasks = withPendingTask(tasks, task); }, remove: (id) => { tasks = withoutPendingTask(tasks, id); } });
+  const job = (taskId: string): RunwayPendingTask => ({ taskId, provider: 'fal', model: 'fal-ai/kling', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-12T10:00:00Z' });
+  try {
+    providerJobs.emit({ type: 'started', task: job('a') });
+    providerJobs.emit({ type: 'started', task: job('b') });
+    assert.deepEqual(tasks.map((task) => task.taskId), ['a', 'b']);
+    assert.equal(runwayTasksInFlight.has('a'), true, 'no Collect while the app still waits');
+    providerJobs.emit({ type: 'ended', taskId: 'a', kept: false });
+    providerJobs.emit({ type: 'ended', taskId: 'b', kept: true });
+    assert.deepEqual(tasks.map((task) => task.taskId), ['b']);
+    assert.equal(runwayTasksInFlight.has('a'), false);
+    assert.equal(runwayTasksInFlight.has('b'), false, 'Collect is offered for the kept job');
+  } finally {
+    stop();
+  }
+  providerJobs.emit({ type: 'started', task: job('c') });
+  assert.deepEqual(tasks.map((task) => task.taskId), ['b'], 'nothing after unsubscribing');
+  runwayTasksInFlight.delete('c');
 });

@@ -13,9 +13,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { isTransientProviderError } from './providerTasks.ts';
+import { isTransientProviderError, providerJobs, type ProviderJobEvent } from './providerTasks.ts';
+import type { RunwayPendingTask } from '../types';
 
-/** The bundle has its own copy of providerTasks, so the class is matched by name. */
+/** Matched by name, so the check does not depend on which copy of the class threw. */
 const kept = (error: unknown): error is { taskId: string; provider: string; message: string } =>
   (error as { name?: string } | null)?.name === 'TaskStillRunningError';
 
@@ -47,6 +48,13 @@ const load = async (entry: string) => {
     platform: 'node',
     outfile,
     logLevel: 'silent',
+    // The bundle shares this file's providerTasks, so its job events reach the test.
+    plugins: [{
+      name: 'shared-provider-tasks',
+      setup(b) {
+        b.onResolve({ filter: /providerTasks(\.ts)?$/ }, () => ({ path: pathToFileURL(join(process.cwd(), 'src/services/providerTasks.ts')).href, external: true }));
+      },
+    }],
     define: { 'process.env.API_KEY': '""', 'import.meta.env': '{}' },
   });
   return import(pathToFileURL(outfile).href);
@@ -145,4 +153,71 @@ test('xAI: a failed status check is asked again; one that keeps failing keeps th
   scriptFetch([{ body: { request_id: 'x-1' } }, ...Array.from({ length: 6 }, () => ({ status: 500, body: {} }))]);
   await assert.rejects(generateVideoWithGrok({ prompt: 'p' }), (error: unknown) =>
     kept(error) && error.taskId === 'x-1' && error.provider === 'xai');
+});
+
+/** Job events announced while running fn. */
+const recordJobs = async (fn: () => Promise<unknown>) => {
+  const events: ProviderJobEvent[] = [];
+  const stop = providerJobs.subscribe((event) => events.push(event));
+  try {
+    await fn().catch(() => undefined);
+  } finally {
+    stop();
+  }
+  return events;
+};
+
+test('fal: a video job is announced when accepted; it is kept only when the app stopped waiting', async () => {
+  store.set('fal_api_key', 'k');
+  const { runFalQueue } = await load('falAiService');
+  const video = 'fal-ai/kling-video/v3/pro/image-to-video';
+  scriptFetch([{ body: { request_id: 'v-1', status: 'IN_QUEUE', status_url: 'https://s/1', response_url: 'https://r/1' } }, { body: { status: 'COMPLETED' } }, { body: { video: { url: 'https://cdn/1.mp4' } } }]);
+  const delivered = await recordJobs(() => runFalQueue(video, { duration: '5' }, { pollIntervalMs: 1 }));
+  assert.equal(delivered.length, 2);
+  const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.equal(started.type, 'started');
+  assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, model: started.task.model, statusUrl: started.task.statusUrl, responseUrl: started.task.responseUrl, duration: started.task.duration },
+    { id: 'v-1', provider: 'fal', model: video, statusUrl: 'https://s/1', responseUrl: 'https://r/1', duration: 5 });
+  assert.deepEqual(delivered[1], { type: 'ended', taskId: 'v-1', kept: false });
+
+  scriptFetch([{ body: { request_id: 'v-2', status: 'IN_QUEUE' } }, { body: { status: 'IN_PROGRESS' } }]);
+  const timedOut = await recordJobs(() => runFalQueue(video, {}, { pollIntervalMs: 1, maxChecks: 1 }));
+  assert.deepEqual(timedOut[1], { type: 'ended', taskId: 'v-2', kept: true });
+
+  scriptFetch([{ body: { request_id: 'v-3', status: 'IN_QUEUE' } }, { body: { status: 'FAILED' } }]);
+  const failed = await recordJobs(() => runFalQueue(video, {}, { pollIntervalMs: 1 }));
+  assert.deepEqual(failed[1], { type: 'ended', taskId: 'v-3', kept: false });
+
+  scriptFetch([{ body: { request_id: 'i-1', status: 'COMPLETED' } }, { body: { images: [{ url: 'https://cdn/i.png' }] } }]);
+  assert.deepEqual(await recordJobs(() => runFalQueue('fal-ai/flux/dev', {}, { pollIntervalMs: 1 })), [], 'image jobs are not tracked');
+});
+
+const falTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
+  taskId: 'c-1', provider: 'fal', model: 'fal-ai/kling-video/v3/pro/image-to-video', statusUrl: 'https://s/c-1', responseUrl: 'https://r/c-1',
+  kind: 'video', label: 'fal · Kling', duration: 5, startedAt: '2026-12-12T10:00:00Z', ...over,
+});
+
+test('fal collect: a finished job becomes a video; running, unreachable or unauthorised jobs are kept', async () => {
+  store.set('fal_api_key', 'k');
+  const { collectFalVideoJob } = await load('falAiService');
+  const urls = scriptFetch([{ body: { status: 'COMPLETED' } }, { body: { video: { url: 'https://cdn/c.mp4' } } }]);
+  const item = await collectFalVideoJob(falTask());
+  assert.deepEqual(urls, ['https://s/c-1', 'https://r/c-1']);
+  assert.equal(item.url, 'https://cdn/c.mp4');
+  assert.equal(item.type, 'video');
+  assert.equal(item.duration, 5);
+
+  for (const reply of [{ body: { status: 'IN_PROGRESS' } }, new TypeError('offline'), { status: 401, body: {} }, { status: 503, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectFalVideoJob(falTask()), (error: unknown) => kept(error) && error.taskId === 'c-1', JSON.stringify(reply));
+  }
+});
+
+test('fal collect: a failed, expired or empty job is not kept', async () => {
+  store.set('fal_api_key', 'k');
+  const { collectFalVideoJob } = await load('falAiService');
+  for (const replies of [[{ body: { status: 'FAILED' } }], [{ status: 404, body: {} }], [{ body: { status: 'COMPLETED' } }, { status: 410, body: {} }], [{ body: { status: 'COMPLETED' } }, { body: { images: [] } }]] as Reply[][]) {
+    scriptFetch(replies);
+    await assert.rejects(collectFalVideoJob(falTask()), (error: unknown) => !kept(error), JSON.stringify(replies));
+  }
 });

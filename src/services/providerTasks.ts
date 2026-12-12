@@ -1,4 +1,4 @@
-import type { TaskProvider } from '../types';
+import type { RunwayPendingTask, TaskProvider } from '../types';
 
 /**
  * Shared pieces for paid provider jobs that run on the provider's side (review 4, #15). A job is
@@ -44,9 +44,7 @@ export const isTransientProviderError = (error: unknown) => {
   if (error instanceof TypeError || error instanceof SyntaxError) return true;
   const name = (error as { name?: unknown } | null)?.name;
   if (name === 'AbortError' || name === 'TimeoutError' || name === 'NetworkError') return true;
-  const status = Number((error as { status?: unknown } | null)?.status);
-  const fromMessage = /\((\d{3})\)/.exec(error instanceof Error ? error.message : '')?.[1];
-  const code = Number.isFinite(status) && status > 0 ? status : Number(fromMessage);
+  const code = errorStatus(error);
   return code === 408 || code === 425 || code === 429 || code >= 500;
 };
 
@@ -68,3 +66,28 @@ export const waitRanOut = (provider: TaskProvider, label: string, taskId: string
   taskId,
   provider,
 );
+
+/**
+ * Jobs a provider service started, for whoever keeps the pending list (App). Services announce a
+ * job when the provider accepts it and when the wait for it ends: `kept` means it may still finish
+ * there (TaskStillRunningError), so it stays to be collected; otherwise it is dropped (delivered
+ * or failed). Used for providers whose jobs are started from many places without a shot to put
+ * them on (fal, review 4, #15).
+ */
+export type ProviderJobEvent =
+  | { type: 'started'; task: RunwayPendingTask }
+  | { type: 'ended'; taskId: string; kept: boolean };
+
+const jobListeners = new Set<(event: ProviderJobEvent) => void>();
+
+export const providerJobs = {
+  emit: (event: ProviderJobEvent) => { jobListeners.forEach((listener) => listener(event)); },
+  subscribe: (listener: (event: ProviderJobEvent) => void) => { jobListeners.add(listener); return () => { jobListeners.delete(listener); }; },
+};
+
+/** HTTP status read from an error's `status` or a "(NNN)" in its message. */
+export const errorStatus = (error: unknown) => {
+  const status = Number((error as { status?: unknown } | null)?.status);
+  if (Number.isFinite(status) && status > 0) return status;
+  return Number(/\((\d{3})\)/.exec(error instanceof Error ? error.message : '')?.[1]) || 0;
+};

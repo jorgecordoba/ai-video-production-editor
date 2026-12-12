@@ -39,7 +39,7 @@ export const runwayApiReadiness = (modelId: string): { detail: string; state: 'r
  * fails (network, disk, permissions) never discards it: the result keeps its Runway URL, which
  * still works for a while, and project saves store it as a file (or keep it pending) from there.
  */
-export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | null, onStatus?: (message: string) => void): Promise<MediaItem> => {
+export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | null, onStatus?: (message: string) => void, providerName = 'Runway'): Promise<MediaItem> => {
   try {
     if (projectPath) {
       const collected = await collectMediaIntoProject({ folderPath: projectPath, item });
@@ -50,8 +50,8 @@ export const keepRunwayVideo = async (item: MediaItem, projectPath?: string | nu
     return { ...item, url: URL.createObjectURL(await response.blob()) };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
-    console.warn('[runway] could not copy the result; keeping its Runway URL', reason);
-    onStatus?.(`Could not copy the Runway result into the project yet (${reason}); it stays linked to Runway and is saved with the project.`);
+    console.warn(`[${providerName}] could not copy the result; keeping its provider URL`, reason);
+    onStatus?.(`Could not copy the ${providerName} result into the project yet (${reason}); it stays linked to ${providerName} and is saved with the project.`);
     return item;
   }
 };
@@ -77,9 +77,17 @@ export const enhanceRunwayDraftTask = async (
   return keepRunwayVideo(enhanced, projectPath, onStatus);
 };
 
-/** Collect a task started earlier and keep a copy, as generating or enhancing would. */
-export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> =>
-  keepRunwayVideo(await collectRunwayTask(pending, onStatus), projectPath, onStatus);
+/**
+ * Collect a task started earlier and keep a copy, as generating or enhancing would. fal jobs are
+ * asked from fal (review 4, #15); falAiService is loaded only then.
+ */
+export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
+  if (pending.provider === 'fal') {
+    const { collectFalVideoJob } = await import('./falAiService');
+    return keepRunwayVideo(await collectFalVideoJob(pending, onStatus), projectPath, onStatus, 'fal');
+  }
+  return keepRunwayVideo(await collectRunwayTask(pending, onStatus), projectPath, onStatus);
+};
 
 /** Enhance a finished Seedance draft to 1080p (billed separately) and keep a copy. */
 export const enhanceRunwayDraft = (item: MediaItem, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> =>

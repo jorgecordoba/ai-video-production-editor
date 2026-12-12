@@ -66,7 +66,7 @@ import {
     TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
-import { carryRunwayPendingTasks } from './utils/runwayPendingTasks';
+import { carryRunwayPendingTasks, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
 import { buildRunwayTaskJournal } from './utils/runwayTaskJournal';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers } from './utils/shotEditing';
@@ -1084,6 +1084,12 @@ function App() {
     const [costSettings, setCostSettings] = useState<CostSettings>(DEFAULT_COST_SETTINGS);
     // Runway tasks started in the Video workspace whose result is not collected yet.
     const [videoRunwayPendingTasks, setVideoRunwayPendingTasks] = useState<RunwayPendingTask[]>([]);
+    // fal video jobs, from any workspace, go to the Video tasks list while they run, and stay
+    // there to be collected if the app stops waiting for them (review 4, #15).
+    useEffect(() => trackProviderJobs({
+        add: (task) => setVideoRunwayPendingTasks((prev) => withPendingTask(prev, task)),
+        remove: (taskId) => setVideoRunwayPendingTasks((prev) => withoutPendingTask(prev, taskId)),
+    }), []);
     const [waveformCache, setWaveformCache] = useState<WaveformCache>({});
     const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
     const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);

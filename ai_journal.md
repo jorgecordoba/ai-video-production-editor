@@ -1382,3 +1382,29 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - New load test `/r15` in `projectServiceTakes.test.ts` (both files, provider kept, legacy deleted once).
   - npm test: 1479 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **Observation (not changed):** `corsproxy.io` is still used by upstream code in falAiService, xaiService, replicateService, falAudioService and moodboardResearchService when not running in Electron (browser build). The key travels to a third party there. It is upstream code (84d4cd4); it could be a later item.
+
+### R4-15 phase 2 (done): fal video jobs are listed while they run and can be collected
+- **Design:** fal is called from many places (Project Hub shots, Make Video, Burst, Compositing, avatars) through about 25 generators, so jobs are not attributed to a shot. Every fal video job (`falTaskKind(model) === 'video'`) is listed in the **Make Video tasks list** (`videoRunwayPendingTasks`, saved with the project and in `pending-tasks.json`). Collect adds the result to the project's media; from there it can be put on a shot.
+- **`providerTasks.ts`:**
+  - `providerJobs` event bus: `started` (with the pending task) and `ended` (`kept` = TaskStillRunningError and not cancelled by the user);
+  - `errorStatus`.
+- **`falAiService`:**
+  - `runFalQueue` announces a video job when fal accepts it (`onQueued` now also gets `requestId`, `statusUrl` and `responseUrl`), and announces `ended` on success, failure or cancel.
+  - `falQueueGet` (own key, or the hosted proxy without one).
+  - `collectFalVideoJob(pending)` asks for the status, then the result, and takes the video with `collectFalVideoUrls`. It records usage like a generation.
+    - Kept (TaskStillRunningError): still running, network or 5xx failure, 401 or any other check failure.
+    - Dropped (plain error): FAILED/ERROR/CANCELED, 404/410 (expired), or no video in the result.
+- **`runwayPendingTasks.trackProviderJobs(store)`:** adds and marks in flight on `started`; on `ended` releases, and removes unless kept. App subscribes once and feeds the Video tasks list.
+- **`runwayVideoModels.collectRunwayTaskResult`:** routes `provider: 'fal'` to `collectFalVideoJob`. It uses a dynamic import so node tests of runwayVideoModels don't load falAiService. `keepRunwayVideo` takes the provider name for its messages.
+- **`useRunwayVideo`:** collect and forget messages name the provider.
+- **Tests:**
+  - `providerTaskWait.test.ts` +3. The esbuild bundle now shares the real `providerTasks.ts` through a plugin that marks it external, so the test can listen to job events. The tests cover announce/ended/kept, image jobs not tracked, and collect (completed, kept cases, dropped cases).
+  - `runwayPendingTasks.test.ts` +1 (`trackProviderJobs`).
+  - npm test: 1483 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **E2E** (fake job events through `/src/services/providerTasks.ts`, no fal call):
+  - `pending-tasks.json` got the fal task with provider, model and statusUrl;
+  - Make Video showed "fal task not collected … Collect Forget", and a second job "fal task running" without buttons;
+  - a delivered job left the list;
+  - Forget emptied the list and the journal.
+  - Collect itself was not clicked (it would ask fal). The E2E project was left clean.
+- **Next (phase 3, one commit each, asking first):** Higgsfield, BytePlus, MachGen, xAI, MAGI-2, then Replicate/Veo/LTX.

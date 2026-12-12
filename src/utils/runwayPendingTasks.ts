@@ -1,5 +1,5 @@
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
-import { TaskStillRunningError } from '../services/providerTasks.ts';
+import { providerJobs, TaskStillRunningError } from '../services/providerTasks.ts';
 import { withVideoVersion } from './shotTakes.ts';
 
 /**
@@ -39,6 +39,23 @@ export const runwayTasksInFlight = {
   /** Changes whenever the set changes (for useSyncExternalStore). */
   version: () => inFlightVersion,
 };
+
+/**
+ * Keep the jobs provider services announce (fal, review 4, #15) in a pending list: added and marked
+ * in flight when the provider accepts them, released when the wait ends, and dropped unless the
+ * app stopped waiting for a job that may still finish (then Collect is offered). Returns the
+ * unsubscribe function.
+ */
+export const trackProviderJobs = (store: { add: (task: RunwayPendingTask) => void; remove: (taskId: string) => void }) =>
+  providerJobs.subscribe((event) => {
+    if (event.type === 'started') {
+      runwayTasksInFlight.add(event.task.taskId);
+      store.add(event.task);
+      return;
+    }
+    runwayTasksInFlight.delete(event.taskId);
+    if (!event.kept) store.remove(event.taskId);
+  });
 
 /**
  * Run a Runway task and keep it recorded while its result is unknown: added as soon as Runway
