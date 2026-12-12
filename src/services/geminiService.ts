@@ -6,6 +6,7 @@ import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmSe
 import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, AudioScoreRequest, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, AudioPsychoacousticsResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
+import { geminiVeoShutdownMessage, isGeminiVeoModel } from '../utils/geminiVeo';
 import { batchDirectorChunks, orderDirectorShots, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
 import type { DirectorSceneChunk } from '../utils/directorScenes';
 import { DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING, DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE } from '../utils/directorAgent';
@@ -613,7 +614,11 @@ export const generateVideoWithVeo = (
     referenceImage?: { base64: string; mimeType: string; },
     model: string = 'veo-3.1-fast-generate-preview'
 ): Promise<MediaItem> =>
-    trackTask({ label: model.includes('fast') ? 'Veo 3.1 Fast' : 'Veo 3.1', kind: 'video', provider: 'gemini', estimatedMs: 150_000, message: 'Generating…' }, (task) =>
+    // Google shut Veo down in the Gemini API (review 4, L9): stop before any request, so nothing is
+    // charged; through Replicate the same ids still work.
+    !shouldUseReplicateForGoogleModels() && isGeminiVeoModel(model)
+        ? Promise.reject(new Error(geminiVeoShutdownMessage(model)))
+        : trackTask({ label: model.includes('fast') ? 'Veo 3.1 Fast' : 'Veo 3.1', kind: 'video', provider: 'gemini', estimatedMs: 150_000, message: 'Generating…' }, (task) =>
         generateVideoWithVeoInner(prompt, (message) => { task.update({ message }); onProgress(message); }, aspectRatio, referenceImage, model));
 
 export const generateImageWithNano = async (

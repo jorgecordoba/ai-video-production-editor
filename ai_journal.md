@@ -1140,6 +1140,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L8: upstream:
   - saving into a folder that holds another project overwrites it, and the `.bak` is a copy of the new file;
   - a load with duplicate numbers renumbers every shot.
+- [x] R4-L9: Veo through the Gemini API was shut down by Google; the app still offered it and Auto picked it.
 
 **Test gaps noted:**
 - no tests for the App save queue/session guard, the Filming wiring, `useRunwayVideo`, `keepRunwayVideo`, `waitForRunwayVoice`, `local-agents.js`, or non-take assets in save;
@@ -1704,3 +1705,28 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - `shotEditing.test.ts` +1.
   - npm test: 1537 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **App check:** the main process was rebuilt and the E2E app booted. Two saves through `window.electron.project.saveProject` into a scratch folder left `project.json` = second and `project.backup.json` = first. The confirmation dialogs were not clicked through in the app.
+
+### R4-L9 (done): Veo through the Gemini API stops before any request; Auto no longer picks it there
+- **Google's docs (2026-12-13; ai.google.dev now redirects to aistudio.google.com/docs):**
+  - the deprecations page lists `veo-3.1-generate-preview`, `veo-3.1-fast-generate-preview` and `veo-3.1-lite-generate-preview` as shut down on October 22, 2026, replacement `gemini-omni-1.2-flash`;
+  - `veo-3.0-*-001` and `veo-2.0-generate-001` were shut down on June 30, 2026, and the Veo 3.0 previews on November 12, 2025;
+  - Gemini Omni Flash uses the Interactions API (`POST /v1beta/interactions`, `response_format`), so it is not a model-id swap.
+- **What the app did:** Project Hub (toolbar default `veo-3.1-fast-generate-preview`), Video Generation, Nodes, the Smart Fill and "Generate Video (Veo)" tools and the agents all called the shut-down ids through the Gemini API. Auto (Project Hub) ranked Veo first for dialogue, animal, environment, architecture and food shots.
+- **The user chose:** retire now, Gemini Omni Flash later.
+- **Found while doing it:** with "Run Google models via: Replicate" the same ids run as `google/veo-3.1` and `google/veo-3.1-fast` on Replicate. So the options stay, and only the Gemini API route is blocked.
+- **Fix:**
+  - New `src/utils/geminiVeo.ts`: `isGeminiVeoModel`, `geminiVeoShutdownMessage`, `geminiVeoAvailable`, `withoutShutDownVeo`.
+  - `geminiService.generateVideoWithVeo` rejects before any request (and before a task is created) when Google models do not run through Replicate. The message says nothing was sent or charged, and how to switch to Replicate. Every Veo caller goes through it.
+  - Project Hub:
+    - Auto leaves Veo out unless Google runs through Replicate;
+    - the toolbar default is now Auto;
+    - the Veo option descriptions say they need Replicate;
+    - "Film all" skips a Veo shot with that reason (`filmingBlocker` gets `veoUnavailable`).
+  - The Settings hint under "Run Google models via" says Veo needs Replicate.
+- **Not changed:** the cost rates keep the Veo rows (old ledger entries). Video Generation's Auto never ranked its `veo`/`veo-fast` ids, so it needed no change. A saved toolbar or shot preference that names Veo stays; it gets the message when filmed.
+- **Later:** Gemini Omni Flash through the Interactions API.
+- **Tests:**
+  - `geminiVeo.test.ts` (2);
+  - `filmingBlocker.test.ts` +1.
+  - npm test: 1540 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **App check:** in the E2E app, with the Google route set to Gemini, `generateVideoWithVeo(…, 'veo-3.1-fast-generate-preview')` rejected with the message and made no request to Google; the route setting was restored afterwards. The Replicate route was not run, because it is paid.

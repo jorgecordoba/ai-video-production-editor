@@ -84,7 +84,8 @@ import { pickImageModel, pickVideoModel } from '../utils/modelAutoSelect';
 import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFromText, getWorldAssetUrls, hasWorldLabsApiKey, MarbleModel } from '../services/worldLabsService';
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
-import { isReplicateGoogleProvider } from '../services/googleModelProvider';
+import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
+import { withoutShutDownVeo } from '../utils/geminiVeo';
 import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
@@ -1027,9 +1028,9 @@ const FILMING_VIDEO_MODELS: FilmingVideoModel[] = [
 ];
 
 const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string; provider: string; icon?: string; goodFor?: string; badge?: string }> = [
-    { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue, Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
-    { id: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast', provider: 'Google', icon: logoGemini, goodFor: 'Fast cinematic video with audio generation' },
-    { id: 'veo-3.1-generate-preview', label: 'Veo 3.1 (High Quality)', provider: 'Google', icon: logoGemini, goodFor: 'Highest quality cinematic video with audio' },
+    { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue (when Google models run through Replicate), Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
+    { id: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast', provider: 'Google', icon: logoGemini, goodFor: 'Fast cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
+    { id: 'veo-3.1-generate-preview', label: 'Veo 3.1 (High Quality)', provider: 'Google', icon: logoGemini, goodFor: 'Highest quality cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
     { id: 'grok-imagine-video', label: 'Grok Imagine (Text)', provider: 'xAI', icon: logoGrok, goodFor: 'Creative text-to-video generation' },
     { id: 'seedance-1.5-pro', label: 'Seedance 1.5 Pro', provider: 'Bytedance', icon: logoBytedance, goodFor: 'Fluid motion and dance choreography' },
     { id: 'seedance-2.0-fal', label: 'Seedance 2.0 I2V (FAL)', provider: 'FAL', icon: logoBytedance, goodFor: 'Image-to-video with optional end frame and synced audio', badge: '⭐ Recommended' },
@@ -4423,7 +4424,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [isStoryboardModelDropdownOpen, setIsStoryboardModelDropdownOpen] = useState(false);
     const [isFilmingModelDropdownOpen, setIsFilmingModelDropdownOpen] = useState(false);
     const [marketingImageModel, setMarketingImageModel] = useState<MarketingImageModel>(() => storedUiPrefs.marketingImageModel || 'nano-banana-pro');
-    const [videoModel, setVideoModel] = useState<FilmingVideoModel>(() => storedUiPrefs.videoModel || 'veo-3.1-fast-generate-preview');
+    const [videoModel, setVideoModel] = useState<FilmingVideoModel>(() => storedUiPrefs.videoModel || 'auto');
     const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
     const [ltxAspectRatio, setLtxAspectRatio] = useState<'16:9' | '9:16'>('16:9');
     const [ltxResolution, setLtxResolution] = useState<'1080p' | '2k' | '4k'>('1080p');
@@ -13324,7 +13325,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         hasStartFrame: Boolean(referencePayload),
                         referenceCount: seedanceOmniImagePayloads.length,
                         durationSeconds: normalizedDurationSeconds,
-                    }, FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), 'seedance-2.5-i2v-fal').model
+                    }, withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()), 'seedance-2.5-i2v-fal').model
                     : videoModel;
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
                 if (isRunwayVideoModel(activeVideoModel)) {
@@ -14206,6 +14207,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             burstReferenceModels: BURST_REFERENCE_VIDEO_MODELS,
             hasMotionReference: Boolean(shot.motionReferenceUrl),
             canAutoResolveMotionReference: canAutoResolveFilmingMotionReference(shot),
+            veoUnavailable: !isReplicateGoogleProvider(),
         });
     };
 

@@ -4,6 +4,8 @@
  * Advanced window. Pure, so the render path and the window share one definition.
  */
 
+import { isGeminiVeoModel } from './geminiVeo.ts';
+
 export type FilmingModelSettings = {
   videoModel: string;
   durationSeconds: number;
@@ -205,8 +207,11 @@ export const filmingBlocker = (input: {
   burstReferenceModels: readonly string[];
   hasMotionReference: boolean;
   canAutoResolveMotionReference: boolean;
+  /** Google models do not run through Replicate, so Veo cannot run (review 4, L9). */
+  veoUnavailable?: boolean;
 }): string | null => {
   const { model, modelLabel, settings } = input;
+  if (input.veoUnavailable && isGeminiVeoModel(model)) return `${modelLabel} needs Google models set to run through Replicate (Google shut Veo down in the Gemini API)`;
   const flags = filmingModelFlags(model, settings);
   if (flags.requiresShotAudio && !input.hasVoiceover) return `${modelLabel} needs a voiceover audio track`;
   const burstFromReferences = !input.hasStartFrame && input.burstReferenceCount > 0;

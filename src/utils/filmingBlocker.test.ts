@@ -42,3 +42,9 @@ test('motion-reference models need a reference video unless one can be found aut
   assert.equal(filmingBlocker({ ...base, model: 'kling-o3-pro-fal' }), null);
   assert.match(filmingBlocker({ ...base, model: 'kling-o3-pro-fal', settings: { ...base.settings, klingUseReferenceVideoForO3: true } }) || '', /reference video/);
 });
+
+test('Veo is skipped with its reason when Google models do not run through Replicate (review 4, L9)', () => {
+  assert.match(filmingBlocker({ ...base, model: 'veo-3.1-fast-generate-preview', veoUnavailable: true }) || '', /Replicate/);
+  assert.equal(filmingBlocker({ ...base, model: 'veo-3.1-fast-generate-preview', veoUnavailable: false }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal', veoUnavailable: true }), null);
+});

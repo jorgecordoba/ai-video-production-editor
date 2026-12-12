@@ -525,7 +525,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             <option value="gemini">Gemini (AI Studio)</option>
                             <option value="replicate">Replicate</option>
                         </select>
-                        <span className="pk-hint" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>Replicate makes Gemini 3 Pro + Veo work without a Gemini key.</span>
+                        <span className="pk-hint" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>Replicate makes Gemini 3 Pro + Veo work without a Gemini key. Veo needs Replicate: Google shut it down in the Gemini API on October 22, 2026.</span>
                     </label>
                 )}
             </div>
