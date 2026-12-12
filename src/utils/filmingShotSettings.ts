@@ -188,3 +188,34 @@ export const filmingSettingControls = (model: string, runwayResolutions: string[
   }
   return [];
 };
+
+/**
+ * Why a shot cannot be filmed with its own model and settings (its override, else the toolbar's),
+ * or null when it can. "Film all" checks every shot with this instead of the toolbar model, so a
+ * per-shot override is honoured and a shot that cannot be filmed is skipped with its reason
+ * (review 4, #17). Mirrors the checks at the start of filming one shot.
+ */
+export const filmingBlocker = (input: {
+  model: string;
+  modelLabel: string;
+  settings: Pick<FilmingModelSettings, 'runwayImageMode' | 'klingUseReferenceVideoForO3'>;
+  hasVoiceover: boolean;
+  hasStartFrame: boolean;
+  burstReferenceCount: number;
+  burstReferenceModels: readonly string[];
+  hasMotionReference: boolean;
+  canAutoResolveMotionReference: boolean;
+}): string | null => {
+  const { model, modelLabel, settings } = input;
+  const flags = filmingModelFlags(model, settings);
+  if (flags.requiresShotAudio && !input.hasVoiceover) return `${modelLabel} needs a voiceover audio track`;
+  const burstFromReferences = !input.hasStartFrame && input.burstReferenceCount > 0;
+  if (burstFromReferences && !input.burstReferenceModels.includes(model) && flags.referenceImageLimit === 0) {
+    return `its Burst Frame has no start frame and ${modelLabel} cannot film from references`;
+  }
+  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.referenceImageLimit > 0));
+  if (needsFrame && !input.hasStartFrame && !burstFromReferences) return 'no storyboard or start frame';
+  const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);
+  if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;
+  return null;
+};

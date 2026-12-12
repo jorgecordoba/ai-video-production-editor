@@ -7,7 +7,7 @@ import { registerLiveCommands } from '../mcp/liveCommands';
 import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
-import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
+import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
@@ -14191,105 +14191,101 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
+    /** Why a shot cannot be filmed with its own model (its override, else the toolbar's); see filmingBlocker. */
+    const shotFilmingBlocker = (shot: ShotPrompt) => {
+        const filming = resolveShotFilmingSettings(shot);
+        const model = filming.videoModel;
+        const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
+        return filmingBlocker({
+            model,
+            modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
+            settings: filming,
+            hasVoiceover: Boolean(shot.voiceoverUrl),
+            hasStartFrame: Boolean(resolveShotStartFrameUrl(shot)),
+            burstReferenceCount: burstReferences.length,
+            burstReferenceModels: BURST_REFERENCE_VIDEO_MODELS,
+            hasMotionReference: Boolean(shot.motionReferenceUrl),
+            canAutoResolveMotionReference: canAutoResolveFilmingMotionReference(shot),
+        });
+    };
+
+    /**
+     * Film shots one after another, each with its own model. Shots that cannot be filmed are left
+     * out with their reason, a shot that fails does not stop the others, and the outcome is shown
+     * (review 4, #17: the batch used the toolbar model for every check and stopped silently).
+     */
+    const filmShotsInTurn = async (candidates: ShotPrompt[], loadingMessage: string, nothingReady: string) => {
+        const blocked = candidates.map((shot) => ({ shot, reason: shotFilmingBlocker(shot) })).filter((entry) => entry.reason);
+        const filmable = candidates.filter((shot) => !blocked.some((entry) => entry.shot === shot));
+        // A shot whose Runway take is paid but not collected is not filmed (and paid) again.
+        const { ready: readyShots, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(filmable);
+        const notes = [
+            ...blocked.map((entry) => `Shot ${formatShotLabel(entry.shot)}: ${entry.reason}.`),
+            ...uncollectedShots.map((entry) => `Shot ${formatShotLabel(entry)}: a Runway take is paid for but not collected yet (use Collect on the shot).`),
+        ];
+        const skippedNote = notes.length ? ` Skipped: ${notes.join(' ')}` : '';
+        if (readyShots.length === 0) {
+            const message = `${nothingReady}${skippedNote}`;
+            setError(message);
+            return { generatedCount: 0, error: message };
+        }
+        if (skippedNote) pushUiStatus(skippedNote.trim());
+
+        setIsLoading(loadingMessage);
+        let generatedCount = 0;
+        const failures: string[] = [];
+        try {
+            for (const shot of readyShots) {
+                try {
+                    await handleGenerateShotVideo(shot.shot);
+                    generatedCount += 1;
+                } catch (e) {
+                    console.error(`Filming shot ${shot.shot} failed`, e);
+                    const reason = e instanceof Error ? e.message : String(e);
+                    failures.push(`Shot ${formatShotLabel(shot)}: ${reason}`);
+                    // Cancelled from the Activity center: the user wants the batch to stop, not to pay for the next shots.
+                    if (reason === 'Cancelled.' || (e as { name?: string } | null)?.name === 'AbortError') {
+                        failures.push('The rest of the batch was stopped.');
+                        break;
+                    }
+                }
+            }
+        } finally {
+            setIsLoading(false);
+        }
+        if (failures.length || skippedNote) {
+            const message = `Filmed ${generatedCount} of ${readyShots.length + notes.length} shots.${failures.length ? ` Failed: ${failures.join(' ')}` : ''}${skippedNote}`;
+            setError(message);
+            return { generatedCount, error: message };
+        }
+        return { generatedCount };
+    };
+
     const handleGenerateAllVideos = async (shots?: ShotPrompt[]) => {
-        const requiresStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
         const sourceShots = shots ?? shotPrompts;
         if (sourceShots.length === 0) {
             const message = 'No shots match the selected director persona.';
             setError(message);
             return { generatedCount: 0, error: message };
         }
-        const unfilmedShots = requiresStoryboardFrame
-            ? sourceShots.filter(s => (s.imageUrl || s.startFrameUrl) && !s.videoUrl)
-            : sourceShots.filter(s => !s.videoUrl);
-        // A shot whose Runway take is paid but not collected is not filmed (and paid) again.
-        const { ready: readyShots, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(unfilmedShots);
-        const uncollectedNote = uncollectedShots.length
-            ? ` Skipped ${uncollectedShots.map((entry) => formatShotLabel(entry)).join(', ')}: a Runway take is paid for but not collected yet (use Collect on the shot).`
-            : '';
-        if (uncollectedNote) pushUiStatus(uncollectedNote.trim());
-        if (readyShots.length === 0) {
-            const hasVideos = sourceShots.some(s => s.videoUrl);
-            const message = (uncollectedShots.length
-                ? 'Nothing new to film.'
-                : hasVideos
-                    ? "All ready shots have already been filmed."
-                    : (requiresStoryboardFrame ? "No storyboard or start frames to film." : "No shots available to film.")) + uncollectedNote;
+        const unfilmedShots = sourceShots.filter((shot) => !shot.videoUrl);
+        if (unfilmedShots.length === 0) {
+            const message = 'All shots have already been filmed.';
             setError(message);
             return { generatedCount: 0, error: message };
         }
-        if (videoModel === 'kling-v2.6-motion-control' && readyShots.some(s => !s.motionReferenceUrl && !canAutoResolveFilmingMotionReference(s))) {
-            const message = "Kling Motion Control requires a reference video for each shot.";
-            setError(message);
-            return { generatedCount: 0, error: message };
-        }
-        if (videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3 && readyShots.some(s => !s.motionReferenceUrl && !canAutoResolveFilmingMotionReference(s))) {
-            const message = "Kling O3 reference mode requires a reference video for each shot.";
-            setError(message);
-            return { generatedCount: 0, error: message };
-        }
-        if (requiresShotAudio && readyShots.some(s => !s.voiceoverUrl)) {
-            const message = `${FILMING_VIDEO_MODEL_OPTIONS.find(option => option.id === videoModel)?.label || 'This model'} requires a voiceover audio track for each shot.`;
-            setError(message);
-            return { generatedCount: 0, error: message };
-        }
-
-        setIsLoading("Production in progress... Filming scenes sequentially.");
-
-        // We iterate and wait to avoid overwhelming the API if rate limits exist,
-        // but also to provide progress updates.
-        let generatedCount = 0;
-        for (const shot of readyShots) {
-            try {
-                await handleGenerateShotVideo(shot.shot);
-                generatedCount += 1;
-            } catch (e) {
-                console.error("Batch filming interrupted", e);
-                break;
-            }
-        }
-        setIsLoading(false);
-        return { generatedCount };
+        return filmShotsInTurn(unfilmedShots, 'Production in progress... Filming scenes sequentially.', 'Nothing to film.');
     };
 
     const handleRefilmContinuityPriorityShots = async (shots?: ShotPrompt[]) => {
         const sourceShots = shots ?? continuityPriorityQueue;
-        const requiresStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
-        let readyShots = sourceShots.filter((shot) => {
-            if (!shot.continuityReview || shot.continuityReview.status === 'aligned') return false;
-            const hasAudio = !requiresShotAudio || Boolean(shot.voiceoverUrl);
-            const hasMotionRef = videoModel !== 'kling-v2.6-motion-control'
-                && !(videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
-                ? true
-                : Boolean(shot.motionReferenceUrl) || canAutoResolveFilmingMotionReference(shot);
-            const hasFrame = requiresStoryboardFrame ? Boolean(shot.imageUrl || shot.startFrameUrl) : true;
-            return hasFrame && hasAudio && hasMotionRef;
-        });
-
-        const { waiting: uncollectedRefilm } = splitShotsWithUncollectedTakes(readyShots);
-        if (uncollectedRefilm.length) {
-            pushUiStatus(`Skipped ${uncollectedRefilm.map((entry) => formatShotLabel(entry)).join(', ')}: a Runway take is paid for but not collected yet (use Collect on the shot).`);
-            readyShots = readyShots.filter((shot) => !uncollectedRefilm.includes(shot));
-        }
-        if (readyShots.length === 0) {
+        const candidates = sourceShots.filter((shot) => shot.continuityReview && shot.continuityReview.status !== 'aligned');
+        if (candidates.length === 0) {
             const message = 'No continuity-priority shots are ready for re-filming.';
             setError(message);
             return { generatedCount: 0, error: message };
         }
-
-        setIsLoading(`Re-filming ${readyShots.length} continuity-priority shots...`);
-        let generatedCount = 0;
-        for (const shot of readyShots) {
-            try {
-                await handleGenerateShotVideo(shot.shot);
-                generatedCount += 1;
-            } catch (error) {
-                console.error('Continuity re-film queue interrupted', error);
-                break;
-            }
-        }
-        setIsLoading(false);
-        return { generatedCount };
+        return filmShotsInTurn(candidates, `Re-filming ${candidates.length} continuity-priority shots...`, 'No continuity-priority shots are ready for re-filming.');
     };
 
     const handleExportRoughCut = () => {

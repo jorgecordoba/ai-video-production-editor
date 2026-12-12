@@ -1,0 +1,44 @@
+/**
+ * Review 4, #17: "Film all" checks every shot with its own model (override, else toolbar) and
+ * skips one that cannot be filmed with its reason, instead of the toolbar model deciding for all.
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { filmingBlocker } from './filmingShotSettings.ts';
+
+const base = {
+  modelLabel: 'Model',
+  settings: { runwayImageMode: 'keyframes' as const, klingUseReferenceVideoForO3: false },
+  hasVoiceover: false,
+  hasStartFrame: true,
+  burstReferenceCount: 0,
+  burstReferenceModels: ['seedance-2.5-omni-fal'],
+  hasMotionReference: false,
+  canAutoResolveMotionReference: false,
+};
+
+test('an audio-driven override needs a voiceover; other shots of the batch are not blocked by it', () => {
+  assert.match(filmingBlocker({ ...base, model: 'aurora-fal' }) || '', /voiceover/);
+  assert.equal(filmingBlocker({ ...base, model: 'aurora-fal', hasVoiceover: true }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal' }), null, 'a shot on an image model needs no voiceover even if the toolbar model does');
+});
+
+test('frames: image models need one, text-only models and Runway reference mode do not', () => {
+  assert.match(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal', hasStartFrame: false }) || '', /start frame/);
+  assert.equal(filmingBlocker({ ...base, model: 'grok-imagine-video', hasStartFrame: false }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', hasStartFrame: false, settings: { ...base.settings, runwayImageMode: 'references' } }), null);
+  assert.match(filmingBlocker({ ...base, model: 'runway-seedance25', hasStartFrame: false }) || '', /start frame/, 'keyframe mode needs a frame');
+});
+
+test('a references-only Burst Frame needs a model that films from references', () => {
+  const burst = { ...base, hasStartFrame: false, burstReferenceCount: 2 };
+  assert.equal(filmingBlocker({ ...burst, model: 'seedance-2.5-omni-fal' }), null);
+  assert.match(filmingBlocker({ ...burst, model: 'kling-v3-pro-i2v-fal' }) || '', /Burst Frame/);
+});
+
+test('motion-reference models need a reference video unless one can be found automatically', () => {
+  assert.match(filmingBlocker({ ...base, model: 'kling-v2.6-motion-control' }) || '', /reference video/);
+  assert.equal(filmingBlocker({ ...base, model: 'kling-v2.6-motion-control', canAutoResolveMotionReference: true }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'kling-o3-pro-fal' }), null);
+  assert.match(filmingBlocker({ ...base, model: 'kling-o3-pro-fal', settings: { ...base.settings, klingUseReferenceVideoForO3: true } }) || '', /reference video/);
+});

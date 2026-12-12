@@ -1125,7 +1125,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-16: opening another project while a shot films: results are applied by shot number to the other project.
 
 **Medium: other**
-- [ ] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
+- [x] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
 - [ ] R4-18: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
 - [ ] R4-19: text steps have no idle timeout and no cancel.
 
@@ -1513,3 +1513,20 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - Reopening showed the task on shot 3.
   - Cleaned up afterwards: project.json had no fake ids, the journal was removed, and no E2E Electron is left.
 - **Known limit:** a provider job (fal etc.) *accepted* in the second or so between submit and acceptance, after a switch, is announced through `providerJobs` to the open project's Video list. Rare; not handled.
+
+### R4-17 (done): "Film all" uses each shot's own model and reports what it skipped or failed
+- **Verified by code trace:**
+  - `handleGenerateAllVideos` and `handleRefilmContinuityPriorityShots` filtered and validated with the *toolbar* model (`isTextOnlyVideoModel`, `requiresShotAudio`, Kling motion and O3 reference checks), while `handleGenerateShotVideo` films with `resolveShotFilmingSettings(shot)` (the shot's override).
+  - A voiceover-needing toolbar model blocked the whole batch, even for shots overridden to image models.
+  - A voiceover-needing override threw inside the loop, which did `break` with only a `console.error`: the batch stopped silently.
+  - A shot without a frame under a frame-needing override returned early and was counted as filmed.
+- **Fix:**
+  - New pure `filmingBlocker(...)` in `utils/filmingShotSettings.ts`, mirroring the checks at the start of `handleGenerateShotVideo`: voiceover, references-only Burst Frame, storyboard/start frame, motion reference.
+  - In Project Hub, `shotFilmingBlocker(shot)` resolves the shot's settings, and the shared `filmShotsInTurn(candidates, …)` does the rest:
+    - skips blocked shots and uncollected Runway takes, each with its reason;
+    - films the others one by one;
+    - **continues after a failed shot**, but stops when the error is the user's cancel ("Cancelled." / AbortError);
+    - ends with a message such as "Filmed X of N shots. Failed: … Skipped: …", returned to agent callers as `error`.
+  - Both batch handlers use it.
+- **Tests:** `src/utils/filmingBlocker.test.ts` (4). npm test: 1502 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **No E2E:** "Film all" on a filmable shot starts paid generations. The user should try it with mixed per-shot overrides.
