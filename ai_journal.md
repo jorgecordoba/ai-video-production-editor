@@ -1134,7 +1134,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L2: `project_upsert_shots` accepts shot 2.5 or 5000.
 - [x] R4-L3: the SDK embed passes no high-water mark.
 - [x] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
-- [ ] R4-L5: a failed POST always says the task "was not started", even after a network error.
+- [x] R4-L5: a failed POST always says the task "was not started", even after a network error.
 - [ ] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
 - [ ] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
 - [ ] R4-L8: upstream:
@@ -1649,3 +1649,11 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - The modal's now-unused `projectPath` prop was removed, along with the two callers in Project Hub.
   - Preset samples (`generatePresetSample`) are unchanged: they still go to the app's sample cache, as intended.
 - **Tests:** `characterVoiceTestKey.test.ts` (1). npm test: 1523 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-L5 (done): a Runway POST that may have reached Runway no longer says "was not started"
+- **Verified:** `submitRunwayTask` turned every POST failure into "<label> was not started. …", including a lost connection, a 5xx or 504 gateway timeout, or an unreadable 2xx answer. In those cases Runway may have created and charged the task.
+- **Fix (`services/runwayService.ts`):**
+  - New `runwaySubmitMayHaveStarted(error)`. It returns true for a RunwayHttpError of 5xx or 408, and for TypeError (network), SyntaxError (unreadable 2xx), AbortError, TimeoutError and NetworkError.
+  - A 4xx refusal or a request that was never sent (no key, body too large) still says "was not started".
+  - In the uncertain case, `runwaySubmitFailureMessage` says the task may have started and been charged, and asks the user to check the task history in the Runway developer portal before trying again. The public API has no way to list tasks, and without a task id there is nothing to collect.
+- **Tests:** `runwayTaskFlow.test.ts` +2: 503, 504, unreadable 200 and a network error through the real flow, plus the classifier. npm test: 1525 pass / 81 known failures / 1 skipped. tsc: 0 errors.

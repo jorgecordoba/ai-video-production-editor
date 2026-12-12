@@ -286,13 +286,30 @@ export const waitForRunwayTask = async (
   throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: collect it later (Collect, on the shot or in Video) instead of generating it again, so you don't pay twice.`, taskId);
 };
 
+/**
+ * Did a failed POST certainly not start a task? Only when Runway refused it (4xx other than 408)
+ * or it never left the app (no key, body too large). A lost connection, a timeout, a 5xx/408 or
+ * an unreadable 2xx answer may come after Runway created — and charged — the task (review 4, L5).
+ */
+export const runwaySubmitMayHaveStarted = (error: unknown) => {
+  if (error instanceof RunwayHttpError) return error.status >= 500 || error.status === 408;
+  const name = (error as { name?: string } | null)?.name;
+  return error instanceof TypeError || error instanceof SyntaxError || name === 'AbortError' || name === 'TimeoutError' || name === 'NetworkError';
+};
+
+export const runwaySubmitFailureMessage = (label: string, error: unknown) => {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (!runwaySubmitMayHaveStarted(error)) return `${label} was not started. ${reason}`;
+  return `${label}: Runway did not answer clearly (${reason}), so the task may have started and been charged. Check your task history in the Runway developer portal before trying again, so you don't pay twice.`;
+};
+
 /** POST a generation and return its task id; errors say which request Runway refused. */
 const submitRunwayTask = async (label: string, endpoint: string, body: Record<string, unknown>): Promise<string> => {
   let submitted: { id?: unknown } | null;
   try {
     submitted = await runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
   } catch (error) {
-    throw new Error(`${label} was not started. ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(runwaySubmitFailureMessage(label, error));
   }
   if (!submitted?.id) throw new Error(`${label}: Runway accepted the request but returned no task id.`);
   return String(submitted.id);

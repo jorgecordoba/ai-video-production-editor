@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
@@ -337,4 +337,38 @@ test('credits Runway charges for a failed or cancelled task are recorded (review
   } finally {
     unsubscribe();
   }
+});
+
+// Review 4, L5: only a refused or never-sent request is certainly "not started".
+test('a POST that may have reached Runway does not claim the task was not started', async () => {
+  const cases: Array<[string, Response | (() => never)]> = [
+    ['503', json(503, { error: 'Service unavailable' })],
+    ['504', json(504, { error: 'Gateway timeout' })],
+    ['unreadable 200', new Response('<html>oops', { status: 200 })],
+    ['network', () => { throw new TypeError('Failed to fetch'); }],
+  ];
+  for (const [name, submit] of cases) {
+    const fetchMock = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/image_to_video') && init?.method === 'POST') {
+        if (typeof submit === 'function') submit();
+        return submit as Response;
+      }
+      throw new Error(`unexpected ${String(input)}`);
+    };
+    mock.method(globalThis, 'fetch', fetchMock);
+    await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), (error: Error) => {
+      assert.doesNotMatch(error.message, /was not started/, name);
+      assert.match(error.message, /may have started and been charged.*Runway developer portal/, name);
+      return true;
+    });
+    mock.restoreAll();
+  }
+});
+
+test('runwaySubmitMayHaveStarted: refused and never-sent requests are certainly not started', () => {
+  assert.equal(runwaySubmitMayHaveStarted(new RunwayHttpError('bad', 400)), false);
+  assert.equal(runwaySubmitMayHaveStarted(new RunwayHttpError('limit', 429)), false);
+  assert.equal(runwaySubmitMayHaveStarted(new RunwayHttpError('timeout', 408)), true);
+  assert.equal(runwaySubmitMayHaveStarted(new Error('Runway API key missing. Add it in Settings to use Runway.')), false);
+  assert.equal(runwaySubmitMayHaveStarted(Object.assign(new Error('aborted'), { name: 'AbortError' })), true);
 });
