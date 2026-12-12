@@ -158,17 +158,43 @@ export const withoutPendingTask = (tasks: RunwayPendingTask[], taskId: string) =
  * Undo/redo carry (see historyState): a restored shot keeps the pending tasks its current version
  * has, so undo never erases a running task nor brings back one already collected. A shot that
  * only exists in the restored state (undoing a delete) keeps its own.
+ *
+ * A task is held by one shot only (review 4, L1). When the restored state puts a still-pending
+ * task on another shot than the current state does (undoing a merge moved it onto the kept shot),
+ * it goes back to the shot the restored state has it on; before, both shots held it and collecting
+ * it twice recorded the cost twice.
  */
 export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): ShotPrompt[] => {
   const current = new Map(from.map((shot) => [shot.shot, shot.runwayPendingTasks]));
+  const live = new Map<string, RunwayPendingTask>();
+  from.forEach((shot) => shot.runwayPendingTasks?.forEach((task) => { if (!live.has(task.taskId)) live.set(task.taskId, task); }));
+  // Where the restored state has each task (first holder wins).
+  const restoredHolder = new Map<string, number>();
+  to.forEach((shot) => shot.runwayPendingTasks?.forEach((task) => { if (!restoredHolder.has(task.taskId)) restoredHolder.set(task.taskId, shot.shot); }));
+
   let changed = false;
   const next = to.map((shot) => {
-    if (!current.has(shot.shot)) return shot;
-    const tasks = current.get(shot.shot);
-    if (tasks === shot.runwayPendingTasks) return shot;
+    const inCurrent = current.has(shot.shot);
+    const tasks: RunwayPendingTask[] = [];
+    const add = (task: RunwayPendingTask) => { if (!tasks.some((entry) => entry.taskId === task.taskId)) tasks.push(task); };
+    // The current version's tasks, except those the restored state places on another shot.
+    (current.get(shot.shot) || []).forEach((task) => {
+      const holder = restoredHolder.get(task.taskId);
+      if (holder === undefined || holder === shot.shot) add(task);
+    });
+    // The restored version's own tasks: still pending ones (latest copy), and, for a shot only
+    // the restored state has, the ones nothing else holds (undoing a delete brings them back).
+    (shot.runwayPendingTasks || []).forEach((task) => {
+      if (restoredHolder.get(task.taskId) !== shot.shot) return;
+      const pending = live.get(task.taskId);
+      if (pending) add(pending);
+      else if (!inCurrent) add(task);
+    });
+    const before = shot.runwayPendingTasks || [];
+    if (tasks.length === before.length && tasks.every((task, index) => task === before[index])) return shot;
     changed = true;
     const { runwayPendingTasks: _old, ...rest } = shot;
-    return tasks?.length ? { ...rest, runwayPendingTasks: tasks } : rest;
+    return tasks.length ? { ...rest, runwayPendingTasks: tasks } : rest;
   });
   return changed ? next : to;
 };

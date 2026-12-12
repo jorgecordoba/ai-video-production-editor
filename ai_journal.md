@@ -1130,7 +1130,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-19: text steps have no idle timeout and no cancel.
 
 **Low**
-- [ ] R4-L1: undoing a merge leaves one pending task on two shots.
+- [x] R4-L1: undoing a merge leaves one pending task on two shots.
 - [ ] R4-L2: `project_upsert_shots` accepts shot 2.5 or 5000.
 - [ ] R4-L3: the SDK embed passes no high-water mark.
 - [ ] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
@@ -1562,3 +1562,15 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - `agentLlmService.test.ts` +3: task done, Cancel, failed.
   - npm test: 1509 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **No real agent turn was run** (standing rule). The user should try a text step with Codex or Claude Code and cancel it from the Activity center.
+
+### R4-L1 (done): undoing a merge no longer puts one pending task on two shots
+- **Cause:** `carryRunwayPendingTasks` (the undo/redo carry) copied the current tasks onto the restored shots **by shot number**.
+  - After merging 2 into 1, shot 1 holds task t1. On undo, shot 1 got t1 from the current state, and shot 2 kept t1 from the snapshot, because shot 2 does not exist in the current state.
+  - Both shots then showed Collect. Collecting on each downloaded the take twice and recorded the cost twice. The reviewer's repro is `review-notes/runway/task-lifecycle-repros.test.ts` (REPRO C).
+- **Fix (`utils/runwayPendingTasks.ts`):** a task has one holder.
+  - A current task that the restored state places on another shot goes to that shot.
+  - A restored task that is still pending takes its latest copy.
+  - A shot that exists only in the restored state keeps its own tasks, as before (undoing a delete).
+  - Unchanged shots keep their identity.
+- **Tests:** `runwayPendingTasks.test.ts` +3: merge undo and redo, merge then collect then undo, a task started after the snapshot, and delete undo. npm test: 1512 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **Limit (not new):** after merge → collect → undo, the restored shot 2 shows the collected task again, just as undoing a delete already did. The carry cannot tell a collected task from one whose shot was deleted. Collecting it again would download the take again.

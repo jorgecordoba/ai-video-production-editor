@@ -269,3 +269,44 @@ test('provider jobs: listed and in flight while running, kept for Collect only w
   assert.deepEqual(tasks.map((task) => task.taskId), ['b'], 'nothing after unsubscribing');
   runwayTasksInFlight.delete('c');
 });
+
+// Review 4, L1: undoing a merge put the merged-away shot's pending task on both shots.
+const holders = (shots: ShotPrompt[], taskId: string) => shots.filter((entry) => entry.runwayPendingTasks?.some((task) => task.taskId === taskId)).map((entry) => entry.shot);
+
+test('undoing a merge gives the pending task back to its own shot only; redo moves it again', () => {
+  const pending: RunwayPendingTask = { taskId: 'm-1', kind: 'video', label: 'Runway Seedance 2.5', startedAt: '2026-12-12T10:00:00Z', duration: 5 };
+  let history = createHistoryState<ShotPrompt[]>([shot({ shot: 1 }), shot({ shot: 2 })]);
+  history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 2, pending));
+  history = pushHistoryState(history, (prev) => mergeShots(prev, [1, 2]));
+  assert.deepEqual(holders(history.present, 'm-1'), [1]);
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.deepEqual(holders(history.present, 'm-1'), [2], 'back on shot 2, where it was started, and not on shot 1');
+  history = redoHistoryState(history, carryRunwayPendingTasks);
+  assert.deepEqual(holders(history.present, 'm-1'), [1]);
+});
+
+test('undoing a merge after the task was collected does not bring it back on the kept shot', () => {
+  const pending: RunwayPendingTask = { taskId: 'm-2', kind: 'video', label: 'x', startedAt: '2026-12-12T10:00:00Z', duration: 5 };
+  let history = createHistoryState<ShotPrompt[]>([shot({ shot: 1 }), shot({ shot: 2 })]);
+  history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 2, pending));
+  history = pushHistoryState(history, (prev) => mergeShots(prev, [1, 2]));
+  history = replaceHistoryPresent(history, (prev) => removeRunwayPendingTask(prev, 'm-2')); // collected on shot 1
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.deepEqual(holders(history.present, 'm-2').filter((n) => n === 1), [], 'shot 1 never holds it');
+});
+
+test('a task started after the snapshot stays on its shot, and undoing a delete still brings a shot back with its task', () => {
+  const later: RunwayPendingTask = { taskId: 'n-1', kind: 'video', label: 'x', startedAt: '2026-12-12T10:00:00Z', duration: 5 };
+  let history = createHistoryState<ShotPrompt[]>([shot({ shot: 1 }), shot({ shot: 2 })]);
+  history = pushHistoryState(history, (prev) => prev.map((entry) => ({ ...entry, prompt: 'edited' })));
+  history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 1, later));
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.deepEqual(holders(history.present, 'n-1'), [1]);
+
+  const held: RunwayPendingTask = { taskId: 'd-1', kind: 'video', label: 'x', startedAt: '2026-12-12T10:00:00Z', duration: 5 };
+  let deletes = createHistoryState<ShotPrompt[]>([shot({ shot: 1 }), shot({ shot: 2 })]);
+  deletes = replaceHistoryPresent(deletes, (prev) => addRunwayPendingTask(prev, 2, held));
+  deletes = pushHistoryState(deletes, (prev) => prev.filter((entry) => entry.shot !== 2));
+  deletes = undoHistoryState(deletes, carryRunwayPendingTasks);
+  assert.deepEqual(holders(deletes.present, 'd-1'), [2]);
+});
