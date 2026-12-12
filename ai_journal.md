@@ -621,7 +621,7 @@ Reviewer's environment and side notes:
 9. [x] **`filmingReferences` are not saved as project files.** **DONE 2026-12-12, see "Review #9" below.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
 10. [x] **A trailing slash in `folderPath` disables take deduplication.** **DONE 2026-12-12 (fixed by #6's `trimFolderPath`), see "Review #10" below.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
 11. [x] **Collect without a Runway key spins for 20 min.** **DONE 2026-12-12, see "Review #11" below.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
-12. [ ] **Credits charged on FAILED/CANCELLED tasks are not recorded.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
+12. [x] **Credits charged on FAILED/CANCELLED tasks are not recorded.** **DONE 2026-12-12, see "Review #12" below.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
 13. [ ] **Undo/redo interferes with `runwayPendingTasks`.** `ProjectHubWorkspace.tsx` ~13823-13830: Undo during a run erases the pending task, and Undo after completion brings back a banner for a task already collected. Fix: update pending tasks outside the undo history.
 14. [ ] **Three shot-creation paths ignore the highest-ever number, and `highestShotNumberRef` lags a render.** The paths:
    - MCP `storyboard_burst_apply_stills` (`src/mcp/modules/storyboardBurstTools.ts` ~299);
@@ -848,3 +848,11 @@ Reviewer's environment and side notes:
     - errors named AbortError/TimeoutError/NetworkError.
   - Any other error ends the wait at once as `RunwayTaskStillRunningError`, so the task is kept.
 - **Tests:** 2 new in `runwayTaskFlow.test.ts` (20/20; both failed on old code). tsc 0 errors; npm test 1419 pass / 81 known failures / 1 skipped.
+
+### Review #12: credits charged on failed or cancelled Runway tasks are recorded (2026-12-12, main, local, not pushed)
+- **Reproduced in a test:** a FAILED task reporting `cost.credits: 40` recorded nothing, because `waitForRunwayTask` threw before any caller recorded usage.
+- **Fix:**
+  - `waitForRunwayTask` records `credits` (model `credits`, note "failed/cancelled; charged by Runway") when a FAILED or CANCELLED task reports credits > 0, then throws as before.
+  - New opt `usageKind` (default video): Ruby passes `edit`, speech passes `audio`.
+  - Voice creation (`/voices`) reports no task cost; not changed.
+- **Tests:** 1 new in `runwayTaskFlow.test.ts`: a charged failure is recorded; a cancel with 0 credits is not. 21/21; failed on old code. tsc 0 errors; npm test 1420 pass / 81 known failures / 1 skipped.

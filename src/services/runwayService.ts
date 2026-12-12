@@ -233,7 +233,7 @@ const formatWait = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} m
  */
 export const waitForRunwayTask = async (
   taskId: string,
-  opts?: { label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void },
+  opts?: { label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind },
 ): Promise<RunwayTask> => {
   const label = opts?.label || 'Runway task';
   const interval = opts?.pollIntervalMs ?? 5000;
@@ -269,6 +269,10 @@ export const waitForRunwayTask = async (
       continue;
     }
     if (task.status === 'SUCCEEDED') return task;
+    // Runway may bill a task that failed or was cancelled: record what it reports, then throw.
+    if ((task.status === 'FAILED' || task.status === 'CANCELLED') && (task.cost?.credits ?? 0) > 0) {
+      recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: opts?.usageKind ?? 'video', units: task.cost!.credits, unitLabel: 'credit', note: `${label} (${task.status === 'FAILED' ? 'failed' : 'cancelled'}; charged by Runway, task ${taskId})` });
+    }
     if (task.status === 'FAILED') {
       const code = task.failureCode ? ` [${task.failureCode}]` : '';
       throw new Error(`${label} failed on Runway: ${task.failure || 'no reason given'}${code} (task ${taskId}).`);
@@ -304,6 +308,7 @@ const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Pro
   const taskId = await submitRunwayRubyJob(input);
   const task = await waitForRunwayTask(taskId, {
     label: runwayRubyTaskLabel(input),
+    usageKind: 'edit',
     pollIntervalMs: input.pollIntervalMs,
     maxChecks: input.maxChecks,
     onStatus: input.onStatus,
@@ -508,6 +513,7 @@ export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: {
     const task = await waitForRunwayTask(taskId, {
       label: taskLabel,
       pollIntervalMs: 2000,
+      usageKind: 'audio',
       onStatus: (status) => {
         tracked.update({ message: status });
         opts?.onStatus?.(status);

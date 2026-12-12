@@ -315,3 +315,20 @@ test('an unexpected non-network error while polling is not retried for 20 minute
   assert.deepEqual(statuses.filter((status) => /lost contact/.test(status)), []);
   void runway;
 });
+
+test('credits Runway charges for a failed or cancelled task are recorded (review #12)', async () => {
+  const records: Array<{ model?: string; units: number; unitLabel: string; kind: string }> = [];
+  const unsubscribe = subscribeUsage((entry) => records.push(entry));
+  try {
+    const failed = fakeRunway({ states: [{ status: 'FAILED', failure: 'moderation', cost: { credits: 40 } }] });
+    mock.method(globalThis, 'fetch', failed.fetchMock);
+    await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /failed on Runway/);
+    mock.restoreAll();
+    const cancelled = fakeRunway({ states: [{ status: 'CANCELLED', cost: { credits: 0 } }] });
+    mock.method(globalThis, 'fetch', cancelled.fetchMock);
+    await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /cancelled/);
+    assert.deepEqual(records.map(({ model, units, unitLabel, kind }) => ({ model, units, unitLabel, kind })), [{ model: 'credits', units: 40, unitLabel: 'credit', kind: 'video' }], 'charged failure recorded; a free cancel is not');
+  } finally {
+    unsubscribe();
+  }
+});
