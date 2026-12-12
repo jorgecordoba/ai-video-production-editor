@@ -1115,7 +1115,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
 - [x] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
 - [x] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
-- [ ] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
+- [x] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
 - [ ] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
   - Plan:
     1. Generalize `RunwayPendingTask` into a provider-neutral pending task: provider, id, and status/response URLs for fal and Higgsfield.
@@ -1318,3 +1318,14 @@ The user asked to record every item and go through them one by one, as before. T
   - `api/usage/record.js` answers `billed: false, ownKey: true` for them (defence for older clients).
 - **Open question for the user:** MachGen is described as "BYOK only" in the rate table but still has hosted rates, so it is still charged. It was not changed without knowing whether the hosted build calls it with a platform key.
 - **Tests:** new `src/utils/hostedBilling.test.ts` loads the real handler with a fake Supabase: Runway is not billed and not blocked, and fal is still billed. tsc 0 errors; npm test 1469 pass / 81 known failures / 1 skipped. Not deployed; the Vercel function changes only on the next deploy.
+
+### R4-14: a Runway voice is not lost or created twice (2026-12-12, main, local, not pushed)
+- **Verified** (reviewer's REPRO V1 and code):
+  - `waitForRunwayVoice` gave up on the first failed status check; `waitForRunwayTask` retries transient errors. The voice already existed on Runway, the UI showed only an error, and Create again made a duplicate.
+  - VoiceWorkspace's `busy` was one value: any action ending meanwhile (rename, library pick) set it to null and re-enabled Create while a voice was still being created.
+- **Fix:**
+  - `waitForRunwayVoice` retries transient errors (`isTransientRunwayError`). Otherwise it throws the new `RunwayVoiceUnconfirmedError` ("created on Runway (id …) … do not create it again"), and VoiceWorkspace then refreshes the Runway voice list.
+  - `busy` is a list of running actions: buttons are disabled while any action runs, and labels check their own entry.
+  - `creatingRef` refuses a second Create before re-render.
+- **Not done:** REPRO V2 to V4 from the same notes (test line writes files, upstream legacy voice fields, typeless clone sample) were not in the R4 list and are left as they are.
+- **Tests:** new `src/services/runwayVoiceWait.test.ts` (503 then READY: one voice, three checks; a non-transient error gives the "created on Runway" error). tsc 0 errors; npm test 1471 pass / 81 known failures / 1 skipped. No E2E (needs Runway).

@@ -551,11 +551,36 @@ export const createRunwayVoice = async (body: Record<string, unknown>): Promise<
   return created.id;
 };
 
-/** Poll a new voice until it is READY (or FAILED). */
+/** A voice that exists on Runway but whose status could not be confirmed: never create it again. */
+export class RunwayVoiceUnconfirmedError extends Error {
+  readonly voiceId: string;
+
+  constructor(voiceId: string, reason: string) {
+    super(`The voice was created on Runway (id ${voiceId}), but its status could not be checked (${reason}). It appears in the voice list when Runway finishes; do not create it again.`);
+    this.voiceId = voiceId;
+    this.name = 'RunwayVoiceUnconfirmedError';
+  }
+}
+
+/**
+ * Poll a new voice until it is READY (or FAILED). Transient errors (network, 5xx, 429) are asked
+ * again, as for tasks: the voice already exists, so giving up on one hiccup led to a duplicate
+ * when the user pressed Create again (review 4, #14).
+ */
 export const waitForRunwayVoice = async (id: string, opts?: { intervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void }): Promise<RunwayVoiceRecord> => {
   const maxChecks = opts?.maxChecks ?? 120;
   for (let check = 0; check < maxChecks; check += 1) {
-    const voice = await getRunwayVoice(id);
+    let voice: RunwayVoiceRecord;
+    try {
+      voice = await getRunwayVoice(id);
+    } catch (error) {
+      if (!isTransientRunwayError(error) || check === maxChecks - 1) {
+        throw new RunwayVoiceUnconfirmedError(id, error instanceof Error ? error.message : String(error));
+      }
+      opts?.onStatus?.('Runway did not answer; checking the voice again…');
+      await sleep(opts?.intervalMs ?? 3000);
+      continue;
+    }
     if (voice.status === 'READY') return voice;
     if (voice.status === 'FAILED') throw new Error(`Runway could not create the voice: ${voice.failureReason || 'no details'}`);
     opts?.onStatus?.('Runway is processing the voice…');

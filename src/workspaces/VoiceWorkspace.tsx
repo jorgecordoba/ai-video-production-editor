@@ -38,6 +38,7 @@ import {
   previewRunwayVoice,
   updateRunwayVoice,
   waitForRunwayVoice,
+  RunwayVoiceUnconfirmedError,
 } from '../services/runwayService';
 
 /**
@@ -101,7 +102,10 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
   const [removeNoise, setRemoveNoise] = useState(true);
   const [consent, setConsent] = useState(false);
 
-  const [busy, setBusy] = useState<string | null>(null);
+  // Actions running now. One list, not one value: an action that ends (rename, library pick) must
+  // not re-enable Create while a voice is still being created (review 4, #14).
+  const [busy, setBusy] = useState<string[]>([]);
+  const creatingRef = useRef(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<CharacterVoice | null>(null);
@@ -160,15 +164,26 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
   };
 
   const run = async (label: string, task: () => Promise<void>) => {
-    setBusy(label);
+    // A second Create before the first re-render would create (and pay for) the voice twice.
+    if (label === 'create') {
+      if (creatingRef.current) return;
+      creatingRef.current = true;
+    }
+    setBusy((prev) => [...prev, label]);
     setError(null);
     setStatus(null);
     try {
       await task();
     } catch (taskError) {
       setError(taskError instanceof Error ? taskError.message : String(taskError));
+      // The voice exists on Runway: show it in the list instead of inviting a second Create.
+      if (taskError instanceof RunwayVoiceUnconfirmedError) void loadLibrary('runway');
     } finally {
-      setBusy(null);
+      if (label === 'create') creatingRef.current = false;
+      setBusy((prev) => {
+        const index = prev.indexOf(label);
+        return index < 0 ? prev : [...prev.slice(0, index), ...prev.slice(index + 1)];
+      });
     }
   };
 
@@ -369,11 +384,11 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
                   </label>
                 )}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" data-testid="voice-preview" className={`${BUTTON} bg-gray-700 text-white hover:bg-gray-600`} disabled={!hasKey || Boolean(previewProblem) || Boolean(busy)} onClick={() => { void onPreview(); }}>
-                    {busy === 'preview' ? 'Generating preview…' : 'Preview'}
+                  <button type="button" data-testid="voice-preview" className={`${BUTTON} bg-gray-700 text-white hover:bg-gray-600`} disabled={!hasKey || Boolean(previewProblem) || busy.length > 0} onClick={() => { void onPreview(); }}>
+                    {busy.includes('preview') ? 'Generating preview…' : 'Preview'}
                   </button>
-                  <button type="button" data-testid="voice-create" className={`${BUTTON} bg-indigo-600 text-white hover:bg-indigo-500`} disabled={!hasKey || Boolean(designProblem) || Boolean(busy)} onClick={() => { void onCreateDesigned(); }}>
-                    {busy === 'create' ? 'Creating…' : 'Create voice'}
+                  <button type="button" data-testid="voice-create" className={`${BUTTON} bg-indigo-600 text-white hover:bg-indigo-500`} disabled={!hasKey || Boolean(designProblem) || busy.length > 0} onClick={() => { void onCreateDesigned(); }}>
+                    {busy.includes('create') ? 'Creating…' : 'Create voice'}
                   </button>
                   <span className="text-[11px] text-gray-500">{previewProblem || designProblem || ''}</span>
                 </div>
@@ -439,8 +454,8 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
                   <span>I have the right to clone this voice: it is my own voice, or the speaker has given permission. {VOICE_PROVIDER_LABELS[provider]}'s terms apply.</span>
                 </label>
                 <div className="flex flex-wrap items-center gap-2">
-                  <button type="button" data-testid="voice-create" className={`${BUTTON} bg-indigo-600 text-white hover:bg-indigo-500`} disabled={!hasKey || Boolean(cloneProblem) || Boolean(busy)} onClick={() => { void onCreateClone(); }}>
-                    {busy === 'create' ? 'Creating…' : 'Create voice'}
+                  <button type="button" data-testid="voice-create" className={`${BUTTON} bg-indigo-600 text-white hover:bg-indigo-500`} disabled={!hasKey || Boolean(cloneProblem) || busy.length > 0} onClick={() => { void onCreateClone(); }}>
+                    {busy.includes('create') ? 'Creating…' : 'Create voice'}
                   </button>
                   <span className="text-[11px] text-gray-500">{cloneProblem || ''}</span>
                 </div>
@@ -490,7 +505,7 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
                       )}
                       {renaming?.id === option.id ? (
                         <>
-                          <button type="button" className="text-[11px] text-indigo-300" onClick={() => { void onRename(option); }}>{busy === `rename:${option.id}` ? 'Saving…' : 'Save'}</button>
+                          <button type="button" className="text-[11px] text-indigo-300" onClick={() => { void onRename(option); }}>{busy.includes(`rename:${option.id}`) ? 'Saving…' : 'Save'}</button>
                           <button type="button" className="text-[11px] text-gray-400" onClick={() => setRenaming(null)}>Cancel</button>
                         </>
                       ) : (
