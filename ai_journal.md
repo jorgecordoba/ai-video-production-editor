@@ -1132,7 +1132,7 @@ The user asked to record every item and go through them one by one, as before. T
 **Low**
 - [x] R4-L1: undoing a merge leaves one pending task on two shots.
 - [x] R4-L2: `project_upsert_shots` accepts shot 2.5 or 5000.
-- [ ] R4-L3: the SDK embed passes no high-water mark.
+- [x] R4-L3: the SDK embed passes no high-water mark.
 - [ ] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
 - [ ] R4-L5: a failed POST always says the task "was not started", even after a network error.
 - [ ] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
@@ -1627,3 +1627,15 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - A new number may be at most `ceiling + inputs + 100` (`MAX_NEW_SHOT_NUMBER_GAP`). Small gaps stay allowed, as the existing tests intend: "a number above everything ever used is a new shot with exactly that number".
   - The errors tell the agent to omit "shot" and give the number the new shot will get.
 - **Tests:** `projectAgentTools.test.ts` +1. npm test: 1521 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-L3 (done): the SDK embed keeps the never-reuse mark for shot numbers
+- **Verified:** `src/sdk/StoryProjectPage.tsx` rendered ProjectHubWorkspace without `getHighestShotNumber` (Project Hub then falls back to `?? 0`), and without App's `reissueRetiredShotNumbers` safety net.
+  - Deleting shot 3 and then inserting a shot reused 3, together with its files on disk and its references. This is the reviewer's DEFECT 5.
+- **Fix:**
+  - New `utils/shotEditing.guardShotNumbers(prev, next, highest)` returns the guarded list and the new mark.
+  - `StoryProjectPage` keeps a mark: the highest of the optional new `highestShotNumber` prop and every shot it has seen.
+    - It passes `getHighestShotNumber` to Project Hub.
+    - It wraps `setShotPrompts` with the guard, reading the mark outside the updater.
+    - It reports a raised mark through the new `onHighestShotNumberChange`.
+  - A host that saves projects should pass `highestShotNumber` (the desktop app's `projectHub.lastShotNumber`). Otherwise the mark only covers the current session.
+- **Tests:** `shotEditing.test.ts` +1: delete, then insert gets 4, and a stray reuse is renumbered. npm test: 1522 pass / 81 known failures / 1 skipped. tsc: 0 errors.

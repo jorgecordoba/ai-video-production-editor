@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
+import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -241,4 +241,18 @@ test('shots without a scene offer only "At the end", which is where a new shot g
     assert.deepEqual(groups.map((g) => g.options), [[{ value: 'after:3', label: 'At the end (no scene)' }]], 'no "After shot 1" that would put it at the end anyway');
     const { shots: next, shotNumber } = insertShotAt(shots, { shot: 0 }, parseInsertPosition(groups[0].options[0].value)!, 3);
     assert.deepEqual(next.map((shot) => shot.shot), [1, 2, 3, shotNumber]);
+});
+
+// Review 4, L3: the SDK embed (StoryProjectPage) had no never-reuse mark, so a deleted number came back.
+test('guardShotNumbers keeps the mark across a delete, so the next insert and a stray reuse get new numbers', () => {
+  const s = (shot: number) => ({ shot, sceneNumber: 1, sceneShotNumber: shot, prompt: '', description: '', characters: [], environment: null });
+  let shots = [s(1), s(2), s(3)];
+  let highest = 0;
+  ({ shots, highest } = guardShotNumbers(shots, deleteShots(shots, [3]), highest));
+  assert.equal(highest, 3, 'the deleted shot 3 still counts');
+  assert.equal(insertShotAt(shots, s(0), { kind: 'after', shot: 2 }, highest).shotNumber, 4);
+  // A path that does not pick its own number (a plain append of "shot 3") is renumbered.
+  ({ shots, highest } = guardShotNumbers(shots, [...shots, s(3)], highest));
+  assert.deepEqual(shots.map((entry) => entry.shot), [1, 2, 4]);
+  assert.equal(highest, 4);
 });

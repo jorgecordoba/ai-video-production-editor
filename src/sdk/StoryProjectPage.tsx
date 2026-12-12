@@ -1,4 +1,5 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { guardShotNumbers } from '../utils/shotEditing';
 import ProjectHubWorkspace from '../workspaces/ProjectHubWorkspace';
 import type {
   MediaItem,
@@ -36,6 +37,13 @@ export type StoryProjectPageProps = {
   shotPrompts?: ShotPrompt[];
   setShotPrompts?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
   initialShotPrompts?: ShotPrompt[];
+  /**
+   * Highest shot number the project has ever used, deleted and merged shots included (the desktop
+   * app saves it as projectHub.lastShotNumber). Shot numbers name files and are never reused;
+   * without it the page only knows the numbers it has seen since it mounted.
+   */
+  highestShotNumber?: number;
+  onHighestShotNumberChange?: (highest: number) => void;
 
   references?: ReferenceItem[];
   setReferences?: React.Dispatch<React.SetStateAction<ReferenceItem[]>>;
@@ -132,6 +140,8 @@ export const StoryProjectPage: React.FC<StoryProjectPageProps> = ({
   setProjectCollaboration: setProjectCollaborationProp,
   initialProjectCollaboration,
   shotPrompts: shotPromptsProp,
+  highestShotNumber: highestShotNumberProp,
+  onHighestShotNumberChange,
   setShotPrompts: setShotPromptsProp,
   initialShotPrompts,
   references: referencesProp,
@@ -210,6 +220,27 @@ export const StoryProjectPage: React.FC<StoryProjectPageProps> = ({
     onMediaItemsChange,
   );
 
+  // Never-reuse mark for shot numbers (review 4, L3): Project Hub picks new numbers above it, and
+  // every edit goes through the same guard as the desktop app's setShotPrompts.
+  const highestShotRef = useRef(0);
+  highestShotRef.current = Math.max(highestShotRef.current, highestShotNumberProp ?? 0, ...shotPromptsState.value.map((shot) => shot.shot || 0));
+  const getHighestShotNumber = useCallback(() => highestShotRef.current, []);
+  const onHighestRef = useRef(onHighestShotNumberChange);
+  useEffect(() => { onHighestRef.current = onHighestShotNumberChange; }, [onHighestShotNumberChange]);
+  const setShotPromptsState = shotPromptsState.setValue;
+  const setShotPromptsGuarded = useCallback<React.Dispatch<React.SetStateAction<ShotPrompt[]>>>((update) => {
+    // Read once, outside the updater (React may run it twice).
+    const highestBefore = highestShotRef.current;
+    setShotPromptsState((prev) => {
+      const guarded = guardShotNumbers(prev, typeof update === 'function' ? update(prev) : update, highestBefore);
+      if (guarded.highest > highestShotRef.current) {
+        highestShotRef.current = guarded.highest;
+        onHighestRef.current?.(guarded.highest);
+      }
+      return guarded.shots;
+    });
+  }, [setShotPromptsState]);
+
   const [internalApiKeyReady, setInternalApiKeyReady] = useState<boolean>(apiKeyReadyProp ?? false);
   const apiKeyReady = apiKeyReadyProp ?? internalApiKeyReady;
   const setApiKeyReady = useCallback(
@@ -253,7 +284,8 @@ export const StoryProjectPage: React.FC<StoryProjectPageProps> = ({
       onPushToCloud={onPushToCloud ?? noop}
       onPullFromCloud={onPullFromCloud ?? noop}
       shotPrompts={shotPromptsState.value}
-      setShotPrompts={shotPromptsState.setValue}
+      setShotPrompts={setShotPromptsGuarded}
+      getHighestShotNumber={getHighestShotNumber}
       onRoughCutReady={handleRoughCutReady}
       apiKeyReady={apiKeyReady}
       setApiKeyReady={setApiKeyReady}

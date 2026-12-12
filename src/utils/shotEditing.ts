@@ -278,6 +278,15 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
  * already taken would clash: both get fresh numbers (highest + 1, …). Undo does not go through
  * here, so a restored shot keeps its own number.
  */
+/**
+ * One shot edit through the never-reuse guard, for hosts without App's history (the SDK embed,
+ * review 4, L3): the edited list with retired numbers reissued, and the new highest number.
+ */
+export const guardShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(prev: T[], next: T[], highest: number) => {
+    const shots = reissueRetiredShotNumbers(prev, next, highest);
+    return { shots, highest: Math.max(highest, 0, ...prev.map((shot) => shot.shot || 0), ...shots.map((shot) => shot.shot || 0)) };
+};
+
 export const reissueRetiredShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(prev: T[], next: T[], highest: number): T[] => {
     const current = new Set(prev.map((shot) => shot.shot));
     const ceiling = Math.max(highest, ...prev.map((shot) => shot.shot), 0);
