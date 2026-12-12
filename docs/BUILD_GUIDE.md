@@ -78,6 +78,11 @@ The `package.json` file defines several scripts to handle development, building,
     *   **Function:** Runs tests and public-release checks, builds the local Electron macOS `.dmg` and Windows `.exe`, uploads them as workflow artifacts, and attaches both installers to a GitHub Release when a version tag such as `v0.1.0-open-source` is pushed.
     *   **Note:** Public tag releases require Apple signing secrets for macOS. Manual workflow runs can build unsigned test artifacts, but tag-triggered GitHub Releases fail if signing/notarization secrets are missing. With Apple signing secrets present, the workflow imports the Developer ID Application certificate, signs the app, runs notarization, verifies the notarized app, and publishes the resulting `.dmg` plus Windows `.exe` as GitHub Release assets.
 
+*   **Fork release workflow (this fork)**
+    *   **File:** `.github/workflows/fork-release.yml`, run by hand from the Actions tab with a version number.
+    *   **Function:** Runs the checks, builds unsigned Windows, Linux and (optionally) macOS installers, then creates the tag and the GitHub Release.
+    *   **Note:** Fork builds keep upstream's `appId` and `productName` on purpose. A fork installer replaces an upstream install (and the other way round), and both share the same data folder: settings, API keys, recent projects and caches. Projects live in their own folders and are not affected.
+
 Required GitHub Actions secrets for signed macOS releases:
 
 *   `MACOS_CERTIFICATE_BASE64`: base64-encoded Developer ID Application `.p12`

@@ -1135,7 +1135,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L3: the SDK embed passes no high-water mark.
 - [x] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
 - [x] R4-L5: a failed POST always says the task "was not started", even after a network error.
-- [ ] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
+- [x] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
 - [ ] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
 - [ ] R4-L8: upstream:
   - saving into a folder that holds another project overwrites it, and the `.bak` is a copy of the new file;
@@ -1657,3 +1657,14 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - A 4xx refusal or a request that was never sent (no key, body too large) still says "was not started".
   - In the uncertain case, `runwaySubmitFailureMessage` says the task may have started and been charged, and asks the user to check the task history in the Runway developer portal before trying again. The public API has no way to list tasks, and without a task id there is nothing to collect.
 - **Tests:** `runwayTaskFlow.test.ts` +2: 503, 504, unreadable 200 and a network error through the real flow, plus the classifier. npm test: 1525 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-L6 (done, by decision): fork installers keep upstream's identity, now documented
+- **Verified:** `package.json` has `build.appId` set to `com.aivideoproductioneditor.app` and `productName` set to "AI Video Production Editor". Fork Release does not override either.
+  - As a result, a fork installer replaces an upstream install, and both share `%APPDATA%\AI Video Production Editor`: settings, keys (localStorage), recent projects and caches.
+- **User's choice (2026-12-12):** keep the shared identity, since they use the fork instead of upstream, and document it. Separating would need a one-time copy of the settings, or would start the fork empty.
+- **Changes:**
+  - `fork-release.yml`: a header comment explains why.
+  - Each release body now begins (via `--notes` before the generated notes) with "Fork build. It installs over the upstream … and shares its settings and API keys …; projects are not affected. The installers are unsigned."
+  - The job summary has the same line.
+  - `docs/BUILD_GUIDE.md`: a new "Fork release workflow" entry.
+- **No code change, so no tests.** The workflow change has not been run; it applies at the next Fork Release.
