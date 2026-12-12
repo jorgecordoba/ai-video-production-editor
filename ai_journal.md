@@ -959,3 +959,29 @@ Reviewer's environment and side notes:
   - #8: a new unreadable image, reference or frame still aborts a save;
   - #15: Codex config isolation;
   - #6: other renderer `file://` builders still use `encodeURI`.
+
+## Second external review (2026-12-12)
+The user pasted a second review (9 items). Checked against the current code:
+- **Already fixed:**
+  - its #5 (= our #17);
+  - its #9 Voice blob URLs (= #19);
+  - most of its #7 (= #15): tree kill, SIGKILL, pending rejected, 45 s init timeout, dispose and startup cleanup, `persistSession: false`.
+    - Still open: an agent without `modes` proceeds unrestricted; Codex reads `~/.codex/config.toml`.
+  - part of its #8 (= #3).
+- **Open, done one by one in this order:**
+  - [x] R2-1: kept filming references overwritten on disk.
+  - [ ] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
+  - [ ] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
+  - [ ] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
+  - [ ] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
+  - [ ] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
+  - [ ] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
+
+### R2-1: filming references never overwrite each other (2026-12-12, main, local, not pushed)
+- **Reproduced** with 2 failing tests in `projectServiceTakes.test.ts`:
+  - (a) a kept reference plus a new one with the same id (after a merge): the new one rendered the same file name and overwrote the first image;
+  - (b) a reference replaced under the same id overwrote the old file that Undo needs.
+- **Fix** (`projectService.ts`):
+  - Kept filming reference paths are added to `reservedTakePaths` up front.
+  - New references get their path from `pickNewNumberedPath` (not taken, not on disk), with a `_2`, `_3` suffix (`withNumberSuffix`).
+- **Tests:** both pass after the fix. tsc 0 errors; npm test 1436 pass / 81 known failures / 1 skipped.

@@ -740,7 +740,9 @@ export const saveProjectToFolder = async (
   const reservedTakePaths = new Set<string>();
   for (const entry of snapshot.projectHub?.shotPrompts || []) {
     // Storyboard images follow the same rule as takes (review #8).
-    for (const url of [...(entry.videoVersions || []), entry.videoUrl, ...(entry.imageVersions || []), entry.imageUrl]) {
+    // So do filming references: a new one must not render the name of one already in the project.
+    const filmingUrls = (entry.filmingReferences || []).map((ref) => ref.url);
+    for (const url of [...(entry.videoVersions || []), entry.videoUrl, ...(entry.imageVersions || []), entry.imageUrl, ...filmingUrls]) {
       const kept = url ? keptTakePath(url) : null;
       if (kept) reservedTakePaths.add(kept);
     }
@@ -1103,6 +1105,12 @@ export const saveProjectToFolder = async (
    * rendered path no other file of this save uses, no kept file uses, and is not on disk (undo may
    * bring its owner back). Never a '_2' suffix: a taken name moves on to the next number.
    */
+  /** "x/name.png" for 1, "x/name_2.png" for 2, … */
+  const withNumberSuffix = (path: string, fileNumber: number) => {
+    if (fileNumber <= 1) return path;
+    const dotIndex = path.lastIndexOf('.');
+    return dotIndex > path.lastIndexOf('/') ? `${path.slice(0, dotIndex)}_${fileNumber}${path.slice(dotIndex)}` : `${path}_${fileNumber}`;
+  };
   const pickNewNumberedPath = async (lastNumber: number, render: (fileNumber: number) => string) => {
     let fileNumber = lastNumber;
     for (let guard = 0; guard < 10_000; guard++) {
@@ -1393,7 +1401,9 @@ export const saveProjectToFolder = async (
           try {
             const { buffer, mime } = await fetchAsset(url, api);
             const ext = fileUrlExtension(url) || resolveExtension(ref.label || 'reference', mime, 'png');
-            const path = applyNamingTemplate(buildStoryboardFilmingReferencePath(shot.shot, ref.id, ext), {
+            // Two references can share an id (merged shots), and a replaced one's file is still
+            // needed by Undo: take a name no reference uses and no file on disk has.
+            const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(renderTemplatePath(buildStoryboardFilmingReferencePath(shot.shot, ref.id, ext), {
               ...baseTokens,
               type: 'storyboard_filming_ref',
               shot: shot.shot,
@@ -1401,7 +1411,7 @@ export const saveProjectToFolder = async (
               name: ref.label || ref.id,
               id: ref.id,
               version: 1,
-            });
+            }), fileNumber));
             assets.push({ relativePath: path, data: buffer });
             newTakeFiles.push([url, path]);
             record.filmingReferences.push({ ...refRest, path });

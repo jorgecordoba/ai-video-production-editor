@@ -331,3 +331,38 @@ test('loading a project reports how many takes are still pending (review #16)', 
   await saveProjectToFolder('/pP', snapshot(await load('/pP')));
   assert.equal((await loadProjectFromFolder('/pP')).pendingTakeCount, 0);
 });
+
+test('a new filming reference never overwrites a reference file already in the project', async () => {
+  const png = (value: number) => `data:image/png;base64,${Buffer.from([value]).toString('base64')}`;
+  // Shot 1 saved with an auto reference; after a merge, another shot's image arrives under the same id.
+  await saveProjectToFolder('/pR', snapshot([shot({ shot: 1, filmingReferences: [
+    { id: 'concept-0-character', url: png(1), label: 'Anna', role: 'character', source: 'auto' },
+  ] as ShotPrompt['filmingReferences'] })]));
+  let [loaded] = await load('/pR');
+  const keptUrl = loaded.filmingReferences![0].url;
+  const merged = { ...loaded, filmingReferences: [
+    ...loaded.filmingReferences!,
+    { id: 'concept-0-character', url: png(2), label: 'Ben', role: 'character', source: 'auto' },
+  ] } as ShotPrompt;
+  await saveProjectToFolder('/pR', snapshot([merged]));
+  [loaded] = await load('/pR');
+  const [first, second] = loaded.filmingReferences!;
+  assert.equal(first.url, keptUrl, 'the kept reference stays in its file');
+  assert.notEqual(second.url, first.url, 'the new reference gets its own file');
+  assert.equal(disk.get(pathOf(first.url))?.[0], 1, 'the first image is not overwritten');
+  assert.equal(disk.get(pathOf(second.url))?.[0], 2);
+});
+
+test('replacing a filming reference keeps the old file for Undo', async () => {
+  const png = (value: number) => `data:image/png;base64,${Buffer.from([value]).toString('base64')}`;
+  await saveProjectToFolder('/pU', snapshot([shot({ shot: 1, filmingReferences: [
+    { id: 'pose', url: png(1), label: 'Pose', role: 'other', source: 'upload' },
+  ] as ShotPrompt['filmingReferences'] })]));
+  const [loaded] = await load('/pU');
+  const oldUrl = loaded.filmingReferences![0].url;
+  // Same id, new image (the old one is only in the undo history now).
+  await saveProjectToFolder('/pU', snapshot([{ ...loaded, filmingReferences: [{ ...loaded.filmingReferences![0], url: png(2) }] } as ShotPrompt]));
+  const [again] = await load('/pU');
+  assert.equal(disk.get(pathOf(oldUrl))?.[0], 1, 'the undone image is still on disk');
+  assert.equal(disk.get(pathOf(again.filmingReferences![0].url))?.[0], 2);
+});
