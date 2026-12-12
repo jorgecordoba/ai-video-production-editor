@@ -1126,7 +1126,7 @@ The user asked to record every item and go through them one by one, as before. T
 
 **Medium: other**
 - [x] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
-- [ ] R4-18: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
+- [x] R4-18: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
 - [ ] R4-19: text steps have no idle timeout and no cancel.
 
 **Low**
@@ -1530,3 +1530,16 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - Both batch handlers use it.
 - **Tests:** `src/utils/filmingBlocker.test.ts` (4). npm test: 1502 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **No E2E:** "Film all" on a filmable shot starts paid generations. The user should try it with mixed per-shot overrides.
+
+### R4-18 (done): Claude Code installed with npm on Windows (claude.cmd) starts
+- **Reproduced:** with the reviewer's probe (`review-notes/agents/claude-adapter-probe.js`, pointed at this repo), which runs the real `claude-agent-acp` adapter through `AcpConnection` with a **fake** Claude CLI (no real agent turn).
+  - With `claude.cmd`, the adapter logged `spawn EINVAL` and the fake CLI was never started. The Claude Agent SDK spawns `CLAUDE_CODE_EXECUTABLE` without a shell, and Node refuses .cmd/.bat that way.
+- **Fix (`electron/agent-utils.js`):**
+  - New `cmdShimTarget(cmdPath)` reads an npm cmd-shim and returns the quoted `.js`/`.mjs`/`.cjs`/`.exe` it runs: `%dp0%` is resolved to the shim's folder, the shim's own `node.exe` is skipped, and the target must exist.
+  - New `directExecutable(path)` uses that target for a .cmd/.bat, and leaves the path unchanged otherwise.
+  - `local-agents.js` sets `CLAUDE_CODE_EXECUTABLE` from it. When a shim cannot be resolved, it logs a hint.
+- **After the fix:** the probe starts the fake CLI with the expected text-only flags. The result is now identical to the .js case, and the session then fails only because the fake CLI does not speak the protocol.
+- **Side note:** the adapter's `claude auth status` probe spawns a .js target directly (`EFTYPE`). The adapter treats that as "not reported", which is not fatal; only the identity readout is missing.
+- **Codex is not affected:** `codex-acp` spawns `CODEX_PATH` through cross-spawn on Windows.
+- **Tests:** `electron/agent-utils.test.js` +2, using the standard npm shim template. npm test: 1504 pass / 81 known failures / 1 skipped.
+- **The user should test** a real npm-installed Claude Code on Windows.

@@ -172,7 +172,13 @@ class AcpConnection {
 
   start(cwd) {
     const env = { ...process.env, PATH: pathWithExtras() };
-    if (this.id === 'claude-code' && this.binaryPath) env.CLAUDE_CODE_EXECUTABLE = this.binaryPath;
+    // The SDK starts this without a shell: an npm claude.cmd is replaced by the script it runs (review 4, #18).
+    if (this.id === 'claude-code' && this.binaryPath) {
+      env.CLAUDE_CODE_EXECUTABLE = agentUtils.directExecutable(this.binaryPath);
+      if (agentUtils.needsShell(env.CLAUDE_CODE_EXECUTABLE)) {
+        this.emit({ type: 'log', agent: this.id, text: `${this.binaryPath} is a command script whose program could not be found; Claude Code may fail to start. Reinstall it, or install the native Claude Code build.` });
+      }
+    }
     // Unset, the adapter runs the Codex bundled with it; see pickCodexPath.
     if (this.id === 'codex' && this.codexPath) env.CODEX_PATH = this.codexPath;
     if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id));

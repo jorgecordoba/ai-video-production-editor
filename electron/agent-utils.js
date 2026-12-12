@@ -31,6 +31,31 @@ const findBinary = (name, { envPath = process.env.PATH || '', extraPaths = [], p
 /** Windows batch shims (.cmd/.bat) can only be started through a shell. */
 const needsShell = (binaryPath, platform = process.platform) => platform === 'win32' && /\.(cmd|bat)$/i.test(binaryPath || '');
 
+/**
+ * The script or program an npm .cmd shim runs (cmd-shim: "%_prog%" "%dp0%\node_modules\…\cli.js" %*),
+ * or null. Node only starts .cmd/.bat files through a shell, and the Claude Agent SDK starts
+ * CLAUDE_CODE_EXECUTABLE without one, so an npm-installed claude.cmd failed with spawn EINVAL
+ * (review 4, #18). The SDK runs a .js target with node, and an .exe directly.
+ */
+const cmdShimTarget = (cmdPath, { readFile = (file) => fs.readFileSync(file, 'utf8'), exists = fs.existsSync } = {}) => {
+  if (!/\.(cmd|bat)$/i.test(cmdPath || '')) return null;
+  let text;
+  try { text = readFile(cmdPath); } catch { return null; }
+  const dir = path.win32.dirname(cmdPath);
+  const targets = [];
+  for (const match of String(text).matchAll(/"([^"]+\.(?:js|mjs|cjs|exe))"/gi)) {
+    const raw = match[1].replace(/^%~?dp0%?[\\/]?/i, `${dir}\\`);
+    if (!path.win32.isAbsolute(raw)) continue;
+    const target = path.win32.normalize(raw);
+    if (/[\\/]node\.exe$/i.test(target)) continue; // the shim's own node, not the CLI
+    targets.push(target);
+  }
+  return targets.reverse().find((target) => exists(target)) || null;
+};
+
+/** What to hand a library that spawns without a shell: a .cmd shim's target when it has one. */
+const directExecutable = (binaryPath, platform = process.platform, deps) => (needsShell(binaryPath, platform) ? cmdShimTarget(binaryPath, deps) || binaryPath : binaryPath);
+
 /** Text of an ACP agent_message_chunk update, or '' for anything else (thoughts, tool calls, plans). */
 const messageChunkText = (update) => {
   if (!update || update.sessionUpdate !== 'agent_message_chunk') return '';
@@ -130,4 +155,4 @@ const textOnlyEnv = (agentId) => (agentId === 'codex'
   ? { CODEX_CONFIG: JSON.stringify({ mcp_servers: {}, web_search: 'disabled' }) }
   : {});
 
-module.exports = { textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+module.exports = { textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

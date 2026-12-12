@@ -87,3 +87,44 @@ test('Codex text turns get no MCP servers and no web search (review 4, #3)', () 
   assert.deepEqual(textOnlyEnv('claude-code'), {});
   assert.deepEqual(textOnlyEnv('antigravity'), {});
 });
+
+const agentUtils = require('./agent-utils');
+
+// Review 4, #18: the Claude Agent SDK starts CLAUDE_CODE_EXECUTABLE without a shell, so an npm
+// claude.cmd shim (spawn EINVAL) is replaced by the script or program it runs.
+const NPM_SHIM = [
+  '@ECHO off',
+  'GOTO start',
+  ':find_dp0',
+  'SET dp0=%~dp0',
+  'EXIT /b',
+  ':start',
+  'SETLOCAL',
+  'CALL :find_dp0',
+  '',
+  'IF EXIST "%dp0%\\node.exe" (',
+  '  SET "_prog=%dp0%\\node.exe"',
+  ') ELSE (',
+  '  SET "_prog=node"',
+  '  SET PATHEXT=%PATHEXT:;.JS;=;%',
+  ')',
+  '',
+  'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@anthropic-ai\\claude-code\\cli.js" %*',
+].join('\r\n');
+
+test('cmdShimTarget: an npm shim resolves to the CLI script next to it, never to node.exe', () => {
+  const cli = 'C:\\Users\\me\\AppData\\Roaming\\npm\\node_modules\\@anthropic-ai\\claude-code\\cli.js';
+  const deps = { readFile: () => NPM_SHIM, exists: (file) => file === cli || /node\.exe$/i.test(file) };
+  assert.equal(agentUtils.cmdShimTarget('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd', deps), cli);
+  assert.equal(agentUtils.directExecutable('C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd', 'win32', deps), cli);
+});
+
+test('cmdShimTarget: absolute targets and .exe work; unknown shims and other files are left alone', () => {
+  const exe = 'D:\\tools\\claude\\claude.exe';
+  assert.equal(agentUtils.cmdShimTarget('D:\\bin\\claude.cmd', { readFile: () => `@echo off\r\n"${exe}" %*`, exists: (f) => f === exe }), exe);
+  assert.equal(agentUtils.cmdShimTarget('D:\\bin\\claude.cmd', { readFile: () => '@echo off\r\nclaude-real %*', exists: () => true }), null);
+  assert.equal(agentUtils.cmdShimTarget('D:\\bin\\claude.cmd', { readFile: () => NPM_SHIM, exists: () => false }), null, 'a target that is not on disk is not used');
+  assert.equal(agentUtils.directExecutable('D:\\bin\\claude.cmd', 'win32', { readFile: () => 'x', exists: () => false }), 'D:\\bin\\claude.cmd', 'unresolved: unchanged');
+  assert.equal(agentUtils.directExecutable('C:\\bin\\claude.exe', 'win32'), 'C:\\bin\\claude.exe');
+  assert.equal(agentUtils.directExecutable('/usr/local/bin/claude', 'linux'), '/usr/local/bin/claude');
+});
