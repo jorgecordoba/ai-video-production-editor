@@ -164,3 +164,22 @@ test('new director shots never take the number of a shot they replace or a delet
   assert.deepEqual(numberNewShots(incoming, [], 0).map((item) => item.shot), [1, 2]);
   assert.deepEqual(numberNewShots(incoming, [], 5).map((item) => item.shot), [6, 7]);
 });
+
+test('a scoped storyboard run keeps the other scenes linked on the Scene Wall (review #18)', async () => {
+  const { shotsAfterStoryboardGeneration } = await import('./directorScenes.ts');
+  const { buildSceneWallFromProjectContext } = await import('../data/sceneWallTypes.ts');
+  const shot = (n: number, scene: number, inScene: number) => ({ shot: n, sceneNumber: scene, sceneShotNumber: inScene, prompt: `s${n}`, description: '', characters: [], environment: null });
+  const existing = [shot(1, 1, 1), shot(2, 1, 2), shot(3, 2, 1), shot(4, 2, 2)];
+  // Regenerate scene 2 only.
+  const incoming = [shot(0, 2, 1), shot(0, 2, 2), shot(0, 2, 3)];
+  const finalShots = shotsAfterStoryboardGeneration(existing as never, incoming as never, { scopedSceneNumbers: [2], highestEver: 4 });
+  assert.deepEqual(finalShots.map((entry) => entry.shot), [1, 2, 5, 6, 7], 'scene 1 kept, scene 2 renumbered above 4');
+  const script = 'INT. KITCHEN - DAY\nAnna cooks.\n\nEXT. STREET - NIGHT\nBen runs.';
+  const wall = buildSceneWallFromProjectContext({ scriptText: script, shotPrompts: finalShots, enabled: true, autoLinkStoryboard: true });
+  const linked = wall.scenes.flatMap((scene) => scene.linkedShotNumbers || []).sort((a, b) => a - b);
+  assert.deepEqual(linked, [1, 2, 5, 6, 7], "scene 1's shots stay linked");
+  // Before: the wall was built from the new shots only, which unlinked scene 1.
+  const { numberNewShots } = await import('./directorScenes.ts');
+  const oldWall = buildSceneWallFromProjectContext({ scriptText: script, shotPrompts: numberNewShots(incoming as never, existing as never, 4), enabled: true, autoLinkStoryboard: true });
+  assert.deepEqual(oldWall.scenes.flatMap((scene) => scene.linkedShotNumbers || []).filter((n) => n <= 2), []);
+});

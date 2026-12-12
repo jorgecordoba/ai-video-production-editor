@@ -641,7 +641,7 @@ Reviewer's environment and side notes:
 ### Low
 16. [x] **DONE 2026-12-12 (see "Review #16")** `pendingTakeCount` is not refreshed on project load or switch (`App.tsx` ~3110-3223).
 17. [x] **DONE 2026-12-12 (see "Review #17")** The Video workspace estimates MiniMax H3 too low: `estimateRunwayCost` is called without `imageCount` (`useRunwayVideo.ts` ~71).
-18. [ ] Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
+18. [x] **DONE 2026-12-12 (see "Review #18")** Scoped storyboard regeneration passes only that scene's shots to the Scene Wall (`ProjectHubWorkspace.tsx` ~11177-11184).
 19. [ ] Small leaks and polish:
    - `VoiceWorkspace.tsx` ~414: unrevoked `createObjectURL` on each play.
    - `characterVoiceService.ts` ~68: caches expiring Runway URLs when the copy fails, and stores UI sample MP3s in the project's `media/audio/`.
@@ -931,3 +931,11 @@ Reviewer's environment and side notes:
   - `useRunwayVideo` takes `pickedImages` and passes the count.
   - `VideoGenerationWorkspace` passes what is picked: the start/end frame file or URL, and storyboard references other than the start frame.
 - **Tests:** 2 new in `runwayVideoRequest.test.ts`: counts per mode; H3 estimate 50 → 58 credits. tsc 0 errors; npm test 1433 pass / 81 known failures / 1 skipped. No live UI check.
+
+### Review #18: a scoped storyboard run keeps the Scene Wall links of the other scenes (2026-12-12, main, local, not pushed)
+- **Verified.** After a scoped run, the shots were set to the merged list (`mergeShotsIntoScenes`), but the Scene Wall was rebuilt from `numberedShotPrompts` (only the new shots). `attachStoryboardLinks` clears every link and re-adds only the shots it gets, so the other scenes lost their storyboard links. Shown in the test.
+- **Fix:**
+  - New `directorScenes.shotsAfterStoryboardGeneration(existing, incoming, {scopedSceneNumbers, highestEver})`.
+  - ProjectHub builds one `finalShotPrompts` and uses it for both `setShotPrompts` and `buildSceneWallFromProjectContext`.
+  - `sceneWallTypes.ts` now imports its types with `import type` (no runtime change), so it loads in node tests.
+- **Tests:** 1 new in `directorScenes.test.ts`: the merged list keeps scene 1's links; the old input unlinks them. tsc 0 errors; npm test 1434 pass / 81 known failures / 1 skipped.

@@ -171,6 +171,19 @@ export const mergeShotsIntoScenes = (
     return [...kept, ...renumbered].sort((a, b) => sceneKey(a) - sceneKey(b) || orderKey(a) - orderKey(b) || a.shot - b.shot);
 };
 
+/**
+ * The project's shot list after a storyboard generation: only the chosen scenes replaced when it
+ * was scoped, the whole list otherwise. Shots and Scene Wall links are both built from this one
+ * list, so a scoped run does not unlink the other scenes' shots.
+ */
+export const shotsAfterStoryboardGeneration = (
+    existing: ShotPrompt[],
+    incoming: ShotPrompt[],
+    options: { scopedSceneNumbers?: number[] | null; highestEver?: number } = {},
+): ShotPrompt[] => (options.scopedSceneNumbers
+    ? mergeShotsIntoScenes(existing, incoming, options.scopedSceneNumbers, { highestEver: options.highestEver })
+    : numberNewShots(incoming, existing, options.highestEver ?? 0));
+
 /** The existing shots an apply would replace. */
 export const shotsReplacedByMerge = (
     existing: ShotPrompt[],

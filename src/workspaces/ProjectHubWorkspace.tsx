@@ -121,7 +121,7 @@ import lensVintage58 from '../assets/lenses/vintage-58.png';
 import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingService';
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
-import { mergeShotsIntoScenes, numberNewShots, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
+import { mergeShotsIntoScenes, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext } from '../utils/shotContextComposer';
@@ -11183,14 +11183,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // New shots get final numbers above every number the project has used (the ones they
             // replace included); the Scene Wall is linked with those same numbers.
             const highestEver = getHighestShotNumber?.() ?? 0;
-            const numberedShotPrompts = numberNewShots(nextShotPrompts, shotPrompts, highestEver);
-            setShotPrompts(scopedForFeature
-                ? mergeShotsIntoScenes(shotPrompts, nextShotPrompts, directorSceneScope.selectedSceneNumbers, { highestEver })
-                : numberedShotPrompts);
+            // One list for the shots and the Scene Wall: a scoped run keeps the other scenes' shots
+            // (and their Scene Wall links).
+            const finalShotPrompts = shotsAfterStoryboardGeneration(shotPrompts, nextShotPrompts, {
+                scopedSceneNumbers: scopedForFeature ? directorSceneScope.selectedSceneNumbers : null,
+                highestEver,
+            });
+            setShotPrompts(finalShotPrompts);
             if (canUseSceneWall && sceneWallEnabled && onChangeSceneWallState) {
                 const nextSceneWall = buildSceneWallFromProjectContext({
                     scriptText: storyBible.script || '',
-                    shotPrompts: numberedShotPrompts,
+                    shotPrompts: finalShotPrompts,
                     references,
                     existing: sceneWallState || null,
                     enabled: true,

@@ -1,4 +1,4 @@
-import {
+import type {
   ReferenceItem,
   SceneWallReel,
   SceneWallSceneCard,
