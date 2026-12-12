@@ -1129,6 +1129,8 @@ export const saveProjectToFolder = async (
     for (const shot of snapshot.projectHub.shotPrompts) {
       const {
         imageUrl,
+        // Saved as imageVersionPaths below: never raw URLs (base64 on a first save) in project.json.
+        imageVersions: _imageVersions,
         videoUrl,
         videoVersions,
         sketchUrl,
@@ -1144,6 +1146,8 @@ export const saveProjectToFolder = async (
         isFilming,
         isUpscalingDraft,
         voiceoverIsGenerating,
+        motionPromptIsGenerating: _motionPromptIsGenerating,
+        openPoseIsGenerating: _openPoseIsGenerating,
         contextReferences,
         filmingReferences,
         ...rest
@@ -1192,8 +1196,12 @@ export const saveProjectToFolder = async (
           record.imageVersionPaths.push(picked.path);
         }
         if (imageNumber > 0) record.lastImageFileNumber = imageNumber;
-        const selectedIndex = shot.selectedVersionIndex ?? record.imageVersionPaths.length - 1;
+        // The frame on screen is imageUrl; the index can be stale (as for video takes).
+        const shownIndex = imageUrl ? imageVersionList.indexOf(imageUrl) : -1;
+        const selectedIndex = shownIndex >= 0 ? shownIndex : (shot.selectedVersionIndex ?? record.imageVersionPaths.length - 1);
         record.imagePath = record.imageVersionPaths[selectedIndex] || record.imageVersionPaths[record.imageVersionPaths.length - 1] || null;
+        record.selectedVersionIndex = record.imageVersionPaths.indexOf(record.imagePath as string);
+        if (record.selectedVersionIndex < 0) delete record.selectedVersionIndex;
       }
 
       if (sketchUrl) {

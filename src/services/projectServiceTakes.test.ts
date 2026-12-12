@@ -366,3 +366,19 @@ test('replacing a filming reference keeps the old file for Undo', async () => {
   assert.equal(disk.get(pathOf(oldUrl))?.[0], 1, 'the undone image is still on disk');
   assert.equal(disk.get(pathOf(again.filmingReferences![0].url))?.[0], 2);
 });
+
+test('storyboard frames: no base64 or runtime flags in project.json, and the shown frame is imageUrl (review 2, #4)', async () => {
+  const png = (value: number) => `data:image/png;base64,${Buffer.from([value]).toString('base64')}`;
+  const [a, b] = [png(1), png(2)];
+  // imageUrl says frame A, but the index is stale and points at B.
+  await saveProjectToFolder('/pI', snapshot([shot({ shot: 1, imageVersions: [a, b], imageUrl: a, selectedVersionIndex: 1, motionPromptIsGenerating: true, openPoseIsGenerating: true } as Partial<ShotPrompt>)]));
+  const json = JSON.stringify(saved['/pI']);
+  assert.ok(!json.includes('data:image'), 'no base64 in project.json');
+  const record = saved['/pI'].projectHub.shotPrompts[0];
+  assert.equal(record.imageVersions, undefined);
+  assert.equal(record.motionPromptIsGenerating, undefined);
+  assert.equal(record.openPoseIsGenerating, undefined);
+  const [loaded] = await load('/pI');
+  assert.equal(disk.get(pathOf(loaded.imageUrl!))?.[0], 1, 'the frame that was shown is still shown');
+  assert.equal(loaded.imageVersions![loaded.selectedVersionIndex ?? -1], loaded.imageUrl, 'index matches the shown frame');
+});

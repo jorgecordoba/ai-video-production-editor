@@ -972,7 +972,7 @@ The user pasted a second review (9 items). Checked against the current code:
   - [x] R2-1: kept filming references overwritten on disk.
   - [x] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
   - [ ] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
-  - [ ] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
+  - [x] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
   - [ ] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
   - [ ] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
   - [ ] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
@@ -1002,3 +1002,14 @@ The user pasted a second review (9 items). Checked against the current code:
   - 2 new tests: merged while the upscale runs (new flow delivers to shot 4; old flow attached nowhere); fallback and deleted shot.
   - tsc 0 errors; npm test 1438 pass / 81 known failures / 1 skipped.
   - E2E smoke only: the app opens the project with no errors; the Storyboard view was not reached.
+
+### R2-4: storyboard frames saved without base64 or runtime flags, shown frame kept (2026-12-12, main, local, not pushed)
+- **Reproduced** in `projectServiceTakes.test.ts`, old code:
+  - the record kept `imageVersions` (base64 `data:` URLs on a first save), `motionPromptIsGenerating` and `openPoseIsGenerating`;
+  - with `imageUrl` = frame A and a stale `selectedVersionIndex` = 1, the reload showed frame B.
+  - The loader rebuilds `imageVersions` from `imageVersionPaths`, so the leaked copy was dead weight in `project.json`.
+- **Fix** (`saveProjectToFolder`):
+  - Those three fields are destructured out of the record.
+  - `imagePath` is the version equal to `imageUrl` (like video takes), falling back to the index.
+  - `selectedVersionIndex` is rewritten to match.
+- **Tests:** 1 new. tsc 0 errors; npm test 1439 pass / 81 known failures / 1 skipped.
