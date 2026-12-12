@@ -618,7 +618,7 @@ Reviewer's environment and side notes:
 ### Medium
 7. [x] **The Video workspace does not track pending Runway tasks.** **DONE 2026-12-12, see "Review #7" below.** `useRunwayVideo.ts` ~76-91 and `runwayVideoModels.ts` ~85-86: no `onTaskStarted` and no stored `taskId`. The timeout message says "collect it later from the shot", but there is no shot there. Fix: persist the pending tasks and show a Collect/Forget banner.
 8. [x] **Storyboard `imageVersions` overwrite older versions on disk after Undo.** **DONE 2026-12-12 (overwrite fixed; abort-on-unreadable only partly), see "Review #8" below.** `projectService.ts` ~1112-1136: after `[v1,v2]` → undo v2 → v3, the file `shot_01_image_v2` becomes v3. Fix: the same keep-in-place rule and per-shot counter as takes. Also, one unreadable image, reference or frame aborts the whole save (takes are tolerant).
-9. [ ] **`filmingReferences` are not saved as project files.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
+9. [x] **`filmingReferences` are not saved as project files.** **DONE 2026-12-12, see "Review #9" below.** Uploads stay as base64 `data:` inside `project.json`. Library picks keep absolute `file:///old-folder` or `blob:` URLs, which break on move or Save As. Fix: save them as files and resolve on load, like `contextReferences`.
 10. [ ] **A trailing slash in `folderPath` disables take deduplication.** `toFileUrl(folder, '')` keeps the `/`, so `projectRelativePath` returns null and every save duplicates the takes as `_v2`, `_v3`… (`projectService.ts` ~495-501, ~1058; `shotTakes.ts` ~175-183). Fix: strip trailing slashes.
 11. [ ] **Collect without a Runway key spins for 20 min.** `runwayService.ts` ~110-144, ~244-260: `isTransientRunwayError` treats every non-HTTP error as transient. Fix: check `hasRunwayApiKey()` first and throw `RunwayTaskStillRunningError`, so the task is kept; narrow "transient" to network errors and retryable HTTP statuses.
 12. [ ] **Credits charged on FAILED/CANCELLED tasks are not recorded.** `runwayService.ts` ~261-266 throws before `recordRunwayTaskUsage`. Fix: record usage when `cost.credits > 0`, then throw.
@@ -808,3 +808,21 @@ Reviewer's environment and side notes:
   - Kept images are no longer read, so a missing kept image no longer aborts the save.
   - A new unreadable image, a reference, a sketch or a frame still aborts it (they have no pending mechanism like takes). Left open.
 - **Tests:** 2 new in `projectServiceTakes.test.ts` (13/13). tsc 0 errors; npm test 1415 pass / 81 known failures / 1 skipped.
+
+### Review #9: filming references are saved as project files (2026-12-12, main, local, not pushed)
+- **Reproduced in a test.** `filmingReferences` went into project.json as-is (part of `...rest`):
+  - uploads as base64 `data:`;
+  - Library picks as absolute `file:///` paths outside the project folder;
+  - `blob:` URLs as they were.
+  - These broke after a move or Save As.
+- **Fix** (`projectService.ts`):
+  - The shot record stores each reference with `path` (no `url`) when it is a project file.
+  - A reference already in this folder (or in the session registry) keeps its file.
+  - Any other reference is fetched and written to `media/images/storyboards/shot_NN_filming_ref_<id>.<ext>`.
+  - One that cannot be read is kept by URL with a console warning; it does not abort the save.
+  - On load, `url = resolveAssetUrl(path) || url`.
+  - Save As copies the references into the new folder: their old-folder file URLs are not project files there.
+- **Tests:**
+  - 1 new in `projectServiceTakes.test.ts` (14/14; fails on old code): upload, Library file outside the folder, revoked blob, then Save As.
+  - The test fetch mock now reads `data:` URLs.
+  - tsc 0 errors; npm test 1416 pass / 81 known failures / 1 skipped.

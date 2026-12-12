@@ -49,6 +49,7 @@ beforeEach(() => {
   globalThis.fetch = (async (input: string | URL) => {
     const url = String(input);
     fetched.push(url);
+    if (url.startsWith('data:')) return realFetch(url);
     if (url.startsWith('file:')) {
       const data = disk.get(pathOf(url));
       if (!data) throw new TypeError('Failed to fetch');
@@ -276,4 +277,28 @@ test('storyboard images already in the project are not read or written again', a
   await saveProjectToFolder('/pJ', snapshot(shots));
   assert.deepEqual(fetched.filter((url) => url.includes('/media/images/')), [], 'kept images are not fetched');
   assert.deepEqual(saved['/pJ'].projectHub.shotPrompts[0].imageVersionPaths, (await load('/pJ'))[0].imageVersions!.map((url) => decodeURIComponent(new URL(url).pathname).slice('/pJ/'.length)));
+});
+
+test('filming references are saved as project files and follow Save As (review #9)', async () => {
+  disk.set('/library/pose.png', bytes(7));
+  const upload = `data:image/png;base64,${Buffer.from([8]).toString('base64')}`;
+  const refs = [
+    { id: 'up1', url: upload, label: 'Upload', role: 'other', source: 'upload' },
+    { id: 'lib1', url: fileUrl('/library', 'pose.png'), label: 'Pose', role: 'other', source: 'library' },
+    { id: 'gone', url: 'blob:revoked', label: 'Gone', role: 'other', source: 'upload' },
+  ] as ShotPrompt['filmingReferences'];
+  await saveProjectToFolder('/pF', snapshot([shot({ filmingReferences: refs })]));
+  assert.ok(!JSON.stringify(saved['/pF']).includes('data:image'), 'no base64 inside project.json');
+  let [loaded] = await load('/pF');
+  const byId = (shotEntry: ShotPrompt, id: string) => shotEntry.filmingReferences!.find((ref) => ref.id === id)!;
+  assert.ok(byId(loaded, 'up1').url.startsWith('file://') && byId(loaded, 'up1').url.includes('/pF/'));
+  assert.equal(disk.get(pathOf(byId(loaded, 'up1').url))?.[0], 8);
+  assert.ok(byId(loaded, 'lib1').url.includes('/pF/'), 'a Library pick is copied into the project');
+  assert.equal(disk.get(pathOf(byId(loaded, 'lib1').url))?.[0], 7);
+  assert.equal(byId(loaded, 'gone').url, 'blob:revoked', 'an unreadable reference is kept by URL and does not abort the save');
+  // Save As into a new folder: the references move with the project.
+  await saveProjectToFolder('/pG', snapshot([loaded]));
+  [loaded] = await load('/pG');
+  assert.ok(byId(loaded, 'up1').url.includes('/pG/'));
+  assert.equal(disk.get(pathOf(byId(loaded, 'up1').url))?.[0], 8);
 });

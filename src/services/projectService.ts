@@ -117,6 +117,7 @@ type ProjectShotRecord = Omit<
   | 'motionPromptIsGenerating'
   | 'openPoseIsGenerating'
   | 'contextReferences'
+  | 'filmingReferences'
 > & {
   imagePath?: string | null;
   imageVersionPaths?: string[];
@@ -135,7 +136,10 @@ type ProjectShotRecord = Omit<
   openPoseSourcePath?: string | null;
   openPoseReferencePath?: string | null;
   contextReferences?: ProjectShotContextReferenceRecord[];
+  /** Advanced-window references: path when saved as a project file, else the URL as it was. */
+  filmingReferences?: ProjectFilmingReferenceRecord[];
 };
+type ProjectFilmingReferenceRecord = Omit<NonNullable<ShotPrompt['filmingReferences']>[number], 'url'> & { url?: string; path?: string };
 type ProjectHubRecord = {
   shotPrompts: ProjectShotRecord[];
   lastShotNumber?: number;
@@ -476,6 +480,11 @@ const buildStoryboardOpenPosePath = (shotNumber: number, ext: string) => {
 const buildStoryboardVoicePath = (shotNumber: number, ext: string) => {
   const id = String(shotNumber).padStart(2, '0');
   return `media/audio/storyboards/shot_${id}_voice.${ext}`;
+};
+
+const buildStoryboardFilmingReferencePath = (shotNumber: number, refId: string, ext: string) => {
+  const id = String(shotNumber).padStart(2, '0');
+  return `media/images/storyboards/shot_${id}_filming_ref_${sanitizeName(refId) || 'ref'}.${ext}`;
 };
 
 const buildStoryboardContextPath = (shotNumber: number, index: number, ext: string, label?: string) => {
@@ -1128,6 +1137,7 @@ export const saveProjectToFolder = async (
         isUpscalingDraft,
         voiceoverIsGenerating,
         contextReferences,
+        filmingReferences,
         ...rest
       } = shot;
 
@@ -1368,6 +1378,40 @@ export const saveProjectToFolder = async (
         }
       }
 
+      // Filming references (Advanced window): uploads were base64 inside project.json and Library
+      // picks absolute paths outside the folder, which broke on move or Save As. A reference already
+      // in this folder keeps its file; others are copied in. One that cannot be read stays by URL.
+      if (filmingReferences?.length) {
+        record.filmingReferences = [];
+        for (const ref of filmingReferences) {
+          const { url, ...refRest } = ref;
+          const kept = url ? keptTakePath(url) : null;
+          if (kept) {
+            record.filmingReferences.push({ ...refRest, path: kept });
+            continue;
+          }
+          try {
+            const { buffer, mime } = await fetchAsset(url, api);
+            const ext = fileUrlExtension(url) || resolveExtension(ref.label || 'reference', mime, 'png');
+            const path = applyNamingTemplate(buildStoryboardFilmingReferencePath(shot.shot, ref.id, ext), {
+              ...baseTokens,
+              type: 'storyboard_filming_ref',
+              shot: shot.shot,
+              scene: shot.shot,
+              name: ref.label || ref.id,
+              id: ref.id,
+              version: 1,
+            });
+            assets.push({ relativePath: path, data: buffer });
+            newTakeFiles.push([url, path]);
+            record.filmingReferences.push({ ...refRest, path });
+          } catch (error) {
+            console.warn(`[project] filming reference "${ref.label}" of shot ${shot.shot} could not be read; kept by URL`, error);
+            record.filmingReferences.push({ ...refRest, url });
+          }
+        }
+      }
+
       projectHub?.shotPrompts.push(record);
     }
   }
@@ -1595,6 +1639,10 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           contextReferences: (shot.contextReferences || []).map((ctx) => ({
             ...ctx,
             imageUrl: resolveAssetUrl(ctx.imagePath || null) || undefined,
+          })),
+          filmingReferences: shot.filmingReferences?.map(({ path, url, ...ref }) => ({
+            ...ref,
+            url: resolveAssetUrl(path || null) || url || '',
           })),
           isGenerating: false,
           isEditing: false,
