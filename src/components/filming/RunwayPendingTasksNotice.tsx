@@ -1,5 +1,6 @@
 import React from 'react';
 import type { RunwayPendingTask } from '../../types';
+import { useRunwayTasksInFlight } from '../../hooks/useRunwayTasksInFlight';
 
 interface RunwayPendingTasksNoticeProps {
     tasks: RunwayPendingTask[];
@@ -22,10 +23,25 @@ const startedLabel = (iso: string) => {
  * connection dropped or the wait ran out). Runway bills them once started, so collecting the
  * result is better than generating it again.
  */
-export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> = ({ tasks, collectingTaskIds, onCollect, onForget, placement = 'overlay', destination = 'this shot as a take' }) => (
+export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> = ({ tasks, collectingTaskIds, onCollect, onForget, placement = 'overlay', destination = 'this shot as a take' }) => {
+    // A task this session still waits for delivers by itself: collecting it too would add a second
+    // take and record the cost twice (review 4, #12).
+    const inFlight = useRunwayTasksInFlight();
+    return (
     <div className={`${placement === 'overlay' ? 'absolute bottom-2 left-2 right-2 z-20' : ''} flex flex-col gap-1`} data-testid="runway-pending-tasks">
         {tasks.map((task) => {
             const collecting = collectingTaskIds.includes(task.taskId);
+            const waiting = inFlight.has(task.taskId);
+            if (waiting) {
+                return (
+                    <div key={task.taskId} className="rounded-md bg-amber-950/90 border border-amber-500/40 px-2 py-1.5 text-[10px] text-amber-100 flex items-center gap-2">
+                        <span className="flex-1 min-w-0">
+                            <span className="font-semibold">Runway task running:</span> {task.label}
+                            <span className="text-amber-300/80"> · started {startedLabel(task.startedAt)}. Its result is added when it is ready.</span>
+                        </span>
+                    </div>
+                );
+            }
             return (
                 <div key={task.taskId} className="rounded-md bg-amber-950/90 border border-amber-500/40 px-2 py-1.5 text-[10px] text-amber-100 flex items-center gap-2">
                     <span className="flex-1 min-w-0">
@@ -54,4 +70,5 @@ export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> =
             );
         })}
     </div>
-);
+    );
+};

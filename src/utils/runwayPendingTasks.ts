@@ -22,6 +22,25 @@ export const removeRunwayPendingTask = (shots: ShotPrompt[], taskId: string): Sh
   });
 
 /**
+ * Runway tasks this app session is still waiting for (review 4, #12). They are pending on the shot
+ * too, but "Collect" must not be offered for them: it would add a second take and record the cost
+ * twice when the original wait delivers. Filming keeps its tasks here until their takes are on the
+ * shot (review and refine passes), and releases them itself.
+ */
+const inFlight = new Set<string>();
+const inFlightListeners = new Set<() => void>();
+let inFlightVersion = 0;
+const notifyInFlight = () => { inFlightVersion += 1; inFlightListeners.forEach((listener) => listener()); };
+export const runwayTasksInFlight = {
+  has: (taskId: string) => inFlight.has(taskId),
+  add: (taskId: string) => { if (!inFlight.has(taskId)) { inFlight.add(taskId); notifyInFlight(); } },
+  delete: (taskId: string) => { if (inFlight.delete(taskId)) notifyInFlight(); },
+  subscribe: (listener: () => void) => { inFlightListeners.add(listener); return () => { inFlightListeners.delete(listener); }; },
+  /** Changes whenever the set changes (for useSyncExternalStore). */
+  version: () => inFlightVersion,
+};
+
+/**
  * Run a Runway task and keep it recorded while its result is unknown: added as soon as Runway
  * accepts it, removed when it finishes or definitely fails. A task the app stopped waiting for
  * (RunwayTaskStillRunningError) stays, to be collected later. Used by shots and the Video workspace.
@@ -42,12 +61,17 @@ export const trackRunwayTask = async <T,>(
   try {
     const result = await run((task) => {
       startedId = task.taskId;
+      runwayTasksInFlight.add(task.taskId);
       store.add({ ...meta, taskId: task.taskId, label: task.label, startedAt: now().toISOString() });
     });
+    // Released before finish: a caller that keeps the task pending (filming) marks it again.
+    if (startedId) runwayTasksInFlight.delete(startedId);
     if (startedId && store.finish) store.finish(startedId, result);
     else forget();
     return result;
   } catch (error) {
+    // The app stops waiting: from now on the task can be collected.
+    if (startedId) runwayTasksInFlight.delete(startedId);
     if (!(error instanceof RunwayTaskStillRunningError)) forget();
     throw error;
   }

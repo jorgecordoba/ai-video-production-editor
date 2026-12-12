@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
-import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
@@ -217,4 +217,32 @@ test('drafts enhanced in an earlier session come from the project: Library video
   assert.deepEqual(done.sort(), ['d-lib', 'd-shot']);
   assert.equal(draftEnhanceStatus('d-lib', { running: [], done, pendingTasks: [] }), 'done');
   assert.equal(draftEnhanceStatus('d-not-yet', { running: [], done, pendingTasks: [] }), null);
+});
+
+test('Collect is not offered while this session still waits for the task (review 4, #12)', async () => {
+  const store = { add: () => {}, remove: () => {} };
+  let seenDuringWait = false;
+  let notified = 0;
+  const unsubscribe = runwayTasksInFlight.subscribe(() => { notified += 1; });
+  await trackRunwayTask({ kind: 'video', duration: 5 }, async (started) => {
+    started({ taskId: 'w-1', label: 'x' });
+    seenDuringWait = runwayTasksInFlight.has('w-1');
+    return 'ok';
+  }, store);
+  assert.ok(seenDuringWait, 'in flight while the original wait runs');
+  assert.equal(runwayTasksInFlight.has('w-1'), false, 'released when it delivers');
+  assert.ok(notified >= 2, 'the notice re-renders on both changes');
+  // The app stops waiting (timeout): the task stays pending and can now be collected.
+  await assert.rejects(trackRunwayTask({ kind: 'video', duration: 5 }, async (started) => {
+    started({ taskId: 'w-2', label: 'x' });
+    throw new RunwayTaskStillRunningError('still running');
+  }, store));
+  assert.equal(runwayTasksInFlight.has('w-2'), false);
+  // Filming keeps its task in flight through review and refine, and releases it itself.
+  await trackRunwayTask({ kind: 'video', duration: 5 }, async (started) => { started({ taskId: 'w-3', label: 'x' }); return 'ok'; }, {
+    ...store, finish: (taskId) => { runwayTasksInFlight.add(taskId); },
+  });
+  assert.equal(runwayTasksInFlight.has('w-3'), true);
+  runwayTasksInFlight.delete('w-3');
+  unsubscribe();
 });

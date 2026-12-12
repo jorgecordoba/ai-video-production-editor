@@ -1113,7 +1113,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
 - [x] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
 - [x] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
-- [ ] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
+- [x] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
 - [ ] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
 - [ ] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
 - [ ] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
@@ -1295,3 +1295,15 @@ The user asked to record every item and go through them one by one, as before. T
   - `useRunwayVideo` adds them to the "done" list. VideoGenerationWorkspace passes `mediaItems` and `shotPrompts`.
 - **Not covered:** 1080p videos enhanced before this change carry no link. Their drafts are still offered, unless the draft is a shot's draft with an upscaled take.
 - **Tests:** 2 new assertions in `runwayTaskFlow.test.ts` (enhance and collect both set the link), and 1 new test in `runwayPendingTasks.test.ts`. tsc 0 errors; npm test 1467 pass / 81 known failures / 1 skipped.
+
+### R4-12: no Collect while this session still waits for the task (2026-12-12, main, local, not pushed)
+- **Verified by reading** (reviewer's REPRO B): the "not collected" notice showed Collect as soon as a task was pending, including during the original wait (and, since R4-9, during filming's review passes). Collecting then gave two takes and recorded the cost twice.
+- **Fix:**
+  - New in-memory registry `runwayTasksInFlight` in `runwayPendingTasks.ts` (with subscribe/version for `useSyncExternalStore`).
+    - `trackRunwayTask` marks a task when Runway accepts it, and releases it when the wait ends (result, failure or "still running" timeout).
+    - Filming re-marks its tasks in `keepPending` and releases them in a `finally`, once the takes are attached or filming failed.
+  - `RunwayPendingTasksNotice` (shots and Video workspace) uses the new `useRunwayTasksInFlight` hook. A task in flight shows "Runway task running … Its result is added when it is ready." with no Collect or Forget buttons.
+  - `handleCollectRunwayTask` and `useRunwayVideo.collectTask` refuse in-flight tasks too.
+- **Tests:** 1 new (registry lifecycle: during the wait, released on result and on timeout, kept by a filming-style finish). tsc 0 errors; npm test 1468 pass / 81 known failures / 1 skipped.
+- **E2E** (E2E profile, fake task): the notice showed Collect/Forget, switched to "Runway task running" with no buttons when the app's own module instance marked the task in flight, and went back when it was released.
+  - The fake task was removed afterwards. An autosave had written it into the E2E project's project.json and project.backup.json, so it was removed from both by hand.

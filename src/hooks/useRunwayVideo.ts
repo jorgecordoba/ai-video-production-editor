@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { RunwayTaskStillRunningError, type RunwayResolution } from '../services/runwayService';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
-import { draftEnhanceStatus, enhancedDraftTaskIds, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
+import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
@@ -143,7 +143,8 @@ export const useRunwayVideo = ({
   /** Ask Runway for a task the app stopped waiting for and add its result to the project. */
   const collectTask = async (taskId: string) => {
     const pending = pendingTasks.find((task) => task.taskId === taskId);
-    if (!pending || collectingTaskIds.includes(taskId)) return;
+    // Still being waited for here: it delivers by itself (review 4, #12).
+    if (!pending || collectingTaskIds.includes(taskId) || runwayTasksInFlight.has(taskId)) return;
     setCollectingTaskIds((prev) => [...prev, taskId]);
     try {
       const item = await collectRunwayTaskResult(pending, projectPath, setStatus);

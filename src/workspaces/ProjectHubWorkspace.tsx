@@ -11,7 +11,7 @@ import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type F
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { RunwayTaskStillRunningError } from '../services/runwayService';
-import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
+import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
@@ -13347,7 +13347,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         projectPath,
                         onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                         onTaskStarted,
-                    }), undefined, (taskId) => { filmingTaskIds.push(taskId); });
+                    }), undefined, (taskId) => { filmingTaskIds.push(taskId); runwayTasksInFlight.add(taskId); });
                 }
                 if (activeVideoModel === 'grok-imagine-video') {
                     const publicImageUrl = referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined;
@@ -13813,6 +13813,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             } else {
                 setError(`Failed to film Shot ${shotNumber}: ${msg}`);
             }
+        } finally {
+            // Filming is over (takes attached, or it failed): any task still pending can be collected.
+            filmingTaskIds.forEach((taskId) => runwayTasksInFlight.delete(taskId));
         }
     };
 
@@ -13872,7 +13875,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const handleCollectRunwayTask = async (shotNumber: number, taskId: string) => {
         const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
         const pending = shot?.runwayPendingTasks?.find((entry) => entry.taskId === taskId);
-        if (!shot || !pending || collectingRunwayTaskIds.includes(taskId)) return;
+        // Still being waited for (filming, enhancement): it delivers by itself (review 4, #12).
+        if (!shot || !pending || collectingRunwayTaskIds.includes(taskId) || runwayTasksInFlight.has(taskId)) return;
         setCollectingRunwayTaskIds((prev) => [...prev, taskId]);
         try {
             const item = await collectRunwayTaskResult(pending, projectPath, (msg) => console.log(`Collecting Runway task for Shot ${shotNumber}: ${msg}`));
