@@ -8,6 +8,7 @@ import {
   type CharacterVoice,
   type VoiceOption,
   type VoiceProvider,
+  voiceTestKey,
 } from '../../utils/characterVoice';
 import {
   cachedPresetSample,
@@ -27,7 +28,6 @@ import {
 type Props = {
   title: string;
   value?: CharacterVoice;
-  projectPath?: string | null;
   /** Label of the button that removes the voice ("Clear voice", "Use no project voice"). */
   clearLabel?: string;
   onAssign: (voice: CharacterVoice | undefined) => void;
@@ -41,7 +41,7 @@ const INPUT = 'w-full bg-gray-900 text-white text-xs p-2 rounded border border-g
 const LABEL = 'text-[10px] uppercase tracking-wide text-gray-500';
 const DEFAULT_TEST_LINE = 'The tide is turning. If we leave now, we can still make it before dawn.';
 
-const VoicePickerModal: React.FC<Props> = ({ title, value, projectPath, clearLabel = 'Clear voice', onAssign, onClose }) => {
+const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear voice', onAssign, onClose }) => {
   const [provider, setProvider] = useState<VoiceProvider>(value?.provider || 'elevenlabs');
   const [lists, setLists] = useState<Record<VoiceProvider, ListState>>({ elevenlabs: { status: 'idle', items: [] }, runway: { status: 'idle', items: [] } });
   const [search, setSearch] = useState('');
@@ -53,6 +53,13 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, projectPath, clearLab
   const [samples, setSamples] = useState<Record<string, string>>({});
   const [testLine, setTestLine] = useState(DEFAULT_TEST_LINE);
   const [testUrl, setTestUrl] = useState<string | null>(null);
+  /** The last test line, kept in memory (not in the project) to replay it unchanged for free. */
+  const lastTest = useRef<{ key: string; url: string } | null>(null);
+  const releaseTest = () => {
+    if (lastTest.current?.url.startsWith('blob:')) URL.revokeObjectURL(lastTest.current.url);
+    lastTest.current = null;
+  };
+  useEffect(() => releaseTest, []);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const hasKey = hasVoiceProviderKey(provider);
@@ -163,7 +170,17 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, projectPath, clearLab
     setBusy('test');
     setMessage(null);
     try {
-      const item = await speakWithVoice(testLine, draft, { projectPath, label: `Voice test: ${draft.name || draft.id}` });
+      const key = voiceTestKey(testLine, draft);
+      if (lastTest.current?.key === key) {
+        setTestUrl(lastTest.current.url);
+        play('test', lastTest.current.url);
+        return;
+      }
+      // No project path: a test line is played from memory, not written into the project on
+      // every press (review 4, L4).
+      const item = await speakWithVoice(testLine, draft, { projectPath: null, label: `Voice test: ${draft.name || draft.id}` });
+      releaseTest();
+      lastTest.current = { key, url: item.url };
       setTestUrl(item.url);
       play('test', item.url);
     } catch (error) {

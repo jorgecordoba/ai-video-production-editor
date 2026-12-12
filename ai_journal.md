@@ -1133,7 +1133,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-L1: undoing a merge leaves one pending task on two shots.
 - [x] R4-L2: `project_upsert_shots` accepts shot 2.5 or 5000.
 - [x] R4-L3: the SDK embed passes no high-water mark.
-- [ ] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
+- [x] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
 - [ ] R4-L5: a failed POST always says the task "was not started", even after a network error.
 - [ ] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
 - [ ] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
@@ -1639,3 +1639,13 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
     - It reports a raised mark through the new `onHighestShotNumberChange`.
   - A host that saves projects should pass `highestShotNumber` (the desktop app's `projectHub.lastShotNumber`). Otherwise the mark only covers the current session.
 - **Tests:** `shotEditing.test.ts` +1: delete, then insert gets 4, and a stray reuse is renumbered. npm test: 1522 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+
+### R4-L4 (done): "Play test line" no longer writes an audio file into the project on every press
+- **Verified:** `VoicePickerModal.runTest` called `speakWithVoice(…, { projectPath })`, and `keepRunwayVideo` copied every Runway test line into the project folder. Pressing it again with the same text paid again and added another file.
+- **Fix:**
+  - The test line is generated with `projectPath: null`, which keeps a blob in memory (ElevenLabs already returned one).
+  - The modal remembers the last test (`voiceTestKey(text, voice)` in `utils/characterVoice.ts`: trimmed text, provider, voice id, model, output format, sorted settings). An unchanged press replays it without generating again.
+  - A replaced test's blob is revoked, and so is the last one when the modal closes.
+  - The modal's now-unused `projectPath` prop was removed, along with the two callers in Project Hub.
+  - Preset samples (`generatePresetSample`) are unchanged: they still go to the app's sample cache, as intended.
+- **Tests:** `characterVoiceTestKey.test.ts` (1). npm test: 1523 pass / 81 known failures / 1 skipped. tsc: 0 errors.

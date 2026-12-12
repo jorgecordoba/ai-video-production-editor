@@ -15300,7 +15300,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             <VoicePickerModal
                                 title="Project voice (characters without their own voice)"
                                 value={storyBible.defaultVoice}
-                                projectPath={projectPath}
                                 clearLabel="Use the ElevenLabs default voice"
                                 onAssign={(voice) => setStoryBible((prev) => ({ ...prev, defaultVoice: voice }))}
                                 onClose={() => setVoicePickerTarget(null)}
@@ -15313,7 +15312,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         <VoicePickerModal
                             title={`Voice for ${character.name}`}
                             value={resolveCharacterVoice(character)}
-                            projectPath={projectPath}
                             clearLabel="Clear (use the project voice)"
                             onAssign={(voice) => setReferences((prev) => prev.map((ref) => (ref.id === character.id ? { ...ref, ...characterVoicePatch(voice) } : ref)))}
                             onClose={() => setVoicePickerTarget(null)}

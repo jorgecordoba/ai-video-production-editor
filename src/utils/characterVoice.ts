@@ -159,3 +159,16 @@ export const normalizeRunwayVoices = (custom: RunwayVoiceRecord[]): VoiceOption[
   })),
   ...RUNWAY_PRESET_VOICES.map((name): VoiceOption => ({ provider: 'runway', id: name, kind: 'preset', name, status: 'ready' })),
 ];
+
+/**
+ * Identity of a test line: the same text with the same voice and settings sounds the same, so the
+ * voice picker replays it instead of paying for it again (review 4, L4).
+ */
+export const voiceTestKey = (text: string, voice: CharacterVoice) => JSON.stringify([
+  text.trim(),
+  voice.provider,
+  voice.id,
+  voice.modelId ?? null,
+  voice.outputFormat ?? null,
+  voice.settings ? Object.keys(voice.settings).sort().map((key) => [key, (voice.settings as Record<string, unknown>)[key]]) : null,
+]);
