@@ -24,6 +24,13 @@ class FakeConnection {
   async prompt() {
     // Like AcpConnection: stopping fails the waiting request.
     if (promptBehaviour === 'hang') return new Promise((_, reject) => { this.rejectPrompt = reject; });
+    if (promptBehaviour === 'slow-stream') {
+      for (const text of ['ab', 'cd', 'ef']) {
+        await new Promise((resolve) => setTimeout(resolve, 60));
+        this.opts.emit({ type: 'update', sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } } });
+      }
+      return { stopReason: 'end_turn' };
+    }
     this.opts.emit({ type: 'update', sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello script' } } });
     return { stopReason: 'end_turn' };
   }
@@ -80,4 +87,26 @@ test('an agent that reports no session modes is refused before it gets the promp
   } finally {
     sessionModes = { currentModeId: 'read-only', availableModes: [{ id: 'read-only' }] };
   }
+});
+
+test('a turn that sends nothing is stopped after the idle limit; output keeps it alive (review 4, #19)', async () => {
+  promptBehaviour = 'hang';
+  const started = Date.now();
+  await assert.rejects(writer.writeText({ agent: 'fake', text: 'Write', requestId: 'r4' }, { idleMs: 80 }), /sent nothing for/);
+  assert.ok(Date.now() - started < 2000, 'ended at the idle limit, not the total cap');
+  assert.ok(lastConnection.stopped);
+  assert.equal(fs.existsSync(lastConnection.cwd), false);
+
+  // A turn that keeps streaming is not idle, even past the idle limit.
+  promptBehaviour = 'slow-stream';
+  const result = await writer.writeText({ agent: 'fake', text: 'Write', requestId: 'r5' }, { idleMs: 80 });
+  assert.equal(result.text, 'abcdef');
+});
+
+test('cancelWrite ends a running turn with a cancelled message', async () => {
+  promptBehaviour = 'hang';
+  const running = writer.writeText({ agent: 'fake', text: 'Write', requestId: 'r6' });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(writer.cancelWrite({ requestId: 'r6' }).ok, true);
+  await assert.rejects(running, /Fake agent turn was cancelled/);
 });

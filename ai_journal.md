@@ -1127,7 +1127,7 @@ The user asked to record every item and go through them one by one, as before. T
 **Medium: other**
 - [x] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
 - [x] R4-18: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
-- [ ] R4-19: text steps have no idle timeout and no cancel.
+- [x] R4-19: text steps have no idle timeout and no cancel.
 
 **Low**
 - [ ] R4-L1: undoing a merge leaves one pending task on two shots.
@@ -1543,3 +1543,22 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
 - **Codex is not affected:** `codex-acp` spawns `CODEX_PATH` through cross-spawn on Windows.
 - **Tests:** `electron/agent-utils.test.js` +2, using the standard npm shim template. npm test: 1504 pass / 81 known failures / 1 skipped.
 - **The user should test** a real npm-installed Claude Code on Windows.
+
+### R4-19 (done): text steps stop when the agent goes quiet, and can be cancelled
+- **Verified:**
+  - `electron/agent-writer.js` had a 45 s start limit and a 15-minute *total* cap only. An agent that hung after the prompt held one of the two `agentTurnQueue` slots for 15 minutes.
+  - The text steps (`generateContentWithAgent`, used by geminiService/autoCut/editorAgent through `withAgentLlm`) were not in the Activity center and had no way to be cancelled. Only the AI Writer had a Cancel button.
+- **Fix:**
+  - **Idle limit (`agent-writer.js`):**
+    - New `WRITER_IDLE_TIMEOUT_MS` = 5 min. Any session update (text, thought, tool call, plan) resets the clock, which starts when the prompt is sent.
+    - The turn ends with "sent nothing for 5 minutes; the turn was stopped". The 15-minute cap stays.
+    - `writeText(payload, limits)` takes the limits for tests; IPC passes only the payload.
+    - The cancel message is now generic: "The <agent> turn was cancelled." It used to say "Script generation…".
+  - **Cancel (`agentLlmService.ts`):**
+    - New `trackedAgentWrite(write, cancelWrite)`, the default writer of `generateContentWithAgent`. Each turn (and its JSON retry) is an Activity center task, "<agent> text step" (kind `agent`).
+    - The task's Cancel calls `cancelLocalAgentWrite`: a queued turn is dropped, and a running one is cancelled in the main process. The task is then marked cancelled, and the caller gets "The <agent> text step was cancelled.".
+- **Tests:**
+  - `electron/agent-writer.test.js` +2: the idle stop, a slow but streaming turn that is not stopped, and cancelWrite.
+  - `agentLlmService.test.ts` +3: task done, Cancel, failed.
+  - npm test: 1509 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **No real agent turn was run** (standing rule). The user should try a text step with Codex or Claude Code and cancel it from the Activity center.

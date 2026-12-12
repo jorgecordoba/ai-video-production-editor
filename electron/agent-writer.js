@@ -18,13 +18,19 @@ const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, list }
 const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
 /** Starting the agent and opening its session; a hung `agy acp` must not hold a queue slot for 15 min. */
 const WRITER_INIT_TIMEOUT_MS = 45 * 1000;
+/**
+ * A turn that sends nothing (no text, thought, tool call or plan) for this long is stuck: end it
+ * instead of holding one of the two queue slots until the 15-minute cap (review 4, #19).
+ */
+const WRITER_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const { TEMP_PREFIX, removeFolder, sweepStaleFolders, leftoverFolders, withTimeout } = require('./writer-temp');
 
 /** Running turns by request id, and their working folders (removed on quit too). */
 const activeWrites = new Map();
 const activeFolders = new Map();
 
-const writeText = async ({ agent: id, text, requestId }) => {
+/** `limits` is for tests; the IPC handler passes only the payload. */
+const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIMEOUT_MS, idleMs = WRITER_IDLE_TIMEOUT_MS } = {}) => {
   const agent = AGENTS[id];
   if (!agent) throw new Error(`Unknown agent: ${id}`);
   if (!text || !String(text).trim()) throw new Error('Nothing to send.');
@@ -42,10 +48,14 @@ const writeText = async ({ agent: id, text, requestId }) => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), TEMP_PREFIX));
   let output = '';
   let stderrTail = '';
+  let lastActivity = Date.now();
   const connection = new AcpConnection(id, agent, adapter, binary, {
     textOnly: true,
     emit: (event) => {
-      if (event.type === 'update' && event.sessionId === connection.sessionId) output += agentUtils.messageChunkText(event.update);
+      if (event.type === 'update' && event.sessionId === connection.sessionId) {
+        lastActivity = Date.now();
+        output += agentUtils.messageChunkText(event.update);
+      }
       else if (event.type === 'log' && event.text) stderrTail = agentUtils.appendTail(stderrTail, `${event.text}\n`);
     },
   });
@@ -53,6 +63,7 @@ const writeText = async ({ agent: id, text, requestId }) => {
   activeWrites.set(key, connection);
   activeFolders.set(key, cwd);
   let timer = null;
+  let idleTimer = null;
   try {
     if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
     if (connection.cancelled) throw new Error('cancelled');
@@ -70,12 +81,18 @@ const writeText = async ({ agent: id, text, requestId }) => {
         }
       })(), WRITER_INIT_TIMEOUT_MS, `did not start within ${Math.round(WRITER_INIT_TIMEOUT_MS / 1000)} s`);
       if (connection.cancelled) throw new Error('cancelled');
+      lastActivity = Date.now();
       return connection.prompt(String(text));
     })();
     // If the 15-minute timeout wins the race, the turn may still fail later: never unhandled.
     turn.catch(() => {});
     const timeout = new Promise((_, reject) => {
-      timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(WRITER_TIMEOUT_MS / 60000)} minutes`)), WRITER_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(totalMs / 60000)} minutes`)), totalMs);
+      // Checked a few times per idle window; the clock starts when the prompt is sent.
+      idleTimer = setInterval(() => {
+        const quiet = Date.now() - lastActivity;
+        if (quiet >= idleMs) reject(new Error(`sent nothing for ${idleMs >= 60000 ? `${Math.round(idleMs / 60000)} minutes` : `${Math.round(idleMs / 1000)} s`}; the turn was stopped`));
+      }, Math.max(10, Math.min(15000, Math.round(idleMs / 4))));
     });
     const result = await Promise.race([turn, timeout]);
     if (connection.cancelled) throw new Error('cancelled');
@@ -84,10 +101,11 @@ const writeText = async ({ agent: id, text, requestId }) => {
     if (!finalText) throw new Error('returned no text');
     return { ok: true, text: finalText, stopReason: result && result.stopReason };
   } catch (error) {
-    if (connection.cancelled) throw new Error('Script generation was cancelled.');
+    if (connection.cancelled) throw new Error(`The ${agent.label} turn was cancelled.`);
     throw new Error(agentUtils.describeAgentError(error, agent, stderrTail));
   } finally {
     clearTimeout(timer);
+    clearInterval(idleTimer);
     activeWrites.delete(key);
     activeFolders.delete(key);
     // Wait for the agent (and anything it started) to exit before removing its working folder:

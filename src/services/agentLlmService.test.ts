@@ -8,9 +8,11 @@ import {
   isAgentServable,
   routeAgentRequest,
   selectedAgentTextProvider,
+  trackedAgentWrite,
   validateJson,
   withAgentLlm,
 } from './agentLlmService.ts';
+import { getTasks } from './taskCenter.ts';
 
 const schema = {
   type: 'OBJECT',
@@ -181,4 +183,35 @@ test('withAgentLlm is idempotent and delegates when no agent is selected', async
   const result = await (wrapped as any).models.generateContent(textRequest);
   assert.equal(result.text, 'gemini');
   assert.equal(seen.length, 1);
+});
+
+// Review 4, #19: text steps run in the background, so each turn is an Activity center task that can be cancelled.
+test('a text step is an Activity center task: done when the agent answers', async () => {
+  const write = trackedAgentWrite(async () => 'reply', () => undefined);
+  assert.equal(await write('codex', 'p', 'req-done'), 'reply');
+  const task = getTasks().find((t) => t.label === 'Codex text step' && t.status === 'done');
+  assert.ok(task, 'recorded as done');
+  assert.equal(task!.kind, 'agent');
+});
+
+test('Cancel in the Activity center stops that turn and records it as cancelled', async () => {
+  const cancelled: string[] = [];
+  let rejectTurn: (error: Error) => void = () => {};
+  const write = trackedAgentWrite(
+    () => new Promise<string>((_, reject) => { rejectTurn = reject; }),
+    (requestId) => { cancelled.push(requestId); rejectTurn(new Error('The Claude Code turn was cancelled.')); },
+  );
+  const running = write('claude-code', 'p', 'req-cancel');
+  const task = getTasks().find((t) => t.label === 'Claude Code text step' && t.status === 'running');
+  assert.ok(task?.cancel, 'the running task offers Cancel');
+  task!.cancel!();
+  await assert.rejects(running, /Claude Code text step was cancelled/);
+  assert.equal(cancelled[0], 'req-cancel');
+  assert.equal(getTasks().find((t) => t.id === task!.id)?.status, 'cancelled');
+});
+
+test('a failed turn is recorded as failed with its message', async () => {
+  const write = trackedAgentWrite(async () => { throw new Error('sent nothing for 5 minutes; the turn was stopped'); }, () => undefined);
+  await assert.rejects(write('codex', 'p', 'req-fail'), /sent nothing/);
+  assert.ok(getTasks().some((t) => t.status === 'failed' && /sent nothing/.test(t.error || '')));
 });

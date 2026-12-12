@@ -1,7 +1,8 @@
 import type { GoogleGenAI } from '@google/genai';
 import { geminiSchemaToJsonSchema, getLocalLlmConfig, isLocalServable, shouldUseLocalLlm, type LocalLlmConfig } from './localLlmService.ts';
 import { isLocalAgentsAvailable } from './localAgentsService.ts';
-import { writeTextWithLocalAgent } from './agentWriterClient.ts';
+import { cancelLocalAgentWrite, writeTextWithLocalAgent } from './agentWriterClient.ts';
+import { startTask } from './taskCenter.ts';
 
 /**
  * Terminal agents (Claude Code, Codex, Antigravity) as the text provider.
@@ -245,6 +246,37 @@ const toGeminiResponse = (text: string, agent: AgentTextProvider) => ({
 
 type AgentWrite = (agent: AgentTextProvider, prompt: string, requestId: string) => Promise<string>;
 
+/**
+ * One text-step turn, shown in the Activity center with a Cancel button (review 4, #19): the
+ * steps run in the background, so without it a slow or stuck agent could not be stopped.
+ */
+export const trackedAgentWrite = (
+  write: AgentWrite = writeTextWithLocalAgent,
+  cancelWrite: (requestId: string) => unknown = cancelLocalAgentWrite,
+): AgentWrite => async (agent, prompt, requestId) => {
+  const label = AGENT_TEXT_PROVIDER_LABELS[agent];
+  let cancelled = false;
+  const task = startTask({
+    label: `${label} text step`,
+    kind: 'agent',
+    provider: label,
+    message: 'Waiting for the agent…',
+    cancel: () => { cancelled = true; void cancelWrite(requestId); },
+  });
+  try {
+    const reply = await write(agent, prompt, requestId);
+    task.complete();
+    return reply;
+  } catch (error) {
+    if (cancelled) {
+      task.cancel(); // records it as cancelled (asking the agent again to stop is harmless)
+      throw new Error(`The ${label} text step was cancelled.`);
+    }
+    task.fail(error);
+    throw error;
+  }
+};
+
 let requestCounter = 0;
 const nextRequestId = () => `text-${Date.now()}-${requestCounter += 1}`;
 
@@ -255,7 +287,7 @@ const nextRequestId = () => `text-${Date.now()}-${requestCounter += 1}`;
 export const generateContentWithAgent = async (
   params: GenerateParams,
   agent: AgentTextProvider,
-  write: AgentWrite = writeTextWithLocalAgent,
+  write: AgentWrite = trackedAgentWrite(),
 ) => {
   const label = AGENT_TEXT_PROVIDER_LABELS[agent];
   const prompt = buildAgentPrompt(params);
