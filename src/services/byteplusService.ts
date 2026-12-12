@@ -1,4 +1,5 @@
-import { MediaItem } from '../types';
+import { MediaItem, type RunwayPendingTask } from '../types';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
@@ -158,6 +159,12 @@ type SeedanceTask = {
   duration?: number;
 };
 
+const readSeedanceTask = async (id: string): Promise<SeedanceTask> => {
+  const poll = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks/${id}`, { headers: authHeaders() });
+  if (!poll.ok) throw new Error(`BytePlus Seedance status error (${poll.status}): ${await readError(poll)}`);
+  return (await poll.json()) as SeedanceTask;
+};
+
 export const generateVideoWithBytePlusSeedance25 = async (
   prompt: string,
   opts?: {
@@ -196,20 +203,34 @@ export const generateVideoWithBytePlusSeedance25 = async (
 
   const label = `Seedance 2.5 ${firstFrame ? 'image-to-video' : references.length ? 'reference-to-video' : 'text-to-video'}`;
   const task = startTask({ label: `${label} · BytePlus`, kind: 'video', provider: 'byteplus', estimatedMs: opts?.resolution === '4k' ? 8 * 60_000 : 3 * 60_000, message: 'Queued…' });
+  // Listed as soon as BytePlus accepts the task, so one the app stops waiting for can be collected
+  // later from the Video tasks list (review 4, #15).
+  let announcedId: string | null = null;
   try {
     const created = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
     if (!created.ok) throw new Error(`BytePlus Seedance error (${created.status}): ${await readError(created)}`);
     const { id } = (await created.json()) as { id?: string };
     if (!id) throw new Error('BytePlus Seedance returned no task id.');
+    announcedId = id;
+    providerJobs.emit({ type: 'started', task: {
+      taskId: id, provider: 'byteplus', model: BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video',
+      label: `${label} · BytePlus`, duration: duration > 0 ? duration : undefined, startedAt: new Date().toISOString(),
+    } });
 
     let state: SeedanceTask = { status: 'queued' };
+    let failedChecks = 0;
     for (let checks = 0; checks < 360 && (state.status === 'queued' || state.status === 'running'); checks += 1) {
       task.update({ message: state.status === 'running' ? 'Rendering…' : 'Waiting in queue…' });
       await sleep(5000);
-      const poll = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks/${id}`, { headers: authHeaders() });
-      if (!poll.ok) throw new Error(`BytePlus Seedance status error (${poll.status}): ${await readError(poll)}`);
-      state = (await poll.json()) as SeedanceTask;
+      try {
+        state = await readSeedanceTask(id);
+        failedChecks = 0;
+      } catch (statusError) {
+        failedChecks += 1;
+        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('byteplus', `${label} · BytePlus`, id, statusError);
+      }
     }
+    if (state.status === 'queued' || state.status === 'running') throw waitRanOut('byteplus', `${label} · BytePlus`, id, state.status);
     const videoUrl = state.content?.video_url;
     if (state.status !== 'succeeded' || !videoUrl) {
       throw new Error(state.error?.message ? `BytePlus Seedance failed: ${state.error.message}` : `BytePlus Seedance ended with status ${state.status || 'unknown'}.`);
@@ -217,6 +238,7 @@ export const generateVideoWithBytePlusSeedance25 = async (
     let resolvedDuration = state.duration || (duration > 0 ? duration : 10);
     try { resolvedDuration = await getVideoDuration(videoUrl); } catch { /* keep reported */ }
     task.complete();
+    providerJobs.emit({ type: 'ended', taskId: id, kept: false });
     recordUsage({ provider: 'byteplus', model: BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video', units: resolvedDuration, unitLabel: 'second', note: `${label} ${body.resolution} via BytePlus` });
     return {
       id: `byteplus-seedance-25-${Date.now()}`,
@@ -230,6 +252,43 @@ export const generateVideoWithBytePlusSeedance25 = async (
     };
   } catch (error) {
     task.fail(error instanceof Error ? error.message : String(error));
+    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
     throw error;
   }
+};
+
+/**
+ * Collect a BytePlus Seedance task the app stopped waiting for (review 4, #15). BytePlus keeps the
+ * task for 7 days but its video URL for only 24 hours. Throws TaskStillRunningError (kept) while it
+ * runs or cannot be asked; a plain error when it failed, expired, is gone (404) or holds no video.
+ */
+export const collectBytePlusVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  const id = pending.taskId;
+  const label = pending.label || 'Seedance 2.5 · BytePlus';
+  onStatus?.(`Asking BytePlus for task ${id}…`);
+  let state: SeedanceTask;
+  try {
+    state = await readSeedanceTask(id);
+  } catch (error) {
+    const code = errorStatus(error);
+    if (code === 404 || code === 410) throw new Error(`BytePlus no longer has task ${id} (${code}); task records are kept for 7 days.`);
+    throw statusCheckFailed('byteplus', label, id, error);
+  }
+  if (state.status === 'queued' || state.status === 'running' || !state.status) throw waitRanOut('byteplus', label, id, state.status);
+  const videoUrl = state.content?.video_url;
+  if (state.status !== 'succeeded' || !videoUrl) {
+    throw new Error(`BytePlus task ${id} ended without a video (${state.error?.message || state.status}).`);
+  }
+  let duration = state.duration || pending.duration || 5;
+  try { duration = await getVideoDuration(videoUrl); } catch { /* keep reported */ }
+  recordUsage({ provider: 'byteplus', model: pending.model || BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video', units: duration, unitLabel: 'second', note: `BytePlus task collected (${id})` });
+  return {
+    id: `byteplus-${id}`,
+    name: 'byteplus_seedance_25.mp4',
+    type: 'video',
+    url: videoUrl,
+    source: 'generated',
+    generatedBy: label,
+    duration,
+  };
 };

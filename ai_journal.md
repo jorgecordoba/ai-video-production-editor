@@ -1417,3 +1417,16 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - It records usage like a generation. Higgsfield keeps finished requests for 7 days.
 - `collectRunwayTaskResult` routes `provider: 'higgsfield'` (dynamic import).
 - Tests: `providerTaskWait.test.ts` +2. npm test: 1485 pass / 81 known failures / 1 skipped. tsc: 0 errors. No E2E: App wiring is the same as for fal and was checked in phase 2.
+
+### R4-15 phase 3b (done): BytePlus (Seedance 2.5 direct)
+- `generateVideoWithBytePlusSeedance25`:
+  - status reads go through a new `readSeedanceTask`;
+  - a transient failed check is retried (up to 5 in a row); otherwise `statusCheckFailed`;
+  - running out of checks is `waitRanOut` (before, it threw "ended with status running");
+  - the task is announced when BytePlus accepts it, and announced `ended` (kept on TaskStillRunningError).
+- `collectBytePlusVideoJob(pending)`:
+  - kept: queued, running, network/5xx, 401;
+  - dropped: failed, expired, 404/410, or succeeded with no video URL.
+  - BytePlus keeps tasks 7 days but video URLs only 24 h. After 24 h a collect gets a dead URL: `keepRunwayVideo` then reports that it could not copy the video and keeps the link.
+- `collectRunwayTaskResult` routes `provider: 'byteplus'`.
+- Tests: `providerTaskWait.test.ts` +2. npm test: 1487 pass / 81 known failures / 1 skipped. tsc: 0 errors.

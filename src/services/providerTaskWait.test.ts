@@ -269,3 +269,41 @@ test('Higgsfield collect: a finished job becomes a video; running or unreachable
   scriptFetch([]);
   await assert.rejects(collectHiggsfieldVideoJob(hfTask()), (error: unknown) => kept(error), 'no key: kept until it is added');
 });
+
+test('BytePlus: hiccups are asked again; the task is announced, and kept only when the wait stopped', async () => {
+  store.set('byteplus_api_key', 'k');
+  const { generateVideoWithBytePlusSeedance25 } = await load('byteplusService');
+  scriptFetch([{ body: { id: 'cgt-1' } }, new TypeError('offline'), { status: 503, body: {} }, { body: { status: 'succeeded', content: { video_url: 'https://cdn/b.mp4' }, duration: 5 } }]);
+  const delivered = await recordJobs(() => generateVideoWithBytePlusSeedance25('p', { duration: 5 }));
+  const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
+  assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, duration: started.task.duration }, { id: 'cgt-1', provider: 'byteplus', duration: 5 });
+  assert.deepEqual(delivered[1], { type: 'ended', taskId: 'cgt-1', kept: false });
+
+  scriptFetch([{ body: { id: 'cgt-2' } }, ...Array.from({ length: 6 }, () => new TypeError('offline'))]);
+  let caught: unknown;
+  const kept2 = await recordJobs(() => generateVideoWithBytePlusSeedance25('p').catch((error) => { caught = error; throw error; }));
+  assert.ok(kept(caught) && caught.taskId === 'cgt-2');
+  assert.deepEqual(kept2[1], { type: 'ended', taskId: 'cgt-2', kept: true });
+
+  scriptFetch([{ body: { id: 'cgt-3' } }, { body: { status: 'failed', error: { message: 'policy' } } }]);
+  assert.deepEqual((await recordJobs(() => generateVideoWithBytePlusSeedance25('p')))[1], { type: 'ended', taskId: 'cgt-3', kept: false });
+});
+
+test('BytePlus collect: a finished task becomes a video; running or unreachable tasks are kept; failed or gone ones are not', async () => {
+  store.set('byteplus_api_key', 'k');
+  const { collectBytePlusVideoJob } = await load('byteplusService');
+  const task: RunwayPendingTask = { taskId: 'cgt-9', provider: 'byteplus', kind: 'video', label: 'Seedance 2.5 · BytePlus', duration: 5, startedAt: '2026-12-12T10:00:00Z' };
+  const urls = scriptFetch([{ body: { status: 'succeeded', content: { video_url: 'https://cdn/b9.mp4' }, duration: 6 } }]);
+  const item = await collectBytePlusVideoJob(task);
+  assert.match(urls[0], /\/contents\/generations\/tasks\/cgt-9$/);
+  assert.equal(item.url, 'https://cdn/b9.mp4');
+  assert.equal(item.duration, 6);
+  for (const reply of [{ body: { status: 'queued' } }, { body: { status: 'running' } }, new TypeError('offline'), { status: 401, body: {} }, { status: 500, body: {} }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectBytePlusVideoJob(task), (error: unknown) => kept(error) && error.taskId === 'cgt-9', JSON.stringify(reply));
+  }
+  for (const reply of [{ body: { status: 'failed' } }, { body: { status: 'expired' } }, { status: 404, body: {} }, { body: { status: 'succeeded', content: {} } }] as Reply[]) {
+    scriptFetch([reply]);
+    await assert.rejects(collectBytePlusVideoJob(task), (error: unknown) => !kept(error), JSON.stringify(reply));
+  }
+});
