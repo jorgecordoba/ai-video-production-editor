@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addRunwayPendingTask, applyCollectedRunwayTask, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 import { mergeShots } from './shotEditing.ts';
@@ -106,4 +106,41 @@ test('undo and redo keep the current pending tasks (review #13)', async () => {
   history = redoHistoryState(history, carryRunwayPendingTasks);
   assert.equal(history.present[0].prompt, 'edited');
   assert.equal(history.present[0].runwayPendingTasks, undefined, 'a collected task does not come back');
+});
+
+test('a draft upscale finishing after its shot was merged lands on the kept shot (review 2, #2)', async () => {
+  const draftShot = (n: number): ShotPrompt => ({ shot: n, prompt: '', description: '', characters: [], environment: null, sceneNumber: 1, sceneShotNumber: n });
+  let shots: ShotPrompt[] = [draftShot(4), draftShot(5)];
+  const apply = (fn: (prev: ShotPrompt[]) => ShotPrompt[]) => { shots = fn(shots); };
+  let finishRunway!: (url: string) => void;
+  const store = {
+    add: (task: RunwayPendingTask) => apply((prev) => addRunwayPendingTask(prev, 5, task)),
+    remove: (taskId: string) => apply((prev) => removeRunwayPendingTask(prev, taskId)),
+    finish: (taskId: string, video: { url: string }) => apply((prev) => deliverRunwayResult(prev, taskId, 5, (shot) => ({ ...shot, videoUrl: video.url })).shots),
+  };
+  const running = trackRunwayTask({ kind: 'draft-enhance', duration: 5, draftTaskId: 'd1' }, (onTaskStarted) => {
+    onTaskStarted({ taskId: 'up1', label: 'upscale' });
+    return new Promise<{ url: string }>((resolve) => { finishRunway = (url) => resolve({ url }); });
+  }, store);
+  // While Runway works, shots 4 and 5 are merged: the pending task moves onto shot 4.
+  apply((prev) => mergeShots(prev, [4, 5], 1));
+  assert.deepEqual(shots.map((shot) => shot.shot), [4]);
+  finishRunway('file:///p/up.mp4');
+  await running;
+  assert.equal(shots[0].videoUrl, 'file:///p/up.mp4', 'the paid result is on the kept shot');
+  assert.equal(shots[0].runwayPendingTasks, undefined, 'and the task is done');
+  // Before: the task was removed, then the result was looked up under shot 5, which was gone.
+  const oldWay = removeRunwayPendingTask(mergeShots([draftShot(4), addRunwayPendingTask([draftShot(5)], 5, { kind: 'draft-enhance', taskId: 'up1', label: 'u', startedAt: '', duration: 5 })[0]], [4, 5], 1), 'up1')
+    .map((shot) => (shot.shot === 5 ? { ...shot, videoUrl: 'x' } : shot));
+  assert.ok(oldWay.every((shot) => !shot.videoUrl && !shot.runwayPendingTasks), 'old flow: result attached nowhere, task gone');
+});
+
+test('deliverRunwayResult falls back to the shot it started on, and reports a deleted shot', () => {
+  const shots: ShotPrompt[] = [{ shot: 2, prompt: '', description: '', characters: [], environment: null }];
+  const onShot = deliverRunwayResult(shots, 'missing', 2, (shot) => ({ ...shot, videoUrl: 'v' }));
+  assert.equal(onShot.deliveredTo, 2);
+  assert.equal(onShot.shots[0].videoUrl, 'v');
+  const gone = deliverRunwayResult(shots, 'missing', 9, (shot) => ({ ...shot, videoUrl: 'v' }));
+  assert.equal(gone.deliveredTo, null);
+  assert.equal(gone.shots, shots);
 });

@@ -29,7 +29,12 @@ export const removeRunwayPendingTask = (shots: ShotPrompt[], taskId: string): Sh
 export const trackRunwayTask = async <T,>(
   meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
   run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
-  store: { add: (task: RunwayPendingTask) => void; remove: (taskId: string) => void },
+  store: {
+    add: (task: RunwayPendingTask) => void;
+    remove: (taskId: string) => void;
+    /** Put the result where the task is and drop the task in the same update (default: remove). */
+    finish?: (taskId: string, result: T) => void;
+  },
   now: () => Date = () => new Date(),
 ): Promise<T> => {
   let startedId: string | undefined;
@@ -39,12 +44,37 @@ export const trackRunwayTask = async <T,>(
       startedId = task.taskId;
       store.add({ ...meta, taskId: task.taskId, label: task.label, startedAt: now().toISOString() });
     });
-    forget();
+    if (startedId && store.finish) store.finish(startedId, result);
+    else forget();
     return result;
   } catch (error) {
     if (!(error instanceof RunwayTaskStillRunningError)) forget();
     throw error;
   }
+};
+
+/**
+ * Deliver a finished task's result to the shot that holds the task now (a merge moves pending
+ * tasks onto the kept shot), or else to the shot it was started on. The task is removed in the
+ * same update, so it can never disappear while its result is attached nowhere.
+ * deliveredTo is null when neither shot exists any more.
+ */
+export const deliverRunwayResult = (
+  shots: ShotPrompt[],
+  taskId: string,
+  startedOn: number,
+  apply: (shot: ShotPrompt) => ShotPrompt,
+): { shots: ShotPrompt[]; deliveredTo: number | null } => {
+  const holder = shots.find((shot) => shot.runwayPendingTasks?.some((entry) => entry.taskId === taskId))
+    ?? shots.find((shot) => shot.shot === startedOn);
+  if (!holder) return { shots, deliveredTo: null };
+  const next = shots.map((shot) => {
+    if (shot !== holder) return shot;
+    const applied = apply(shot);
+    const rest = (applied.runwayPendingTasks || []).filter((entry) => entry.taskId !== taskId);
+    return { ...applied, runwayPendingTasks: rest.length ? rest : undefined };
+  });
+  return { shots: next, deliveredTo: holder.shot };
 };
 
 /** Project-level pending tasks (Video workspace): add once, remove by id. */

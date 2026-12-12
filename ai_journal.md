@@ -970,7 +970,7 @@ The user pasted a second review (9 items). Checked against the current code:
   - part of its #8 (= #3).
 - **Open, done one by one in this order:**
   - [x] R2-1: kept filming references overwritten on disk.
-  - [ ] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
+  - [x] R2-2: a draft upscale, Collect, or a filming result is lost when its shot is merged or deleted meanwhile. `isShotBusy` ignores `isUpscalingDraft` and collecting; results look up the old shot number.
   - [ ] R2-3: Seedance enhance can be paid twice in Video (button only disabled while generating).
   - [ ] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
   - [ ] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
@@ -985,3 +985,20 @@ The user pasted a second review (9 items). Checked against the current code:
   - Kept filming reference paths are added to `reservedTakePaths` up front.
   - New references get their path from `pickNewNumberedPath` (not taken, not on disk), with a `_2`, `_3` suffix (`withNumberSuffix`).
 - **Tests:** both pass after the fix. tsc 0 errors; npm test 1436 pass / 81 known failures / 1 skipped.
+
+### R2-2: Runway results reach their shot even after a merge (2026-12-12, main, local, not pushed)
+- **Reproduced** in `runwayPendingTasks.test.ts`, old flow:
+  1. A draft upscale was running on shot 5, which did not count as busy.
+  2. Merging 4+5 moved the pending task onto shot 4.
+  3. When Runway finished, `trackRunwayTask` removed the task, then the result was attached to shot 5, which no longer existed. The result ended up on no shot and the task was gone.
+- **Fix:**
+  - `isShotBusy` also covers `isUpscalingDraft` and a task being collected, so delete, merge and move are disabled. `handleConfirmMerge` re-checks, because a shot can start working while the dialog is open.
+  - `trackRunwayTask` takes an optional `store.finish(taskId, result)`.
+  - New pure `deliverRunwayResult(shots, taskId, startedOn, apply)` puts the result on the shot that holds the task now (fallback: the shot it started on) and removes the task in the same update.
+  - ProjectHub `runTrackedRunwayTask(..., deliver)` uses it for the draft upscale; Collect uses it too.
+  - If neither shot exists, the error says so and gives the video URL.
+  - Filming results are unchanged: `isFilming` already blocks UI merge/delete. Agent deletes are R2-5.
+- **Checks:**
+  - 2 new tests: merged while the upscale runs (new flow delivers to shot 4; old flow attached nowhere); fallback and deleted shot.
+  - tsc 0 errors; npm test 1438 pass / 81 known failures / 1 skipped.
+  - E2E smoke only: the app opens the project with no errors; the Storyboard view was not reached.
