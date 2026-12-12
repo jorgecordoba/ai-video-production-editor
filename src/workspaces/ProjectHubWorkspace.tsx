@@ -10934,7 +10934,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // final; nobody else is renumbered (their numbers are referenced by saved frames,
             // reviews, Scene Wall links and Kling slots).
             const target = position.kind === 'start' ? position : { kind: 'after' as const, shot: afterShot?.shot ?? position.shot };
-            const inserted = insertShotAt(shotPrompts, finalShot, target, getHighestShotNumber?.() ?? 0);
+            // The list as it is now, not when the request started: shots deleted or edited while the
+            // model answered must not come back or be lost (review 4, #7).
+            const inserted = insertShotAt(latestShotsRef.current, finalShot, target, getHighestShotNumber?.() ?? 0);
 
             setShotPrompts(inserted.shots);
             setActiveInpaintShotId(null);
@@ -11198,7 +11200,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const highestEver = getHighestShotNumber?.() ?? 0;
             // One list for the shots and the Scene Wall: a scoped run keeps the other scenes' shots
             // (and their Scene Wall links).
-            const finalShotPrompts = shotsAfterStoryboardGeneration(shotPrompts, nextShotPrompts, {
+            // From the list as it is now (review 4, #7): this ran for minutes, and the shots captured
+            // when it started would bring back deleted shots and drop edits made meanwhile.
+            const finalShotPrompts = shotsAfterStoryboardGeneration(latestShotsRef.current, nextShotPrompts, {
                 scopedSceneNumbers: scopedForFeature ? directorSceneScope.selectedSceneNumbers : null,
                 highestEver,
             });
@@ -14120,7 +14124,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // Replace exactly the scenes this treatment covers (not the current selection); a whole-script run also replaces unnumbered shots.
         const treatmentScenes = Array.from(new Set(alignedShots.map((shot) => shot.sceneNumber).filter((value): value is number => Number.isFinite(value)))).sort((a, b) => a - b);
         const replaceOptions = { replaceUnnumbered: treatmentToApply.coverage?.scope === 'all' };
-        const replacedShots = treatmentScenes.length > 0 ? shotsReplacedByMerge(shotPrompts, treatmentScenes, replaceOptions) : shotPrompts;
+        // "Direct scene" applies this after a long background run: use the list as it is now, never
+        // the one captured when the run started (deleted shots came back renumbered; review 4, #7).
+        const currentShots = latestShotsRef.current;
+        const replacedShots = treatmentScenes.length > 0 ? shotsReplacedByMerge(currentShots, treatmentScenes, replaceOptions) : currentShots;
         const replacedWithMedia = replacedShots.filter((shot) => shot.imageUrl || shot.videoUrl).length;
         if (replacedWithMedia > 0) {
             const sceneLabel = treatmentScenes.length > 0
@@ -14131,8 +14138,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             );
             if (!confirmed) return { shotCount: 0 };
         }
-        const merged = mergeShotsIntoScenes(shotPrompts, alignedShots, treatmentScenes, { ...replaceOptions, highestEver: getHighestShotNumber?.() ?? 0 });
-        setShotPrompts(merged);
+        const highestEver = getHighestShotNumber?.() ?? 0;
+        setShotPrompts((prev) => mergeShotsIntoScenes(prev, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }));
         if (treatmentToApply.coverage?.scope === 'scenes' && treatmentScenes.length > 0) {
             selectScene(treatmentScenes[0]);
         }

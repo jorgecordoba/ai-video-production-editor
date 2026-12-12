@@ -13,6 +13,7 @@ import {
   targetShotCount,
 } from './directorScenes.ts';
 import type { DirectorShot, ShotPrompt } from '../types.ts';
+import { deleteShots } from './shotEditing.ts';
 
 test('recognises English, German and numbered scene headings', () => {
   for (const heading of [
@@ -182,4 +183,18 @@ test('a scoped storyboard run keeps the other scenes linked on the Scene Wall (r
   const { numberNewShots } = await import('./directorScenes.ts');
   const oldWall = buildSceneWallFromProjectContext({ scriptText: script, shotPrompts: numberNewShots(incoming as never, existing as never, 4), enabled: true, autoLinkStoryboard: true });
   assert.deepEqual(oldWall.scenes.flatMap((scene) => scene.linkedShotNumbers || []).filter((n) => n <= 2), []);
+});
+
+test('a Director run applied after a delete keeps the shot deleted when merged into the current list (review 4, #7)', () => {
+  const make = (shot: number, sceneNumber: number, sceneShotNumber: number, extra: Partial<ShotPrompt> = {}): ShotPrompt => ({
+    shot, sceneNumber, sceneShotNumber, shotLabel: `${sceneNumber}.${sceneShotNumber}`, prompt: 'p', description: 'p', characters: [], environment: null, ...extra,
+  });
+  // "Direct scene" starts on scene 2 with this list; the user deletes shot 2 (scene 1) meanwhile.
+  const atStart = [make(1, 1, 1, { multiFrameShotNumbers: [2, null] }), make(2, 1, 2, { imageUrl: 'file:///p/shot_02.png' }), make(3, 2, 1)];
+  const now = deleteShots(atStart, [2]);
+  // ProjectHubWorkspace merges into the list as it is when the run ends (latestShotsRef / prev).
+  const merged = mergeShotsIntoScenes(now, [make(1, 2, 1), make(2, 2, 2)], [2], { highestEver: 3 });
+  assert.deepEqual(merged.map((shot) => [shot.shot, shot.sceneNumber]), [[1, 1], [4, 2], [5, 2]]);
+  assert.ok(!merged.some((shot) => shot.imageUrl === 'file:///p/shot_02.png'), 'the deleted shot does not come back');
+  assert.deepEqual(merged[0].multiFrameShotNumbers, [null, null], 'and no Kling slot points at it');
 });

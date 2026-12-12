@@ -1106,7 +1106,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
 - [x] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
 - [x] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
-- [ ] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
+- [x] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
 - [ ] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
 
 **Medium: money**
@@ -1224,3 +1224,14 @@ The user asked to record every item and go through them one by one, as before. T
   - In older states the take goes to the shot holding the task, or else the shot with the same number (`deliverRunwayResult`).
 - **Not changed:** a normal filming result (the user waited for it) is still an undo step. R4-9 covers that flow.
 - **Tests:** 1 new in `runwayPendingTasks.test.ts` (the reviewer's scenario: Undo removes the edit and keeps the take; Redo too). tsc 0 errors; npm test 1460 pass / 81 known failures / 1 skipped.
+
+### R4-7: long runs write into the current shot list, not the one captured at the start (2026-12-12, main, local, not pushed)
+- **Verified by reading** (reviewer's repro: `review-notes/numbering/numbering.repro.test.ts`, DEFECT 2). Three writes built the new list from the `shotPrompts` of the render where the run started, after one or more model calls:
+  - `handleApplyDirectorToStoryboard`, reached after the background "Direct scene".
+  - The extra-shot insert.
+  - Storyboard generation.
+  A shot deleted meanwhile came back under a new number (the retired-number safety net), still pointing at its old files, and edits made during the run were lost.
+- **Fix:**
+  - Director apply merges in a functional update (`prev`); its confirmation counts the shots replaced in `latestShotsRef.current`.
+  - Extra-shot insert and storyboard generation build from `latestShotsRef.current`. Storyboard generation needs the result for the Scene Wall too.
+- **Tests:** 1 new in `directorScenes.test.ts`: merging into the current list keeps the deleted shot deleted and clears its Kling slot. It documents the contract; the component wiring itself is not covered by a test, and there was no E2E because the paths need model calls. tsc 0 errors; npm test 1461 pass / 81 known failures / 1 skipped.
