@@ -1069,3 +1069,24 @@ The user pasted a second review (9 items). Checked against the current code:
   - New `isPlainDiskPath` and `asFileUrl`: `fetchAsset` and `keptTakePath` turn plain paths into file URLs first.
 - **Tests:** 3 new (root URLs for `C:/`, `C:\\`, `C:`, `/`; root project across two sessions; plain-path take copied in). tsc 0 errors; npm test 1445 pass / 81 known failures / 1 skipped.
 - **The second review is done.** Still open: agents without `modes` run unrestricted; Codex config isolation; plus the earlier open items (#8 unreadable new media aborts a save, #6 other `encodeURI` builders such as `localAssetLibrary.toFileUrl`).
+
+## Third pass of the external review, on bcf7c27 (2026-12-12)
+The reviewer verified that all 9 items of the second review are fixed, and found one regression of mine plus small remainders.
+
+### R3-1 (high, regression from #15 `6fe8e34`): `agent-writer.js` lost `const activeWrites = new Map()` (main, local, not pushed)
+- **Impact:** every text-only local-agent turn (AI Writer, `agentLlmService`), every cancel and the quit handler threw `ReferenceError`.
+- **Why nothing caught it:** tsc does not check `electron/*.js`, and no test loaded `agent-writer.js`.
+- **Fix:**
+  - Map restored.
+  - New `electron/agent-writer.test.js` loads the real module with Electron and `local-agents` faked (no agent started). It reproduced the ReferenceError and now covers writeText, cancel and dispose.
+  - Also from the review:
+    - `dispose()` now removes the running turns' temp folders (`activeFolders`);
+    - the turn promise gets `.catch(() => {})`, so a late failure after the 15-min timeout is never unhandled.
+  - An eslint `no-undef` pass over `electron/**/*.js` (eslint fetched by npx, not added to the project) found no other undeclared names.
+
+### R3-2 (low): remainders
+- `classifyTakeFailure` and `fileUrlExtension` now get `asFileUrl(url)`: a missing plain-path take is `permanent`, and a plain-path `.mov` keeps its extension. New test; it fails on the old code.
+- `project_director_write_scene` applies `shotDeletionBlockers` to the scene's replaced shots (new `force` param). New executor test.
+- **Not done, needs the user:** the stale merged branch `fix/take-files` on the fork remote.
+
+**Checks:** tsc 0 errors; npm test 1449 pass / 81 known failures / 1 skipped.

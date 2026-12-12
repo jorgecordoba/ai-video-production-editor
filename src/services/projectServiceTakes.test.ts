@@ -403,3 +403,15 @@ test('a Library take given as a plain disk path is copied into the project (revi
   assert.ok(loaded.videoUrl!.includes('/pL/'));
   assert.equal(disk.get(pathOf(loaded.videoUrl!))?.[0], 9);
 });
+
+test('plain-path takes: a missing one is permanent, a readable one keeps its extension (review 2, follow-up)', async () => {
+  disk.set('/library/clip.mov', bytes(5));
+  const result = await saveProjectToFolder('/pX', snapshot([
+    shot({ shot: 1, videoVersions: ['/library/clip.mov'], videoUrl: '/library/clip.mov' }),
+    shot({ shot: 2, videoVersions: ['/library/missing.mp4'], videoUrl: '/library/missing.mp4' }),
+  ]));
+  const [first] = await load('/pX');
+  assert.ok(first.videoUrl!.endsWith('.mov'), `kept as .mov (${first.videoUrl})`);
+  const missing = result.skippedTakes.find((take: { shot: number }) => take.shot === 2);
+  assert.equal(missing?.kind, 'permanent', 'a missing local file is gone, not "try again when online"');
+});

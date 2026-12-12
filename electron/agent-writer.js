@@ -20,6 +20,10 @@ const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
 const WRITER_INIT_TIMEOUT_MS = 45 * 1000;
 const { TEMP_PREFIX, removeFolder, sweepStaleFolders, leftoverFolders, withTimeout } = require('./writer-temp');
 
+/** Running turns by request id, and their working folders (removed on quit too). */
+const activeWrites = new Map();
+const activeFolders = new Map();
+
 const writeText = async ({ agent: id, text, requestId }) => {
   const agent = AGENTS[id];
   if (!agent) throw new Error(`Unknown agent: ${id}`);
@@ -47,6 +51,7 @@ const writeText = async ({ agent: id, text, requestId }) => {
   });
   connection.cancelled = false;
   activeWrites.set(key, connection);
+  activeFolders.set(key, cwd);
   let timer = null;
   try {
     if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
@@ -68,6 +73,8 @@ const writeText = async ({ agent: id, text, requestId }) => {
       if (connection.cancelled) throw new Error('cancelled');
       return connection.prompt(String(text));
     })();
+    // If the 15-minute timeout wins the race, the turn may still fail later: never unhandled.
+    turn.catch(() => {});
     const timeout = new Promise((_, reject) => {
       timer = setTimeout(() => reject(new Error(`timed out after ${Math.round(WRITER_TIMEOUT_MS / 60000)} minutes`)), WRITER_TIMEOUT_MS);
     });
@@ -83,6 +90,7 @@ const writeText = async ({ agent: id, text, requestId }) => {
   } finally {
     clearTimeout(timer);
     activeWrites.delete(key);
+    activeFolders.delete(key);
     // Wait for the agent (and anything it started) to exit before removing its working folder:
     // on Windows a running process keeps the folder busy (EBUSY/EPERM).
     await connection.stop();
@@ -104,6 +112,9 @@ const cancelWrite = ({ requestId }) => {
 const dispose = () => {
   for (const connection of activeWrites.values()) void connection.stop();
   activeWrites.clear();
+  // Running turns' folders too (one still busy on Windows is kept for the next start's sweep).
+  for (const folder of activeFolders.values()) removeFolder(folder);
+  activeFolders.clear();
   for (const folder of [...leftoverFolders]) removeFolder(folder);
 };
 

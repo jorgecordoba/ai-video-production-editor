@@ -597,7 +597,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_director_write_scene',
-    description: 'Write the shot list of ONE scene (in screen order). Replaces only that scene\'s shots; other scenes keep their shots, frames and videos. Shots are numbered "scene.shot", get the scene\'s slugline, and names are snapped to the concept references. Refuses to replace shots that already have frames or videos unless replaceFrames is true. Returns warnings and a coverage review of the scene.',
+    description: 'Write the shot list of ONE scene (in screen order). Replaces only that scene\'s shots; other scenes keep their shots, frames and videos. Shots are numbered "scene.shot", get the scene\'s slugline, and names are snapped to the concept references. Refuses to replace shots that already have frames or videos unless replaceFrames is true, shots that are rendering, and shots with an uncollected Runway task unless force is true. Returns warnings and a coverage review of the scene.',
     parameters: {
       type: 'object',
       properties: {
@@ -624,6 +624,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
           },
         },
         replaceFrames: { type: 'boolean', description: 'Also replace existing shots of this scene that already have frames or videos.' },
+        force: { type: 'boolean', description: 'Also replace shots with Runway tasks still to collect (their results are lost).' },
       },
       required: ['sceneNumber', 'shots'],
     },
@@ -1188,6 +1189,9 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (inputs.length === 0) throw new Error('Pass the scene\'s shots.');
       const replaced = shotsReplacedByMerge(s.shotPrompts, [scene.sceneNumber]);
       const withMedia = replaced.filter((shot) => shot.imageUrl || shot.videoUrl);
+      // Replacing a scene removes its shots: same rules as deleting them (rendering, paid tasks).
+      const blocked = shotDeletionBlockers(replaced, args.force === true);
+      if (blocked) throw new Error(`Scene ${scene.sceneNumber} cannot be rewritten yet. ${blocked}`);
       if (withMedia.length && args.replaceFrames !== true) {
         throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.length} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
       }

@@ -717,7 +717,8 @@ export const saveProjectToFolder = async (
     url,
     label: describeTakeUrl(url),
     reason: error instanceof Error ? error.message : String(error),
-    kind: classifyTakeFailure(url, error, isOnline()),
+    // A plain disk path is a local file: missing means permanent, as for a file:// URL.
+    kind: classifyTakeFailure(asFileUrl(url), error, isOnline()),
   });
   const projectHub: ProjectHubRecord | undefined = snapshot.projectHub
     ? {
@@ -1181,7 +1182,7 @@ export const saveProjectToFolder = async (
             continue;
           }
           const { buffer, mime } = await fetchAsset(versionUrl, api);
-          const ext = fileUrlExtension(versionUrl) || resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
+          const ext = fileUrlExtension(asFileUrl(versionUrl)) || resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
           const picked = await pickNewNumberedPath(imageNumber, (fileNumber) => renderTemplatePath(buildStoryboardImageVersionPath(shot.shot, ext, fileNumber - 1), {
             ...baseTokens,
             type: 'storyboard_image',
@@ -1272,7 +1273,7 @@ export const saveProjectToFolder = async (
           }
           try {
             const { buffer, mime } = await fetchAsset(takeUrl, api);
-            const ext = fileUrlExtension(takeUrl) || resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
+            const ext = fileUrlExtension(asFileUrl(takeUrl)) || resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
             const picked = await pickNewNumberedPath(takeNumber, (fileNumber) => renderTemplatePath(buildStoryboardVideoVersionPath(shot.shot, ext, fileNumber - 1), {
               ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: fileNumber,
             }));
@@ -1408,7 +1409,7 @@ export const saveProjectToFolder = async (
           }
           try {
             const { buffer, mime } = await fetchAsset(url, api);
-            const ext = fileUrlExtension(url) || resolveExtension(ref.label || 'reference', mime, 'png');
+            const ext = fileUrlExtension(asFileUrl(url)) || resolveExtension(ref.label || 'reference', mime, 'png');
             // Two references can share an id (merged shots), and a replaced one's file is still
             // needed by Undo: take a name no reference uses and no file on disk has.
             const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(renderTemplatePath(buildStoryboardFilmingReferencePath(shot.shot, ref.id, ext), {

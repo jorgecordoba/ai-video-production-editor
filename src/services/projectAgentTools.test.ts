@@ -380,3 +380,31 @@ test('project_delete_shots clears Kling slots, and refuses rendering or paid sho
   await executor.project_delete_shots({ shots: [4], force: true });
   assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3]);
 });
+
+test('project_director_write_scene refuses to replace rendering or paid shots (review 2, follow-up)', async () => {
+  const shot = (n: number, extra: Record<string, unknown> = {}) => ({ shot: n, prompt: 'p', description: 'p', characters: [], environment: null, sceneNumber: 1, sceneShotNumber: n, ...extra }) as ShotPrompt;
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: 'INT. KITCHEN - DAY\nAnna cooks.', productionGuidelines: '' },
+    references: [],
+    shotPrompts: [shot(1, { isFilming: true })],
+    projectPath: null, projectName: 'Test', activePhase: 'storyboard', activeWorkspace: 'PROJECT',
+  };
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined,
+    setReferences: () => undefined,
+    setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    openPhase: async () => undefined,
+    automation: async () => { throw new Error('not used'); },
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined,
+    openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /still rendering/);
+  state.shotPrompts = [shot(1, { runwayPendingTasks: [{ kind: 'video', taskId: 't', label: 'l', startedAt: '', duration: 5 }] })];
+  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /not collected/);
+  assert.equal(state.shotPrompts[0].shot, 1, 'nothing replaced');
+});
