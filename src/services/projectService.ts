@@ -817,22 +817,81 @@ export const saveProjectToFolder = async (
 
   const applyNamingTemplate = (fallbackPath: string, tokens: NamingTokens) => ensureUniquePath(renderTemplatePath(fallbackPath, tokens));
 
+  // Take files: a take that is already a file of this project stays in that file, and a new file
+  // never takes a path another take uses or a file that exists on disk (undo may bring its take
+  // back). File names are not tied to a take's position, so removing or reordering takes never
+  // makes one take's file overwrite another's. Kept take paths are reserved up front (reservedTakePaths).
+  const takePathExists = async (relativePath: string) => {
+    if (!api.statProjectPath) return false;
+    try {
+      return Boolean((await api.statProjectPath({ folderPath: resolvedSaveFolder, relativePath }))?.exists);
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * A new numbered file (take or storyboard image): the first number after `lastNumber` whose
+   * rendered path no other file of this save uses, no kept file uses, and is not on disk (undo may
+   * bring its owner back). Never a '_2' suffix: a taken name moves on to the next number.
+   */
+  /** "x/name.png" for 1, "x/name_2.png" for 2, … */
+  const withNumberSuffix = (path: string, fileNumber: number) => {
+    if (fileNumber <= 1) return path;
+    const dotIndex = path.lastIndexOf('.');
+    return dotIndex > path.lastIndexOf('/') ? `${path.slice(0, dotIndex)}_${fileNumber}${path.slice(dotIndex)}` : `${path}_${fileNumber}`;
+  };
+  const pickNewNumberedPath = async (lastNumber: number, render: (fileNumber: number) => string) => {
+    let fileNumber = lastNumber;
+    for (let guard = 0; guard < 10_000; guard++) {
+      fileNumber += 1;
+      const candidate = render(fileNumber);
+      if (!isPathTaken(candidate) && !(await takePathExists(candidate))) {
+        usedPaths.add(candidate);
+        reservedTakePaths.add(candidate);
+        return { path: candidate, fileNumber };
+      }
+    }
+    throw new Error('no free file name');
+  };
+
+  /**
+   * Every other project file (frame, sketch, voiceover, reference, outfit, avatar, poster, moodboard,
+   * Library item, annotation) follows the take rule too: one already in the project stays in its
+   * file and is not read or written again; a new one gets a name no file of this save uses and no
+   * file on disk has. Files are never rewritten in place, so Undo after a save still finds the
+   * image it points to, and removing or reordering versions never swaps their images (review 4, #5).
+   * `placeFor` gives the template path for the file's MIME type; it may be called more than once.
+   */
+  const storeFile = async (url: string, placeFor: (mime: string) => string) => {
+    const kept = keptTakePath(url);
+    if (kept) {
+      usedPaths.add(kept);
+      return kept;
+    }
+    const { buffer, mime } = await readAssetForSave(url);
+    const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(placeFor(mime), fileNumber));
+    assets.push({ relativePath: path, data: buffer });
+    newTakeFiles.push([url, path]);
+    return path;
+  };
+
   for (let i = 0; i < snapshot.mediaItems.length; i++) {
     const item = snapshot.mediaItems[i];
-    const { buffer, mime } = await readAssetForSave(item.url);
-    const storageName = item.type === 'video' && item.sourceUrl && item.url !== item.sourceUrl
-      ? `${item.name.replace(/\.[^/.]+$/, '') || item.name}.mp4`
-      : item.name;
-    const ext = resolveExtension(storageName, mime, item.type === 'video' ? 'mp4' : item.type === 'audio' ? 'mp3' : 'png');
-    const fallbackPath = buildMediaPath(item, ext, i);
-    const path = applyNamingTemplate(fallbackPath, {
-      ...baseTokens,
-      type: item.type,
-      name: item.name,
-      id: item.id,
-      version: i + 1,
+    const path = await storeFile(item.url, (mime) => {
+      const storageName = item.type === 'video' && item.sourceUrl && item.url !== item.sourceUrl
+        ? `${item.name.replace(/\.[^/.]+$/, '') || item.name}.mp4`
+        : item.name;
+      const ext = resolveExtension(storageName, mime, item.type === 'video' ? 'mp4' : item.type === 'audio' ? 'mp3' : 'png');
+      const fallbackPath = buildMediaPath(item, ext, i);
+      return renderTemplatePath(fallbackPath, {
+        ...baseTokens,
+        type: item.type,
+        name: item.name,
+        id: item.id,
+        version: i + 1,
+      });
     });
-    assets.push({ relativePath: path, data: buffer });
     const { url, ...rest } = item;
     mediaItems.push({ ...rest, path });
   }
@@ -850,17 +909,17 @@ export const saveProjectToFolder = async (
       imageVersionPaths = [];
       for (let v = 0; v < versionList.length; v++) {
         const versionUrl = versionList[v];
-        const { buffer, mime } = await readAssetForSave(versionUrl);
-        const ext = resolveExtension(reference.name || 'reference', mime, 'png');
-        const fallbackPath = buildReferenceVersionPath(reference, ext, i, v);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: reference.type,
-          name: reference.name,
-          id: reference.id,
-          version: v + 1,
+        const path = await storeFile(versionUrl, (mime) => {
+          const ext = resolveExtension(reference.name || 'reference', mime, 'png');
+          const fallbackPath = buildReferenceVersionPath(reference, ext, i, v);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: reference.type,
+            name: reference.name,
+            id: reference.id,
+            version: v + 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         imageVersionPaths.push(path);
       }
       const selectedIndex = reference.selectedVersionIndex ?? imageVersionPaths.length - 1;
@@ -872,34 +931,34 @@ export const saveProjectToFolder = async (
       multiAnglePaths = [];
       for (let a = 0; a < multiAngleUrls.length; a++) {
         const angleUrl = multiAngleUrls[a];
-        const { buffer, mime } = await readAssetForSave(angleUrl);
-        const ext = resolveExtension(`${reference.name || 'reference'}_angle_${a + 1}`, mime, 'png');
-        const fallbackPath = buildReferenceAnglePath(reference, ext, i, a);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'reference_angle',
-          name: reference.name,
-          id: reference.id,
-          version: a + 1,
+        const path = await storeFile(angleUrl, (mime) => {
+          const ext = resolveExtension(`${reference.name || 'reference'}_angle_${a + 1}`, mime, 'png');
+          const fallbackPath = buildReferenceAnglePath(reference, ext, i, a);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'reference_angle',
+            name: reference.name,
+            id: reference.id,
+            version: a + 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         multiAnglePaths.push(path);
       }
     }
 
     let swimsuitBasePath: string | null = null;
     if (swimsuitBaseUrl) {
-      const { buffer, mime } = await readAssetForSave(swimsuitBaseUrl);
-      const ext = resolveExtension(`${reference.name || 'reference'}_swimsuit_base`, mime, 'png');
-      const fallbackPath = buildReferenceSwimsuitBasePath(reference, ext, i);
-      swimsuitBasePath = applyNamingTemplate(fallbackPath, {
-        ...baseTokens,
-        type: 'reference_outfit_base',
-        name: `${reference.name || 'reference'} swimsuit base`,
-        id: reference.id,
-        version: 1,
+      swimsuitBasePath = await storeFile(swimsuitBaseUrl, (mime) => {
+        const ext = resolveExtension(`${reference.name || 'reference'}_swimsuit_base`, mime, 'png');
+        const fallbackPath = buildReferenceSwimsuitBasePath(reference, ext, i);
+        return renderTemplatePath(fallbackPath, {
+          ...baseTokens,
+          type: 'reference_outfit_base',
+          name: `${reference.name || 'reference'} swimsuit base`,
+          id: reference.id,
+          version: 1,
+        });
       });
-      assets.push({ relativePath: swimsuitBasePath, data: buffer });
     }
 
     let savedOutfits: ProjectCharacterOutfitRecord[] | undefined = undefined;
@@ -911,16 +970,16 @@ export const saveProjectToFolder = async (
 
         let outfitImagePath: string | null = null;
         if (outfitImageUrl) {
-          const { buffer, mime } = await readAssetForSave(outfitImageUrl);
-          const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}`, mime, 'png');
-          outfitImagePath = applyNamingTemplate(buildOutfitImagePath(reference, outfit, ext, i, o), {
-            ...baseTokens,
-            type: 'reference_outfit',
-            name: `${reference.name || 'reference'} ${outfit.name || `outfit ${o + 1}`}`,
-            id: outfit.id,
-            version: 1,
+          outfitImagePath = await storeFile(outfitImageUrl, (mime) => {
+            const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}`, mime, 'png');
+            return renderTemplatePath(buildOutfitImagePath(reference, outfit, ext, i, o), {
+              ...baseTokens,
+              type: 'reference_outfit',
+              name: `${reference.name || 'reference'} ${outfit.name || `outfit ${o + 1}`}`,
+              id: outfit.id,
+              version: 1,
+            });
           });
-          assets.push({ relativePath: outfitImagePath, data: buffer });
         }
 
         let clothingReferencePaths: string[] | undefined = undefined;
@@ -928,16 +987,16 @@ export const saveProjectToFolder = async (
           clothingReferencePaths = [];
           for (let r = 0; r < clothingReferenceUrls.length; r++) {
             const refUrl = clothingReferenceUrls[r];
-            const { buffer, mime } = await readAssetForSave(refUrl);
-            const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_ref_${r + 1}`, mime, 'png');
-            const refPath = applyNamingTemplate(buildOutfitReferencePath(reference, outfit, ext, i, o, r), {
-              ...baseTokens,
-              type: 'reference_outfit_ref',
-              name: `${outfit.name || `outfit ${o + 1}`} ref ${r + 1}`,
-              id: outfit.id,
-              version: r + 1,
+            const refPath = await storeFile(refUrl, (mime) => {
+              const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_ref_${r + 1}`, mime, 'png');
+              return renderTemplatePath(buildOutfitReferencePath(reference, outfit, ext, i, o, r), {
+                ...baseTokens,
+                type: 'reference_outfit_ref',
+                name: `${outfit.name || `outfit ${o + 1}`} ref ${r + 1}`,
+                id: outfit.id,
+                version: r + 1,
+              });
             });
-            assets.push({ relativePath: refPath, data: buffer });
             clothingReferencePaths.push(refPath);
           }
         }
@@ -947,16 +1006,16 @@ export const saveProjectToFolder = async (
           outfitMultiAnglePaths = [];
           for (let a = 0; a < outfitMultiAngleUrls.length; a++) {
             const angleUrl = outfitMultiAngleUrls[a];
-            const { buffer, mime } = await readAssetForSave(angleUrl);
-            const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_angle_${a + 1}`, mime, 'png');
-            const anglePath = applyNamingTemplate(buildOutfitAnglePath(reference, outfit, ext, i, o, a), {
-              ...baseTokens,
-              type: 'reference_outfit_angle',
-              name: `${outfit.name || `outfit ${o + 1}`} angle ${a + 1}`,
-              id: outfit.id,
-              version: a + 1,
+            const anglePath = await storeFile(angleUrl, (mime) => {
+              const ext = resolveExtension(`${outfit.name || `outfit_${o + 1}`}_angle_${a + 1}`, mime, 'png');
+              return renderTemplatePath(buildOutfitAnglePath(reference, outfit, ext, i, o, a), {
+                ...baseTokens,
+                type: 'reference_outfit_angle',
+                name: `${outfit.name || `outfit ${o + 1}`} angle ${a + 1}`,
+                id: outfit.id,
+                version: a + 1,
+              });
             });
-            assets.push({ relativePath: anglePath, data: buffer });
             outfitMultiAnglePaths.push(anglePath);
           }
         }
@@ -968,16 +1027,16 @@ export const saveProjectToFolder = async (
             const { referenceUrls, imageUrl: pieceImageUrl, ...pieceRest } = piece;
             let pieceImagePath: string | null = null;
             if (pieceImageUrl) {
-              const { buffer, mime } = await readAssetForSave(pieceImageUrl);
-              const ext = resolveExtension(`${piece.name || piece.category || 'piece'}`, mime, 'png');
-              pieceImagePath = applyNamingTemplate(buildGarmentPieceImagePath(reference, outfit, piece, ext, i, o), {
-                ...baseTokens,
-                type: 'reference_outfit_garment',
-                name: `${outfit.name || `outfit ${o + 1}`} ${piece.name || piece.category || 'piece'}`,
-                id: piece.id,
-                version: 1,
+              pieceImagePath = await storeFile(pieceImageUrl, (mime) => {
+                const ext = resolveExtension(`${piece.name || piece.category || 'piece'}`, mime, 'png');
+                return renderTemplatePath(buildGarmentPieceImagePath(reference, outfit, piece, ext, i, o), {
+                  ...baseTokens,
+                  type: 'reference_outfit_garment',
+                  name: `${outfit.name || `outfit ${o + 1}`} ${piece.name || piece.category || 'piece'}`,
+                  id: piece.id,
+                  version: 1,
+                });
               });
-              assets.push({ relativePath: pieceImagePath, data: buffer });
             }
 
             let referencePaths: string[] | undefined = undefined;
@@ -985,16 +1044,16 @@ export const saveProjectToFolder = async (
               referencePaths = [];
               for (let r = 0; r < referenceUrls.length; r++) {
                 const refUrl = referenceUrls[r];
-                const { buffer, mime } = await readAssetForSave(refUrl);
-                const ext = resolveExtension(`${piece.name || piece.category || 'piece'}_ref_${r + 1}`, mime, 'png');
-                const refPath = applyNamingTemplate(buildGarmentPieceReferencePath(reference, outfit, piece, ext, i, o, r), {
-                  ...baseTokens,
-                  type: 'reference_outfit_garment_ref',
-                  name: `${piece.name || piece.category || 'piece'} ref ${r + 1}`,
-                  id: piece.id,
-                  version: r + 1,
+                const refPath = await storeFile(refUrl, (mime) => {
+                  const ext = resolveExtension(`${piece.name || piece.category || 'piece'}_ref_${r + 1}`, mime, 'png');
+                  return renderTemplatePath(buildGarmentPieceReferencePath(reference, outfit, piece, ext, i, o, r), {
+                    ...baseTokens,
+                    type: 'reference_outfit_garment_ref',
+                    name: `${piece.name || piece.category || 'piece'} ref ${r + 1}`,
+                    id: piece.id,
+                    version: r + 1,
+                  });
                 });
-                assets.push({ relativePath: refPath, data: buffer });
                 referencePaths.push(refPath);
               }
             }
@@ -1033,33 +1092,33 @@ export const saveProjectToFolder = async (
       avatars.push({ ...avatar, imagePath: null });
       continue;
     }
-    const { buffer, mime } = await readAssetForSave(avatar.imageUrl);
-    const ext = resolveExtension(avatar.name || 'avatar', mime, 'png');
-    const fallbackPath = buildAvatarPath(avatar, ext, i);
-    const path = applyNamingTemplate(fallbackPath, {
-      ...baseTokens,
-      type: 'avatar',
-      name: avatar.name,
-      id: avatar.id,
-      version: i + 1,
+    const path = await storeFile(avatar.imageUrl, (mime) => {
+      const ext = resolveExtension(avatar.name || 'avatar', mime, 'png');
+      const fallbackPath = buildAvatarPath(avatar, ext, i);
+      return renderTemplatePath(fallbackPath, {
+        ...baseTokens,
+        type: 'avatar',
+        name: avatar.name,
+        id: avatar.id,
+        version: i + 1,
+      });
     });
-    assets.push({ relativePath: path, data: buffer });
     const { imageUrl, ...rest } = avatar;
     avatars.push({ ...rest, imagePath: path });
   }
 
   let posterPath: string | null = null;
   if (snapshot.storyBible.posterUrl) {
-    const { buffer, mime } = await readAssetForSave(snapshot.storyBible.posterUrl);
-    const ext = resolveExtension('poster', mime, 'png');
-    const fallbackPath = buildPosterPath(snapshot.storyBible).replace(/\.png$/, `.${ext}`);
-    posterPath = applyNamingTemplate(fallbackPath, {
-      ...baseTokens,
-      type: 'poster',
-      name: snapshot.storyBible.title || 'poster',
-      version: 1,
+    posterPath = await storeFile(snapshot.storyBible.posterUrl, (mime) => {
+      const ext = resolveExtension('poster', mime, 'png');
+      const fallbackPath = buildPosterPath(snapshot.storyBible).replace(/\.png$/, `.${ext}`);
+      return renderTemplatePath(fallbackPath, {
+        ...baseTokens,
+        type: 'poster',
+        name: snapshot.storyBible.title || 'poster',
+        version: 1,
+      });
     });
-    assets.push({ relativePath: posterPath, data: buffer });
   }
 
   let moodboard: StoryBible['moodboard'] | undefined = undefined;
@@ -1068,16 +1127,16 @@ export const saveProjectToFolder = async (
     for (let i = 0; i < snapshot.storyBible.moodboard.length; i++) {
       const entry = snapshot.storyBible.moodboard[i];
       if (!entry?.url) continue;
-      const { buffer, mime } = await readAssetForSave(entry.url);
-      const ext = resolveExtension(entry.id || `moodboard_${i + 1}`, mime, 'png');
-      const fallbackPath = buildMoodboardPath(entry.id || `moodboard_${i + 1}`, ext, i);
-      const path = applyNamingTemplate(fallbackPath, {
-        ...baseTokens,
-        type: 'moodboard',
-        name: entry.id || `moodboard_${i + 1}`,
-        version: i + 1,
+      const path = await storeFile(entry.url, (mime) => {
+        const ext = resolveExtension(entry.id || `moodboard_${i + 1}`, mime, 'png');
+        const fallbackPath = buildMoodboardPath(entry.id || `moodboard_${i + 1}`, ext, i);
+        return renderTemplatePath(fallbackPath, {
+          ...baseTokens,
+          type: 'moodboard',
+          name: entry.id || `moodboard_${i + 1}`,
+          version: i + 1,
+        });
       });
-      assets.push({ relativePath: path, data: buffer });
       moodboard.push({ id: entry.id || `mood-${i + 1}`, url: path });
     }
   }
@@ -1099,16 +1158,16 @@ export const saveProjectToFolder = async (
         savedItems.push(item);
         continue;
       }
-      const { buffer, mime } = await readAssetForSave(item.url);
-      const ext = resolveExtension(item.label || `moodboard_cat_${i + 1}`, mime, 'png');
-      const fallbackPath = `media/images/moodboard/${sanitizeName(item.categoryId) || 'uncategorized'}/${sanitizeName(item.id) || `item_${i + 1}`}.${ext}`;
-      const path = applyNamingTemplate(fallbackPath, {
-        ...baseTokens,
-        type: 'moodboard_categorized',
-        name: item.label || `item_${i + 1}`,
-        version: i + 1,
+      const path = await storeFile(item.url, (mime) => {
+        const ext = resolveExtension(item.label || `moodboard_cat_${i + 1}`, mime, 'png');
+        const fallbackPath = `media/images/moodboard/${sanitizeName(item.categoryId) || 'uncategorized'}/${sanitizeName(item.id) || `item_${i + 1}`}.${ext}`;
+        return renderTemplatePath(fallbackPath, {
+          ...baseTokens,
+          type: 'moodboard_categorized',
+          name: item.label || `item_${i + 1}`,
+          version: i + 1,
+        });
       });
-      assets.push({ relativePath: path, data: buffer });
       savedItems.push({ ...item, url: path });
     }
     categorizedMoodboard = {
@@ -1117,43 +1176,6 @@ export const saveProjectToFolder = async (
     };
   }
 
-  // Take files: a take that is already a file of this project stays in that file, and a new file
-  // never takes a path another take uses or a file that exists on disk (undo may bring its take
-  // back). File names are not tied to a take's position, so removing or reordering takes never
-  // makes one take's file overwrite another's. Kept take paths are reserved up front (reservedTakePaths).
-  const takePathExists = async (relativePath: string) => {
-    if (!api.statProjectPath) return false;
-    try {
-      return Boolean((await api.statProjectPath({ folderPath: resolvedSaveFolder, relativePath }))?.exists);
-    } catch {
-      return false;
-    }
-  };
-
-  /**
-   * A new numbered file (take or storyboard image): the first number after `lastNumber` whose
-   * rendered path no other file of this save uses, no kept file uses, and is not on disk (undo may
-   * bring its owner back). Never a '_2' suffix: a taken name moves on to the next number.
-   */
-  /** "x/name.png" for 1, "x/name_2.png" for 2, … */
-  const withNumberSuffix = (path: string, fileNumber: number) => {
-    if (fileNumber <= 1) return path;
-    const dotIndex = path.lastIndexOf('.');
-    return dotIndex > path.lastIndexOf('/') ? `${path.slice(0, dotIndex)}_${fileNumber}${path.slice(dotIndex)}` : `${path}_${fileNumber}`;
-  };
-  const pickNewNumberedPath = async (lastNumber: number, render: (fileNumber: number) => string) => {
-    let fileNumber = lastNumber;
-    for (let guard = 0; guard < 10_000; guard++) {
-      fileNumber += 1;
-      const candidate = render(fileNumber);
-      if (!isPathTaken(candidate) && !(await takePathExists(candidate))) {
-        usedPaths.add(candidate);
-        reservedTakePaths.add(candidate);
-        return { path: candidate, fileNumber };
-      }
-    }
-    throw new Error('no free file name');
-  };
 
   if (snapshot.projectHub?.shotPrompts) {
     for (const shot of snapshot.projectHub.shotPrompts) {
@@ -1244,50 +1266,50 @@ export const saveProjectToFolder = async (
       }
 
       if (sketchUrl) {
-        const { buffer, mime } = await readAssetForSave(sketchUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_sketch`, mime, 'png');
-        const fallbackPath = buildStoryboardSketchPath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_sketch',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(sketchUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_sketch`, mime, 'png');
+          const fallbackPath = buildStoryboardSketchPath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_sketch',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.sketchPath = path;
       }
 
       if (startFrameUrl) {
-        const { buffer, mime } = await readAssetForSave(startFrameUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_start_frame`, mime, 'png');
-        const fallbackPath = buildStoryboardStartFramePath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_start_frame',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(startFrameUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_start_frame`, mime, 'png');
+          const fallbackPath = buildStoryboardStartFramePath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_start_frame',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.startFramePath = path;
       }
 
       if (endFrameUrl) {
-        const { buffer, mime } = await readAssetForSave(endFrameUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_end_frame`, mime, 'png');
-        const fallbackPath = buildStoryboardEndFramePath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_end_frame',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(endFrameUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_end_frame`, mime, 'png');
+          const fallbackPath = buildStoryboardEndFramePath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_end_frame',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.endFramePath = path;
       }
 
@@ -1345,66 +1367,66 @@ export const saveProjectToFolder = async (
       if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
 
       if (voiceoverUrl) {
-        const { buffer, mime } = await readAssetForSave(voiceoverUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_voice`, mime, 'mp3');
-        const fallbackPath = buildStoryboardVoicePath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_voice',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(voiceoverUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_voice`, mime, 'mp3');
+          const fallbackPath = buildStoryboardVoicePath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_voice',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.voiceoverPath = path;
       }
 
       if (motionReferenceUrl) {
-        const { buffer, mime } = await readAssetForSave(motionReferenceUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_motion_ref`, mime, 'mp4');
-        const fallbackPath = buildStoryboardMotionRefPath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_motion_ref',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(motionReferenceUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_motion_ref`, mime, 'mp4');
+          const fallbackPath = buildStoryboardMotionRefPath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_motion_ref',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.motionReferencePath = path;
       }
 
       if (openPoseSourceUrl) {
-        const { buffer, mime } = await readAssetForSave(openPoseSourceUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_openpose_source`, mime, 'png');
-        const fallbackPath = buildStoryboardOpenPoseSourcePath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_openpose_source',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(openPoseSourceUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_openpose_source`, mime, 'png');
+          const fallbackPath = buildStoryboardOpenPoseSourcePath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_openpose_source',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.openPoseSourcePath = path;
       }
 
       if (openPoseReferenceUrl) {
-        const { buffer, mime } = await readAssetForSave(openPoseReferenceUrl);
-        const ext = resolveExtension(`shot_${shot.shot}_openpose`, mime, 'png');
-        const fallbackPath = buildStoryboardOpenPosePath(shot.shot, ext);
-        const path = applyNamingTemplate(fallbackPath, {
-          ...baseTokens,
-          type: 'storyboard_openpose',
-          shot: shot.shot,
-          scene: shot.shot,
-          name: `shot_${shot.shot}`,
-          version: 1,
+        const path = await storeFile(openPoseReferenceUrl, (mime) => {
+          const ext = resolveExtension(`shot_${shot.shot}_openpose`, mime, 'png');
+          const fallbackPath = buildStoryboardOpenPosePath(shot.shot, ext);
+          return renderTemplatePath(fallbackPath, {
+            ...baseTokens,
+            type: 'storyboard_openpose',
+            shot: shot.shot,
+            scene: shot.shot,
+            name: `shot_${shot.shot}`,
+            version: 1,
+          });
         });
-        assets.push({ relativePath: path, data: buffer });
         record.openPoseReferencePath = path;
       }
 
@@ -1415,18 +1437,18 @@ export const saveProjectToFolder = async (
           const { imageUrl: ctxImageUrl, ...ctxRest } = ctx;
           const ctxRecord: ProjectShotContextReferenceRecord = { ...ctxRest, imagePath: null };
           if (ctxImageUrl) {
-            const { buffer, mime } = await readAssetForSave(ctxImageUrl);
-            const ext = resolveExtension(ctx.name || `context_${i + 1}`, mime, 'png');
-            const fallbackPath = buildStoryboardContextPath(shot.shot, i, ext, ctx.name);
-            const path = applyNamingTemplate(fallbackPath, {
-              ...baseTokens,
-              type: 'storyboard_context',
-              shot: shot.shot,
-              scene: shot.shot,
-              name: ctx.name || `context_${i + 1}`,
-              version: i + 1,
+            const path = await storeFile(ctxImageUrl, (mime) => {
+              const ext = resolveExtension(ctx.name || `context_${i + 1}`, mime, 'png');
+              const fallbackPath = buildStoryboardContextPath(shot.shot, i, ext, ctx.name);
+              return renderTemplatePath(fallbackPath, {
+                ...baseTokens,
+                type: 'storyboard_context',
+                shot: shot.shot,
+                scene: shot.shot,
+                name: ctx.name || `context_${i + 1}`,
+                version: i + 1,
+              });
             });
-            assets.push({ relativePath: path, data: buffer });
             ctxRecord.imagePath = path;
           }
           record.contextReferences.push(ctxRecord);
@@ -1481,18 +1503,18 @@ export const saveProjectToFolder = async (
         nextAnnotations.push(annotation);
         continue;
       }
-      const { buffer, mime } = await readAssetForSave(annotation.imageUrl);
-      const ext = resolveExtension(`shot_${annotation.shotNumber}_${annotation.assetType}`, mime, 'png');
-      const fallbackPath = buildAnnotationPath(annotation.shotNumber, annotation.assetType, annotation.id, ext);
-      const path = applyNamingTemplate(fallbackPath, {
-        ...baseTokens,
-        type: 'review_annotation',
-        shot: annotation.shotNumber,
-        scene: annotation.shotNumber,
-        name: annotation.assetLabel,
-        version: 1,
+      const path = await storeFile(annotation.imageUrl, (mime) => {
+        const ext = resolveExtension(`shot_${annotation.shotNumber}_${annotation.assetType}`, mime, 'png');
+        const fallbackPath = buildAnnotationPath(annotation.shotNumber, annotation.assetType, annotation.id, ext);
+        return renderTemplatePath(fallbackPath, {
+          ...baseTokens,
+          type: 'review_annotation',
+          shot: annotation.shotNumber,
+          scene: annotation.shotNumber,
+          name: annotation.assetLabel,
+          version: 1,
+        });
       });
-      assets.push({ relativePath: path, data: buffer });
       const { imageUrl, ...rest } = annotation;
       nextAnnotations.push({ ...rest, imagePath: path });
     }

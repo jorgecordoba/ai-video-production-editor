@@ -13,6 +13,7 @@ const disk = new Map<string, Uint8Array>();
 const remote = new Map<string, Uint8Array | number>();
 let saved: Record<string, any> = {};
 let saveCalls = 0;
+let assetWrites: string[] = [];
 let takeWrites: string[] = [];
 let fetched: string[] = [];
 const realFetch = globalThis.fetch;
@@ -26,6 +27,7 @@ beforeEach(() => {
   saved = {};
   saveCalls = 0;
   takeWrites = [];
+  assetWrites = [];
   fetched = [];
   const api = new Proxy({
     saveProject: async ({ folderPath, project, assets }: { folderPath: string; project: unknown; assets: Array<{ relativePath: string; data: ArrayBuffer }> }) => {
@@ -33,6 +35,7 @@ beforeEach(() => {
       for (const asset of assets) {
         // Like a real disk: '/p//x' and '/p/x' are the same file.
         disk.set(`${folderPath}/${asset.relativePath}`.replace(/\/{2,}/g, '/'), new Uint8Array(asset.data));
+        assetWrites.push(asset.relativePath);
         if (asset.relativePath.includes('_video')) takeWrites.push(asset.relativePath);
       }
       saved[folderPath] = JSON.parse(JSON.stringify(project));
@@ -54,7 +57,7 @@ beforeEach(() => {
     if (url.startsWith('file:')) {
       const data = disk.get(pathOf(url));
       if (!data) throw new TypeError('Failed to fetch');
-      return new Response(data, { headers: { 'content-type': 'video/mp4' } });
+      return new Response(data, { headers: { 'content-type': url.endsWith('.png') ? 'image/png' : 'video/mp4' } });
     }
     const answer = remote.get(url);
     if (answer === undefined) throw new TypeError('Failed to fetch'); // offline, or a revoked blob: URL
@@ -455,4 +458,68 @@ test('a cleared frame, sketch, voiceover or reference stays cleared after save a
   await saveProjectToFolder('/pC', snapshot([cleared]));
   const [reloaded] = await load('/pC');
   for (const field of fields) assert.equal((reloaded as any)[field], undefined, `${field} stays cleared`);
+});
+
+const read = (url: string) => disk.get(pathOf(url))?.[0] ?? 'missing';
+const pngOf = (value: number) => `data:image/png;base64,${Buffer.from([value]).toString('base64')}`;
+const character = (extra: Record<string, unknown>) => ({ id: 'c1', type: 'character', name: 'Ana', description: '', imageUrl: null, ...extra }) as any;
+
+test('replacing a start frame never overwrites the old file: Undo after the save shows the old frame (review 4, #5)', async () => {
+  await saveProjectToFolder('/r5F', snapshot([shot({ startFrameUrl: pngOf(1), endFrameUrl: pngOf(2), voiceoverUrl: pngOf(3) })]));
+  const [before] = await load('/r5F');
+  await saveProjectToFolder('/r5F', snapshot([{ ...before, startFrameUrl: pngOf(9), voiceoverUrl: pngOf(8) }]));
+  assert.equal(read(before.startFrameUrl!), 1, 'the undone state still shows its frame');
+  assert.equal(read(before.voiceoverUrl!), 3, 'and its voiceover');
+  await saveProjectToFolder('/r5F', snapshot([before])); // Undo, autosave, reload
+  const [reloaded] = await load('/r5F');
+  assert.equal(read(reloaded.startFrameUrl!), 1);
+  assert.equal(read(reloaded.endFrameUrl!), 2);
+});
+
+test('removing or reordering reference versions never swaps their images (review 4, #5)', async () => {
+  const many = { references: [character({ imageVersions: [pngOf(1), pngOf(2), pngOf(3)], imageUrl: pngOf(3), selectedVersionIndex: 2 })] };
+  await saveProjectToFolder('/r5R', { ...snapshot([]), ...many });
+  const before = (await loadProjectFromFolder('/r5R')).references as any[];
+  const [a, b, c] = before[0].imageVersions;
+  // Remove version 1, autosave: the Undo state still holds 1, 2, 3.
+  await saveProjectToFolder('/r5R', { ...snapshot([]), references: [{ ...before[0], imageVersions: [b, c], imageUrl: c, selectedVersionIndex: 1 }] });
+  assert.deepEqual(before[0].imageVersions.map(read), [1, 2, 3]);
+  // "Use result" on version 1 moves it to the end: the same URLs keep their images over two saves.
+  const reordered = [{ ...before[0], imageUrl: a, imageVersions: [b, c, a], selectedVersionIndex: undefined }];
+  await saveProjectToFolder('/r5R', { ...snapshot([]), references: reordered });
+  await saveProjectToFolder('/r5R', { ...snapshot([]), references: reordered });
+  assert.equal(read(reordered[0].imageUrl), 1);
+  const reloaded = (await loadProjectFromFolder('/r5R')).references as any[];
+  assert.deepEqual(reloaded[0].imageVersions.map(read), [2, 3, 1]);
+  assert.equal(read(reloaded[0].imageUrl), 1);
+});
+
+test('saving an unchanged project writes no media file again and reads nothing back (review 4, #5)', async () => {
+  remote.set('https://cdn/lib.mp4', bytes(8));
+  const state = {
+    ...snapshot([shot({ startFrameUrl: pngOf(2), sketchUrl: pngOf(4) })]),
+    references: [character({ imageVersions: [pngOf(3)], imageUrl: pngOf(3) })],
+    avatars: [{ id: 'a1', name: 'Av', imageUrl: pngOf(5) }],
+    mediaItems: [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn/lib.mp4' }],
+  };
+  await saveProjectToFolder('/r5U', state);
+  assetWrites = [];
+  await saveProjectToFolder('/r5U', state); // autosave of the same in-memory state
+  assert.deepEqual(assetWrites.filter((path) => path !== 'scripts/script.txt'), [], 'files already stored are not written again');
+  const project = await loadProjectFromFolder('/r5U');
+  assetWrites = [];
+  fetched = [];
+  await saveProjectToFolder('/r5U', { ...snapshot(project.projectHub!.shotPrompts), references: project.references, avatars: project.avatars, mediaItems: project.mediaItems });
+  assert.deepEqual(assetWrites.filter((path) => path !== 'scripts/script.txt'), []);
+  assert.deepEqual(fetched, [], 'nothing is read back from disk either');
+});
+
+test('a new frame never takes the file of a kept frame moved to another field (review 4, #5)', async () => {
+  await saveProjectToFolder('/r5N', snapshot([shot({ startFrameUrl: pngOf(1) })]));
+  const [loaded] = await load('/r5N');
+  // The old start frame becomes the end frame, and a new start frame is added.
+  await saveProjectToFolder('/r5N', snapshot([{ ...loaded, endFrameUrl: loaded.startFrameUrl, startFrameUrl: pngOf(7) }]));
+  const [reloaded] = await load('/r5N');
+  assert.equal(read(reloaded.endFrameUrl!), 1);
+  assert.equal(read(reloaded.startFrameUrl!), 7);
 });

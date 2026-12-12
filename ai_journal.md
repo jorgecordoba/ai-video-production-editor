@@ -1104,7 +1104,7 @@ The user asked to record every item and go through them one by one, as before. T
 
 **Medium: data**
 - [x] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
-- [ ] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
+- [x] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
 - [ ] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
 - [ ] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
 - [ ] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
@@ -1197,3 +1197,19 @@ The user asked to record every item and go through them one by one, as before. T
 - **Fix:** `saveProjectToFolder` deletes those seven fields from the shot record before recomputing them, as it already did for `imagePath`/`videoPath`.
 - **Checked, not affected:** references, outfits, garment pieces and avatars always write their path fields explicitly.
 - **Tests:** 1 new in `projectServiceTakes.test.ts`. tsc 0 errors; npm test 1455 pass / 81 known failures / 1 skipped.
+
+### R4-5: project files are never rewritten in place (2026-12-12, main, local, not pushed)
+- **Reproduced (tests, on the old code):**
+  - Replace a start frame or voiceover, autosave: the Undo state's file now holds the new frame.
+  - Remove reference version 1, autosave: the Undo state's URLs read 2, 3, 3.
+  - Reorder versions ("use result"): every autosave rotates the images under the same URLs.
+  - Every save re-read and rewrote every frame, reference and Library file.
+- **Fix:** new `storeFile(url, placeFor)` in `saveProjectToFolder`, used by all 22 non-take writers: Library media, reference versions, angles, swimsuit base, outfits (image, clothing refs, angles), garment pieces (image, refs), avatars, poster, moodboard, categorized moodboard, sketch, start/end frame, voiceover, motion reference, OpenPose source/reference, context references and review annotations.
+  - A file already in the project is kept: no read, no write.
+  - A new file gets the template name, or `_2`, `_3`… when that name is used in this save or exists on disk (`pickNewNumberedPath` + `withNumberSuffix`, moved above the first writer).
+  - New files are registered in the take registry, so the same base64 or remote state is not written again by the next autosave.
+  - Unreadable files still go through `readAssetForSave` (R4-2).
+- **Trade-off:** replaced or removed files stay on disk (as for takes and storyboard images), so Undo can find them. There is no cleanup.
+- **Test harness:** the fake fetch now answers `image/png` for `.png` file URLs. Before, it said `video/mp4`, which renamed references to `.mp4` and hid the defect.
+- **Tests:** 4 new (3 fail on the old code). tsc 0 errors; npm test 1459 pass / 81 known failures / 1 skipped.
+- **E2E (packaged build untouched, E2E profile only):** opened `avpe-e2e-project` and saved: "Saved". Library files were not rewritten (mtimes unchanged), and `project.json` only changed its timestamps.
