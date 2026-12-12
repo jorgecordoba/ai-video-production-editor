@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyToWholeHistory, createHistoryState, pushHistoryState, redoHistoryState, replaceHistoryPresent, undoHistoryState } from './historyState.ts';
-import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, runwayTasksInFlight, trackProviderJobs, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
+import { addRunwayPendingTask, applyCollectedRunwayTask, carryRunwayPendingTasks, deliverRunwayResult, draftEnhancePending, draftEnhanceStatus, enhancedDraftTaskIds, hasUncollectedRunwayTake, splitShotsWithUncollectedTakes, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, trackProviderJobs, trackRunwayTask, withoutPendingTask, withPendingTask } from './runwayPendingTasks.ts';
 import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
 import { providerJobs } from '../services/providerTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
@@ -309,4 +309,20 @@ test('a task started after the snapshot stays on its shot, and undoing a delete 
   deletes = pushHistoryState(deletes, (prev) => prev.filter((entry) => entry.shot !== 2));
   deletes = undoHistoryState(deletes, carryRunwayPendingTasks);
   assert.deepEqual(holders(deletes.present, 'd-1'), [2]);
+});
+
+test('replacing shots: busy shots stop it, uncollected paid tasks are counted unless already confirmed (review 5, R5-1)', () => {
+  const task = (taskId: string) => ({ taskId, label: 'x', startedAt: 0, kind: 'video' as const });
+  const shots = [
+    { shot: 1, prompt: '', description: '', characters: [], environment: null, runwayPendingTasks: [task('a'), task('b')] },
+    { shot: 2, prompt: '', description: '', characters: [], environment: null, isFilming: true },
+    { shot: 3, prompt: '', description: '', characters: [], environment: null },
+  ] as unknown as ShotPrompt[];
+  const risks = replacedShotRisks(shots, (shot) => Boolean(shot.isFilming));
+  assert.deepEqual(risks, { busy: [2], pendingTasks: 2 });
+  assert.equal(replacedShotRisks(shots, () => false, new Set(['a'])).pendingTasks, 1, 'a task confirmed at the start is not asked about again');
+  assert.match(replacedShotsBusyMessage([2], 'Regenerating the shot list') || '', /shot 2, still rendering/);
+  assert.equal(replacedShotsBusyMessage([], 'x'), null);
+  assert.match(replacedShotsPendingWarning(2), /2 tasks not collected \(already paid\)/);
+  assert.equal(replacedShotsPendingWarning(0), '');
 });

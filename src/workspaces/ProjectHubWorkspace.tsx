@@ -11,7 +11,7 @@ import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilming
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
-import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
+import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
@@ -10964,6 +10964,25 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      */
     const isShotBusy = (shot: ShotPrompt) => Boolean(shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft
         || shot.runwayPendingTasks?.some((task) => collectingRunwayTaskIds.includes(task.taskId)));
+    /** Busy, or a task the app is still waiting for: replacing it would strand the result (review 5, R5-1). */
+    const isShotBusyForReplace = (shot: ShotPrompt) => isShotBusy(shot) || Boolean(shot.runwayPendingTasks?.some((task) => runwayTasksInFlight.has(task.taskId)));
+    /**
+     * Before shots are replaced (storyboard regeneration, director apply): refuse while one of them
+     * renders, and ask when they hold paid tasks not collected yet. `ask` is the question to confirm
+     * (null = no question needed unless tasks are pending). Tasks in `accepted` were already
+     * confirmed (at the start of a long run) and are not asked about again. False means stop.
+     */
+    const confirmReplacingShots = (replaced: ShotPrompt[], action: string, ask: string | null, accepted?: Set<string>) => {
+        const risks = replacedShotRisks(replaced, isShotBusyForReplace, accepted);
+        const busyMessage = replacedShotsBusyMessage(risks.busy, action);
+        if (busyMessage) {
+            setError(busyMessage);
+            return false;
+        }
+        const warning = replacedShotsPendingWarning(risks.pendingTasks);
+        if (!ask && !warning) return true;
+        return window.confirm([ask || `${action}?`, warning].filter(Boolean).join('\n\n'));
+    };
 
     const handleDeleteShot = (shot: ShotPrompt) => {
         if (isShotBusy(shot)) return;
@@ -11074,9 +11093,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return;
         }
 
-        if (!scopedForFeature && shotPrompts.some((shot) => shot.imageUrl || shot.videoUrl)) {
-            if (!window.confirm('Regenerate the whole shot list? Existing frames and videos will be dropped. Select a scene in the strip first to redo only that scene.')) return;
-        }
+        const storyboardScenes = scopedForFeature ? directorSceneScope.selectedSceneNumbers : null;
+        const shotsToReplace = (shots: ShotPrompt[]) => (storyboardScenes ? shotsReplacedByMerge(shots, storyboardScenes) : shots);
+        const regenerateLabel = scopedForFeature ? `Regenerating ${directorSceneScope.summary}` : 'Regenerating the shot list';
+        const askBeforeStart = !scopedForFeature && shotPrompts.some((shot) => shot.imageUrl || shot.videoUrl)
+            ? 'Regenerate the whole shot list? Existing frames and videos will be dropped. Select a scene in the strip first to redo only that scene.'
+            : null;
+        if (!confirmReplacingShots(shotsToReplace(shotPrompts), regenerateLabel, askBeforeStart)) return;
+        const pendingAtStart = new Set(shotsToReplace(shotPrompts).flatMap((shot) => (shot.runwayPendingTasks || []).map((task) => task.taskId)));
         setIsLoading(scopedForFeature
             ? `Generating Context-Aware Shot List for ${directorSceneScope.summary}...`
             : 'Generating Context-Aware Shot List...');
@@ -11199,6 +11223,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // New shots get final numbers above every number the project has used (the ones they
             // replace included); the Scene Wall is linked with those same numbers.
             const highestEver = getHighestShotNumber?.() ?? 0;
+            // This ran for minutes: a replaced shot may have started filming, or got a paid task, since.
+            if (!confirmReplacingShots(shotsToReplace(latestShotsRef.current), regenerateLabel, null, pendingAtStart)) {
+                setIsLoading(false);
+                return;
+            }
             // One list for the shots and the Scene Wall: a scoped run keeps the other scenes' shots
             // (and their Scene Wall links).
             // From the list as it is now (review 4, #7): this ran for minutes, and the shots captured
@@ -14151,15 +14180,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const currentShots = latestShotsRef.current;
         const replacedShots = treatmentScenes.length > 0 ? shotsReplacedByMerge(currentShots, treatmentScenes, replaceOptions) : currentShots;
         const replacedWithMedia = replacedShots.filter((shot) => shot.imageUrl || shot.videoUrl).length;
-        if (replacedWithMedia > 0) {
-            const sceneLabel = treatmentScenes.length > 0
-                ? `scene${treatmentScenes.length === 1 ? '' : 's'} ${treatmentScenes.join(', ')}`
-                : 'the storyboard';
-            const confirmed = window.confirm(
-                `Apply the director treatment to ${sceneLabel}? This replaces ${replacedShots.length} existing shot${replacedShots.length === 1 ? '' : 's'}, ${replacedWithMedia} of them with frames or videos. Other scenes stay as they are.`,
-            );
-            if (!confirmed) return { shotCount: 0 };
-        }
+        const sceneLabel = treatmentScenes.length > 0
+            ? `scene${treatmentScenes.length === 1 ? '' : 's'} ${treatmentScenes.join(', ')}`
+            : 'the storyboard';
+        // Shots rendering, or holding paid tasks not collected, are checked too (review 5, R5-1).
+        const askReplace = replacedWithMedia > 0
+            ? `Apply the director treatment to ${sceneLabel}? This replaces ${replacedShots.length} existing shot${replacedShots.length === 1 ? '' : 's'}, ${replacedWithMedia} of them with frames or videos. Other scenes stay as they are.`
+            : null;
+        if (!confirmReplacingShots(replacedShots, `Applying the director treatment to ${sceneLabel}`, askReplace)) return { shotCount: 0 };
         const highestEver = getHighestShotNumber?.() ?? 0;
         setShotPrompts((prev) => mergeShotsIntoScenes(prev, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }));
         if (treatmentToApply.coverage?.scope === 'scenes' && treatmentScenes.length > 0) {

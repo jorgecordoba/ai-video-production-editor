@@ -232,3 +232,24 @@ export const applyCollectedRunwayTask = (shot: ShotPrompt, task: RunwayPendingTa
   const rest = (next.runwayPendingTasks || []).filter((entry) => entry.taskId !== task.taskId);
   return { ...next, runwayPendingTasks: rest.length ? rest : undefined };
 };
+
+/**
+ * What replacing shots would lose (storyboard regeneration, director apply; review 5, R5-1):
+ * shots still rendering or collecting (their results would arrive for a shot that is gone) and
+ * paid tasks not collected yet (gone with their shot once the project is saved or closed).
+ */
+export const replacedShotRisks = (shots: ShotPrompt[], isBusy: (shot: ShotPrompt) => boolean, accepted?: ReadonlySet<string>) => ({
+  busy: shots.filter(isBusy).map((shot) => shot.shot),
+  /** Pending tasks, except those already confirmed (`accepted`, e.g. at the start of a long run). */
+  pendingTasks: shots.reduce((count, shot) => count + (shot.runwayPendingTasks || []).filter((task) => !accepted?.has(task.taskId)).length, 0),
+});
+
+/** Why the replacement must wait, or null. */
+export const replacedShotsBusyMessage = (busy: number[], action: string) => (busy.length
+  ? `${action} would replace shot${busy.length === 1 ? '' : 's'} ${busy.join(', ')}, still rendering or collecting a result. Wait until ${busy.length === 1 ? 'it finishes' : 'they finish'}.`
+  : null);
+
+/** The warning to add to the confirmation, or '' when nothing paid is pending. */
+export const replacedShotsPendingWarning = (pendingTasks: number) => (pendingTasks
+  ? `WARNING: the shots it replaces still have ${pendingTasks} task${pendingTasks === 1 ? '' : 's'} not collected (already paid). Replacing them loses ${pendingTasks === 1 ? 'it' : 'them'}: collect ${pendingTasks === 1 ? 'it' : 'them'} first in Filming.`
+  : '');

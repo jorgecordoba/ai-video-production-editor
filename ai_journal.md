@@ -1730,3 +1730,36 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
   - `filmingBlocker.test.ts` +1.
   - npm test: 1540 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **App check:** in the E2E app, with the Google route set to Gemini, `generateVideoWithVeo(…, 'veo-3.1-fast-generate-preview')` rejected with the message and made no request to Google; the route setting was restored afterwards. The Replicate route was not run, because it is paid.
+
+## Current request and investigation: review 5 backlog (2026-12-13)
+
+The user pasted another independent review (line numbers from a snapshot before the R4 fixes; its repros `repro-runway-money.test.ts` and `repro-data-safety.test.ts` are not on this machine). Verified by reading against `942da8a`:
+- **Already fixed:** H1 part 1 (R4-9), H2 (R4-11), H3 (R4-5: kept files are not re-allocated), M1 (R4-12), M4 cancel/idle limit (R4-19) and Codex MCP/web search (R4-3), L2 (R4-L4).
+- The user said to record the open ones and go one at a time, starting with R5-1 and R5-2.
+
+**High**
+- [x] R5-1 (H1 part 2): storyboard regeneration and director apply replace shots without checking pending Runway/provider tasks or shots being filmed; the confirmation only counts shots with frames or videos.
+- [ ] R5-2 (H4): `selectShotTake`, review "select best" and `removeShotTakes` work on `videoVersions`, not `takesOf(shot)`: on upstream projects the shown take drops out of the list.
+
+**Medium**
+- [ ] R5-3 (M2): Runway resolution selects (Filming toolbar, ShotAdvancedWindow) show the raw value, not `effectiveRunwayResolution`: after a model switch they can show 480p and bill 720p.
+
+**Low**
+- [ ] R5-4 (M3): `savedTakeFiles` hits are trusted without checking the file still exists; agent Save As with edits during the save keeps URLs on the old folder; `c:` vs `C:` file URLs count as different folders.
+- [ ] R5-5 (M4 rest): Codex sessions are not ephemeral (`~/.codex/sessions/`); Antigravity has no `disableBuiltInTools` / extra flags and its login command opens the TUI (flags not verified against `agy`); POSIX stop does not reach grandchildren; `dispose` removes temp folders without awaiting `stop()`.
+- [ ] R5-6 (L1): without `lastShotNumber`, the high-water mark ignores numbers still referenced by reviews, Scene Wall and Set Design; `lastShotNumber` is not synced over Yjs.
+
+### R5-1 (done): regenerating the storyboard or applying the director no longer drops shots that are filming or hold paid tasks
+- **Verified by reading:**
+  - `handleGenerateStoryboard` asked only for a full regeneration over shots with frames or videos (scoped runs never asked).
+  - `handleApplyDirectorToStoryboard` asked only when replaced shots had frames or videos.
+  - Neither looked at shots being filmed, or at `runwayPendingTasks`. A shot holding only an uncollected paid task was replaced without a word. Undo brought it back, but after a save or close the task id was gone. A result still rendering arrived for a shot that no longer existed.
+- **Fix:**
+  - New helpers in `runwayPendingTasks.ts`: `replacedShotRisks(shots, isBusy, accepted?)`, `replacedShotsBusyMessage`, `replacedShotsPendingWarning`.
+  - ProjectHub:
+    - `isShotBusyForReplace` = `isShotBusy` or a task still in flight.
+    - `confirmReplacingShots(replaced, action, ask, accepted?)`: refuses with an error banner while a replaced shot is busy. It adds the "not collected (already paid)" warning to the confirmation, and asks even when no frame or video question is needed.
+  - Storyboard generation checks the shots it will replace (all, or those of the selected scenes) at the start, and again before applying, against the list as it is then. At that point it asks only about tasks that appeared during the run, and clears the loading state when it stops.
+  - Director apply uses the same check for the shots it replaces.
+- **Not changed:** the pending tasks are not moved anywhere. The user is told to collect them first, as when deleting a shot.
+- **Tests:** `runwayPendingTasks.test.ts` +1. npm test: 1541 pass / 81 known failures / 1 skipped. tsc: 0 errors. No E2E: both paths need model calls.
