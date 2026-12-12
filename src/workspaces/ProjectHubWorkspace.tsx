@@ -13181,6 +13181,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences) return;
 
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: true } : s));
+        // Runway tasks of this filming stay pending on the shot until their takes are on it (after
+        // the review and refine passes), so a failure or a crash in between leaves them to collect
+        // instead of losing a paid video (review 4, #9).
+        const filmingTaskIds: string[] = [];
         // Burst Frame (Storyboard button): the prompt carries its own 20-shot list and is used verbatim, 5 s, no audio.
         const burstPrompt = shot.burstFrame?.prompt?.trim() || '';
 
@@ -13343,7 +13347,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         projectPath,
                         onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                         onTaskStarted,
-                    }));
+                    }), undefined, (taskId) => { filmingTaskIds.push(taskId); });
                 }
                 if (activeVideoModel === 'grok-imagine-video') {
                     const publicImageUrl = referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined;
@@ -13747,19 +13751,29 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     ? `Filming Continuity Auto-Refine: completed ${attemptResults.length} passes without a review score.`
                     : '';
 
-            setShotPrompts((prev) => {
-                const withVideo = prev.map((entry) => {
+            // The paid takes go on the shot in every undo state, and their Runway tasks leave it in
+            // the same update (review 4, #6 and #9). Prompt, notes and review below are one undo step.
+            const createdAt = new Date().toISOString();
+            const newDrafts = attemptResults.flatMap(({ video }) => {
+                const taskId = runwayDraftTaskId(video);
+                return taskId ? [{ videoUrl: video.url, taskId, duration: video.duration || normalizedDurationSeconds, createdAt }] : [];
+            });
+            deliverToShots((prev) => {
+                const withoutTasks = filmingTaskIds.reduce((list, taskId) => removeRunwayPendingTask(list, taskId), prev);
+                return withoutTasks.map((entry) => {
                     if (entry.shot !== shotNumber) return entry;
                     // takesOf-based: keeps a shown take that is missing from videoVersions (upstream projects).
                     const withTakes = withVideoVersions(entry, attemptedUrls, bestAttempt.video.url);
+                    const drafts = newDrafts.filter((draft) => !(entry.runwayDrafts || []).some((known) => known.taskId === draft.taskId));
+                    return drafts.length > 0 ? { ...withTakes, runwayDrafts: [...(entry.runwayDrafts || []), ...drafts] } : withTakes;
+                });
+            });
+            setShotPrompts((prev) => {
+                const withVideo = prev.map((entry) => {
+                    if (entry.shot !== shotNumber) return entry;
                     const cleanedNotes = (entry.analysisNotes || []).filter((item) => !item.startsWith('Filming Continuity Auto-Refine'));
-                    const newDrafts = attemptResults.flatMap(({ video }) => {
-                        const taskId = runwayDraftTaskId(video);
-                        return taskId ? [{ videoUrl: video.url, taskId, duration: video.duration || normalizedDurationSeconds, createdAt: new Date().toISOString() }] : [];
-                    });
                     return {
-                        ...withTakes,
-                        ...(newDrafts.length > 0 ? { runwayDrafts: [...(entry.runwayDrafts || []), ...newDrafts] } : {}),
+                        ...entry,
                         motionPrompt: bestAttempt.promptText,
                         isFilming: false,
                         filmingContinuityRefinedPrompt: bestAttempt.promptText !== originalMotionPrompt ? bestAttempt.promptText : undefined,
@@ -13829,12 +13843,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /**
      * deliver: put the result on the shot that holds the task when it finishes (it may have been
      * merged into another shot meanwhile), removing the task in the same update.
+     * keepPending: instead, leave the finished task on the shot and report its id; the caller
+     * removes it in the update that puts the take on the shot (filming reviews and refines first).
      */
     const runTrackedRunwayTask = async <T,>(
         shotNumber: number,
         meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
         run: (onTaskStarted: (task: { taskId: string; label: string }) => void) => Promise<T>,
         deliver?: (shot: ShotPrompt, result: T) => ShotPrompt,
+        keepPending?: (taskId: string) => void,
     ): Promise<T> => trackRunwayTask(meta, run, {
         add: (task) => updatePendingTasks((prev) => addRunwayPendingTask(prev, shotNumber, task)),
         remove: (taskId) => updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId)),
@@ -13846,7 +13863,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (shot) => deliver(shot, result)).shots);
             }
-            : undefined,
+            : keepPending,
     });
 
     const [collectingRunwayTaskIds, setCollectingRunwayTaskIds] = useState<string[]>([]);

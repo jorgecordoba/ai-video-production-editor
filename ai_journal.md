@@ -1110,7 +1110,7 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
 
 **Medium: money**
-- [ ] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
+- [x] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
 - [ ] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
 - [ ] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
 - [ ] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
@@ -1244,3 +1244,17 @@ The user asked to record every item and go through them one by one, as before. T
 - **Choice:** say what happens instead of faking a position. A fractional `sceneShotNumber` without a scene would sort correctly, but Previs shows it as the label (`staging.ts` ~260), and Scene Wall inference also labels shots without a scene.
 - **Fix:** `insertPositionGroups` offers one "At the end (no scene)" option (`after:<last shot>`) in the "No scene" group. The default position falls back to it when the focused shot has no scene. The model's context already names the last shot without a scene as the anchor.
 - **Tests:** 1 updated, 1 new in `shotEditing.test.ts`. tsc 0 errors; npm test 1462 pass / 81 known failures / 1 skipped.
+
+### R4-9: filming keeps its Runway tasks pending until the takes are on the shot (2026-12-12, main, local, not pushed)
+- **Verified by reading** (reviewer's REPRO A in `review-notes/runway/task-lifecycle-repros.test.ts`):
+  - Filming called `runTrackedRunwayTask` without `deliver`, so the task was removed as soon as each pass rendered.
+  - The takes were attached only after every continuity review and refine pass, which can take minutes.
+  - A crash, a close or an error in between lost a paid video with nothing to collect.
+- **Fix:**
+  - `runTrackedRunwayTask` takes a `keepPending(taskId)` callback. The finished task stays on the shot, and filming notes its id in `filmingTaskIds`.
+  - The final step is split in two:
+    1. `deliverToShots` (every undo state, as in R4-6) adds the takes and new drafts, deduplicated by task id, and removes the filming tasks in the same update.
+    2. A normal undo step sets the prompt, notes and continuity review.
+  - So Undo right after filming takes back the prompt and notes, not the paid takes. This is deliberate and consistent with R4-6: a take is removed with "Remove take", not with Undo.
+- **Interaction:** the Collect notice is shown for these tasks during the review passes too. R4-12 (Collect while the wait still runs) is the next money item and covers this.
+- **Tests:** 1 new in `runwayPendingTasks.test.ts`. tsc 0 errors; npm test 1463 pass / 81 known failures / 1 skipped. No E2E (needs a paid Runway render).

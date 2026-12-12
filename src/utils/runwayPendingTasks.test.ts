@@ -183,3 +183,29 @@ test('a Runway result that arrived survives Undo and Redo: it goes into every un
   // An unrelated change to nothing leaves the history object as it is.
   assert.equal(applyToWholeHistory(history, (prev) => prev), history);
 });
+
+test('filming: a rendered pass stays pending through review and refine, and leaves the shot with its take (review 4, #9)', async () => {
+  let history = createHistoryState([shot({ shot: 5 })]);
+  const store = (taskIds: string[]) => ({
+    add: (task: RunwayPendingTask) => { history = replaceHistoryPresent(history, (prev) => addRunwayPendingTask(prev, 5, task)); },
+    remove: (taskId: string) => { history = replaceHistoryPresent(history, (prev) => removeRunwayPendingTask(prev, taskId)); },
+    // ProjectHubWorkspace's keepPending: the id is noted, the task stays on the shot.
+    finish: (taskId: string) => { taskIds.push(taskId); },
+  });
+  const filmingTaskIds: string[] = [];
+  const pass = await trackRunwayTask({ kind: 'video', duration: 5 }, async (started) => {
+    started({ taskId: 'task-1', label: 'Seedance' });
+    return { url: 'file:///p/take-1.mp4' };
+  }, store(filmingTaskIds));
+  // The continuity review runs now (minutes): a crash or a failure here leaves the task to collect.
+  assert.deepEqual(history.present[0].runwayPendingTasks?.map((task) => task.taskId), ['task-1']);
+  // Takes attached in every undo state, tasks removed in the same update.
+  history = applyToWholeHistory(history, (prev) => filmingTaskIds
+    .reduce((list, taskId) => removeRunwayPendingTask(list, taskId), prev)
+    .map((entry) => (entry.shot === 5 ? { ...entry, videoUrl: pass.url, videoVersions: [pass.url] } : entry)));
+  assert.equal(history.present[0].runwayPendingTasks, undefined);
+  assert.equal(history.present[0].videoUrl, pass.url);
+  history = pushHistoryState(history, (prev) => prev.map((entry) => ({ ...entry, motionPrompt: 'refined' })));
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.equal(history.present[0].videoUrl, pass.url, 'Undo takes back the prompt, not the paid take');
+});
