@@ -33,6 +33,8 @@ let inFlightVersion = 0;
 const notifyInFlight = () => { inFlightVersion += 1; inFlightListeners.forEach((listener) => listener()); };
 export const runwayTasksInFlight = {
   has: (taskId: string) => inFlight.has(taskId),
+  /** How many jobs the app is waiting for now (asked before another project replaces this one). */
+  count: () => inFlight.size,
   add: (taskId: string) => { if (!inFlight.has(taskId)) { inFlight.add(taskId); notifyInFlight(); } },
   delete: (taskId: string) => { if (inFlight.delete(taskId)) notifyInFlight(); },
   subscribe: (listener: () => void) => { inFlightListeners.add(listener); return () => { inFlightListeners.delete(listener); }; },

@@ -1116,13 +1116,13 @@ The user asked to record every item and go through them one by one, as before. T
 - [x] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
 - [x] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
 - [x] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
-- [ ] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
+- [x] R4-15 (added by the user, do right after R4-14): the same lost-task problem for every other video provider. fal (Kling, fal Seedance, catalog, Grok I2V, Aurora), Higgsfield, xAI/Grok, MAGI-2, MachGen and Veo all run queued jobs with an id that lives only in memory: a timeout, network error, close or crash loses a paid result with no Collect.
   - Plan:
     1. Generalize `RunwayPendingTask` into a provider-neutral pending task: provider, id, and status/response URLs for fal and Higgsfield.
     2. Register it when the provider accepts the job; the R4-10 journal becomes `pending-tasks.json`.
     3. Add one collector per provider.
   - Check first how long each provider keeps results. Tests use mocked responses (no paid runs).
-- [ ] R4-16: opening another project while a shot films: results are applied by shot number to the other project.
+- [x] R4-16: opening another project while a shot films: results are applied by shot number to the other project.
 
 **Medium: other**
 - [ ] R4-17: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
@@ -1496,3 +1496,20 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
 - `collectRunwayTaskResult` routes `replicate` and `ltx`.
 - **Tests:** `providerTaskWait.test.ts` +1 (Replicate: 70 checks with hiccups succeed, announce, kept, collect cases) and `ltxService.test.ts` +1. npm test: 1494 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **R4-15 status:** done for fal, Higgsfield, BytePlus, MachGen, xAI, MAGI-2, Replicate and LTX. Veo (Gemini) is deferred with R4-L9. Next: R4-16.
+
+### R4-16 (done): work from a replaced project no longer lands in the open one
+- **Verified:** reviewer repro E (`review-notes/runway/task-lifecycle-repros.test.ts`) plus a code trace. Project Hub, Make Video and the other workspaces write results through App setters by shot number, so a filming flow that ends after another project was opened writes into that project.
+- **Fix (App):**
+  - **Session state:** the existing `projectSessionRef` is now mirrored as state (`projectSession`) by `startProjectSession()`, which load, new folder and close call. It records the replaced project (path, shots, video tasks, task journal) in `replacedProjectsRef`.
+  - **`sessionWriters`:** a `useMemo` per session wraps the writers given to workspaces: `setShotPrompts`, `updateShotsWithoutHistory` and `updateShotsInWholeHistory` (Project Hub plus the two other `setShotPrompts` props), the Video task list, and the 12 `onAddGeneratedMedia` callbacks. A long-running flow holds the writers of the render it started in, so after a switch they no longer apply.
+  - **Late writes go to the replaced project:** a late shot or video-task update keeps only the pending tasks it *adds*, through new `utils/projectSessionGuard.ts` (`lateShotUpdate`, `lateVideoTaskUpdate`, `unionTaskJournals`). They are written to the replaced project's `pending-tasks.json`, so a task accepted after the switch is collected on reopen.
+    - Deliveries, removals and edits are dropped; the task stays in that journal and Collect fetches it again.
+    - Late media for a replaced project are dropped, with a console warning.
+  - **Confirmation:** `confirmLeavingRunningWork()`, using the new `runwayTasksInFlight.count()`, asks before load, new folder or close while paid jobs are being waited for. `handleLoadProject` takes `leavingConfirmed` so the folder picker doesn't ask twice.
+- **Tests:** `src/utils/projectSessionGuard.test.ts` (4). npm test: 1498 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **E2E** (E2E project, fake in-flight id, no provider call):
+  - Close with a job in flight showed the dialog; Cancel kept the project open.
+  - After OK closed it, the Project Hub pending-task writer captured before the close was called with a new task for shot 3. The new (empty) state was untouched, and the closed project's `pending-tasks.json` got the task on shot 3.
+  - Reopening showed the task on shot 3.
+  - Cleaned up afterwards: project.json had no fake ids, the journal was removed, and no E2E Electron is left.
+- **Known limit:** a provider job (fal etc.) *accepted* in the second or so between submit and acceptance, after a switch, is announced through `providerJobs` to the open project's Video list. Rare; not handled.

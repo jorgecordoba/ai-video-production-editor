@@ -66,8 +66,9 @@ import {
     TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
-import { carryRunwayPendingTasks, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
-import { buildRunwayTaskJournal } from './utils/runwayTaskJournal';
+import { carryRunwayPendingTasks, runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
+import { buildRunwayTaskJournal, type RunwayTaskJournal } from './utils/runwayTaskJournal';
+import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers } from './utils/shotEditing';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
@@ -3148,7 +3149,8 @@ function App() {
         }
     }, [activeWorkspace, references, shotPrompts, storyBible.script]);
 
-    const handleLoadProject = async (folderOverride?: string) => {
+    const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false) => {
+        if (!leavingConfirmed && !confirmLeavingRunningWork()) return;
         try {
             isHydratingRef.current = true;
             suppressAutosaveRef.current = true;
@@ -3162,7 +3164,7 @@ function App() {
                 : selectedPath;
             setIsProjectLoading(true);
             const project = await loadProjectFromFolder(folderPath);
-            projectSessionRef.current += 1;
+            startProjectSession();
             setChangesAfterSave(false);
             setSaveIssue(null);
             setStoryBible(project.storyBible || INITIAL_BIBLE);
@@ -3270,6 +3272,7 @@ function App() {
     };
 
     const handleSelectProjectFolder = async () => {
+        if (!confirmLeavingRunningWork()) return;
         try {
             const folderPath = await selectProjectFolder();
             if (!folderPath) return;
@@ -3277,12 +3280,12 @@ function App() {
             if (probe.exists) {
                 const shouldLoad = window.confirm('An existing project was found in this folder. Load it now?');
                 if (shouldLoad) {
-                    await handleLoadProject(folderPath);
+                    await handleLoadProject(folderPath, true);
                     return;
                 }
             }
             await initializeProjectFolder(folderPath);
-            projectSessionRef.current += 1;
+            startProjectSession();
             setProjectPath(folderPath);
             setProjectName(storyBible.title || 'Untitled Project');
             setLastAgentApplyBatch(null);
@@ -3451,6 +3454,64 @@ function App() {
      * old folder, nor apply its results (removed takes, name, folder) to the new project.
      */
     const projectSessionRef = useRef(0);
+    // The same number as state, so workspaces get writers bound to the project they were opened
+    // with (review 4, #16): work that finishes after another project was opened does not touch it.
+    const [projectSession, setProjectSession] = useState(0);
+    const replacedProjectsRef = useRef(new Map<number, ReplacedProject>());
+    const latestProjectStateRef = useRef({ path: projectPath, shots: shotPrompts, videoTasks: videoRunwayPendingTasks });
+    latestProjectStateRef.current = { path: projectPath, shots: shotPrompts, videoTasks: videoRunwayPendingTasks };
+    /** Another project replaces the open one: remember what the open one had, then move on. */
+    const startProjectSession = () => {
+        const latest = latestProjectStateRef.current;
+        replacedProjectsRef.current.set(projectSessionRef.current, replacedProject(latest.path, latest.shots, latest.videoTasks));
+        projectSessionRef.current += 1;
+        setProjectSession(projectSessionRef.current);
+    };
+    /**
+     * Paid work still running (provider jobs the app waits for). Opening, creating or closing a
+     * project asks first: results that arrive later go to no project, though tasks stay in this
+     * project's task list to collect when it is reopened.
+     */
+    const confirmLeavingRunningWork = () => {
+        const running = runwayTasksInFlight.count();
+        if (!running) return true;
+        return window.confirm(`${running} paid generation${running === 1 ? ' is' : 's are'} still running for this project. If you continue, ${running === 1 ? 'its result is' : 'their results are'} not added to the project you open; ${running === 1 ? 'the task stays' : 'the tasks stay'} in this project's task list, so you can collect ${running === 1 ? 'it' : 'them'} when you reopen it. Continue?`);
+    };
+    const sessionWriters = useMemo(() => {
+        const session = projectSession;
+        const isCurrent = () => session === projectSessionRef.current;
+        const asUpdate = <T,>(value: React.SetStateAction<T>) => (typeof value === 'function' ? value as (prev: T) => T : () => value);
+        const keepTasks = (journal: RunwayTaskJournal | null) => {
+            const project = replacedProjectsRef.current.get(session);
+            if (!project || !journal) return;
+            project.journal = journal;
+            if (!project.folderPath) {
+                console.warn('[project] a task for a project that is no longer open could not be recorded: that project was never saved');
+                return;
+            }
+            void writeRunwayTaskJournal(project.folderPath, journal).catch((error) => {
+                console.warn('[project] a task for a project that is no longer open could not be recorded', error);
+            });
+        };
+        const lateShots = (value: React.SetStateAction<ShotPrompt[]>) => {
+            const project = replacedProjectsRef.current.get(session);
+            if (project) keepTasks(lateShotUpdate(project, asUpdate(value)));
+        };
+        return {
+            setShotPrompts: ((value) => (isCurrent() ? setShotPrompts(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
+            setShotPromptsWithoutHistory: ((value) => (isCurrent() ? setShotPromptsWithoutHistory(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
+            setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
+            setVideoRunwayPendingTasks: ((value) => {
+                if (isCurrent()) { setVideoRunwayPendingTasks(value); return; }
+                const project = replacedProjectsRef.current.get(session);
+                if (project) keepTasks(lateVideoTaskUpdate(project, asUpdate(value)));
+            }) as React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>,
+            addGeneratedMedia: (item: MediaItem) => {
+                if (isCurrent()) setMediaItems((prev) => [...prev, item]);
+                else console.warn(`[project] "${item.name}" was made for a project that is no longer open, so it was not added here`);
+            },
+        };
+    }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems]);
     const saveState = {
         storyBible,
         sync: projectSync,
@@ -3628,7 +3689,8 @@ function App() {
     };
 
     const handleCloseProject = () => {
-        projectSessionRef.current += 1;
+        if (!confirmLeavingRunningWork()) return;
+        startProjectSession();
         setChangesAfterSave(false);
         setSaveIssue(null);
         if (autosaveTimerRef.current) {
@@ -8996,9 +9058,9 @@ function App() {
                         }}
                         getHighestShotNumber={getHighestShotNumber}
                         shotPrompts={shotPrompts}
-                        setShotPrompts={setShotPrompts}
-                        updateShotsWithoutHistory={setShotPromptsWithoutHistory}
-                        updateShotsInWholeHistory={setShotPromptsInWholeHistory}
+                        setShotPrompts={sessionWriters.setShotPrompts}
+                        updateShotsWithoutHistory={sessionWriters.setShotPromptsWithoutHistory}
+                        updateShotsInWholeHistory={sessionWriters.setShotPromptsInWholeHistory}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);
                             setActiveWorkspace('EDIT');
@@ -9138,7 +9200,7 @@ function App() {
                     storyBible={storyBible}
                     setStoryBible={setStoryBible}
                     shotPrompts={shotPrompts}
-                    setShotPrompts={setShotPrompts}
+                    setShotPrompts={sessionWriters.setShotPrompts}
                     mediaItems={mediaItems}
                     setMediaItems={setMediaItems}
                     references={references}
@@ -9154,7 +9216,7 @@ function App() {
                     mediaItems={mediaItems}
                     projectName={projectName || storyBible.title}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onExportDesign={handleExportDesignCanvas}
                     onGenerateImage={handleGenerateDesignImage}
                 />
@@ -9170,7 +9232,7 @@ function App() {
                     setIsAssistantVisible={setIsAssistantVisible}
                     onGenerateVideoFromReference={() => { }}
                     onEditReferenceImage={() => { }}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onUpdateMediaItem={(item) => setMediaItems((prev) => prev.map((entry) => entry.id === item.id ? { ...entry, ...item } : entry))}
                     onAddMediaItems={addMediaItems}
                     onAddClips={addTimelineClips}
@@ -9183,7 +9245,7 @@ function App() {
                     productionFormatId={storyBible.productionFormat}
                     uiMode={uiMode}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     mediaItems={mediaItems}
                     references={references}
                     shotPrompts={shotPrompts}
@@ -9200,7 +9262,7 @@ function App() {
                 <VideoGenerationWorkspace
                     productionFormatId={storyBible.productionFormat}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     mediaItems={mediaItems}
                     references={references}
                     shotPrompts={shotPrompts}
@@ -9213,7 +9275,7 @@ function App() {
                     seedImage={videoGenSeed}
                     onConsumeSeed={() => setVideoGenSeed(null)}
                     runwayPendingTasks={videoRunwayPendingTasks}
-                    onRunwayPendingTasksChange={setVideoRunwayPendingTasks}
+                    onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
                 />
             );
             case 'SOUND': return (
@@ -9222,7 +9284,7 @@ function App() {
                     soundMix={mcpExtras.soundMix}
                     onSoundMixChange={handleSoundMixChange}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onAddToTimeline={(item) => {
                         setMediaItems(prev => (prev.some(entry => entry.id === item.id) ? prev : [...prev, item]));
                         appendMediaToTimeline(item, { startTime: playheadPosition });
@@ -9236,7 +9298,7 @@ function App() {
                 <NodeWorkspace
                     nodeGraph={nodeGraph}
                     onNodeGraphChange={setNodeGraph}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     apiKeyReady={apiKeyReady}
                     mediaItems={mediaItems}
                     references={references}
@@ -9251,7 +9313,7 @@ function App() {
                     setDesign={setDesignState}
                     onChange={setSetDesignState}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     mediaItems={mediaItems}
                     references={references}
                     shotPrompts={shotPrompts}
@@ -9267,7 +9329,7 @@ function App() {
                     onChange={setPrevisState}
                     shotPrompts={shotPrompts}
                     references={references}
-                    setShotPrompts={setShotPrompts}
+                    setShotPrompts={sessionWriters.setShotPrompts}
                     onAddMedia={(item) => setMediaItems((prev) => [...prev, item])}
                 />
             );
@@ -9287,7 +9349,7 @@ function App() {
                 <WorldGenerationWorkspace
                     worldGen={worldGenState}
                     onChange={setWorldGenState}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onSendToSetDesign={handleSendWorldMeshToSetDesign}
                 />
             );
@@ -9295,7 +9357,7 @@ function App() {
                 <UpscaleWorkspace
                     apiKeyReady={apiKeyReady}
                     costRates={effectiveCostRates}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     mediaItems={mediaItems}
                     references={references}
                     shotPrompts={shotPrompts}
@@ -9306,21 +9368,21 @@ function App() {
             );
             case 'PHOTO': return (
                 <PhotoWorkspace
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     mediaItems={mediaItems}
                     seedImageUrl={photoSeedImage}
                     onConsumeSeed={() => setPhotoSeedImage(null)}
                 />
             );
             case 'VOICE': return <VoiceWorkspace references={references} setReferences={setReferences} storyBible={storyBible} setStoryBible={setStoryBible} mediaItems={mediaItems} />;
-            case 'AVATAR': return <AvatarWorkspace avatars={avatars} onUpdateAvatars={setAvatars} onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])} />;
+            case 'AVATAR': return <AvatarWorkspace avatars={avatars} onUpdateAvatars={setAvatars} onAddGeneratedMedia={sessionWriters.addGeneratedMedia} />;
             case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'POST': return <PostWorkspace {...commonProps} onUpdateFilters={updateClipFilters} storyBible={storyBible} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'COMPOSITING': return (
                 <CompositingWorkspace
                     {...commonProps}
                     apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={(item) => setMediaItems(prev => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onAddToTimeline={(item) => {
                         setMediaItems(prev => (prev.some(entry => entry.id === item.id) ? prev : [...prev, item]));
                         appendMediaToTimeline(item, { startTime: playheadPosition });
