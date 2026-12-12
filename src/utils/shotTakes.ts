@@ -201,10 +201,12 @@ export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, reso
  * project folder as a file URL without a trailing slash (what the save and load code build).
  */
 export const projectRelativePath = (url: string, folderUrl: string): string | null => {
-  if (!url.startsWith('file:') || !folderUrl || !url.startsWith(`${folderUrl}/`)) return null;
+  // A folder at a root ("file:///C:/", "file:///") already ends in a slash.
+  const prefix = folderUrl.endsWith('/') ? folderUrl : `${folderUrl}/`;
+  if (!url.startsWith('file:') || !folderUrl || !url.startsWith(prefix)) return null;
   try {
     // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
-    const relative = url.slice(folderUrl.length + 1).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');
+    const relative = url.slice(prefix.length).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');
     return relative && !relative.split('/').includes('..') ? relative : null;
   } catch {
     return null;

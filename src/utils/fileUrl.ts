@@ -30,3 +30,20 @@ export const trimFolderPath = (folderPath: string) => {
   const trimmed = folderPath.replace(/[\\/]+$/, '');
   return /^[a-zA-Z]:$/.test(trimmed) || trimmed === '' ? `${trimmed}/` : trimmed;
 };
+
+/**
+ * A file inside a project folder as a file URL ('' = the folder itself). At a root ("C:/", "/")
+ * the folder already ends in a slash: joining another one made "C://x", or "//x", which a file URL
+ * reads as a network host.
+ */
+export const projectFileUrl = (folderPath: string, relativePath: string) => {
+  const root = trimFolderPath(folderPath);
+  if (!relativePath) return filePathToUrl(root);
+  return filePathToUrl(root.endsWith('/') ? `${root}${relativePath}` : `${root}/${relativePath}`);
+};
+
+/** An absolute disk path ("C:\\x", "/x", "\\\\server\\x") rather than a URL. */
+export const isPlainDiskPath = (value: string) => /^[a-z]:[\\/]/i.test(value) || value.startsWith('\\\\') || (value.startsWith('/') && !value.startsWith('//'));
+
+/** A plain disk path as a file URL; URLs are returned as they are. */
+export const asFileUrl = (value: string) => (isPlainDiskPath(value) ? filePathToUrl(value) : value);

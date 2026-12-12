@@ -1,5 +1,5 @@
 import type { PrevisState } from '../previs/types.ts';
-import { filePathToUrl, trimFolderPath } from '../utils/fileUrl.ts';
+import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -283,7 +283,9 @@ const toArrayBuffer = (value: ArrayBuffer | SharedArrayBuffer) => {
   return new Uint8Array(value).slice().buffer;
 };
 
-const fetchAsset = async (url: string, api: ElectronProjectApi) => {
+const fetchAsset = async (source: string, api: ElectronProjectApi) => {
+  // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
+  const url = asFileUrl(source);
   try {
     const response = await fetch(url);
     if (!response.ok) {
@@ -512,9 +514,7 @@ const resolveProjectFolderPath = (pathValue: string) => {
 };
 
 // Same encoding as Electron main's pathToFileURL ('#' and '?' in a folder name included).
-const toFileUrl = (rootPath: string, relativePath: string) => (
-  filePathToUrl([trimFolderPath(rootPath), relativePath].filter(Boolean).join('/'))
-);
+const toFileUrl = (rootPath: string, relativePath: string) => projectFileUrl(rootPath, relativePath);
 
 const ensureUniqueProjectPath = async (api: ElectronProjectApi, folderPath: string, relativePath: string) => {
   if (!api.statProjectPath) {
@@ -736,7 +736,7 @@ export const saveProjectToFolder = async (
   const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
   const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
   const newTakeFiles: Array<[string, string]> = [];
-  const keptTakePath = (url: string) => projectRelativePath(url, takeFolderUrl) ?? takeRegistry.get(url) ?? null;
+  const keptTakePath = (url: string) => projectRelativePath(asFileUrl(url), takeFolderUrl) ?? takeRegistry.get(url) ?? null;
   const reservedTakePaths = new Set<string>();
   for (const entry of snapshot.projectHub?.shotPrompts || []) {
     // Storyboard images follow the same rule as takes (review #8).

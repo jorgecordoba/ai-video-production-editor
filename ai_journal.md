@@ -975,7 +975,7 @@ The user pasted a second review (9 items). Checked against the current code:
   - [x] R2-4: `imageVersions`, `motionPromptIsGenerating` and `openPoseIsGenerating` leak into `project.json` (base64 on first save); the image index ignores `imageUrl`.
   - [x] R2-5: `project_upsert_shots` with `replace: true` reuses existing numbers (planned: an existing number updates that same shot); `project_delete_shots` bypasses `deleteShots` and the busy/pending checks.
   - [x] R2-6: save race on load/close; old-folder URLs after Save As; no resave with autosave off.
-  - [ ] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
+  - [x] R2-7: project at a drive root duplicates takes; plain-path Library takes cannot be read.
 
 ### R2-1: filming references never overwrite each other (2026-12-12, main, local, not pushed)
 - **Reproduced** with 2 failing tests in `projectServiceTakes.test.ts`:
@@ -1057,3 +1057,15 @@ The user pasted a second review (9 items). Checked against the current code:
   - tsc 0 errors; npm test 1442 pass / 81 known failures / 1 skipped. No unit test: the logic lives in App.
   - E2E: a manual save from the project menu still writes `project.json`.
   - Not reproduced live: the queued-save-across-switch race (timing) and agent Save As.
+
+### R2-7: projects at a root and plain-path Library takes (2026-12-12, main, local, not pushed)
+- **Verified** with a direct probe and tests:
+  - `C:/`: the folder URL ended in `/`, so `projectRelativePath` looked for `file:///C://` and never recognised the project's own files. Takes were copied again on every save.
+  - `/`: joining gave `//media/...`, read as a network host (`file://media/...`). The first save test passed only because the fake disk made the same mistake.
+  - A Library take given as a plain path (`C:\\…`, `/…`) could not be read (`fetchAsset` only fell back for `file://`), so it stayed pending as unreadable.
+- **Fix:**
+  - New `fileUrl.projectFileUrl(folder, relative)` joins without doubling the slash; `projectService.toFileUrl` uses it.
+  - `projectRelativePath` accepts a folder URL ending in `/`.
+  - New `isPlainDiskPath` and `asFileUrl`: `fetchAsset` and `keptTakePath` turn plain paths into file URLs first.
+- **Tests:** 3 new (root URLs for `C:/`, `C:\\`, `C:`, `/`; root project across two sessions; plain-path take copied in). tsc 0 errors; npm test 1445 pass / 81 known failures / 1 skipped.
+- **The second review is done.** Still open: agents without `modes` run unrestricted; Codex config isolation; plus the earlier open items (#8 unreadable new media aborts a save, #6 other `encodeURI` builders such as `localAssetLibrary.toFileUrl`).

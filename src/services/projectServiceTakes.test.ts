@@ -382,3 +382,24 @@ test('storyboard frames: no base64 or runtime flags in project.json, and the sho
   assert.equal(disk.get(pathOf(loaded.imageUrl!))?.[0], 1, 'the frame that was shown is still shown');
   assert.equal(loaded.imageVersions![loaded.selectedVersionIndex ?? -1], loaded.imageUrl, 'index matches the shown frame');
 });
+
+test('a project at the root of a drive keeps its takes in place (review 2, #7)', async () => {
+  // Two app sessions, so the in-session take registry cannot hide the problem.
+  const sessionA = await import(`./projectService.ts?session=rootA${Date.now()}`);
+  const sessionB = await import(`./projectService.ts?session=rootB${Date.now()}`);
+  remote.set('https://cdn/root.mp4', bytes(4));
+  await sessionA.saveProjectToFolder('/', snapshot([shot({ videoVersions: ['https://cdn/root.mp4'], videoUrl: 'https://cdn/root.mp4' })]));
+  const shots = (await sessionB.loadProjectFromFolder('/')).projectHub!.shotPrompts;
+  takeWrites = [];
+  await sessionB.saveProjectToFolder('/', snapshot(shots));
+  assert.deepEqual(takeWrites, [], 'no _v2 copy of a take already in the project');
+});
+
+test('a Library take given as a plain disk path is copied into the project (review 2, #7)', async () => {
+  disk.set('/library/clip.mp4', bytes(9));
+  const result = await saveProjectToFolder('/pL', snapshot([shot({ videoVersions: ['/library/clip.mp4'], videoUrl: '/library/clip.mp4' })]));
+  assert.equal(result.pendingTakes.length, 0, 'not left pending as unreadable');
+  const [loaded] = await load('/pL');
+  assert.ok(loaded.videoUrl!.includes('/pL/'));
+  assert.equal(disk.get(pathOf(loaded.videoUrl!))?.[0], 9);
+});

@@ -34,3 +34,16 @@ test('trimFolderPath drops trailing slashes but keeps a drive root', () => {
   assert.equal(trimFolderPath('C:/'), 'C:/');
   assert.equal(trimFolderPath('/'), '/');
 });
+
+test('a project at the root of a drive or of the disk recognises its own files (review 2, #7)', async () => {
+  const { projectFileUrl } = await import('./fileUrl.ts');
+  const { projectRelativePath } = await import('./shotTakes.ts');
+  for (const root of ['C:/', 'C:\\', 'C:', '/']) {
+    const folderUrl = projectFileUrl(root, '');
+    const take = projectFileUrl(root, 'media/videos/a.mp4');
+    assert.ok(!/^file:\/\/[^/]/.test(take), `${root}: a local file, not a network host (${take})`);
+    assert.equal(projectRelativePath(take, folderUrl), 'media/videos/a.mp4', root);
+  }
+  assert.equal(projectFileUrl('C:/proj/', 'a b.mp4'), 'file:///C:/proj/a%20b.mp4');
+  assert.equal(projectFileUrl('/home/me/proj', ''), 'file:///home/me/proj');
+});
