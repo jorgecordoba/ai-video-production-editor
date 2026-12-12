@@ -1090,3 +1090,61 @@ The reviewer verified that all 9 items of the second review are fixed, and found
 - **Not done, needs the user:** the stale merged branch `fix/take-files` on the fork remote.
 
 **Checks:** tsc 0 errors; npm test 1449 pass / 81 known failures / 1 skipped.
+
+## Independent review (Fable 5.2) of main at 5acc03f (2026-12-12)
+The user asked to record every item and go through them one by one, as before. The reviewer's repros are in `C:\Users\jorge\.cache\scratch\review-notes\` (save-load, runway, numbering, agents, misc); tests named DEFECT pass while the bug exists.
+
+**High**
+- [x] R4-1: "Film all" (and single Film/Re-Film, agent film) pays again for shots with an uncollected Runway task (ProjectHubWorkspace ~14159, ~21304, ~21332, ~14330).
+- [ ] R4-2: one unreadable non-take asset (frame, sketch, voiceover, reference, Library media) aborts every save; autosave failures are only logged (= open #8).
+- [ ] R4-3: Codex/Antigravity text turns are not isolated:
+  - no-modes agents proceed unrestricted;
+  - Codex keeps `config.toml`, MCP servers (including the editor's own) and the full environment;
+  - the UI label promises "no tools or files".
+
+**Medium: data**
+- [ ] R4-4: cleared start/end frame, sketch, voiceover or motion reference comes back after reload (stale `*Path` fields in the loaded record).
+- [ ] R4-5: frames, voiceovers and character reference versions are rewritten in place. This breaks Undo; references are named by position, so removing or reordering swaps images.
+- [ ] R4-6: delivering a Runway result is an undo step: Undo right after removes the take, and nothing is left to collect.
+- [ ] R4-7: stale whole-list writes (director apply ~14119, ~10934, ~11198) bring deleted shots back renumbered and drop edits made during the run.
+- [ ] R4-8: "After shot N" appends at the end for shots without a scene (`shotEditing.ts` ~101).
+
+**Medium: money**
+- [ ] R4-9: filming drops the task id when the render returns, before the take is attached (after review and refine passes).
+- [ ] R4-10: a task id reaches disk only at the next autosave (none when autosave is off, none on close). Save when Runway accepts a task.
+- [ ] R4-11: Video workspace: the enhanced state is session-only, but the button also lists saved project videos, so a draft can be enhanced again after a switch or reopen.
+- [ ] R4-12: "Collect" is offered while the original wait still runs, which gives two takes and records the cost twice.
+- [ ] R4-13: hosted web build only: Runway usage on the user's key is also debited from the hosted balance (`api/usage/record.js`).
+- [ ] R4-14: Runway voices: one failed status check after creation leads to a duplicate; the shared busy flag re-enables Create.
+- [ ] R4-15: opening another project while a shot films: results are applied by shot number to the other project.
+
+**Medium: other**
+- [ ] R4-16: "Film all" ignores per-shot model overrides; a voiceover-needing override stops the batch silently.
+- [ ] R4-17: Claude Code installed via npm on Windows (`claude.cmd`) cannot start (spawn without shell, `local-agents.js` ~175).
+- [ ] R4-18: text steps have no idle timeout and no cancel.
+
+**Low**
+- [ ] R4-L1: undoing a merge leaves one pending task on two shots.
+- [ ] R4-L2: `project_upsert_shots` accepts shot 2.5 or 5000.
+- [ ] R4-L3: the SDK embed passes no high-water mark.
+- [ ] R4-L4: Runway "Play test line" writes an audio file into the project on every press.
+- [ ] R4-L5: a failed POST always says the task "was not started", even after a network error.
+- [ ] R4-L6: fork installers keep upstream's appId and product name, so they replace an upstream install.
+- [ ] R4-L7: a renderer reload orphans a running agent turn; a hanging `.cmd --version` probe leaks a process.
+- [ ] R4-L8: upstream:
+  - saving into a folder that holds another project overwrites it, and the `.bak` is a copy of the new file;
+  - a load with duplicate numbers renumbers every shot.
+
+**Test gaps noted:**
+- no tests for the App save queue/session guard, the Filming wiring, `useRunwayVideo`, `keepRunwayVideo`, `waitForRunwayVoice`, `local-agents.js`, or non-take assets in save;
+- `agent-writer.test.js` fakes the whole connection.
+
+### R4-1: filming never pays again for an uncollected Runway take (2026-12-12, main, local, not pushed)
+- **Verified by reading:** "Film all", the continuity re-film queue, single Film/Re-Film, Burst, the Advanced window and the agent's film tool all filmed a shot whose Runway take was paid but not collected.
+- **Fix:**
+  - New `hasUncollectedRunwayTake` and `splitShotsWithUncollectedTakes` (`runwayPendingTasks.ts`). Only `kind: 'video'` counts; a pending 1080p enhancement does not.
+  - `handleGenerateShotVideo(shot, { confirmUncollected })` checks it first:
+    - the Film/Re-Film buttons, Burst and the Advanced window ask with `window.confirm` ("Runway charges again");
+    - every other caller (batch, agents, MCP) gets an error asking to Collect first.
+  - "Film all" and the continuity re-film skip those shots and say which, in the status line and in the returned message.
+- **Tests:** 1 new (helpers). The ProjectHub wiring has no test (as the review notes). tsc 0 errors; npm test 1450 pass / 81 known failures / 1 skipped. No live check (it would need a real paid task).

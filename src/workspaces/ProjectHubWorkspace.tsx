@@ -11,7 +11,7 @@ import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type F
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { RunwayTaskStillRunningError } from '../services/runwayService';
-import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, removeRunwayPendingTask, trackRunwayTask } from '../utils/runwayPendingTasks';
+import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
@@ -13136,9 +13136,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return list;
     }, [references, shotPrompts, mediaItems]);
 
-    const handleGenerateShotVideo = async (shotNumber: number) => {
+    /**
+     * confirmUncollected: a click on Film / Re-Film asks before filming a shot that already has a
+     * paid Runway take waiting to be collected; every other caller (batch, agents, Burst) is refused.
+     */
+    const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean } = {}) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return;
+        if (hasUncollectedRunwayTake(shot)) {
+            const question = `Shot ${formatShotLabel(shot)} already has a Runway take that is paid for but not collected yet (use Collect on the shot). Film it again anyway? Runway charges again.`;
+            if (!opts.confirmUncollected) throw new Error(`Shot ${formatShotLabel(shot)} has a Runway take that is paid for but not collected yet. Collect it on the shot first; filming again would be charged again.`);
+            if (!window.confirm(question)) return;
+        }
         // The shot's own model and settings from its Advanced window, else the toolbar's.
         const filming = resolveShotFilmingSettings(shot);
         const videoModel = filming.videoModel as FilmingVideoModel;
@@ -14156,14 +14165,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setError(message);
             return { generatedCount: 0, error: message };
         }
-        const readyShots = requiresStoryboardFrame
+        const unfilmedShots = requiresStoryboardFrame
             ? sourceShots.filter(s => (s.imageUrl || s.startFrameUrl) && !s.videoUrl)
             : sourceShots.filter(s => !s.videoUrl);
+        // A shot whose Runway take is paid but not collected is not filmed (and paid) again.
+        const { ready: readyShots, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(unfilmedShots);
+        const uncollectedNote = uncollectedShots.length
+            ? ` Skipped ${uncollectedShots.map((entry) => formatShotLabel(entry)).join(', ')}: a Runway take is paid for but not collected yet (use Collect on the shot).`
+            : '';
+        if (uncollectedNote) pushUiStatus(uncollectedNote.trim());
         if (readyShots.length === 0) {
             const hasVideos = sourceShots.some(s => s.videoUrl);
-            const message = hasVideos
-                ? "All ready shots have already been filmed."
-                : (requiresStoryboardFrame ? "No storyboard or start frames to film." : "No shots available to film.");
+            const message = (uncollectedShots.length
+                ? 'Nothing new to film.'
+                : hasVideos
+                    ? "All ready shots have already been filmed."
+                    : (requiresStoryboardFrame ? "No storyboard or start frames to film." : "No shots available to film.")) + uncollectedNote;
             setError(message);
             return { generatedCount: 0, error: message };
         }
@@ -14204,7 +14221,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const handleRefilmContinuityPriorityShots = async (shots?: ShotPrompt[]) => {
         const sourceShots = shots ?? continuityPriorityQueue;
         const requiresStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
-        const readyShots = sourceShots.filter((shot) => {
+        let readyShots = sourceShots.filter((shot) => {
             if (!shot.continuityReview || shot.continuityReview.status === 'aligned') return false;
             const hasAudio = !requiresShotAudio || Boolean(shot.voiceoverUrl);
             const hasMotionRef = videoModel !== 'kling-v2.6-motion-control'
@@ -14215,6 +14232,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return hasFrame && hasAudio && hasMotionRef;
         });
 
+        const { waiting: uncollectedRefilm } = splitShotsWithUncollectedTakes(readyShots);
+        if (uncollectedRefilm.length) {
+            pushUiStatus(`Skipped ${uncollectedRefilm.map((entry) => formatShotLabel(entry)).join(', ')}: a Runway take is paid for but not collected yet (use Collect on the shot).`);
+            readyShots = readyShots.filter((shot) => !uncollectedRefilm.includes(shot));
+        }
         if (readyShots.length === 0) {
             const message = 'No continuity-priority shots are ready for re-filming.';
             setError(message);
@@ -18679,7 +18701,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         analysisReady={apiKeyReady}
                                         canFilm={canGenerateFilming}
                                         onSave={saveShotBurstFrame}
-                                        onFilm={(shotNumber) => { void handleGenerateShotVideo(shotNumber); }}
+                                        onFilm={(shotNumber) => { void handleGenerateShotVideo(shotNumber, { confirmUncollected: true }).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
                                         onPickImageModel={() => setVideoModel('seedance-2.5-i2v-fal')}
                                         onClose={() => setBurstShotNumber(null)}
                                     />
@@ -21301,7 +21323,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         )}
                                                                         {canGenerateFilming && (
                                                                             <button
-                                                                                onClick={() => handleGenerateShotVideo(shot.shot)}
+                                                                                onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true }).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
                                                                                 disabled={!isReadyToFilm}
                                                                                 className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                                                             >
@@ -21329,7 +21351,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         ) : (
                                                                             canGenerateFilming ? (
                                                                                 <button
-                                                                                    onClick={() => handleGenerateShotVideo(shot.shot)}
+                                                                                    onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true }).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
                                                                                     disabled={!isReadyToFilm}
                                                                                     className="group flex flex-col items-center gap-2 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                                                                 >
@@ -21395,7 +21417,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
-                                                        onFilm={() => { void handleGenerateShotVideo(advancedShot.shot).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
+                                                        onFilm={() => { void handleGenerateShotVideo(advancedShot.shot, { confirmUncollected: true }).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
                                                         voiceLabel={resolveShotVoiceoverVoice(advancedShot) ? describeVoice(resolveShotVoiceoverVoice(advancedShot)) : 'ElevenLabs default voice'}
                                                         draft={(() => { const take = shotDraftTake(advancedShot); return take ? { state: take.state, onUpscale: () => { void handleUpscaleShotDraft(advancedShot.shot); } } : undefined; })()}
                                                         onClose={() => setAdvancedShotNumber(null)}

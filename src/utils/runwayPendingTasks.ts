@@ -117,6 +117,16 @@ export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): S
   return changed ? next : to;
 };
 
+/** A Runway video (take) already paid for on this shot and not collected yet. */
+export const hasUncollectedRunwayTake = (shot: ShotPrompt) =>
+  Boolean(shot.runwayPendingTasks?.some((task) => task.kind === 'video'));
+
+/** Batch filming: shots holding an uncollected take are left out (filming them pays again). */
+export const splitShotsWithUncollectedTakes = <T extends ShotPrompt>(shots: T[]) => ({
+  ready: shots.filter((shot) => !hasUncollectedRunwayTake(shot)),
+  waiting: shots.filter(hasUncollectedRunwayTake),
+});
+
 /** Is a draft's enhancement to 1080p still waiting to be collected? */
 export const draftEnhancePending = (shot: ShotPrompt, draftTaskId: string) =>
   Boolean(shot.runwayPendingTasks?.some((entry) => entry.kind === 'draft-enhance' && entry.draftTaskId === draftTaskId));
