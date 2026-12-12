@@ -10,7 +10,7 @@ import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
-import { RunwayTaskStillRunningError } from '../services/runwayService';
+import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
@@ -13887,8 +13887,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             pushUiStatus(`Shot ${formatShotLabel(shot)}: Runway result collected as the newest take.`);
         } catch (collectError) {
             const message = collectError instanceof Error ? collectError.message : String(collectError);
-            if (collectError instanceof RunwayTaskStillRunningError) {
-                pushUiStatus(`Shot ${formatShotLabel(shot)}: the Runway task is still not done. ${message}`);
+            if (collectError instanceof TaskStillRunningError) {
+                pushUiStatus(`Shot ${formatShotLabel(shot)}: the ${providerLabel(pending.provider)} task is still not done. ${message}`);
             } else {
                 updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
                 setError(`Could not collect the Runway task for Shot ${shotNumber}: ${message}`);

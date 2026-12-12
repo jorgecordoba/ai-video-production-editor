@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
-import { RunwayTaskStillRunningError, type RunwayResolution } from '../services/runwayService';
+import { type RunwayResolution } from '../services/runwayService';
+import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
 import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
@@ -154,8 +155,8 @@ export const useRunwayVideo = ({
       setStatus('Runway result collected and added to the project.');
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (error instanceof RunwayTaskStillRunningError) {
-        setStatus(`The Runway task is still not done. ${message}`);
+      if (error instanceof TaskStillRunningError) {
+        setStatus(`The ${providerLabel(pending.provider)} task is still not done. ${message}`);
       } else {
         // The task ended without a result (failed, cancelled or expired): nothing left to collect.
         taskStore.remove(taskId);

@@ -1719,13 +1719,22 @@ export type CreativeDNAShotOverride = Partial<CreativeDNAProfile> & {
   shotNumber?: number;
 };
 
+/** Providers whose paid jobs can be pending (review 4, #15). */
+export type TaskProvider = 'runway' | 'fal' | 'higgsfield' | 'xai' | 'machgen' | 'magi2' | 'byteplus' | 'ltx' | 'replicate';
+
 /**
- * A Runway task started for a shot whose result has not been collected yet. Saved with the shot
- * so a task that outlives the wait (app closed, connection lost, time limit) can be collected
- * later instead of being generated, and paid for, again.
+ * A paid provider job started for a shot (or the Video workspace) whose result has not been
+ * collected yet. Saved with the shot so a task that outlives the wait (app closed, connection lost,
+ * time limit) can be collected later instead of being generated, and paid for, again. The name is
+ * historical: it began with Runway, and a task without `provider` is a Runway task.
  */
 export type RunwayPendingTask = {
   taskId: string;
+  /** Who runs the job; absent = Runway. */
+  provider?: TaskProvider;
+  /** Provider URLs for the job's status and result, when the provider gives them (fal, Higgsfield). */
+  statusUrl?: string;
+  responseUrl?: string;
   kind: 'video' | 'draft-enhance';
   /** What the task makes, e.g. "Runway Seedance 2.5 image-to-video (720p, 5 s)". */
   label: string;

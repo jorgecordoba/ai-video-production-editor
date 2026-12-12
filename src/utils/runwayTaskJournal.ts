@@ -1,12 +1,14 @@
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 
 /**
- * Runway tasks are paid the moment Runway accepts them, but project.json is written only by a
+ * Provider jobs (Runway first, now any provider) are paid the moment they are accepted, but project.json is written only by a
  * save (none when autosave is off, none on close). This small file in the project folder is
  * rewritten whenever the set of pending tasks changes, and merged into the project on load, so a
  * paid task can always be collected (review 4, #10).
  */
-export const RUNWAY_TASK_JOURNAL_FILE = 'runway-tasks.json';
+export const PENDING_TASK_JOURNAL_FILE = 'pending-tasks.json';
+/** The file's name before other providers were tracked (review 4, #15): still read on load. */
+export const LEGACY_RUNWAY_TASK_JOURNAL_FILE = 'runway-tasks.json';
 
 export type RunwayTaskJournal = {
   version: 1;

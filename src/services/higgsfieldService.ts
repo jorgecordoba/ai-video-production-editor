@@ -2,6 +2,7 @@ import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
+import { isTransientProviderError, MAX_STATUS_CHECK_FAILURES, statusCheckFailed, waitRanOut } from './providerTasks';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration, type FalVideoCatalogEntry } from './falVideoCatalog';
 
 /**
@@ -90,14 +91,25 @@ export const runHiggsfieldQueue = async (
     const pollIntervalMs = opts?.pollIntervalMs ?? 5000;
     const maxChecks = opts?.maxChecks ?? 240;
     let checks = 0;
+    // A failed status check is asked again; the job is paid and keeps running (review 4, #15).
+    let failedChecks = 0;
+    const requestId = state.request_id || 'unknown';
+    const label = opts?.label || `Higgsfield ${model}`;
     while (checks < maxChecks && (state.status === 'queued' || state.status === 'in_progress' || !state.status)) {
       checks += 1;
       task.update({ message: state.status === 'in_progress' ? 'Rendering…' : 'Waiting in queue…' });
       await sleep(pollIntervalMs);
-      const poll = await fetch(statusUrl, { headers: { Authorization: authHeader() } });
-      if (!poll.ok) throw new Error(`Higgsfield status error (${poll.status}).`);
-      state = (await poll.json()) as HiggsfieldStatus;
+      try {
+        const poll = await fetch(statusUrl, { headers: { Authorization: authHeader() } });
+        if (!poll.ok) throw new Error(`Higgsfield status error (${poll.status}).`);
+        state = (await poll.json()) as HiggsfieldStatus;
+        failedChecks = 0;
+      } catch (statusError) {
+        failedChecks += 1;
+        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('higgsfield', label, requestId, statusError);
+      }
     }
+    if (state.status === 'queued' || state.status === 'in_progress' || !state.status) throw waitRanOut('higgsfield', label, requestId, state.status);
     if (state.status !== 'completed') {
       throw new Error(state.status === 'nsfw' ? 'Higgsfield blocked the request (nsfw).' : state.error ? `Higgsfield failed: ${state.error}` : `Higgsfield ended with status ${state.status || 'unknown'}.`);
     }

@@ -4,6 +4,7 @@ import { recordUsage } from '../utils/usageTracker';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration } from './falVideoCatalog';
 import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
+import { isTransientProviderError, MAX_STATUS_CHECK_FAILURES, statusCheckFailed, waitRanOut } from './providerTasks';
 import { generateImageWithBytePlusSeedream, generateVideoWithBytePlusSeedance25, shouldUseBytePlus } from './byteplusService';
 
 const MODELS = {
@@ -356,6 +357,8 @@ const runFalQueueInner = async (
     const maxChecks = opts?.maxChecks ?? 120;
 
     let checks = 0;
+    // Status checks that failed in a row: a hiccup is asked again instead of losing a paid job (review 4, #15).
+    let failedChecks = 0;
     while (checks < maxChecks) {
         if (status === 'COMPLETED') {
             break;
@@ -370,7 +373,9 @@ const runFalQueueInner = async (
         }
         await sleep(pollIntervalMs);
 
-        const statusBody = token
+        let statusBody: FalQueueStatus;
+        try {
+        statusBody = token
             ? (await (async () => {
                 const statusResponse = await fetch(proxyFalUrl(statusUrl), {
                     headers: {
@@ -397,6 +402,14 @@ const runFalQueueInner = async (
                     note: `FAL queue status ${model}`,
                 },
             });
+        } catch (statusError) {
+            failedChecks += 1;
+            if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) {
+                throw statusCheckFailed('fal', `fal ${model}`, requestId, statusError);
+            }
+            continue;
+        }
+        failedChecks = 0;
 
         status = (statusBody.status || status).toUpperCase();
         if (statusBody.response_url) {
@@ -411,39 +424,52 @@ const runFalQueueInner = async (
     }
 
     if (status !== 'COMPLETED') {
-        throw new Error('FAL Queue timed out before completion.');
+        throw waitRanOut('fal', `fal ${model}`, requestId, status || undefined);
     }
 
     const resultUrl = responseUrl || `https://queue.fal.run/${model}/requests/${requestId}`;
-    if (!token) {
-        return byokProxyJson<any>({
-            provider: 'fal',
-            url: resultUrl,
-            method: 'GET',
-            usage: {
-                kind: 'other',
-                model: `${model}/result`,
-                units: 1,
-            },
-            meta: {
-                billable: false,
-                note: `FAL queue result ${model}`,
+    // The job is done and paid: a result that cannot be read now is asked again, and else kept by id.
+    const fetchResult = async () => {
+        if (!token) {
+            return byokProxyJson<any>({
+                provider: 'fal',
+                url: resultUrl,
+                method: 'GET',
+                usage: {
+                    kind: 'other',
+                    model: `${model}/result`,
+                    units: 1,
+                },
+                meta: {
+                    billable: false,
+                    note: `FAL queue result ${model}`,
+                },
+            });
+        }
+
+        const resultResponse = await fetch(proxyFalUrl(resultUrl), {
+            headers: {
+                'Authorization': `Key ${token}`,
             },
         });
+
+        if (!resultResponse.ok) {
+            const errorText = await resultResponse.text().catch(() => '');
+            throw new Error(`FAL Queue result error (${resultResponse.status}): ${errorText || resultResponse.statusText}`);
+        }
+
+        return resultResponse.json();
+    };
+    for (let attempt = 1; ; attempt += 1) {
+        try {
+            return await fetchResult();
+        } catch (resultError) {
+            if (!isTransientProviderError(resultError) || attempt > MAX_STATUS_CHECK_FAILURES) {
+                throw statusCheckFailed('fal', `fal ${model}`, requestId, resultError);
+            }
+            await sleep(pollIntervalMs);
+        }
     }
-
-    const resultResponse = await fetch(proxyFalUrl(resultUrl), {
-        headers: {
-            'Authorization': `Key ${token}`,
-        },
-    });
-
-    if (!resultResponse.ok) {
-        const errorText = await resultResponse.text().catch(() => '');
-        throw new Error(`FAL Queue result error (${resultResponse.status}): ${errorText || resultResponse.statusText}`);
-    }
-
-    return resultResponse.json();
 };
 
 export const runFalQueue = async (

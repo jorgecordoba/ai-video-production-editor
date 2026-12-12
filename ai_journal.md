@@ -1334,3 +1334,51 @@ The user asked to record every item and go through them one by one, as before. T
 - **Verified:** `machgenService.ts` calls `https://api.machgen.ai` from the browser with the user's own `MGA_` key (`machgen_api_key`), with no platform proxy. Yet `record.js` had MachGen rates ("BYOK only"), so the hosted web build charged the team's balance as well.
 - **User approved:** `'machgen'` was added to `OWN_KEY_ONLY_PROVIDERS` in `src/utils/hostedBilling.ts` and `api/usage/record.js`. The rate table was left in place, unused for billing.
 - **Tests:** `hostedBilling.test.ts` also checks MachGen (not billed, nothing written). npm test 1471 pass / 81 known failures / 1 skipped. Takes effect on the next Vercel deploy.
+
+### R4-15 research: collecting a job later, per provider (2026-12-12, official docs only, no API calls)
+Every provider identifies a job by id + key with nothing session-bound.
+
+| Provider | Poll by id | Job kept | Output URL | Billing |
+|---|---|---|---|---|
+| fal queue | GET queue.fal.run/{owner}/{app}/requests/{id}/status and /requests/{id} | payloads 90 days by default (X-Fal-Store-IO: 0 disables) | CDN, configurable; FAQ says ≥ 7 days | 5xx never charged |
+| Higgsfield | GET /requests/{id}/status (returns expires_at) | 7 days after finish | 7 days | success only (reserve refunded) |
+| xAI Grok | GET /v1/videos/{request_id} | unknown | "temporary", unknown | unknown |
+| Gemini Veo 3.1 | GET /v1beta/{operation} | unknown | 2 days | blocked not charged |
+| MAGI-2 via WaveSpeed | GET /api/v3/predictions/{id}/result | ~7 days | up to 7 days | unknown |
+| MachGen | GET /api/v0/tasks/{id}, /assets/{id} | unknown | unknown | charged at submit; failed/cancelled refunded |
+| Replicate | GET /v1/predictions/{id} | data removed after 1 h | 1 h | failed not charged |
+| BytePlus ModelArk | GET .../contents/generations/tasks/{id} | 7 days (Draft 14) | 24 h, max 100 downloads | unknown |
+| LTX | GET /v2/{endpoint}/{id} | up to 24 h after terminal | 1 h, refreshed by re-fetch | unknown |
+| Runway | GET /v1/tasks/{id} | unknown | 24-48 h, refreshed by re-fetch | estimatedCost is the maximum |
+
+- **Separate finding:** Google's Veo page says Veo 3.1 Preview in the Gemini API was shut down on 2026-10-22. The app still offers `veo-3.1-generate-preview` and `veo-3.1-fast-generate-preview` (App.tsx ~515). Not verified against the live API.
+- **Code findings:**
+  - Default waits: fal 10 min (video models 15-30 min), Higgsfield 20 min, xAI 5 min, MAGI-2/MachGen 30 min.
+  - fal, Higgsfield and xAI end the wait on a single failed status check.
+  - Each fal model parses its own result shape.
+
+### R4-15 phase 1 (done): provider-neutral pending task, retrying waits, pending-tasks.json
+The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9**: Veo 3.1 Preview shut down in the Gemini API per Google's docs; models still offered in App.tsx).
+- **`src/services/providerTasks.ts` (new):**
+  - `TaskProvider`-aware `TaskStillRunningError` (`RunwayTaskStillRunningError` now extends it);
+  - `isTransientProviderError` (network/abort/timeout, 408/425/429/5xx, from `status` or a "(NNN)" in the message);
+  - `MAX_STATUS_CHECK_FAILURES = 5`;
+  - `statusCheckFailed`, `waitRanOut`, `providerLabel`.
+- **`types.ts`:** `TaskProvider`; `RunwayPendingTask` gets optional `provider` (absent = Runway), `statusUrl` and `responseUrl`.
+- **Waits:**
+  - fal `runFalQueueInner`: a failed status check is retried while transient (up to 5 in a row); a non-transient one, a wait that runs out, or a result that cannot be read after COMPLETED throws `TaskStillRunningError` with the request id. FAILED/ERROR/CANCELED still fail normally.
+  - `runHiggsfieldQueue`: the same, and running out of checks is now an error (it used to fall through to "ended with status in_progress").
+  - `generateVideoWithGrok` (xAI): the same.
+- **Journal:**
+  - The file is now `pending-tasks.json` (`PENDING_TASK_JOURNAL_FILE`). Load reads `runway-tasks.json` (`LEGACY_RUNWAY_TASK_JOURNAL_FILE`) and then `pending-tasks.json`, a union by task id.
+  - A folder whose legacy file was read gets that file deleted after the first `pending-tasks.json` write, so a task removed later cannot come back from it.
+- **UI:**
+  - `RunwayPendingTasksNotice` names the provider.
+  - The collect handlers (shot and Video) keep any `TaskStillRunningError`.
+  - `collectRunwayTask` rejects a non-Runway task with a `TaskStillRunningError` (kept) until phase 2 adds collectors.
+- **Not yet:** jobs are not registered as pending tasks yet. Phase 1 makes the error carry the job id and stops losing jobs to one failed status check. Phase 2 (fal) registers tasks and collects them.
+- **Tests:**
+  - `src/services/providerTaskWait.test.ts` (7 tests) bundles the services with esbuild, because their extensionless imports don't load in Node's runner. The error is matched by name because the bundle has its own class copy.
+  - New load test `/r15` in `projectServiceTakes.test.ts` (both files, provider kept, legacy deleted once).
+  - npm test: 1479 pass / 81 known failures / 1 skipped. tsc: 0 errors.
+- **Observation (not changed):** `corsproxy.io` is still used by upstream code in falAiService, xaiService, replicateService, falAudioService and moodboardResearchService when not running in Electron (browser build). The key travels to a third party there. It is upstream code (84d4cd4); it could be a later item.

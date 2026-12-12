@@ -3477,7 +3477,7 @@ function App() {
         return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: highestShotNumberRef.current } };
     };
     // Runway tasks are paid when Runway accepts them: write them to the project folder at once
-    // (runway-tasks.json, merged on load), not at the next save, which may never come when autosave
+    // (pending-tasks.json, merged on load), not at the next save, which may never come when autosave
     // is off or the app closes first (review 4, #10). Nothing is written for a project until its
     // tasks change after it was opened.
     const runwayJournalSignature = JSON.stringify(buildRunwayTaskJournal(shotPrompts, videoRunwayPendingTasks));

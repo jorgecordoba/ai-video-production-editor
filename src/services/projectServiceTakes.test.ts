@@ -3,7 +3,7 @@
 // project.json, and manual saves can decide what to do with them before anything is written.
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { loadProjectFromFolder, ProjectSaveCancelledError, saveProjectToFolder } from './projectService.ts';
+import { loadProjectFromFolder, ProjectSaveCancelledError, saveProjectToFolder, writeRunwayTaskJournal } from './projectService.ts';
 import { mergeShots } from '../utils/shotEditing.ts';
 import { removeShotTakes } from '../utils/shotTakes.ts';
 import type { ShotPrompt } from '../types';
@@ -532,4 +532,39 @@ test('loading merges Runway tasks from runway-tasks.json that project.json does 
   const project = await loadProjectFromFolder('/r10');
   assert.deepEqual(project.projectHub!.shotPrompts[0].runwayPendingTasks?.map((task) => task.taskId), ['t-1']);
   assert.equal(project.journalTaskCount, 1);
+});
+
+test('loading reads pending-tasks.json and the older runway-tasks.json, keeping the provider (review 4, #15)', async () => {
+  await saveProjectToFolder('/r15', snapshot([shot({ shot: 2 })]));
+  const legacy = { version: 1, shots: [{ shot: 2, tasks: [{ taskId: 'rw-1', kind: 'video', label: 'Seedance', startedAt: '2026-12-12T10:00:00Z' }] }], video: [] };
+  const current = { version: 1, shots: [{ shot: 2, tasks: [
+    { taskId: 'rw-1', kind: 'video', label: 'Seedance', startedAt: '2026-12-12T10:00:00Z' },
+    { taskId: 'fal-1', provider: 'fal', statusUrl: 'https://queue.fal.run/m/requests/fal-1/status', kind: 'video', label: 'Kling', startedAt: '2026-12-12T11:00:00Z' },
+  ] }], video: [] };
+  const files: Record<string, unknown> = { 'runway-tasks.json': legacy, 'pending-tasks.json': current };
+  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+    folderPath === '/r15' && files[relativePath] ? new TextEncoder().encode(JSON.stringify(files[relativePath])) : null);
+  const project = await loadProjectFromFolder('/r15');
+  const tasks = project.projectHub!.shotPrompts[0].runwayPendingTasks || [];
+  assert.deepEqual(tasks.map((task) => task.taskId), ['rw-1', 'fal-1'], 'the same task in both files is listed once');
+  assert.equal(tasks[1].provider, 'fal');
+  assert.equal(tasks[1].statusUrl, 'https://queue.fal.run/m/requests/fal-1/status');
+  assert.equal(project.journalTaskCount, 2);
+
+  // The old file goes after the first write of the new one, so a task removed later cannot come back from it.
+  const deleted: string[] = [];
+  const written: string[] = [];
+  const api = (globalThis as any).window.electron.project;
+  const previousWrite = api.writeProjectFile;
+  api.writeProjectFile = async (payload: { relativePath: string }) => { written.push(payload.relativePath); };
+  api.deleteProjectFile = async ({ relativePath }: { relativePath: string }) => { deleted.push(relativePath); return { ok: true }; };
+  try {
+    await writeRunwayTaskJournal('/r15', { version: 1, shots: [], video: [] });
+    await writeRunwayTaskJournal('/r15', { version: 1, shots: [], video: [] });
+  } finally {
+    api.writeProjectFile = previousWrite;
+    delete api.deleteProjectFile;
+  }
+  assert.deepEqual(written, ['pending-tasks.json', 'pending-tasks.json']);
+  assert.deepEqual(deleted, ['runway-tasks.json'], 'deleted once');
 });

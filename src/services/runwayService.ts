@@ -1,3 +1,4 @@
+import { TaskStillRunningError } from './providerTasks.ts';
 import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
 import { recordUsage } from '../utils/usageTracker.ts';
 import { trackTask } from './taskCenter.ts';
@@ -97,12 +98,10 @@ export class RunwayHttpError extends Error {
  * The app stopped waiting for a task that may still be running (and be billed) on Runway. Callers
  * keep the task id so the result can be collected later instead of being generated and paid again.
  */
-export class RunwayTaskStillRunningError extends Error {
-  readonly taskId: string;
+export class RunwayTaskStillRunningError extends TaskStillRunningError {
   constructor(message: string, taskId: string) {
-    super(message);
+    super(message, taskId, 'runway');
     this.name = 'RunwayTaskStillRunningError';
-    this.taskId = taskId;
   }
 }
 
@@ -461,7 +460,10 @@ export const enhanceRunwaySeedanceDraft = (
  * return the same kind of result. Throws RunwayTaskStillRunningError if it still isn't done.
  */
 export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> =>
-  trackTask({ label: `Collecting ${pending.label}`, kind: 'video', provider: 'runway', estimatedMs: 60_000, message: 'Checking…' }, async (tracked) => {
+  pending.provider && pending.provider !== 'runway'
+    // Kept (a TaskStillRunningError is never dropped): collectors for other providers come next (review 4, #15).
+    ? Promise.reject(new TaskStillRunningError(`Collecting ${pending.provider} jobs is not available yet (job ${pending.taskId}); it is kept.`, pending.taskId, pending.provider))
+    : trackTask({ label: `Collecting ${pending.label}`, kind: 'video', provider: 'runway', estimatedMs: 60_000, message: 'Checking…' }, async (tracked) => {
     const task = await waitForRunwayTask(pending.taskId, {
       label: pending.label,
       onStatus: (status) => {

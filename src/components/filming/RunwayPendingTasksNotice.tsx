@@ -1,6 +1,7 @@
 import React from 'react';
 import type { RunwayPendingTask } from '../../types';
 import { useRunwayTasksInFlight } from '../../hooks/useRunwayTasksInFlight';
+import { providerLabel } from '../../services/providerTasks';
 
 interface RunwayPendingTasksNoticeProps {
     tasks: RunwayPendingTask[];
@@ -36,7 +37,7 @@ export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> =
                 return (
                     <div key={task.taskId} className="rounded-md bg-amber-950/90 border border-amber-500/40 px-2 py-1.5 text-[10px] text-amber-100 flex items-center gap-2">
                         <span className="flex-1 min-w-0">
-                            <span className="font-semibold">Runway task running:</span> {task.label}
+                            <span className="font-semibold">{providerLabel(task.provider)} task running:</span> {task.label}
                             <span className="text-amber-300/80"> · started {startedLabel(task.startedAt)}. Its result is added when it is ready.</span>
                         </span>
                     </div>
@@ -45,14 +46,14 @@ export const RunwayPendingTasksNotice: React.FC<RunwayPendingTasksNoticeProps> =
             return (
                 <div key={task.taskId} className="rounded-md bg-amber-950/90 border border-amber-500/40 px-2 py-1.5 text-[10px] text-amber-100 flex items-center gap-2">
                     <span className="flex-1 min-w-0">
-                        <span className="font-semibold">Runway task not collected:</span> {task.label}
-                        <span className="text-amber-300/80"> · started {startedLabel(task.startedAt)}. Runway bills it once started.</span>
+                        <span className="font-semibold">{providerLabel(task.provider)} task not collected:</span> {task.label}
+                        <span className="text-amber-300/80"> · started {startedLabel(task.startedAt)}. {providerLabel(task.provider)} bills it once started.</span>
                     </span>
                     <button
                         type="button"
                         onClick={() => onCollect(task.taskId)}
                         disabled={collecting}
-                        title={`Ask Runway for the result and add it to ${destination}`}
+                        title={`Ask ${providerLabel(task.provider)} for the result and add it to ${destination}`}
                         className="shrink-0 rounded bg-amber-500 text-black font-semibold px-2 py-0.5 hover:bg-amber-400 disabled:opacity-60"
                     >
                         {collecting ? 'Collecting…' : 'Collect'}

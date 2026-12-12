@@ -1,5 +1,5 @@
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
-import { RunwayTaskStillRunningError } from '../services/runwayService.ts';
+import { TaskStillRunningError } from '../services/providerTasks.ts';
 import { withVideoVersion } from './shotTakes.ts';
 
 /**
@@ -43,7 +43,7 @@ export const runwayTasksInFlight = {
 /**
  * Run a Runway task and keep it recorded while its result is unknown: added as soon as Runway
  * accepts it, removed when it finishes or definitely fails. A task the app stopped waiting for
- * (RunwayTaskStillRunningError) stays, to be collected later. Used by shots and the Video workspace.
+ * (TaskStillRunningError) stays, to be collected later. Used by shots and the Video workspace.
  */
 export const trackRunwayTask = async <T,>(
   meta: Omit<RunwayPendingTask, 'taskId' | 'label' | 'startedAt'>,
@@ -72,7 +72,7 @@ export const trackRunwayTask = async <T,>(
   } catch (error) {
     // The app stops waiting: from now on the task can be collected.
     if (startedId) runwayTasksInFlight.delete(startedId);
-    if (!(error instanceof RunwayTaskStillRunningError)) forget();
+    if (!(error instanceof TaskStillRunningError)) forget();
     throw error;
   }
 };

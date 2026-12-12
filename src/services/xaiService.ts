@@ -2,6 +2,7 @@ import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
+import { isTransientProviderError, MAX_STATUS_CHECK_FAILURES, statusCheckFailed, waitRanOut } from './providerTasks';
 
 const XAI_BASE_URL = 'https://api.x.ai/v1';
 export const GROK_IMAGE_MODEL = 'grok-2-image';
@@ -184,17 +185,27 @@ export const generateVideoWithGrok = async (options: {
   }
 
   let checks = 0;
+  // A failed status check is asked again; the job is paid and keeps running (review 4, #15).
+  let failedChecks = 0;
   while (checks < 60) {
     checks += 1;
     onProgress?.(`Rendering video... (${checks})`);
     await sleep(5000);
-    const pollResponse = await xaiFetch(`/videos/${requestId}`, { method: 'GET' }, {
-      kind: 'other',
-      model: `${GROK_VIDEO_MODEL}/status`,
-      units: 1,
-      billable: false,
-      note: 'xAI video status poll',
-    });
+    let pollResponse: any;
+    try {
+      pollResponse = await xaiFetch(`/videos/${requestId}`, { method: 'GET' }, {
+        kind: 'other',
+        model: `${GROK_VIDEO_MODEL}/status`,
+        units: 1,
+        billable: false,
+        note: 'xAI video status poll',
+      });
+      failedChecks = 0;
+    } catch (statusError) {
+      failedChecks += 1;
+      if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('xai', 'xAI Grok video', String(requestId), statusError);
+      continue;
+    }
     const { status, url, error } = extractVideoStatus(pollResponse);
     if (error) {
       throw new Error(`xAI video failed: ${error}`);
@@ -231,5 +242,5 @@ export const generateVideoWithGrok = async (options: {
     }
   }
 
-  throw new Error('xAI video generation timed out.');
+  throw waitRanOut('xai', 'xAI Grok video', String(requestId));
 };

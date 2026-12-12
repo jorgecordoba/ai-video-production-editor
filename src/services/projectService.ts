@@ -1,6 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
-import { mergeRunwayTaskJournal, parseRunwayTaskJournal, RUNWAY_TASK_JOURNAL_FILE, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
+import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -602,11 +602,23 @@ const arrayBufferToBase64 = (value: Uint8Array) => {
   return btoa(binary);
 };
 
-/** Write the Runway task journal (pending tasks) into the project folder; see runwayTaskJournal.ts. */
+/**
+ * Folders whose runway-tasks.json (the journal's old name) was read on load. Its tasks are in memory
+ * from then on, so it is deleted after the first pending-tasks.json write: otherwise a task collected
+ * or forgotten later would come back from it at the next load (review 4, #15).
+ */
+const foldersWithLegacyJournal = new Set<string>();
+
+/** Write the pending task journal into the project folder; see runwayTaskJournal.ts. */
 export const writeRunwayTaskJournal = async (folderPath: string, journal: RunwayTaskJournal) => {
   const api = ensureProjectApi();
   if (!api.writeProjectFile) return;
-  await api.writeProjectFile({ folderPath: resolveProjectFolderPath(folderPath), relativePath: RUNWAY_TASK_JOURNAL_FILE, data: JSON.stringify(journal, null, 2), encoding: 'utf8' });
+  const resolved = resolveProjectFolderPath(folderPath);
+  await api.writeProjectFile({ folderPath: resolved, relativePath: PENDING_TASK_JOURNAL_FILE, data: JSON.stringify(journal, null, 2), encoding: 'utf8' });
+  if (foldersWithLegacyJournal.has(resolved) && api.deleteProjectFile) {
+    await api.deleteProjectFile({ folderPath: resolved, relativePath: LEGACY_RUNWAY_TASK_JOURNAL_FILE });
+    foldersWithLegacyJournal.delete(resolved);
+  }
 };
 
 export const writeProjectBinaryFile = async (folderPath: string, relativePath: string, data: Uint8Array) => {
@@ -1821,16 +1833,22 @@ export const loadProjectFromFolder = async (folderPath: string) => {
 
   // Runway tasks accepted after the last save (autosave off, closed before it): paid, so they come
   // back from the task journal to be collected (review 4, #10).
-  let journal = null;
-  if (api.readProjectFile) {
+  // pending-tasks.json, and runway-tasks.json from before other providers were tracked (review 4, #15).
+  const readJournal = async (relativePath: string) => {
+    if (!api.readProjectFile) return null;
     try {
-      const data = await api.readProjectFile({ folderPath: resolvedFolderPath, relativePath: RUNWAY_TASK_JOURNAL_FILE });
-      journal = parseRunwayTaskJournal(data instanceof Uint8Array ? new TextDecoder().decode(data) : null);
+      const data = await api.readProjectFile({ folderPath: resolvedFolderPath, relativePath });
+      return parseRunwayTaskJournal(data instanceof Uint8Array ? new TextDecoder().decode(data) : null);
     } catch (error) {
-      console.warn('[project] the Runway task journal could not be read', error);
+      console.warn(`[project] the task journal ${relativePath} could not be read`, error);
+      return null;
     }
-  }
-  const withJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], project.videoRunwayPendingTasks, journal);
+  };
+  const legacyFile = await readJournal(LEGACY_RUNWAY_TASK_JOURNAL_FILE);
+  if (legacyFile) foldersWithLegacyJournal.add(resolvedFolderPath);
+  const legacyJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], project.videoRunwayPendingTasks, legacyFile);
+  const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, await readJournal(PENDING_TASK_JOURNAL_FILE));
+  const withJournal = { ...currentJournal, added: legacyJournal.added + currentJournal.added };
 
   return {
     ...project,
