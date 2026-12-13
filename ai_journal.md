@@ -2073,3 +2073,12 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - `AI.md` is the single entry point: read handover.md, use this journal as history, update both after a task. `CLAUDE.md` and `AGENTS.md` only point to AI.md, so the instructions are kept in one place.
 - This journal's header now says it is the history; old "Current request"/"Next steps" sections stay as they were.
 - None of these files exist upstream, so `git merge upstream/main` does not touch them. No code changed; no tests run.
+
+## Release notes for the fork (2026-12-13)
+
+- Request: list every change since upstream as release notes, and advise on the version number (3.5.0-beta.1 or 1.0.0-beta.1).
+- Explored: the merge base with `upstream/main` is `d18345d` (upstream 3.4.0, 2026-12-08); upstream has nothing newer. The fork adds 139 non-merge commits (2026-12-07 to 2026-12-13). Notes written from the commit list and this journal.
+- New `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` (English, like upstream's notes): installing and moving from upstream, Runway models, Filming, voices, local agents, storyboard and shot editing, paid work not lost, saving, Library, costs, app, behaviour changes, known limitations, developer notes. The file name has the fork's name so it cannot clash with upstream's `docs/release-notes/vX.md`.
+- Version advice (user decides): 1.0.0-beta.1. The fork is now its own app (name, appId, data folder), so continuing upstream's numbers would make "3.5.0" mean two different things once upstream ships its own 3.5.0. Nothing in the app compares versions (only `app.getVersion()` for the MCP server info and the 3D library download); the About dialog only links to the releases page. The notes name the upstream base (3.4.0). package.json keeps 3.4.0 so upstream merges don't conflict; the release workflow stamps the version.
+- Found: GitHub's `/releases/latest` (the About dialog's link) ignores pre-releases, so with only a beta published as a pre-release that link has nothing to show. Also, `fork-release.yml` writes fixed notes plus `--generate-notes` and does not read this file. Both reported to the user, nothing changed.
+- No code changed; no tests run.

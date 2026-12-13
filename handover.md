@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-13, at `6ba5263` (pushed to `fork/main`).
+Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Rules from the user (always apply)
 
@@ -30,6 +30,8 @@ Updated: 2026-12-13, at `6ba5263` (pushed to `fork/main`).
 ## State
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
+- **Upstream base:** merge base `d18345d` (upstream 3.4.0); the fork adds 139 commits.
+- **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
 - **Codex writer turns:** they delete their saved thread afterwards (`electron/codex-thread-cleanup.js`).
@@ -37,14 +39,18 @@ Updated: 2026-12-13, at `6ba5263` (pushed to `fork/main`).
 
 ## Next steps
 
-1. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
+1. The user picks the version (1.0.0-beta.1 advised, or 3.5.0-beta.1). Then, if they want:
+   - rename the notes file to the chosen version;
+   - make `fork-release.yml` use the notes file (`--notes-file`);
+   - for a pre-release, note that the About dialog links to `/releases/latest`, which skips pre-releases.
+2. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
    - It installs next to upstream.
    - Settings and keys are copied on the first start (close the old app first).
    - The About dialog shows the name, the attribution and the GPL.
    - After pressing "Connect" again, the agents work.
    - A Codex script turn leaves nothing new in `~/.codex/sessions`.
-2. Publish 3.4.1: on GitHub, open Actions → "Fork Release" → Run workflow with version `3.4.1`. The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
-3. Later or optional, when the user asks:
+3. Publish the release: on GitHub, open Actions → "Fork Release" → Run workflow with the chosen version (tick pre-release for a beta). The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
+4. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace
      - SoundBrowser
@@ -58,6 +64,7 @@ Updated: 2026-12-13, at `6ba5263` (pushed to `fork/main`).
    - Give the agent process a minimal environment; today it inherits the app's.
    - Upstream code still uses corsproxy.io in the browser build: falAiService, xaiService, replicateService, falAudioService and moodboardResearchService.
    - Small PR branches off `upstream/main` for upstream, if the user wants them.
+   - Client-server architecture (server in Docker): analysed on 2026-12-13, the user said "not for now".
 
 ## Environment
 

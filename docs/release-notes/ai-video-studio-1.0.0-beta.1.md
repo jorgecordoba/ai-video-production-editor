@@ -1,0 +1,222 @@
+# AI Video Studio 1.0.0-beta.1
+
+AI Video Studio is an independent fork of
+[AI Video Production Editor](https://github.com/LudwigKienle/ai-video-production-editor) by Ludwig
+Maximillian Kienle, licensed under GPL-3.0-or-later. It is not the official release.
+
+This first beta is based on upstream **3.4.0** (`d18345d`, 2026-12-08). It contains everything in
+that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-13).
+
+## Installing
+
+- Installers are published on the fork's releases page: Windows (NSIS), Linux (AppImage) and,
+  when built, macOS (universal DMG). They are **not signed**:
+  - On Windows, SmartScreen asks for confirmation: choose "More info", then "Run anyway".
+  - On macOS, the first time, right-click the app and choose Open.
+- AI Video Studio is its own app: name "AI Video Studio", appId `com.aivideostudio.app`, data
+  folder `%APPDATA%\ai-video-studio`. It installs **next to** AI Video Production Editor and does
+  not replace it.
+- **Coming from AI Video Production Editor:** close the old app before starting AI Video Studio for
+  the first time. On that first start, it copies your settings and API keys from the old app's
+  data folder once (caches are skipped). The old folder is left as it was. Projects are folders on
+  disk and open in both apps.
+- **Agents:** if you connected Claude Code or Codex to the studio from the old app, press
+  "Connect" again in Settings. The old connection still starts the old app's executable.
+
+## What's new
+
+### Runway video models
+- New Runway models in the Video workspace and in Filming: **Gen-4.5, Seedance 2.5, Kling 4.0,
+  MiniMax H3, WAN 3.0 and WAN Prime**.
+- Requests are built from Runway's official API spec. Offline contract tests check them against
+  that spec.
+- Each model shows only the resolutions, durations and options it supports: audio for WAN and
+  Seedance, and the Seedance draft.
+- **Keyframes or reference images:** Seedance 2.5, MiniMax H3 and WAN take either first/last
+  frames or reference images, so you choose one per shot. Kling 4.0 takes both, up to 10 images.
+  Gen-4.5 takes a start frame.
+- Cost estimates use Runway's credit prices for each model and resolution, including Seedance's
+  80-credit minimum, MiniMax H3's charge per image and input images in the Video workspace. The
+  resolution shown is the one that is sent and billed.
+- The credits Runway actually charged for each task are recorded, including for failed and
+  cancelled tasks.
+- Runway error messages name the operation that failed.
+
+### Filming
+- **Advanced window** for each shot, opened from a button below "Film Shot". Everything is
+  prefilled and can be changed for that shot only:
+  - model, duration and model options;
+  - prompt, motion prompt and camera preset;
+  - start and end frame;
+  - labelled reference images (cast, outfit, location view, props) that you can replace, add or
+    turn off;
+  - voiceover.
+
+  A read-only **Final prompt** shows exactly what will be sent. A badge on the shot card shows
+  when a shot uses a model other than the project's.
+- **Runway in Filming**, with a toolbar panel for the project defaults: aspect, resolution,
+  keyframes or references, audio and draft.
+- **Seedance drafts:** film a 480p draft, then "Upscale to 1080p" turns it into a new 1080p take
+  (Runway allows this for 7 days). A draft that was already upscaled, even in an earlier session,
+  is not offered again.
+- Seedance Omni, MiniMax H3 and PixVerse now receive the shot's labelled concept references.
+- **Use a video from the Library as a take:** "Use video from Library…" lists the Library videos
+  with hover previews. It warns when the aspect ratio does not match.
+- New layout in three bands: Principal Photography, a full-width shot grid (at most 4 rows,
+  scrolls inside) and a full-width shot panel. The Project page now uses the whole window width.
+- "Film all" uses each shot's own model, reports the shots it skipped or that failed, and stops
+  on Cancel.
+- "Generate Angles" for a character works from the base image only. It no longer adds a style or
+  description.
+
+### Voices
+- **Character voices from ElevenLabs or Runway.** The new voice picker:
+  - lists your voices for each provider, with search and playback;
+  - lists Runway's 49 preset voices. Hearing a preset costs one Runway credit, so the app asks
+    first and keeps the sample for reuse;
+  - has "Try a line" with a cost hint;
+  - sets the model and voice settings.
+- A **project voice** is used when a character has none. Voiceovers use the character's voice,
+  then the project voice, then the ElevenLabs default.
+- **Make Voice workspace** ("Voices" in Create):
+  - create a voice from a description, with previews before you create it;
+  - clone a voice from a recording (consent required);
+  - rename or delete your own voices;
+  - assign a voice to a character or to the project.
+
+  When a voice is deleted, the characters that used it fall back as described above.
+- A voice creation that gets no answer from Runway no longer invites a second, paid one.
+
+### Local agents: Claude Code, Codex and Antigravity
+- **AI Writer:** write the script with **Claude Code, Codex or Antigravity**, signed in through
+  each tool's own login (desktop app only).
+- **Text steps** (analyze script, director, shot prompts, scene breakdown, auto cut, and others)
+  can run on Claude Code, Codex or Antigravity instead of Gemini. Steps that need images, video,
+  audio or function calling still need Gemini or a local model, and the app says so. At most two
+  agent turns run at a time.
+- **Agent activity window:** a floating window shows what each text step and AI Writer turn is
+  doing. It keeps the last 50 turns and lets you pick one.
+- Agent text turns are **text-only**:
+  - they run in a temporary empty folder, with no MCP servers or tools;
+  - permission requests are rejected and the agent is put in a restricted (read-only) mode;
+  - an agent that offers no restricted mode is not used;
+  - Codex runs without web search, turns off your MCP servers by name, and deletes the session
+    it saved;
+  - Antigravity gets the text-only flags that your `agy` version supports.
+- Turns stop when the agent goes quiet and can be cancelled. Turns cut off by the model are
+  errors. Reloading the app cancels its turns, and quitting stops agents as a process group
+  before removing temporary folders.
+- Claude Code installed with npm on Windows (`claude.cmd`) starts again. Claude Code and Codex
+  are now found on Windows.
+
+### Storyboard and shot editing
+- **Delete, move and merge shots.** Merging keeps the shown take and moves the notes and links of
+  the merged shots to the one you keep.
+- **Shot numbers are stable and never reused**, including by agents, the director, burst,
+  regeneration, the SDK embed and collaboration. A number that is still referenced elsewhere is
+  not given out again. Agents can no longer create numbers such as 2.5 or 5000.
+- Undo works for shot edits.
+- "Insert" for extra shots: at the start of a scene or after any shot of the open scene.
+- A **scene script panel** shows the selected scene's script above its shots.
+- Shot actions are now below the frame.
+- A storyboard run for some scenes keeps the Scene Wall links of the other scenes. Long runs
+  write into the current shot list, so your edits made meanwhile are kept.
+- Regenerating the storyboard or applying the director keeps shots that are filming or have a
+  paid task pending.
+
+### Paid work is not lost
+- **Collect later:** when the app stops waiting for a paid job (time out, closed app, failed
+  status check), the job is kept and can be collected later. This works for Runway, fal,
+  Higgsfield, BytePlus Seedance, MachGen, xAI Grok, MAGI-2, Replicate and LTX HDR.
+  - Pending tasks are written to the project folder (`pending-tasks.json`) as soon as the
+    provider accepts them, even with autosave off, so they survive a crash. A project that was
+    never saved has no folder yet, so this starts with its first save.
+  - Opening a project shows how many takes are pending.
+- Status checks that fail for a temporary reason are retried. Errors that cannot recover stop
+  the wait.
+- **No paying twice:**
+  - a shot whose take has not been collected yet cannot be filmed again;
+  - "Re-Film" cannot start a second render of a shot that is being filmed;
+  - a Seedance draft cannot be enhanced twice;
+  - you are warned before deleting a shot that holds a paid task.
+- **Undo does not remove paid results:**
+  - a Runway result that arrived stays;
+  - generated media are kept in every undo state;
+  - pending tasks stay out of undo and redo;
+  - undoing past a shot's creation keeps the shot while it holds a paid task;
+  - undoing a merge gives a pending task back to its own shot only.
+- A paid result that cannot be copied into the project is kept, not discarded.
+- A take that was delivered but not saved yet survives a close or crash.
+- Work started in a project that was then replaced no longer lands in the open project.
+
+### Saving and projects
+- One save runs at a time. "Save As" switches to the new folder only when it succeeds, and the
+  project reopens from there.
+- **Project files are never rewritten in place.** A failed write leaves the previous file and a
+  backup.
+- Saving into another project's folder asks first.
+- Every take is saved as its own file, and one take can never overwrite another's file.
+- Takes that are already files of the project stay where they are, so videos are not
+  duplicated. Only new take data (remote, `blob:` or `data:` URLs) is written to new files.
+- Take files deleted outside the app are written again.
+- An unreadable frame, reference or media file no longer aborts the save. The header shows
+  "N file(s) not saved", and those files are retried on the next save.
+- Storyboard frames and filming references are saved as project files. Base64 data and runtime
+  flags are kept out of `project.json`.
+- A cleared frame, sketch, voiceover or reference stays cleared after reload.
+- Fixed:
+  - projects at a drive root;
+  - paths with a trailing slash;
+  - drive-letter case;
+  - `#` and `?` in file names.
+- Upstream projects keep their shown take when you re-film, upscale, step through takes, or
+  choose or remove a take.
+
+### Library
+- "Import media" button and drag and drop into the Library. They use the same import as the Edit
+  media bin.
+
+### Costs
+- **No billing margin.** Upstream adds 2% to every cost for its hosted service with managed keys.
+  With your own keys nobody charges it, so estimates now show the provider's price. Saved rates
+  that still equal upstream's defaults are corrected. Rates you edited are kept.
+- Runway and MachGen usage on your own key is no longer charged to the hosted balance.
+
+### App
+- **Only one copy of the app runs at a time.** A second launch focuses the open window. This
+  fixes settings and keys that seemed lost when several copies ran.
+- After a native alert or confirm dialog on Windows, text fields work again.
+- An occasional ResizeObserver warning no longer replaces the whole app with an error screen.
+- The About dialog shows the name, the attribution to upstream and the GPL notice, and links to
+  this fork's releases.
+
+## Behaviour changes
+- **Veo through the Gemini API** stops before sending anything. Google shut down the Veo 3.1
+  preview models in the Gemini API on 2026-10-22. Auto no longer picks Veo there. Veo still works
+  when "Run Google models via" is set to Replicate.
+- The Voice Changer option left unset now counts as on, matching its checkbox.
+
+## Known limitations
+- The installers are unsigned.
+- Antigravity has not been tested with a real `agy` install.
+- The Seedance 480p draft rate (20 credits/s) is an assumption, not a published price.
+- Kling 4.0 4K and HDR are not offered, because Runway lists no price for them.
+- Runway voice samples over 5 MB are not supported yet; they would need Runway's upload API.
+- Voice creation is not available in the browser build.
+- The ElevenLabs/Runway voice choice exists only in Project Hub and the Voices workspace. The
+  other voice pickers (Avatar, Sound, Music, text-to-speech, MCP tools) still use ElevenLabs.
+- Gemini Omni Flash, the replacement for Veo in the Gemini API, is not supported yet.
+
+## For developers
+- Fork CI (`.github/workflows/ci.yml`) runs on Ubuntu with Node 22: type check, tests, icon check
+  and web build, plus a report-only `npm audit`. Test failures are shown as annotations.
+- One-click release (`.github/workflows/fork-release.yml`), started from the Actions tab with a
+  version number. It runs the checks, builds the installers and creates the tag and release.
+- Offline Runway contract tests against the vendored OpenAPI spec.
+- `AI.md`, `handover.md` and `ai_journal.md` let any AI agent continue the work: the user's
+  rules, the current state, and the history of every change with its tests.
+- Most fork code lives in new files, so `git merge upstream/main` stays simple.
+
+## Credits
+Based on AI Video Production Editor by Ludwig Maximillian Kienle. See NOTICE and README.
+GPL-3.0-or-later.
