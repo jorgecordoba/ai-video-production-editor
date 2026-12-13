@@ -1,0 +1,83 @@
+# Handover
+
+What an agent needs in order to continue, on any machine. Keep it short and current: **rewrite**
+the State and Next steps sections at the end of every task. Don't append to them. The detail of
+each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
+
+Updated: 2026-12-13, at `6ba5263` (pushed to `fork/main`).
+
+## Rules from the user (always apply)
+
+- **Language:** reply in Spanish.
+- **Workflow, one item at a time:**
+  1. Verify the problem in the code.
+  2. Fix it and add tests. A new test should fail on the old code.
+  3. Update `ai_journal.md` and this file.
+  4. Commit locally.
+  5. Report, and end with "¿Subo `<hash>` a la rama main de tu fork y sigo con …?".
+- **Commit and push only when the user asks.** Pushes go to `git push fork main`. If the user only answers "si", push and continue with the next item. Never amend, rebase or force-push.
+- **Sync with upstream** using `git merge upstream/main` only: no rebase, no force-push.
+- **Remote branches:** don't delete or change them without asking.
+- **Tokens:** never read or copy the CLIs' OAuth tokens. Agents sign in through their own CLI login (see docs/local-agents.md). From Codex's config, read only `config.toml`, and only for MCP server names.
+- **Agent text turns stay text-only:** no MCP, no fs, permissions rejected, restricted mode, temporary cwd.
+- **corsproxy.io:** don't reintroduce it. It sends the user's key to a third party.
+- **No paid runs:** don't run real local-agent turns or paid provider runs. Probes with no cost (for example a fake `CODEX_HOME`) are fine.
+- **Media on disk:** don't duplicate it. A take that is already a file of the project stays where it is, even if its name doesn't match `shot_NN_video_vK`; videos are 15–20 MB each. Only new take data (remote, `blob:` or `data:` URLs) is written to new files.
+- **Screenshots:** never of the full desktop. Page screenshots through CDP are fine.
+- **Processes:** stop only the ones you started yourself. E2E Electron is the `electron.exe` whose command line contains `avpe-e2e-profile`.
+- **Privacy:** the user's email is private.
+
+## State
+
+- **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
+- **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
+- **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
+- **Codex writer turns:** they delete their saved thread afterwards (`electron/codex-thread-cleanup.js`).
+- **Antigravity writer turns:** they add only the flags that the local `agy acp --help` lists.
+
+## Next steps
+
+1. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
+   - It installs next to upstream.
+   - Settings and keys are copied on the first start (close the old app first).
+   - The About dialog shows the name, the attribution and the GPL.
+   - After pressing "Connect" again, the agents work.
+   - A Codex script turn leaves nothing new in `~/.codex/sessions`.
+2. Publish 3.4.1: on GitHub, open Actions → "Fork Release" → Run workflow with version `3.4.1`. The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
+3. Later or optional, when the user asks:
+   - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
+     - AvatarWorkspace
+     - SoundBrowser
+     - MusicAssistantPanel
+     - App.tsx's text-to-speech effect
+     - the MCP avatar and edit tools
+
+     Today only Project Hub and the Voices workspace use the shared character-voice service.
+   - Gemini Omni Flash through the Interactions API (journal: R4 Veo retirement).
+   - Test Antigravity live (not installed on the user's Windows machine).
+   - Give the agent process a minimal environment; today it inherits the app's.
+   - Upstream code still uses corsproxy.io in the browser build: falAiService, xaiService, replicateService, falAudioService and moodboardResearchService.
+   - Small PR branches off `upstream/main` for upstream, if the user wants them.
+
+## Environment
+
+- **Remotes:**
+  - `fork` = jorgecordoba/ai-video-production-editor, where pushes go.
+  - `origin` and `upstream` = LudwigKienle/ai-video-production-editor.
+
+  A fresh clone of the fork names it `origin`; add `upstream` in that case.
+- **Setup:** run `npm ci` after a pull. Node 22, as in CI.
+- **Checks:**
+  - Tests: `npm test`. On Windows there are 81 known upstream failures and 1 skipped test, which are platform-specific. On Linux (CI) everything passes. Compare the failing set, not only the count. An OFX sidecar test sometimes adds one more failure.
+  - Typecheck: `npx tsc -p tsconfig.build.json --noEmit`.
+- **E2E (needs a display):**
+  1. Start Vite: `npx vite --port 5173 --strictPort`.
+  2. Build the main process: `node scripts/build-main.js`.
+  3. Launch Electron: `node_modules/electron/dist/electron.exe . --user-data-dir="$TEMP/avpe-e2e-profile" --remote-debugging-port=9333`.
+  4. Evaluate in the page over CDP: target the page whose URL contains `studio.html` on port 9333, and use `window.electron`.
+
+  If `window.electron` is missing, Electron probably started before Vite was ready; relaunch it.
+
+  The small CDP helper script is not in the repo; write one if needed.
+- **Installer:** the Windows installer builds locally with `CSC_IDENTITY_AUTO_DISCOVERY=false SKIP_NOTARIZE=true npm run electron:build -- --win nsis --publish never`. The output in `release/` is git-ignored.
+- **Editing:** `src/App.tsx` uses LF. Many other files are CRLF, so keep each file's line endings.

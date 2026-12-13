@@ -1,6 +1,6 @@
 # AI session journal
 
-Updated: 2026-12-07. This file is the current handoff for work in this repository. Read it before continuing implementation. Confirm the working tree and the relevant code before making changes; the entries below describe work done in this conversation, not a released version.
+This file is the history of the work in this repository: what changed, why, and how it was tested. New entries go at the end. The current state, the next steps and the user's rules are in [handover.md](handover.md) (since 2026-12-13). Sections below titled "Current request" or "Next steps" describe the situation at the time they were written.
 
 ## Repository context
 
@@ -2066,3 +2066,10 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - tsc: 0 errors.
 - E2E boot: `listWriters` shows Claude Code 2.1.346, Codex 0.174.0, and Antigravity not installed.
 - Probe files removed from the scratchpad.
+
+## Handover file (2026-12-13)
+
+- New `handover.md`: the user's rules (until now only in conversations and one machine's agent memory), the current state, the next steps and environment notes. It is rewritten at the end of every task, not appended to.
+- `AI.md` is the single entry point: read handover.md, use this journal as history, update both after a task. `CLAUDE.md` and `AGENTS.md` only point to AI.md, so the instructions are kept in one place.
+- This journal's header now says it is the history; old "Current request"/"Next steps" sections stay as they were.
+- None of these files exist upstream, so `git merge upstream/main` does not touch them. No code changed; no tests run.
