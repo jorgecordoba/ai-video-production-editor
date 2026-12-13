@@ -1848,7 +1848,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 **Medium** (each confirmed by reading here; M6 not run, since Codex is not started here):
 - [x] R6-M1: a delivered take not saved yet is in neither file. Delivery drops the task from `pending-tasks.json` at once (the journal is built from shots); the take lives only in memory until the next save. A close or crash in between loses the paid take.
 - [x] R6-M2: Re-Film can start a second paid render. `handleGenerateShotVideo` never checks `isFilming`, and the button is disabled only by `!isReadyToFilm`.
-- [ ] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
+- [x] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
 - [ ] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
 - [ ] R6-M5: undoing past a shot's creation drops its uncollected paid task. `carryRunwayPendingTasks` maps only over the restored shots.
 - [ ] R6-M6: Codex merges override tables, so `CODEX_CONFIG` `mcp_servers: {}` disables nothing. The reviewer ran it: the user's MCP servers start; `mcp_servers.<name>.enabled=false` works. `web_search` was also still "live". The label says "no MCP servers".
@@ -1891,3 +1891,11 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - `handleGenerateShotVideo` refuses a shot the guard holds (error shown for clicks, returned to agents, listed as a failure in Film all), claims it in the same synchronous step as `isFilming: true` (nothing awaited between the check and the claim), and releases it in the `finally`. The check uses the guard, not `shot.isFilming`, because that flag can be stale after an undo (R6-M4).
 - The Re-Film button is also disabled while `shot.isFilming`.
 - Tests: shotFilmingGuard +1. npm test: 1554 pass, 81 known failures, 1 skipped (one run showed 82: an intermittent upstream OFX sidecar test; the failing set was identical with the change stashed); tsc 0 errors.
+
+## R6-M3: Film all counts failures and stops on Cancel; agents get filming errors
+
+- `handleGenerateShotVideo` now resolves true when the shot was filmed, false when nothing started (no frame, the user declined the uncollected-take question), and rethrows render errors after clearing `isFilming` (before it showed and swallowed them).
+- Clicks (Film, Re-Film, Advanced window, Burst Frame dialog) show the error through `reportFilmError` (same "Failed to film Shot N" message and 403 handling as before).
+- New `src/utils/filmBatch.ts`: `runFilmBatch` (counts only filmed shots, lists a false result as "nothing was filmed", stops on Cancel) and `isFilmCancellation`. `filmShotsInTurn` uses it.
+- The agent tool `generateShotVideo` fails when nothing was filmed, instead of reporting "filmed".
+- Tests: filmBatch +1. npm test: 1555 pass, 81 known failures, 1 skipped; tsc 0 errors.
