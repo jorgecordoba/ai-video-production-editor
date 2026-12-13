@@ -13,6 +13,7 @@ import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_
 import { shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
+import { createShotFilmingGuard, shotAlreadyFilmingMessage } from '../utils/shotFilmingGuard';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
@@ -153,6 +154,9 @@ import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
 import { attachLibraryTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
+
+// Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
+const shotFilmingGuard = createShotFilmingGuard();
 
 type ProjectSyncStatus = {
     state: 'idle' | 'checking' | 'up-to-date' | 'incoming' | 'error';
@@ -13176,6 +13180,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean } = {}) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return;
+        // Re-Film, a double click or an agent while the shot is filmed would pay a second render (review 6, M2).
+        if (shotFilmingGuard.has(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
         if (hasUncollectedRunwayTake(shot)) {
             const question = `Shot ${formatShotLabel(shot)} already has a Runway take that is paid for but not collected yet (use Collect on the shot). Film it again anyway? Runway charges again.`;
             if (!opts.confirmUncollected) throw new Error(`Shot ${formatShotLabel(shot)} has a Runway take that is paid for but not collected yet. Collect it on the shot first; filming again would be charged again.`);
@@ -13206,6 +13212,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences) return;
 
+        // Claimed in the same synchronous step as the check above (nothing is awaited in between).
+        if (!shotFilmingGuard.claim(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: true } : s));
         // Runway tasks of this filming stay pending on the shot until their takes are on it (after
         // the review and refine passes), so a failure or a crash in between leaves them to collect
@@ -13848,6 +13856,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } finally {
             // Filming is over (takes attached, or it failed): any task still pending can be collected.
             filmingTaskIds.forEach((taskId) => runwayTasksInFlight.delete(taskId));
+            shotFilmingGuard.release(shotNumber);
         }
     };
 
@@ -21390,7 +21399,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         {canGenerateFilming && (
                                                                             <button
                                                                                 onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true }).catch((filmError) => setError(filmError instanceof Error ? filmError.message : String(filmError))); }}
-                                                                                disabled={!isReadyToFilm}
+                                                                                disabled={!isReadyToFilm || shot.isFilming}
                                                                                 className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                                                             >
                                                                                 Re-Film

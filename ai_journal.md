@@ -1847,7 +1847,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 
 **Medium** (each confirmed by reading here; M6 not run, since Codex is not started here):
 - [x] R6-M1: a delivered take not saved yet is in neither file. Delivery drops the task from `pending-tasks.json` at once (the journal is built from shots); the take lives only in memory until the next save. A close or crash in between loses the paid take.
-- [ ] R6-M2: Re-Film can start a second paid render. `handleGenerateShotVideo` never checks `isFilming`, and the button is disabled only by `!isReadyToFilm`.
+- [x] R6-M2: Re-Film can start a second paid render. `handleGenerateShotVideo` never checks `isFilming`, and the button is disabled only by `!isReadyToFilm`.
 - [ ] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
 - [ ] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
 - [ ] R6-M5: undoing past a shot's creation drops its uncollected paid task. `carryRunwayPendingTasks` maps only over the restored shots.
@@ -1884,3 +1884,10 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - Tests: runwayTaskJournal +1 (journal, restore cases, registry mark/clear), projectServiceTakes +1 (load). npm test: 1553 pass, 81 known failures, 1 skipped; tsc 0 errors.
 - E2E (Electron + CDP, real project IPC): saved a project with shot 1 and no takes, wrote pending-tasks.json with a delivered take of a file in media/; the load put it on shot 1 as the shown take, no pending task, restored 1, and the file played (3 bytes fetched). Test folder removed.
 - Not checked end to end: the App-side journal write after a live delivery (needs a real paid render); it uses the same signature effect as pending tasks.
+
+## R6-M2: Re-Film cannot start a second paid render
+
+- New `src/utils/shotFilmingGuard.ts`: `createShotFilmingGuard()` (claim/release/has) and `shotAlreadyFilmingMessage`. ProjectHub keeps one guard at module level (it survives Project Hub unmounting on a workspace switch).
+- `handleGenerateShotVideo` refuses a shot the guard holds (error shown for clicks, returned to agents, listed as a failure in Film all), claims it in the same synchronous step as `isFilming: true` (nothing awaited between the check and the claim), and releases it in the `finally`. The check uses the guard, not `shot.isFilming`, because that flag can be stale after an undo (R6-M4).
+- The Re-Film button is also disabled while `shot.isFilming`.
+- Tests: shotFilmingGuard +1. npm test: 1554 pass, 81 known failures, 1 skipped (one run showed 82: an intermittent upstream OFX sidecar test; the failing set was identical with the change stashed); tsc 0 errors.
