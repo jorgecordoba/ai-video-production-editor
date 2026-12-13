@@ -125,7 +125,8 @@ export const generateWaveformData = async (audioUrl: string): Promise<number[]> 
 export const extractFrameFromVideo = (
   videoUrl: string,
   time: number,
-  options?: { maxWidth?: number; quality?: number }
+  /** Defaults: native size, JPEG at 0.85. `mimeType: 'image/png'` for a lossless frame. */
+  options?: { maxWidth?: number; quality?: number; mimeType?: 'image/jpeg' | 'image/png'; onSeeked?: (seconds: number) => void; maxPixels?: number }
 ): Promise<string> => {
   return new Promise((resolve, reject) => {
     const video = document.createElement('video');
@@ -141,7 +142,9 @@ export const extractFrameFromVideo = (
     video.muted = true;
 
     // Timeout to prevent hanging indefinetely
+    // Stop loading the hidden video on timeout too, so stalled URLs don't pile up decoders.
     const timeoutId = setTimeout(() => {
+      cleanup();
       reject(new Error('Frame extraction timed out'));
     }, 10000);
 
@@ -155,12 +158,16 @@ export const extractFrameFromVideo = (
       }
       video.removeAttribute('src'); // Stop loading
       video.load();
+      canvas.width = 0; // release the bitmap (a native-size frame can be large)
     };
 
     const onSeeked = () => {
       try {
         const rawWidth = video.videoWidth;
         const rawHeight = video.videoHeight;
+        if (options?.maxPixels && !options.maxWidth && rawWidth * rawHeight > options.maxPixels) {
+          throw new Error(`The video is too large to save a frame (${rawWidth}×${rawHeight}).`);
+        }
         let targetWidth = rawWidth;
         let targetHeight = rawHeight;
         if (options?.maxWidth && rawWidth > options.maxWidth) {
@@ -172,7 +179,8 @@ export const extractFrameFromVideo = (
         canvas.height = targetHeight;
         ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
         const quality = options?.quality ?? 0.85;
-        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const dataUrl = options?.mimeType === 'image/png' ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', quality);
+        options?.onSeeked?.(video.currentTime);
         cleanup();
         resolve(dataUrl);
       } catch (e) {
@@ -185,7 +193,8 @@ export const extractFrameFromVideo = (
       // Ensure seek time is within video duration
       let seekTime = time;
       if (Number.isFinite(video.duration)) {
-        seekTime = Math.min(time, video.duration);
+        // Just before the end: seeking exactly to it can show no frame.
+        seekTime = Math.min(time, Math.max(0, video.duration - 0.001));
       }
       video.currentTime = seekTime;
     };

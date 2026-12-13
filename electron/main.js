@@ -12,6 +12,7 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { registerFxBakeIpc } = require('./fx-bake');
+const { resolveProjectTarget } = require('./project-paths');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
@@ -290,7 +291,7 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
 
   if (Array.isArray(assets)) {
     for (const asset of assets) {
-      const targetPath = path.join(folderPath, asset.relativePath);
+      const { target: targetPath } = resolveProjectTarget(folderPath, asset.relativePath);
       await fs.mkdir(path.dirname(targetPath), { recursive: true });
       if (typeof asset.data === 'string') {
         await fs.writeFile(targetPath, asset.data, asset.encoding || 'utf8');
@@ -373,7 +374,7 @@ ipcMain.handle('project:stat', async (_event, { folderPath }) => {
 });
 
 ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativePath }) => {
-  const targetPath = path.join(folderPath, relativePath);
+  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
   try {
     const data = await fs.readFile(targetPath);
     return data;
@@ -386,9 +387,9 @@ ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativeP
 });
 
 ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relativePath, data, encoding }) => {
-  const targetPath = path.join(folderPath, relativePath);
-  const normalizedRelativePath = String(relativePath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+  const { target: targetPath, normalized: normalizedRelativePath } = resolveProjectTarget(folderPath, relativePath);
   const resolvedEncoding = encoding || 'utf8';
+  if (resolvedEncoding !== 'utf8' && resolvedEncoding !== 'base64') throw new Error(`Unsupported encoding: ${resolvedEncoding}`);
   if (normalizedRelativePath === PROJECT_FILE_NAME && resolvedEncoding === 'utf8' && typeof data === 'string') {
     const parsedProject = parseProjectJson(data, PROJECT_FILE_NAME);
     await writeProjectJsonAtomic(folderPath, parsedProject);
@@ -400,7 +401,7 @@ ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relative
 });
 
 ipcMain.handle('project:deleteProjectFile', async (_event, { folderPath, relativePath }) => {
-  const targetPath = path.join(folderPath, relativePath);
+  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
   try {
     await fs.unlink(targetPath);
   } catch (error) {
@@ -413,7 +414,7 @@ ipcMain.handle('project:deleteProjectFile', async (_event, { folderPath, relativ
 });
 
 ipcMain.handle('project:statPath', async (_event, { folderPath, relativePath }) => {
-  const targetPath = path.join(folderPath, relativePath);
+  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
   try {
     const stats = await fs.stat(targetPath);
     return { exists: true, mtimeMs: stats.mtimeMs, size: stats.size };

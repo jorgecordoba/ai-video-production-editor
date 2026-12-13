@@ -324,7 +324,8 @@ const resolveExtension = (name: string, mime: string, fallback: string) => {
   const parts = lower.split('.');
   if (parts.length > 1) {
     const ext = parts[parts.length - 1];
-    if (ext.length <= 5) {
+    // Only a plain extension: it is appended to the written path (no "/", "\\" or "..").
+    if (/^[a-z0-9]{1,5}$/.test(ext)) {
       return ext;
     }
   }
@@ -633,8 +634,17 @@ export const writeProjectBinaryFile = async (folderPath: string, relativePath: s
 
 export const collectMediaIntoProject = async ({ folderPath, item }: CollectProjectMediaInput): Promise<CollectProjectMediaResult> => {
   const api = ensureProjectApi();
-  const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   const { buffer, mime } = await fetchAsset(item.url, api);
+  return writeMediaIntoProject({ folderPath, item, bytes: new Uint8Array(buffer), mime });
+};
+
+/**
+ * Write media bytes the app already holds (e.g. a frame saved from a video) into the project's
+ * media folder, named like collected media. Returns the new file's URL.
+ */
+export const writeMediaIntoProject = async ({ folderPath, item, bytes, mime }: CollectProjectMediaInput & { bytes: Uint8Array; mime: string }): Promise<CollectProjectMediaResult> => {
+  const api = ensureProjectApi();
+  const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   const fallbackExt = item.type === 'video' ? 'mp4' : item.type === 'audio' ? 'mp3' : 'png';
   const ext = resolveExtension(item.name, mime, fallbackExt);
   const baseItem: MediaItem = {
@@ -649,7 +659,7 @@ export const collectMediaIntoProject = async ({ folderPath, item }: CollectProje
   };
   const fallbackPath = buildMediaPath(baseItem, ext, Date.now());
   const relativePath = await ensureUniqueProjectPath(api, resolvedFolderPath, fallbackPath);
-  await writeProjectBinaryFile(resolvedFolderPath, relativePath, new Uint8Array(buffer));
+  await writeProjectBinaryFile(resolvedFolderPath, relativePath, bytes);
   return {
     relativePath,
     url: toFileUrl(resolvedFolderPath, relativePath),

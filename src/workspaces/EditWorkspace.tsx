@@ -98,6 +98,7 @@ import { extractRange, liftRange, rangeEditTracks } from './edit-pro/editOps';
 import { registerLiveCommands } from '../mcp/liveCommands';
 import { EDIT_LIVE } from '../mcp/modules/timelineTools';
 import { fullscreenKeyLabel, isFullscreenKeyEvent, loadFullscreenKey, normalizeFullscreenKey, saveFullscreenKey } from './edit-pro/fullscreenShortcut';
+import { saveVideoFrameAsMedia } from '../services/videoFrameStill';
 import { EDIT_SHORTCUT_DOCS, formatShuttleRate, nextShuttleRate, resolveEditShortcut, shuttleStepFrames } from './edit-pro/editShortcuts';
 
 interface EditWorkspaceProps {
@@ -869,6 +870,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 name: externalSourceAsset.name,
                 type: externalSourceAsset.kind === 'audio' ? 'audio' as const : externalSourceAsset.kind === 'video' ? 'video' as const : 'image' as const,
                 url: externalSourceAsset.url,
+                originalUrl: undefined as string | undefined,
                 duration: externalSourceAsset.duration,
                 projectLabel: externalSourceAsset.projectName,
             };
@@ -880,6 +882,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
             name: projectSrcMedia.name,
             type: projectSrcMedia.type,
             url: projectSrcMedia.url,
+            originalUrl: projectSrcMedia.sourceUrl,
             duration: projectSrcMedia.duration,
             projectLabel: props.projectName || 'Current Project',
         };
@@ -1024,6 +1027,47 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
         setSrcPlaying(false);
         setMonView('source');
     }, []);
+
+    /** "Save frame": the source monitor's current frame, native size, as a new project image. */
+    const savingFrameRef = useRef(false);
+    const [savingFrame, setSavingFrame] = useState(false);
+    // The latest project writer: a project switch replaces it, so a capture that started before can
+    // tell, and the shortcut's listener never calls an old one.
+    const frameTargetRef = useRef({ add: props.onAddGeneratedMedia, projectPath: props.currentProjectPath });
+    frameTargetRef.current = { add: props.onAddGeneratedMedia, projectPath: props.currentProjectPath };
+    const saveSourceFrame = async (): Promise<{ ok: boolean; message: string; mediaId?: string }> => {
+        const fail = (message: string) => { setProNotice(message); return { ok: false, message }; };
+        if (!srcSource || srcSource.type !== 'video') return fail('Load a video into the source monitor to save a frame.');
+        if (savingFrameRef.current) return { ok: false, message: 'A frame is already being saved.' };
+        savingFrameRef.current = true;
+        setSavingFrame(true);
+        const video = srcVideoRef.current;
+        const target = frameTargetRef.current;
+        // The decoded length wins over the stored one (metadata can be slightly off, or 0).
+        const duration = video && Number.isFinite(video.duration) && video.duration > 0 ? video.duration
+            : srcSource.duration && srcSource.duration > 0 ? srcSource.duration : undefined;
+        try {
+            const { item, width, height, savedToDisk, fromProxy } = await saveVideoFrameAsMedia({
+                source: { id: srcSource.id, name: srcSource.name, url: srcSource.url, originalUrl: srcSource.originalUrl, duration },
+                // Before its metadata loads the player still reports 0: use the monitor position then.
+                time: video && video.readyState >= 1 ? video.currentTime : srcPlay,
+                video,
+                projectPath: target.projectPath,
+            });
+            if (frameTargetRef.current.add !== target.add || frameTargetRef.current.projectPath !== target.projectPath) {
+                return fail(`The project changed while the frame was saved, so it was not added here${savedToDisk ? ` (the file is in ${target.projectPath}/media/images)` : ''}.`);
+            }
+            target.add(item);
+            const message = `Saved ${item.name} (${width}×${height})${fromProxy ? ' · from the proxy: the original could not be decoded here' : ''}${savedToDisk ? '' : ' · written to disk at the next save'}`;
+            setProNotice(message);
+            return { ok: true, message, mediaId: item.id };
+        } catch (error) {
+            return fail(`Could not save the frame: ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            savingFrameRef.current = false;
+            setSavingFrame(false);
+        }
+    };
 
     const toggleSrcPlay = () => {
         if (!srcSource || srcSource.type === 'image') return;
@@ -1288,6 +1332,12 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 (e as KeyboardEvent).stopImmediatePropagation?.();
             };
 
+            if (key === 'e' && e.shiftKey && (e.ctrlKey || e.metaKey) && !e.altKey && srcSource?.type === 'video') {
+                intercept();
+                if (!e.repeat) void saveSourceFrame();
+                return;
+            }
+
             if (key === 'j') {
                 intercept();
                 pauseSourcePlayback();
@@ -1333,7 +1383,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
 
         window.addEventListener('keydown', handler, true);
         return () => window.removeEventListener('keydown', handler, true);
-    }, [captureSourcePreviewFrame, effective, isPro, pro.focusedPanel, pauseSourcePlayback, srcPlay, srcSource, stepSourceFrame, toggleSrcPlay]);
+    }, [captureSourcePreviewFrame, effective, isPro, pro.focusedPanel, pauseSourcePlayback, srcPlay, srcSource, stepSourceFrame, toggleSrcPlay, props.currentProjectPath]);
 
     const handleDrag = (idx: number) => (dx: number) => {
         if (!containerRef.current) return;
@@ -1928,6 +1978,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 onClearMarks={() => { setSrcIn(null); setSrcOut(null); }}
                 trailing={(
                     <div className="edit-transport__actions">
+                        <button onClick={() => { void saveSourceFrame(); }} disabled={srcSource?.type !== 'video' || savingFrame} className="edit-text-btn edit-text-btn--outline" title="Save the current frame as a project image, at the video's native size (Ctrl/Cmd+Shift+E)" data-automation-id="pp.source.saveFrame">{savingFrame ? 'Saving…' : 'Save frame'}</button>
                         <button onClick={() => do3PE('insert')} disabled={!canThreePointEdit} className="edit-text-btn edit-text-btn--primary" title="Insert the marked range at the playhead, pushing later clips back" data-automation-id="pp.source.insert">Insert</button>
                         <button onClick={() => do3PE('overwrite')} disabled={!canThreePointEdit} className="edit-text-btn edit-text-btn--outline" title="Overwrite the timeline at the playhead with the marked range" data-automation-id="pp.source.overwrite">Overwrite</button>
                     </div>

@@ -15,6 +15,30 @@ const live = async (ctx: StudioToolContext, command: string, args: Record<string
   return (result && typeof result === 'object' ? result : { result }) as StudioToolResult;
 };
 
+/** media_save_frame: same capture and write as the source monitor's "Save frame" button. */
+export const saveFrameTool = async (args: Record<string, unknown>, ctx: StudioToolContext, deps: { save?: typeof import('../../services/videoFrameStill.ts').saveVideoFrameAsMedia } = {}): Promise<StudioToolResult> => {
+  const mediaId = str(args, 'mediaId');
+  const state = ctx.getState();
+  const media = state.mediaItems.find((item) => item.id === mediaId);
+  if (!media) return { ok: false, message: `No project media with id "${mediaId}".` };
+  if (media.type !== 'video') return { ok: false, message: `"${media.name}" is not a video.` };
+  const time = args.time === undefined ? 0 : args.time;
+  if (typeof time !== 'number' || !Number.isFinite(time) || time < 0 || time > 24 * 3600) return { ok: false, message: 'time must be a number of seconds between 0 and 86400.' };
+  const save = deps.save ?? (await import('../../services/videoFrameStill.ts')).saveVideoFrameAsMedia;
+  try {
+    const { item, width, height, savedToDisk, fromProxy } = await save({ source: { id: media.id, name: media.name, url: media.url, originalUrl: media.sourceUrl, duration: media.duration }, time, projectPath: state.projectPath });
+    // Another project was opened meanwhile: don't add this project's frame to it.
+    const now = ctx.getState();
+    if (now.projectPath !== state.projectPath || !now.mediaItems.some((entry) => entry.id === media.id && entry.url === media.url)) {
+      return { ok: false, message: `The project changed while the frame was saved, so it was not added${savedToDisk ? ` (the file is in ${state.projectPath}/media/images)` : ''}.` };
+    }
+    ctx.actions.addMediaItem(item);
+    return { ok: true, message: `Saved ${item.name} (${width}×${height})${fromProxy ? ' from the playback proxy (the original could not be decoded)' : ''}.`, mediaId: item.id, name: item.name, width, height, savedToDisk, fromProxy };
+  } catch (error) {
+    return { ok: false, message: `Could not save the frame: ${error instanceof Error ? error.message : String(error)}` };
+  }
+};
+
 const stringList: JsonSchema = { type: 'array', items: { type: 'string' } };
 
 const importOptionProps: Record<string, JsonSchema> = {
@@ -147,6 +171,20 @@ export const MEDIA_TOOL_MODULE: StudioToolModule = {
         },
       },
       handler: (args, ctx) => live(ctx, 'view', args),
+    },
+    {
+      name: 'media_save_frame',
+      description: 'Save one frame of a project video as a new project image (PNG at the video\'s native size, named "<clip>_frame_<hh-mm-ss-mmm>.png"), usable as start frame, end frame or reference. The video is not copied. Written to the project folder at once when the project is saved on disk, else at the next save.',
+      writes: true,
+      parameters: {
+        type: 'object',
+        properties: {
+          mediaId: { type: 'string', description: 'Id of a project video.' },
+          time: { type: 'number', minimum: 0, description: 'Seconds into the video (clamped to its length). Default 0.' },
+        },
+        required: ['mediaId'],
+      },
+      handler: (args, ctx) => saveFrameTool(args, ctx),
     },
   ],
 };

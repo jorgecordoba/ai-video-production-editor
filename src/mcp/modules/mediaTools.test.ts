@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import './mediaTools.ts';
+import { saveFrameTool } from './mediaTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
 import { registerLiveCommands } from '../liveCommands.ts';
 import type { MediaItem, TimelineClip } from '../../types.ts';
@@ -9,6 +9,7 @@ import type { MediaItem, TimelineClip } from '../../types.ts';
 const TOOLS = [
   'media_browse_places', 'media_browse_list', 'media_select', 'media_get_state', 'media_set_import_options', 'media_import',
   'media_list_project', 'media_list_bin', 'media_bin_update', 'media_favorites_add', 'media_favorites_remove', 'media_set_view',
+  'media_save_frame',
 ];
 
 /** Stand-in for the mounted Media page: records every live command it receives. */
@@ -124,4 +125,41 @@ test('page tools open the Media page when it is not mounted', async () => {
     (page as ReturnType<typeof mountFakePage> | null)?.dispose();
     mcp.dispose();
   }
+});
+
+test('media_save_frame: checks the media, passes the project path and adds the new image', async () => {
+  const video: MediaItem = { id: 'v1', name: 'take.mp4', type: 'video', url: 'file:///p/media/videos/take.mp4', sourceUrl: 'file:///footage/take.mov', source: 'upload', duration: 4 };
+  const still: MediaItem = { id: 'img1', name: 'take.mp4', type: 'image', url: 'file:///p/s.png', source: 'upload' };
+  const { state, ctx } = createTestContext({ mediaItems: [video, still], projectPath: '/p' });
+  const calls: unknown[] = [];
+  const save = async (input: { source: { id: string; name: string; url: string; duration?: number }; time: number; projectPath?: string | null }) => {
+    calls.push(input);
+    return { item: { id: 'frame-1', name: 'take_frame_00-00-01-500.png', type: 'image' as const, url: 'file:///p/media/images/f.png', source: 'generated' as const }, width: 1920, height: 1080, savedToDisk: true, fromProxy: false };
+  };
+  const result = await saveFrameTool({ mediaId: 'v1', time: 1.5 }, ctx, { save: save as never });
+  assert.equal(result.ok, true);
+  assert.deepEqual(calls, [{ source: { id: 'v1', name: 'take.mp4', url: 'file:///p/media/videos/take.mp4', originalUrl: 'file:///footage/take.mov', duration: 4 }, time: 1.5, projectPath: '/p' }], 'the original file is tried before the proxy');
+  assert.equal(state.mediaItems.at(-1)?.id, 'frame-1');
+  assert.equal(result.width, 1920);
+  assert.equal((await saveFrameTool({ mediaId: 'img1' }, ctx, { save: save as never })).ok, false);
+  assert.equal((await saveFrameTool({ mediaId: 'nope' }, ctx, { save: save as never })).ok, false);
+  const failing = async () => { throw new Error('boom'); };
+  assert.match(String((await saveFrameTool({ mediaId: 'v1' }, ctx, { save: failing as never })).message), /Could not save the frame: boom/);
+  assert.equal(state.mediaItems.length, 3, 'nothing added on failure');
+  for (const time of [-1, 1e9, 'x']) assert.equal((await saveFrameTool({ mediaId: 'v1', time }, ctx, { save: save as never })).ok, false, `time ${time} refused`);
+  // The same project reopened (or the clip relinked) while capturing: same id, another file.
+  const relinking = async (input: Parameters<typeof save>[0]) => {
+    const result = await save(input);
+    state.mediaItems = state.mediaItems.map((entry) => (entry.id === 'v1' ? { ...entry, url: 'file:///p/media/videos/other.mp4' } : entry));
+    return result;
+  };
+  const before = state.mediaItems.length;
+  assert.equal((await saveFrameTool({ mediaId: 'v1' }, ctx, { save: relinking as never })).ok, false, 'a relinked clip is refused');
+  assert.equal(state.mediaItems.length, before);
+  // Another project opened while the frame was captured: the frame is not added to it.
+  const switching = async (input: Parameters<typeof save>[0]) => { const result = await save(input); state.projectPath = '/other'; state.mediaItems = []; return result; };
+  const switched = await saveFrameTool({ mediaId: 'v1' }, ctx, { save: switching as never });
+  assert.equal(switched.ok, false);
+  assert.match(String(switched.message), /project changed/);
+  assert.equal(state.mediaItems.length, 0);
 });

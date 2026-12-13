@@ -37,6 +37,8 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
   - Auto picks only runnable models everywhere. Generation stops with "… cannot run: reason. Nothing was sent." before any paid step (Filming, Video, Images, Concept, Storyboard, Marketing).
   - When adding a model id to a workspace, add it to the host sets in `videoModelHosts.ts` / `imageModelHosts.ts`; an unknown id falls back to Replicate (video) or the Gemini route (image).
 - **Runway video models:** 24 text/image-to-video models (all of Runway's with a published price, except Kling 4.0 4K). One spec per API model in `src/services/runwayVideoRequest.ts` (`RUNWAY_VIDEO_SPECS`), prices in `runwayVideoPricing.ts`, app ids, hints, aspects and durations in the single table `RUNWAY_MODEL_TABLE` of `runwayVideoOptions.ts`. Filming (`filmingShotSettings.ts`) and the Video workspace derive everything from those; adding a model = spec + price + one table row, and `runwayContract.test.ts` validates every UI combination against the vendored OpenAPI spec.
+- **Save frame:** the Edit page source monitor saves the current video frame as a native-size PNG image asset ("Save frame" button, Ctrl/Cmd+Shift+E; MCP `media_save_frame`). Pure logic in `src/utils/videoFrameStill.ts`, capture/save in `src/services/videoFrameStill.ts`; written to `media/images` through `writeMediaIntoProject` (projectService) when the project has a folder; the video is never copied. Proxied clips are captured from the original file when Chromium decodes it.
+- **Project file IPC containment:** `electron/project-paths.js` (`resolveProjectTarget`) keeps the `project:*` file handlers and `project:save` assets inside the project folder (lexical check only).
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
@@ -45,7 +47,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models (both in the release notes; Runway leftovers in item 5). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
+1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models (both in the release notes; Runway leftovers in item 5); "Save frame" (not yet in the release notes; leftovers in item 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -65,6 +67,14 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - **Not offered until Runway publishes a price:** MiniMax H3 High-speed (`hailuo3_highspeed`), MiniMax H3 Lite (`hailuo3_lite`), Kling 4.0 at 4K.
    - **B, video-to-video:** Aleph 2 and the edit/extend/reference-video modes (`/video_to_video` and the models' video inputs).
    - **C, other Runway endpoints:** image models (text/image to image), upscale, HDR beyond Ruby, Act-Two (character performance), avatars, audio (sound effects, voice isolation/dubbing beyond today's TTS and voices) and 3D.
+7. Save frame, pending or untested:
+   - Add it to the release notes.
+   - Library quick look (`AssetLibraryWorkspace.tsx`) has no "Save frame" yet (optional in the request).
+   - The tainted-canvas message was never seen in the app: Electron runs with `webSecurity: false`, so frames never taint; it applies to the web build.
+   - A proxied ProRes/DNxHD clip falls back to the proxy (≤1280 px); a native-size frame needs an ffmpeg frame-extraction IPC (none exists).
+   - Security leftovers (older): symlink/junction containment for project paths, `project:readFile` with arbitrary paths, no allowlist of project roots, `ensureUniqueProjectPath` cap/TOCTOU, `webSecurity: false`.
+   - Not tested on Windows (only Linux).
+   - There is no Ctrl+S shortcut to save the project (older; only autosave and the menu).
 6. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace
