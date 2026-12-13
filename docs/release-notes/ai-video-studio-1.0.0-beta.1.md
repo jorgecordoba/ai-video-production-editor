@@ -28,6 +28,12 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 ### Runway video models
 - New Runway models in the Video workspace and in Filming: **Gen-4.5, Seedance 2.5, Kling 4.0,
   MiniMax H3, WAN 3.0 and WAN Prime**.
+- Also every other Runway text/image-to-video model with a published price: **Gemini Omni Flash
+  1.2; Kling 4.0 Flash, Kling 3.0 Standard/Pro/4K, Kling O3 Standard/Pro/4K and Kling 2.5 Turbo
+  Pro; Seedance 2.0, 2.0 Fast, 2.0 Mini and 2.5 Flash; MiniMax H3 Max; HappyWan and HappyWan
+  Prime; Grok Imagine 1.5 and 1.5 Lite**. Each one offers only its own resolutions, durations,
+  aspect ratios, audio switch and image inputs (end frame, reference images; Kling O3 takes
+  references only with a start frame). Kling 3.0's estimate uses the higher rate when audio is on.
 - Requests are built from Runway's official API spec. Offline contract tests check them against
   that spec.
 - Each model shows only the resolutions, durations and options it supports: audio for WAN and

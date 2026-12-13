@@ -1,12 +1,15 @@
 import type { CostRate } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
-import { runwayUsageModelKey, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest.ts';
+import { RUNWAY_AUDIO_PRICED_MODELS, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest.ts';
 
 /**
  * Runway video prices, in credits per second of output. One credit is $0.01.
  * Checked against https://docs.dev.runwayml.com/guides/pricing/ on 2026-12-08 (list prices;
  * the Kling 4.0 launch discount ended 2026-11-30). Not listed there, so not offered: Kling 4.0 at 4K
  * and its HDR surcharge. The Seedance draft rate (20/s, same as 480p) is an assumption: verify it.
+ * The models added on 2026-12-13 were checked against the same page that day. Not listed there, so
+ * not offered: MiniMax H3 High-speed and Lite. Kling 3.0 4K and Kling O3 list one rate, audio or not. Input-video surcharges are not modelled: the editor
+ * sends no reference video to these models.
  */
 export const RUNWAY_USD_PER_CREDIT = 0.01;
 
@@ -35,21 +38,52 @@ export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<
   hailuo3: { '768p': 10, '2k': 15 },
   wan3: { '480p': 5, '720p': 10, '1080p': 20 },
   wan3_prime: { '480p': 6.8, '720p': 14, '1080p': 28 },
+  'gemini_omni_flash_1.2': { '360p': 2, '720p': 7, '1080p': 10, '4k': 21 },
+  kling_4_flash: { '720p': 9.4 },
+  // Kling 3.0 Standard and Pro: the rate without audio; RUNWAY_AUDIO_CREDITS_PER_SECOND with audio.
+  'kling3.0_standard': { '720p': 9 },
+  'kling3.0_pro': { '1080p': 12 },
+  'kling3.0_4k': { '4k': 43 },
+  klingO3_standard: { '720p': 13 },
+  klingO3_pro: { '1080p': 17 },
+  klingO3_4k: { '4k': 43 },
+  'kling2.5_turbo_pro': { '1080p': 12 },
+  seedance2: { '480p': 14, '720p': 30, '1080p': 40, '4k': 150 },
+  seedance2_fast: { '480p': 11, '720p': 24 },
+  seedance2_mini: { '480p': 7, '720p': 15 },
+  seedance2_5_flash: { '480p': 13, '720p': 20 },
+  h3_max: { '480p': 5, '768p': 8 },
+  happywan: { '480p': 5, '720p': 10, '1080p': 20 },
+  happywan_prime: { '480p': 6.8, '720p': 14, '1080p': 28 },
+  grok_imagine_1_5: { '480p': 10, '720p': 16, '1080p': 29 },
+  grok_imagine_1_5_lite: { '480p': 2, '720p': 3, '1080p': 14 },
 };
 
-/** Minimum charge per generation (Seedance 2.5: 80 credits). */
-const MIN_CREDITS: Partial<Record<RunwayVideoModel, number>> = { seedance2_5: 80 };
-/** MiniMax H3 adds 2 credits per reference image or keyframe, start frame included. */
-const CREDITS_PER_IMAGE: Partial<Record<RunwayVideoModel, number>> = { hailuo3: 2 };
-
-const LABELS: Record<RunwayVideoModel, string> = {
-  'gen4.5': 'Runway Gen-4.5',
-  seedance2_5: 'Runway Seedance 2.5',
-  kling_4: 'Runway Kling 4.0',
-  hailuo3: 'Runway MiniMax H3',
-  wan3: 'Runway WAN 3.0',
-  wan3_prime: 'Runway WAN 3.0 Prime',
+/** Rates with audio on, for the models whose audio switch changes the price. */
+export const RUNWAY_AUDIO_CREDITS_PER_SECOND: Partial<Record<RunwayVideoModel, Partial<Record<RunwayResolution, number>>>> = {
+  'kling3.0_standard': { '720p': 13 },
+  'kling3.0_pro': { '1080p': 17 },
 };
+
+/** Minimum charge per generation, in credits. */
+const MIN_CREDITS: Partial<Record<RunwayVideoModel, number>> = {
+  seedance2_5: 80, 'gemini_omni_flash_1.2': 6, kling_4_flash: 29,
+  seedance2: 56, seedance2_fast: 44, seedance2_mini: 28, seedance2_5_flash: 52,
+};
+/**
+ * Credits per input image (reference image or keyframe, start frame included): MiniMax H3 2,
+ * Gemini Omni Flash 1.2 and Grok Imagine 1.5 1, Grok Imagine 1.5 Lite 1 (it takes a start frame only).
+ */
+const CREDITS_PER_IMAGE: Partial<Record<RunwayVideoModel, number>> = {
+  hailuo3: 2, 'gemini_omni_flash_1.2': 1, grok_imagine_1_5: 1, grok_imagine_1_5_lite: 1,
+};
+
+const label = (model: RunwayVideoModel) => RUNWAY_VIDEO_SPECS[model].label;
+
+/** Credits per second at this resolution, with the audio rate where audio changes the price. */
+const creditsPerSecond = (model: RunwayVideoModel, resolution: RunwayResolution, audio = true) =>
+  (audio && RUNWAY_AUDIO_PRICED_MODELS.has(model) ? RUNWAY_AUDIO_CREDITS_PER_SECOND[model]?.[resolution] : undefined)
+  ?? RUNWAY_CREDITS_PER_SECOND[model][resolution];
 
 /** Resolutions with a listed price, in the order shown in the UI. */
 export const runwayPricedResolutions = (model: RunwayVideoModel): RunwayResolution[] =>
@@ -59,23 +93,25 @@ export const estimateRunwayVideoCost = (
   model: RunwayVideoModel,
   resolution: RunwayResolution,
   seconds: number,
-  opts: { draft?: boolean; imageCount?: number } = {},
+  opts: { draft?: boolean; imageCount?: number; audio?: boolean } = {},
 ): GenerationCostEstimate | null => {
   const billedResolution: RunwayResolution = opts.draft && model === 'seedance2_5' ? '480p' : resolution;
-  const creditsPerSecond = RUNWAY_CREDITS_PER_SECOND[model][billedResolution];
-  if (creditsPerSecond === undefined) return null;
+  const rate = creditsPerSecond(model, billedResolution, opts.audio);
+  if (rate === undefined) return null;
   const units = Number.isFinite(seconds) && seconds > 0 ? seconds : 1;
-  const raw = creditsPerSecond * units + (CREDITS_PER_IMAGE[model] || 0) * (opts.imageCount || 0);
+  const raw = rate * units + (CREDITS_PER_IMAGE[model] || 0) * Math.max(0, opts.imageCount || 0);
   // Runway rounds each charge up to the next credit.
   const credits = Math.ceil(Math.max(MIN_CREDITS[model] || 0, raw) - 1e-9);
   const usd = Number((credits * RUNWAY_USD_PER_CREDIT).toFixed(4));
+  // Audio is on unless switched off, as in buildRunwayVideoRequest.
+  const key = runwayUsageModelKey(model, billedResolution, opts.audio !== false);
   return {
     rate: {
-      id: `runway-${runwayUsageModelKey(model, billedResolution)}`,
+      id: `runway-${key}`,
       provider: 'runway',
-      model: runwayUsageModelKey(model, billedResolution),
+      model: key,
       kind: 'video',
-      unitCost: creditsPerSecond * RUNWAY_USD_PER_CREDIT,
+      unitCost: rate * RUNWAY_USD_PER_CREDIT,
       unitLabel: 'second',
     },
     units,
@@ -96,7 +132,8 @@ export const runwayVideoCostDetail = (
   const output = opts.draft && model === 'seedance2_5' ? 'Draft renders at 480p (draft price is an estimate)' : `Output ${resolution.replace(/k$/, 'K')}`;
   const extras = [
     MIN_CREDITS[model] ? `minimum ${MIN_CREDITS[model]} credits` : '',
-    CREDITS_PER_IMAGE[model] ? `plus ${CREDITS_PER_IMAGE[model]} credits per start frame or reference image` : '',
+    CREDITS_PER_IMAGE[model] ? `plus ${CREDITS_PER_IMAGE[model]} credit${CREDITS_PER_IMAGE[model] === 1 ? '' : 's'} per start frame or reference image` : '',
+    RUNWAY_AUDIO_PRICED_MODELS.has(model) ? 'audio costs more' : '',
   ].filter(Boolean).join(', ');
   return `${output}; ${unitSummary}${extras ? ` (${extras})` : ''}. Runway bills your own key directly.`;
 };
@@ -107,17 +144,18 @@ export const runwayVideoCostDetail = (
  */
 export const runwayVideoCostRates = (withMargin: (usd: number) => number): CostRate[] =>
   (Object.keys(RUNWAY_CREDITS_PER_SECOND) as RunwayVideoModel[]).flatMap((model) =>
-    runwayPricedResolutions(model).map((resolution) => {
-      const key = runwayUsageModelKey(model, resolution);
-      const legacyId = model === 'gen4.5' ? 'runway-gen45-video' : model === 'seedance2_5' ? `runway-seedance25-${resolution}` : `runway-${key.replace(':', '-')}`;
-      const label = model === 'gen4.5' ? LABELS[model] : `${LABELS[model]} ${resolution}${model === 'seedance2_5' && resolution === '480p' ? ' / draft' : ''}`;
-      return {
-        id: legacyId,
-        provider: 'runway' as const,
-        model: key,
-        kind: 'video' as const,
-        unitCost: withMargin(RUNWAY_CREDITS_PER_SECOND[model][resolution]! * RUNWAY_USD_PER_CREDIT),
-        unitLabel: 'second' as const,
-        label,
-      };
-    }));
+    runwayPricedResolutions(model).flatMap((resolution) =>
+      (RUNWAY_AUDIO_PRICED_MODELS.has(model) ? [false, true] : [false]).map((audio) => {
+        const key = runwayUsageModelKey(model, resolution, audio);
+        const legacyId = model === 'gen4.5' ? 'runway-gen45-video' : model === 'seedance2_5' ? `runway-seedance25-${resolution}` : `runway-${key.replace(/:/g, '-')}`;
+        const name = model === 'gen4.5' ? label(model) : `${label(model)} ${resolution}${model === 'seedance2_5' && resolution === '480p' ? ' / draft' : ''}${audio ? ' with audio' : ''}`;
+        return {
+          id: legacyId,
+          provider: 'runway' as const,
+          model: key,
+          kind: 'video' as const,
+          unitCost: withMargin(creditsPerSecond(model, resolution, audio)! * RUNWAY_USD_PER_CREDIT),
+          unitLabel: 'second' as const,
+          label: name,
+        };
+      })));

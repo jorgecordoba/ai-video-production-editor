@@ -61,3 +61,30 @@ test('charged credits are priced at $0.01 each, for every kind of Runway task', 
   ]);
   assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /draft price is an estimate/);
 });
+
+test('models added on 2026-12-13: list rates, minimums, per-image credits and Kling 3.0 audio rates', () => {
+  assert.equal(estimateRunwayVideoCost('gemini_omni_flash_1.2', '360p', 2)!.credits, 6); // 4 < 6 minimum
+  assert.equal(estimateRunwayVideoCost('gemini_omni_flash_1.2', '4k', 5, { imageCount: 2 })!.credits, 107);
+  assert.equal(estimateRunwayVideoCost('kling_4_flash', '720p', 3)!.credits, 29); // 28.2 < 29 minimum
+  assert.equal(estimateRunwayVideoCost('kling3.0_standard', '720p', 5, { audio: false })!.credits, 45);
+  assert.equal(estimateRunwayVideoCost('kling3.0_standard', '720p', 5)!.credits, 65, 'audio is on unless switched off, like the request');
+  const withAudio = estimateRunwayVideoCost('kling3.0_standard', '720p', 5, { audio: true })!;
+  assert.equal(withAudio.credits, 65);
+  assert.equal(withAudio.rate.model, 'kling3.0_standard:720p:audio');
+  assert.equal(estimateRunwayVideoCost('kling3.0_pro', '1080p', 10, { audio: true })!.credits, 170);
+  // Audio does not change the price of models outside RUNWAY_AUDIO_PRICED_MODELS.
+  assert.equal(estimateRunwayVideoCost('seedance2', '720p', 5, { audio: true })!.rate.model, 'seedance2:720p');
+  assert.equal(estimateRunwayVideoCost('seedance2_mini', '480p', 4)!.credits, 28);
+  assert.equal(estimateRunwayVideoCost('seedance2', '4k', 4)!.credits, 600);
+  assert.equal(estimateRunwayVideoCost('kling2.5_turbo_pro', '1080p', 10)!.credits, 120);
+  assert.equal(estimateRunwayVideoCost('happywan_prime', '480p', 5)!.credits, 34);
+  assert.equal(estimateRunwayVideoCost('grok_imagine_1_5', '720p', 5, { imageCount: 3 })!.credits, 83);
+  assert.equal(estimateRunwayVideoCost('grok_imagine_1_5_lite', '480p', 5, { imageCount: 1 })!.credits, 11);
+  assert.equal(estimateRunwayVideoCost('h3_max', '768p', 6)!.credits, 48);
+  assert.equal(estimateRunwayVideoCost('seedance2_fast', '1080p', 5), null);
+  assert.match(runwayVideoCostDetail('kling3.0_pro', '1080p', '5 seconds'), /audio costs more/);
+  const rates = new Map(runwayVideoCostRates((usd) => usd).map((rate) => [rate.model, rate]));
+  assert.equal(rates.get('kling3.0_pro:1080p:audio')!.unitCost, 0.17);
+  assert.equal(rates.get('kling3.0_pro:1080p')!.unitCost, 0.12);
+  assert.equal(rates.get('gemini_omni_flash_1.2:360p')!.label, 'Runway Gemini Omni Flash 1.2 360p');
+});

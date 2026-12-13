@@ -5,6 +5,7 @@ import { trackTask } from './taskCenter.ts';
 import type { RunwayVoiceRecord } from '../utils/characterVoice';
 import {
   buildRunwayVideoRequest,
+  isRunwayApiVideoModel,
   RUNWAY_VIDEO_SPECS,
   runwayUsageModelKey,
   type RunwayAspect,
@@ -12,7 +13,7 @@ import {
   type RunwayResolution,
   type RunwayVideoModel,
 } from './runwayVideoRequest.ts';
-import { RUNWAY_CREDITS_USAGE_MODEL } from './runwayVideoPricing.ts';
+import { estimateRunwayVideoCost, RUNWAY_CREDITS_USAGE_MODEL } from './runwayVideoPricing.ts';
 
 /**
  * Runway Dev API client: Ruby (SDR -> HDR) and video generation (Gen-4.5, Seedance 2.5,
@@ -219,8 +220,24 @@ export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<strin
   return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body);
 };
 
-export const getRunwayTask = async (taskId: string): Promise<RunwayTask> =>
-  runwayFetch(`/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
+/** Runway task ids are UUIDs; anything else (e.g. ".." from an edited project file) is refused. */
+const RUNWAY_TASK_ID = /^[A-Za-z0-9-]{1,128}$/;
+
+export const getRunwayTask = async (taskId: string): Promise<RunwayTask> => {
+  if (typeof taskId !== 'string' || !RUNWAY_TASK_ID.test(taskId)) throw new Error('Not a Runway task id.');
+  return runwayFetch(`/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
+};
+
+/** The first https output of a task. Other schemes (file:, http:) are never fetched or saved. */
+export const runwayOutputUrl = (task: Pick<RunwayTask, 'output'>): string | undefined =>
+  (Array.isArray(task.output) ? task.output : []).find((value): value is string => {
+    if (typeof value !== 'string') return false;
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  });
 
 const STATUS_WORDS: Record<string, string> = { PENDING: 'queued', THROTTLED: 'waiting for a free Runway slot', RUNNING: 'running' };
 
@@ -340,7 +357,7 @@ const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Pro
     maxChecks: input.maxChecks,
     onStatus: input.onStatus,
   });
-  const outputUrl = Array.isArray(task.output) ? task.output.find((value) => typeof value === 'string') : undefined;
+  const outputUrl = runwayOutputUrl(task);
   if (!outputUrl) {
     throw new Error(`${runwayRubyTaskLabel(input)} finished without an output file (task ${taskId}).`);
   }
@@ -426,13 +443,24 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
         input.onStatus?.(status);
       },
     });
-    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    const outputUrl = runwayOutputUrl(task);
     if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     const label = model === RUNWAY_VIDEO_MODEL
       ? spec.label
       : `${spec.label}${input.draft ? ' Draft 480p' : ` ${request.resolution}`}`;
-    recordRunwayTaskUsage(task, 'video', label, () => recordUsage({ provider: 'runway', model: runwayUsageModelKey(model, request.resolution), kind: 'video', units: input.duration, unitLabel: 'second', note: label }));
-    const slug = RUNWAY_ITEM_SLUG[model];
+    recordRunwayTaskUsage(task, 'video', label, () => {
+      // No charge reported: log the estimate in credits, so minimums and per-image credits count too.
+      const promptImage = request.body.promptImage;
+      const imageCount = (Array.isArray(promptImage) ? promptImage.length : promptImage ? 1 : 0)
+        + (Array.isArray(request.body.references) ? request.body.references.length : 0);
+      const estimate = estimateRunwayVideoCost(model, request.resolution, input.duration, { imageCount, audio: request.body.audio === true });
+      if (estimate) {
+        recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'video', units: estimate.credits, unitLabel: 'credit', note: `${label} (estimated)` });
+      } else {
+        recordUsage({ provider: 'runway', model: runwayUsageModelKey(model, request.resolution, request.body.audio === true), kind: 'video', units: input.duration, unitLabel: 'second', note: label });
+      }
+    });
+    const slug = runwayItemSlug(model);
     return {
       id: `runway-${slug}-${input.draft ? 'draft-' : ''}${taskId}`,
       name: `runway_${slug}_${Date.now()}.mp4`,
@@ -447,7 +475,7 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
 };
 
 /** Used in media ids and file names. Seedance draft ids are parsed by runwayVideoModels.ts. */
-const RUNWAY_ITEM_SLUG: Record<RunwayVideoModel, string> = {
+const RUNWAY_ITEM_SLUG: Partial<Record<RunwayVideoModel, string>> = {
   'gen4.5': 'gen45',
   seedance2_5: 'seedance25',
   kling_4: 'kling4',
@@ -455,6 +483,8 @@ const RUNWAY_ITEM_SLUG: Record<RunwayVideoModel, string> = {
   wan3: 'wan3',
   wan3_prime: 'wan3prime',
 };
+/** The first six models keep their existing slugs; newer ones use the API id without punctuation. */
+const runwayItemSlug = (model: RunwayVideoModel) => RUNWAY_ITEM_SLUG[model] || model.replace(/[^a-z0-9]/gi, '').toLowerCase();
 
 /** The request that re-renders a Seedance 2.5 draft at full quality. Pure: validates and builds, sends nothing. */
 export const buildRunwayDraftEnhanceRequest = (draftTaskId: string) => {
@@ -477,7 +507,7 @@ export const enhanceRunwaySeedanceDraft = (
       tracked.update({ message: status });
       onStatus?.(status);
     } });
-    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    const outputUrl = runwayOutputUrl(task);
     if (!outputUrl) throw new Error(`${taskLabel} finished without a video output (task ${taskId}).`);
     recordRunwayTaskUsage(task, 'video', 'Runway Seedance 2.5 Draft enhancement', () => recordUsage({ provider: 'runway', model: 'seedance2_5:1080p', kind: 'video', units: duration, unitLabel: 'second', note: 'Runway Seedance 2.5 Draft enhancement (estimated)' }));
     return { id: `runway-seedance25-enhanced-${taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration, enhancedFromDraftTaskId: draftTaskId };
@@ -499,17 +529,17 @@ export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (messag
         onStatus?.(status);
       },
     });
-    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    const outputUrl = runwayOutputUrl(task);
     if (!outputUrl) throw new Error(`${pending.label} finished without a video output (task ${pending.taskId}).`);
     // No estimate fallback: the original resolution isn't stored, and Runway reports the cost.
     recordRunwayTaskUsage(task, 'video', `${pending.label} (collected later)`, () => undefined);
     if (pending.kind === 'draft-enhance') {
       return { id: `runway-seedance25-enhanced-${pending.taskId}`, name: `runway_seedance25_1080p_${Date.now()}.mp4`, type: 'video', url: outputUrl, source: 'generated', generatedBy: 'Runway Seedance 2.5 Enhanced 1080p', duration: pending.duration, ...(pending.draftTaskId ? { enhancedFromDraftTaskId: pending.draftTaskId } : {}) };
     }
-    const model = (pending.model && pending.model in RUNWAY_ITEM_SLUG ? pending.model : RUNWAY_VIDEO_MODEL) as RunwayVideoModel;
-    const slug = RUNWAY_ITEM_SLUG[model];
+    const model = (isRunwayApiVideoModel(pending.model) ? pending.model : RUNWAY_VIDEO_MODEL) as RunwayVideoModel;
+    const slug = runwayItemSlug(model);
     return {
-      id: `runway-${slug}-${pending.draft ? 'draft-' : ''}${pending.taskId}`,
+      id: `runway-${slug}-${pending.draft && RUNWAY_VIDEO_SPECS[model].draft ? 'draft-' : ''}${pending.taskId}`,
       name: `runway_${slug}_${Date.now()}.mp4`,
       type: 'video',
       url: outputUrl,
@@ -550,7 +580,7 @@ export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: {
         opts?.onStatus?.(status);
       },
     });
-    const outputUrl = task.output?.find((value) => typeof value === 'string');
+    const outputUrl = runwayOutputUrl(task);
     if (!outputUrl) throw new Error(`${taskLabel} finished without an audio output (task ${taskId}).`);
     recordRunwayTaskUsage(task, 'audio', `${opts?.label || 'Runway speech'} (${text.length} characters)`, () => recordUsage({ provider: 'runway', model, kind: 'audio', units: 1, unitLabel: 'request', note: `${opts?.label || 'Runway speech'} (${text.length} characters)` }));
     return {

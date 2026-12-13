@@ -143,3 +143,51 @@ test('the Video workspace estimate for MiniMax H3 includes its per-image credits
   assert.equal(withImages!.credits, 58);
   assert.ok(withImages!.providerUsd > textOnly!.providerUsd);
 });
+
+test('Kling 3.0 / O3 / 2.5: pixel ratio only on text_to_video, O3 references need a start frame, 2.5 takes 5 or 10 s', () => {
+  const t2v = buildRunwayVideoRequest({ model: 'kling3.0_pro', prompt: 'fly', duration: 5, aspect: '9:16', resolution: '1080p', audio: true });
+  assert.equal(t2v.endpoint, '/text_to_video');
+  assert.equal(t2v.body.ratio, '1080:1920');
+  assert.equal(t2v.body.audio, true);
+  const i2v = buildRunwayVideoRequest({ model: 'kling3.0_standard', prompt: '', duration: 5, aspect: '16:9', resolution: '720p', startImage: URL_A, endImage: URL_B });
+  assert.equal(i2v.endpoint, '/image_to_video');
+  assert.ok(!('ratio' in i2v.body), 'image_to_video follows the start frame');
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling3.0_pro', prompt: 'go', duration: 5, aspect: '16:9', referenceImages: [URL_A] }), /does not take reference images/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'klingO3_pro', prompt: 'go', duration: 5, aspect: '16:9', resolution: '1080p', referenceImages: [URL_A] }), /needs a start frame to use reference images/);
+  const o3 = buildRunwayVideoRequest({ model: 'klingO3_pro', prompt: 'go', duration: 5, aspect: '16:9', resolution: '1080p', startImage: URL_A, referenceImages: [URL_B] });
+  assert.deepEqual(o3.body.references, [{ uri: URL_B }]);
+  assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'kling2.5_turbo_pro', prompt: 'go', duration: 10, aspect: '16:9', resolution: '1080p' }));
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling2.5_turbo_pro', prompt: 'go', duration: 7, aspect: '16:9', resolution: '1080p' }), /5 or 10 seconds|5, 10/);
+});
+
+test('Grok Imagine 1.5 Lite and HappyWan use an auto ratio with a start frame; H3 Max sends no ratio', () => {
+  const lite = buildRunwayVideoRequest({ model: 'grok_imagine_1_5_lite', prompt: '', duration: 4, aspect: '16:9', resolution: '720p', startImage: URL_A });
+  assert.equal(lite.body.ratio, 'auto_720p');
+  const liteText = buildRunwayVideoRequest({ model: 'grok_imagine_1_5_lite', prompt: 'x', duration: 4, aspect: '9:16', resolution: '1080p' });
+  assert.equal(liteText.body.ratio, '1072:1904');
+  const grok = buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 4, aspect: '9:16', resolution: '480p' });
+  assert.equal(grok.body.resolution, '480p');
+  assert.equal(grok.body.ratio, '9:16');
+  const happy = buildRunwayVideoRequest({ model: 'happywan', prompt: 'x', duration: 45, aspect: '16:9', resolution: '1080p', startImage: URL_A });
+  assert.equal(happy.body.ratio, 'auto_1080p');
+  const h3 = buildRunwayVideoRequest({ model: 'h3_max', prompt: 'x', duration: 6, aspect: '16:9', resolution: '480p' });
+  assert.equal(h3.body.resolution, '480p');
+  assert.ok(!('ratio' in h3.body));
+  const gemini = buildRunwayVideoRequest({ model: 'gemini_omni_flash_1.2', prompt: 'x', duration: 3, aspect: '16:9', resolution: '360p' });
+  assert.equal(gemini.body.ratio, '640:360');
+});
+
+test('a start-only model keeps its end frame (Kling 3.0); a choose model drops it in references mode', async () => {
+  const { pickRunwayImages } = await import('./runwayVideoRequest.ts');
+  assert.deepEqual(pickRunwayImages('kling3.0_pro', 'keyframes', { startImage: URL_A, endImage: URL_B }), { startImage: URL_A, endImage: URL_B });
+  assert.deepEqual(pickRunwayImages('kling3.0_pro', 'keyframes', { endImage: URL_B }), { startImage: undefined });
+  assert.deepEqual(pickRunwayImages('seedance2', 'references', { startImage: URL_A, endImage: URL_B, referenceImages: [URL_B] }), { referenceImages: [URL_A, URL_B] });
+});
+
+test('review fixes: Kling prompt minimum, Grok 1.5 references up to 720p', () => {
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling3.0_pro', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p' }), /at least 2 characters/);
+  assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'kling3.0_pro', prompt: '', duration: 5, aspect: '16:9', resolution: '1080p', startImage: URL_A }));
+  assert.throws(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p', referenceImages: [URL_A] }), /reference images up to 720p/);
+  assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '720p', referenceImages: [URL_A] }));
+  assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p', startImage: URL_A }));
+});

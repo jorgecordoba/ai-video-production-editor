@@ -10,7 +10,7 @@ import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
-import { shownRunwayResolution } from '../services/runwayVideoOptions';
+import { runwayReferencesBesideFrames, runwaySettingsProblem, shownRunwayAspectRatio, shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { createShotFilmingGuard, shotAlreadyFilmingMessage } from '../utils/shotFilmingGuard';
@@ -6976,7 +6976,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (filmingModelFlags(model).isKlingFalVideoModel) return settings.klingAspectRatio;
         if (model === 'ltx-2.3-fast' || model === 'ltx-2.3-pro') return settings.ltxAspectRatio;
         if (model === 'p-video') return settings.pVideoAspectRatio;
-        if (isRunwayVideoModel(model)) return settings.runwayAspectRatio;
+        if (isRunwayVideoModel(model)) return shownRunwayAspectRatio(model, settings.runwayAspectRatio);
         return undefined;
     };
     const buildFilmingAspectRatioGuidance = (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
@@ -13145,8 +13145,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     );
     /**
      * The labelled images a reference-capable model receives, in order. Seedance Omni, H3, PixVerse
-     * and Runway in references mode get the start frame as Image 1; Kling 4.0 sends its frames
-     * separately and its references (frames included) are capped at 10.
+     * and Runway in references mode get the start frame as Image 1; Kling 4.0 and O3 send their
+     * frames separately (see runwayReferencesBesideFrames).
      */
     const selectShotFilmingImages = (shot: ShotPrompt, settings: FilmingModelSettings, extra: ShotFilmingReference[] = []): LabelledFilmingImage[] => {
         const flags = filmingModelFlags(settings.videoModel, settings);
@@ -13154,9 +13154,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const startFrameUrl = resolveShotStartFrameUrl(shot);
         const own = resolveShotFilmingReferences(shot);
         const references = [...own, ...extra.filter((ref) => !own.some((item) => item.url === ref.url))];
-        if (settings.videoModel === 'runway-kling4') {
-            const frames = (startFrameUrl ? 1 : 0) + (startFrameUrl && shotSendsEndFrame(shot, settings) ? 1 : 0);
-            return selectFilmingReferenceImages({ references: references.filter((ref) => ref.url !== startFrameUrl), startFrameFirst: false, limit: Math.min(flags.referenceImageLimit, 10 - frames) });
+        const frames = (startFrameUrl ? 1 : 0) + (startFrameUrl && shotSendsEndFrame(shot, settings) ? 1 : 0);
+        const besideFrames = runwayReferencesBesideFrames(settings.videoModel, frames, Boolean(startFrameUrl));
+        if (besideFrames !== null) {
+            return selectFilmingReferenceImages({ references: references.filter((ref) => ref.url !== startFrameUrl), startFrameFirst: false, limit: Math.min(flags.referenceImageLimit, besideFrames) });
         }
         return selectFilmingReferenceImages({ references, startFrameUrl, startFrameFirst: true, limit: flags.referenceImageLimit });
     };
@@ -13287,7 +13288,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
             klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingUseReferenceVideoForO3,
         } = filming;
-        const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, referenceImageLimit } = filmingModelFlags(videoModel, filming);
+        const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, referenceImageLimit, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
         if (requiresShotAudio && !shot.voiceoverUrl) {
             throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || 'This model'} requires a voiceover audio track for shot ${shot.shot}.`);
         }
@@ -13295,13 +13296,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // A references-only burst has no start frame: the reference images carry the scene.
         const referenceImageUrl = resolveShotStartFrameUrl(shot);
         const burstFromReferences = !referenceImageUrl && burstReferences.length > 0;
-        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || (isRunwayVideoModel(videoModel) && referenceImageLimit > 0));
-        if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) && referenceImageLimit === 0) {
+        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || (isRunwayVideoModel(videoModel) && filmsFromReferencesAlone));
+        if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) && !filmsFromReferencesAlone) {
             const message = `Burst Frame for shot ${shot.shot} has no start frame: pick a model that films from references (Seedance 2.5 Omni, MiniMax H3 Reference, PixVerse C1 Reference).`;
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, analysisNotes: [...(s.analysisNotes || []).filter((note) => !note.startsWith('Burst Frame')), message] } : s));
             throw new Error(message);
         }
         if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences) return false;
+        // Before the claim and any paid step (the motion prompt is written with Gemini first).
+        const runwayProblem = runwaySettingsProblem(videoModel, filming.runwayImageMode, filming.runwayResolution as Parameters<typeof runwaySettingsProblem>[2]);
+        if (runwayProblem) throw new Error(`Shot ${shot.shot}: ${runwayProblem} Nothing was sent.`);
 
         // Claimed in the same synchronous step as the check above (nothing is awaited in between).
         if (!shotFilmingGuard.claim(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
@@ -13476,9 +13480,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         // In references mode the start frame becomes the first reference (see pickRunwayImages).
                         referenceImages: labelledPayloads.slice(startFrameAsReference ? 1 : 0),
                         imageMode: filming.runwayImageMode,
-                        aspectRatio: filming.runwayAspectRatio,
+                        aspectRatio: shownRunwayAspectRatio(activeVideoModel, filming.runwayAspectRatio),
                         duration: normalizedDurationSeconds,
-                        settings: { resolution: filming.runwayResolution as Parameters<typeof generateRunwayVideo>[1]['settings']['resolution'], draft: filming.runwayDraft, audio: !burstPrompt && filming.runwayAudio },
+                        settings: { resolution: filming.runwayResolution as Parameters<typeof generateRunwayVideo>[1]['settings']['resolution'], draft: filming.runwayDraft, audio: !burstPrompt && filming.runwayAudio !== false },
                         projectPath,
                         onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                         onTaskStarted,
@@ -20608,7 +20612,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         <select
                                                             key={key}
                                                             title={control.label}
-                                                            value={key === 'runwayResolution' ? shownRunwayResolution(videoModel, String(runwayFilming.runwayResolution)) : String(runwayFilming[key])}
+                                                            value={key === 'runwayResolution' ? shownRunwayResolution(videoModel, String(runwayFilming.runwayResolution)) : key === 'runwayAspectRatio' ? shownRunwayAspectRatio(videoModel, String(runwayFilming.runwayAspectRatio)) : String(runwayFilming[key])}
                                                             onChange={(e) => setRunwayFilming((prev) => ({ ...prev, [key]: e.target.value }))}
                                                             className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                                                         >
@@ -20797,8 +20801,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 const shotFilming = resolveShotFilmingSettings(shot);
                                                 const videoModel = shotFilming.videoModel as FilmingVideoModel;
                                                 const klingUseReferenceVideoForO3 = shotFilming.klingUseReferenceVideoForO3;
-                                                const { isTextOnlyVideoModel, requiresShotAudio, isSeedanceStoryboardPanelModel, referenceImageLimit: shotReferenceLimit } = filmingModelFlags(videoModel, shotFilming);
-                                                const filmsFromReferences = isRunwayVideoModel(videoModel) && shotReferenceLimit > 0;
+                                                const { isTextOnlyVideoModel, requiresShotAudio, isSeedanceStoryboardPanelModel, filmsFromReferencesAlone } = filmingModelFlags(videoModel, shotFilming);
+                                                const filmsFromReferences = isRunwayVideoModel(videoModel) && filmsFromReferencesAlone;
                                                 const needsMotionRef = (
                                                     videoModel === 'kling-v2.6-motion-control'
                                                     || (videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
@@ -21437,7 +21441,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 ];
                                                 const startFrame = resolveShotStartFrameUrl(advancedShot);
                                                 const canFilmAdvanced = canGenerateFilming
-                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.referenceImageLimit > 0) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
                                                     && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl));
                                                 return (
                                                     <ShotAdvancedWindow

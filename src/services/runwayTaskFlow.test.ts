@@ -3,6 +3,7 @@
  * PENDING → RUNNING → SUCCEEDED, THROTTLED, FAILED, HTTP errors and timeouts. Timers are mocked,
  * so the 5 s polling interval costs nothing.
  */
+import { estimateRunwayVideoCost } from './runwayVideoPricing.ts';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -280,7 +281,9 @@ test('usage records what Runway charged when the task reports it, else the price
     const unreported = fakeRunway({});
     mock.method(globalThis, 'fetch', unreported.fetchMock);
     await drive(generateVideoWithRunway(SEEDANCE));
-    assert.deepEqual(records.map(({ model, units, unitLabel }) => ({ model, units, unitLabel })), [{ model: 'seedance2_5:720p', units: 5, unitLabel: 'second' }]);
+    // No charge reported: the estimate in credits (minimums and per-image credits included).
+    const expected = estimateRunwayVideoCost('seedance2_5', '720p', 5)!.credits;
+    assert.deepEqual(records.map(({ model, units, unitLabel }) => ({ model, units, unitLabel })), [{ model: 'credits', units: expected, unitLabel: 'credit' }]);
   } finally {
     unsubscribe();
   }

@@ -33,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 
-import { RUNWAY_VIDEO_SPECS, runwayImageModes, type RunwayImageMode } from './runwayVideoRequest.ts';
+import { RUNWAY_VIDEO_SPECS, runwayImageModes, type RunwayImageMode, type RunwayVideoModel } from './runwayVideoRequest.ts';
 import {
   buildRunwayGenerateInput,
   RUNWAY_API_MODEL,
@@ -42,6 +42,7 @@ import {
   RUNWAY_VIDEO_MODEL_IDS,
   runwayHasAudioToggle,
   runwayHasDraft,
+  runwayReferencesBesideFrames,
   runwayResolutionOptions,
   type RunwayVideoModelId,
 } from './runwayVideoOptions.ts';
@@ -120,7 +121,8 @@ const uiCombinations = (): Combo[] => {
                     const frames = (start ? 1 : 0) + (end ? 1 : 0);
                     // Filming caps: Kling 4.0 counts frames against 10 (ProjectHub selectShotFilmingImages);
                     // in references mode the start frame is one of the `limit` images.
-                    const cap = modelId === 'runway-kling4' ? Math.min(limit, 10 - frames) : mode === 'references' && start ? limit - 1 : limit;
+                    const besideFrames = runwayReferencesBesideFrames(modelId, frames, start);
+                    const cap = besideFrames !== null ? Math.min(limit, besideFrames) : mode === 'references' && start ? limit - 1 : limit;
                     for (const refs of [...new Set([0, Math.min(1, cap), cap])].filter((n) => n >= 0)) {
                       for (const prompt of start ? ['text', 'empty', 'max'] as const : ['text', 'max'] as const) {
                         combos.push({ modelId, aspect, duration, resolution, draft, audio, mode, start, end, refs, prompt });
@@ -204,7 +206,7 @@ test('cross-field rules from the spec descriptions hold for every UI request', (
     const promptImages = Array.isArray(body.promptImage) ? body.promptImage as Array<{ position?: string }> : [];
     const references = Array.isArray(body.references) ? body.references as unknown[] : [];
     if (body.model === 'seedance2_5' && body.draft) check(body.outputFormat === undefined || body.outputFormat === 'mp4', 'R1 draft only supports mp4', combo);
-    if (['seedance2_5', 'hailuo3', 'wan3', 'wan3_prime'].includes(String(body.model))) {
+    if (runwayImageModes(body.model as RunwayVideoModel) === 'choose') {
       const positioned = promptImages.filter((image) => image.position).length;
       check(positioned === 0 || positioned === promptImages.length, 'R2 keyframes and references mixed in promptImage', combo);
       check(!(body.promptImage && references.length > 0), 'R2 keyframes sent together with references', combo);
@@ -216,13 +218,16 @@ test('cross-field rules from the spec descriptions hold for every UI request', (
     if ((body.model === 'wan3' || body.model === 'wan3_prime') && endpoint === '/image_to_video') {
       check(String(body.ratio).startsWith('auto_'), 'R4 keyframe request without auto_* ratio', combo);
     }
-    if (body.model === 'kling_4') {
+    if (body.model === 'kling_4' || body.model === 'kling_4_flash') {
       const frames = body.promptImage ? (Array.isArray(body.promptImage) ? promptImages.length : 1) : 0;
       check(frames + references.length <= 10, 'R5 more than 10 images, frames included', combo);
     }
+    if (String(body.model).startsWith('klingO3_')) check(references.length === 0 || Boolean(body.promptImage), 'R11 Kling O3 references without a start frame', combo);
     if (body.model === 'gen4.5' && Array.isArray(body.promptImage)) {
       check(promptImages.length === 1 && promptImages[0].position === 'first', 'R6 gen4.5 takes only a first frame', combo);
     }
+    if (body.model === 'grok_imagine_1_5' && references.length > 0) check(body.resolution !== '1080p', 'R12 Grok Imagine 1.5 references above 720p', combo);
+    if (String(body.model).startsWith('kling') && body.promptText !== undefined) check(String(body.promptText).length >= 2, 'R13 Kling prompt shorter than 2 characters', combo);
     check(body.referenceAudio === undefined, 'R7 reference audio sent', combo);
     check(Number.isInteger(body.duration), 'R8 duration is not a whole number of seconds', combo);
   }

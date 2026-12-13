@@ -3,7 +3,7 @@ import type { GenerationCostEstimate } from '../utils/generationPricing';
 import { collectMediaIntoProject } from './projectService.ts';
 import { collectRunwayTask, enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService.ts';
 import { estimateRunwayVideoCost, runwayVideoCostDetail } from './runwayVideoPricing.ts';
-import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions.ts';
+import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasAudioToggle, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions.ts';
 
 // The model tables and option helpers live in runwayVideoOptions.ts (pure, used by the contract tests).
 export * from './runwayVideoOptions.ts';
@@ -20,6 +20,8 @@ export const estimateRunwayCost = (modelId: RunwayVideoModelId, settings: Runway
   estimateRunwayVideoCost(RUNWAY_API_MODEL[modelId], effectiveRunwayResolution(modelId, settings.resolution), seconds, {
     draft: runwayHasDraft(modelId) && settings.draft,
     imageCount,
+    // Same default as the request builder (audio on unless switched off).
+    audio: runwayHasAudioToggle(modelId) ? settings.audio !== false : undefined,
   });
 
 export const runwayCostDetail = (modelId: RunwayVideoModelId, settings: RunwayVideoSettings, unitSummary: string) =>

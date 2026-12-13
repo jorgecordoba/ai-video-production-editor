@@ -36,6 +36,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
   - UI: `src/components/ModelPicker.tsx` (dropdown with chips), `HostGroupedSelect.tsx` (native select), `filming/VideoModelPicker.tsx` (wrapper), and the `hostGroup` prop of `imageGen/ImageModelPicker.tsx`.
   - Auto picks only runnable models everywhere. Generation stops with "… cannot run: reason. Nothing was sent." before any paid step (Filming, Video, Images, Concept, Storyboard, Marketing).
   - When adding a model id to a workspace, add it to the host sets in `videoModelHosts.ts` / `imageModelHosts.ts`; an unknown id falls back to Replicate (video) or the Gemini route (image).
+- **Runway video models:** 24 text/image-to-video models (all of Runway's with a published price, except Kling 4.0 4K). One spec per API model in `src/services/runwayVideoRequest.ts` (`RUNWAY_VIDEO_SPECS`), prices in `runwayVideoPricing.ts`, app ids, hints, aspects and durations in the single table `RUNWAY_MODEL_TABLE` of `runwayVideoOptions.ts`. Filming (`filmingShotSettings.ts`) and the Video workspace derive everything from those; adding a model = spec + price + one table row, and `runwayContract.test.ts` validates every UI combination against the vendored OpenAPI spec.
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
@@ -44,7 +45,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere (in the release notes). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
+1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models (both in the release notes; Runway leftovers in item 5). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -60,7 +61,11 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - After pressing "Connect" again, the agents work.
    - A Codex script turn leaves nothing new in `~/.codex/sessions`.
 4. Publish the release: on GitHub, open Actions → "Fork Release" → Run workflow with the chosen version (tick pre-release for a beta). The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
-5. Later or optional, when the user asks:
+5. Runway, pending (the user chose to leave them for later, 2026-12-13):
+   - **Not offered until Runway publishes a price:** MiniMax H3 High-speed (`hailuo3_highspeed`), MiniMax H3 Lite (`hailuo3_lite`), Kling 4.0 at 4K.
+   - **B, video-to-video:** Aleph 2 and the edit/extend/reference-video modes (`/video_to_video` and the models' video inputs).
+   - **C, other Runway endpoints:** image models (text/image to image), upscale, HDR beyond Ruby, Act-Two (character performance), avatars, audio (sound effects, voice isolation/dubbing beyond today's TTS and voices) and 3D.
+6. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace
      - SoundBrowser

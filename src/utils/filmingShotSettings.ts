@@ -5,6 +5,8 @@
  */
 
 import { isGeminiVeoModel } from './geminiVeo.ts';
+import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
+import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
 
 export type FilmingModelSettings = {
   videoModel: string;
@@ -66,8 +68,12 @@ export const pruneFilmingOverride = (base: FilmingModelSettings, override: ShotF
   return Object.keys(pruned).length > 0 ? (pruned as ShotFilmingOverride) : undefined;
 };
 
-export const RUNWAY_FILMING_MODEL_IDS = ['runway-gen45', 'runway-seedance25', 'runway-kling4', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime'] as const;
-const isRunwayFilmingModel = (model: string) => (RUNWAY_FILMING_MODEL_IDS as readonly string[]).includes(model);
+export const RUNWAY_FILMING_MODEL_IDS = RUNWAY_VIDEO_MODEL_IDS;
+const isRunwayFilmingModel = (model: string): model is typeof RUNWAY_VIDEO_MODEL_IDS[number] => (RUNWAY_FILMING_MODEL_IDS as readonly string[]).includes(model);
+const runwaySpec = (model: typeof RUNWAY_VIDEO_MODEL_IDS[number]) => RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[model]];
+
+/** Filming sends at most this many references to a Runway model (the shot's reference picker caps at 9). */
+const RUNWAY_FILMING_REFERENCE_CAP = 9;
 
 /** Models that take reference images (cast, location, props) as separate inputs in Filming. */
 const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
@@ -75,21 +81,19 @@ const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
   'seedance-2.5-omni-fal': 9,
   'minimax-h3-reference-fal': 9,
   'pixverse-c1-reference-fal': 4,
-  'runway-seedance25': 9,
-  'runway-kling4': 9,
-  'runway-hailuo3': 9,
-  'runway-wan3': 9,
-  'runway-wan3-prime': 9,
+  ...Object.fromEntries(RUNWAY_FILMING_MODEL_IDS
+    .filter((model) => runwaySpec(model).maxReferences > 0)
+    .map((model) => [model, Math.min(RUNWAY_FILMING_REFERENCE_CAP, runwaySpec(model).maxReferences)])),
 };
 
 /** Models whose request carries an end frame. */
 const END_FRAME_MODELS = new Set([
   'seedance-2.0-fal', 'seedance-2.5-i2v-fal', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2',
-  'runway-seedance25', 'runway-kling4', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime',
+  ...RUNWAY_FILMING_MODEL_IDS.filter((model) => runwaySpec(model).endFrame),
 ]);
 
-/** Runway models that take keyframes OR references (Kling 4.0 takes both, Gen-4.5 a start frame only). */
-const RUNWAY_CHOOSE_MODE = new Set(['runway-seedance25', 'runway-hailuo3', 'runway-wan3', 'runway-wan3-prime']);
+/** Runway models that take keyframes OR references (Kling 4.0 and O3 take both, Gen-4.5 a start frame only). */
+const RUNWAY_CHOOSE_MODE = new Set<string>(RUNWAY_FILMING_MODEL_IDS.filter((model) => runwayImageModes(RUNWAY_API_MODEL[model]) === 'choose'));
 
 export type FilmingModelFlags = {
   isKlingFalVideoModel: boolean;
@@ -107,6 +111,8 @@ export type FilmingModelFlags = {
   usesStartFrame: boolean;
   /** Runway models that make the user pick keyframes or references. */
   runwayChoosesImageMode: boolean;
+  /** Can film from reference images with no start frame (Kling O3 needs a start frame for them). */
+  filmsFromReferencesAlone: boolean;
 };
 
 export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSettings, 'runwayImageMode'>): FilmingModelFlags => {
@@ -114,6 +120,7 @@ export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSet
   const runwayChoosesImageMode = RUNWAY_CHOOSE_MODE.has(model);
   const runwayReferences = runwayChoosesImageMode && settings?.runwayImageMode === 'references';
   const runwayKeyframes = runwayChoosesImageMode && !runwayReferences;
+  const referenceImageLimit = runwayKeyframes ? 0 : REFERENCE_IMAGE_LIMITS[model] || 0;
   const isTextOnlyVideoModel = model === 'grok-imagine-video' || model === 'seedance-2.5-t2v-fal' || model === 'kling-v3-pro-t2v-fal' || model === 'wan-2.7-t2v-fal' || model === 'p-video';
   return {
     isKlingFalVideoModel: model === 'kling-o3-pro-fal' || model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal',
@@ -123,10 +130,11 @@ export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSet
     requiresShotAudio: model === 'aurora-fal' || model === 'ltx-audio-to-video',
     isSeedanceStoryboardPanelModel: model === 'seedance-1.5-pro' || model === 'seedance-2.0-fal' || model === 'seedance-2.5-i2v-fal',
     isRunway,
-    referenceImageLimit: runwayKeyframes ? 0 : REFERENCE_IMAGE_LIMITS[model] || 0,
+    referenceImageLimit,
     usesEndFrame: END_FRAME_MODELS.has(model) && !runwayReferences,
     usesStartFrame: !isTextOnlyVideoModel && !runwayReferences,
     runwayChoosesImageMode,
+    filmsFromReferencesAlone: referenceImageLimit > 0 && !(isRunway && runwaySpec(model).referencesNeedStart),
   };
 };
 
@@ -178,14 +186,14 @@ export const filmingSettingControls = (model: string, runwayResolutions: string[
     { key: 'veoBindConceptElements', label: 'Add Concept names as elements', type: 'toggle' },
   ];
   if (isRunwayFilmingModel(model)) {
-    const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16']) }];
+    const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(RUNWAY_ASPECT_RATIOS[model]) }];
     if (runwayResolutions.length > 1) controls.push({ key: 'runwayResolution', label: 'Resolution', type: 'select', options: opts(runwayResolutions, (value) => String(value).replace(/k$/, 'K')) });
     if (RUNWAY_CHOOSE_MODE.has(model)) controls.push({ key: 'runwayImageMode', label: 'Images', type: 'select', options: [
-      { value: 'keyframes', label: 'Keyframes: start and end frame' },
+      { value: 'keyframes', label: runwaySpec(model).endFrame ? 'Keyframes: start and end frame' : 'Keyframes: start frame' },
       { value: 'references', label: 'References: cast, location and prop images' },
     ] });
-    if (model === 'runway-seedance25' || model === 'runway-wan3' || model === 'runway-wan3-prime') controls.push({ key: 'runwayAudio', label: 'Generate audio', type: 'toggle' });
-    if (model === 'runway-seedance25') controls.push({ key: 'runwayDraft', label: 'Draft: 480p preview, upscale to 1080p later', type: 'toggle' });
+    if (runwayHasAudioToggle(model)) controls.push({ key: 'runwayAudio', label: 'Generate audio', type: 'toggle' });
+    if (runwayHasDraft(model)) controls.push({ key: 'runwayDraft', label: 'Draft: 480p preview, upscale to 1080p later', type: 'toggle' });
     return controls;
   }
   return [];
@@ -215,10 +223,10 @@ export const filmingBlocker = (input: {
   const flags = filmingModelFlags(model, settings);
   if (flags.requiresShotAudio && !input.hasVoiceover) return `${modelLabel} needs a voiceover audio track`;
   const burstFromReferences = !input.hasStartFrame && input.burstReferenceCount > 0;
-  if (burstFromReferences && !input.burstReferenceModels.includes(model) && flags.referenceImageLimit === 0) {
+  if (burstFromReferences && !input.burstReferenceModels.includes(model) && !flags.filmsFromReferencesAlone) {
     return `its Burst Frame has no start frame and ${modelLabel} cannot film from references`;
   }
-  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.referenceImageLimit > 0));
+  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.filmsFromReferencesAlone));
   if (needsFrame && !input.hasStartFrame && !burstFromReferences) return 'no storyboard or start frame';
   const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);
   if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;

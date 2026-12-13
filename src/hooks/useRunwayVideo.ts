@@ -13,6 +13,7 @@ import {
   estimateRunwayCost,
   generateRunwayVideo,
   isRunwayVideoModel,
+  runwayBothImagesHint,
   runwayCostDetail,
   runwayHasAudioToggle,
   runwayHasDraft,
@@ -31,10 +32,14 @@ export const useRunwayImageMode = (modelId: string) => {
   return {
     mode,
     setMode,
-    /** 'start-only', 'choose' (keyframes or references) or 'both' (Kling 4.0); null for other models. */
+    /** 'start-only', 'choose' (keyframes or references) or 'both' (Kling 4.0, 4.0 Flash, O3); null for other models. */
     modes: model ? runwayImageModes(model) : null,
     usesEndFrame: model ? runwayUsesEndFrame(model, mode) : false,
     usesReferences: model ? runwayUsesReferences(model, mode) : false,
+    /** The sentence shown for 'both' models (what they take together); null otherwise. */
+    bothHint: runwayBothImagesHint(modelId),
+    /** Does keyframes mode take an end frame (Grok Imagine 1.5 takes a start frame only)? */
+    keyframesTakeEnd: model ? runwayUsesEndFrame(model, 'keyframes') : false,
   };
 };
 

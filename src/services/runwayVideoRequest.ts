@@ -3,12 +3,19 @@
  * one shape per model. Pure: no fetch, no storage, so it can be unit tested.
  *
  * Field names, limits and enums follow https://docs.dev.runwayml.com/openapi.json as read on
- * 2026-12-08. Re-check the spec when Runway changes a model.
+ * 2026-12-08 (the 2026-12-13 additions: the vendored spec of 2026-12-09). Re-check the spec when
+ * Runway changes a model.
  */
 
-export type RunwayVideoModel = 'gen4.5' | 'seedance2_5' | 'kling_4' | 'hailuo3' | 'wan3' | 'wan3_prime';
+export type RunwayVideoModel =
+  | 'gen4.5' | 'seedance2_5' | 'kling_4' | 'hailuo3' | 'wan3' | 'wan3_prime'
+  | 'gemini_omni_flash_1.2'
+  | 'kling_4_flash' | 'kling3.0_standard' | 'kling3.0_pro' | 'kling3.0_4k'
+  | 'klingO3_standard' | 'klingO3_pro' | 'klingO3_4k' | 'kling2.5_turbo_pro'
+  | 'seedance2' | 'seedance2_fast' | 'seedance2_mini' | 'seedance2_5_flash'
+  | 'h3_max' | 'happywan' | 'happywan_prime' | 'grok_imagine_1_5' | 'grok_imagine_1_5_lite';
 export type RunwayAspect = '16:9' | '9:16';
-export type RunwayResolution = '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
+export type RunwayResolution = '360p' | '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
 /** An https URL, a data:image URI, or raw base64 with its MIME type. */
 export type RunwayImageInput = string | { base64: string; mimeType: string };
 
@@ -17,9 +24,13 @@ type Pixels = Record<RunwayAspect, string>;
 export type RunwayVideoSpec = {
   label: string;
   promptMax: number;
+  /** Shortest prompt Runway accepts when one is sent (Kling 3.0, O3 and 2.5 Turbo: 2). */
+  promptMin?: number;
   /** Image-to-video accepts an empty prompt. Text-to-video always needs one. */
   promptOptionalWithImage: boolean;
   duration: { min: number; max: number };
+  /** Only these whole seconds (Kling 2.5 Turbo: 5 or 10). */
+  durationValues?: number[];
   resolutions: RunwayResolution[];
   defaultResolution: RunwayResolution;
   endFrame: boolean;
@@ -29,6 +40,10 @@ export type RunwayVideoSpec = {
   referencesIncludeFrames?: boolean;
   /** A start frame and reference images in the same request. */
   framesWithReferences: boolean;
+  /** Reference images only with a start frame (Kling O3: text_to_video has no `references`). */
+  referencesNeedStart?: boolean;
+  /** Highest resolution when reference images are sent (Grok Imagine 1.5: 720p). */
+  referencesMaxResolution?: RunwayResolution;
   /** 'toggle': `audio` field; 'always': audio is generated with no switch; 'none': no audio. */
   audio: 'toggle' | 'always' | 'none';
   draft?: boolean;
@@ -68,6 +83,99 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
+  'gemini_omni_flash_1.2': {
+    label: 'Runway Gemini Omni Flash 1.2', promptMax: 4000, promptOptionalWithImage: false,
+    duration: { min: 3, max: 15 }, resolutions: ['360p', '720p', '1080p', '4k'], defaultResolution: '720p',
+    // References exist only on text_to_video, so they are the "references" mode.
+    endFrame: true, maxReferences: 5, framesWithReferences: false, audio: 'none',
+  },
+  kling_4_flash: {
+    label: 'Runway Kling 4.0 Flash', promptMax: 26000, promptOptionalWithImage: true,
+    duration: { min: 3, max: 20 }, resolutions: ['720p'], defaultResolution: '720p',
+    // Same cap as Kling 4.0, counted with the start frame to be safe (the spec gives only maxItems 10).
+    endFrame: false, maxReferences: 10, referencesIncludeFrames: true, framesWithReferences: true, audio: 'always',
+  },
+  'kling3.0_standard': {
+    label: 'Runway Kling 3.0 Standard', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['720p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 0, framesWithReferences: false, audio: 'toggle',
+  },
+  'kling3.0_pro': {
+    label: 'Runway Kling 3.0 Pro', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['1080p'], defaultResolution: '1080p',
+    endFrame: true, maxReferences: 0, framesWithReferences: false, audio: 'toggle',
+  },
+  'kling3.0_4k': {
+    label: 'Runway Kling 3.0 4K', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['4k'], defaultResolution: '4k',
+    endFrame: true, maxReferences: 0, framesWithReferences: false, audio: 'toggle',
+  },
+  klingO3_standard: {
+    label: 'Runway Kling O3 Standard', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['720p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+  },
+  klingO3_pro: {
+    label: 'Runway Kling O3 Pro', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['1080p'], defaultResolution: '1080p',
+    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+  },
+  klingO3_4k: {
+    label: 'Runway Kling O3 4K', promptMax: 2500, promptMin: 2, promptOptionalWithImage: true,
+    duration: { min: 3, max: 15 }, resolutions: ['4k'], defaultResolution: '4k',
+    endFrame: true, maxReferences: 7, framesWithReferences: true, referencesNeedStart: true, audio: 'toggle',
+  },
+  'kling2.5_turbo_pro': {
+    label: 'Runway Kling 2.5 Turbo Pro', promptMax: 2500, promptMin: 2, promptOptionalWithImage: false,
+    duration: { min: 5, max: 10 }, durationValues: [5, 10], resolutions: ['1080p'], defaultResolution: '1080p',
+    endFrame: true, maxReferences: 0, framesWithReferences: false, audio: 'none',
+  },
+  seedance2: {
+    label: 'Runway Seedance 2.0', promptMax: 10000, promptOptionalWithImage: true,
+    duration: { min: 4, max: 15 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+  },
+  seedance2_fast: {
+    label: 'Runway Seedance 2.0 Fast', promptMax: 10000, promptOptionalWithImage: true,
+    duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+  },
+  seedance2_mini: {
+    label: 'Runway Seedance 2.0 Mini', promptMax: 10000, promptOptionalWithImage: true,
+    duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+  },
+  seedance2_5_flash: {
+    label: 'Runway Seedance 2.5 Flash', promptMax: 15000, promptOptionalWithImage: true,
+    duration: { min: 4, max: 30 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+  },
+  h3_max: {
+    label: 'Runway MiniMax H3 Max', promptMax: 6000, promptOptionalWithImage: false,
+    duration: { min: 5, max: 15 }, resolutions: ['480p', '768p'], defaultResolution: '768p',
+    endFrame: true, maxReferences: 0, framesWithReferences: false, audio: 'always',
+  },
+  happywan: {
+    label: 'Runway HappyWan', promptMax: 25000, promptOptionalWithImage: false,
+    duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+  },
+  happywan_prime: {
+    label: 'Runway HappyWan Prime', promptMax: 25000, promptOptionalWithImage: false,
+    duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+  },
+  grok_imagine_1_5: {
+    label: 'Runway Grok Imagine 1.5', promptMax: 2500, promptOptionalWithImage: true,
+    duration: { min: 1, max: 15 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
+    // References exist only on text_to_video, so they are the "references" mode, capped at 720p.
+    endFrame: false, maxReferences: 7, framesWithReferences: false, referencesMaxResolution: '720p', audio: 'always',
+  },
+  grok_imagine_1_5_lite: {
+    label: 'Runway Grok Imagine 1.5 Lite', promptMax: 2500, promptOptionalWithImage: true,
+    duration: { min: 1, max: 15 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
+    endFrame: false, maxReferences: 0, framesWithReferences: false, audio: 'none',
+  },
 };
 
 export const isRunwayApiVideoModel = (value: unknown): value is RunwayVideoModel =>
@@ -83,6 +191,24 @@ const KLING_PIXELS: Partial<Record<RunwayResolution, Pixels>> = {
   '720p': { '16:9': '1280:720', '9:16': '720:1280' },
   '1080p': { '16:9': '1920:1080', '9:16': '1080:1920' },
   '4k': { '16:9': '3840:2160', '9:16': '2160:3840' },
+};
+/** Seedance 2.0 (all variants) uses 864:496 at 480p; 2.5 uses 854:480. */
+const SEEDANCE2_PIXELS: Partial<Record<RunwayResolution, Pixels>> = {
+  '480p': { '16:9': '864:496', '9:16': '496:864' },
+  '720p': { '16:9': '1280:720', '9:16': '720:1280' },
+  '1080p': { '16:9': '1920:1080', '9:16': '1080:1920' },
+  '4k': { '16:9': '3840:2160', '9:16': '2160:3840' },
+};
+const GEMINI_OMNI_PIXELS: Partial<Record<RunwayResolution, Pixels>> = {
+  '360p': { '16:9': '640:360', '9:16': '360:640' },
+  '720p': { '16:9': '1280:720', '9:16': '720:1280' },
+  '1080p': { '16:9': '1920:1080', '9:16': '1080:1920' },
+  '4k': { '16:9': '3840:2160', '9:16': '2160:3840' },
+};
+const GROK_LITE_PIXELS: Partial<Record<RunwayResolution, Pixels>> = {
+  '480p': { '16:9': '848:480', '9:16': '480:848' },
+  '720p': { '16:9': '1280:720', '9:16': '720:1280' },
+  '1080p': { '16:9': '1904:1072', '9:16': '1072:1904' },
 };
 const WAN_PIXELS: Partial<Record<RunwayResolution, Pixels>> = {
   '480p': { '16:9': '832:480', '9:16': '480:832' },
@@ -156,9 +282,13 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   const hasStart = Boolean(input.startImage);
   if (prompt.length > spec.promptMax) throw new Error(`${label} prompts are limited to ${spec.promptMax} characters.`);
   if (!prompt && !(hasStart && spec.promptOptionalWithImage)) throw new Error(`${label} needs a prompt.`);
+  if (prompt && spec.promptMin && prompt.length < spec.promptMin) throw new Error(`${label} prompts need at least ${spec.promptMin} characters.`);
 
   if (!Number.isInteger(input.duration) || input.duration < spec.duration.min || input.duration > spec.duration.max) {
     throw new Error(`${label} duration must be ${spec.duration.min}–${spec.duration.max} seconds.`);
+  }
+  if (spec.durationValues && !spec.durationValues.includes(input.duration)) {
+    throw new Error(`${label} duration must be ${spec.durationValues.join(' or ')} seconds.`);
   }
 
   const requested = input.resolution || spec.defaultResolution;
@@ -171,6 +301,13 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 
   const references = (input.referenceImages || []).map((image, index) => ({ uri: toRunwayImageUri(image, `reference image ${index + 1}`) }));
   if (references.length > 0 && spec.maxReferences === 0) throw new Error(`${label} does not take reference images.`);
+  if (references.length > 0 && !hasStart && spec.referencesNeedStart) {
+    throw new Error(`${label} needs a start frame to use reference images.`);
+  }
+  const maxWithReferences = spec.referencesMaxResolution;
+  if (references.length > 0 && maxWithReferences && spec.resolutions.indexOf(resolution) > spec.resolutions.indexOf(maxWithReferences)) {
+    throw new Error(`${label} takes reference images up to ${maxWithReferences}. Pick 720p or lower, or switch to keyframes.`);
+  }
   if (references.length > 0 && hasStart && !spec.framesWithReferences) {
     throw new Error(`${label} can't combine a start frame with reference images. Send one or the other.`);
   }
@@ -218,6 +355,46 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
       // Keyframe requests must use auto_*; the aspect ratio follows the first frame.
       body.ratio = start ? `auto_${resolution}` : pixelRatio(WAN_PIXELS, resolution, input.aspect);
       break;
+    case 'happywan':
+    case 'happywan_prime':
+      // auto_* follows the framing of the keyframes, like WAN 3.0.
+      body.ratio = start ? `auto_${resolution}` : pixelRatio(SEEDANCE_PIXELS, resolution, input.aspect);
+      break;
+    case 'gemini_omni_flash_1.2':
+      body.ratio = pixelRatio(GEMINI_OMNI_PIXELS, resolution, input.aspect);
+      break;
+    case 'kling_4_flash':
+      body.ratio = start ? 'auto_720p' : pixelRatio(KLING_PIXELS, '720p', input.aspect);
+      break;
+    case 'kling3.0_standard':
+    case 'kling3.0_pro':
+    case 'kling3.0_4k':
+    case 'klingO3_standard':
+    case 'klingO3_pro':
+    case 'klingO3_4k':
+    case 'kling2.5_turbo_pro':
+      // Each tier has one size; image_to_video follows the first frame's framing.
+      if (!start) body.ratio = pixelRatio(KLING_PIXELS, resolution, input.aspect);
+      break;
+    case 'seedance2':
+    case 'seedance2_fast':
+    case 'seedance2_mini':
+      body.ratio = pixelRatio(SEEDANCE2_PIXELS, resolution, input.aspect);
+      break;
+    case 'seedance2_5_flash':
+      body.ratio = pixelRatio(SEEDANCE_PIXELS, resolution, input.aspect);
+      break;
+    case 'h3_max':
+      // No ratio field: the framing follows the first frame (16:9 for text only).
+      body.resolution = resolution;
+      break;
+    case 'grok_imagine_1_5':
+      body.resolution = resolution;
+      if (!start) body.ratio = input.aspect;
+      break;
+    case 'grok_imagine_1_5_lite':
+      body.ratio = start ? `auto_${resolution}` : pixelRatio(GROK_LITE_PIXELS, resolution, input.aspect);
+      break;
   }
 
   if (spec.audio === 'toggle') body.audio = input.audio ?? true;
@@ -226,13 +403,19 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   return { endpoint, body, resolution };
 };
 
-/** Key for usage records and pricing: the model, plus the resolution where it changes the rate. */
-export const runwayUsageModelKey = (model: RunwayVideoModel, resolution: RunwayResolution) =>
-  model === 'gen4.5' ? model : `${model}:${resolution}`;
+/** Models whose rate depends on the audio switch (Kling 3.0 Standard and Pro). */
+export const RUNWAY_AUDIO_PRICED_MODELS: ReadonlySet<RunwayVideoModel> = new Set(['kling3.0_standard', 'kling3.0_pro']);
+
+/**
+ * Key for usage records and pricing: the model, plus the resolution where it changes the rate,
+ * plus `:audio` for the models whose audio switch changes the rate.
+ */
+export const runwayUsageModelKey = (model: RunwayVideoModel, resolution: RunwayResolution, audio?: boolean) =>
+  model === 'gen4.5' ? model : `${model}:${resolution}${audio && RUNWAY_AUDIO_PRICED_MODELS.has(model) ? ':audio' : ''}`;
 
 /**
  * How a model uses images:
- * - 'start-only': a start frame only (Gen-4.5).
+ * - 'start-only': a start frame (and an end frame where the model takes one), no references.
  * - 'choose': keyframes (start and optional end frame) OR reference images, never both in one
  *   request (Seedance 2.5, MiniMax H3, WAN 3.0): Runway's docs say "the two modes cannot be mixed".
  * - 'both': keyframes and reference images together (Kling 4.0).
@@ -249,7 +432,7 @@ export const runwayImageModes = (model: RunwayVideoModel): RunwayImageModes => {
 /** Is an end frame used for this model in this mode? */
 export const runwayUsesEndFrame = (model: RunwayVideoModel, mode: RunwayImageMode) => {
   const modes = runwayImageModes(model);
-  return RUNWAY_VIDEO_SPECS[model].endFrame && (modes === 'both' || (modes === 'choose' && mode === 'keyframes'));
+  return RUNWAY_VIDEO_SPECS[model].endFrame && (modes !== 'choose' || mode === 'keyframes');
 };
 
 /** Are reference images used for this model in this mode? */
@@ -274,7 +457,7 @@ export const pickRunwayImages = (
   const references = (images.referenceImages || []).filter((image) => !start || !sameImage(image, start));
   const endImage = runwayUsesEndFrame(model, mode) ? images.endImage : undefined;
   const modes = runwayImageModes(model);
-  if (modes === 'start-only') return { startImage: start };
+  if (modes === 'start-only') return start && endImage ? { startImage: start, endImage } : { startImage: start };
   if (modes === 'both') return { startImage: start, endImage: start ? endImage : undefined, referenceImages: references };
   if (mode === 'keyframes') return { startImage: start, endImage: start ? endImage : undefined };
   return { referenceImages: start ? [start, ...references] : references };

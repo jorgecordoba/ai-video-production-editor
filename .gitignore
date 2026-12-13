@@ -54,3 +54,4 @@ matchering/
 *.sw?
 .gemini
 src/assets/videos/
+test-results/

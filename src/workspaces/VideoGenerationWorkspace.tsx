@@ -3,7 +3,7 @@ import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, S
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
-import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptions } from '../components/RunwayVideoControls';
 import { ModelPicker, type ModelPickerOption } from '../components/ModelPicker';
@@ -759,6 +759,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     hasEnd: Boolean(endFrameFile || endFrameUrl),
     referenceCount: storyboardReferenceAssets.filter((item) => item.url && item.url !== (referencePreviewUrl || referenceUrl)).length,
   };
+  // At most 9 storyboard references; Runway models allow fewer for some modes and frames.
+  const storyboardReferenceCap = Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
@@ -1143,6 +1145,15 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus(`${modelOption.label} requires a reference image.`);
       return;
     }
+    const runwayProblem = runwaySettingsProblem(modelId, runwayImages.mode, runway.resolution);
+    if (runwayProblem) {
+      setStatus(`${runwayProblem} Nothing was sent.`);
+      return;
+    }
+    if (runwayImages.usesReferences && runwayPickedImages.referenceCount > storyboardReferenceCap) {
+      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'} here${hasStartFrame ? ' next to the start frame' : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
+      return;
+    }
     if (isSeedanceI2V(modelId) && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
       setStatus('Seedance 2.0 I2V requires a start frame or storyboard references.');
       return;
@@ -1295,15 +1306,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       // Per-model shaping happens last, once the model is known (see PromptPreview under the prompt box).
       const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || seedanceStoryboardReference), durationSeconds: normalizedDurationSeconds });
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
-      switch (resolvedModelId) {
-        case 'runway-gen45':
-        case 'runway-seedance25':
-        case 'runway-kling4':
-        case 'runway-hailuo3':
-        case 'runway-wan3':
-        case 'runway-wan3-prime':
-          item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, aspectRatio, duration: normalizedDurationSeconds });
-          break;
+      if (isRunwayVideoModel(resolvedModelId)) {
+        item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, aspectRatio, duration: normalizedDurationSeconds });
+      } else switch (resolvedModelId) {
         case 'veo-fast':
           item = await generateVideoWithVeo(
             shapedPrompt,
@@ -1799,7 +1804,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       },
       add_storyboard_reference: (args) => {
         const asset = libraryRef(args.mediaId);
-        setStoryboardReferenceAssets((prev) => (prev.some((item) => item.id === asset.id) ? prev : [...prev, asset].slice(0, 9)));
+        // Refuse when full; never drop references already picked.
+        setStoryboardReferenceAssets((prev) => (prev.some((item) => item.id === asset.id) || prev.length >= storyboardReferenceCap ? prev : [...prev, asset]));
       },
       remove_storyboard_reference: (args) => setStoryboardReferenceAssets((prev) => prev.filter((item) => item.id !== args.mediaId)),
       add_element_reference: (args) => {
@@ -2177,7 +2183,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               <div className="app-panel p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Storyboard References</div>
-                  <span className="text-[10px] text-gray-500">{storyboardReferenceAssets.length}/9</span>
+                  <span className="text-[10px] text-gray-500">{storyboardReferenceAssets.length}/{storyboardReferenceCap}</span>
                 </div>
                 <p className="text-[11px] text-gray-500">
                   {usesStoryboardCollageFallback
@@ -2820,7 +2826,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                                   if (alreadySelected) {
                                     return prev.filter((entry) => entry.url !== asset.url);
                                   }
-                                  if (prev.length >= 9) return prev;
+                                  if (prev.length >= storyboardReferenceCap) return prev;
                                   return [...prev, {
                                     id: `${asset.id}-storyboard-${Date.now()}`,
                                     name: asset.name,
@@ -2828,7 +2834,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                                   }];
                                 });
                               }}
-                              disabled={!storyboardReferenceAssets.some((entry) => entry.url === asset.url) && storyboardReferenceAssets.length >= 9}
+                              disabled={!storyboardReferenceAssets.some((entry) => entry.url === asset.url) && storyboardReferenceAssets.length >= storyboardReferenceCap}
                             >
                               {storyboardReferenceAssets.some((entry) => entry.url === asset.url)
                                 ? 'Remove Storyboard'
