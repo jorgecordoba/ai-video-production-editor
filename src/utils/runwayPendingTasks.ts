@@ -163,6 +163,10 @@ export const withoutPendingTask = (tasks: RunwayPendingTask[], taskId: string) =
  * task on another shot than the current state does (undoing a merge moved it onto the kept shot),
  * it goes back to the shot the restored state has it on; before, both shots held it and collecting
  * it twice recorded the cost twice.
+ *
+ * A shot holding a pending task that the restored state does not have at all (undoing past the
+ * shot's creation) stays, in shot-number order, with its tasks: before, the paid task was dropped
+ * and could no longer be collected (review 6, M5).
  */
 export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): ShotPrompt[] => {
   const current = new Map(from.map((shot) => [shot.shot, shot.runwayPendingTasks]));
@@ -196,7 +200,17 @@ export const carryRunwayPendingTasks = (from: ShotPrompt[], to: ShotPrompt[]): S
     const { runwayPendingTasks: _old, ...rest } = shot;
     return tasks.length ? { ...rest, runwayPendingTasks: tasks } : rest;
   });
-  return changed ? next : to;
+  const restoredNumbers = new Set(to.map((shot) => shot.shot));
+  const kept = from.filter((shot) => !restoredNumbers.has(shot.shot)
+    && shot.runwayPendingTasks?.some((task) => !restoredHolder.has(task.taskId)));
+  if (!kept.length) return changed ? next : to;
+  const withKept: ShotPrompt[] = [...next] as ShotPrompt[];
+  for (const shot of kept) {
+    const tasks = shot.runwayPendingTasks!.filter((task) => !restoredHolder.has(task.taskId));
+    const at = withKept.findIndex((entry) => entry.shot > shot.shot);
+    withKept.splice(at < 0 ? withKept.length : at, 0, { ...shot, runwayPendingTasks: tasks });
+  }
+  return withKept;
 };
 
 /** A Runway video (take) already paid for on this shot and not collected yet. */

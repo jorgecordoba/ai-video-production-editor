@@ -326,3 +326,18 @@ test('replacing shots: busy shots stop it, uncollected paid tasks are counted un
   assert.match(replacedShotsPendingWarning(2), /2 tasks not collected \(already paid\)/);
   assert.equal(replacedShotsPendingWarning(0), '');
 });
+
+test('undo past a shot creation keeps the shot while it holds an uncollected paid task (review 6, M5)', () => {
+  const base = (n: number, extra: Partial<ShotPrompt> = {}) => ({ shot: n, prompt: `p${n}`, description: '', characters: [], environment: null, ...extra }) as ShotPrompt;
+  const task = { taskId: 'paid', kind: 'video' as const, label: 'Gen-4', startedAt: 'now' };
+  let history = createHistoryState<ShotPrompt[]>([base(1), base(3)]);
+  history = pushHistoryState(history, () => [base(1), base(2), base(3)]);
+  history = replaceHistoryPresent(history, () => [base(1), base(2, { runwayPendingTasks: [task] }), base(3)]);
+  history = undoHistoryState(history, carryRunwayPendingTasks);
+  assert.deepEqual(history.present.map((shot) => shot.shot), [1, 2, 3], 'shot 2 stays, in order');
+  assert.deepEqual(history.present[1].runwayPendingTasks, [task]);
+  // Without a pending task the undo removes the shot as before.
+  let plain = createHistoryState<ShotPrompt[]>([base(1)]);
+  plain = pushHistoryState(plain, () => [base(1), base(2)]);
+  assert.deepEqual(undoHistoryState(plain, carryRunwayPendingTasks).present.map((shot) => shot.shot), [1]);
+});
