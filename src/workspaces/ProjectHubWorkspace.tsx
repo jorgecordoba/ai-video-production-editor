@@ -15,6 +15,7 @@ import { providerLabel, TaskStillRunningError } from '../services/providerTasks'
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { createShotFilmingGuard, shotAlreadyFilmingMessage } from '../utils/shotFilmingGuard';
 import { runFilmBatch } from '../utils/filmBatch';
+import { filmingResultHolder } from '../utils/shotActivityFlags';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
@@ -13227,7 +13228,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
         // Claimed in the same synchronous step as the check above (nothing is awaited in between).
         if (!shotFilmingGuard.claim(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
-        setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: true } : s));
+        // Not an undo step: Undo must not clear it while the render runs (review 6, M4).
+        updatePendingTasks(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: true } : s));
         // Runway tasks of this filming stay pending on the shot until their takes are on it (after
         // the review and refine passes), so a failure or a crash in between leaves them to collect
         // instead of losing a paid video (review 4, #9).
@@ -13807,14 +13809,32 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
             // Until the next save the takes live only in memory: the task journal keeps them (review 6, M1).
             const filmingTasks = latestShotsRef.current.flatMap((entry) => (entry.runwayPendingTasks || []).filter((task) => filmingTaskIds.includes(task.taskId)));
+            // The shot may have been merged into another (it holds the tasks) or deleted while it was
+            // filmed: the takes go to that shot, or to the Library, never nowhere (review 6, M4).
+            const resultHolder = filmingResultHolder(latestShotsRef.current, shotNumber, filmingTaskIds);
             attemptResults.forEach(({ video }) => {
                 const draftTaskId = runwayDraftTaskId(video);
-                unsavedDeliveries.recordTake(shotNumber, [video.url], filmingTasks.find((task) => task.taskId === draftTaskId));
+                unsavedDeliveries.recordTake(resultHolder ?? shotNumber, [video.url], filmingTasks.find((task) => task.taskId === draftTaskId));
             });
+            if (resultHolder === null) {
+                setMediaItems((prev) => [...prev, ...attemptResults
+                    .filter(({ video }) => !prev.some((item) => item.url === video.url))
+                    .map(({ video }, index): MediaItem => ({
+                        id: `film-shot-${shotNumber}-${Date.now()}-${index}`,
+                        name: `Shot ${formatShotLabel(shot)} take (shot removed while filming)`,
+                        type: 'video',
+                        url: video.url,
+                        source: 'generated',
+                        generatedBy: videoModel,
+                        duration: video.duration || normalizedDurationSeconds,
+                    }))]);
+                pushUiStatus(`Shot ${formatShotLabel(shot)} was removed while it was filmed: its take${attemptResults.length === 1 ? ' is' : 's are'} in the Library.`);
+            }
             deliverToShots((prev) => {
+                const holder = filmingResultHolder(prev, shotNumber, filmingTaskIds);
                 const withoutTasks = filmingTaskIds.reduce((list, taskId) => removeRunwayPendingTask(list, taskId), prev);
                 return withoutTasks.map((entry) => {
-                    if (entry.shot !== shotNumber) return entry;
+                    if (entry.shot !== holder) return entry;
                     // takesOf-based: keeps a shown take that is missing from videoVersions (upstream projects).
                     const withTakes = withVideoVersions(entry, attemptedUrls, bestAttempt.video.url);
                     const drafts = newDrafts.filter((draft) => !(entry.runwayDrafts || []).some((known) => known.taskId === draft.taskId));
@@ -13860,7 +13880,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return true;
         } catch (e) {
             console.error(e);
-            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: false } : s));
+            updatePendingTasks(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: false } : s));
             // Before, the error was shown here and swallowed: Film all counted the shot as filmed and
             // never saw Cancel (review 6, M3).
             throw e;

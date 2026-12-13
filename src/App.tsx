@@ -66,7 +66,8 @@ import {
     TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
-import { carryRunwayPendingTasks, runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
+import { carryLiveShotState } from './utils/shotActivityFlags';
+import { runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
 import { buildRunwayTaskJournal, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
@@ -1049,7 +1050,8 @@ function App() {
         // A Runway result that arrived is put in every undo state: Undo must not remove a paid take
         // and leave nothing to collect (review 4, #6).
         setShotPromptsInWholeHistory,
-    ] = useHistoryState<ShotPrompt[]>([], { carry: carryRunwayPendingTasks });
+    // Activity flags (filming, generating…) describe the present too: undo keeps them (review 6, M4).
+    ] = useHistoryState<ShotPrompt[]>([], { carry: carryLiveShotState });
     /** Highest shot number this project has ever used (saved as projectHub.lastShotNumber). */
     const highestShotNumberRef = useRef(0);
     useEffect(() => {

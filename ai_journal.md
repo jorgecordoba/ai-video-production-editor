@@ -1849,7 +1849,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - [x] R6-M1: a delivered take not saved yet is in neither file. Delivery drops the task from `pending-tasks.json` at once (the journal is built from shots); the take lives only in memory until the next save. A close or crash in between loses the paid take.
 - [x] R6-M2: Re-Film can start a second paid render. `handleGenerateShotVideo` never checks `isFilming`, and the button is disabled only by `!isReadyToFilm`.
 - [x] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
-- [ ] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
+- [x] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
 - [ ] R6-M5: undoing past a shot's creation drops its uncollected paid task. `carryRunwayPendingTasks` maps only over the restored shots.
 - [ ] R6-M6: Codex merges override tables, so `CODEX_CONFIG` `mcp_servers: {}` disables nothing. The reviewer ran it: the user's MCP servers start; `mcp_servers.<name>.enabled=false` works. `web_search` was also still "live". The label says "no MCP servers".
 
@@ -1899,3 +1899,10 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - New `src/utils/filmBatch.ts`: `runFilmBatch` (counts only filmed shots, lists a false result as "nothing was filmed", stops on Cancel) and `isFilmCancellation`. `filmShotsInTurn` uses it.
 - The agent tool `generateShotVideo` fails when nothing was filmed, instead of reporting "filmed".
 - Tests: filmBatch +1. npm test: 1555 pass, 81 known failures, 1 skipped; tsc 0 errors.
+
+## R6-M4: activity flags stay out of undo; filming results never land nowhere
+
+- New `src/utils/shotActivityFlags.ts`: `SHOT_ACTIVITY_FLAGS` (isGenerating, isEditing, isSketching, isFilming, isAngleGenerating, isUpscalingDraft, motionPromptIsGenerating), `carryShotActivityFlags` (restored shots take the flags of the shots on screen; a shot not on screen gets none), `carryLiveShotState` (pending-task carry + flags, now the shot history's carry in App), `filmingResultHolder` (the shot holding a filming task, else the shot it started on, else null).
+- Filming sets `isFilming: true`, and clears it on failure, without an undo step (`updatePendingTasks`).
+- Filming delivery goes to `filmingResultHolder` in each history state (a shot merged meanwhile gets the takes). When neither the task holder nor the shot exists, the takes go to the Library as "Shot N take (shot removed while filming)" with a status message; the journal record (M1) uses the same holder.
+- Tests: shotActivityFlags +2. npm test: 1557 pass, 81 known failures, 1 skipped (one run had 82: the intermittent upstream test; the failing set matched the baseline); tsc 0 errors.
