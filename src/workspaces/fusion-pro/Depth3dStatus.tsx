@@ -9,10 +9,10 @@ import { DEPTH_MODEL, getDepthStatus, onDepthStatus, prepareDepthModel } from '.
 import { clearDepthCache, depthNodeState } from '../fusion-shared/depthNode';
 
 const HINTS: Partial<Record<CompNode['type'], string>> = {
-  text3d: 'Text3D an einen Renderer3D (Objekt-Eingang) anschließen. Schriftdatei: Pfad zu .ttf/.otf, z. B. ~/Library/Fonts/… (voller Pfad).',
-  card3d: 'Bildebene im 3D-Raum: Eingang = beliebiger 2D-Zweig, Ausgang an einen Objekt-Eingang des Renderer3D.',
-  camera3d: 'Kamera an den Kamera-Eingang des Renderer3D. Bei „Tiefen-Displacement“ projiziert die Grundstellung (ohne Keyframes) die Plate.',
-  render3d: 'Plate → Hintergrund, DepthMap → Tiefe. Okklusion: Objekte verschwinden, wo die Plate näher ist. Tiefe nah/fern auf die Szene abstimmen (Ausgabe „Tiefe“ zur Kontrolle).',
+  text3d: 'Connect Text3D to a Renderer3D (object input). Font file: path to a .ttf/.otf, e.g. ~/Library/Fonts/… (full path).',
+  card3d: 'Image plane in 3D space: input = any 2D branch, output to an object input of the Renderer3D.',
+  camera3d: 'Connect the camera to the camera input of the Renderer3D. With “depth displacement”, the rest pose (without keyframes) projects the plate.',
+  render3d: 'Plate → background, DepthMap → depth. Occlusion: objects disappear where the plate is closer. Match depth near/far to the scene (use the “Depth” output to check).',
 };
 
 export const Node3dHint: React.FC<{ node: CompNode }> = ({ node }) => (HINTS[node.type] ? <p className="pe-hint">{HINTS[node.type]}</p> : null);
@@ -25,23 +25,23 @@ export const DepthStatusPanel: React.FC<{ comp: Composition; node: CompNode; tim
   const state = depthNodeState(comp, node, time);
   const mb = Math.round(DEPTH_MODEL.bytes / 1e6);
   let text: string;
-  if (state.engine === 'gradient') text = 'Verlauf – kein Modell nötig.';
-  else if (status.state === 'downloading') text = `Lade Modell (${mb} MB, einmalig, kostenlos) … ${Math.round(status.progress * 100)} %`;
-  else if (status.state === 'loading') text = 'Initialisiere Modell …';
-  else if (state.error) text = `Fehler: ${state.error}`;
-  else if (state.computing) text = 'Berechne Tiefe …';
-  else if (state.ready) text = `Bereit (${status.backend ?? '–'}${status.lastInferenceMs ? `, ${status.lastInferenceMs} ms/Bild` : ''}).`;
-  else text = `${DEPTH_MODEL.label}, lokal. Wird bei Bedarf geladen (${mb} MB einmalig).`;
+  if (state.engine === 'gradient') text = 'Gradient – no model needed.';
+  else if (status.state === 'downloading') text = `Downloading model (${mb} MB, one-time, free) … ${Math.round(status.progress * 100)} %`;
+  else if (status.state === 'loading') text = 'Initialising model …';
+  else if (state.error) text = `Error: ${state.error}`;
+  else if (state.computing) text = 'Computing depth …';
+  else if (state.ready) text = `Ready (${status.backend ?? '–'}${status.lastInferenceMs ? `, ${status.lastInferenceMs} ms/frame` : ''}).`;
+  else text = `${DEPTH_MODEL.label}, local. Downloaded when needed (${mb} MB, one-time).`;
   return (
     <div className="pe-group" data-automation-id={`${automationId}-depth-status`}>
-      <div className="pe-group__title">Tiefenschätzung</div>
+      <div className="pe-group__title">Depth estimation</div>
       <p className="pe-hint">{text}</p>
       <div style={{ display: 'flex', gap: 6 }}>
         <button type="button" className="pe-select" onClick={() => void prepareDepthModel().catch(() => undefined)} data-automation-id={`${automationId}-depth-prepare`}>
-          Modell laden
+          Load model
         </button>
         <button type="button" className="pe-select" onClick={() => clearDepthCache(node.id)} data-automation-id={`${automationId}-depth-clear`}>
-          Neu berechnen
+          Recompute
         </button>
       </div>
     </div>

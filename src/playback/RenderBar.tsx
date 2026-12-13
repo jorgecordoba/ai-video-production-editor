@@ -10,10 +10,10 @@ import { usePlaybackStore } from './usePlaybackStore';
 import './playback.css';
 
 const LABEL: Record<SegmentStatus, string> = {
-    rendered: 'Gerendert (spielt aus dem Render-Cache)',
-    heavy: 'Muss gerendert werden (Effekte, Looks, viele Ebenen)',
-    light: 'Kann ruckeln (mehrere Ebenen, Keyframes, Text, Übergänge)',
-    realtime: 'Echtzeit',
+    rendered: 'Rendered (plays from the render cache)',
+    heavy: 'Needs rendering (effects, looks, many layers)',
+    light: 'May stutter (several layers, keyframes, text, transitions)',
+    realtime: 'Real time',
 };
 
 export const RenderBar: React.FC<{ pxPerSec: number }> = ({ pxPerSec }) => {
@@ -50,7 +50,7 @@ export const RenderBar: React.FC<{ pxPerSec: number }> = ({ pxPerSec }) => {
                 <div
                     className="pb-renderbar__run pb-renderbar__run--active"
                     style={{ left: `${current.start * pxPerSec}px`, width: `${Math.max(1, (current.end - current.start) * pxPerSec)}px` }}
-                    title="Wird gerendert …"
+                    title="Rendering …"
                 />
             )}
         </div>

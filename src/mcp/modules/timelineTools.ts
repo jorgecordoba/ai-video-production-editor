@@ -113,7 +113,7 @@ const live = (name: string, args: Record<string, unknown>, ctx: StudioToolContex
 
 export const TIMELINE_TOOL_MODULE: StudioToolModule = {
     id: 'timeline',
-    label: 'Timeline & Monitore (Schnitt)',
+    label: 'Timeline & monitors (Edit)',
     tools: [
         /* ── Markers ── */
         {
@@ -438,23 +438,25 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
         },
         {
             name: 'timeline_layout_set',
-            description: 'Switch the editor layout (Edit page workspaces): schnitt, farbe, effekte, audio, klassisch. reset=true restores the default panel arrangement.',
-            parameters: { type: 'object', properties: { layout: { type: 'string', enum: ['schnitt', 'farbe', 'effekte', 'audio', 'klassisch'] }, reset: { type: 'boolean' } }, required: ['layout'] },
+            description: 'Switch the editor layout (Edit page workspaces): editing, color, effects, audio, classic (the German names schnitt, farbe, effekte and klassisch are still accepted). reset=true restores the default panel arrangement.',
+            parameters: { type: 'object', properties: { layout: { type: 'string', enum: ['editing', 'color', 'effects', 'audio', 'classic', 'schnitt', 'farbe', 'effekte', 'klassisch'] }, reset: { type: 'boolean' } }, required: ['layout'] },
             handler: (args, ctx) => {
                 const map: Record<string, string> = { schnitt: 'editing', farbe: 'color', effekte: 'effects', audio: 'audio', klassisch: 'classic', editing: 'editing', color: 'color', effects: 'effects', classic: 'classic' };
-                const workspace = map[str(args, 'layout').toLowerCase()];
-                if (!workspace) throw new Error('layout must be schnitt, farbe, effekte, audio or klassisch.');
+                const key = str(args, 'layout').toLowerCase();
+                const workspace = Object.hasOwn(map, key) ? map[key] : undefined;
+                if (!workspace) throw new Error('layout must be editing, color, effects, audio or classic.');
                 return live(EDIT_LIVE.workspace, { workspace, reset: args.reset === true }, ctx).then((result) => ({ ...result, layout: str(args, 'layout').toLowerCase() }));
             },
         },
         {
             name: 'timeline_mode_switch',
-            description: 'Header mode bar: importieren (IMPORT page), bearbeiten (EDIT), exportieren (EXPORT).',
-            parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['importieren', 'bearbeiten', 'exportieren'] } }, required: ['mode'] },
+            description: 'Header mode bar: import (IMPORT page), edit (EDIT), export (EXPORT). The German values importieren, bearbeiten and exportieren are still accepted.',
+            parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['import', 'edit', 'export', 'importieren', 'bearbeiten', 'exportieren'] } }, required: ['mode'] },
             handler: (args, ctx) => {
                 const map: Record<string, Workspace> = { importieren: 'IMPORT', bearbeiten: 'EDIT', exportieren: 'EXPORT', import: 'IMPORT', edit: 'EDIT', export: 'EXPORT' };
-                const workspace = map[str(args, 'mode').toLowerCase()];
-                if (!workspace) throw new Error('mode must be importieren, bearbeiten or exportieren.');
+                const key = str(args, 'mode').toLowerCase();
+                const workspace = Object.hasOwn(map, key) ? map[key] : undefined;
+                if (!workspace) throw new Error('mode must be import, edit or export.');
                 ctx.actions.setActiveWorkspace(workspace);
                 return { activeWorkspace: workspace };
             },

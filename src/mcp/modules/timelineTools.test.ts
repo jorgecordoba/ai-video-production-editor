@@ -138,6 +138,7 @@ test('editor UI tools go through live commands; mode switch sets the workspace',
         assert.equal(layout.layout, 'farbe');
         assert.equal(calls.at(-1)![1].workspace, 'color');
         assert.equal((await mcp.call('timeline_layout_set', { layout: 'nope' })).ok, false);
+        assert.equal((await mcp.call('timeline_layout_set', { layout: 'constructor' })).ok, false, 'prototype keys are not layouts');
 
         // Lift without explicit range reads the editor's program In/Out.
         dispose();
@@ -153,6 +154,10 @@ test('editor UI tools go through live commands; mode switch sets the workspace',
         await mcp.call('timeline_mode_switch', { mode: 'importieren' });
         assert.equal(state.activeWorkspace, 'IMPORT');
         assert.equal((await mcp.call('timeline_mode_switch', { mode: 'x' })).ok, false);
+        await mcp.call('timeline_mode_switch', { mode: 'edit' });
+        assert.equal(state.activeWorkspace, 'EDIT');
+        assert.equal((await mcp.call('timeline_mode_switch', { mode: 'constructor' })).ok, false, 'prototype keys are not modes');
+        assert.equal(state.activeWorkspace, 'EDIT');
     } finally {
         dispose();
         mcp.dispose();

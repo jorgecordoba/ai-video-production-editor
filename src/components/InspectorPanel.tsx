@@ -485,7 +485,7 @@ const InspectorPanel: React.FC<InspectorPanelProps> = (props) => {
                             </dl>
                         </div>
                         <div className="pk-card">
-                            <SliderRow id="speed" label={selectedClip.speedRamp ? 'Speed (Ø, Ramp aktiv)' : 'Speed'} value={selectedClip.speed} display={`${selectedClip.speed.toFixed(2)}×`} min={0.25} max={4} step={0.05} disabled={Boolean(selectedClip.speedRamp)} onChange={handleSpeedChange} onReset={() => handleSpeedChange(1)} />
+                            <SliderRow id="speed" label={selectedClip.speedRamp ? 'Speed (avg., ramp active)' : 'Speed'} value={selectedClip.speed} display={`${selectedClip.speed.toFixed(2)}×`} min={0.25} max={4} step={0.05} disabled={Boolean(selectedClip.speedRamp)} onChange={handleSpeedChange} onReset={() => handleSpeedChange(1)} />
                             <label className="pk-field">
                                 <span>Blend</span>
                                 <select id="blendMode" value={selectedClip.blendMode || 'normal'} onChange={handleBlendModeChange}>
@@ -785,7 +785,7 @@ const InspectorPanel: React.FC<InspectorPanelProps> = (props) => {
                     <FxStackPanel
                         stack={selectedClip.fxStack}
                         onChange={(fxStack) => onUpdateClip({ ...selectedClip, fxStack })}
-                        emptyHint="GPU-Effekte aus Buckswood Post Plugins (Optics Lab, Film-Emulation …). Läuft in Vorschau und Export identisch."
+                        emptyHint="GPU effects from Buckswood Post Plugins (Optics Lab, film emulation …). Runs identically in preview and export."
                     />
                 );
             case 'AI':

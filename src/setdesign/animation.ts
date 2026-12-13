@@ -41,13 +41,13 @@ const MAX_FRAME = 1_000_000;
 export const PATH_LABELS: Record<SetDesignAnimPath, string> = {
   location: 'Position',
   rotation: 'Rotation',
-  scale: 'Skalierung',
-  lens: 'Brennweite',
-  focus_distance: 'Fokusdistanz',
-  fstop: 'Blende',
-  power: 'Leistung',
-  intensity: 'Intensität',
-  temperature: 'Farbtemperatur',
+  scale: 'Scale',
+  lens: 'Focal length',
+  focus_distance: 'Focus distance',
+  fstop: 'Aperture',
+  power: 'Power',
+  intensity: 'Intensity',
+  temperature: 'Colour temperature',
 };
 export const PATH_UNITS: Partial<Record<SetDesignAnimPath, string>> = { location: 'm', rotation: '°', lens: 'mm', focus_distance: 'm', power: 'W', temperature: 'K' };
 export const AXIS_LABELS = ['X', 'Y', 'Z'];
@@ -56,16 +56,16 @@ export const channelColor = (channel: Pick<SetDesignAnimChannel, 'path' | 'index
 
 /** Easing presets as cubic-bezier control points (x1, y1, x2, y2) inside a segment. */
 export const EASING_PRESETS: Array<{ id: string; label: string; bezier?: [number, number, number, number]; interpolation?: SetDesignAnimInterpolation; handles?: SetDesignAnimHandleType }> = [
-  { id: 'auto', label: 'Automatisch (Bezier)', interpolation: 'bezier', handles: 'auto_clamped' },
+  { id: 'auto', label: 'Automatic (Bezier)', interpolation: 'bezier', handles: 'auto_clamped' },
   { id: 'linear', label: 'Linear', interpolation: 'linear' },
-  { id: 'constant', label: 'Konstant (Halten)', interpolation: 'constant' },
+  { id: 'constant', label: 'Constant (hold)', interpolation: 'constant' },
   { id: 'ease_in_out', label: 'Ease In/Out', bezier: [0.42, 0, 0.58, 1] },
-  { id: 'ease_in', label: 'Ease In (langsam los)', bezier: [0.42, 0, 1, 1] },
-  { id: 'ease_out', label: 'Ease Out (langsam an)', bezier: [0, 0, 0.58, 1] },
-  { id: 'smooth', label: 'Sanft', bezier: [0.33, 0, 0.67, 1] },
-  { id: 'strong_in_out', label: 'Stark In/Out', bezier: [0.8, 0, 0.2, 1] },
-  { id: 'overshoot', label: 'Überschwingen', bezier: [0.34, 1.4, 0.64, 1] },
-  { id: 'anticipate', label: 'Ausholen', bezier: [0.36, -0.4, 0.66, 1] },
+  { id: 'ease_in', label: 'Ease in (slow start)', bezier: [0.42, 0, 1, 1] },
+  { id: 'ease_out', label: 'Ease out (slow end)', bezier: [0, 0, 0.58, 1] },
+  { id: 'smooth', label: 'Smooth', bezier: [0.33, 0, 0.67, 1] },
+  { id: 'strong_in_out', label: 'Strong in/out', bezier: [0.8, 0, 0.2, 1] },
+  { id: 'overshoot', label: 'Overshoot', bezier: [0.34, 1.4, 0.64, 1] },
+  { id: 'anticipate', label: 'Anticipate', bezier: [0.36, -0.4, 0.66, 1] },
 ];
 
 // ── helpers ────────────────────────────────────────────────────────────────
@@ -679,7 +679,7 @@ export const keyRange = (anim: SetDesignAnimation) => {
   return Number.isFinite(min) ? { min, max } : null;
 };
 
-/** Readable description of a channel, e.g. "Würfel · Position Z". */
+/** Readable description of a channel, e.g. "Cube · Position Z". */
 export const channelLabel = (scene: SetDesignState, channel: SetDesignAnimChannel) => {
   const ref = findSceneObject(scene, channel.target);
   const name = ref?.object.name || channel.target;

@@ -186,7 +186,7 @@ export function fimgToExr(img: FImg, options: FImgExrOptions = {}): Uint8Array {
   };
   const channels = planesOf(img, '', options.alpha !== false);
   for (const [name, layer] of Object.entries(options.layers ?? {})) {
-    if (layer.w !== img.w || layer.h !== img.h) throw new Error(`EXR-Layer „${name}“ hat eine andere Größe.`);
+    if (layer.w !== img.w || layer.h !== img.h) throw new Error(`EXR layer "${name}" has a different size.`);
     channels.push(...planesOf(layer, name, false));
   }
   return encodeExr({

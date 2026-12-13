@@ -122,7 +122,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
         <input
           value={query}
           onChange={(event) => { setQuery(event.target.value); setSimilarTo(null); }}
-          placeholder={aiOnline ? 'Describe it: “rain on a window at night”, “Tür knallt”, “whip pan”' : 'Search titles and tags (Deutsch or English)'}
+          placeholder={aiOnline ? 'Describe it: “rain on a window at night”, “whip pan”' : 'Search titles and tags (German or English)'}
           className="app-input app-input--compact flex-1"
           autoFocus
         />
@@ -130,7 +130,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
           {LOCAL_ASSET_GROUPS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
         </select>
         <span className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-semibold ${aiOnline ? 'bg-emerald-500/15 text-emerald-600' : 'bg-gray-500/15 text-gray-500'}`} title={aiOnline ? 'The library\'s AI search is on' : 'AI search is off: start the library\'s vision service'}>
-          {aiOnline ? 'KI-Suche' : 'Words only'}
+          {aiOnline ? 'AI search' : 'Words only'}
         </span>
         <button type="button" className="app-button app-secondary text-xs" onClick={() => void chooseFolder()} title={root}>Folder…</button>
       </form>
@@ -154,7 +154,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
                 ) : (
                   <span className="lib-card__media flex items-center justify-center text-[11px] text-gray-400 px-2 text-center">{asset.category || asset.kind}</span>
                 )}
-                <span className="lib-card__badge">{asset.kind}{ai ? ' · KI' : ''}</span>
+                <span className="lib-card__badge">{asset.kind}{ai ? ' · AI' : ''}</span>
               </button>
               <div className="lib-card__meta">
                 <span className="lib-card__name" title={asset.title}>{asset.title}</span>

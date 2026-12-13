@@ -27,8 +27,8 @@ test('compositing tools: publish, paid confirm, media result, sub-tool opening',
     for (const name of ['compositing_ai_open_tool', 'compositing_ai_set_input', 'compositing_ai_composite', 'compositing_ai_corridorkey_prepare', 'compositing_ai_corridorkey_run', 'compositing_ai_openpose', 'compositing_ai_animate_replace', 'compositing_ai_reframe', 'compositing_ai_kling_bridge', 'compositing_ai_add_result_to_timeline', 'compositing_relight_export', 'compositing_relight_generate_depth_guide', 'compositing_nodes_add_effect', 'compositing_nodes_render_still']) {
       assert.ok(byName.has(name), `${name} missing`);
     }
-    for (const paid of ['compositing_ai_openpose', 'compositing_ai_animate_replace', 'compositing_ai_reframe', 'compositing_ai_kling_bridge']) assert.match(byName.get(paid)!.description, /KOSTET CREDITS/);
-    assert.doesNotMatch(byName.get('compositing_ai_corridorkey_run')!.description, /KOSTET/);
+    for (const paid of ['compositing_ai_openpose', 'compositing_ai_animate_replace', 'compositing_ai_reframe', 'compositing_ai_kling_bridge']) assert.match(byName.get(paid)!.description, /COSTS CREDITS/);
+    assert.doesNotMatch(byName.get('compositing_ai_corridorkey_run')!.description, /COSTS CREDITS/);
 
     assert.equal((await mcp.call('compositing_ai_reframe', {})).ok, false);
     const reframed = await mcp.call('compositing_ai_reframe', { confirm: true, settings: { reframeAspect: '9:16' } });

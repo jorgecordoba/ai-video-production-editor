@@ -71,7 +71,7 @@ test('file size estimate uses bitrate × duration', () => {
     assert.equal(estimateOutputBytes('interchange', s, 10), null);
     assert.equal(estimateOutputBytes('sequence', { ...s, sequence: { format: 'exr' } }, 1), 1920 * 1080 * 12 * 30);
     assert.equal(formatBytes(151_500_000), '152 MB');
-    assert.equal(formatBytes(1_234_000), '1,2 MB');
+    assert.equal(formatBytes(1_234_000), '1.2 MB');
     assert.equal(formatBytes(null), '< 1 MB');
 });
 
@@ -187,6 +187,6 @@ test('ffmpeg preflight mirrors the renderer checks', async () => {
     assert.deepEqual(ffmpegPreflight([base], media, []), []);
     const issues = ffmpegPreflight([{ ...base, blendMode: 'screen' }, { ...base, id: 'c2', textConfig: { content: 'x', font: 'a', size: 1, color: '#fff', position: 'center' } }], media, []);
     assert.equal(issues.length, 2);
-    assert.match(issues[0].message, /Mischmodus/);
+    assert.match(issues[0].message, /blend mode/);
     assert.equal(ffmpegPreflight([{ ...base, blendMode: 'screen' }], media, [{ id: 'v1', name: 'V1', type: 'video', isLocked: false, isMuted: true }]).length, 0);
 });

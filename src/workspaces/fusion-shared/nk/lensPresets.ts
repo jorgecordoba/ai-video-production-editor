@@ -16,31 +16,31 @@ const look = (id: string, label: string, description: string, params: P): NkPres
 const ANA: P = { bokehSqueeze: 0.62, distSqueeze: 1.6, caAniso: 1.6, k1: -0.03, k2: 0.004, streak: 0.6, flare: 0.5, ...vec3('streakTint', [0.3, 0.55, 1.4]) };
 
 export const BUILTIN_LENS_PRESETS: NkPreset[] = [
-  look('neutral', 'Neutral', 'Fast perfekte moderne Optik: nur ein Hauch Vignette.', { vignette: 0.15, vignetteFalloff: 0.4 }),
-  look('clean-prime', 'Clean Modern Prime', 'Scharf, kontrastreich, 9 runde Lamellen, kaum Fehler.', { blades: 9, roundness: 0.85, catEye: 0.15, ca: 0.3, vignette: 0.22, vignetteFalloff: 0.35, flare: 0.15, ...vec3('coating', [0.55, 1, 0.7]) }),
-  look('warm-classic', 'Warm Classic Prime', 'Weich zeichnende, warme Festbrennweite mit sanftem Glow und runden Bokeh.', { blades: 8, roundness: 0.7, catEye: 0.35, bloom: 0.25, bloomSize: 10, diffusion: 0.12, ...vec3('diffusionTint', [1.08, 1, 0.9]), halation: 0.25, vignette: 0.3, ca: 0.6, flare: 0.35, ...vec3('coating', [1.1, 0.8, 0.5]) }),
-  look('swirl-vintage', 'Swirl Vintage 58', 'Osteuropäisches Vintage-Glas: Wirbel-Bokeh, starkes Katzenauge, Farbsäume.', { blades: 8, roundness: 0.2, catEye: 0.7, swirl: 0.85, fieldCurvature: 0.35, ca: 1.4, axialCA: 0.08, bloom: 0.35, vignette: 0.45, vignetteFalloff: 0.7, flare: 0.8, ghosts: 6, ...vec3('coating', [1, 0.75, 0.45]) }),
-  look('petzval-dream', 'Petzval Dream', 'Scharfe Mitte, wirbelnder Rand, kräftige Bildfeldwölbung.', { blades: 0, roundness: 1, catEye: 0.55, swirl: 1.2, fieldCurvature: 0.8, bloom: 0.45, bloomSize: 14, vignette: 0.55, vignetteFalloff: 0.9, ca: 1, axialCA: 0.1 }),
-  look('triplet-cheap', 'Cheap Triplet', 'Drei-Linser: weich, harte Säume, sechseckige Bokeh, viel Flare.', { blades: 6, roundness: 0, catEye: 0.5, fieldCurvature: 0.5, ca: 2.2, axialCA: 0.12, bloom: 0.4, vignette: 0.5, flare: 1.1, ghosts: 7, flareChroma: 1.2, ...vec3('coating', [1, 0.85, 0.55]) }),
-  look('apo-clinical', 'Apo Clinical', 'Apochromatisch: keine Farbfehler, maximal neutral und knackig.', { blades: 11, roundness: 0.95, catEye: 0.1, ca: 0, axialCA: 0, vignette: 0.12, vignetteFalloff: 0.3, flare: 0.08 }),
-  look('fast-fifty', 'Fast Fifty f/1.2', 'Offenblendige Lichtstärke: Schleier, Katzenauge, cremige Bokeh.', { blades: 9, roundness: 0.75, catEye: 0.55, bloom: 0.5, bloomSize: 9, axialCA: 0.07, ca: 0.6, vignette: 0.45, vignetteFalloff: 0.8, bokehGain: 0.9 }),
-  look('portrait-tele', 'Portrait Tele 85', 'Leicht kissenförmig, sauberes Bokeh, zarte Diffusion für Haut.', { k1: 0.01, blades: 9, roundness: 0.9, catEye: 0.25, diffusion: 0.15, diffusionSize: 35, vignette: 0.2, ca: 0.3 }),
-  look('long-tele', 'Long Tele 200', 'Lange Brennweite: Kissenverzeichnung, verdichtete Hintergründe, wenig Vignette.', { k1: 0.02, blades: 9, roundness: 0.8, catEye: 0.1, ca: 0.9, vignette: 0.12, vignetteFalloff: 0.2 }),
-  look('wide-retrofocus', 'Retrofocus Wide 28', 'Weitwinkel mit Tonne, Farbquerfehler in den Ecken, Randunschärfe.', { k1: -0.08, k2: 0.012, ca: 1.6, fieldCurvature: 0.4, vignette: 0.5, vignetteFalloff: 1, mechVignette: 0.1, blades: 6, roundness: 0.3 }),
-  look('zoom-70s', '70s Cine Zoom', 'Alter Zoom: weich, warm, viele Geister, deutliches Atmen.', { k1: -0.025, breathing: 1, bloom: 0.3, diffusion: 0.15, ...vec3('diffusionTint', [1.05, 1, 0.92]), ca: 1.2, flare: 1.4, ghosts: 9, dispersal: 0.25, halo: 0.6, vignette: 0.35, grain: 0.6 }),
-  look('modern-zoom', 'Modern Cine Zoom', 'Moderner Cine-Zoom: sauber, minimal Tonne, kontrolliertes Flare.', { k1: -0.012, breathing: 0.15, blades: 9, roundness: 0.8, ca: 0.4, vignette: 0.2, flare: 0.25 }),
-  look('mist-quarter', 'Mist 1/4', 'Leichter Diffusionsfilter: Lichter blühen, Haut wird glatter.', { diffusion: 0.3, diffusionSize: 40, blackLift: 0.35, vignette: 0.2 }),
-  look('mist-half', 'Mist 1/2', 'Kräftiger Diffusionsfilter: deutlicher Schleier, flacher Kontrast.', { diffusion: 0.6, diffusionSize: 55, blackLift: 0.6, vignette: 0.2 }),
-  look('satin-black', 'Black Satin', 'Diffusion ohne Schwarzanhebung: Glow in den Lichtern, Schwärzen bleiben satt.', { diffusion: 0.45, diffusionSize: 30, blackLift: 0, vignette: 0.2 }),
-  look('glamour-halation', 'Glamour Halation', 'Starker roter Lichthof, warme Diffusion — 80er-Hochglanz.', { halation: 1.4, halationSize: 55, diffusion: 0.35, ...vec3('diffusionTint', [1.1, 0.98, 0.92]), vignette: 0.25 }),
-  look('film-35', '35mm Film Stock', 'Korn, Halation und leichte Debayer-Weichheit wie gescannter Negativfilm.', { grain: 1, grainSize: 1.1, halation: 0.6, halationSize: 40, debayer: 0.25, vignette: 0.25 }),
-  look('super-16', 'Super 16', 'Grobes Korn, weiche Optik, starke Vignette.', { grain: 1.8, grainSize: 1.8, halation: 0.8, bloom: 0.3, ca: 1, vignette: 0.55, vignetteFalloff: 0.9, debayer: 0.3 }),
-  look('night-flare', 'Night Flare', 'Für Nacht und Lichter: auffällige Geister, Halo, Schmutz im Gegenlicht.', { flare: 1.6, flareThreshold: 0.8, ghosts: 8, halo: 1, dirt: 0.35, halation: 0.5, vignette: 0.3 }),
-  look('ana-blue', 'Anamorphic Blue Streak', 'Klassisches Anamorph-Look: ovale Bokeh, blaue Streifen, Tonne.', { ...ANA, blades: 11, roundness: 0.8, catEye: 0.3, vignette: 0.35 }),
-  look('ana-amber', 'Anamorphic Amber', 'Anamorph mit warmen, bernsteinfarbenen Streifen und Glow.', { ...ANA, ...vec3('streakTint', [1.4, 0.7, 0.25]), ...vec3('coating', [1.2, 0.8, 0.4]), bloom: 0.25, halation: 0.3, vignette: 0.4 }),
-  look('ana-vintage', 'Anamorphic Vintage C', '60er-Anamorph: starke Verzeichnung, Wirbel am Rand, viel Flare.', { ...ANA, k1: -0.06, swirl: 0.3, fieldCurvature: 0.5, ca: 1.5, flare: 1, streak: 1, bloom: 0.35, vignette: 0.55, vignetteFalloff: 0.8 }),
-  look('ana-modern', 'Anamorphic Modern', 'Sauberes modernes Anamorph: dezente Streifen, wenig Verzeichnung.', { ...ANA, k1: -0.015, streak: 0.35, flare: 0.3, ca: 0.5, vignette: 0.25 }),
-  look('dirty-vintage', 'Dirty Vintage', 'Altes Glas mit Schmutz, Schleier und warmem Flare.', { bloom: 0.5, dirt: 0.5, dirtScale: 1.3, flare: 0.9, ...vec3('coating', [1.1, 0.8, 0.5]), ca: 1.4, vignette: 0.5, grain: 0.7 }),
+  look('neutral', 'Neutral', 'Almost perfect modern optics: just a hint of vignette.', { vignette: 0.15, vignetteFalloff: 0.4 }),
+  look('clean-prime', 'Clean Modern Prime', 'Sharp, contrasty, 9 rounded blades, hardly any flaws.', { blades: 9, roundness: 0.85, catEye: 0.15, ca: 0.3, vignette: 0.22, vignetteFalloff: 0.35, flare: 0.15, ...vec3('coating', [0.55, 1, 0.7]) }),
+  look('warm-classic', 'Warm Classic Prime', 'Soft, warm prime with gentle glow and round bokeh.', { blades: 8, roundness: 0.7, catEye: 0.35, bloom: 0.25, bloomSize: 10, diffusion: 0.12, ...vec3('diffusionTint', [1.08, 1, 0.9]), halation: 0.25, vignette: 0.3, ca: 0.6, flare: 0.35, ...vec3('coating', [1.1, 0.8, 0.5]) }),
+  look('swirl-vintage', 'Swirl Vintage 58', 'Eastern European vintage glass: swirly bokeh, strong cat-eye, color fringes.', { blades: 8, roundness: 0.2, catEye: 0.7, swirl: 0.85, fieldCurvature: 0.35, ca: 1.4, axialCA: 0.08, bloom: 0.35, vignette: 0.45, vignetteFalloff: 0.7, flare: 0.8, ghosts: 6, ...vec3('coating', [1, 0.75, 0.45]) }),
+  look('petzval-dream', 'Petzval Dream', 'Sharp center, swirling edges, strong field curvature.', { blades: 0, roundness: 1, catEye: 0.55, swirl: 1.2, fieldCurvature: 0.8, bloom: 0.45, bloomSize: 14, vignette: 0.55, vignetteFalloff: 0.9, ca: 1, axialCA: 0.1 }),
+  look('triplet-cheap', 'Cheap Triplet', 'Three-element lens: soft, hard fringes, hexagonal bokeh, lots of flare.', { blades: 6, roundness: 0, catEye: 0.5, fieldCurvature: 0.5, ca: 2.2, axialCA: 0.12, bloom: 0.4, vignette: 0.5, flare: 1.1, ghosts: 7, flareChroma: 1.2, ...vec3('coating', [1, 0.85, 0.55]) }),
+  look('apo-clinical', 'Apo Clinical', 'Apochromatic: no chromatic aberration, as neutral and crisp as it gets.', { blades: 11, roundness: 0.95, catEye: 0.1, ca: 0, axialCA: 0, vignette: 0.12, vignetteFalloff: 0.3, flare: 0.08 }),
+  look('fast-fifty', 'Fast Fifty f/1.2', 'Wide open: haze, cat-eye, creamy bokeh.', { blades: 9, roundness: 0.75, catEye: 0.55, bloom: 0.5, bloomSize: 9, axialCA: 0.07, ca: 0.6, vignette: 0.45, vignetteFalloff: 0.8, bokehGain: 0.9 }),
+  look('portrait-tele', 'Portrait Tele 85', 'Slight pincushion, clean bokeh, gentle diffusion for skin.', { k1: 0.01, blades: 9, roundness: 0.9, catEye: 0.25, diffusion: 0.15, diffusionSize: 35, vignette: 0.2, ca: 0.3 }),
+  look('long-tele', 'Long Tele 200', 'Long focal length: pincushion distortion, compressed backgrounds, little vignette.', { k1: 0.02, blades: 9, roundness: 0.8, catEye: 0.1, ca: 0.9, vignette: 0.12, vignetteFalloff: 0.2 }),
+  look('wide-retrofocus', 'Retrofocus Wide 28', 'Wide angle with barrel distortion, lateral CA in the corners, soft edges.', { k1: -0.08, k2: 0.012, ca: 1.6, fieldCurvature: 0.4, vignette: 0.5, vignetteFalloff: 1, mechVignette: 0.1, blades: 6, roundness: 0.3 }),
+  look('zoom-70s', '70s Cine Zoom', 'Old zoom: soft, warm, many ghosts, noticeable breathing.', { k1: -0.025, breathing: 1, bloom: 0.3, diffusion: 0.15, ...vec3('diffusionTint', [1.05, 1, 0.92]), ca: 1.2, flare: 1.4, ghosts: 9, dispersal: 0.25, halo: 0.6, vignette: 0.35, grain: 0.6 }),
+  look('modern-zoom', 'Modern Cine Zoom', 'Modern cine zoom: clean, minimal barrel, controlled flare.', { k1: -0.012, breathing: 0.15, blades: 9, roundness: 0.8, ca: 0.4, vignette: 0.2, flare: 0.25 }),
+  look('mist-quarter', 'Mist 1/4', 'Light diffusion filter: highlights bloom, skin gets smoother.', { diffusion: 0.3, diffusionSize: 40, blackLift: 0.35, vignette: 0.2 }),
+  look('mist-half', 'Mist 1/2', 'Strong diffusion filter: clear haze, flat contrast.', { diffusion: 0.6, diffusionSize: 55, blackLift: 0.6, vignette: 0.2 }),
+  look('satin-black', 'Black Satin', 'Diffusion without black lift: glow in the highlights, blacks stay rich.', { diffusion: 0.45, diffusionSize: 30, blackLift: 0, vignette: 0.2 }),
+  look('glamour-halation', 'Glamour Halation', 'Strong red halation, warm diffusion — 80s gloss.', { halation: 1.4, halationSize: 55, diffusion: 0.35, ...vec3('diffusionTint', [1.1, 0.98, 0.92]), vignette: 0.25 }),
+  look('film-35', '35mm Film Stock', 'Grain, halation and slight debayer softness like scanned negative film.', { grain: 1, grainSize: 1.1, halation: 0.6, halationSize: 40, debayer: 0.25, vignette: 0.25 }),
+  look('super-16', 'Super 16', 'Coarse grain, soft optics, strong vignette.', { grain: 1.8, grainSize: 1.8, halation: 0.8, bloom: 0.3, ca: 1, vignette: 0.55, vignetteFalloff: 0.9, debayer: 0.3 }),
+  look('night-flare', 'Night Flare', 'For night and lights: prominent ghosts, halo, dirt against the light.', { flare: 1.6, flareThreshold: 0.8, ghosts: 8, halo: 1, dirt: 0.35, halation: 0.5, vignette: 0.3 }),
+  look('ana-blue', 'Anamorphic Blue Streak', 'Classic anamorphic look: oval bokeh, blue streaks, barrel.', { ...ANA, blades: 11, roundness: 0.8, catEye: 0.3, vignette: 0.35 }),
+  look('ana-amber', 'Anamorphic Amber', 'Anamorphic with warm amber streaks and glow.', { ...ANA, ...vec3('streakTint', [1.4, 0.7, 0.25]), ...vec3('coating', [1.2, 0.8, 0.4]), bloom: 0.25, halation: 0.3, vignette: 0.4 }),
+  look('ana-vintage', 'Anamorphic Vintage C', '60s anamorphic: strong distortion, swirl at the edges, lots of flare.', { ...ANA, k1: -0.06, swirl: 0.3, fieldCurvature: 0.5, ca: 1.5, flare: 1, streak: 1, bloom: 0.35, vignette: 0.55, vignetteFalloff: 0.8 }),
+  look('ana-modern', 'Anamorphic Modern', 'Clean modern anamorphic: subtle streaks, little distortion.', { ...ANA, k1: -0.015, streak: 0.35, flare: 0.3, ca: 0.5, vignette: 0.25 }),
+  look('dirty-vintage', 'Dirty Vintage', 'Old glass with dirt, haze and warm flare.', { bloom: 0.5, dirt: 0.5, dirtScale: 1.3, flare: 0.9, ...vec3('coating', [1.1, 0.8, 0.5]), ca: 1.4, vignette: 0.5, grain: 0.7 }),
 ];
 
 // ── Imported presets (runtime only) ─────────────────────────────────────────
@@ -138,7 +138,7 @@ export function lensPresetFromJson(json: Json, fileName: string, focal?: number)
     noise: round(num(fin, 'sensor.noise_amount', 0) * 1.5),
     debayer: round(num(fin, 'sensor.debayer_amount', 0)),
   };
-  return { id: `import:${fileName}`, label, description: `Importiert aus ${fileName}${anamorphic ? ' · anamorph' : ''}`, source: 'import', params: p };
+  return { id: `import:${fileName}`, label, description: `Imported from ${fileName}${anamorphic ? ' · anamorphic' : ''}`, source: 'import', params: p };
 }
 
 type ElectronLike = {

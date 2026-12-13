@@ -1,7 +1,7 @@
 /**
  * Outliner: every object of the set as a tree (groups and parents with their children), with
  * selection, rename, visibility, lock, active camera, collapse, and drag & drop parenting (drop on
- * an object = make it the parent, drop on "Szenensammlung" = top level). All edits are commands.
+ * an object = make it the parent, drop on "Scene collection" = top level). All edits are commands.
  */
 import React, { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Eye, EyeOff, Layers, Lock, LockOpen, Search, Video } from 'lucide-react';
@@ -55,7 +55,7 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
         <span style={{ fontWeight: 600, marginRight: 'auto' }}>Outliner</span>
         <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
           <Search size={12} style={{ position: 'absolute', left: 6, color: '#8b8b90' }} />
-          <input className="sdx-input" style={{ width: 130, paddingLeft: 22 }} placeholder="Suchen" value={filter} onChange={(event) => setFilter(event.target.value)} data-automation-id="setdesign-outliner-filter" />
+          <input className="sdx-input" style={{ width: 130, paddingLeft: 22 }} placeholder="Search" value={filter} onChange={(event) => setFilter(event.target.value)} data-automation-id="setdesign-outliner-filter" />
         </div>
       </div>
       <div className="sdx-outliner__list" onClick={(event) => { if (event.target === event.currentTarget) runCommand('select.set', { objects: [] }); }}>
@@ -64,9 +64,9 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
           onDragOver={(event) => { if (event.dataTransfer.types.includes('application/x-avpe-objects')) { event.preventDefault(); setDropTarget('__root'); } }}
           onDragLeave={() => setDropTarget(null)}
           onDrop={(event) => dropOn(event, null)}
-          title="Hierher ziehen: Parent lösen"
-        ><Layers size={13} /> Szenensammlung</div>
-        {items.length === 0 && <div className="sdx-empty">{filter ? 'Nichts gefunden.' : 'Leeres Set. Shift+A im Viewport fügt Objekte hinzu.'}</div>}
+          title="Drag here: clear parent"
+        ><Layers size={13} /> Scene collection</div>
+        {items.length === 0 && <div className="sdx-empty">{filter ? 'Nothing found.' : 'Empty set. Shift+A in the viewport adds objects.'}</div>}
         {items.map((item) => {
           const selected = ui.selectedIds.includes(item.id);
           const active = ui.activeId === item.id;
@@ -89,7 +89,7 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
                 <button
                   type="button"
                   className="sdx-row__twisty"
-                  title={collapsed.has(item.id) ? 'Aufklappen' : 'Zuklappen'}
+                  title={collapsed.has(item.id) ? 'Expand' : 'Collapse'}
                   data-automation-id={`setdesign-outliner-twisty-${item.id}`}
                   onClick={(event) => { event.stopPropagation(); toggleCollapsed(item.id); }}
                 >
@@ -120,7 +120,7 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
                 <button
                   type="button"
                   className={`sdx-row__toggle${item.active ? ' is-on' : ''}`}
-                  title={item.active ? 'Aktive Kamera' : 'Als aktive Kamera setzen'}
+                  title={item.active ? 'Active camera' : 'Set as active camera'}
                   data-automation-id={`setdesign-outliner-active-${item.id}`}
                   onClick={(event) => { event.stopPropagation(); runCommand('camera.set_active', { object: item.id }, onError); }}
                 >
@@ -131,7 +131,7 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
                 <button
                   type="button"
                   className="sdx-row__toggle"
-                  title={item.locked ? 'Entsperren' : 'Sperren (nicht auswählbar)'}
+                  title={item.locked ? 'Unlock' : 'Lock (not selectable)'}
                   data-automation-id={`setdesign-outliner-lock-${item.id}`}
                   onClick={(event) => { event.stopPropagation(); runCommand('object.update', { object: item.id, locked: !item.locked }, onError); }}
                 >
@@ -141,7 +141,7 @@ const Outliner: React.FC<Props> = ({ scene, ui, onError, renamingId, setRenaming
               <button
                 type="button"
                 className="sdx-row__toggle"
-                title={item.hidden ? 'Einblenden' : 'Ausblenden (H)'}
+                title={item.hidden ? 'Show' : 'Hide (H)'}
                 data-automation-id={`setdesign-outliner-eye-${item.id}`}
                 onClick={(event) => { event.stopPropagation(); runCommand('object.update', { object: item.id, hidden: !item.hidden }, onError); }}
               >

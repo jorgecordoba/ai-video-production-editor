@@ -280,8 +280,8 @@
 .nk-learn__pick select { height: 24px; text-transform: none; font-weight: 500; letter-spacing: 0; }
 .nk-learn__meta { display: flex; gap: 6px; align-items: center; font-size: 10px; }
 .nk-learn__level { padding: 1px 6px; border-radius: 8px; background: #3b4b3b; color: #b8e0b8; }
-.nk-learn__level--Aufbau { background: #4b463b; color: #e8d39c; }
-.nk-learn__level--Profi { background: #4b3b3b; color: #f0b0b0; }
+.nk-learn__level--Intermediate { background: #4b463b; color: #e8d39c; }
+.nk-learn__level--Advanced { background: #4b3b3b; color: #f0b0b0; }
 .nk-learn__state { color: var(--fx-dim); }
 .nk-learn__title { margin: 2px 0 0; font-size: 13px; font-weight: 650; color: #f2f2f2; }
 .nk-learn__goal { margin: 0; color: #e8e8e8; }

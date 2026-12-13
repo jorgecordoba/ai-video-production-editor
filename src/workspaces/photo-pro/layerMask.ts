@@ -1,15 +1,15 @@
 /**
- * Ebenenmasken (nicht destruktiv, wie in Photoshop): Canvas-Operationen.
+ * Layer masks (non-destructive, as in Photoshop): canvas operations.
  *
- * Eine Ebenenmaske ist ein Canvas in Ebenengröße (ebenenlokal, x/y der Ebene),
- * weiß auf transparent wie die Auswahl-Masken: Alpha = Sichtbarkeit. Die
- * Auswahl liegt in Dokumentkoordinaten; hier wird sie in den Ebenenraum
- * verschoben. Alle Funktionen geben neue Canvases zurück (copy-on-write).
+ * A layer mask is a canvas at layer size (layer-local, the layer's x/y),
+ * white on transparent like the selection masks: alpha = visibility. The
+ * selection is in document coordinates; here it is moved into layer space.
+ * All functions return new canvases (copy-on-write).
  */
 import { ctx2d, featherMask, fullMask, invertMask, makeCanvas } from './canvasOps.ts';
 import { morphMask } from './selectionOps.ts';
 
-/** Befehle für Ebenenmasken (Ebenen-Bedienfeld, Menü, MCP photo_layer_mask). */
+/** Layer mask commands (Layers panel, menu, MCP photo_layer_mask). */
 export const LAYER_MASK_ACTIONS = [
   'add', 'from_selection', 'add_selection', 'subtract_selection', 'intersect_selection',
   'reveal_all', 'hide_all', 'invert', 'grow', 'feather', 'enable', 'disable', 'toggle', 'apply', 'delete',
@@ -17,30 +17,30 @@ export const LAYER_MASK_ACTIONS = [
 ] as const;
 export type LayerMaskAction = typeof LAYER_MASK_ACTIONS[number];
 
-/** Protokoll-Beschriftung (deutsch) eines Masken-Befehls. */
+/** History label of a mask command. */
 export function layerMaskLabel(action: LayerMaskAction, amount = 0) {
   switch (action) {
-    case 'add': return 'Ebenenmaske hinzufügen';
-    case 'from_selection': return 'Ebenenmaske aus Auswahl';
-    case 'add_selection': return 'Auswahl zur Ebenenmaske hinzufügen';
-    case 'subtract_selection': return 'Auswahl von Ebenenmaske abziehen';
-    case 'intersect_selection': return 'Ebenenmaske mit Auswahl schneiden';
-    case 'reveal_all': return 'Ebenenmaske: Alles einblenden';
-    case 'hide_all': return 'Ebenenmaske: Alles ausblenden';
-    case 'invert': return 'Ebenenmaske umkehren';
-    case 'grow': return amount < 0 ? 'Ebenenmaske verkleinern' : 'Ebenenmaske erweitern';
-    case 'feather': return 'Ebenenmaske weichzeichnen';
-    case 'enable': return 'Ebenenmaske aktivieren';
-    case 'disable': return 'Ebenenmaske deaktivieren';
-    case 'toggle': return 'Ebenenmaske ein/aus';
-    case 'apply': return 'Ebenenmaske anwenden';
-    case 'delete': return 'Ebenenmaske löschen';
-    case 'describe': return 'Ebenenmaske prüfen';
-    default: return 'Ebenenmaske';
+    case 'add': return 'Add layer mask';
+    case 'from_selection': return 'Layer mask from selection';
+    case 'add_selection': return 'Add selection to layer mask';
+    case 'subtract_selection': return 'Subtract selection from layer mask';
+    case 'intersect_selection': return 'Intersect layer mask with selection';
+    case 'reveal_all': return 'Layer mask: reveal all';
+    case 'hide_all': return 'Layer mask: hide all';
+    case 'invert': return 'Invert layer mask';
+    case 'grow': return amount < 0 ? 'Shrink layer mask' : 'Grow layer mask';
+    case 'feather': return 'Feather layer mask';
+    case 'enable': return 'Enable layer mask';
+    case 'disable': return 'Disable layer mask';
+    case 'toggle': return 'Toggle layer mask';
+    case 'apply': return 'Apply layer mask';
+    case 'delete': return 'Delete layer mask';
+    case 'describe': return 'Check layer mask';
+    default: return 'Layer mask';
   }
 }
 
-/** Welche Auswahl-Verrechnung ein Befehl braucht (null = keiner). */
+/** Which selection combine a command needs (null = none). */
 export const selectionCombineFor = (action: LayerMaskAction): MaskCombine | null =>
   action === 'from_selection' ? 'replace'
     : action === 'add_selection' ? 'add'
@@ -49,8 +49,8 @@ export const selectionCombineFor = (action: LayerMaskAction): MaskCombine | null
           : null;
 
 /**
- * Maske um `amount` px erweitern (> 0) oder verkleinern (< 0) – so lässt sich
- * eine Füllung nachträglich größer oder kleiner zeigen.
+ * Grow (> 0) or shrink (< 0) the mask by `amount` px – shows a fill larger or
+ * smaller after the fact.
  */
 export function growLayerMask(mask: HTMLCanvasElement, amount: number) {
   const r = Math.max(-200, Math.min(200, Math.round(amount)));
@@ -67,29 +67,29 @@ export function growLayerMask(mask: HTMLCanvasElement, amount: number) {
   return out;
 }
 
-/** Position und Größe einer Pixelebene im Dokument. */
+/** Position and size of a pixel layer in the document. */
 export type LayerBox = { x: number; y: number; width: number; height: number };
 
 /**
- * Wie eine Auswahl mit einer bestehenden Maske verrechnet wird:
- * - replace: Maske = Auswahl
- * - add: Auswahl einblenden (Vereinigung)
- * - subtract: Auswahl ausblenden
- * - intersect: nur die Schnittmenge bleibt sichtbar
+ * How a selection is combined with an existing mask:
+ * - replace: mask = selection
+ * - add: reveal the selection (union)
+ * - subtract: hide the selection
+ * - intersect: only the intersection stays visible
  */
 export type MaskCombine = 'replace' | 'add' | 'subtract' | 'intersect';
 
 export const MASK_COMBINES: MaskCombine[] = ['replace', 'add', 'subtract', 'intersect'];
 
-/** Maske, die die ganze Ebene zeigt ("Alles einblenden"). */
+/** Mask that shows the whole layer ("Reveal all"). */
 export const revealAllMask = (width: number, height: number) => fullMask(width, height);
 
-/** Maske, die die ganze Ebene verbirgt ("Alles ausblenden"). */
+/** Mask that hides the whole layer ("Hide all"). */
 export const hideAllMask = (width: number, height: number) => makeCanvas(width, height);
 
 /**
- * Auswahl (Dokumentraum) → Maske im Ebenenraum. Ohne Auswahl: alles sichtbar.
- * `feather` weicht die Kante in Pixeln auf.
+ * Selection (document space) → mask in layer space. Without a selection: all visible.
+ * `feather` softens the edge in pixels.
  */
 export function selectionToLayerMask(selection: HTMLCanvasElement | null | undefined, layer: LayerBox, feather = 0) {
   if (!selection) return revealAllMask(layer.width, layer.height);
@@ -101,9 +101,9 @@ export function selectionToLayerMask(selection: HTMLCanvasElement | null | undef
 }
 
 /**
- * Verrechnet die Auswahl mit der Maske `current`. Ohne bisherige Maske gilt die
- * Ebene als ganz sichtbar; nur `add` startet dann leer, damit "Auswahl zur Maske
- * hinzufügen" auf einer Ebene ohne Maske genau die Auswahl einblendet.
+ * Combines the selection with the mask `current`. Without a previous mask the
+ * layer counts as fully visible; only `add` then starts empty, so that "Add
+ * selection to mask" on a layer without a mask reveals exactly the selection.
  */
 export function combineLayerMask(
   current: HTMLCanvasElement | null | undefined,
@@ -121,7 +121,7 @@ export function combineLayerMask(
   return out;
 }
 
-/** Kopie von `source` in genau `width`×`height` (skaliert, falls nötig). */
+/** Copy of `source` at exactly `width`×`height` (scaled if needed). */
 export function cloneSized(source: HTMLCanvasElement, width: number, height: number) {
   const out = makeCanvas(width, height);
   const ctx = ctx2d(out);
@@ -130,15 +130,15 @@ export function cloneSized(source: HTMLCanvasElement, width: number, height: num
   return out;
 }
 
-/** Maske umkehren (sichtbar ↔ verborgen). */
+/** Invert the mask (visible ↔ hidden). */
 export const invertLayerMask = (mask: HTMLCanvasElement) => invertMask(mask);
 
-/** Maske weichzeichnen. */
+/** Feather the mask. */
 export const featherLayerMask = (mask: HTMLCanvasElement, radius: number) => (radius > 0 ? featherMask(mask, radius) : cloneSized(mask, mask.width, mask.height));
 
 /**
- * "Maske anwenden": brennt die Maske in die Ebenenpixel (verborgene Pixel
- * werden transparent). Danach hat die Ebene keine Maske mehr.
+ * "Apply mask": burns the mask into the layer pixels (hidden pixels become
+ * transparent). Afterwards the layer has no mask.
  */
 export function applyMaskToPixels(source: CanvasImageSource & { width: number; height: number }, mask: HTMLCanvasElement) {
   const out = makeCanvas(source.width, source.height);
@@ -150,9 +150,9 @@ export function applyMaskToPixels(source: CanvasImageSource & { width: number; h
 }
 
 /**
- * Zeichnet `source` mit Maske nach `target` (wird auf `width`×`height` gesetzt)
- * – für den Compositor. `target` wird wiederverwendet, damit pro Frame kein
- * neuer Canvas entsteht.
+ * Draws `source` with the mask into `target` (set to `width`×`height`)
+ * – for the compositor. `target` is reused so that no new canvas is created
+ * per frame.
  */
 export function drawMasked(
   target: HTMLCanvasElement,
@@ -181,8 +181,8 @@ export function drawMasked(
 }
 
 /**
- * Anteil sichtbarer Fläche (0…1, Mittel der Alphawerte), auf höchstens
- * `maxSide` px verkleinert gemessen – Rückmeldung für MCP-Befehle.
+ * Share of visible area (0…1, mean of the alpha values), measured downscaled
+ * to at most `maxSide` px – feedback for MCP commands.
  */
 export function maskCoverage(mask: HTMLCanvasElement, maxSide = 256) {
   const scale = Math.min(1, maxSide / Math.max(mask.width, mask.height));
@@ -197,7 +197,7 @@ export function maskCoverage(mask: HTMLCanvasElement, maxSide = 256) {
   return sum / (255 * w * h);
 }
 
-/** Masken-Miniatur: Schwarz = verborgen, Weiß = sichtbar (wie Photoshop). */
+/** Mask thumbnail: black = hidden, white = visible (like Photoshop). */
 export function drawMaskThumb(target: HTMLCanvasElement, mask: CanvasImageSource & { width: number; height: number }, size: number) {
   const scale = Math.min(size / mask.width, size / mask.height);
   target.width = Math.max(1, Math.round(mask.width * scale));
@@ -211,9 +211,8 @@ export function drawMaskThumb(target: HTMLCanvasElement, mask: CanvasImageSource
 }
 
 /**
- * Pinselmodus auf der Maske aus der Vordergrundfarbe: hell malt ein
- * (Weiß = hinzufügen), dunkel malt aus (Schwarz = entfernen). Der Radiergummi
- * kehrt das um.
+ * Brush mode on the mask from the foreground color: light paints in
+ * (white = add), dark paints out (black = remove). The eraser reverses this.
  */
 export function maskPaintMode(foreground: string, eraser = false): 'add' | 'erase' {
   const hex = foreground.trim().replace(/^#/, '');
@@ -225,10 +224,10 @@ export function maskPaintMode(foreground: string, eraser = false): 'add' | 'eras
 }
 
 /**
- * Diagnose: wie viel der Ebene sichtbar ist und ob ihr verborgener Teil sich
- * überhaupt vom Bild darunter unterscheidet. Ist `hiddenChangedShare` nahe 0,
- * zeigt Einblenden nichts Neues – die Generierung hat dort das Original nur
- * nachgebildet. Gemessen auf höchstens `maxSide` px.
+ * Diagnostics: how much of the layer is visible and whether its hidden part
+ * differs from the image below at all. If `hiddenChangedShare` is near 0,
+ * revealing shows nothing new – the generation only reproduced the original
+ * there. Measured at most `maxSide` px.
  */
 export function maskStats(
   layerPixels: CanvasImageSource & { width: number; height: number },
@@ -270,9 +269,9 @@ export function maskStats(
   return {
     coverage: round(visible / (w * h)),
     hiddenShare: round(hidden / (w * h)),
-    /** Anteil des verborgenen Bereichs, in dem die Ebene sichtbar anders aussähe. */
+    /** Share of the hidden area where the layer would look visibly different. */
     hiddenChangedShare: hidden ? round(hiddenChanged / hidden) : 0,
-    /** Anteil des verborgenen Bereichs ohne Ebenenpixel (transparent). */
+    /** Share of the hidden area without layer pixels (transparent). */
     hiddenEmptyShare: hidden ? round(hiddenEmpty / hidden) : 0,
   };
 }

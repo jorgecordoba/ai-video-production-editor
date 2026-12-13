@@ -445,8 +445,8 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
                         type="button"
                         className="absolute top-1.5 left-1.5 flex items-center gap-1 rounded bg-black/55 px-1.5 py-0.5 text-[10px] font-mono text-gray-200 hover:bg-black/75"
                         title={meter && meter.shownFrames > 0
-                            ? `Wiedergabe: ${meter.displayFps} von ${meter.sequenceFps} fps (${meter.realtimeFactor}×), ${meter.droppedFrames} ausgelassene Frames (${meter.droppedPercent} %), Zeichnen Ø ${meter.avgDrawMs} ms / max ${meter.maxDrawMs} ms, Quelle ${meter.source === 'cache' ? 'Render-Cache' : 'live'}, Auflösung ${Math.round(meter.renderScale * 100)} %. Klicken zum Zurücksetzen.`
-                            : 'Ausgelassene Frames (Dropped Frames): erscheint beim Abspielen. Klicken zum Zurücksetzen.'}
+                            ? `Playback: ${meter.displayFps} of ${meter.sequenceFps} fps (${meter.realtimeFactor}×), ${meter.droppedFrames} dropped frames (${meter.droppedPercent} %), draw avg ${meter.avgDrawMs} ms / max ${meter.maxDrawMs} ms, source ${meter.source === 'cache' ? 'render cache' : 'live'}, resolution ${Math.round(meter.renderScale * 100)} %. Click to reset.`
+                            : 'Dropped frames: shown during playback. Click to reset.'}
                         onClick={() => { meterRef.current.reset(); const snap = meterRef.current.snapshot(); meterStore.set(snap); setMeter(snap); }}
                         data-automation-id="pp.program.droppedFrames"
                     >
@@ -458,14 +458,14 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
                 )}
                 {monitor && renderProgress.running && (
                     <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center gap-2 rounded bg-black/70 px-2 py-1 text-[10px] text-gray-200" data-automation-id="pp.program.renderProgress">
-                        <span className="whitespace-nowrap">{renderProgress.reason === 'background' ? 'Hintergrund-Rendering' : 'Rendern'}</span>
+                        <span className="whitespace-nowrap">{renderProgress.reason === 'background' ? 'Background rendering' : 'Rendering'}</span>
                         <div className="h-1.5 flex-1 overflow-hidden rounded bg-gray-700">
                             <div className="h-full bg-emerald-500" style={{ width: `${renderProgress.framesTotal ? (renderProgress.framesDone / renderProgress.framesTotal) * 100 : 0}%` }} />
                         </div>
                         <span className="whitespace-nowrap font-mono">
-                            {renderProgress.framesTotal ? Math.floor((renderProgress.framesDone / renderProgress.framesTotal) * 100) : 0} % · {renderProgress.renderFps} fps ({renderProgress.realtimeFactor}×){renderProgress.etaSeconds !== null ? ` · noch ${renderProgress.etaSeconds} s` : ''}
+                            {renderProgress.framesTotal ? Math.floor((renderProgress.framesDone / renderProgress.framesTotal) * 100) : 0} % · {renderProgress.renderFps} fps ({renderProgress.realtimeFactor}×){renderProgress.etaSeconds !== null ? ` · ${renderProgress.etaSeconds} s left` : ''}
                         </span>
-                        <button type="button" className="rounded px-1 text-gray-300 hover:bg-white/10" onClick={() => void cancelRenderJob()} title="Rendern abbrechen">✕</button>
+                        <button type="button" className="rounded px-1 text-gray-300 hover:bg-white/10" onClick={() => void cancelRenderJob()} title="Cancel render">✕</button>
                     </div>
                 )}
             </div>

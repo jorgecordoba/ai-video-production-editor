@@ -7,13 +7,16 @@ import type { ReferenceItem, ShotPrompt } from '../types';
 import type { StageState } from '../scene/stageModel.ts';
 import { shotRows, type ShotRow } from './shotList.ts';
 
-export const BLOCKING_NOTE_PREFIX = 'Kameraplan:';
+export const BLOCKING_NOTE_PREFIX = 'Scene Map:';
+/** Prefix written by older versions (German UI); still replaced on re-sync. */
+export const LEGACY_BLOCKING_NOTE_PREFIX = 'Kameraplan:';
+const isBlockingNote = (note: string) => note.startsWith(BLOCKING_NOTE_PREFIX) || note.startsWith(LEGACY_BLOCKING_NOTE_PREFIX);
 
 /** Plain-language camera note for prompts (no marketing words). */
 export const cameraPromptHint = (row: ShotRow): string => {
-  const parts = [`${row.sizeLabel}`, `${Math.round(row.lensMm)} mm`, `Kamerahöhe ${row.heightM.toFixed(1).replace('.', ',')} m`];
-  if (row.angleLabel && row.angleLabel !== 'Augenhöhe') parts.push(row.angleLabel);
-  if (row.moveLabel && row.moveLabel !== 'Statisch') parts.push(row.moveLabel);
+  const parts = [`${row.sizeLabel}`, `${Math.round(row.lensMm)} mm`, `camera height ${row.heightM.toFixed(1)} m`];
+  if (row.angleLabel && row.angleLabel !== 'Eye level') parts.push(row.angleLabel);
+  if (row.moveLabel && row.moveLabel !== 'Static') parts.push(row.moveLabel);
   return parts.join(', ');
 };
 
@@ -47,7 +50,7 @@ export const syncStoryboard = (
   for (const row of rows) {
     const note = `${BLOCKING_NOTE_PREFIX} ${row.code} – ${cameraPromptHint(row)}`;
     const characters = row.subjects.map((s) => castName(s.id)).filter(Boolean);
-    const cameraAngle = `${englishSize[row.size || ''] || 'shot'}, ${Math.round(row.lensMm)}mm lens, camera height ${row.heightM.toFixed(1)} m${row.angleLabel && row.angleLabel !== 'Augenhöhe' ? `, ${row.angleLabel}` : ''}`;
+    const cameraAngle = `${englishSize[row.size || ''] || 'shot'}, ${Math.round(row.lensMm)}mm lens, camera height ${row.heightM.toFixed(1)} m${row.angleLabel && row.angleLabel !== 'Eye level' ? `, ${row.angleLabel}` : ''}`;
     const frame = opts.frames?.[row.id] || row.frameUrl || undefined;
     const existingIdx = row.storyboardShot ? list.findIndex((s) => s.shot === row.storyboardShot) : -1;
     if (existingIdx >= 0) {
@@ -58,7 +61,7 @@ export const syncStoryboard = (
         characters: prev.characters?.length ? prev.characters : characters,
         description: prev.description || row.description,
         ...(frame ? { sketchUrl: frame } : {}),
-        analysisNotes: [...(prev.analysisNotes || []).filter((n) => !n.startsWith(BLOCKING_NOTE_PREFIX)), note],
+        analysisNotes: [...(prev.analysisNotes || []).filter((n) => !isBlockingNote(n)), note],
       };
       links.push({ shotId: row.id, storyboardShot: prev.shot, created: false });
     } else {

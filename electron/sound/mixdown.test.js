@@ -99,7 +99,7 @@ test('mixdownAudio rejects an empty range and honours abort', { skip: !hasFfmpeg
             range: { start: 0, end: 3 },
             signal: controller.signal,
         }),
-        /abgebrochen/,
+        /cancelled/,
     );
     fs.rmSync(dir, { recursive: true, force: true });
 });

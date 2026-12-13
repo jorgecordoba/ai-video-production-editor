@@ -24,7 +24,7 @@ export const MASK_CHANNEL_OPTIONS = [
   { value: 'red', label: 'rgba.red' },
   { value: 'green', label: 'rgba.green' },
   { value: 'blue', label: 'rgba.blue' },
-  { value: 'luminance', label: 'Luminanz' },
+  { value: 'luminance', label: 'Luminance' },
   { value: 'none', label: 'none' },
 ];
 
@@ -33,12 +33,12 @@ export function commonParams(op: NkOpDef): NkParamDef[] {
   const common = op.common ?? {};
   const out: NkParamDef[] = [];
   const generator = op.inputs.length === 0;
-  if (!generator || op.cat === 'Draw') out.push({ t: 'e', key: 'channels', label: 'channels', def: common.channels ?? 'rgba', options: CHANNEL_OPTIONS, hint: 'In welche Kanäle das Ergebnis geschrieben wird; die übrigen kommen unverändert vom Eingang.' });
-  if (common.unpremult) out.push({ t: 'b', key: 'unpremult', label: '(un)premult by alpha', def: false, hint: 'Vor dem Effekt durch Alpha teilen und danach wieder multiplizieren — Pflicht für Farbkorrekturen auf vormultiplizierten Bildern.' });
+  if (!generator || op.cat === 'Draw') out.push({ t: 'e', key: 'channels', label: 'channels', def: common.channels ?? 'rgba', options: CHANNEL_OPTIONS, hint: 'Channels the result is written to; the others pass through unchanged from the input.' });
+  if (common.unpremult) out.push({ t: 'b', key: 'unpremult', label: '(un)premult by alpha', def: false, hint: 'Divide by alpha before the effect and multiply again afterwards — required for color corrections on premultiplied images.' });
   if (common.mask !== false && !generator) {
-    out.push({ t: 'e', key: 'maskChannel', label: 'mask', def: 'alpha', options: MASK_CHANNEL_OPTIONS, hint: 'Kanal des mask-Eingangs, der die Wirkung begrenzt (nur wenn mask verbunden ist).' });
+    out.push({ t: 'e', key: 'maskChannel', label: 'mask', def: 'alpha', options: MASK_CHANNEL_OPTIONS, hint: 'Channel of the mask input that limits the effect (only when mask is connected).' });
     out.push({ t: 'b', key: 'invertMask', label: 'invert mask', def: false });
-    out.push({ t: 'f', key: 'mix', label: 'mix', def: 1, min: 0, max: 1, step: 0.01, hint: 'Überblendung zwischen Eingang (0) und Ergebnis (1).' });
+    out.push({ t: 'f', key: 'mix', label: 'mix', def: 1, min: 0, max: 1, step: 0.01, hint: 'Blend between input (0) and result (1).' });
   }
   return out;
 }

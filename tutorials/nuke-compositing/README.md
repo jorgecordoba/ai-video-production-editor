@@ -173,7 +173,7 @@ Jede Übung legt eine **neue** Komposition an. Deine eigenen Kompositionen bleib
 
 ### Übung 1 · Premultiplied: Alpha kopieren und vormultiplizieren (Grundlagen)
 **Ziel:** Die orange Farbfläche soll nur innerhalb der runden Matte über dem Schachbrett liegen, mit weicher, sauberer Kante.
-1. *FG_Farbe* auswählen, Tab → **Copy**. Matte an den A-Eingang des Copy hängen (A.a → a).
+1. *FG_Color* auswählen, Tab → **Copy**. Matte an den A-Eingang des Copy hängen (A.a → a).
 2. Nach dem Copy **Premult** einfügen (P).
 3. Premult an den A-Eingang des Merge hängen. Der Hintergrund bleibt auf B.
 4. Viewer: Kanal **A** prüfen (weißer Kreis), dann **RGB**. In den Ecken ist das Schachbrett zu sehen.
@@ -208,14 +208,14 @@ Jede Übung legt eine **neue** Komposition an. Deine eigenen Kompositionen bleib
 **Ziel:** Stanze die Person aus dem Greenscreen und setze sie vor den neuen Hintergrund (Verlauf), ohne grünen Rand.
 1. Nach *Person* einen **IBKKeyer** einfügen: screen type *green*, pick = Screen-Farbe 0.05 / 0.55 / 0.1, *premultiply result* an.
 2. Alternativ: **Keyer** (greenscreen) → **Despill** → **Premult**.
-3. Ergebnis an den A-Eingang von Merge1 hängen. *BG_Neu* liegt auf B.
+3. Ergebnis an den A-Eingang von Merge1 hängen. *BG_New* liegt auf B.
 4. Viewer auf **A**: Die Person ist weiß, der Screen schwarz.
 
 *Lernziel:* Die Reihenfolge zählt. Der Keyer liefert die Alpha, Despill entfernt das grüne Streulicht aus RGB, und erst das vormultiplizierte Ergebnis geht in den Merge.
 
 ### Übung 6 · Kanäle verschieben mit Shuffle (Aufbau)
 **Ziel:** Mache aus dem Rot-Kanal des Verlaufs eine Matte: Alpha = Rot, RGB weiß und vormultipliziert.
-1. Nach *Verlauf* einen **Shuffle** einfügen.
+1. Nach *Gradient* einen **Shuffle** einfügen.
 2. alpha ← r, red/green/blue ← 1.
 3. Danach **Premult**. Viewer auf A prüfen.
 
@@ -223,7 +223,7 @@ Jede Übung legt eine **neue** Komposition an. Deine eigenen Kompositionen bleib
 
 ### Übung 7 · Matte-Kanten: Erode und weiche Kante (Aufbau)
 **Ziel:** Die Matte des Rechtecks ist 6 px zu groß. Verkleinere sie um 6 px und gib ihr eine weiche Kante von etwa 4 px.
-1. Nach *Matte_zu_gross* einen **FilterErode** einfügen: size 6, channels *alpha*.
+1. Nach *Matte_too_big* einen **FilterErode** einfügen: size 6, channels *alpha*.
 2. Danach **Blur** mit size 4 auf alpha.
 3. Zum Schluss **Premult**.
 

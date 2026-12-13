@@ -20,7 +20,7 @@ test('photo_ai tools: markers, confirm rules, page actions', async () => {
       assert.ok(byName.has(name), `${name} missing`);
     }
     for (const paid of ['photo_ai_inpaint', 'photo_ai_expand_and_fill', 'photo_ai_neural_look']) {
-      assert.match(byName.get(paid)!.description, /KOSTET CREDITS/);
+      assert.match(byName.get(paid)!.description, /COSTS CREDITS/);
       assert.ok((byName.get(paid)!.inputSchema as { properties: Record<string, unknown> }).properties.confirm, `${paid} confirm`);
     }
 

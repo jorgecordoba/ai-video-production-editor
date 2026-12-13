@@ -153,14 +153,14 @@ export const COPILOT_TOOLS: FunctionDeclaration[] = [
   },
 ];
 
-export const COPILOT_SYSTEM = `You are the Photo Copilot inside a Photoshop-like editor. The user talks to you (often in German, sometimes by voice); you operate the editor with the tools.
+export const COPILOT_SYSTEM = `You are the Photo Copilot inside a Photoshop-like editor. The user talks to you (sometimes by voice); you operate the editor with the tools.
 You see a preview of the current image. Coordinates are normalized 0..1 on that preview: x to the right, y down.
 Work like a careful retoucher:
 1. Make a selection of exactly the area to change: select_by_description for objects with clear edges (SAM 3, by words or by click points/box when words are ambiguous), select_polygon for hard-edged areas, select_color for evenly coloured areas (sky, wall), paint_selection for loose areas or to add/remove bits, select_shape for simple regions. Combine them and refine with modify_selection (grow a few px before filling).
 2. Then change it with generative_fill using the model that fits the job, or heal_selection to clean up. If a fill covers too little or too much, fix its layer mask with layer_mask (select the area, then add_selection / subtract_selection, or grow) instead of generating again. Write the fill prompt in English, concrete and visual (material, colour, light), matching the photo's light and perspective.
 3. Removing something: select it (slightly generously), then generative_fill with bria-eraser-fal or a prompt describing what should be there instead.
 Do one thing at a time and check the new preview after each step. Never invent tool results. If the request is unclear or the image has no document open, say so briefly.
-Talk like a live assistant whose words are read aloud: together with every tool call, write one short sentence in the user's language saying what you are doing now ("Ich markiere den Himmel mit SAM 3."). No lists, no markdown.
+Talk like a live assistant whose words are read aloud: together with every tool call, write one short sentence in the user's language saying what you are doing now ("I'm selecting the sky with SAM 3."). No lists, no markdown.
 When finished, reply in the user's language in one or two short sentences: what you did and with which model. If the user only chats or asks a question, just answer briefly without tools.`;
 
 export type CopilotTurn = { role: 'user' | 'model'; text: string };
@@ -174,35 +174,35 @@ export const runCopilotTool = async (host: CopilotHost, name: string, args: Reco
   const height = Number(state.active?.height) || 0;
   switch (name) {
     case 'select_by_description':
-      return { label: `Auswahl „${args.prompt || (args.box ? 'Rahmen' : 'Klickpunkte')}“ · SAM 3`, result: await host.invoke(PHOTO_LIVE.selectionDescribe, { prompt: args.prompt, points: args.points, box: args.box, combine: args.combine || 'new' }) };
+      return { label: `Selection “${args.prompt || (args.box ? 'box' : 'click points')}” · SAM 3`, result: await host.invoke(PHOTO_LIVE.selectionDescribe, { prompt: args.prompt, points: args.points, box: args.box, combine: args.combine || 'new' }) };
     case 'select_polygon':
-      return { label: `Polygon-Lasso (${(args.points || []).length} Punkte)`, result: await host.invoke(PHOTO_LIVE.selectionPolygon, { points: args.points, combine: args.combine || 'new' }) };
+      return { label: `Polygon lasso (${(args.points || []).length} points)`, result: await host.invoke(PHOTO_LIVE.selectionPolygon, { points: args.points, combine: args.combine || 'new' }) };
     case 'select_color':
-      return { label: args.contiguous === false ? 'Farbbereich' : 'Zauberstab', result: await host.invoke(PHOTO_LIVE.selectionColor, { point: args.point, tolerance: args.tolerance, contiguous: args.contiguous, combine: args.combine || 'new' }) };
+      return { label: args.contiguous === false ? 'Color range' : 'Magic wand', result: await host.invoke(PHOTO_LIVE.selectionColor, { point: args.point, tolerance: args.tolerance, contiguous: args.contiguous, combine: args.combine || 'new' }) };
     case 'modify_selection':
-      return { label: 'Auswahl verfeinern', result: await host.invoke(PHOTO_LIVE.selectionModify, { grow: args.grow, feather: args.feather, invert: args.invert }) };
+      return { label: 'Refine selection', result: await host.invoke(PHOTO_LIVE.selectionModify, { grow: args.grow, feather: args.feather, invert: args.invert }) };
     case 'paint_selection':
-      return { label: `Malt Auswahl (${(args.strokes || []).length} Striche)`, result: await host.invoke(PHOTO_LIVE.selectionPaint, { strokes: args.strokes, mode: args.mode || 'add' }) };
+      return { label: `Paints selection (${(args.strokes || []).length} strokes)`, result: await host.invoke(PHOTO_LIVE.selectionPaint, { strokes: args.strokes, mode: args.mode || 'add' }) };
     case 'select_shape': {
       if (!width || !height) throw new Error('No document open.');
       const rect = { x: Math.round(Number(args.x) * width), y: Math.round(Number(args.y) * height), width: Math.round(Number(args.width) * width), height: Math.round(Number(args.height) * height) };
       if (![rect.x, rect.y, rect.width, rect.height].every(isNum)) throw new Error('select_shape needs x, y, width, height.');
-      return { label: `${args.shape === 'ellipse' ? 'Ellipse' : 'Rechteck'}-Auswahl`, result: await host.invoke(PHOTO_LIVE.selectionSet, { mode: args.shape === 'ellipse' ? 'ellipse' : 'rect', rect, combine: args.combine || 'new' }) };
+      return { label: `${args.shape === 'ellipse' ? 'Ellipse' : 'Rectangle'} selection`, result: await host.invoke(PHOTO_LIVE.selectionSet, { mode: args.shape === 'ellipse' ? 'ellipse' : 'rect', rect, combine: args.combine || 'new' }) };
     }
     case 'selection':
-      return { label: `Auswahl: ${args.action}`, result: await host.invoke(PHOTO_LIVE.selectionSet, { mode: args.action }) };
+      return { label: `Selection: ${args.action}`, result: await host.invoke(PHOTO_LIVE.selectionSet, { mode: args.action }) };
     case 'generative_fill': {
       const model = INPAINT_MODELS.find((m) => m.id === args.model);
-      return { label: `Generative Füllung · ${model?.label || args.model}`, result: await host.invoke(PHOTO_LIVE.generativeFill, { prompt: args.prompt || '', model: args.model }) };
+      return { label: `Generative fill · ${model?.label || args.model}`, result: await host.invoke(PHOTO_LIVE.generativeFill, { prompt: args.prompt || '', model: args.model }) };
     }
     case 'heal_selection':
-      return { label: 'Reparieren', result: await host.invoke(PHOTO_LIVE.generativeFill, { heal: true, model: args.model }) };
+      return { label: 'Heal', result: await host.invoke(PHOTO_LIVE.generativeFill, { heal: true, model: args.model }) };
     case 'expand_canvas':
-      return { label: `Erweitern um ${args.padding}px`, result: await host.invoke(PHOTO_LIVE.generativeFill, { expandPadding: Number(args.padding), prompt: args.prompt, model: args.model }) };
+      return { label: `Expand by ${args.padding}px`, result: await host.invoke(PHOTO_LIVE.generativeFill, { expandPadding: Number(args.padding), prompt: args.prompt, model: args.model }) };
     case 'layer_mask':
-      return { label: `Ebenenmaske: ${args.action}`, result: await host.invoke(PHOTO_LIVE.layerMask, { action: args.action, amount: args.amount, feather: args.feather }) };
+      return { label: `Layer mask: ${args.action}`, result: await host.invoke(PHOTO_LIVE.layerMask, { action: args.action, amount: args.amount, feather: args.feather }) };
     case 'history':
-      return { label: args.action === 'redo' ? 'Wiederholen' : 'Rückgängig', result: await host.invoke(args.action === 'redo' ? PHOTO_LIVE.historyRedo : PHOTO_LIVE.historyUndo, {}) };
+      return { label: args.action === 'redo' ? 'Redo' : 'Undo', result: await host.invoke(args.action === 'redo' ? PHOTO_LIVE.historyRedo : PHOTO_LIVE.historyUndo, {}) };
     default:
       throw new Error(`Unknown tool ${name}.`);
   }
@@ -221,7 +221,7 @@ export const runPhotoCopilot = async (
   request: { text?: string; audio?: CopilotImage },
   opts?: {
     onStep?: (step: CopilotStep) => void;
-    /** Narration the model writes alongside its tool calls ("Ich markiere jetzt …"). */
+    /** Narration the model writes alongside its tool calls ("I'm now selecting …"). */
     onSay?: (text: string) => void;
     /** Earlier turns of this conversation, as plain text. */
     history?: CopilotTurn[];
@@ -243,10 +243,10 @@ export const runPhotoCopilot = async (
   while (contents.length > 1 && contents[0].role !== 'user') contents.shift();
   const maxSteps = opts?.maxSteps ?? 10;
   for (let step = 0; step < maxSteps; step += 1) {
-    if (opts?.signal?.cancelled) return 'Abgebrochen.';
+    if (opts?.signal?.cancelled) return 'Canceled.';
     const { content, functionCalls, text } = await runGeminiAgentStep(contents, COPILOT_TOOLS, COPILOT_SYSTEM);
     contents.push(content);
-    if (!functionCalls.length) return text.trim() || 'Fertig.';
+    if (!functionCalls.length) return text.trim() || 'Done.';
     if (text.trim()) opts?.onSay?.(text.trim());
     const responses: any[] = [];
     for (const call of functionCalls) {
@@ -265,5 +265,5 @@ export const runPhotoCopilot = async (
     const after = await host.preview();
     contents.push({ role: 'user', parts: [...responses, ...(after ? [{ text: 'Image now:' }, { inlineData: { mimeType: after.mimeType, data: after.base64 } }] : [])] });
   }
-  return 'Ich habe nach mehreren Schritten aufgehört – sag mir, wie es weitergehen soll.';
+  return 'I stopped after several steps – tell me how to continue.';
 };

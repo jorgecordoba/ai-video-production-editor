@@ -22,7 +22,7 @@ test('analysis quick/deep/audio/audience (fake Gemini)', async () => {
   });
   const mcp = await createMcpHarness(ctx);
   try {
-    assert.match(mcp.list().find((tool) => tool.name === 'analysis_run_deep')!.description, /KOSTET CREDITS/);
+    assert.match(mcp.list().find((tool) => tool.name === 'analysis_run_deep')!.description, /COSTS CREDITS/);
     const none = await mcp.call('analysis_run_deep', { confirm: true });
     assert.equal(none.ok, false);
 

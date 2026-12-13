@@ -1,5 +1,5 @@
 /**
- * "Referenzen" in the generative fill panel: images (a character sheet, a product) the
+ * "References" in the generative fill panel: images (a character sheet, a product) the
  * model reproduces in the selection. Add from a file, from the media library or by
  * dropping a file / media bin item; thumbnails with a remove button. The limit follows
  * the selected model; models without reference input show why the images are unused.
@@ -34,16 +34,16 @@ const InpaintReferencesPanel: React.FC<Props> = ({ model, references, onChange, 
   const add = async (loaders: Array<() => Promise<InpaintReference>>) => {
     if (!loaders.length) return;
     const room = Math.max(0, (limit || 0) - references.length);
-    if (!supported) { onStatus(`${inpaintModelInfo(model).label} nimmt keine Referenzbilder. Mit Referenzen: ${REFERENCE_MODELS}.`); return; }
-    if (room === 0) { onStatus(`Höchstens ${limit} Referenzbilder für ${inpaintModelInfo(model).label}.`); return; }
+    if (!supported) { onStatus(`${inpaintModelInfo(model).label} takes no reference images. With references: ${REFERENCE_MODELS}.`); return; }
+    if (room === 0) { onStatus(`At most ${limit} reference images for ${inpaintModelInfo(model).label}.`); return; }
     setLoading(true);
     try {
       const loaded: InpaintReference[] = [];
       for (const load of loaders.slice(0, room)) loaded.push(await load());
       onChange([...references, ...loaded]);
-      if (loaders.length > room) onStatus(`Nur ${room} von ${loaders.length} Bildern übernommen (Grenze ${limit}).`);
+      if (loaders.length > room) onStatus(`Only ${room} of ${loaders.length} images added (limit ${limit}).`);
     } catch (e) {
-      onStatus(`Referenz konnte nicht geladen werden: ${e instanceof Error ? e.message : String(e)}`);
+      onStatus(`Could not load reference: ${e instanceof Error ? e.message : String(e)}`);
     } finally {
       setLoading(false);
     }
@@ -66,8 +66,8 @@ const InpaintReferencesPanel: React.FC<Props> = ({ model, references, onChange, 
     const mediaId = e.dataTransfer.getData('application/x-media-id');
     if (mediaId) {
       const item = (mediaItems || []).find((m) => m.id === mediaId);
-      if (!item) { onStatus('Medium nicht gefunden.'); return; }
-      if (item.type !== 'image') { onStatus(`${item.name} ist kein Bild.`); return; }
+      if (!item) { onStatus('Media item not found.'); return; }
+      if (item.type !== 'image') { onStatus(`${item.name} is not an image.`); return; }
       addMedia(item);
       return;
     }
@@ -89,9 +89,9 @@ const InpaintReferencesPanel: React.FC<Props> = ({ model, references, onChange, 
       style={{ marginTop: 6, padding: 6, border: `1px dashed ${dragOver ? '#4ea1ff' : '#444'}`, borderRadius: 4, background: dragOver ? 'rgba(78,161,255,0.08)' : undefined }}
     >
       <div className="psx-row" style={{ marginBottom: 4 }}>
-        <label style={{ flex: 1 }}>Referenzen {supported ? `(${references.length}/${limit})` : ''}</label>
-        <button type="button" className="psx-btn" disabled={disabled || loading || !supported || full} onClick={() => fileRef.current?.click()} title="Bilddatei als Referenz laden" data-automation-id="photo.gen.references.file">Datei …</button>
-        <button type="button" className="psx-btn" disabled={disabled || loading || !supported || full || images.length === 0} onClick={() => setLibraryOpen((v) => !v)} title={images.length ? 'Bild aus der Mediathek' : 'Keine Bilder in der Mediathek'} data-automation-id="photo.gen.references.library">Mediathek</button>
+        <label style={{ flex: 1 }}>References {supported ? `(${references.length}/${limit})` : ''}</label>
+        <button type="button" className="psx-btn" disabled={disabled || loading || !supported || full} onClick={() => fileRef.current?.click()} title="Load an image file as reference" data-automation-id="photo.gen.references.file">File …</button>
+        <button type="button" className="psx-btn" disabled={disabled || loading || !supported || full || images.length === 0} onClick={() => setLibraryOpen((v) => !v)} title={images.length ? 'Image from the media library' : 'No images in the media library'} data-automation-id="photo.gen.references.library">Library</button>
       </div>
       <input ref={fileRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => { addFiles(e.target.files); e.target.value = ''; }} />
       {libraryOpen && (
@@ -111,8 +111,8 @@ const InpaintReferencesPanel: React.FC<Props> = ({ model, references, onChange, 
               <div className="psx-hint" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ref.name}</div>
               <button
                 type="button"
-                aria-label={`${ref.name} entfernen`}
-                title="Entfernen"
+                aria-label={`Remove ${ref.name}`}
+                title="Remove"
                 disabled={disabled}
                 onClick={() => onChange(references.filter((r) => r.id !== ref.id))}
                 style={{ position: 'absolute', top: 2, right: 2, width: 18, height: 18, padding: 0, display: 'grid', placeItems: 'center', borderRadius: 9, border: 'none', background: 'rgba(0,0,0,0.7)', color: '#fff', cursor: 'pointer' }}
@@ -125,12 +125,12 @@ const InpaintReferencesPanel: React.FC<Props> = ({ model, references, onChange, 
       )}
       <p className="psx-hint" style={{ marginTop: 4 }}>
         {!supported
-          ? (references.length ? `${inpaintModelInfo(model).label} nimmt keine Referenzen – sie werden nicht verwendet. ` : '') + `Referenzen gehen mit: ${REFERENCE_MODELS}.`
+          ? (references.length ? `${inpaintModelInfo(model).label} takes no references – they are not used. ` : '') + `References work with: ${REFERENCE_MODELS}.`
           : loading
-            ? 'Lädt …'
+            ? 'Loading …'
             : references.length
-              ? 'Das Modell übernimmt Person/Objekt aus den Referenzen in die Auswahl. Namen landen im Prompt.'
-              : 'Charakterblatt o. Ä. hierher ziehen (Datei oder Mediathek), damit Person/Objekt genau so in die Auswahl kommt.'}
+              ? 'The model puts the person/object from the references into the selection. Names go into the prompt.'
+              : 'Drag a character sheet or similar here (file or library) so the person/object appears exactly like that in the selection.'}
       </p>
     </div>
   );

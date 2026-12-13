@@ -17,9 +17,9 @@ test('design tools are published; paid and destructive tools are marked', async 
     for (const name of ['design_get', 'design_set_canvas', 'design_add_layer', 'design_update_layer', 'design_select_layer', 'design_duplicate_layer', 'design_arrange_layer', 'design_delete_layer', 'design_apply_template', 'design_export_png', 'design_generate_layer']) {
       assert.ok(byName.has(name), `${name} missing`);
     }
-    assert.match(byName.get('design_generate_layer')!.description, /KOSTET CREDITS/);
-    assert.match(byName.get('design_delete_layer')!.description, /LÖSCHT/);
-    assert.match(byName.get('design_apply_template')!.description, /LÖSCHT/);
+    assert.match(byName.get('design_generate_layer')!.description, /COSTS CREDITS/);
+    assert.match(byName.get('design_delete_layer')!.description, /DELETES/);
+    assert.match(byName.get('design_apply_template')!.description, /DELETES/);
   } finally {
     mcp.dispose();
   }

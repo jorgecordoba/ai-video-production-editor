@@ -111,7 +111,7 @@ function runParity(): ParityRow[] {
 
 function showParity(rows: ParityRow[]) {
   const el = document.getElementById('parity')!;
-  el.innerHTML = `<table><tr><th>Fall</th><th>max. Fehler</th><th>mittl. Fehler</th><th></th></tr>${rows
+  el.innerHTML = `<table><tr><th>Case</th><th>max. error</th><th>mean error</th><th></th></tr>${rows
     .map((r) => `<tr><td>${r.name}</td><td>${r.maxError.toExponential(2)}</td><td>${r.meanError.toExponential(2)}</td><td class="${r.ok ? 'ok' : 'bad'}">${r.ok ? 'OK' : 'ABWEICHUNG'}</td></tr>`)
     .join('')}</table>`;
 }

@@ -1,5 +1,5 @@
 /**
- * Adjustment layers (Korrekturen). Pure pixel maths on unpremultiplied RGBA
+ * Adjustment layers. Pure pixel maths on unpremultiplied RGBA
  * bytes, so it runs in tests and on the compositor's canvases alike.
  * Tone curves are precomputed into 256-entry LUTs; only Hue/Saturation and
  * luminosity-preserving Colour Balance need per-pixel work.
@@ -25,13 +25,13 @@ export type Adjustment = BrightnessContrast | HueSaturation | Exposure | Curves 
 export type AdjustmentType = Adjustment['type'];
 
 export const ADJUSTMENT_LABELS: Record<AdjustmentType, string> = {
-  brightnessContrast: 'Helligkeit/Kontrast',
-  hueSaturation: 'Farbton/Sättigung',
-  exposure: 'Belichtung',
-  curves: 'Gradationskurven',
-  colorBalance: 'Farbbalance',
-  invert: 'Umkehren',
-  look: 'Neural-Look',
+  brightnessContrast: 'Brightness/Contrast',
+  hueSaturation: 'Hue/Saturation',
+  exposure: 'Exposure',
+  curves: 'Curves',
+  colorBalance: 'Color Balance',
+  invert: 'Invert',
+  look: 'Neural look',
 };
 
 export function defaultAdjustment(type: AdjustmentType): Adjustment {

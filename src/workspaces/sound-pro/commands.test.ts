@@ -21,7 +21,7 @@ const baseState = (clips: TimelineClip[]): SoundState => ({
   playhead: 0,
 });
 
-test('every command has a unique id, German label and an object schema', () => {
+test('every command has a unique id, a label and an object schema', () => {
   const ids = new Set<string>();
   for (const c of SOUND_COMMANDS) {
     assert.ok(!ids.has(c.id), c.id);
@@ -38,7 +38,7 @@ test('commands reject bad input with a message instead of throwing', () => {
   assert.deepEqual(runSoundCommand(st, 'nope').ok, false);
   const r = runSoundCommand(st, 'mixer.setFader', { trackId: 'x', db: 0 });
   assert.equal(r.ok, false);
-  if (!r.ok) assert.match(r.error, /Spur/);
+  if (!r.ok) assert.match(r.error, /Track/);
   const r2 = runSoundCommand(st, 'mixer.setFader', { trackId: 'a1', db: 'loud' });
   assert.equal(r2.ok, false);
   const r3 = runSoundCommand(st, 'mixer.setFader', { trackId: 'a1', db: 99 });

@@ -6,8 +6,8 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 - ✅ vorhanden: lesbar und steuerbar per MCP
 - ◐ teilweise: Abweichung steht in der Spalte „Hinweis“
 - ✗ fehlt
-- **$**: kostet Provider-Credits (Tool-Beschreibung beginnt mit „[KOSTET CREDITS]“)
-- **⌫**: löscht oder überschreibt Daten (Tool-Beschreibung beginnt mit „[LÖSCHT]“)
+- **$**: kostet Provider-Credits (Tool-Beschreibung beginnt mit „[COSTS CREDITS]“)
+- **⌫**: löscht oder überschreibt Daten (Tool-Beschreibung beginnt mit „[DELETES]“)
 
 „Vorher“ meint main `c29dd0e`. Dort waren alle hier gelisteten Seiten nur über `navigateWorkspace` öffenbar.
 

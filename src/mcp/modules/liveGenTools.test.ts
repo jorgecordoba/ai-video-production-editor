@@ -36,10 +36,10 @@ test('image and video page tools are published with paid/destructive markers', a
     for (const name of ['image_gen_get_state', 'image_gen_set', 'image_gen_generate', 'image_gen_relight', 'image_gen_add_reference', 'image_gen_director_plan', 'image_gen_start_lora_training', 'image_gen_comfy_start', 'image_gen_comfy_export_workflow', 'video_gen_get_state', 'video_gen_set', 'video_gen_generate', 'video_gen_set_frame', 'video_gen_set_audio', 'video_gen_burst_apply', 'video_gen_burst_analyze']) {
       assert.ok(byName.has(name), `${name} missing`);
     }
-    assert.match(byName.get('image_gen_generate')!.description, /KOSTET CREDITS/);
-    assert.match(byName.get('video_gen_generate')!.description, /KOSTET CREDITS/);
-    assert.match(byName.get('image_gen_clear_moodboard')!.description, /LÖSCHT/);
-    assert.doesNotMatch(byName.get('image_gen_get_state')!.description, /KOSTET/);
+    assert.match(byName.get('image_gen_generate')!.description, /COSTS CREDITS/);
+    assert.match(byName.get('video_gen_generate')!.description, /COSTS CREDITS/);
+    assert.match(byName.get('image_gen_clear_moodboard')!.description, /DELETES/);
+    assert.doesNotMatch(byName.get('image_gen_get_state')!.description, /COSTS CREDITS/);
   } finally {
     mcp.dispose();
   }

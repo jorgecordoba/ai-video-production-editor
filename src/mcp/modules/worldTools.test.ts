@@ -18,7 +18,7 @@ test('world generate, list, save assets and send mesh (fake World Labs)', async 
   const mcp = await createMcpHarness(ctx);
   try {
     const generate = mcp.list().find((tool) => tool.name === 'world_generate')!;
-    assert.match(generate.description, /KOSTET CREDITS/);
+    assert.match(generate.description, /COSTS CREDITS/);
     const noPrompt = await mcp.call('world_generate', { confirm: true,  mode: 'text' });
     assert.equal(noPrompt.ok, false);
     assert.equal(calls.length, 0);

@@ -42,7 +42,7 @@ export const resolveSamAudioPrompt = (value: string | null | undefined): string 
   const preset = findSamAudioPreset(value);
   if (preset) return preset.prompt;
   const text = String(value ?? '').trim();
-  if (!text) throw new Error('SAM Audio braucht einen Prompt: music, sfx, dialogue oder eine Beschreibung des Klangs.');
+  if (!text) throw new Error('SAM Audio needs a prompt: music, sfx, dialogue or a description of the sound.');
   return text;
 };
 
@@ -72,7 +72,7 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 
 /** Request body for fal-ai/sam-audio/separate (only fields that differ from the endpoint defaults are optional). */
 export const buildSamAudioInput = (audioUrl: string, prompt: string, opts: SamAudioOptions = {}): Record<string, unknown> => {
-  if (!audioUrl) throw new Error('SAM Audio: audio_url fehlt.');
+  if (!audioUrl) throw new Error('SAM Audio: audio_url is missing.');
   const input: Record<string, unknown> = {
     audio_url: audioUrl,
     prompt: resolveSamAudioPrompt(prompt),
@@ -117,7 +117,7 @@ export type SamAudioResult = { target: FalFileRef; residual: FalFileRef | null; 
 export const parseSamAudioOutput = (output: unknown): SamAudioResult => {
   const o = unwrap(output);
   const target = toFileRef(o?.target);
-  if (!target) throw new Error('SAM Audio hat keine getrennte Spur geliefert.');
+  if (!target) throw new Error('SAM Audio returned no separated track.');
   return {
     target,
     residual: toFileRef(o?.residual),
@@ -138,8 +138,8 @@ export type MireloSfxOptions = {
 
 /** Request body for mirelo-ai/sfx-v1.5/video-to-audio: duration 1–10 s (default 10), 2–8 samples (default 2). */
 export const buildMireloSfxInput = (videoUrl: string, opts: MireloSfxOptions = {}): Record<string, unknown> => {
-  if (!videoUrl) throw new Error('Mirelo SFX: video_url fehlt.');
-  if (videoUrl.length > 2083) throw new Error('Mirelo SFX braucht eine Video-URL (max. 2083 Zeichen), keine data-URL.');
+  if (!videoUrl) throw new Error('Mirelo SFX: video_url is missing.');
+  if (videoUrl.length > 2083) throw new Error('Mirelo SFX needs a video URL (max. 2083 characters), not a data URL.');
   const input: Record<string, unknown> = { video_url: videoUrl };
   const prompt = typeof opts.textPrompt === 'string' ? opts.textPrompt.trim() : '';
   if (prompt) input.text_prompt = prompt;

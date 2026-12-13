@@ -3165,7 +3165,7 @@ p {
 }
 
 .pricing-card.is-featured::after {
-  content: "Empfohlen";
+  content: "Recommended";
   position: absolute;
   top: -12px;
   right: 20px;

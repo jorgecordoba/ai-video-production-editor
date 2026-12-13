@@ -70,7 +70,7 @@ const base = createLivePageModule({
   actions: [
     {
       name: 'inpaint',
-      description: `Generative fill of the current selection with an explicit model and resolution (nano-banana-*: 1K|2K|4K, flux-2-pro: match_input_image|0.5-4 MP, the others: automatic; gpt-image-26-flare-fal is the default). heal:true reconstructs the area instead ("Bereich reparieren"). Adds a layer that keeps the whole generated image, masked to the selection by an editable layer mask (photo_layer_mask widens or narrows it without a new generation). photo_generative_fill does the same at fixed 2K. referenceImages (e.g. an approved character sheet) make the model reproduce that person or object exactly in the selection; only ${INPAINT_REFERENCE_MODEL_IDS.join(', ')} take them (up to ${MAX_REFERENCES}), other models refuse. They also appear in the page's reference panel; omit referenceImages to use the panel's references, pass [] to clear them.`,
+      description: `Generative fill of the current selection with an explicit model and resolution (nano-banana-*: 1K|2K|4K, flux-2-pro: match_input_image|0.5-4 MP, the others: automatic; gpt-image-26-flare-fal is the default). heal:true reconstructs the area instead. Adds a layer that keeps the whole generated image, masked to the selection by an editable layer mask (photo_layer_mask widens or narrows it without a new generation). photo_generative_fill does the same at fixed 2K. referenceImages (e.g. an approved character sheet) make the model reproduce that person or object exactly in the selection; only ${INPAINT_REFERENCE_MODEL_IDS.join(', ')} take them (up to ${MAX_REFERENCES}), other models refuse. They also appear in the page's reference panel; omit referenceImages to use the panel's references, pass [] to clear them.`,
       cost: 'paid',
       parameters: {
         prompt: { type: 'string' },
@@ -92,10 +92,10 @@ const base = createLivePageModule({
         },
       },
     },
-    { name: 'expand_canvas', description: 'Grow the canvas by padding px on every side and select the new border, without AI ("Arbeitsfläche erweitern").', parameters: { padding: { type: 'number', minimum: 1 } } },
-    { name: 'expand_and_fill', description: 'Expand by settings.expandPadding and fill the new border generatively with settings.expandPrompt ("Erweitern und füllen").', cost: 'paid' },
+    { name: 'expand_canvas', description: 'Grow the canvas by padding px on every side and select the new border, without AI ("Expand canvas").', parameters: { padding: { type: 'number', minimum: 1 } } },
+    { name: 'expand_and_fill', description: 'Expand by settings.expandPadding and fill the new border generatively with settings.expandPrompt ("Expand and fill").', cost: 'paid' },
     { name: 'set_neural_reference', description: 'Load the reference image for the "harmonize" look (empty clears it).', parameters: { url: { type: 'string' }, imagePath: { type: 'string' } } },
-    { name: 'resize_image', description: 'Set the image size in pixels (Bild › Bildgröße).', parameters: { width: { type: 'number' }, height: { type: 'number' } }, required: ['width', 'height'] },
+    { name: 'resize_image', description: 'Set the image size in pixels (Image › Image size).', parameters: { width: { type: 'number' }, height: { type: 'number' } }, required: ['width', 'height'] },
     { name: 'export_png', description: 'Return the flattened image as PNG data URL (instead of the download button; photo_export_to_media saves it to the media bin).', writes: false },
   ],
 });

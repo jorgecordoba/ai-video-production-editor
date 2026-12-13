@@ -62,7 +62,7 @@ async function readFontFile(path: string): Promise<ArrayBuffer> {
     return view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength) as ArrayBuffer;
   }
   const response = await fetch(path);
-  if (!response.ok) throw new Error(`Schrift ${path} nicht lesbar (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(`Font ${path} could not be read (HTTP ${response.status}).`);
   return response.arrayBuffer();
 }
 

@@ -20,8 +20,8 @@ test('nodes tools: offline graph read, page actions, run marked paid', async () 
     for (const name of ['nodes_get_graph', 'nodes_get_state', 'nodes_set', 'nodes_add_node', 'nodes_update_node', 'nodes_select_node', 'nodes_duplicate_node', 'nodes_delete_node', 'nodes_connect', 'nodes_disconnect', 'nodes_insert_template', 'nodes_auto_layout', 'nodes_use_library_asset', 'nodes_run']) {
       assert.ok(byName.has(name), `${name} missing`);
     }
-    assert.match(byName.get('nodes_run')!.description, /KOSTET CREDITS/);
-    assert.match(byName.get('nodes_delete_node')!.description, /LÖSCHT/);
+    assert.match(byName.get('nodes_run')!.description, /COSTS CREDITS/);
+    assert.match(byName.get('nodes_delete_node')!.description, /DELETES/);
 
     const read = await mcp.call('nodes_get_graph');
     assert.equal(((read.graph as typeof graph).nodes[0]).id, 'prompt-1');

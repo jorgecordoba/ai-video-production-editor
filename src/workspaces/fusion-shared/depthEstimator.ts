@@ -74,7 +74,7 @@ async function fetchModelBytes(): Promise<ArrayBuffer> {
   if (cached) return cached.arrayBuffer();
   emit({ state: 'downloading', progress: 0 });
   const response = await fetch(DEPTH_MODEL.url);
-  if (!response.ok || !response.body) throw new Error(`Modell-Download fehlgeschlagen (HTTP ${response.status}).`);
+  if (!response.ok || !response.body) throw new Error(`Model download failed (HTTP ${response.status}).`);
   const total = Number(response.headers.get('content-length')) || DEPTH_MODEL.bytes;
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

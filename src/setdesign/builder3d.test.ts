@@ -164,7 +164,7 @@ test('material.set stores PBR values and maps, applies to group contents, valida
   assert.throws(() => run('material.set', { objects: ['Lampe'], maps: { diffuse: 'https://x/y.jpg' } }), /Unknown map "diffuse"/);
   assert.throws(() => run('material.set', { objects: ['Lampe'], maps: { normal: 'textures/n.png' } }), /file:\/\/, https:\/\/ or data:/);
   assert.throws(() => run('material.set', { objects: ['Lampe'], color: 'red' }), /hex colour/);
-  assert.throws(() => run('material.set', { objects: ['Kamera'] }), /camera/);
+  assert.throws(() => run('material.set', { objects: ['Camera'] }), /camera/);
 });
 
 // ---------------------------------------------------------------------------
@@ -174,7 +174,7 @@ test('scene.batch is atomic, one undo step, resolves names/aliases and returns e
   const { bus, run, scene } = setup();
   const before = scene();
   const result = run('scene.batch', {
-    label: 'Küche bauen',
+    label: 'Build kitchen',
     commands: [
       { command: 'build.room', args: { name: 'Kitchen', width: 4, depth: 3 }, as: 'room' },
       { command: 'object.add_primitive', args: { primitive: 'box', name: 'Counter', dimensions: [2, 0.6, 0.9], parent: '$room' } },
@@ -188,7 +188,7 @@ test('scene.batch is atomic, one undo step, resolves names/aliases and returns e
   const counter = scene().assets.find((a) => a.name === 'Counter')!;
   assert.equal(counter.parentId, result.created.room);
   assert.equal(result.results[1].id, counter.id);
-  assert.deepEqual(bus.history().undo, ['Küche bauen']);
+  assert.deepEqual(bus.history().undo, ['Build kitchen']);
   const boxes = worldBoxes(scene());
   close(boxes.get(counter.id)!.box.min.y, 0, 1e-6);
 
@@ -201,7 +201,7 @@ test('scene.batch is atomic, one undo step, resolves names/aliases and returns e
   ] }), /Step 3 \(object\.transform\) failed: No object "DoesNotExist".*Nothing was changed/);
   assert.equal(scene(), mid);
   assert.equal(scene().assets.some((a) => a.name === 'Ghost'), false);
-  assert.deepEqual(bus.history().undo, ['Küche bauen']);
+  assert.deepEqual(bus.history().undo, ['Build kitchen']);
   assert.throws(() => run('scene.batch', { commands: [{ command: 'edit.undo' }] }), /undo\/redo cannot run inside a batch/);
   assert.throws(() => run('scene.batch', { commands: [{ command: 'object.add_primitive', args: { primitive: 'box', parent: '$nope' } }] }), /Unknown reference \$nope/);
 
@@ -420,14 +420,14 @@ test('build.array, build.stairs and build.furniture produce real sizes without o
 
 test('primitives take real dimensions; Blender export nests children and builds PBR materials', () => {
   const { run, asset, scene } = setup();
-  run('object.add_primitive', { primitive: 'cylinder', name: 'Säule', dimensions: [0.3, 0.3, 2.5] });
-  const pillar = asset('Säule');
+  run('object.add_primitive', { primitive: 'cylinder', name: 'Pillar', dimensions: [0.3, 0.3, 2.5] });
+  const pillar = asset('Pillar');
   assert.deepEqual(pillar.scale, { x: 0.3, y: 2.5, z: 0.3 });
   close(pillar.position.y, 1.25);
   run('object.add_primitive', { primitive: 'plane', name: 'Boden', dimensions: [6, 4, 0] });
   assert.deepEqual(asset('Boden').scale, { x: 3, y: 1, z: 2 });
-  run('object.transform', { object: 'Säule', dimensions: [0.5, 0.5, 3] });
-  assert.deepEqual(asset('Säule').scale, { x: 0.5, y: 3, z: 0.5 });
+  run('object.transform', { object: 'Pillar', dimensions: [0.5, 0.5, 3] });
+  assert.deepEqual(asset('Pillar').scale, { x: 0.5, y: 3, z: 0.5 });
   run('build.room', { name: 'Raum', openings: [{ wall: 'north', type: 'window' }] });
   run('material.set', { objects: ['Raum/Floor'], maps: { baseColor: 'https://example.com/floor_diff.jpg', normal: 'https://example.com/floor_nor.png' }, repeat: [4, 3], name: 'Floor Planks', attribution: { author: 'Poly Haven', license: 'CC0' } });
   const script = buildBlenderScript(scene());

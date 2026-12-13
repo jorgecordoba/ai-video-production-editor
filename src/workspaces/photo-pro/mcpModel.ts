@@ -65,7 +65,7 @@ export function describeLayer(layer: Layer, index: number) {
       x: layer.x, y: layer.y, width: layer.width, height: layer.height,
       smartFilters: layer.fx.map((fx) => ({ id: fx.id, effectId: fx.effectId, enabled: fx.enabled, mix: fx.mix ?? 1 })),
       smartFiltersEnabled: layer.fxEnabled,
-      /** Ebenenmaske (null = keine); Pixel über photo_layer_mask bearbeiten. */
+      /** Layer mask (null = none); edit its pixels with photo_layer_mask. */
       mask: layer.mask ? { enabled: layer.mask.enabled } : null,
     };
   }
@@ -101,9 +101,18 @@ export const parseOpacity = (value: unknown) => {
   return Math.max(0, Math.min(1, n > 1 ? n / 100 : n));
 };
 
+/** The German (Photoshop) blend mode names, still accepted as input. */
+const GERMAN_BLEND_LABELS: Record<string, BlendMode> = {
+  abdunkeln: 'darken', multiplizieren: 'multiply', 'farbig nachbelichten': 'color-burn', aufhellen: 'lighten',
+  'negativ multiplizieren': 'screen', 'farbig abwedeln': 'color-dodge', ineinanderkopieren: 'overlay', 'weiches licht': 'soft-light',
+  'hartes licht': 'hard-light', differenz: 'difference', ausschluss: 'exclusion', farbton: 'hue', 'sättigung': 'saturation',
+  farbe: 'color', luminanz: 'luminosity',
+};
+
 export function parseBlendMode(value: unknown): BlendMode {
   const mode = String(value).toLowerCase().replace(/[_\s]/g, '-');
-  const hit = BLEND_MODES.find((entry) => entry.id === mode || entry.label.toLowerCase() === String(value).toLowerCase());
+  const german = GERMAN_BLEND_LABELS[String(value).toLowerCase()];
+  const hit = BLEND_MODES.find((entry) => entry.id === mode || entry.id === german || entry.label.toLowerCase() === String(value).toLowerCase());
   if (!hit) throw new Error(`Unknown blend mode "${String(value)}". Use one of: ${BLEND_MODE_IDS.join(', ')}.`);
   return hit.id;
 }

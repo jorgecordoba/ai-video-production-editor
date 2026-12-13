@@ -38,7 +38,7 @@ test('normalizeDeliveryOptions validates paths, ids and enums', () => {
     assert.equal(ds.normalizeDeliveryOptions({ outputKind: 'still', audio: { enabled: true } }).audio.enabled, false);
 });
 
-test('buildClipFitFilter maps Einpassen / Füllen / Strecken', () => {
+test('buildClipFitFilter maps fit / fill / stretch', () => {
     assert.equal(ds.buildClipFitFilter('fit', 1920, 1080), 'scale=1920:1080:force_original_aspect_ratio=decrease,setsar=1');
     assert.equal(ds.buildClipFitFilter('fill', 1080, 1920), 'scale=1080:1920:force_original_aspect_ratio=increase,setsar=1');
     assert.equal(ds.buildClipFitFilter('stretch', 640, 480), 'scale=640:480,setsar=1');

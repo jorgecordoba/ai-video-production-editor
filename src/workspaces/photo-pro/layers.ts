@@ -17,24 +17,24 @@ export type BlendMode =
   | 'difference' | 'exclusion'
   | 'hue' | 'saturation' | 'color' | 'luminosity';
 
-/** German labels in Photoshop's menu order; `group` draws the separators. */
+/** Labels in Photoshop's menu order; `group` draws the separators. */
 export const BLEND_MODES: Array<{ id: BlendMode; label: string; group: number }> = [
   { id: 'normal', label: 'Normal', group: 0 },
-  { id: 'darken', label: 'Abdunkeln', group: 1 },
-  { id: 'multiply', label: 'Multiplizieren', group: 1 },
-  { id: 'color-burn', label: 'Farbig nachbelichten', group: 1 },
-  { id: 'lighten', label: 'Aufhellen', group: 2 },
-  { id: 'screen', label: 'Negativ multiplizieren', group: 2 },
-  { id: 'color-dodge', label: 'Farbig abwedeln', group: 2 },
-  { id: 'overlay', label: 'Ineinanderkopieren', group: 3 },
-  { id: 'soft-light', label: 'Weiches Licht', group: 3 },
-  { id: 'hard-light', label: 'Hartes Licht', group: 3 },
-  { id: 'difference', label: 'Differenz', group: 4 },
-  { id: 'exclusion', label: 'Ausschluss', group: 4 },
-  { id: 'hue', label: 'Farbton', group: 5 },
-  { id: 'saturation', label: 'Sättigung', group: 5 },
-  { id: 'color', label: 'Farbe', group: 5 },
-  { id: 'luminosity', label: 'Luminanz', group: 5 },
+  { id: 'darken', label: 'Darken', group: 1 },
+  { id: 'multiply', label: 'Multiply', group: 1 },
+  { id: 'color-burn', label: 'Color burn', group: 1 },
+  { id: 'lighten', label: 'Lighten', group: 2 },
+  { id: 'screen', label: 'Screen', group: 2 },
+  { id: 'color-dodge', label: 'Color dodge', group: 2 },
+  { id: 'overlay', label: 'Overlay', group: 3 },
+  { id: 'soft-light', label: 'Soft light', group: 3 },
+  { id: 'hard-light', label: 'Hard light', group: 3 },
+  { id: 'difference', label: 'Difference', group: 4 },
+  { id: 'exclusion', label: 'Exclusion', group: 4 },
+  { id: 'hue', label: 'Hue', group: 5 },
+  { id: 'saturation', label: 'Saturation', group: 5 },
+  { id: 'color', label: 'Color', group: 5 },
+  { id: 'luminosity', label: 'Luminosity', group: 5 },
 ];
 
 /** Canvas 2D composite operation for a blend mode. */
@@ -52,21 +52,21 @@ type LayerBase = {
 };
 
 /**
- * Ebenenmaske einer Pixelebene: ein Canvas im pixelStore in Ebenengröße
- * (ebenenlokal, wandert mit der Ebene), weiß auf transparent wie die Auswahl:
- * Alpha = Sichtbarkeit (255 zeigt, 0 verbirgt). Nicht destruktiv: die Pixel der
- * Ebene bleiben vollständig erhalten.
+ * Layer mask of a pixel layer: a canvas in the pixelStore at layer size
+ * (layer-local, moves with the layer), white on transparent like the selection:
+ * alpha = visibility (255 shows, 0 hides). Non-destructive: the layer's pixels
+ * stay fully intact.
  */
 export type LayerMask = {
   pixelKey: string;
-  /** Aus = Maske wird ignoriert (Umschalt+Klick auf die Masken-Miniatur). */
+  /** Off = the mask is ignored (Shift+click on the mask thumbnail). */
   enabled: boolean;
 };
 
 export type RasterLayer = LayerBase & {
   kind: 'raster';
   pixelKey: string;
-  /** Optionale Ebenenmaske (siehe LayerMask). */
+  /** Optional layer mask (see LayerMask). */
   mask?: LayerMask;
   /** Position of the layer canvas in document pixels (Move tool, crop). */
   x: number;
@@ -109,7 +109,7 @@ export type PhotoDoc = {
   layers: Layer[];
   activeLayerId: string | null;
   selection: SelectionRef | null;
-  /** For "Erneut auswählen". */
+  /** For "Reselect". */
   lastSelection: SelectionRef | null;
 };
 
@@ -162,10 +162,12 @@ export const hasActiveMask = (layer: Layer | null | undefined): layer is RasterL
 
 export const getActiveLayer = (doc: PhotoDoc): Layer | null => getLayer(doc, doc.activeLayerId);
 
-/** "Ebene 1", "Ebene 2", … — the next free number for a base name. */
-export const nextLayerName = (doc: PhotoDoc, baseName = 'Ebene') => {
+/** "Layer 1", "Layer 2", … — the next free number for a base name. */
+export const nextLayerName = (doc: PhotoDoc, baseName = 'Layer') => {
   let max = 0;
-  const re = new RegExp(`^${baseName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} (\\d+)$`);
+  // Documents from older versions name their layers "Ebene N"; count those too.
+  const bases = baseName === 'Layer' ? [baseName, 'Ebene'] : [baseName];
+  const re = new RegExp(`^(?:${bases.map((b) => b.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')}) (\\d+)$`);
   for (const layer of doc.layers) {
     const m = layer.name.match(re);
     if (m) max = Math.max(max, Number(m[1]));
@@ -173,14 +175,14 @@ export const nextLayerName = (doc: PhotoDoc, baseName = 'Ebene') => {
   return `${baseName} ${max + 1}`;
 };
 
-/** Name for a duplicate: "Ebene 1 Kopie", "Ebene 1 Kopie 2", … */
+/** Name for a duplicate: "Layer 1 copy", "Layer 1 copy 2", … (also strips the older German " Kopie"). */
 export const copyName = (doc: PhotoDoc, name: string) => {
-  const stem = name.replace(/ Kopie(?: \d+)?$/, '');
+  const stem = name.replace(/ (?:copy|Kopie)(?: \d+)?$/, '');
   const names = new Set(doc.layers.map((layer) => layer.name));
-  if (!names.has(`${stem} Kopie`)) return `${stem} Kopie`;
+  if (!names.has(`${stem} copy`)) return `${stem} copy`;
   let n = 2;
-  while (names.has(`${stem} Kopie ${n}`)) n += 1;
-  return `${stem} Kopie ${n}`;
+  while (names.has(`${stem} copy ${n}`)) n += 1;
+  return `${stem} copy ${n}`;
 };
 
 /** Every pixel-store key a document references (used for garbage collection). */
@@ -337,12 +339,12 @@ export function docReducer(doc: PhotoDoc, action: DocAction): PhotoDoc {
   }
 }
 
-/** Short German label of a layer's kind for the Layers panel / Properties header. */
+/** Short label of a layer's kind for the Layers panel / Properties header. */
 export const layerKindLabel = (layer: Layer) => {
   if (layer.kind === 'raster') {
-    const base = layer.fx.length ? 'Pixelebene mit Smartfiltern' : 'Pixelebene';
-    return layer.mask ? `${base} und Ebenenmaske` : base;
+    const base = layer.fx.length ? 'Pixel layer with smart filters' : 'Pixel layer';
+    return layer.mask ? `${base} and layer mask` : base;
   }
-  if (layer.kind === 'text') return 'Textebene';
-  return 'Einstellungsebene';
+  if (layer.kind === 'text') return 'Text layer';
+  return 'Adjustment layer';
 };

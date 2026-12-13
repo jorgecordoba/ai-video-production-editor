@@ -105,17 +105,17 @@ const byName = (a: { name: string }, b: { name: string }) => (a.name < b.name ? 
 export function encodeExr(options: ExrWriteOptions): Uint8Array {
   const width = Math.round(options.width);
   const height = Math.round(options.height);
-  if (!(width > 0 && height > 0)) throw new Error('EXR: Breite und Höhe müssen positiv sein.');
-  if (!options.channels.length) throw new Error('EXR: mindestens ein Kanal nötig.');
+  if (!(width > 0 && height > 0)) throw new Error('EXR: width and height must be positive.');
+  if (!options.channels.length) throw new Error('EXR: at least one channel is required.');
   const compression = options.compression ?? 'zip';
   const defaultType = options.type ?? 'half';
   const channels = [...options.channels].sort(byName).map((ch) => ({ ...ch, type: ch.type ?? defaultType }));
   const names = new Set<string>();
   for (const ch of channels) {
-    if (!ch.name || ch.name.length > 255) throw new Error(`EXR: ungültiger Kanalname „${ch.name}“.`);
-    if (names.has(ch.name)) throw new Error(`EXR: Kanal „${ch.name}“ doppelt.`);
+    if (!ch.name || ch.name.length > 255) throw new Error(`EXR: invalid channel name "${ch.name}".`);
+    if (names.has(ch.name)) throw new Error(`EXR: duplicate channel "${ch.name}".`);
     names.add(ch.name);
-    if (ch.data.length < width * height) throw new Error(`EXR: Kanal „${ch.name}“ hat zu wenige Werte.`);
+    if (ch.data.length < width * height) throw new Error(`EXR: channel "${ch.name}" has too few values.`);
   }
   const ox = Math.round(options.origin?.x ?? 0);
   const oy = Math.round(options.origin?.y ?? 0);

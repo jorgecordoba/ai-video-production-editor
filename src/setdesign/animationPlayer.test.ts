@@ -10,7 +10,7 @@ import type { SetDesignState } from '../types';
 const setup = (projectFps = 25) => {
   let scene: SetDesignState = {
     ...createDefaultSetDesignState(),
-    assets: [{ id: 'box', name: 'Würfel', kind: 'primitive', primitive: 'box', position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }],
+    assets: [{ id: 'box', name: 'Cube', kind: 'primitive', primitive: 'box', position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }],
   };
   let n = 0;
   const bus = createSetDesignBus({ makeId: (p) => `${p}-${++n}` });

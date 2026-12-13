@@ -89,8 +89,8 @@ const decodeRange = (ffmpegPath, filePath, { sampleRate, offsetSec, durationSec,
         });
         proc.on('close', (code) => {
             if (signal) signal.removeEventListener('abort', onAbort);
-            if (signal && signal.aborted) return reject(new Error('Mixdown abgebrochen'));
-            if (code !== 0 && size === 0) return reject(new Error(`ffmpeg (${code}): ${stderr.trim() || 'Dekodierung fehlgeschlagen'}`));
+            if (signal && signal.aborted) return reject(new Error('Mixdown cancelled'));
+            if (code !== 0 && size === 0) return reject(new Error(`ffmpeg (${code}): ${stderr.trim() || 'Decoding failed'}`));
             try {
                 const buffer = Buffer.concat(chunks, size);
                 const wav = decodeWav(new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength));
@@ -134,7 +134,7 @@ const mixdownAudio = async (options = {}) => {
     const bitDepth = options.bitDepth === 16 ? 16 : options.bitDepth === 32 ? 32 : 24;
     const start = Math.max(0, Number(range.start) || 0);
     const end = Number(range.end);
-    if (!Number.isFinite(end) || end <= start) throw new Error('mixdownAudio: range.end muss nach range.start liegen.');
+    if (!Number.isFinite(end) || end <= start) throw new Error('mixdownAudio: range.end must be after range.start.');
 
     const allClips = Array.isArray(project.timelineClips) ? project.timelineClips : [];
     const tracks = Array.isArray(project.timelineTracks) ? project.timelineTracks : [];
@@ -145,7 +145,7 @@ const mixdownAudio = async (options = {}) => {
     // pitch-preserving ramp audio exists in the direct export graph, not in this sample mixer.
     const clips = allClips.filter((clip) => !(clip && clip.speedRamp && Array.isArray(clip.speedRamp.points) && clip.speedRamp.points.length > 0));
     if (allClips.some((clip) => clip?.speedRamp?.audio === 'pitch')) {
-        warnings.push('Speed-Ramp-Ton (Tonhöhe erhalten) ist im Sound-Mixdown stumm; nutze den Export ohne Sound-Mix für mitgezogenen Ton.');
+        warnings.push('Speed-ramp audio (pitch preserved) is muted in the sound mixdown; export without the sound mix to keep audio that follows the ramp.');
     }
 
     // decode only what the range needs, ±0.5 s for interpolation and fades
@@ -153,11 +153,11 @@ const mixdownAudio = async (options = {}) => {
     const spans = neededSourceSpans(clips, media, { start, end });
     let decoded = 0;
     for (const [mediaId, span] of spans) {
-        if (signal && signal.aborted) throw new Error('Mixdown abgebrochen');
+        if (signal && signal.aborted) throw new Error('Mixdown cancelled');
         const item = media.find((m) => m.id === mediaId);
         const filePath = resolveMediaFile(folderPath, item);
         if (!filePath) {
-            warnings.push(`Audio von „${(item && item.name) || mediaId}“ nicht als lokale Datei gefunden, Clip bleibt stumm.`);
+            warnings.push(`Audio for "${(item && item.name) || mediaId}" not found as a local file; the clip stays silent.`);
             continue;
         }
         const offsetSec = Math.max(0, span.from - 0.5);
@@ -189,7 +189,7 @@ const mixdownAudio = async (options = {}) => {
             },
         },
     );
-    if (result.aborted) throw new Error('Mixdown abgebrochen');
+    if (result.aborted) throw new Error('Mixdown cancelled');
 
     let channels = result.channels;
     if (outChannels === 1) {

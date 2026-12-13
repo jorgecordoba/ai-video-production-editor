@@ -54,8 +54,8 @@ test('storyboard_burst_* tools: list, prepare (free), scene (paid, confirm), sta
     for (const name of ['storyboard_burst_models', 'storyboard_burst_scenes', 'storyboard_burst_prepare', 'storyboard_burst_scene', 'storyboard_burst_status', 'storyboard_burst_cancel', 'storyboard_burst_apply']) {
       assert.ok(byName.has(name), `${name} missing`);
     }
-    assert.match(byName.get('storyboard_burst_scene')!.description, /^\[KOSTET CREDITS\]/);
-    for (const name of ['storyboard_burst_prepare', 'storyboard_burst_apply', 'storyboard_burst_status', 'storyboard_burst_models']) assert.doesNotMatch(byName.get(name)!.description, /KOSTET/);
+    assert.match(byName.get('storyboard_burst_scene')!.description, /^\[COSTS CREDITS\]/);
+    for (const name of ['storyboard_burst_prepare', 'storyboard_burst_apply', 'storyboard_burst_status', 'storyboard_burst_models']) assert.doesNotMatch(byName.get(name)!.description, /COSTS CREDITS/);
 
     const models = await mcp.call('storyboard_burst_models');
     const list = models.models as Array<{ id: string; burstSeconds: number; promptLimit: number | null; keyReady: boolean | null }>;

@@ -79,8 +79,8 @@ test('timecode formats and parses AE style', () => {
   assert.equal(parseTimecode('50', 25), 2);
   assert.equal(parseTimecode('1,5s', 25), 1.5);
   assert.equal(parseTimecode('x', 25), null);
-  assert.equal(formatRotation(390), '1x +30,0°');
-  assert.equal(formatRotation(-45), '0x -45,0°');
+  assert.equal(formatRotation(390), '1x +30.0°');
+  assert.equal(formatRotation(-45), '0x -45.0°');
 });
 
 test('layers are numbered top → bottom with AE defaults', () => {

@@ -70,7 +70,7 @@ export function proxyScale(zoom: number, dpr = 1): number {
 export function formatZoom(zoom: number): string {
   const pct = zoom * 100;
   const rounded = pct >= 100 ? Math.round(pct) : Math.round(pct * 10) / 10;
-  return `${String(rounded).replace('.', ',')} %`;
+  return `${String(rounded)} %`;
 }
 
 /** Parses "50", "50%", "33,3 %" → factor. */
@@ -84,5 +84,5 @@ export function parseZoom(text: string): number | null {
 export function formatDocSize(width: number, height: number, layers = 1): string {
   const bytes = width * height * 4 * Math.max(1, layers);
   const mb = bytes / (1024 * 1024);
-  return mb >= 1024 ? `${(mb / 1024).toFixed(2).replace('.', ',')} GB` : `${mb.toFixed(1).replace('.', ',')} MB`;
+  return mb >= 1024 ? `${(mb / 1024).toFixed(2)} GB` : `${mb.toFixed(1)} MB`;
 }

@@ -140,8 +140,8 @@ test('unsupported files fail with a clear message', () => {
   const at = bytes.findIndex((_, i) => marker.every((b, k) => bytes[i + k] === b));
   bytes[at + marker.length + 4] = 6;
   assert.throws(() => readExr(bytes), (error: unknown) => error instanceof ExrUnsupportedError && /B44/.test(error.message));
-  assert.throws(() => readExr(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), /Keine OpenEXR-Datei/);
-  assert.throws(() => readExr(bytes.slice(0, 40)), /abgeschnitten/);
+  assert.throws(() => readExr(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8])), /Not an OpenEXR file/);
+  assert.throws(() => readExr(bytes.slice(0, 40)), /truncated/);
 });
 
 // ---------------------------------------------------------------- hand-built multi-part and tiled files

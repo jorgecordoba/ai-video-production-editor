@@ -1607,7 +1607,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
       {/* Header: trim modes · timecode · tools */}
       <div className="tl-header">
         {isPro && (
-          <div className="tl-header__group tl-header__tc-pro" title="Abspielposition">
+          <div className="tl-header__group tl-header__tc-pro" title="Playhead position">
             <TimecodeField value={playheadPosition} onCommit={onPlayheadUpdate} automationId="pp.timeline.timecode" />
           </div>
         )}
@@ -1644,7 +1644,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
           <button
             type="button"
             className="edit-icon-btn"
-            title={isPro ? 'Clip an der Abspielposition teilen (Cmd/Ctrl+K)' : 'Split clip at playhead (C)'}
+            title={isPro ? 'Split clip at playhead (Cmd/Ctrl+K)' : 'Split clip at playhead (C)'}
             data-automation-id="pp.timeline.split"
             onClick={() => clipAtPlayhead && onSplitClip(clipAtPlayhead.id, playheadPosition)}
             disabled={!clipAtPlayhead}
@@ -1665,7 +1665,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
             <button
               type="button"
               className={`edit-icon-btn ${linkedSelection ? 'edit-icon-btn--accent' : ''}`}
-              title={`Verknüpfte Auswahl ${linkedSelection ? 'an' : 'aus'}: Bild- und Tonclip desselben Mediums gemeinsam verschieben`}
+              title={`Linked selection ${linkedSelection ? 'on' : 'off'}: move the video and audio clips of the same media together`}
               aria-pressed={linkedSelection}
               data-automation-id="pp.timeline.linked"
               onClick={onToggleLinkedSelection}
@@ -1677,7 +1677,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
             <button
               type="button"
               className="edit-icon-btn"
-              title="Marke an der Abspielposition hinzufügen (M)"
+              title="Add marker at playhead (M)"
               data-automation-id="pp.timeline.add-marker"
               onClick={onAddMarker}
             >
@@ -1749,7 +1749,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
           <div className="tl-ruler-row" style={{ height: `${RULER_HEIGHT}px` }}>
             <div className="tl-corner" style={{ width: `${TRACK_HEADER_WIDTH}px` }}>
               <span className="tl-corner__label" data-automation-id="pp.timeline.selection-count">
-                {selectedIds.size > 1 ? `${selectedIds.size} Clips ausgewählt` : `${tracks.length} track${tracks.length === 1 ? '' : 's'}`}
+                {selectedIds.size > 1 ? `${selectedIds.size} clips selected` : `${tracks.length} track${tracks.length === 1 ? '' : 's'}`}
               </span>
             </div>
             <div className="tl-ruler" style={{ left: `${TRACK_HEADER_WIDTH}px` }} onMouseDown={handleRulerMouseDown}>
@@ -1865,7 +1865,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                             onToggleTrackVisibility(track.id);
                           }}
                           className={`tl-toggle ${isHiddenTrack ? 'tl-toggle--hidden' : ''}`}
-                          title={isHiddenTrack ? 'Spur im Programmmonitor einblenden' : 'Spur im Programmmonitor ausblenden (nur Vorschau, nicht Export)'}
+                          title={isHiddenTrack ? 'Show track in the program monitor' : 'Hide track in the program monitor (preview only, not export)'}
                           aria-pressed={!isHiddenTrack}
                           data-automation-id={`pp.timeline.track.${targetLabel}.eye`}
                         >
@@ -1927,7 +1927,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                           return next;
                         });
                       }}
-                      title="Ziehen: Spurhöhe ändern · Doppelklick: minimieren / zurücksetzen"
+                      title="Drag: change track height · Double-click: minimise / reset"
                       data-automation-id={`pp.timeline.track.${targetLabel}.resize`}
                     />
                   </div>
@@ -2041,7 +2041,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                           style={{ width: `${clipWidth}px`, left: `${clip.start * pxPerSec}px`, height: `${laneHeight}px` }}
                           className={`clip-item tl-clip tl-clip--${kind} ${isSelected ? 'tl-clip--selected' : ''} ${linkedIds.has(clip.id) ? 'tl-clip--linked' : ''} ${track.isLocked ? 'tl-clip--locked' : ''} ${clip.disabled ? 'tl-clip--disabled' : ''} ${laneHeight < 40 ? 'tl-clip--compact' : ''}`}
                           data-automation-id={`pp.timeline.clip.${clip.id}`}
-                          title={`${media.name} · ${formatTimecode(clip.start)} → ${formatTimecode(clip.end)}${clip.disabled ? ' · deaktiviert (D)' : ''}`}
+                          title={`${media.name} · ${formatTimecode(clip.start)} → ${formatTimecode(clip.end)}${clip.disabled ? ' · disabled (D)' : ''}`}
                         >
                           <div className="tl-clip__media">
                             {media.type === 'image' ? (
@@ -2124,7 +2124,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
               data-automation-id="pp.timeline.new-track-hint"
               aria-hidden
             >
-              <span>{newTrackHint < 0 ? 'Neue Videospur' : 'Neue Audiospur'}</span>
+              <span>{newTrackHint < 0 ? 'New video track' : 'New audio track'}</span>
             </div>
           )}
           {tool === 'razor' && razorX !== null && (
@@ -2158,18 +2158,18 @@ const Timeline: React.FC<TimelineProps> = (props) => {
           const anyEnabled = editable.some((entry) => !entry.disabled);
           return (
             <div className="tl-menu" style={{ left, top }} onMouseDown={(event) => event.stopPropagation()} role="menu" data-automation-id="pp.timeline.group-menu">
-              <div className="tl-menu__title">{selectedIds.size} Clips ausgewählt</div>
-              {item('Eine Spur nach oben', () => moveSelectionToNeighbourTrack(-1), { disabled: !editable.length, shortcut: 'Alt+↑' })}
-              {item('Eine Spur nach unten', () => moveSelectionToNeighbourTrack(1), { disabled: !editable.length, shortcut: 'Alt+↓' })}
+              <div className="tl-menu__title">{selectedIds.size} clips selected</div>
+              {item('Move up one track', () => moveSelectionToNeighbourTrack(-1), { disabled: !editable.length, shortcut: 'Alt+↑' })}
+              {item('Move down one track', () => moveSelectionToNeighbourTrack(1), { disabled: !editable.length, shortcut: 'Alt+↓' })}
               <div className="tl-menu__sep" />
-              {item(anyEnabled ? 'Clips deaktivieren' : 'Clips aktivieren', () => toggleSelectionEnabled(), { disabled: !editable.length, shortcut: 'D' })}
-              {item('Duplizieren', () => duplicateSelection(), { disabled: !editable.length, shortcut: 'Ctrl+D' })}
-              {item('Kopieren', () => copySelection(), { shortcut: 'Ctrl+C' })}
-              {item('Ausschneiden', () => { copySelection(); deleteSelection(false); }, { disabled: !editable.length, shortcut: 'Ctrl+X' })}
-              {item('Auswahl aufheben', () => selectClips([], null), { shortcut: 'Ctrl+Shift+A' })}
+              {item(anyEnabled ? 'Disable clips' : 'Enable clips', () => toggleSelectionEnabled(), { disabled: !editable.length, shortcut: 'D' })}
+              {item('Duplicate', () => duplicateSelection(), { disabled: !editable.length, shortcut: 'Ctrl+D' })}
+              {item('Copy', () => copySelection(), { shortcut: 'Ctrl+C' })}
+              {item('Cut', () => { copySelection(); deleteSelection(false); }, { disabled: !editable.length, shortcut: 'Ctrl+X' })}
+              {item('Deselect all', () => selectClips([], null), { shortcut: 'Ctrl+Shift+A' })}
               <div className="tl-menu__sep" />
-              {item('Löschen', () => deleteSelection(false), { danger: true, disabled: !editable.length, icon: <TrashIcon className="w-3.5 h-3.5" />, shortcut: 'Del' })}
-              {item('Ripple-Löschen', () => deleteSelection(true), { danger: true, disabled: !editable.length, shortcut: 'Shift+Del' })}
+              {item('Delete', () => deleteSelection(false), { danger: true, disabled: !editable.length, icon: <TrashIcon className="w-3.5 h-3.5" />, shortcut: 'Del' })}
+              {item('Ripple delete', () => deleteSelection(true), { danger: true, disabled: !editable.length, shortcut: 'Shift+Del' })}
             </div>
           );
         }
@@ -2187,15 +2187,15 @@ const Timeline: React.FC<TimelineProps> = (props) => {
               requestAnimationFrame(() => { if (timelineContainerRef.current) timelineContainerRef.current.scrollLeft = Math.max(0, clip.start * (available / Math.max(0.5, clip.end - clip.start)) - 24); });
             }, { icon: <FitViewIcon className="w-3.5 h-3.5" /> })}
             <div className="tl-menu__sep" />
-            {item(clip.disabled ? 'Clip aktivieren' : 'Clip deaktivieren', () => toggleClipEnabled(clip.id), { disabled: track(clip)?.isLocked, shortcut: 'D' })}
+            {item(clip.disabled ? 'Enable clip' : 'Disable clip', () => toggleClipEnabled(clip.id), { disabled: track(clip)?.isLocked, shortcut: 'D' })}
             {(() => {
               const from = track(clip);
               const can = (direction: -1 | 1) =>
                 Boolean(from && !from.isLocked && (neighbourTrackId(displayTracks, from.id, direction) || canCreateTrackInDirection(isPro, from.type, direction)));
               return (
                 <>
-                  {item('Eine Spur nach oben', () => moveClipToNeighbourTrack(clip.id, -1), { disabled: !can(-1), shortcut: 'Alt+↑' })}
-                  {item('Eine Spur nach unten', () => moveClipToNeighbourTrack(clip.id, 1), { disabled: !can(1), shortcut: 'Alt+↓' })}
+                  {item('Move up one track', () => moveClipToNeighbourTrack(clip.id, -1), { disabled: !can(-1), shortcut: 'Alt+↑' })}
+                  {item('Move down one track', () => moveClipToNeighbourTrack(clip.id, 1), { disabled: !can(1), shortcut: 'Alt+↓' })}
                 </>
               );
             })()}
@@ -2203,10 +2203,10 @@ const Timeline: React.FC<TimelineProps> = (props) => {
             {item('Copy', () => copyClip(clip), { shortcut: 'Ctrl+C' })}
             {item('Paste at playhead', () => (timelineGroupClipboard?.length ? placeGroupCopies(timelineGroupClipboard, playheadPosition) : pasteClip()), { disabled: !timelineClipboard && !timelineGroupClipboard?.length, shortcut: 'Ctrl+V' })}
             <div className="tl-menu__sep" />
-            {item('Clips ab hier auswählen (Spur)', () => selectClips(clipsFrom(clips, clip.start, clip.trackId), clip.id))}
-            {item('Clips ab hier auswählen (alle Spuren)', () => selectClips(clipsFrom(clips, clip.start).filter((id) => !lockedTrackIds.has(clips.find((entry) => entry.id === id)?.trackId ?? '')), clip.id))}
-            {item('Alle Clips dieser Spur', () => selectClips(clips.filter((entry) => entry.trackId === clip.trackId).map((entry) => entry.id), clip.id))}
-            {item('Alle Clips auswählen', () => selectClips(clips.filter((entry) => !lockedTrackIds.has(entry.trackId)).map((entry) => entry.id), clip.id), { shortcut: 'Ctrl+A' })}
+            {item('Select clips from here (track)', () => selectClips(clipsFrom(clips, clip.start, clip.trackId), clip.id))}
+            {item('Select clips from here (all tracks)', () => selectClips(clipsFrom(clips, clip.start).filter((id) => !lockedTrackIds.has(clips.find((entry) => entry.id === id)?.trackId ?? '')), clip.id))}
+            {item('All clips on this track', () => selectClips(clips.filter((entry) => entry.trackId === clip.trackId).map((entry) => entry.id), clip.id))}
+            {item('Select all clips', () => selectClips(clips.filter((entry) => !lockedTrackIds.has(entry.trackId)).map((entry) => entry.id), clip.id), { shortcut: 'Ctrl+A' })}
             <div className="tl-menu__sep" />
             {onDeleteClip && item('Delete', () => onDeleteClip(), { danger: true, disabled: track(clip)?.isLocked, icon: <TrashIcon className="w-3.5 h-3.5" />, shortcut: 'Del' })}
             {onRippleDeleteClip && item('Ripple delete', () => onRippleDeleteClip(), { danger: true, disabled: track(clip)?.isLocked, shortcut: 'Shift+Del' })}

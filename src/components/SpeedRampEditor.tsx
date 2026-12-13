@@ -145,8 +145,8 @@ const SpeedRampEditor: React.FC<Props> = ({ clip, mediaDuration, playheadPositio
             <div className="speed-ramp__head">
                 <strong>Speed Ramp</strong>
                 {draft
-                    ? <button type="button" className="pk-chip" onClick={() => { setDraft(null); commit(null); }} title="Ramp entfernen, Clip wieder 100 %">Entfernen</button>
-                    : <span className="pk-hint">Preset wählen oder Kurve anlegen</span>}
+                    ? <button type="button" className="pk-chip" onClick={() => { setDraft(null); commit(null); }} title="Remove the ramp, clip back to 100 %">Remove</button>
+                    : <span className="pk-hint">Pick a preset or draw a curve</span>}
             </div>
             <div className="pk-chips speed-ramp__presets">
                 {SPEED_RAMP_PRESETS.map((preset) => (
@@ -192,36 +192,36 @@ const SpeedRampEditor: React.FC<Props> = ({ clip, mediaDuration, playheadPositio
                                 onPointerDown={(event) => onPointDown(event, index)}
                                 onDoubleClick={(event) => onPointDoubleClick(event, index)}
                             >
-                                <title>{`${point.speed.toFixed(2)}× bei ${(point.source - sIn).toFixed(2)} s (Quelle)`}</title>
+                                <title>{`${point.speed.toFixed(2)}× at ${(point.source - sIn).toFixed(2)} s (source)`}</title>
                             </circle>
                         ))}
                     </svg>
-                    <p className="pk-hint">Punkte ziehen · Doppelklick ins Feld = Punkt setzen · Doppelklick auf Punkt = löschen. X = Quellmaterial, Y = Tempo.</p>
+                    <p className="pk-hint">Drag points · double-click the field = add point · double-click a point = delete. X = source media, Y = speed.</p>
                     <div className="speed-ramp__options">
                         <label className="pk-field">
-                            <span>Übergang</span>
+                            <span>Easing</span>
                             <select value={draft.ease} onChange={(e) => setOption({ ease: e.target.value as SpeedRamp['ease'] })}>
-                                <option value="smooth">Weich (Ease)</option>
+                                <option value="smooth">Smooth (ease)</option>
                                 <option value="linear">Linear</option>
                             </select>
                         </label>
                         <label className="pk-field">
-                            <span>Ton</span>
+                            <span>Audio</span>
                             <select value={draft.audio} onChange={(e) => setOption({ audio: e.target.value as SpeedRamp['audio'] })}>
-                                <option value="mute">Stumm (SFX auf eigenen Spuren)</option>
-                                <option value="pitch">Mitziehen, Tonhöhe erhalten</option>
+                                <option value="mute">Mute (SFX on their own tracks)</option>
+                                <option value="pitch">Follow speed, keep pitch</option>
                             </select>
                         </label>
                         <label className="pk-field">
-                            <span>Länge</span>
+                            <span>Length</span>
                             <select value={draft.fit ?? 'ripple'} onChange={(e) => setOption({ fit: e.target.value as SpeedRampFit })}>
-                                <option value="ripple">Ripple (Folgeclips rücken)</option>
-                                <option value="keep">Clipdauer beibehalten</option>
+                                <option value="ripple">Ripple (following clips move)</option>
+                                <option value="keep">Keep clip duration</option>
                             </select>
                         </label>
                     </div>
                     <p className="pk-hint pk-mono">
-                        Auf Timeline {newLength.toFixed(2)} s{Math.abs(newLength - oldLength) > 0.005 ? ` (jetzt ${oldLength.toFixed(2)} s)` : ''} · bei 100 % {range.toFixed(2)} s · Ø {preview?.speed?.toFixed(2) ?? '1.00'}×
+                        On timeline {newLength.toFixed(2)} s{Math.abs(newLength - oldLength) > 0.005 ? ` (now ${oldLength.toFixed(2)} s)` : ''} · at 100 % {range.toFixed(2)} s · Ø {preview?.speed?.toFixed(2) ?? '1.00'}×
                     </p>
                 </>
             )}

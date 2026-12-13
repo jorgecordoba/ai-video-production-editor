@@ -7,7 +7,7 @@
  * app-level actions used here: `renderFrame` (WebGL capture), `applyToShot`, `applyToReference`.
  *
  * Generators (3D blockout, World Labs) call the provider services directly. State that only
- * lives in the "Klassisch" page (camera move playback/recording, its render settings, the AI
+ * lives in the "Classic" page (camera move playback/recording, its render settings, the AI
  * Director chat) is reached through live commands that page registers while it is open.
  */
 import { registerStudioToolModule, type StudioTool, type StudioToolContext } from '../toolModules.ts';
@@ -226,7 +226,7 @@ const EXTRA_TOOLS: StudioTool[] = [
   },
   {
     name: 'setdesign_ai_director',
-    description: `${PREFIX}ask the classic page's AI Director (Gemini/Replicate) to change the set in plain language, e.g. "add a bar counter and two stools" (it can also search Sketchfab). Opens the "Klassisch" tab. Requires confirm: true.`,
+    description: `${PREFIX}ask the classic page's AI Director (Gemini/Replicate) to change the set in plain language, e.g. "add a bar counter and two stools" (it can also search Sketchfab). Opens the "Classic" tab. Requires confirm: true.`,
     cost: 'paid',
     writes: true,
     parameters: { type: 'object', properties: { prompt: { type: 'string', description: 'Instruction.' }, confirm: { type: 'boolean', description: 'Must be true: this spends credits.' } }, required: ['prompt', 'confirm'] },
@@ -239,13 +239,13 @@ const EXTRA_TOOLS: StudioTool[] = [
   },
   {
     name: 'setdesign_play_camera_path',
-    description: `${PREFIX}play, pause or stop the camera move in the classic page's viewport (opens the "Klassisch" tab).`,
+    description: `${PREFIX}play, pause or stop the camera move in the classic page's viewport (opens the "Classic" tab).`,
     parameters: { type: 'object', properties: { action: { type: 'string', description: 'Playback action.', enum: ['play', 'pause', 'stop'] } }, required: ['action'] },
     handler: async (args, ctx) => ({ playback: await live(ctx, SETDESIGN_LIVE.playback, { action: asString(args.action) }) }),
   },
   {
     name: 'setdesign_record_camera_move',
-    description: `${PREFIX}render the camera move as a video (WebM, real time) into the project media, as motion reference for video models. Needs two or more keyframes. Opens the "Klassisch" tab and waits until the recording is done.`,
+    description: `${PREFIX}render the camera move as a video (WebM, real time) into the project media, as motion reference for video models. Needs two or more keyframes. Opens the "Classic" tab and waits until the recording is done.`,
     writes: true,
     parameters: { type: 'object', properties: {} },
     handler: async (_args, ctx) => ({ recording: await live(ctx, SETDESIGN_LIVE.record, {}) }),

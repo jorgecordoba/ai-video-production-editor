@@ -26,7 +26,7 @@ export function ScrubNumber({ value, onChange, automationId, step = 1, min = -In
   const [editing, setEditing] = useState(false);
   const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null);
   const clampV = (v: number) => Math.min(max, Math.max(min, v));
-  const shown = format ? format(value) : `${finite(value).toFixed(digits).replace('.', ',')}${suffix}`;
+  const shown = format ? format(value) : `${finite(value).toFixed(digits)}${suffix}`;
 
   if (editing) {
     return (

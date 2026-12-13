@@ -45,11 +45,12 @@ const toWav = async (blob: Blob) => {
   }
 };
 
-/** Reads text aloud with the system voice (macOS: German voices are built in). */
+/** Reads text aloud with an English system voice (the copilot answers in English). */
 const pickVoice = () => {
   const voices = typeof speechSynthesis !== 'undefined' ? speechSynthesis.getVoices() : [];
-  return voices.find((v) => v.lang === 'de-DE' && /premium|enhanced|anna|petra|markus|yannick/i.test(v.name))
-    || voices.find((v) => v.lang?.startsWith('de'))
+  return voices.find((v) => v.lang?.startsWith('en') && /premium|enhanced/i.test(v.name))
+    || voices.find((v) => v.lang === 'en-US')
+    || voices.find((v) => v.lang?.startsWith('en'))
     || null;
 };
 const speakText = (text: string) => new Promise<void>((resolve) => {
@@ -57,7 +58,7 @@ const speakText = (text: string) => new Promise<void>((resolve) => {
   const utterance = new SpeechSynthesisUtterance(text.replace(/[*_#`]/g, ''));
   const voice = pickVoice();
   if (voice) utterance.voice = voice;
-  utterance.lang = voice?.lang || 'de-DE';
+  utterance.lang = voice?.lang || 'en-US';
   utterance.rate = 1.05;
   utterance.onend = () => resolve();
   utterance.onerror = () => resolve();
@@ -71,7 +72,7 @@ const writeFlag = (key: string, value: boolean) => { try { localStorage.setItem(
 
 export type CopilotApi = { run: (text: string) => Promise<{ reply: string; steps: CopilotStep[]; said: string[] }> };
 
-const EXAMPLES = ['Mach den Himmel zu einem dramatischen Sonnenuntergang', 'Entferne die Person links im Hintergrund', 'Gib der Jacke eine dunkelrote Lederoptik'];
+const EXAMPLES = ['Turn the sky into a dramatic sunset', 'Remove the person on the left in the background', 'Give the jacket a dark red leather look'];
 
 const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () => void; apiRef?: React.MutableRefObject<CopilotApi | null> }> = ({ host, hasDoc, onClose, apiRef }) => {
   const [text, setText] = useState('');
@@ -110,7 +111,7 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
   const run = async (request: { text?: string; audio?: { base64: string; mimeType: string } }) => {
     const steps: CopilotStep[] = [];
     const said: string[] = [];
-    if (!hasDoc) { const msg = 'Öffne zuerst ein Bild.'; push({ who: 'copilot', text: msg }); say(msg); return { reply: msg, steps, said }; }
+    if (!hasDoc) { const msg = 'Open an image first.'; push({ who: 'copilot', text: msg }); say(msg); return { reply: msg, steps, said }; }
     signalRef.current = { cancelled: false };
     setRunning(true);
     runningRef.current = true;
@@ -123,9 +124,9 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
         onStep: (step: CopilotStep) => { steps.push(step); push({ who: 'step', text: step.ok ? step.label : `${step.label}: ${step.detail}`, ok: step.ok }); },
       });
       push({ who: 'copilot', text: reply });
-      historyRef.current.push({ role: 'user', text: request.text?.trim() || '(Sprachauftrag)' }, { role: 'model', text: [...said, reply].join(' ') });
+      historyRef.current.push({ role: 'user', text: request.text?.trim() || '(voice request)' }, { role: 'model', text: [...said, reply].join(' ') });
     } catch (error) {
-      reply = `Fehler: ${error instanceof Error ? error.message : String(error)}`;
+      reply = `Error: ${error instanceof Error ? error.message : String(error)}`;
       push({ who: 'copilot', text: reply });
     } finally {
       setRunning(false);
@@ -155,7 +156,7 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
     try {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     } catch (error) {
-      push({ who: 'copilot', text: `Kein Mikrofon: ${error instanceof Error ? error.message : String(error)}` });
+      push({ who: 'copilot', text: `No microphone: ${error instanceof Error ? error.message : String(error)}` });
       return;
     }
     const recorder = new MediaRecorder(stream);
@@ -183,7 +184,7 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
       void audioCtx.close();
       if (!send) return;
       push({ who: 'you', text: '🎙 …' });
-      try { await run({ audio: await toWav(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })) }); } catch (error) { push({ who: 'copilot', text: `Aufnahme konnte nicht gelesen werden: ${error instanceof Error ? error.message : String(error)}` }); }
+      try { await run({ audio: await toWav(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })) }); } catch (error) { push({ who: 'copilot', text: `Could not read the recording: ${error instanceof Error ? error.message : String(error)}` }); }
     };
     timer = window.setInterval(() => {
       analyser.getFloatTimeDomainData(data);
@@ -238,15 +239,15 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
       recorder.onstop = async () => {
         stream.getTracks().forEach((t) => t.stop());
         const blob = new Blob(chunksRef.current, { type: recorder.mimeType || 'audio/webm' });
-        if (blob.size < 2000) { push({ who: 'copilot', text: 'Zu kurz – halte die Taste, während du sprichst.' }); return; }
-        push({ who: 'you', text: '🎙 Sprachauftrag' });
-        try { await run({ audio: await toWav(blob) }); } catch (error) { push({ who: 'copilot', text: `Aufnahme konnte nicht gelesen werden: ${error instanceof Error ? error.message : String(error)}` }); }
+        if (blob.size < 2000) { push({ who: 'copilot', text: 'Too short – hold the button while you speak.' }); return; }
+        push({ who: 'you', text: '🎙 Voice request' });
+        try { await run({ audio: await toWav(blob) }); } catch (error) { push({ who: 'copilot', text: `Could not read the recording: ${error instanceof Error ? error.message : String(error)}` }); }
       };
       recorderRef.current = recorder;
       recorder.start();
       setRecording(true);
     } catch (error) {
-      push({ who: 'copilot', text: `Kein Mikrofon: ${error instanceof Error ? error.message : String(error)}` });
+      push({ who: 'copilot', text: `No microphone: ${error instanceof Error ? error.message : String(error)}` });
     }
   };
 
@@ -262,15 +263,15 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
       <div className="psx-copilot__head">
         <Sparkles size={14} />
         <strong>Copilot</strong>
-        <span className="psx-copilot__sub">{listening ? 'hört zu …' : 'Gemini plant · SAM 3 wählt aus · Bildmodelle füllen'}</span>
-        <button type="button" className={`psx-copilot__toggle${live ? ' psx-copilot__toggle--on' : ''}`} onClick={toggleLive} title="Live-Gespräch: freihändig sprechen, er antwortet und hört wieder zu" data-automation-id="photo.copilot.live"><AudioLines size={13} /> Live</button>
-        <button type="button" className={`psx-copilot__toggle${speak ? ' psx-copilot__toggle--on' : ''}`} onClick={toggleSpeak} title={speak ? 'Antworten werden vorgelesen' : 'Antworten nur als Text'} aria-label="Sprachausgabe" data-automation-id="photo.copilot.speak">{speak ? <Volume2 size={13} /> : <VolumeX size={13} />}</button>
-        <button type="button" className="psx-copilot__close" onClick={onClose} aria-label="Copilot schließen"><X size={14} /></button>
+        <span className="psx-copilot__sub">{listening ? 'listening …' : 'Gemini plans · SAM 3 selects · image models fill'}</span>
+        <button type="button" className={`psx-copilot__toggle${live ? ' psx-copilot__toggle--on' : ''}`} onClick={toggleLive} title="Live conversation: speak hands-free, it answers and listens again" data-automation-id="photo.copilot.live"><AudioLines size={13} /> Live</button>
+        <button type="button" className={`psx-copilot__toggle${speak ? ' psx-copilot__toggle--on' : ''}`} onClick={toggleSpeak} title={speak ? 'Replies are read aloud' : 'Replies as text only'} aria-label="Speech output" data-automation-id="photo.copilot.speak">{speak ? <Volume2 size={13} /> : <VolumeX size={13} />}</button>
+        <button type="button" className="psx-copilot__close" onClick={onClose} aria-label="Close Copilot"><X size={14} /></button>
       </div>
       <div className="psx-copilot__log" ref={listRef}>
         {log.length === 0 && (
           <div className="psx-copilot__empty">
-            Sag oder schreib, was sich ändern soll. Ich wähle die Stelle selbst aus, male sie lila und fülle sie mit dem passenden Modell.
+            Say or type what should change. I select the area myself, paint it purple and fill it with the right model.
             {EXAMPLES.map((example) => (
               <button key={example} type="button" className="psx-copilot__example" onClick={() => { setText(example); }}>{example}</button>
             ))}
@@ -279,7 +280,7 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
         {log.map((entry) => (
           <div key={entry.id} className={`psx-copilot__msg psx-copilot__msg--${entry.who}${entry.ok === false ? ' psx-copilot__msg--error' : ''}`}>{entry.who === 'step' ? `→ ${entry.text}` : entry.text}</div>
         ))}
-        {running && <div className="psx-copilot__msg psx-copilot__msg--step"><span className="psx-spinner" /> arbeitet …</div>}
+        {running && <div className="psx-copilot__msg psx-copilot__msg--step"><span className="psx-spinner" /> working …</div>}
       </div>
       <div className="psx-copilot__input">
         <button
@@ -289,7 +290,7 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
           onPointerUp={stopRecording}
           onPointerLeave={stopRecording}
           disabled={running}
-          title={live ? (listening ? 'Jetzt senden' : 'Zuhören starten') : 'Gedrückt halten und sprechen'}
+          title={live ? (listening ? 'Send now' : 'Start listening') : 'Hold and speak'}
           data-automation-id="photo.copilot.mic"
         >
           <Mic size={14} />
@@ -297,14 +298,14 @@ const PhotoCopilot: React.FC<{ host: CopilotHost; hasDoc: boolean; onClose: () =
         <input
           className="psx-input"
           value={text}
-          placeholder={recording || listening ? 'Ich höre zu …' : live ? 'Live: einfach sprechen …' : 'Was soll ich ändern?'}
+          placeholder={recording || listening ? 'Listening …' : live ? 'Live: just speak …' : 'What should I change?'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') sendText(); }}
           disabled={running}
           data-automation-id="photo.copilot.text"
         />
         {running ? (
-          <button type="button" className="psx-btn" onClick={() => { signalRef.current.cancelled = true; }} title="Nach dem aktuellen Schritt stoppen"><Square size={12} /></button>
+          <button type="button" className="psx-btn" onClick={() => { signalRef.current.cancelled = true; }} title="Stop after the current step"><Square size={12} /></button>
         ) : (
           <button type="button" className="psx-btn psx-btn--primary" onClick={sendText} disabled={!text.trim()} data-automation-id="photo.copilot.send"><Send size={12} /></button>
         )}

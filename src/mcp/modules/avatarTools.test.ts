@@ -19,8 +19,8 @@ test('avatar CRUD, voiceover and video generation (fake providers)', async () =>
   try {
     const names = mcp.list().map((tool) => tool.name);
     for (const name of ['avatar_list', 'avatar_create', 'avatar_rename', 'avatar_delete', 'avatar_list_voices', 'avatar_generate_voiceover', 'avatar_generate_video']) assert.ok(names.includes(name), name);
-    assert.match(mcp.list().find((tool) => tool.name === 'avatar_generate_video')!.description, /KOSTET CREDITS/);
-    assert.match(mcp.list().find((tool) => tool.name === 'avatar_delete')!.description, /LÖSCHT/);
+    assert.match(mcp.list().find((tool) => tool.name === 'avatar_generate_video')!.description, /COSTS CREDITS/);
+    assert.match(mcp.list().find((tool) => tool.name === 'avatar_delete')!.description, /DELETES/);
 
     const created = await mcp.call('avatar_create', { name: 'Host', imageUrl: PNG });
     const id = (created.avatar as { id: string }).id;

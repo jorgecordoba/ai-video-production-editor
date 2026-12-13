@@ -126,7 +126,7 @@ test('delivery: cancel sentinel aborts a running job', { skip: !hasFfmpeg, timeo
     fs.writeFileSync(path.join(dir, 'exports', '.cancel-job1'), '1');
     await assert.rejects(
         renderTimeline(dir, project, { ...baseSettings, filename: 'x.mp4', delivery: { outputKind: 'video', jobId: 'job1' } }),
-        /abgebrochen/,
+        /cancelled/,
     );
     assert.equal(fs.existsSync(path.join(dir, 'exports', '.cancel-job1')), false);
 });

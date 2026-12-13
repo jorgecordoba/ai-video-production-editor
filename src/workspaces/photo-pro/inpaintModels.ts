@@ -128,7 +128,7 @@ export const buildInpaintPrompt = (model: InpaintModelId, prompt: string, refere
 };
 
 /**
- * State of the compact "Referenzen" button in the selection taskbar: greyed out with a
+ * State of the compact "References" button in the selection taskbar: greyed out with a
  * hint when the model takes no references, otherwise the count against the limit.
  */
 export const inpaintReferenceButtonState = (model: string | null | undefined, count: number) => {
@@ -139,12 +139,12 @@ export const inpaintReferenceButtonState = (model: string | null | undefined, co
     return {
       disabled: true,
       badge: count > 0 ? String(count) : null,
-      title: `${info.label} nimmt keine Referenzbilder${count ? ` – ${count} geladene werden nicht verwendet` : ''}. Mit Referenzen: ${others}.`,
+      title: `${info.label} takes no reference images${count ? ` – ${count} loaded are not used` : ''}. With references: ${others}.`,
     };
   }
   return {
     disabled: false,
     badge: count > 0 ? String(count) : null,
-    title: count ? `Referenzen (${count}/${limit}) – Person/Objekt aus den Bildern in die Auswahl übernehmen` : `Referenzbilder hinzufügen (bis ${limit}), z. B. ein Charakterblatt`,
+    title: count ? `References (${count}/${limit}) – put the person/object from the images into the selection` : `Add reference images (up to ${limit}), e.g. a character sheet`,
   };
 };

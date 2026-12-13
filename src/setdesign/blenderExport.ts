@@ -79,7 +79,7 @@ const assetLines = (asset: SetDesignAsset, index: number): string[] => {
 const cameraLines = (camera: SetDesignCameraObject, index: number, active: boolean): string[] => {
   const v = `c${index}`;
   const lines = [
-    `# Kamera ${camera.name}`,
+    `# Camera ${camera.name}`,
     `cd = bpy.data.cameras.new(${str(camera.name)})`,
     `cd.lens = ${num(camera.lensMm)}`,
     `cd.sensor_width = ${num(camera.sensorWidthMm)}`,
@@ -110,7 +110,7 @@ const lightLines = (light: SetDesignLight, index: number): string[] => {
   // Without a stored power, derive it from the three.js intensity (inverse of sceneBuilder).
   const power = light.power ?? (type === 'SUN' ? light.intensity : light.intensity * 4 * Math.PI);
   const lines = [
-    `# Licht ${light.name || type}`,
+    `# Light ${light.name || type}`,
     `ld = bpy.data.lights.new(${str(light.name || type)}, ${str(type)})`,
     `ld.color = ${color(lightColor(light))}`,
     type === 'SUN' ? `ld.energy = ${num(power)}` : `ld.energy = ${num(power)}`,
@@ -287,13 +287,13 @@ def primitive(kind, name, dims):
     if kind == 'person':
         root = link(bpy.data.objects.new(name, None))
         root.empty_display_size = 0.3
-        parts = [('Kopf', 'sphere', (0, 0, 1.64 - 0.875), (0.22, 0.22, 0.22)),
-                 ('Koerper', 'capsule', (0, 0, 1.2 - 0.875), (0.3, 0.3, 0.72)),
-                 ('Bein L', 'capsule', (-0.1, 0, 0.415 - 0.875), (0.15, 0.15, 0.83)),
-                 ('Bein R', 'capsule', (0.1, 0, 0.415 - 0.875), (0.15, 0.15, 0.83)),
+        parts = [('Head', 'sphere', (0, 0, 1.64 - 0.875), (0.22, 0.22, 0.22)),
+                 ('Body', 'capsule', (0, 0, 1.2 - 0.875), (0.3, 0.3, 0.72)),
+                 ('Leg L', 'capsule', (-0.1, 0, 0.415 - 0.875), (0.15, 0.15, 0.83)),
+                 ('Leg R', 'capsule', (0.1, 0, 0.415 - 0.875), (0.15, 0.15, 0.83)),
                  ('Arm L', 'capsule', (-0.2, 0, 1.15 - 0.875), (0.1, 0.1, 0.62)),
                  ('Arm R', 'capsule', (0.2, 0, 1.15 - 0.875), (0.1, 0.1, 0.62)),
-                 ('Nase', 'nose', (0, -0.12, 1.64 - 0.875), (0.05, 0.06, 0.05))]
+                 ('Nose', 'nose', (0, -0.12, 1.64 - 0.875), (0.05, 0.06, 0.05))]
         for label, shape, loc, size in parts:
             if shape == 'sphere':
                 part = mesh_object(name + ' ' + label, lambda bm: bmesh.ops.create_uvsphere(bm, u_segments=24, v_segments=12, radius=0.5))

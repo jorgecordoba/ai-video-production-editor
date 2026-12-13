@@ -17,7 +17,7 @@ const close = (actual: number, expected: number, eps = 0.01) =>
 
 const cam = (patch: Partial<SetDesignCameraObject> = {}): SetDesignCameraObject => ({
   id: 'c1',
-  name: 'Kamera',
+  name: 'Camera',
   position: { x: 0, y: 1.6, z: 5 },
   rotation: { x: 0, y: 0, z: 0 },
   lensMm: 50,

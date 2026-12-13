@@ -45,8 +45,8 @@ type StemModel = 'demucs' | 'sam-audio';
 type SamPreset = SamAudioPresetId | 'custom';
 
 const GENERATE_TOOLS: Array<{ id: GenerateTool; label: string }> = [
-  { id: 'voice', label: 'Stimme' },
-  { id: 'music', label: 'Musik' },
+  { id: 'voice', label: 'Voice' },
+  { id: 'music', label: 'Music' },
   { id: 'sfx', label: 'SFX' },
   { id: 'stems', label: 'Stems' },
 ];
@@ -280,7 +280,7 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
       }));
       handleAddCandidates(items || [], 'Mirelo SFX 1.5');
       const n = items?.length ?? 0;
-      setStatus(`${n} SFX candidate${n === 1 ? '' : 's'}: first ${placeOnTimeline ? 'placed at the playhead' : 'added to the project'}, all in Projekt audio.`);
+      setStatus(`${n} SFX candidate${n === 1 ? '' : 's'}: first ${placeOnTimeline ? 'placed at the playhead' : 'added to the project'}, all in Project audio.`);
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Mirelo SFX failed.');
     } finally {
@@ -323,22 +323,22 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
             <option value="elevenlabs">ElevenLabs</option>
             <option value="minimax">Minimax Speech 02 HD</option>
           </select>
-          <textarea value={voiceText} onChange={(event) => setVoiceText(event.target.value)} placeholder="Was soll die Stimme sagen?" rows={5} className="app-textarea" />
+          <textarea value={voiceText} onChange={(event) => setVoiceText(event.target.value)} placeholder="What should the voice say?" rows={5} className="app-textarea" />
           {voiceProvider === 'elevenlabs' ? (
             <details className="fl-form__advanced">
-              <summary>Stimmeinstellungen</summary>
+              <summary>Voice settings</summary>
               <label>Voice ID<input value={voiceId} onChange={(event) => setVoiceId(event.target.value)} className="app-input" /></label>
               <label>Model<input value={voiceModelId} onChange={(event) => setVoiceModelId(event.target.value)} className="app-input" /></label>
               <label>Output<input value={voiceOutputFormat} onChange={(event) => setVoiceOutputFormat(event.target.value)} className="app-input" /></label>
             </details>
           ) : (
             <details className="fl-form__advanced">
-              <summary>Stimmeinstellungen</summary>
+              <summary>Voice settings</summary>
               <label>Voice (optional)<input value={minimaxVoice} onChange={(event) => setMinimaxVoice(event.target.value)} className="app-input" /></label>
               <label>Speed · {minimaxSpeed.toFixed(2)}×<input type="range" min={0.5} max={1.5} step={0.05} value={minimaxSpeed} onChange={(event) => setMinimaxSpeed(Number(event.target.value))} /></label>
             </details>
           )}
-          <button className="app-button app-primary w-full" data-automation-id="sound-generate-voice" onClick={handleGenerateVoice} disabled={isRunning}>{isRunning ? 'Erzeuge…' : 'Stimme erzeugen'}</button>
+          <button className="app-button app-primary w-full" data-automation-id="sound-generate-voice" onClick={handleGenerateVoice} disabled={isRunning}>{isRunning ? 'Generating…' : 'Generate voice'}</button>
         </div>
       )}
 
@@ -348,13 +348,13 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
             <option value="lyria2">Google Lyria 2 · short cue</option>
             <option value="sonauto-v3">Sonauto v3 · full song</option>
           </select>
-          <textarea value={musicPrompt} onChange={(event) => setMusicPrompt(event.target.value)} placeholder="Stil, Tempo, Stimmung, Instrumente…" rows={4} className="app-textarea" />
+          <textarea value={musicPrompt} onChange={(event) => setMusicPrompt(event.target.value)} placeholder="Style, tempo, mood, instruments…" rows={4} className="app-textarea" />
           {musicProvider === 'lyria2' ? (
-            <label className="fl-form__inline">Dauer<input type="number" min={4} max={120} value={musicDuration} onChange={(event) => setMusicDuration(Number(event.target.value) || 20)} className="app-input" /><span>s</span></label>
+            <label className="fl-form__inline">Duration<input type="number" min={4} max={120} value={musicDuration} onChange={(event) => setMusicDuration(Number(event.target.value) || 20)} className="app-input" /><span>s</span></label>
           ) : (
             <label className="fl-form__check"><input type="checkbox" checked={sonautoInstrumental} onChange={(event) => setSonautoInstrumental(event.target.checked)} />Instrumental</label>
           )}
-          <button className="app-button app-primary w-full" data-automation-id="sound-generate-music" onClick={() => handleGenerateMusic('music')} disabled={isRunning}>{isRunning ? 'Erzeuge…' : 'Musik erzeugen'}</button>
+          <button className="app-button app-primary w-full" data-automation-id="sound-generate-music" onClick={() => handleGenerateMusic('music')} disabled={isRunning}>{isRunning ? 'Generating…' : 'Generate music'}</button>
         </div>
       )}
 
@@ -366,13 +366,13 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
           </select>
           {sfxModel === 'lyria2' ? (
             <>
-              <textarea value={sfxPrompt} onChange={(event) => setSfxPrompt(event.target.value)} placeholder="Whoosh, Einschlag, Regen auf Blechdach…" rows={4} className="app-textarea" />
-              <label className="fl-form__inline">Dauer<input type="number" min={2} max={60} value={sfxDuration} onChange={(event) => setSfxDuration(Number(event.target.value) || 6)} className="app-input" /><span>s</span></label>
-              <button className="app-button app-primary w-full" data-automation-id="sound-generate-sfx" onClick={() => handleGenerateMusic('sfx')} disabled={isRunning}>{isRunning ? 'Erzeuge…' : 'SFX erzeugen'}</button>
+              <textarea value={sfxPrompt} onChange={(event) => setSfxPrompt(event.target.value)} placeholder="Whoosh, impact, rain on a tin roof…" rows={4} className="app-textarea" />
+              <label className="fl-form__inline">Duration<input type="number" min={2} max={60} value={sfxDuration} onChange={(event) => setSfxDuration(Number(event.target.value) || 6)} className="app-input" /><span>s</span></label>
+              <button className="app-button app-primary w-full" data-automation-id="sound-generate-sfx" onClick={() => handleGenerateMusic('sfx')} disabled={isRunning}>{isRunning ? 'Generating…' : 'Generate SFX'}</button>
             </>
           ) : (
             <>
-              <p className="fl-form__hint">Sound effects that follow the picture: up to 10 s of the video, 2–8 candidates. The first lands where results go, all appear under Projekt in the library.</p>
+              <p className="fl-form__hint">Sound effects that follow the picture: up to 10 s of the video, 2–8 candidates. The first lands where results go, all appear under Project in the library.</p>
               {selectedClipMedia && selectedClipMedia.type === 'video' && (
                 <button type="button" className="edit-text-btn edit-text-btn--outline w-full justify-center" onClick={useSelectedClipForMirelo}>Use selected clip · {selectedClipMedia.name}</button>
               )}
@@ -381,11 +381,11 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
                 <input type="file" accept="video/*" onChange={(event) => { const file = event.target.files?.[0] || null; setMireloFile(file); if (file) { setMireloUrl(''); setMireloSourceName(file.name); } }} />
               </label>
               <input value={mireloUrl} onChange={(event) => { setMireloUrl(event.target.value); setMireloSourceName(''); if (event.target.value) setMireloFile(null); }} placeholder="…or paste a video URL" className="app-input" />
-              <textarea value={sfxPrompt} onChange={(event) => setSfxPrompt(event.target.value)} placeholder="Optional: Schritte auf Kies, entfernte Explosionen…" rows={3} className="app-textarea" />
+              <textarea value={sfxPrompt} onChange={(event) => setSfxPrompt(event.target.value)} placeholder="Optional: footsteps on gravel, distant explosions…" rows={3} className="app-textarea" />
               <label className="fl-form__inline">Start<input type="number" min={0} step={0.1} value={mireloStart} onChange={(event) => setMireloStart(Math.max(0, Number(event.target.value) || 0))} className="app-input" /><span>s</span></label>
-              <label className="fl-form__inline">Dauer<input type="number" min={1} max={10} step={0.5} value={mireloDuration} onChange={(event) => setMireloDuration(Math.min(10, Math.max(1, Number(event.target.value) || 10)))} className="app-input" /><span>s</span></label>
-              <label className="fl-form__inline">Varianten<input type="number" min={2} max={8} value={mireloSamples} onChange={(event) => setMireloSamples(Math.min(8, Math.max(2, Math.round(Number(event.target.value)) || 2)))} className="app-input" /></label>
-              <button className="app-button app-primary w-full" data-automation-id="sound-generate-sfx-mirelo" onClick={handleMirelo} disabled={isRunning}>{isRunning ? 'Erzeuge…' : 'SFX aus Video erzeugen'}</button>
+              <label className="fl-form__inline">Duration<input type="number" min={1} max={10} step={0.5} value={mireloDuration} onChange={(event) => setMireloDuration(Math.min(10, Math.max(1, Number(event.target.value) || 10)))} className="app-input" /><span>s</span></label>
+              <label className="fl-form__inline">Variants<input type="number" min={2} max={8} value={mireloSamples} onChange={(event) => setMireloSamples(Math.min(8, Math.max(2, Math.round(Number(event.target.value)) || 2)))} className="app-input" /></label>
+              <button className="app-button app-primary w-full" data-automation-id="sound-generate-sfx-mirelo" onClick={handleMirelo} disabled={isRunning}>{isRunning ? 'Generating…' : 'Generate SFX from video'}</button>
             </>
           )}
         </div>
@@ -432,16 +432,16 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
           </label>
           <input value={demucsUrl} onChange={(event) => { setDemucsUrl(event.target.value); if (event.target.value) setDemucsFile(null); }} placeholder={stemModel === 'sam-audio' ? '…or paste an audio or video URL' : '…or paste an audio URL'} className="app-input" />
           {stemModel === 'demucs' ? (
-            <button className="app-button app-primary w-full" data-automation-id="sound-generate-stems" onClick={handleDemucs} disabled={isRunning}>{isRunning ? 'Trenne…' : 'Stems trennen'}</button>
+            <button className="app-button app-primary w-full" data-automation-id="sound-generate-stems" onClick={handleDemucs} disabled={isRunning}>{isRunning ? 'Separating…' : 'Separate stems'}</button>
           ) : (
-            <button className="app-button app-primary w-full" data-automation-id="sound-generate-stems-sam" onClick={handleSamAudio} disabled={isRunning}>{isRunning ? 'Trenne…' : `${samPreset === 'custom' ? 'Sound' : SAM_AUDIO_PRESETS.find((p) => p.id === samPreset)?.label ?? 'Sound'} isolieren`}</button>
+            <button className="app-button app-primary w-full" data-automation-id="sound-generate-stems-sam" onClick={handleSamAudio} disabled={isRunning}>{isRunning ? 'Separating…' : `Isolate ${samPreset === 'custom' ? 'sound' : SAM_AUDIO_PRESETS.find((p) => p.id === samPreset)?.label ?? 'sound'}`}</button>
           )}
         </div>
       )}
 
       <label className="fl-form__check fl-gen__place">
         <input type="checkbox" checked={placeOnTimeline} onChange={(event) => setPlaceOnTimeline(event.target.checked)} disabled={!onAddToTimeline} />
-        Ergebnis an der Abspielposition in die Timeline legen
+        Place the result on the timeline at the playhead
       </label>
     </div>
   );
@@ -450,10 +450,10 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
     <div className="fl-library">
       <label className="fx-search">
         <SearchIcon className="fx-search__icon" />
-        <input type="search" value={librarySearch} onChange={(event) => setLibrarySearch(event.target.value)} placeholder="Audio suchen" aria-label="Search audio" />
+        <input type="search" value={librarySearch} onChange={(event) => setLibrarySearch(event.target.value)} placeholder="Search audio" aria-label="Search audio" />
       </label>
       {libraryError && <div className="fl-form__hint" style={{ color: 'var(--app-warm)' }}>{libraryError}</div>}
-      <div className="fl-library__section">Projekt</div>
+      <div className="fl-library__section">Project</div>
       <div className="fl-library__list">
         {projectAudio.map((item) => (
           <div key={item.id} className="fl-library__item">
@@ -471,7 +471,7 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
         ))}
         {projectAudio.length === 0 && <div className="fl-form__hint">No audio in this project yet — generate some or import it on the Media page.</div>}
       </div>
-      <div className="fl-library__section">Bibliothek</div>
+      <div className="fl-library__section">Library</div>
       <div className="fl-library__list">
         {filteredLibraryAudio.map((asset) => (
           <button key={asset.id} type="button" className="fl-library__asset" onClick={() => { if (asset.url) { setDemucsUrl(asset.url); setDemucsFile(null); } }} title="Use as stem source">
@@ -492,8 +492,8 @@ const SoundBrowser: React.FC<SoundBrowserProps> = (props) => {
     <div className="fl-browser">
       <div className="fl-browser__tabs edit-seg" role="tablist" aria-label="Sound browser">
         {([
-          { id: 'generate', label: 'Erzeugen', icon: SparklesIcon },
-          { id: 'library', label: 'Bibliothek', icon: AudioIcon },
+          { id: 'generate', label: 'Generate', icon: SparklesIcon },
+          { id: 'library', label: 'Library', icon: AudioIcon },
           { id: 'master', label: 'Mastering', icon: MusicNoteIcon },
         ] as Array<{ id: BrowserTab; label: string; icon: React.FC<{ className?: string }> }>).map((tab) => (
           <button key={tab.id} type="button" data-automation-id={`sound-browser-tab-${tab.id}`} role="tab" aria-selected={browserTab === tab.id} className={`edit-seg__item ${browserTab === tab.id ? 'edit-seg__item--active' : ''}`} onClick={() => setBrowserTab(tab.id)}>

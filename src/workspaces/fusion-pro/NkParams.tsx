@@ -56,7 +56,7 @@ const NkParams: React.FC<Props> = ({ node, time, onNodeChange, onTimeChange, aut
           if (next) onNodeChange({ ...node, params: nkParamsFor(next), keyframes: {} });
         }}
       >
-        {!op && <option value="">{String(node.params.op ?? '?')} (unbekannt)</option>}
+        {!op && <option value="">{String(node.params.op ?? '?')} (unknown)</option>}
         {NK_CATEGORIES.map(({ cat, label }) => {
           const ops = NK_OPS.filter((entry) => entry.cat === cat);
           return ops.length ? (
@@ -124,7 +124,7 @@ const NkParams: React.FC<Props> = ({ node, time, onNodeChange, onTimeChange, aut
             <button
               type="button"
               className="pe-vec__split"
-              title={split ? 'Kanäle zusammenfassen' : 'Pro Kanal einstellen (r, g, b, a)'}
+              title={split ? 'Link channels' : 'Set per channel (r, g, b, a)'}
               data-automation-id={`${rowId}-split`}
               onClick={() => {
                 if (split) {
@@ -200,11 +200,11 @@ const NkParams: React.FC<Props> = ({ node, time, onNodeChange, onTimeChange, aut
                 if (preset) onNodeChange({ ...node, params: nkParamsFor(op, { ...preset.params, _preset: preset.id }), keyframes: {} });
               }}
             >
-              <option value="">– Preset wählen –</option>
+              <option value="">– Choose preset –</option>
               {(['builtin', 'import'] as const).map((source) => {
                 const list = presets.filter((entry) => (entry.source ?? 'builtin') === source);
                 return list.length ? (
-                  <optgroup key={source} label={source === 'builtin' ? 'Looks' : 'Importiert'}>
+                  <optgroup key={source} label={source === 'builtin' ? 'Looks' : 'Imported'}>
                     {list.map((entry) => (
                       <option key={entry.id} value={entry.id} title={entry.description}>
                         {entry.label}
@@ -222,14 +222,14 @@ const NkParams: React.FC<Props> = ({ node, time, onNodeChange, onTimeChange, aut
               type="button"
               className="pe-btn pe-btn--wide"
               data-automation-id={`${id}-import-presets`}
-              title="Liest Preset-JSONs aus ~/Downloads/glass/presets und ~/.nuke/glass/presets (nur lokal, nichts wird hochgeladen)."
+              title="Reads preset JSONs from ~/Downloads/glass/presets and ~/.nuke/glass/presets (local only, nothing is uploaded)."
               onClick={async () => {
-                setImportNote('Suche …');
+                setImportNote('Searching …');
                 const result = await loadLocalLensPresets();
-                setImportNote(result.count ? `${result.count} Presets importiert` : 'Keine Preset-Ordner gefunden');
+                setImportNote(result.count ? `${result.count} presets imported` : 'No preset folders found');
               }}
             >
-              Lokale Presets laden
+              Load local presets
             </button>
             {importNote && <span className="pe-unit">{importNote}</span>}
           </div>

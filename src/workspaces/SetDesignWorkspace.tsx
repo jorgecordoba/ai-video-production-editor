@@ -3255,7 +3255,7 @@ const SetDesignWorkspace: React.FC<SetDesignWorkspaceProps> = ({
 
 /**
  * Set design: the Blender-style workspace (set-pro/) is the default; this page stays available
- * as its "Klassisch" tab with the AI blockout, World Labs, Sketchfab, HDRI and render presets.
+ * as its "Classic" tab with the AI blockout, World Labs, Sketchfab, HDRI and render presets.
  * Both edit the same project field (setDesign).
  */
 const SetDesignWorkspaceShell: React.FC<SetDesignWorkspaceProps> = (props) => (

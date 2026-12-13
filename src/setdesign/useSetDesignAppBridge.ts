@@ -32,7 +32,7 @@ type Options = {
 /** Same descriptions collectStudioTools publishes (paid tools marked). */
 export const SET_DESIGN_TOOL_LIST = SETDESIGN_TOOLS.map((tool) => ({
   name: tool.name,
-  description: `${tool.cost === 'paid' ? '[KOSTET CREDITS] ' : ''}${tool.description}${tool.writes ? ' (changes the project)' : ''}`,
+  description: `${tool.cost === 'paid' ? '[COSTS CREDITS] ' : ''}${tool.description}${tool.writes ? ' (changes the project)' : ''}`,
   parameters: tool.parameters,
 }));
 
@@ -79,7 +79,7 @@ export const useSetDesignAppBridge = (options: Options) => {
         const results = await Promise.allSettled(list.map((asset) => measureModelBounds(asset)));
         return { measured: results.filter((r) => r.status === 'fulfilled' && r.value).length, failed: results.filter((r) => r.status === 'rejected').length };
       }),
-      // The workspace's "Referenzframe" button runs the same code path as the agent tool.
+      // The workspace's "Reference frame" button runs the same code path as the agent tool.
       setDesignBus.provideAction('captureFrame', (args) => executor.setdesign_capture_frame({ returnImage: false, ...args })),
     ];
     return () => detach.forEach((dispose) => dispose());

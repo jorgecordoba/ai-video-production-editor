@@ -45,7 +45,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                         AI Video Production
                     </h1>
                     <p className="mt-4 max-w-md text-base leading-7 text-slate-200">
-                        Lokale Projektordner, Timeline, Generierung und Review in einer ruhigen Desktop-Oberfläche.
+                        Local project folders, timeline, generation and review in a calm desktop interface.
                     </p>
                     <div className="mt-8 grid max-w-md grid-cols-3 gap-3 text-xs text-slate-200">
                         <div className="auth-screen__metric">
@@ -84,7 +84,7 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                             Enter Studio
                         </h2>
                         <p className="mt-2 text-sm text-gray-400">
-                            Starte eine lokale Electron-Session für deine Produktion.
+                            Start a local Electron session for your production.
                         </p>
                     </div>
 

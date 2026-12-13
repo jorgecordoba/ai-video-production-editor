@@ -1,5 +1,5 @@
 /**
- * Paint strokes on a layer mask (regression: "einblenden" did nothing visible
+ * Paint strokes on a layer mask (regression: "reveal" did nothing visible
  * because mask strokes were clipped to the still-active fill selection).
  */
 import test from 'node:test';
@@ -37,11 +37,11 @@ test('mask strokes: reveal outside the fill area, hide inside, reveal again', ()
   const mask = ops.featherMask(fillSelection(), 1.5);
   assert.equal(alpha(mask, 25), 0);
   const revealed = paintMask(mask, 'add', 25);
-  assert.equal(alpha(revealed, 25), 255, 'einblenden outside the old selection');
+  assert.equal(alpha(revealed, 25), 255, 'reveal outside the old selection');
   assert.equal(alpha(mask, 25), 0, 'base untouched (copy-on-write)');
   const hidden = paintMask(mask, 'erase', 5);
-  assert.equal(alpha(hidden, 5), 0, 'ausblenden');
-  assert.equal(alpha(paintMask(hidden, 'add', 5), 5), 255, 'wieder einblenden');
+  assert.equal(alpha(hidden, 5), 0, 'hide');
+  assert.equal(alpha(paintMask(hidden, 'add', 5), 5), 255, 'reveal again');
 });
 
 test('mask strokes follow a moved layer (offset)', () => {
@@ -50,7 +50,7 @@ test('mask strokes follow a moved layer (offset)', () => {
   assert.equal(alpha(revealed, 25), 255, 'document x 28 is layer x 25');
 });
 
-test('regression: clipping a mask stroke to the fill selection makes "einblenden" a no-op', () => {
+test('regression: clipping a mask stroke to the fill selection makes "reveal" a no-op', () => {
   // This is what happened while the selection of the fill was still active.
   const mask = ops.featherMask(fillSelection(), 1.5);
   const clipped = paintMask(mask, 'add', 25, { x: 0, y: 0 }, fillSelection());
@@ -63,9 +63,9 @@ test('regression: clipping a mask stroke to the fill selection makes "einblenden
 
 test('end to end: a revealed mask shows the generated pixels in the composite', () => {
   const store = new PixelStore();
-  const bg = layers.makeRasterLayer('bg', 'Foto', store.put(solid('#ff0000')), W, H);
+  const bg = layers.makeRasterLayer('bg', 'Photo', store.put(solid('#ff0000')), W, H);
   const maskKey = store.put(ops.featherMask(fillSelection(), 1.5), 'msk');
-  const fill = { ...layers.makeRasterLayer('fill', 'Generative Füllung', store.put(solid('#00ff00')), W, H), mask: { pixelKey: maskKey, enabled: true } };
+  const fill = { ...layers.makeRasterLayer('fill', 'Generative fill', store.put(solid('#00ff00')), W, H), mask: { pixelKey: maskKey, enabled: true } };
   const env = { layerSource: (l: any) => store.get(l.pixelKey), maskSource: (l: any) => store.get(l.mask?.pixelKey) };
   let doc = layers.createDoc('d', W, H, [bg, fill]);
   assert.deepEqual(rgba(flattenDoc(doc, env), 25), [255, 0, 0, 255]);

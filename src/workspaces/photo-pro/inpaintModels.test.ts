@@ -64,14 +64,14 @@ test('references: which models take them and how the prompt names them', () => {
 test('taskbar reference button: badge, limit and greyed-out hint', () => {
   assert.deepEqual(inpaintReferenceButtonState('seedream-v55-fal', 0).disabled, false);
   assert.equal(inpaintReferenceButtonState('seedream-v55-fal', 0).badge, null);
-  assert.match(inpaintReferenceButtonState('seedream-v55-fal', 0).title, /bis 6/);
+  assert.match(inpaintReferenceButtonState('seedream-v55-fal', 0).title, /up to 6/);
   const two = inpaintReferenceButtonState('seedream-v55-fal', 2);
   assert.equal(two.badge, '2');
   assert.match(two.title, /2\/6/);
   const off = inpaintReferenceButtonState('flux-pro-fill-fal', 2);
   assert.equal(off.disabled, true);
   assert.equal(off.badge, '2', 'loaded references stay visible on the badge');
-  assert.match(off.title, /FLUX Pro Fill nimmt keine Referenzbilder – 2 geladene werden nicht verwendet/);
+  assert.match(off.title, /FLUX Pro Fill takes no reference images – 2 loaded are not used/);
   assert.match(off.title, /Seedream 5\.5/);
   assert.equal(inpaintReferenceButtonState('bria-eraser-fal', 0).disabled, true);
 });

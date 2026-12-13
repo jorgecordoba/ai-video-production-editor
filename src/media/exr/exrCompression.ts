@@ -63,18 +63,18 @@ function rleDecode(src: Uint8Array, expected: number): Uint8Array {
     const n = (src[i++] << 24) >> 24;
     if (n < 0) {
       const count = -n;
-      if (o + count > expected || i + count > src.length) throw new ExrError('RLE-Daten beschädigt.');
+      if (o + count > expected || i + count > src.length) throw new ExrError('RLE data is corrupt.');
       out.set(src.subarray(i, i + count), o);
       i += count;
       o += count;
     } else {
       const count = n + 1;
-      if (o + count > expected || i >= src.length) throw new ExrError('RLE-Daten beschädigt.');
+      if (o + count > expected || i >= src.length) throw new ExrError('RLE data is corrupt.');
       out.fill(src[i++], o, o + count);
       o += count;
     }
   }
-  if (o !== expected) throw new ExrError('RLE-Daten haben die falsche Länge.');
+  if (o !== expected) throw new ExrError('RLE data has the wrong length.');
   return out;
 }
 
@@ -135,7 +135,7 @@ function pxr24Decode(src: Uint8Array, layout: BlockRun[], expected: number): Uin
     const n = run.count;
     let pixel = 0;
     if (run.type === 'uint') {
-      if (t + 4 * n > tmp.length) throw new ExrError('PXR24-Daten beschädigt.');
+      if (t + 4 * n > tmp.length) throw new ExrError('PXR24 data is corrupt.');
       for (let j = 0; j < n; j += 1) {
         const diff = ((tmp[t + j] << 24) | (tmp[t + n + j] << 16) | (tmp[t + 2 * n + j] << 8) | tmp[t + 3 * n + j]) >>> 0;
         pixel = (pixel + diff) >>> 0;
@@ -144,7 +144,7 @@ function pxr24Decode(src: Uint8Array, layout: BlockRun[], expected: number): Uin
       }
       t += 4 * n;
     } else if (run.type === 'half') {
-      if (t + 2 * n > tmp.length) throw new ExrError('PXR24-Daten beschädigt.');
+      if (t + 2 * n > tmp.length) throw new ExrError('PXR24 data is corrupt.');
       for (let j = 0; j < n; j += 1) {
         const diff = (tmp[t + j] << 8) | tmp[t + n + j];
         pixel = (pixel + diff) & 0xffff;
@@ -153,7 +153,7 @@ function pxr24Decode(src: Uint8Array, layout: BlockRun[], expected: number): Uin
       }
       t += 2 * n;
     } else {
-      if (t + 3 * n > tmp.length) throw new ExrError('PXR24-Daten beschädigt.');
+      if (t + 3 * n > tmp.length) throw new ExrError('PXR24 data is corrupt.');
       for (let j = 0; j < n; j += 1) {
         const diff = ((tmp[t + j] << 24) | (tmp[t + n + j] << 16) | (tmp[t + 2 * n + j] << 8)) >>> 0;
         pixel = (pixel + diff) >>> 0;
@@ -222,14 +222,14 @@ export const SUPPORTED_DECODE = new Set<string>(['none', 'rle', 'zips', 'zip', '
 export function decompressBlock(codec: string, data: Uint8Array, layout: BlockRun[]): Uint8Array {
   const expected = layoutBytes(layout);
   if (codec === 'none' || data.length === expected) {
-    if (data.length < expected) throw new ExrError('Unkomprimierter EXR-Block ist zu kurz.');
+    if (data.length < expected) throw new ExrError('Uncompressed EXR block is too short.');
     return data.subarray(0, expected);
   }
   switch (codec) {
     case 'zip':
     case 'zips': {
       const inflated = unzlibSync(data);
-      if (inflated.length !== expected) throw new ExrError('ZIP-Block hat die falsche Länge.');
+      if (inflated.length !== expected) throw new ExrError('ZIP block has the wrong length.');
       predictorDecode(inflated);
       return interleave(inflated);
     }
@@ -241,7 +241,7 @@ export function decompressBlock(codec: string, data: Uint8Array, layout: BlockRu
     case 'pxr24':
       return pxr24Decode(data, layout, expected);
     default:
-      throw new ExrError(`Kompression ${codec} wird hier nicht dekodiert.`);
+      throw new ExrError(`Compression ${codec} is not decoded here.`);
   }
 }
 

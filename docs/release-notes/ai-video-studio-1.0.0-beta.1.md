@@ -254,12 +254,25 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - An occasional ResizeObserver warning no longer replaces the whole app with an error screen.
 - The About dialog shows the name, the attribution to upstream and the GPL notice, and links to
   this fork's releases.
+- **The app is in English everywhere.** Upstream mixed German into labels, messages, tooltips,
+  error texts, AI prompts and MCP tool descriptions (Photo, Sound, Fusion/Nuke/After Effects, Set
+  Design, Scene Map, Export, Media import, Library). All of it is now English, and numbers show a
+  decimal point (fields still accept a comma). The legal pages stay German. Multi-language
+  support is a later step.
 
 ## Behaviour changes
 - **Veo through the Gemini API** stops before sending anything. Google shut down the Veo 3.1
   preview models in the Gemini API on 2026-10-22. Auto no longer picks Veo there. Veo still works
   when "Run Google models via" is set to Replicate.
 - The Voice Changer option left unset now counts as on, matching its checkbox.
+- Names the app creates are English now: new Photo layers "Layer N" / "… copy", Media bins
+  "Bin N", compositions "Composition N", Sound buses Dialogue/Music/Effects/Ambience/Reverb,
+  Scene Map exports `-shot-list`, `-floor-plan`, `-scene-map`, and the storyboard camera note
+  starts with "Scene Map:". Existing projects keep their old names; the app still recognises the
+  German ones (layer numbering, the old storyboard note, the Nuke keying exercise's `BG_Neu`).
+- MCP: the tool markers are `[COSTS CREDITS]` and `[DELETES]`. `timeline_mode_switch`,
+  `timeline_layout_set` and `sound_list_commands` take English values and still accept the German
+  ones.
 
 ## Known limitations
 - The installers are unsigned.

@@ -17,7 +17,7 @@ export type CheckResult = { ok: boolean; message: string; details: string[] };
 export type NkExercise = {
   id: string;
   title: string;
-  level: 'Grundlagen' | 'Aufbau' | 'Profi';
+  level: 'Basics' | 'Intermediate' | 'Advanced';
   /** What to achieve, one paragraph. */
   goal: string;
   /** Why it matters (short theory). */
@@ -79,7 +79,7 @@ function render(comp: Composition) {
 const ORANGE: [number, number, number, number] = [1, 0.42, 0.08, 1];
 
 function premultScene(g: G) {
-  const fg = g.n('Constant', 'FG_Farbe', rgba('color', ORANGE));
+  const fg = g.n('Constant', 'FG_Color', rgba('color', ORANGE));
   const matte = g.n('Radial', 'Matte', { cx: 0.5, cy: 0.5, rx: 0.3, ry: 0.3, softness: 0.25 });
   const bg = g.n('CheckerBoard', 'BG', { boxsize: 40, lineWidth: 0 });
   return { fg, matte, bg };
@@ -89,20 +89,20 @@ function premultScene(g: G) {
 
 const ex1: NkExercise = {
   id: 'premult-basics',
-  title: '1 · Premultiplied: Alpha kopieren und vormultiplizieren',
-  level: 'Grundlagen',
-  goal: 'Die orange Farbfläche soll nur innerhalb der runden Matte über dem Schachbrett liegen – mit weicher, sauberer Kante.',
+  title: '1 · Premultiplied: copy alpha and premultiply',
+  level: 'Basics',
+  goal: 'The orange solid should sit over the checkerboard only inside the round matte – with a soft, clean edge.',
   theory:
-    'Ein Bild ist „premultiplied“, wenn RGB bereits mit Alpha multipliziert ist (rgb ≤ alpha). Merge „over“ rechnet A + B·(1−a) und setzt das voraus. Eine Farbfläche mit nachträglich kopierter Alpha ist NICHT premultiplied – erst der Premult-Node macht sie dazu.',
+    'An image is "premultiplied" when RGB is already multiplied by alpha (rgb ≤ alpha). Merge "over" computes A + B·(1−a) and assumes this. A solid with an alpha copied in afterwards is NOT premultiplied – only the Premult node makes it so.',
   steps: [
-    'FG_Farbe auswählen, Tab → „Copy“. Matte an den A-Eingang des Copy hängen (Copy: A.a → a).',
-    'Nach dem Copy einen „Premult“ einfügen (P).',
-    'Premult an den A-Eingang des Merge hängen, BG bleibt auf B.',
-    'Viewer: Kanal A prüfen (weißer Kreis), dann RGB: Ecken zeigen das Schachbrett.',
+    'Select FG_Color, Tab → "Copy". Connect Matte to the A input of the Copy (Copy: A.a → a).',
+    'Insert a "Premult" after the Copy (P).',
+    'Connect Premult to the A input of the Merge; BG stays on B.',
+    'Viewer: check channel A (white circle), then RGB: the corners show the checkerboard.',
   ],
-  hint: 'Ohne Premult bleibt RGB außerhalb des Kreises orange: over addiert dann Orange auf den Hintergrund. Copy → Premult → Merge(A).',
+  hint: 'Without Premult, RGB stays orange outside the circle: over then adds orange onto the background. Copy → Premult → Merge(A).',
   build() {
-    const g = graph('Übung 1 · Premult');
+    const g = graph('Exercise 1 · Premult');
     const { fg, bg } = premultScene(g);
     const merge = g.n('Merge2', 'Merge1');
     g.wire(bg, merge, 'input');
@@ -111,7 +111,7 @@ const ex1: NkExercise = {
     return g.done();
   },
   solution() {
-    const g = graph('Übung 1 · Lösung');
+    const g = graph('Exercise 1 · Solution');
     const { fg, matte, bg } = premultScene(g);
     const copy = g.n('Copy', 'Copy1');
     g.wire(fg, copy, 'input');
@@ -129,27 +129,27 @@ const ex1: NkExercise = {
     const ref = render(this.solution());
     const details: string[] = [];
     const fails: string[] = [];
-    for (const [u, v, what] of [[0.04, 0.06, 'Ecke links oben'], [0.95, 0.9, 'Ecke rechts unten'], [0.5, 0.5, 'Mitte'], [0.5 + 0.3 * (H / W) * 0.9, 0.5, 'Kante']] as Array<[number, number, string]>) {
+    for (const [u, v, what] of [[0.04, 0.06, 'Top-left corner'], [0.95, 0.9, 'Bottom-right corner'], [0.5, 0.5, 'Center'], [0.5 + 0.3 * (H / W) * 0.9, 0.5, 'Edge']] as Array<[number, number, string]>) {
       const a = sampleAt(img, u, v);
       const b = sampleAt(ref, u, v);
       const diff = Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
-      details.push(`${what}: rgb ${fmt(a[0])} ${fmt(a[1])} ${fmt(a[2])} (Soll ${fmt(b[0])} ${fmt(b[1])} ${fmt(b[2])})`);
-      if (diff > 0.03) fails.push(`${what} weicht ab – ${what.startsWith('Ecke') ? 'dort muss das Schachbrett sichtbar sein' : 'Farbe oder Kante stimmen noch nicht'}.`);
+      details.push(`${what}: rgb ${fmt(a[0])} ${fmt(a[1])} ${fmt(a[2])} (expected ${fmt(b[0])} ${fmt(b[1])} ${fmt(b[2])})`);
+      if (diff > 0.03) fails.push(`${what} differs – ${what.endsWith('corner') ? 'the checkerboard must be visible there' : 'color or edge are not right yet'}.`);
     }
-    if (!nkNodes(comp, 'Premult').length && !nkNodes(comp, 'Copy').length) fails.push('Es fehlt der Copy- und Premult-Schritt.');
-    return result(details, fails, 'Sauber! Copy holt die Alpha, Premult multipliziert RGB damit, Merge over setzt die Kante korrekt.');
+    if (!nkNodes(comp, 'Premult').length && !nkNodes(comp, 'Copy').length) fails.push('The Copy and Premult steps are missing.');
+    return result(details, fails, 'Clean! Copy brings in the alpha, Premult multiplies RGB by it, Merge over places the edge correctly.');
   },
 };
 
 const ex2: NkExercise = {
   id: 'double-premult',
-  title: '2 · Doppeltes Premult finden',
-  level: 'Grundlagen',
-  goal: 'Der Kreis über dem hellen Hintergrund hat einen dunklen Saum. Finde die Ursache und behebe sie, ohne die Kante zu verändern.',
+  title: '2 · Find the double premult',
+  level: 'Basics',
+  goal: 'The circle over the light background has a dark fringe. Find the cause and fix it without changing the edge.',
   theory:
-    'Wird ein bereits vormultipliziertes Bild noch einmal premultipliziert, wird RGB an halbtransparenten Stellen mit a² statt a gewichtet: Die Kante wird dunkler als sie sein dürfte – typischer „dunkler Rand“ vor hellem Hintergrund.',
-  steps: ['Viewer auf Premult1 und Premult2 schalten und Kante vergleichen (Pixelwerte unten links lesen).', 'Den überflüssigen Premult deaktivieren (D) oder löschen.', 'Erneut prüfen.'],
-  hint: 'Es gibt zwei Premult-Nodes hintereinander. Einer muss weg.',
+    'If an already premultiplied image is premultiplied again, RGB in semi-transparent areas is weighted by a² instead of a: the edge gets darker than it should – the typical "dark edge" against a light background.',
+  steps: ['Switch the viewer to Premult1 and Premult2 and compare the edge (read the pixel values at the bottom left).', 'Disable (D) or delete the redundant Premult.', 'Check again.'],
+  hint: 'There are two Premult nodes in a row. One has to go.',
   build() {
     return buildDoublePremult(true);
   },
@@ -163,9 +163,9 @@ const ex2: NkExercise = {
 
 function buildDoublePremult(double: boolean): Composition {
   {
-    const g = graph(double ? 'Übung 2 · Doppeltes Premult' : 'Übung 2 · Lösung');
+    const g = graph(double ? 'Exercise 2 · Double premult' : 'Exercise 2 · Solution');
     const { fg, matte } = premultScene(g);
-    const bg = g.n('Constant', 'BG_hell', rgba('color', [0.9, 0.9, 0.9, 1]));
+    const bg = g.n('Constant', 'BG_light', rgba('color', [0.9, 0.9, 0.9, 1]));
     const copy = g.n('Copy', 'Copy1');
     g.wire(fg, copy, 'input');
     g.wire(matte, copy, 'a');
@@ -198,24 +198,24 @@ function checkDoublePremult(comp: Composition): CheckResult {
       const b = sampleAt(ref, u, 0.5);
       worst = Math.max(worst, Math.abs(luma(a[0], a[1], a[2]) - luma(b[0], b[1], b[2])));
     }
-    details.push(`Größte Abweichung an der Kante: ${fmt(worst)}`);
-    if (worst > 0.02) fails.push('Die Kante ist noch zu dunkel – es wird weiterhin doppelt vormultipliziert.');
-    if (!nkNodes(comp, 'Merge2').length) fails.push('Der Merge fehlt.');
-    return result(details, fails, 'Richtig: Ein Bild darf nur einmal premultipliziert werden. Merke: Premult direkt nach dem Erzeugen der Alpha, danach nie wieder.');
+    details.push(`Largest deviation at the edge: ${fmt(worst)}`);
+    if (worst > 0.02) fails.push('The edge is still too dark – it is still premultiplied twice.');
+    if (!nkNodes(comp, 'Merge2').length) fails.push('The Merge is missing.');
+    return result(details, fails, 'Right: an image may be premultiplied only once. Remember: Premult right after creating the alpha, never again after that.');
   }
 }
 
 const ex3: NkExercise = {
   id: 'grade-premult',
-  title: '3 · Grade auf vormultiplizierten Bildern',
-  level: 'Grundlagen',
-  goal: 'Der Grade soll das Element aufhellen (lift), ohne dass sich die Fläche außerhalb des Kreises über den ganzen Hintergrund legt.',
+  title: '3 · Grade on premultiplied images',
+  level: 'Basics',
+  goal: 'The Grade should brighten the element (lift) without the area outside the circle spreading over the whole background.',
   theory:
-    'Lift/Offset addieren einen Wert – auch dort, wo Alpha 0 ist. Auf einem vormultiplizierten Bild entsteht so Farbe ohne Alpha, die Merge over einfach addiert. Lösung: „(un)premult by alpha“ im Grade aktivieren (teilt vorher durch Alpha und multipliziert danach) – oder den Grade vor den Premult verschieben.',
-  steps: ['Viewer auf den Merge: die ganze Fläche ist aufgehellt.', 'Im Grade-Panel „(un)premult by alpha“ einschalten.', 'Vergleiche: Nur der Kreis ist noch heller, der Hintergrund ist unverändert.'],
-  hint: 'Schau auf die Ecken: Dort muss exakt der Hintergrund stehen. Der Grade braucht (un)premult by alpha.',
+    'Lift/offset add a value – even where alpha is 0. On a premultiplied image this creates color without alpha, which Merge over simply adds. Solution: enable "(un)premult by alpha" in the Grade (divides by alpha first and multiplies afterwards) – or move the Grade before the Premult.',
+  steps: ['Viewer on the Merge: the whole area is brightened.', 'Turn on "(un)premult by alpha" in the Grade panel.', 'Compare: only the circle is still brighter, the background is unchanged.'],
+  hint: 'Look at the corners: they must show exactly the background. The Grade needs (un)premult by alpha.',
   build() {
-    const g = graph('Übung 3 · Grade & Premult');
+    const g = graph('Exercise 3 · Grade & Premult');
     const { fg, matte, bg } = premultScene(g);
     const copy = g.n('Copy', 'Copy1');
     g.wire(fg, copy, 'input');
@@ -232,7 +232,7 @@ const ex3: NkExercise = {
   },
   solution() {
     const comp = this.build();
-    return { ...comp, name: 'Übung 3 · Lösung', nodes: comp.nodes.map((node) => (node.name === 'Grade1' ? { ...node, params: { ...node.params, unpremult: true } } : node)) };
+    return { ...comp, name: 'Exercise 3 · Solution', nodes: comp.nodes.map((node) => (node.name === 'Grade1' ? { ...node, params: { ...node.params, unpremult: true } } : node)) };
   },
   check(comp) {
     const img = render(comp);
@@ -241,25 +241,25 @@ const ex3: NkExercise = {
     const fails: string[] = [];
     const corner = sampleAt(img, 0.04, 0.06);
     const cref = sampleAt(ref, 0.04, 0.06);
-    details.push(`Ecke: ${fmt(corner[0])} (Soll ${fmt(cref[0])})`);
-    if (!close(corner[0], cref[0], 0.01)) fails.push('Außerhalb des Kreises verändert der Grade noch den Hintergrund.');
+    details.push(`Corner: ${fmt(corner[0])} (expected ${fmt(cref[0])})`);
+    if (!close(corner[0], cref[0], 0.01)) fails.push('Outside the circle the Grade still changes the background.');
     const center = sampleAt(img, 0.5, 0.5);
     const plain = render(ex1.solution());
     const c0 = sampleAt(plain, 0.5, 0.5);
-    details.push(`Mitte: ${fmt(luma(center[0], center[1], center[2]))} (ohne Grade ${fmt(luma(c0[0], c0[1], c0[2]))})`);
-    if (luma(center[0], center[1], center[2]) <= luma(c0[0], c0[1], c0[2]) + 0.01) fails.push('Der Kreis soll durch den Grade heller sein als ohne – Grade nicht deaktivieren.');
-    return result(details, fails, 'Genau. Farbkorrekturen auf CG/Keys immer mit (un)premult – oder vor dem Premult.');
+    details.push(`Center: ${fmt(luma(center[0], center[1], center[2]))} (without Grade ${fmt(luma(c0[0], c0[1], c0[2]))})`);
+    if (luma(center[0], center[1], center[2]) <= luma(c0[0], c0[1], c0[2]) + 0.01) fails.push('The circle should be brighter with the Grade than without – do not disable the Grade.');
+    return result(details, fails, 'Exactly. Always color-correct CG/keys with (un)premult – or before the Premult.');
   },
 };
 
 const ex4: NkExercise = {
   id: 'merge-ops',
-  title: '4 · Merge-Operationen: in, out, stencil, mask',
-  level: 'Aufbau',
-  goal: 'Zeige nur den Teil des blauen Rechtecks (A), der innerhalb des Kreises (B) liegt.',
-  theory: 'in = A·b (A nur wo B Alpha hat), out = A·(1−b), mask = B·a, stencil = B·(1−a), atop = A·b + B·(1−a). Mit diesen Operationen baust du Mattes, ohne Pixel zu malen.',
-  steps: ['Merge1 auswählen.', 'operation von „over“ auf „in“ stellen.', 'Probiere danach out, mask, stencil und atop – und stelle zum Prüfen wieder „in“ ein.'],
-  hint: 'A = Rechteck, B = Kreis. Gesucht ist „A in B“.',
+  title: '4 · Merge operations: in, out, stencil, mask',
+  level: 'Intermediate',
+  goal: 'Show only the part of the blue rectangle (A) that lies inside the circle (B).',
+  theory: 'in = A·b (A only where B has alpha), out = A·(1−b), mask = B·a, stencil = B·(1−a), atop = A·b + B·(1−a). With these operations you build mattes without painting pixels.',
+  steps: ['Select Merge1.', 'Set operation from "over" to "in".', 'Then try out, mask, stencil and atop – and set it back to "in" for the check.'],
+  hint: 'A = rectangle, B = circle. You want "A in B".',
   build() {
     return buildMergeOps('over');
   },
@@ -271,20 +271,20 @@ const ex4: NkExercise = {
     const ref = render(this.solution());
     const details: string[] = [];
     const fails: string[] = [];
-    for (const [u, v, what] of [[0.5, 0.5, 'Überlappung'], [0.78, 0.5, 'Rechteck außerhalb des Kreises'], [0.5, 0.12, 'Kreis außerhalb des Rechtecks']] as Array<[number, number, string]>) {
+    for (const [u, v, what] of [[0.5, 0.5, 'Overlap'], [0.78, 0.5, 'Rectangle outside the circle'], [0.5, 0.12, 'Circle outside the rectangle']] as Array<[number, number, string]>) {
       const a = sampleAt(img, u, v);
       const b = sampleAt(ref, u, v);
-      details.push(`${what}: a ${fmt(a[3])} (Soll ${fmt(b[3])})`);
-      if (!close(a[3], b[3], 0.03) || !close(a[2], b[2], 0.03)) fails.push(`${what}: stimmt noch nicht.`);
+      details.push(`${what}: a ${fmt(a[3])} (expected ${fmt(b[3])})`);
+      if (!close(a[3], b[3], 0.03) || !close(a[2], b[2], 0.03)) fails.push(`${what}: not right yet.`);
     }
-    return result(details, fails, 'Perfekt – „in“ beschneidet A mit der Alpha von B.');
+    return result(details, fails, 'Perfect – "in" cuts A with the alpha of B.');
   },
 };
 
 function buildMergeOps(operation: string): Composition {
-  const g = graph(operation === 'in' ? 'Übung 4 · Lösung' : 'Übung 4 · Merge-Operationen');
-  const rect = g.n('Rectangle', 'A_Rechteck', { x: 0.3, y: 0.3, r: 0.9, t: 0.7, ...rgba('color', [0.1, 0.35, 1, 1]) });
-  const circle = g.n('Radial', 'B_Kreis', { rx: 0.38, ry: 0.38, softness: 0, ...rgba('color', [0.9, 0.9, 0.9, 1]) });
+  const g = graph(operation === 'in' ? 'Exercise 4 · Solution' : 'Exercise 4 · Merge operations');
+  const rect = g.n('Rectangle', 'A_Rect', { x: 0.3, y: 0.3, r: 0.9, t: 0.7, ...rgba('color', [0.1, 0.35, 1, 1]) });
+  const circle = g.n('Radial', 'B_Circle', { rx: 0.38, ry: 0.38, softness: 0, ...rgba('color', [0.9, 0.9, 0.9, 1]) });
   const merge = g.n('Merge2', 'Merge1', { operation });
   g.wire(circle, merge, 'input');
   g.wire(rect, merge, 'a');
@@ -295,7 +295,7 @@ function buildMergeOps(operation: string): Composition {
 /** Synthetic green screen: dark-green screen with an uneven light, a skin-tone subject and a soft edge. */
 function greenPlate(g: G) {
   const screen = g.n('Constant', 'Screen', rgba('color', [0.05, 0.55, 0.1, 1]));
-  const falloff = g.n('Radial', 'Licht', { rx: 1.4, ry: 1.1, softness: 1, operation: 'over', ...rgba('color', [0.02, 0.05, 0.025, 0]) });
+  const falloff = g.n('Radial', 'Light', { rx: 1.4, ry: 1.1, softness: 1, operation: 'over', ...rgba('color', [0.02, 0.05, 0.025, 0]) });
   g.wire(screen, falloff, 'input');
   const subject = g.n('Radial', 'Person', { cx: 0.5, cy: 0.62, rx: 0.32, ry: 0.42, softness: 0.08, ...rgba('color', [0.75, 0.48, 0.36, 1]) });
   g.wire(falloff, subject, 'input');
@@ -304,22 +304,22 @@ function greenPlate(g: G) {
 
 const ex5: NkExercise = {
   id: 'keying',
-  title: '5 · Keying-Pipeline: Key → Despill → Premult → Merge',
-  level: 'Aufbau',
-  goal: 'Stanze die Person aus dem Greenscreen und setze sie vor den neuen Hintergrund (Verlauf) – ohne grünen Rand.',
+  title: '5 · Keying pipeline: Key → Despill → Premult → Merge',
+  level: 'Intermediate',
+  goal: 'Key the person out of the green screen and place them over the new background (gradient) – without a green edge.',
   theory:
-    'Eine Keying-Pipeline in Nuke: Keyer erzeugt die Alpha, Despill entfernt grünes Streulicht aus RGB, Premult (bzw. „premultiply result“) macht das Bild vormultipliziert, Merge over setzt es auf den Hintergrund. Reihenfolge zählt!',
+    'A keying pipeline in Nuke: the keyer creates the alpha, Despill removes green spill from RGB, Premult (or "premultiply result") premultiplies the image, Merge over places it on the background. Order matters!',
   steps: [
-    'Nach „Person“ einen IBKKeyer einfügen (screen type green; pick = Screen-Farbe 0.05/0.55/0.1; premultiply result an).',
-    'Alternativ: Keyer (operation greenscreen keyer) → Despill → Premult.',
-    'Ergebnis an den A-Eingang von Merge1 hängen; BG_Neu liegt auf B.',
-    'Viewer auf A-Kanal: Person weiß, Screen schwarz.',
+    'Insert an IBKKeyer after "Person" (screen type green; pick = screen color 0.05/0.55/0.1; premultiply result on).',
+    'Alternatively: Keyer (operation greenscreen keyer) → Despill → Premult.',
+    'Connect the result to the A input of Merge1; BG_New is on B.',
+    'Viewer on the A channel: person white, screen black.',
   ],
-  hint: 'In den Ecken muss genau der neue Hintergrund stehen, in der Mitte die Person ohne Grünstich.',
+  hint: 'The corners must show exactly the new background, the center the person without a green cast.',
   build() {
-    const g = graph('Übung 5 · Keying');
+    const g = graph('Exercise 5 · Keying');
     const plate = greenPlate(g);
-    const bg = g.n('Ramp', 'BG_Neu', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [0.9, 0.55, 0.3, 1]) });
+    const bg = g.n('Ramp', 'BG_New', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [0.9, 0.55, 0.3, 1]) });
     const merge = g.n('Merge2', 'Merge1');
     g.wire(bg, merge, 'input');
     g.out(merge);
@@ -327,11 +327,11 @@ const ex5: NkExercise = {
     return g.done();
   },
   solution() {
-    const g = graph('Übung 5 · Lösung');
+    const g = graph('Exercise 5 · Solution');
     const plate = greenPlate(g);
     const key = g.n('IBKKeyer', 'IBKKeyer1', { screenType: 'green' });
     g.wire(plate, key, 'input');
-    const bg = g.n('Ramp', 'BG_Neu', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [0.9, 0.55, 0.3, 1]) });
+    const bg = g.n('Ramp', 'BG_New', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [0.9, 0.55, 0.3, 1]) });
     const merge = g.n('Merge2', 'Merge1');
     g.wire(bg, merge, 'input');
     g.wire(key, merge, 'a');
@@ -340,43 +340,46 @@ const ex5: NkExercise = {
   },
   check(comp) {
     const img = render(comp);
-    const bgOnly = evaluateNk(comp, 0, { width: W, height: H, nodeId: comp.nodes.find((node) => node.name === 'BG_Neu')?.id });
+    // 'BG_Neu' is the name used by comps saved before the UI was translated to English.
+    const bgNode = comp.nodes.find((node) => node.name === 'BG_New') ?? comp.nodes.find((node) => node.name === 'BG_Neu');
     const details: string[] = [];
     const fails: string[] = [];
+    if (!bgNode) return result(details, ['The background node BG_New is missing – rebuild the exercise or name the background Ramp BG_New.'], '');
+    const bgOnly = evaluateNk(comp, 0, { width: W, height: H, nodeId: bgNode.id });
     for (const [u, v] of [[0.05, 0.08], [0.95, 0.08], [0.05, 0.92]] as Array<[number, number]>) {
       const a = sampleAt(img, u, v);
       const b = sampleAt(bgOnly, u, v);
-      details.push(`Ecke ${u}/${v}: g ${fmt(a[1])} (BG ${fmt(b[1])})`);
+      details.push(`Corner ${u}/${v}: g ${fmt(a[1])} (BG ${fmt(b[1])})`);
       if (Math.abs(a[1] - b[1]) > 0.06 || Math.abs(a[0] - b[0]) > 0.06) {
-        fails.push('In den Ecken ist noch Greenscreen zu sehen – der Key ist nicht sauber oder hängt nicht am Merge.');
+        fails.push('Green screen is still visible in the corners – the key is not clean or not connected to the Merge.');
         break;
       }
     }
     const c = sampleAt(img, 0.5, 0.62);
     details.push(`Person: rgb ${fmt(c[0])} ${fmt(c[1])} ${fmt(c[2])}`);
-    if (c[1] > c[0]) fails.push('Die Person hat einen Grünstich (Despill fehlt?).');
-    if (Math.abs(c[0] - 0.75) > 0.12 || Math.abs(c[2] - 0.36) > 0.12) fails.push('Die Person fehlt im Ergebnis oder ist verfärbt – A-Eingang des Merge prüfen.');
-    return result(details, fails, 'Sauberer Key! Alpha vom Keyer, Spill raus, premultipliziert und over den neuen Hintergrund.');
+    if (c[1] > c[0]) fails.push('The person has a green cast (Despill missing?).');
+    if (Math.abs(c[0] - 0.75) > 0.12 || Math.abs(c[2] - 0.36) > 0.12) fails.push('The person is missing from the result or discolored – check the A input of the Merge.');
+    return result(details, fails, 'Clean key! Alpha from the keyer, spill out, premultiplied and over the new background.');
   },
 };
 
 const ex6: NkExercise = {
   id: 'shuffle',
-  title: '6 · Kanäle verschieben mit Shuffle',
-  level: 'Aufbau',
-  goal: 'Mache aus dem Rot-Kanal des Verlaufs eine Matte: Alpha soll gleich Rot sein, RGB weiß und vormultipliziert.',
-  theory: 'Nuke denkt in Kanälen: Shuffle ordnet sie neu (r → a, 1 → rgb …). So baust du aus Luminanz-, Rot- oder Depth-Kanälen Mattes für Grades und Merges.',
-  steps: ['Nach „Verlauf“ einen Shuffle einfügen.', 'alpha ← r, red/green/blue ← 1.', 'Danach Premult einfügen. Viewer auf A prüfen.'],
-  hint: 'Alpha muss links 0 und rechts 1 sein, RGB = Alpha (weiß × alpha).',
+  title: '6 · Moving channels with Shuffle',
+  level: 'Intermediate',
+  goal: 'Turn the red channel of the gradient into a matte: alpha should equal red, RGB white and premultiplied.',
+  theory: 'Nuke thinks in channels: Shuffle rearranges them (r → a, 1 → rgb …). That is how you build mattes for grades and merges from luminance, red or depth channels.',
+  steps: ['Insert a Shuffle after "Gradient".', 'alpha ← r, red/green/blue ← 1.', 'Then insert a Premult. Check the viewer on A.'],
+  hint: 'Alpha must be 0 on the left and 1 on the right, RGB = alpha (white × alpha).',
   build() {
-    const g = graph('Übung 6 · Shuffle');
-    const ramp = g.n('Ramp', 'Verlauf', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [1, 0.3, 0.1, 1]) });
+    const g = graph('Exercise 6 · Shuffle');
+    const ramp = g.n('Ramp', 'Gradient', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [1, 0.3, 0.1, 1]) });
     g.out(ramp);
     return g.done();
   },
   solution() {
-    const g = graph('Übung 6 · Lösung');
-    const ramp = g.n('Ramp', 'Verlauf', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [1, 0.3, 0.1, 1]) });
+    const g = graph('Exercise 6 · Solution');
+    const ramp = g.n('Ramp', 'Gradient', { p0x: 0, p0y: 0.5, p1x: 1, p1y: 0.5, ...rgba('color', [1, 0.3, 0.1, 1]) });
     const sh = g.n('Shuffle', 'Shuffle1', { outR: '1', outG: '1', outB: '1', outA: 'r' });
     g.wire(ramp, sh, 'input');
     const pm = g.n('Premult', 'Premult1');
@@ -392,33 +395,33 @@ const ex6: NkExercise = {
     for (const u of [0.1, 0.5, 0.9]) {
       const a = sampleAt(img, u, 0.5);
       const b = sampleAt(ref, u, 0.5);
-      details.push(`x ${u}: rgba ${a.map(fmt).join(' ')} (Soll ${b.map(fmt).join(' ')})`);
+      details.push(`x ${u}: rgba ${a.map(fmt).join(' ')} (expected ${b.map(fmt).join(' ')})`);
       if (a.some((value, c) => Math.abs(value - b[c]) > 0.03)) {
-        fails.push(`Bei x = ${u} stimmen die Kanäle noch nicht (Soll: alpha = rot des Verlaufs, rgb = alpha).`);
+        fails.push(`At x = ${u} the channels are not right yet (expected: alpha = red of the gradient, rgb = alpha).`);
         break;
       }
     }
-    return result(details, fails, 'Genau so: Kanäle sind nur Zahlen – Shuffle macht aus jedem Kanal eine Matte.');
+    return result(details, fails, 'Exactly: channels are just numbers – Shuffle turns any channel into a matte.');
   },
 };
 
 const ex7: NkExercise = {
   id: 'edges',
-  title: '7 · Matte-Kanten: Erode und weiche Kante',
-  level: 'Profi',
-  goal: 'Die Matte des Rechtecks ist 6 px zu groß. Verkleinere sie um 6 px und gib ihr eine weiche Kante (ca. 4 px).',
-  theory: 'Keys haben oft zu große, harte Kanten. FilterErode/Dilate (negativ) schrumpft die Matte, Blur nur auf Alpha (channels alpha) oder ErodeBlur macht sie weich. Danach Premult!',
-  steps: ['Nach „Matte_zu_gross“ einen FilterErode einfügen (size 6, channels alpha).', 'Danach Blur mit size 4 auf alpha.', 'Zum Schluss Premult.'],
-  hint: 'Innen 15 px vom Original-Rand muss Alpha 1 sein, 1 px innerhalb der zu großen Kante deutlich unter 0.5.',
+  title: '7 · Matte edges: erode and soft edge',
+  level: 'Advanced',
+  goal: 'The rectangle matte is 6 px too big. Shrink it by 6 px and give it a soft edge (about 4 px).',
+  theory: 'Keys often have edges that are too big and hard. FilterErode/Dilate (negative) shrinks the matte, Blur on alpha only (channels alpha) or ErodeBlur softens it. Then Premult!',
+  steps: ['Insert a FilterErode after "Matte_too_big" (size 6, channels alpha).', 'Then Blur with size 4 on alpha.', 'Finally Premult.'],
+  hint: '15 px inside the original edge alpha must be 1; 1 px inside the oversized edge clearly below 0.5.',
   build() {
-    const g = graph('Übung 7 · Kanten');
-    const m = g.n('Rectangle', 'Matte_zu_gross', { x: 0.25 - 6 / W, y: 0.25 - 6 / H, r: 0.75 + 6 / W, t: 0.75 + 6 / H });
+    const g = graph('Exercise 7 · Edges');
+    const m = g.n('Rectangle', 'Matte_too_big', { x: 0.25 - 6 / W, y: 0.25 - 6 / H, r: 0.75 + 6 / W, t: 0.75 + 6 / H });
     g.out(m);
     return g.done();
   },
   solution() {
-    const g = graph('Übung 7 · Lösung');
-    const m = g.n('Rectangle', 'Matte_zu_gross', { x: 0.25 - 6 / W, y: 0.25 - 6 / H, r: 0.75 + 6 / W, t: 0.75 + 6 / H });
+    const g = graph('Exercise 7 · Solution');
+    const m = g.n('Rectangle', 'Matte_too_big', { x: 0.25 - 6 / W, y: 0.25 - 6 / H, r: 0.75 + 6 / W, t: 0.75 + 6 / H });
     const er = g.n('FilterErode', 'FilterErode1', { size: 6, channels: 'alpha' });
     g.wire(m, er, 'input');
     const bl = g.n('Blur', 'Blur1', { size: 4, channels: 'alpha' });
@@ -437,20 +440,20 @@ const ex7: NkExercise = {
     const outer = at(-4);
     const edge = at(0);
     const inner = at(15);
-    details.push(`Alpha 4 px außerhalb des Soll-Rands: ${fmt(outer)}, am Rand: ${fmt(edge)}, 15 px innen: ${fmt(inner)}`);
-    if (outer > 0.15) fails.push('Die Matte ist noch zu groß.');
-    if (inner < 0.95) fails.push('Die Matte ist zu stark geschrumpft oder zu weich.');
-    if (edge > 0.85 || edge < 0.15) fails.push('Am Soll-Rand sollte Alpha ungefähr 0.5 sein (weiche Kante).');
+    details.push(`Alpha 4 px outside the target edge: ${fmt(outer)}, at the edge: ${fmt(edge)}, 15 px inside: ${fmt(inner)}`);
+    if (outer > 0.15) fails.push('The matte is still too big.');
+    if (inner < 0.95) fails.push('The matte has shrunk too much or is too soft.');
+    if (edge > 0.85 || edge < 0.15) fails.push('At the target edge alpha should be about 0.5 (soft edge).');
     const rgb = sampleAt(img, 0.25 + 1 / W, y);
-    if (rgb[0] > rgb[3] + 0.02) fails.push('RGB ist größer als Alpha – Premult fehlt am Ende.');
-    return result(details, fails, 'Gute Kante! Erst schrumpfen, dann weich machen, dann premultiplizieren.');
+    if (rgb[0] > rgb[3] + 0.02) fails.push('RGB is greater than alpha – Premult is missing at the end.');
+    return result(details, fails, 'Good edge! Shrink first, then soften, then premultiply.');
   },
 };
 
 function lightsGraph(g: G, operation: string, softclip: boolean) {
-  const bg = g.n('Constant', 'Nacht', rgba('color', [0.01, 0.012, 0.02, 1]));
-  const l1 = g.n('Radial', 'Licht_1', { cx: 0.42, rx: 0.22, ry: 0.22, softness: 0.8, ...rgba('color', [2, 1.4, 0.8, 1]) });
-  const l2 = g.n('Radial', 'Licht_2', { cx: 0.58, rx: 0.22, ry: 0.22, softness: 0.8, ...rgba('color', [0.8, 1.2, 2, 1]) });
+  const bg = g.n('Constant', 'Night', rgba('color', [0.01, 0.012, 0.02, 1]));
+  const l1 = g.n('Radial', 'Light_1', { cx: 0.42, rx: 0.22, ry: 0.22, softness: 0.8, ...rgba('color', [2, 1.4, 0.8, 1]) });
+  const l2 = g.n('Radial', 'Light_2', { cx: 0.58, rx: 0.22, ry: 0.22, softness: 0.8, ...rgba('color', [0.8, 1.2, 2, 1]) });
   const m1 = g.n('Merge2', 'Merge1', { operation });
   g.wire(bg, m1, 'input');
   g.wire(l1, m1, 'a');
@@ -467,20 +470,20 @@ function lightsGraph(g: G, operation: string, softclip: boolean) {
 
 const ex8: NkExercise = {
   id: 'linear-light',
-  title: '8 · Licht ist linear: plus und SoftClip',
-  level: 'Profi',
-  goal: 'Zwei Lichter sollen sich addieren wie echtes Licht (heller in der Überlappung) und die Spitzlichter weich unter 1.0 auslaufen.',
+  title: '8 · Light is linear: plus and SoftClip',
+  level: 'Advanced',
+  goal: 'Two lights should add up like real light (brighter where they overlap) and the highlights should roll off softly below 1.0.',
   theory:
-    'Im linearen Licht addieren sich Lichtquellen: Merge „plus“ statt „over“. Werte über 1.0 sind erlaubt (Viewer: Exposure runter, Clip-Warnung an). Für die Ausgabe komprimiert SoftClip die Lichter weich, statt sie hart abzuschneiden.',
-  steps: ['Bei Merge1 und Merge2 die operation auf „plus“ stellen.', 'Viewer: Pixelwerte in der Mitte lesen – über 1.0!', 'Nach Merge2 einen SoftClip einfügen.'],
-  hint: 'Die Überlappung muss heller sein als ein Licht allein, aber kein Kanal darf über 1.0 liegen.',
+    'In linear light, light sources add up: Merge "plus" instead of "over". Values above 1.0 are allowed (viewer: exposure down, clip warning on). For output, SoftClip compresses the highlights softly instead of clipping them hard.',
+  steps: ['Set the operation of Merge1 and Merge2 to "plus".', 'Viewer: read the pixel values in the center – above 1.0!', 'Insert a SoftClip after Merge2.'],
+  hint: 'The overlap must be brighter than a single light, but no channel may exceed 1.0.',
   build() {
-    const g = graph('Übung 8 · Lineares Licht');
+    const g = graph('Exercise 8 · Linear light');
     lightsGraph(g, 'over', false);
     return g.done();
   },
   solution() {
-    const g = graph('Übung 8 · Lösung');
+    const g = graph('Exercise 8 · Solution');
     lightsGraph(g, 'plus', true);
     return g.done();
   },
@@ -489,36 +492,36 @@ const ex8: NkExercise = {
     const details: string[] = [];
     const fails: string[] = [];
     const merges = nkNodes(comp, 'Merge2');
-    if (merges.length < 2 || merges.some((node) => node.params.operation !== 'plus')) fails.push('Beide Merges sollen „plus“ verwenden.');
+    if (merges.length < 2 || merges.some((node) => node.params.operation !== 'plus')) fails.push('Both Merges should use "plus".');
     let max = 0;
     for (let i = 0; i < img.d.length; i += 4) max = Math.max(max, img.d[i], img.d[i + 1], img.d[i + 2]);
-    details.push(`Höchster Wert im Bild: ${fmt(max)}`);
-    if (max > 1.001) fails.push('Es gibt noch Werte über 1.0 – SoftClip fehlt.');
+    details.push(`Highest value in the image: ${fmt(max)}`);
+    if (max > 1.001) fails.push('There are still values above 1.0 – SoftClip is missing.');
     const mid = sampleAt(img, 0.5, 0.5);
     const side = sampleAt(img, 0.3, 0.5);
-    details.push(`Überlappung ${fmt(luma(mid[0], mid[1], mid[2]))}, einzelnes Licht ${fmt(luma(side[0], side[1], side[2]))}`);
-    if (luma(mid[0], mid[1], mid[2]) <= luma(side[0], side[1], side[2])) fails.push('Die Überlappung ist nicht heller als ein einzelnes Licht.');
-    return result(details, fails, 'Genau: Licht addiert sich linear, und SoftClip bringt es weich in den Ausgaberaum.');
+    details.push(`Overlap ${fmt(luma(mid[0], mid[1], mid[2]))}, single light ${fmt(luma(side[0], side[1], side[2]))}`);
+    if (luma(mid[0], mid[1], mid[2]) <= luma(side[0], side[1], side[2])) fails.push('The overlap is not brighter than a single light.');
+    return result(details, fails, 'Exactly: light adds up linearly, and SoftClip brings it softly into the output range.');
   },
 };
 
 const ex9: NkExercise = {
   id: 'lens-look',
-  title: '9 · Objektiv-Look mit dem Lens-Node',
-  level: 'Profi',
-  goal: 'Gib dem sauberen CG-Bild einen anamorphotischen Look: horizontaler Lichtstreifen am hellen Licht und abgedunkelte Ecken.',
+  title: '9 · Lens look with the Lens node',
+  level: 'Advanced',
+  goal: 'Give the clean CG image an anamorphic look: a horizontal light streak on the bright light and darkened corners.',
   theory:
-    'CG ist „zu perfekt“. Echte Objektive verzeichnen, vignettieren, streuen Licht (Flare, Halation) und haben Bokeh mit Blendenform. Der Lens-Node bündelt das; Presets setzen alle Regler. Immer am Ende des Comps, auf das fertige Bild – und linear, damit Lichter korrekt blühen.',
-  steps: ['Vor dem Write einen „Lens“ einfügen (L).', 'preset „Anamorphic Blue Streak“ wählen – oder streak und vignette selbst setzen.', 'Viewer: Exposure kurz hochziehen und den Streifen ansehen.'],
-  hint: 'Gesucht: streak > 0 und vignette > 0 im Lens-Node, eingefügt zwischen CG und Write.',
+    'CG is "too perfect". Real lenses distort, vignette, scatter light (flare, halation) and have bokeh shaped by the aperture. The Lens node bundles all of this; presets set every control. Always at the end of the comp, on the finished image – and linear, so highlights bloom correctly.',
+  steps: ['Insert a "Lens" before the Write (L).', 'Choose the preset "Anamorphic Blue Streak" – or set streak and vignette yourself.', 'Viewer: briefly raise the exposure and look at the streak.'],
+  hint: 'Wanted: streak > 0 and vignette > 0 in the Lens node, inserted between CG and Write.',
   build() {
-    const g = graph('Übung 9 · Lens');
+    const g = graph('Exercise 9 · Lens');
     const cg = lensScene(g);
     g.out(cg);
     return g.done();
   },
   solution() {
-    const g = graph('Übung 9 · Lösung');
+    const g = graph('Exercise 9 · Solution');
     const cg = lensScene(g);
     const lens = g.n('Lens', 'Lens1', { _preset: 'ana-blue', streak: 0.8, streakLength: 1500, vignette: 0.4, bokehSqueeze: 0.62, distSqueeze: 1.6, k1: -0.03 });
     g.wire(cg, lens, 'input');
@@ -529,25 +532,25 @@ const ex9: NkExercise = {
     const details: string[] = [];
     const fails: string[] = [];
     const lens = nkNodes(comp, 'Lens')[0];
-    if (!lens) return result(details, ['Es gibt noch keinen aktiven Lens-Node.'], '');
+    if (!lens) return result(details, ['There is no active Lens node yet.'], '');
     const img = render(comp);
     const raw = evaluateNk(comp, 0, { width: W, height: H, nodeId: lens.inputs.input ?? undefined });
     const corner = luma(...(sampleAt(img, 0.03, 0.05).slice(0, 3) as [number, number, number]));
     const cornerRaw = luma(...(sampleAt(raw, 0.03, 0.05).slice(0, 3) as [number, number, number]));
     const streak = sampleAt(img, 0.5, 0.4);
     const streakRaw = sampleAt(raw, 0.5, 0.4);
-    details.push(`Ecke: ${fmt(corner)} (vorher ${fmt(cornerRaw)}) · Streifen-Blau: ${fmt(streak[2])} (vorher ${fmt(streakRaw[2])})`);
-    if (corner >= cornerRaw * 0.97) fails.push('Die Ecken sind nicht dunkler – vignette erhöhen.');
-    if (streak[2] <= streakRaw[2] + 0.005) fails.push('Kein horizontaler Lichtstreifen auf Höhe des Lichts – streak erhöhen.');
-    return result(details, fails, 'Schöner Look! Objektivfehler machen CG glaubwürdig – sparsam dosieren.');
+    details.push(`Corner: ${fmt(corner)} (before ${fmt(cornerRaw)}) · streak blue: ${fmt(streak[2])} (before ${fmt(streakRaw[2])})`);
+    if (corner >= cornerRaw * 0.97) fails.push('The corners are not darker – increase vignette.');
+    if (streak[2] <= streakRaw[2] + 0.005) fails.push('No horizontal light streak at the height of the light – increase streak.');
+    return result(details, fails, 'Nice look! Lens flaws make CG believable – use them sparingly.');
   },
 };
 
 function lensScene(g: G) {
-  const bg = g.n('Ramp', 'Himmel', { p0x: 0.5, p0y: 1, p1x: 0.5, p1y: 0, ...rgba('color', [0.18, 0.2, 0.26, 1]) });
-  const grid = g.n('Grid', 'Gitter', { operation: 'over' });
+  const bg = g.n('Ramp', 'Sky', { p0x: 0.5, p0y: 1, p1x: 0.5, p1y: 0, ...rgba('color', [0.18, 0.2, 0.26, 1]) });
+  const grid = g.n('Grid', 'Grid', { operation: 'over' });
   g.wire(bg, grid, 'input');
-  const light = g.n('Radial', 'Lampe', { cx: 0.62, cy: 0.4, rx: 0.025, ry: 0.025, softness: 0.4, operation: 'plus', ...rgba('color', [6, 5, 4, 1]) });
+  const light = g.n('Radial', 'Lamp', { cx: 0.62, cy: 0.4, rx: 0.025, ry: 0.025, softness: 0.4, operation: 'plus', ...rgba('color', [6, 5, 4, 1]) });
   g.wire(grid, light, 'input');
   return light;
 }
@@ -573,7 +576,7 @@ export function checkExercise(ex: NkExercise, comp: Composition): CheckResult {
   try {
     return ex.check(comp);
   } catch (error) {
-    return { ok: false, message: `Prüfung fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`, details: [] };
+    return { ok: false, message: `Check failed: ${error instanceof Error ? error.message : String(error)}`, details: [] };
   }
 }
 

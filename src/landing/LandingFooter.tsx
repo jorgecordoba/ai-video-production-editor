@@ -65,7 +65,7 @@ const LandingFooter: React.FC<LandingFooterProps> = ({
           <div className="footer-links">
             <a href="./datenschutz.html">{t('footer_legal_privacy')}</a>
             <a href="./agb.html">{t('footer_legal_terms')}</a>
-            <a href="./widerruf.html">Widerruf</a>
+            <a href="./widerruf.html">Right of withdrawal</a>
           </div>
         </div>
       </div>

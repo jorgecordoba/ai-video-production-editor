@@ -12,7 +12,7 @@ const scene = () => {
   const out = runBlockingBatch(null, [
     { command: 'plan.addRoom', params: { width: 8, depth: 6 } },
     { command: 'scene.applyTemplate', params: { templateId: 'dialog-two' } },
-    { command: 'shot.update', params: { id: '1A', description: '=HYPERLINK("x") Etablierende Totale' } },
+    { command: 'shot.update', params: { id: '1A', description: '=HYPERLINK("x") Establishing wide shot' } },
   ]);
   assert.ok(out.ok, out.error);
   return ensureHost(out.host as never);
@@ -51,14 +51,14 @@ test('shot list exports: CSV neutralises formulas, table has a header row', () =
   const csv = shotListCsv(host.stage);
   assert.ok(csv.includes("'=HYPERLINK"), 'formula is escaped');
   assert.ok(csv.split('\r\n')[0].includes('Shot'));
-  const json = JSON.parse(blockingJson(host, 'Szene 1'));
+  const json = JSON.parse(blockingJson(host, 'Scene 1'));
   assert.equal(json.format, 'avpe-blocking');
   assert.equal(json.shotList.length, host.stage.shots.length);
 });
 
 test('PDF writer produces a structurally valid file', () => {
   const host = scene();
-  const pdf = buildBlockingPdf(host, { title: 'Szene 1 – Küche', subtitle: 'Blocking' });
+  const pdf = buildBlockingPdf(host, { title: 'Scene 1 – Kitchen', subtitle: 'Blocking' });
   const text = new TextDecoder('latin1').decode(pdf);
   assert.ok(text.startsWith('%PDF-1.4'));
   assert.ok(text.trimEnd().endsWith('%%EOF'));

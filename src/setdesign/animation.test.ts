@@ -27,7 +27,7 @@ const close = (actual: number | null, expected: number, eps = 1e-3) =>
 
 const sceneWithBox = (): SetDesignState => ({
   ...createDefaultSetDesignState(),
-  assets: [{ id: 'box', name: 'Würfel', kind: 'primitive', primitive: 'box', position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }],
+  assets: [{ id: 'box', name: 'Cube', kind: 'primitive', primitive: 'box', position: { x: 0, y: 0.5, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 } }],
 });
 
 const twoKeys = (interpolation: 'constant' | 'linear' | 'bezier' = 'bezier') => {

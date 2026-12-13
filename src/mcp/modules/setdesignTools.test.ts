@@ -150,7 +150,7 @@ test('setdesign tools are published over the MCP bridge and every one answers', 
     assert.ok(fetched.filter((url) => url.includes('sketchfab')).length >= 3, 'search, model details and download link');
     assert.ok(written.some((rel) => rel.endsWith('abc123.glb')), 'GLB stored in the project, not the expiring link');
     assert.ok(stored!.assets.some((asset) => asset.attribution?.author === 'Jane'), 'Sketchfab credit kept');
-    const paid = listed.filter((tool) => tool.description.startsWith('[KOSTET CREDITS]')).map((tool) => tool.name).sort();
+    const paid = listed.filter((tool) => tool.description.startsWith('[COSTS CREDITS]')).map((tool) => tool.name).sort();
     assert.deepEqual(paid, ['setdesign_ai_director', 'setdesign_generate_blockout', 'setdesign_generate_world']);
     assert.deepEqual([...called].sort(), listed.map((tool) => tool.name).sort());
     assert.equal(state.activeWorkspace, 'SET_DESIGN');

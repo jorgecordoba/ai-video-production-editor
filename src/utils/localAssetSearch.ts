@@ -31,11 +31,11 @@ export type LocalAsset = {
 export type LocalAssetGroup = 'all' | 'music' | 'sound' | 'footage' | 'images' | 'graphics' | 'lut' | 'model3d' | 'font';
 
 export const LOCAL_ASSET_GROUPS: Array<{ id: LocalAssetGroup; label: string; kinds: string[] }> = [
-  { id: 'all', label: 'Alles', kinds: [] },
-  { id: 'music', label: 'Musik', kinds: ['music'] },
+  { id: 'all', label: 'All', kinds: [] },
+  { id: 'music', label: 'Music', kinds: ['music'] },
   { id: 'sound', label: 'Sound Effects', kinds: ['sfx', 'foley', 'atmos', 'drone', 'projaudio'] },
   { id: 'footage', label: 'Footage', kinds: ['footage', 'video', 'refvideo', 'projvideo'] },
-  { id: 'images', label: 'Bilder', kinds: ['image', 'refimage', 'projimage', 'background', 'texture', 'hdri'] },
+  { id: 'images', label: 'Images', kinds: ['image', 'refimage', 'projimage', 'background', 'texture', 'hdri'] },
   { id: 'graphics', label: 'Templates', kinds: ['transition', 'overlay', 'title', 'lowerthird', 'lottie', 'fusion'] },
   { id: 'lut', label: 'LUTs', kinds: ['lut'] },
   { id: 'model3d', label: '3D', kinds: ['model3d'] },

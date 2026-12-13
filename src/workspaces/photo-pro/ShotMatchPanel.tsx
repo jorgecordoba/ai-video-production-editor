@@ -1,5 +1,5 @@
 /**
- * Shot-Matcher panel (Bild › Shot-Matcher …): pick a reference frame – an
+ * Shot-Matcher panel (Image › Shot-Matcher …): pick a reference frame – an
  * image file or another open document – and grade the active document like
  * it with three editable adjustment layers (see shotMatch.ts). Also owns the
  * live command behind the MCP tool photo_shot_match, so the panel and the
@@ -53,25 +53,25 @@ const pixelsOf = (source: CanvasImageSource & { width: number; height: number },
 /** Runs the match on the host's active document and commits the layers. */
 export async function runShotMatch(host: ShotMatchHost, args: ShotMatchArgs) {
   const d = host.doc;
-  if (!d) throw new Error('Kein Dokument geöffnet (photo_open oder photo_new_document).');
+  if (!d) throw new Error('No document open (photo_open or photo_new_document).');
   const strength = Math.min(1, Math.max(0, args.strength ?? 1));
   // Re-running replaces the previous Shot-Match layers; they are left out of the analysis.
   const removed = d.layers.filter((layer) => layer.kind === 'adjustment' && isShotMatchLayerName(layer.name));
   const base: PhotoDoc = { ...d, layers: d.layers.filter((layer) => !removed.includes(layer)) };
-  if (!base.layers.some((layer) => layer.kind !== 'adjustment')) throw new Error('Das Dokument hat keine Bildebene.');
+  if (!base.layers.some((layer) => layer.kind !== 'adjustment')) throw new Error('The document has no image layer.');
 
   let reference: Pixels;
-  let referenceName = args.referenceName || 'Referenz';
+  let referenceName = args.referenceName || 'Reference';
   if (args.documentId) {
     const other = host.otherDocs.find((entry) => entry.id === args.documentId);
-    if (!other) throw new Error(`Dokument ${args.documentId} ist nicht geöffnet.`);
+    if (!other) throw new Error(`Document ${args.documentId} is not open.`);
     reference = pixelsOf(await host.flatten(other.doc, ANALYSIS_SIDE));
     referenceName = other.name;
   } else if (args.url) {
     const img = await loadImage(args.url);
     reference = pixelsOf(img);
   } else {
-    throw new Error('Referenz fehlt (Bild-URL, Datei oder offenes Dokument).');
+    throw new Error('Reference missing (image URL, file or open document).');
   }
   const target = pixelsOf(await host.flatten(base, ANALYSIS_SIDE));
   const result = computeShotMatch(target, reference, strength);
@@ -82,7 +82,7 @@ export async function runShotMatch(host: ShotMatchHost, args: ShotMatchArgs) {
     makeAdjustmentLayer(host.newId('A'), SHOT_MATCH_LAYER_NAMES.hueSaturation, result.hueSaturation),
   ];
   host.commit({ ...base, layers: [...base.layers, ...layers], activeLayerId: layers[layers.length - 1].id }, `Shot-Match (${referenceName})`);
-  host.say(`Shot-Match an „${referenceName}“ angeglichen (${Math.round(strength * 100)} %): ${layers.length} Korrekturebenen oben im Stapel.`);
+  host.say(`Shot-Match to “${referenceName}” applied (${Math.round(strength * 100)} %): ${layers.length} adjustment layers on top of the stack.`);
   return { result, layerIds: layers.map((layer) => layer.id), replacedLayerIds: removed.map((layer) => layer.id), referenceName };
 }
 
@@ -153,16 +153,16 @@ const ShotMatchPanel: React.FC<{ host: ShotMatchHost }> = ({ host }) => {
       <div className="psx-shotmatch__head">
         <Wand2 size={14} />
         <strong>Shot-Matcher</strong>
-        <span className="psx-shotmatch__sub">Grading an Referenz angleichen · lokal, kostenlos</span>
-        <button type="button" className="psx-shotmatch__close" onClick={() => setOpen(false)} aria-label="Shot-Matcher schließen"><X size={14} /></button>
+        <span className="psx-shotmatch__sub">Match grading to a reference · local, free</span>
+        <button type="button" className="psx-shotmatch__close" onClick={() => setOpen(false)} aria-label="Close Shot-Matcher"><X size={14} /></button>
       </div>
       <div className="psx-shotmatch__body">
-        <div className="psx-shotmatch__label">Referenz</div>
+        <div className="psx-shotmatch__label">Reference</div>
         <div className="psx-shotmatch__ref">
-          {ref?.kind === 'url' ? <img src={ref.url} alt="" className="psx-shotmatch__thumb" /> : <div className="psx-shotmatch__thumb psx-shotmatch__thumb--empty">{ref ? 'Dok.' : 'Bild hierher ziehen'}</div>}
+          {ref?.kind === 'url' ? <img src={ref.url} alt="" className="psx-shotmatch__thumb" /> : <div className="psx-shotmatch__thumb psx-shotmatch__thumb--empty">{ref ? 'Doc' : 'Drag image here'}</div>}
           <div className="psx-shotmatch__refside">
-            <div className="psx-shotmatch__refname" title={ref?.name}>{ref?.name ?? 'Keine Referenz gewählt'}</div>
-            <button type="button" className="psx-btn" onClick={() => fileRef.current?.click()} data-automation-id="photo.shotmatch.file"><FolderOpen size={12} /> Datei …</button>
+            <div className="psx-shotmatch__refname" title={ref?.name}>{ref?.name ?? 'No reference chosen'}</div>
+            <button type="button" className="psx-btn" onClick={() => fileRef.current?.click()} data-automation-id="photo.shotmatch.file"><FolderOpen size={12} /> File …</button>
             {host.otherDocs.length > 0 && (
               <select
                 className="psx-input psx-shotmatch__select"
@@ -173,7 +173,7 @@ const ShotMatchPanel: React.FC<{ host: ShotMatchHost }> = ({ host }) => {
                 }}
                 data-automation-id="photo.shotmatch.doc"
               >
-                <option value="">Offenes Dokument …</option>
+                <option value="">Open document …</option>
                 {host.otherDocs.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}</option>)}
               </select>
             )}
@@ -181,23 +181,23 @@ const ShotMatchPanel: React.FC<{ host: ShotMatchHost }> = ({ host }) => {
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ''; }} />
         </div>
         <label className="psx-shotmatch__label psx-shotmatch__strength">
-          Stärke
+          Strength
           <input type="range" min={0} max={100} value={strength} onChange={(e) => setStrength(Number(e.target.value))} data-automation-id="photo.shotmatch.strength" />
           <span>{strength} %</span>
         </label>
         <button type="button" className="psx-btn psx-btn--primary psx-btn--block" disabled={!ref || !host.doc || running} onClick={() => void run()} data-automation-id="photo.shotmatch.run">
-          {running ? <><span className="psx-spinner" /> gleicht an …</> : 'Angleichen'}
+          {running ? <><span className="psx-spinner" /> matching …</> : 'Match'}
         </button>
-        <p className="psx-shotmatch__hint">Legt drei Korrekturebenen oben in den Stapel (Kurve, Farbbalance, Sättigung). Sie bleiben editierbar; erneutes Angleichen ersetzt sie.</p>
+        <p className="psx-shotmatch__hint">Adds three adjustment layers on top of the stack (curve, color balance, saturation). They stay editable; matching again replaces them.</p>
         {error && <div className="psx-shotmatch__error">{error}</div>}
         {last && (
           <table className="psx-shotmatch__stats">
-            <thead><tr><th /><th>vorher</th><th>Referenz</th><th>nachher</th></tr></thead>
+            <thead><tr><th /><th>before</th><th>reference</th><th>after</th></tr></thead>
             <tbody>
-              <tr><td>Mittl. Helligkeit</td><td>{last.stats.target.meanLuma}</td><td>{last.stats.reference.meanLuma}</td><td>{last.stats.matched.meanLuma}</td></tr>
-              <tr><td>Schwarz / Weiß</td><td>{last.stats.target.quantiles[0]} / {last.stats.target.quantiles[8]}</td><td>{last.stats.reference.quantiles[0]} / {last.stats.reference.quantiles[8]}</td><td>{last.stats.matched.quantiles[0]} / {last.stats.matched.quantiles[8]}</td></tr>
-              <tr><td>Stich Mitten R/G/B</td><td>{fmtCast(last.stats.target.cast[1])}</td><td>{fmtCast(last.stats.reference.cast[1])}</td><td>{fmtCast(last.stats.matched.cast[1])}</td></tr>
-              <tr><td>Sättigung</td><td>{last.stats.target.saturation}</td><td>{last.stats.reference.saturation}</td><td>{last.stats.matched.saturation}</td></tr>
+              <tr><td>Mean brightness</td><td>{last.stats.target.meanLuma}</td><td>{last.stats.reference.meanLuma}</td><td>{last.stats.matched.meanLuma}</td></tr>
+              <tr><td>Black / white</td><td>{last.stats.target.quantiles[0]} / {last.stats.target.quantiles[8]}</td><td>{last.stats.reference.quantiles[0]} / {last.stats.reference.quantiles[8]}</td><td>{last.stats.matched.quantiles[0]} / {last.stats.matched.quantiles[8]}</td></tr>
+              <tr><td>Midtone cast R/G/B</td><td>{fmtCast(last.stats.target.cast[1])}</td><td>{fmtCast(last.stats.reference.cast[1])}</td><td>{fmtCast(last.stats.matched.cast[1])}</td></tr>
+              <tr><td>Saturation</td><td>{last.stats.target.saturation}</td><td>{last.stats.reference.saturation}</td><td>{last.stats.matched.saturation}</td></tr>
             </tbody>
           </table>
         )}

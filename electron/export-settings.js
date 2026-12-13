@@ -113,7 +113,7 @@ const normalizeDeliveryOptions = (raw = {}) => {
     };
 };
 
-/** Per-clip scaling into the output frame (Premiere: Einpassen / Füllen / Strecken). */
+/** Per-clip scaling into the output frame (Premiere: Fit / Fill / Stretch). */
 const buildClipFitFilter = (scaleMode, width, height) => {
     if (scaleMode === 'stretch') return `scale=${width}:${height},setsar=1`;
     if (scaleMode === 'fill') return `scale=${width}:${height}:force_original_aspect_ratio=increase,setsar=1`;
@@ -207,7 +207,7 @@ const buildFinalVideoChain = ({ range, fps, height, outputLut, overlays, styleFi
     return chain;
 };
 
-/** Image overlay ("Bildüberlagerung") on top of the program; needs an extra looped input. */
+/** Image overlay on top of the program; needs an extra looped input. */
 const buildImageOverlayGraph = ({ baseLabel, inputIndex, outLabel, image, width }) => {
     const targetWidth = Math.max(2, Math.round(((Number(width) || 1920) * image.scalePercent) / 100 / 2) * 2);
     const margin = 'main_h*0.03';
@@ -432,7 +432,7 @@ const parseTimemark = (timemark) => {
     return Math.max(0, Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]));
 };
 
-const CANCELLED_MESSAGE = 'Export abgebrochen.';
+const CANCELLED_MESSAGE = 'Export cancelled.';
 const cancelSentinelName = (jobId) => `.cancel-${jobId}`;
 
 module.exports = {

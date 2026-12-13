@@ -28,5 +28,5 @@ test('SAM-3 click selection sits in the W group, is a selection tool and names i
   assert.equal(groupOfTool('sam-select').key, 'W');
   assert.equal(isSelectionTool('sam-select'), true);
   assert.equal(toolForShortcut('w', true, 'select-brush'), 'sam-select');
-  assert.match(TOOL_INFO['sam-select'].hint, /0,005 \$/);
+  assert.match(TOOL_INFO['sam-select'].hint, /\$0\.005/);
 });

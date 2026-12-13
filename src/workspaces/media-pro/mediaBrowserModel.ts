@@ -306,8 +306,8 @@ export const cleanBinName = (raw: string, existing: string[]) => {
     const trimmed = raw.replace(/\s+/g, ' ').trim().slice(0, 60);
     if (trimmed) return trimmed;
     let n = existing.length + 1;
-    while (existing.includes(`Ablage ${n}`)) n += 1;
-    return `Ablage ${n}`;
+    while (existing.includes(`Bin ${n}`)) n += 1;
+    return `Bin ${n}`;
 };
 
 export const assignToBin = (bins: BinAssignments, binName: string, mediaIds: string[]): BinAssignments => {
@@ -331,7 +331,7 @@ export const formatBytes = (bytes?: number) => {
     let value = bytes;
     let unit = 0;
     while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
-    return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1).replace('.', ',')} ${units[unit]}`;
+    return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
 };
 
 export const formatDuration = (seconds?: number) => {
@@ -347,7 +347,7 @@ export const formatDuration = (seconds?: number) => {
 export const formatDate = (ms?: number) => {
     if (!ms) return '';
     try {
-        return new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' });
+        return new Date(ms).toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' });
     } catch {
         return '';
     }

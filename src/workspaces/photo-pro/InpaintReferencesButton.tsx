@@ -1,5 +1,5 @@
 /**
- * Compact "Referenzen" button for the floating selection taskbar: an image icon with a
+ * Compact "References" button for the floating selection taskbar: an image icon with a
  * count badge that opens the same reference box as the generative fill panel
  * (InpaintReferencesPanel) in a popover above the bar. Both share one state
  * (`inpaintReferences` in PhotoWorkspace), so they stay in sync.
@@ -70,7 +70,7 @@ const InpaintReferencesButton: React.FC<Props> = ({ model, references, onChange,
       {open && (
         <div
           role="dialog"
-          aria-label="Referenzen für Generative Füllung"
+          aria-label="References for generative fill"
           data-automation-id="photo.taskbar.references.popover"
           style={{ position: 'absolute', bottom: 'calc(100% + 10px)', left: '50%', transform: 'translateX(-50%)', width: 300, padding: 8, background: '#2b2b2d', border: '1px solid #1a1a1b', borderRadius: 8, boxShadow: '0 8px 24px rgb(0 0 0 / 0.5)', zIndex: 30 }}
         >

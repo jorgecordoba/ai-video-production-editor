@@ -90,16 +90,16 @@ export const formatShuttleRate = (rate: number): string => (rate === 0 ? '' : `$
 
 /** Entries for the shortcuts sheet (keeps docs next to the map). */
 export const EDIT_SHORTCUT_DOCS: Array<{ keys: string; desc: string }> = [
-    { keys: 'M', desc: 'Marke an der Abspielposition setzen' },
-    { keys: 'Shift+M / Cmd+Shift+M', desc: 'Nächste / vorherige Marke' },
-    { keys: '; / \'', desc: 'Herausheben / Extrahieren (In/Out)' },
-    { keys: ', / .', desc: 'Einfügen / Überschreiben aus der Quelle' },
-    { keys: 'J / K / L', desc: 'Shuttle rückwärts / Stopp / vorwärts (1×, 2×, 4×)' },
-    { keys: 'K+J / K+L', desc: 'Ein Bild zurück / vor' },
-    { keys: '↑ / ↓', desc: 'Vorheriger / nächster Schnittpunkt' },
-    { keys: '= / - / \\', desc: 'Timeline zoomen / Sequenz einpassen' },
-    { keys: 'Shift+= / Shift+-', desc: 'Alle Spuren höher / niedriger' },
-    { keys: 'Shift+Entf / Alt+Entf', desc: 'Löschen und Lücke schließen' },
-    { keys: 'Ctrl/Cmd+Shift+E', desc: 'Quellmonitor: aktuelles Bild als Projektbild speichern (Save frame)' },
-    { keys: 'D', desc: 'Ausgewählten Clip deaktivieren / aktivieren (bleibt liegen, wird nicht abgespielt/exportiert)' },
+    { keys: 'M', desc: 'Add a marker at the playhead' },
+    { keys: 'Shift+M / Cmd+Shift+M', desc: 'Next / previous marker' },
+    { keys: '; / \'', desc: 'Lift / extract (In/Out)' },
+    { keys: ', / .', desc: 'Insert / overwrite from the source' },
+    { keys: 'J / K / L', desc: 'Shuttle reverse / stop / forward (1×, 2×, 4×)' },
+    { keys: 'K+J / K+L', desc: 'One frame back / forward' },
+    { keys: '↑ / ↓', desc: 'Previous / next edit point' },
+    { keys: '= / - / \\', desc: 'Zoom the timeline / fit the sequence' },
+    { keys: 'Shift+= / Shift+-', desc: 'All tracks taller / shorter' },
+    { keys: 'Shift+Del / Alt+Del', desc: 'Ripple delete (delete and close the gap)' },
+    { keys: 'Ctrl/Cmd+Shift+E', desc: 'Source monitor: save the current frame as a project image (Save frame)' },
+    { keys: 'D', desc: 'Disable / enable the selected clip (stays in place, is not played or exported)' },
 ];

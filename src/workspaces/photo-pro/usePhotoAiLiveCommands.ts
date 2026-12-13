@@ -53,14 +53,14 @@ export function usePhotoAiLiveCommands(props: PhotoAiLiveProps): void {
 
   const requireDoc = () => {
     const doc = latest.current.docRef.current;
-    if (!doc) throw new Error('Kein Dokument geöffnet (photo_open oder photo_new_document).');
+    if (!doc) throw new Error('No document open (photo_open or photo_new_document).');
     return doc;
   };
   const layerCount = () => latest.current.docRef.current?.layers.length ?? 0;
   /** Status text, unless it is a success message (that must never come back as an error). */
   const failureReason = (fallback: string) => {
     const status = latest.current.statusRef.current;
-    return status && !/ fertig\b/.test(status) ? status : fallback;
+    return status && !/ (?:fertig|done)\b/.test(status) ? status : fallback;
   };
   const failIfUnchanged = (before: number, fallback: string, count: () => number = layerCount) => {
     if (count() <= before) throw new Error(failureReason(fallback));
@@ -124,7 +124,7 @@ export function usePhotoAiLiveCommands(props: PhotoAiLiveProps): void {
         const before = countTarget();
         const ok = heal
           ? await latest.current.handleHeal()
-          : await latest.current.runInpaint(String(args.prompt ?? latest.current.inpaintPrompt ?? ''), { label: 'Generative Füllung', layerName: 'Generative Füllung', references });
+          : await latest.current.runInpaint(String(args.prompt ?? latest.current.inpaintPrompt ?? ''), { label: 'Generative fill', layerName: 'Generative fill', references });
         if (!ok) throw new Error(failureReason('Generative fill failed.'));
         await waitForCommit();
         failIfUnchanged(before, `Generative fill finished, but the layer did not reach document ${docId ?? '(none)'}.`, countTarget);
@@ -139,7 +139,7 @@ export function usePhotoAiLiveCommands(props: PhotoAiLiveProps): void {
         const doc = latest.current.docRef.current;
         return { padding: pad, width: (next as { width?: number }).width ?? doc?.width, height: (next as { height?: number }).height ?? doc?.height };
       },
-      /** Expand + generative fill of the new border ("Erweitern und füllen"). */
+      /** Expand + generative fill of the new border ("Expand and fill"). */
       expand_and_fill: async (_args, { waitForCommit }) => {
         requireDoc();
         const before = layerCount();
@@ -178,7 +178,7 @@ export function usePhotoAiLiveCommands(props: PhotoAiLiveProps): void {
         latest.current.resizeImage(width, height);
         return { width, height };
       },
-      /** The flattened image as PNG data URL ("Als PNG herunterladen" without a download). */
+      /** The flattened image as PNG data URL ("Download as PNG" without a download). */
       export_png: async () => {
         requireDoc();
         const canvas = await latest.current.exportFlattened();

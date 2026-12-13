@@ -54,7 +54,7 @@ const regionOf = (settings: VrReframeSettings): [number, number, number, number]
   return [0, 0, 1, 1];
 };
 
-const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 'Ansicht übernehmen', onClose }) => {
+const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 'Apply view', onClose }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const mediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null);
   const glRef = useRef<{ gl: WebGL2RenderingContext; program: WebGLProgram; texture: WebGLTexture } | null>(null);
@@ -101,7 +101,7 @@ const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 
     const canvas = canvasRef.current;
     if (!canvas) return;
     const gl = canvas.getContext('webgl2', { preserveDrawingBuffer: true });
-    if (!gl) { setError('WebGL2 ist nicht verfügbar.'); return; }
+    if (!gl) { setError('WebGL2 is not available.'); return; }
     try {
       const program = gl.createProgram()!;
       gl.attachShader(program, compile(gl, gl.VERTEX_SHADER, VERTEX));
@@ -138,13 +138,13 @@ const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 
       video.src = source.url;
       video.onloadeddata = () => { video.currentTime = Math.max(0, source.time ?? 0); };
       video.onseeked = () => { if (!cancelled) { mediaRef.current = video; setReady(true); } };
-      video.onerror = () => setError('Video konnte nicht geladen werden.');
+      video.onerror = () => setError('Could not load the video.');
       return () => { cancelled = true; video.removeAttribute('src'); video.load(); };
     }
     const image = new Image();
     image.crossOrigin = 'anonymous';
     image.onload = () => { if (!cancelled) { mediaRef.current = image; setReady(true); } };
-    image.onerror = () => setError('Bild konnte nicht geladen werden.');
+    image.onerror = () => setError('Could not load the image.');
     image.src = source.url;
     return () => { cancelled = true; };
   }, [source.url, source.type, source.time]);
@@ -183,11 +183,11 @@ const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 
     <div className="vr360-backdrop" role="dialog" aria-label="360°-Viewer" data-automation-id="vr360.viewer">
       <div className="vr360-panel">
         <div className="vr360-head">
-          <strong>360°-Viewer</strong>
+          <strong>360° viewer</strong>
           <span className="vr360-readout" data-automation-id="vr360.readout">
             Yaw {view.yaw.toFixed(1)}° · Pitch {view.pitch.toFixed(1)}° · FOV {view.fov.toFixed(0)}°
           </span>
-          <button type="button" className="vr360-close" onClick={onClose} title="Schließen (Esc)" data-automation-id="vr360.close">✕</button>
+          <button type="button" className="vr360-close" onClick={onClose} title="Close (Esc)" data-automation-id="vr360.close">✕</button>
         </div>
         <canvas
           ref={canvasRef}
@@ -203,7 +203,7 @@ const Vr360Viewer: React.FC<Props> = ({ source, settings, onApply, applyLabel = 
         />
         {error && <p className="vr360-error">{error}</p>}
         <div className="vr360-foot">
-          <span className="vr360-hint">Ziehen: umschauen · Mausrad: Bildwinkel · Doppelklick: geradeaus</span>
+          <span className="vr360-hint">Drag: look around · Mouse wheel: field of view · Double-click: straight ahead</span>
           {onApply && (
             <button type="button" className="vr360-apply" onClick={() => onApply(view)} data-automation-id="vr360.apply">{applyLabel}</button>
           )}

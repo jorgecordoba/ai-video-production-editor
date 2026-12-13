@@ -65,13 +65,13 @@ const base64ToBlob = (payload: FalAudioPayload): Blob => {
 const blobToDataUri = (blob: Blob): Promise<string> => new Promise((resolve, reject) => {
   const reader = new FileReader();
   reader.onload = () => resolve(String(reader.result));
-  reader.onerror = () => reject(reader.error ?? new Error('Datei konnte nicht gelesen werden.'));
+  reader.onerror = () => reject(reader.error ?? new Error('Could not read the file.'));
   reader.readAsDataURL(blob);
 });
 
 const fetchBlob = async (url: string): Promise<Blob> => {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`Datei konnte nicht geladen werden (${response.status}).`);
+  if (!response.ok) throw new Error(`Could not load the file (${response.status}).`);
   return response.blob();
 };
 
@@ -89,7 +89,7 @@ const extFromMime = (mime: string) => {
 export const uploadToFalStorage = async (blob: Blob, fileName?: string): Promise<string> => {
   assertProviderOn('fal'); // Settings → Models: nothing is uploaded to a provider that is off
   const token = getFalKey();
-  if (!token) throw new Error('Für den Upload zu fal fehlt der FAL API-Key (Einstellungen).');
+  if (!token) throw new Error('Uploading to fal needs the FAL API key (Settings).');
   const contentType = blob.type || 'application/octet-stream';
   const name = fileName || `upload-${Date.now()}.${extFromMime(contentType)}`;
   let initiated: { upload_url?: string; file_url?: string } | null = null;
@@ -102,7 +102,7 @@ export const uploadToFalStorage = async (blob: Blob, fileName?: string): Promise
         body: JSON.stringify({ content_type: contentType, file_name: name }),
       });
       if (!response.ok) {
-        lastError = new Error(`fal Upload (${response.status}): ${await response.text().catch(() => response.statusText)}`);
+        lastError = new Error(`fal upload (${response.status}): ${await response.text().catch(() => response.statusText)}`);
         continue;
       }
       initiated = await response.json();
@@ -111,9 +111,9 @@ export const uploadToFalStorage = async (blob: Blob, fileName?: string): Promise
       lastError = error;
     }
   }
-  if (!initiated?.upload_url || !initiated.file_url) throw lastError instanceof Error ? lastError : new Error('fal Upload konnte nicht gestartet werden.');
+  if (!initiated?.upload_url || !initiated.file_url) throw lastError instanceof Error ? lastError : new Error('Could not start the fal upload.');
   const put = await fetch(initiated.upload_url, { method: 'PUT', headers: { 'Content-Type': contentType }, body: blob });
-  if (!put.ok) throw new Error(`fal Upload fehlgeschlagen (${put.status}).`);
+  if (!put.ok) throw new Error(`fal upload failed (${put.status}).`);
   return initiated.file_url;
 };
 
@@ -125,7 +125,7 @@ const toFalInputUrl = async (source: FalMediaSource | Blob, opts: { fileName: st
   const blob = source instanceof Blob ? source : await sourceToBlob(source);
   if (getFalKey()) return uploadToFalStorage(blob, opts.fileName);
   if (opts.allowDataUri) return blobToDataUri(blob);
-  throw new Error('Lokale Dateien brauchen einen FAL API-Key für den Upload (Einstellungen) oder eine öffentliche https-URL.');
+  throw new Error('Local files need a FAL API key for the upload (Settings) or a public https URL.');
 };
 
 /**
@@ -134,7 +134,7 @@ const toFalInputUrl = async (source: FalMediaSource | Blob, opts: { fileName: st
  */
 export const extractAudioTrackAsWav = async (source: Blob, opts?: { maxSeconds?: number }): Promise<Blob> => {
   const Ctx = (window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext) as typeof AudioContext | undefined;
-  if (!Ctx) throw new Error('Audio-Dekodierung ist hier nicht verfügbar.');
+  if (!Ctx) throw new Error('Audio decoding is not available here.');
   const ctx = new Ctx();
   try {
     const buffer = await ctx.decodeAudioData(await source.arrayBuffer());
@@ -144,7 +144,7 @@ export const extractAudioTrackAsWav = async (source: Blob, opts?: { maxSeconds?:
     const bytes = encodeWav(channels, buffer.sampleRate, 'pcm16');
     return new Blob([bytes.buffer as ArrayBuffer], { type: 'audio/wav' });
   } catch (error) {
-    throw new Error(`Die Tonspur konnte nicht gelesen werden (hat das Video Ton?): ${error instanceof Error ? error.message : String(error)}`);
+    throw new Error(`Could not read the audio track (does the video have sound?): ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     ctx.close().catch(() => undefined);
   }
@@ -244,7 +244,7 @@ export const generateSfxWithMirelo = async (
   video: FalMediaSource,
   opts: MireloSfxGenerateOptions = {},
 ): Promise<MediaItem[]> => {
-  if (typeof video !== 'string' && !isVideoSource(video.mimeType)) throw new Error('Mirelo SFX braucht ein Video als Quelle.');
+  if (typeof video !== 'string' && !isVideoSource(video.mimeType)) throw new Error('Mirelo SFX needs a video as the source.');
   opts.onStatus?.('Uploading video…');
   const ext = typeof video === 'string' ? (video.split(/[?#]/)[0].match(/\.([a-z0-9]+)$/i)?.[1] ?? 'mp4') : extFromMime(video.mimeType);
   const videoUrl = await toFalInputUrl(video, { fileName: `mirelo-source-${Date.now()}.${ext}`, allowDataUri: false });
@@ -252,7 +252,7 @@ export const generateSfxWithMirelo = async (
   opts.onStatus?.(`Generating ${input.num_samples} SFX candidates with Mirelo…`);
   const output = await runFalQueue(MIRELO_SFX_MODEL, input, { pollIntervalMs: 3000, maxChecks: 200 });
   const files = parseMireloSfxOutput(output);
-  if (files.length === 0) throw new Error('Mirelo SFX hat kein Audio geliefert.');
+  if (files.length === 0) throw new Error('Mirelo SFX returned no audio.');
   const duration = input.duration as number;
 
   recordUsage({

@@ -37,3 +37,25 @@ test('reissueRetiredShotNumbers gives the same result when React runs the update
   assert.deepEqual(first.map((shot) => shot.shot), [1, 3]);
   assert.deepEqual(second.map((shot) => shot.shot), [1, 3]);
 });
+
+test('re-sync replaces the camera note, including the German one written by older versions', () => {
+  let host: unknown = ensureHost(null);
+  for (const [name, params] of [
+    ['character.add', { name: 'Anna', x: -1, z: 0, yawDeg: -90 }],
+    ['camera.add', { x: 0, z: 4, aimAt: 'Anna', focalLengthMm: 50 }],
+  ] as const) {
+    host = runBlockingCommand(host as never, name, params as never).host;
+  }
+  const stage0 = ensureHost(host as never).stage;
+  const shotId = stage0.shots[0].id;
+  host = runBlockingCommand(host as never, 'shot.link', { id: shotId, storyboardShot: 1 } as never).host;
+  const stage = ensureHost(host as never).stage;
+  const legacy: ShotPrompt[] = [{ shot: 1, prompt: '', description: '', characters: [], environment: null, analysisNotes: ['Kameraplan: 1A – old note', 'keep me'] }];
+  const out = syncStoryboard(stage, legacy, {});
+  const notes = out.shotPrompts.find((shot) => shot.shot === 1)?.analysisNotes || [];
+  assert.equal(notes.filter((note) => note.startsWith('Kameraplan:')).length, 0, 'old German note removed');
+  assert.equal(notes.filter((note) => note.startsWith('Scene Map:')).length, 1, 'one new note');
+  assert.ok(notes.includes('keep me'));
+  const again = syncStoryboard(stage, out.shotPrompts, {});
+  assert.equal((again.shotPrompts.find((shot) => shot.shot === 1)?.analysisNotes || []).filter((note) => note.startsWith('Scene Map:')).length, 1, 'no duplicate on re-sync');
+});

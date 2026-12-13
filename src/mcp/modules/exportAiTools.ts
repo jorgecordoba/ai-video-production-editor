@@ -2,7 +2,7 @@
  * MCP tools: Export page extras (export_ai_*). Complements export_*: valid
  * option lists, interchange files as text and written into the project
  * (FCPXML, OTIO, Nuke, Natron, VFX/OCIO manifests), opening the output
- * folder, retry, one-shot "Exportieren", DaVinci render kind/tab, preflight
+ * folder, retry, one-shot "Export", DaVinci render kind/tab, preflight
  * and preview seek. Export never spends provider credits.
  */
 import type { MediaItem, TimelineClip, TimelineTrack } from '../../types';
@@ -50,7 +50,7 @@ const timelineDuration = (ctx: StudioToolContext) => ctx.getState().timelineClip
 const jobCtx = (ctx: StudioToolContext) => {
   const projectPath = ctx.getState().projectPath;
   const name = projectPath ? projectPath.replace(/[/\\]+$/, '').split(/[/\\]/).pop() : '';
-  return { timelineDuration: timelineDuration(ctx), stillTime: ctx.getState().playheadPosition, timelineName: name || 'Sequenz' };
+  return { timelineDuration: timelineDuration(ctx), stillTime: ctx.getState().playheadPosition, timelineName: name || 'Sequence' };
 };
 const findJob = (jobId: unknown) => {
   const job = getExportState().queue.find((entry) => entry.id === jobId);
@@ -115,7 +115,7 @@ export const EXPORT_AI_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'export_ai_queue_retry',
-      description: 'Reset a finished, failed or cancelled job to waiting ("Job zurücksetzen"); render it with export_queue_render_all.',
+      description: 'Reset a finished, failed or cancelled job to waiting ("Reset job"); render it with export_queue_render_all.',
       writes: true,
       parameters: { type: 'object', properties: { jobId: { type: 'string' } }, required: ['jobId'] },
       handler: (args, ctx) => {
@@ -126,7 +126,7 @@ export const EXPORT_AI_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'export_ai_export_now',
-      description: '"Exportieren": create jobs for all enabled destinations and render only those right away (opens the Export page, which runs the renders). Files are written to the output folder.',
+      description: '"Export": create jobs for all enabled destinations and render only those right away (opens the Export page, which runs the renders). Files are written to the output folder.',
       writes: true,
       parameters: { type: 'object', properties: {} },
       handler: (_args, ctx) => {

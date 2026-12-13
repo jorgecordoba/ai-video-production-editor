@@ -77,7 +77,7 @@ type NumberFieldProps = {
 };
 
 const clamp = (value: number, min?: number, max?: number) => Math.min(max ?? Infinity, Math.max(min ?? -Infinity, value));
-const format = (value: number, digits: number) => value.toFixed(digits).replace('.', ',').replace(/^-0(,0+)?$/, '0$1');
+const format = (value: number, digits: number) => value.toFixed(digits).replace(/^-0(\.0+)?$/, '0$1');
 
 /**
  * Drag left/right to change (Shift = fine, Ctrl = steps), click to type, arrows nudge,
@@ -128,7 +128,7 @@ export const NumberField: React.FC<NumberFieldProps> = ({
     if (state.frame !== null) cancelAnimationFrame(state.frame);
     if (state.pending !== null) onChange(state.pending);
     if (state.moved) onEnd?.(true);
-    else { setText(String(Number(value.toFixed(digits))).replace('.', ',')); setEditing(true); }
+    else { setText(String(Number(value.toFixed(digits)))); setEditing(true); }
   };
   const commitText = () => {
     const expression = text.replace(/,/g, '.').replace(/[^0-9.+\-*/() eE]/g, '');
@@ -156,10 +156,10 @@ export const NumberField: React.FC<NumberFieldProps> = ({
       title={title}
     >
       {fill !== null && <div className="sdx-num__fill" style={{ width: `${fill}%` }} />}
-      {!editing && !slider && <button type="button" className="sdx-num__arrow" onClick={() => nudge(-1)} tabIndex={-1} aria-label="Weniger">‹</button>}
+      {!editing && !slider && <button type="button" className="sdx-num__arrow" onClick={() => nudge(-1)} tabIndex={-1} aria-label="Less">‹</button>}
       {label && !editing && <span className="sdx-num__label">{label}</span>}
       {!editing && <span className="sdx-num__value" style={label ? { textAlign: 'right' } : undefined}>{format(value, digits)}{unit ? ` ${unit}` : ''}</span>}
-      {!editing && !slider && <button type="button" className="sdx-num__arrow" onClick={() => nudge(1)} tabIndex={-1} aria-label="Mehr">›</button>}
+      {!editing && !slider && <button type="button" className="sdx-num__arrow" onClick={() => nudge(1)} tabIndex={-1} aria-label="More">›</button>}
       {editing && (
         <input
           ref={inputRef}

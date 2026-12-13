@@ -30,10 +30,10 @@ test('edit panel tools: page actions, paid confirm, service tools, AI effect map
       assert.ok(byName.has(name), `${name} missing`);
     }
     for (const paid of ['edit_subtitles_generate', 'edit_agent_plan', 'edit_agent_review', 'edit_ai_edit_clip_image', 'edit_music_generate', 'edit_music_brief']) {
-      assert.match(byName.get(paid)!.description, /KOSTET CREDITS/, paid);
+      assert.match(byName.get(paid)!.description, /COSTS CREDITS/, paid);
       assert.ok((byName.get(paid)!.inputSchema as { properties: Record<string, unknown> }).properties.confirm, `${paid} confirm`);
     }
-    assert.match(byName.get('edit_subtitle_merge')!.description, /LÖSCHT/);
+    assert.match(byName.get('edit_subtitle_merge')!.description, /DELETES/);
 
     await mcp.call('edit_apply_transition', { type: 'Cross Fade' });
     assert.equal((await mcp.call('edit_agent_plan', { objective: 'tighter' })).ok, false);

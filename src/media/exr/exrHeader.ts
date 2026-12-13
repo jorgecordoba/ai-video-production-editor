@@ -96,7 +96,7 @@ export class ByteReader {
   }
 
   need(n: number) {
-    if (this.pos + n > this.bytes.length) throw new ExrError('EXR-Datei ist abgeschnitten (unerwartetes Dateiende).');
+    if (this.pos + n > this.bytes.length) throw new ExrError('EXR file is truncated (unexpected end of file).');
   }
   u8() {
     this.need(1);
@@ -137,9 +137,9 @@ export class ByteReader {
     let end = this.pos;
     while (end < this.bytes.length && this.bytes[end] !== 0) {
       end += 1;
-      if (end - this.pos > maxLength) throw new ExrError('EXR-Header beschädigt (Name zu lang).');
+      if (end - this.pos > maxLength) throw new ExrError('EXR header is corrupt (name too long).');
     }
-    if (end >= this.bytes.length) throw new ExrError('EXR-Datei ist abgeschnitten (Header ohne Ende).');
+    if (end >= this.bytes.length) throw new ExrError('EXR file is truncated (header without an end).');
     const text = latin1(this.bytes.subarray(this.pos, end));
     this.pos = end + 1;
     return text;
@@ -173,7 +173,7 @@ function readChannels(r: ByteReader, end: number): ExrChannelInfo[] {
     const xSampling = r.i32();
     const ySampling = r.i32();
     const type = PIXEL_TYPES[typeCode];
-    if (!type) throw new ExrError(`Unbekannter EXR-Pixeltyp ${typeCode} in Kanal ${name}.`);
+    if (!type) throw new ExrError(`Unknown EXR pixel type ${typeCode} in channel ${name}.`);
     channels.push({ name, type, pLinear, xSampling: Math.max(1, xSampling), ySampling: Math.max(1, ySampling) });
   }
   return channels;
@@ -277,16 +277,16 @@ function readPartHeader(r: ByteReader): ExrPartHeader | null {
     if (!name) break;
     const type = r.cstr();
     const size = r.i32();
-    if (size < 0) throw new ExrError(`EXR-Header beschädigt (Attribut ${name}).`);
+    if (size < 0) throw new ExrError(`EXR header is corrupt (attribute ${name}).`);
     attributes[name] = readAttribute(r, type, size);
     count += 1;
   }
   if (count === 0) return null;
   const channels = attributes.channels as ExrChannelInfo[] | undefined;
   const dataWindow = attributes.dataWindow as ExrBox | undefined;
-  if (!channels || !dataWindow) throw new ExrError('EXR-Header ohne Pflichtattribute (channels/dataWindow).');
+  if (!channels || !dataWindow) throw new ExrError('EXR header without required attributes (channels/dataWindow).');
   const compression = attributes.compression as ExrCompression | undefined;
-  if (compression && !COMPRESSIONS.includes(compression)) throw new ExrUnsupportedError(`Unbekannte EXR-Kompression (${String(compression)}).`);
+  if (compression && !COMPRESSIONS.includes(compression)) throw new ExrUnsupportedError(`Unknown EXR compression (${String(compression)}).`);
   return {
     channels,
     compression: compression ?? 'none',
@@ -308,10 +308,10 @@ export const isExrBytes = (bytes: Uint8Array) =>
 /** Parses magic, version and all part headers (no pixel data). */
 export function readExrInfo(bytes: Uint8Array): ExrFileInfo {
   const r = new ByteReader(bytes);
-  if (bytes.length < 8 || r.i32() !== EXR_MAGIC) throw new ExrError('Keine OpenEXR-Datei (Magic Number fehlt).');
+  if (bytes.length < 8 || r.i32() !== EXR_MAGIC) throw new ExrError('Not an OpenEXR file (magic number missing).');
   const versionField = r.u32();
   const version = versionField & 0xff;
-  if (version !== 2) throw new ExrUnsupportedError(`EXR-Version ${version} wird nicht unterstützt.`);
+  if (version !== 2) throw new ExrUnsupportedError(`EXR version ${version} is not supported.`);
   const tiled = Boolean(versionField & 0x200);
   const longNames = Boolean(versionField & 0x400);
   const deep = Boolean(versionField & 0x800);
@@ -325,10 +325,10 @@ export function readExrInfo(bytes: Uint8Array): ExrFileInfo {
     }
   } else {
     const part = readPartHeader(r);
-    if (!part) throw new ExrError('EXR-Header ist leer.');
+    if (!part) throw new ExrError('EXR header is empty.');
     parts.push(part);
   }
-  if (!parts.length) throw new ExrError('EXR-Datei enthält keine Bildteile.');
+  if (!parts.length) throw new ExrError('EXR file contains no image parts.');
   return { version, tiled, longNames, deep, multipart, parts, headerEnd: r.pos };
 }
 

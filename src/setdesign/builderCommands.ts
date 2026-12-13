@@ -237,13 +237,13 @@ const resultOf = (scene: SetDesignState, group: SetDesignAsset, created: SetDesi
 export const BUILDER_COMMANDS: SetDesignCommand[] = [
   {
     id: 'group.create',
-    label: 'Gruppieren',
-    menu: ['Objekt', 'Gruppe'],
-    shortcut: 'Strg+G',
+    label: 'Group',
+    menu: ['Object', 'Group'],
+    shortcut: 'Ctrl+G',
     description: 'Put objects into a new group (an empty without geometry, like a Blender empty). The objects keep their place in the world; afterwards their location/rotation/scale are relative to the group, and moving, rotating, duplicating, hiding or deleting the group affects everything inside. The group origin defaults to the bottom centre of the objects (so it sits on the floor). Pass no objects to create an empty group at `location`.',
     params: {
       objects: OBJECTS_PARAM,
-      name: { type: 'string', description: 'Group name (default "Gruppe", made unique).' },
+      name: { type: 'string', description: 'Group name (default "Group", made unique).' },
       location: vecParam('Group origin in world metres (Blender convention). Default: bottom centre of the objects.'),
       parent: { type: 'string', description: 'Parent for the new group (default: the objects\' common parent, if any).' },
     },
@@ -268,7 +268,7 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
         world = new THREE.Vector3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
       } else world = new THREE.Vector3();
       const local = localFromWorld(ctx.scene, parentId, new THREE.Matrix4().makeTranslation(world.x, world.y, world.z));
-      const group = makeGroup(ctx, ctx.scene, asString(args.name) || 'Gruppe', { position: local.position, rotation: local.rotation, parentId });
+      const group = makeGroup(ctx, ctx.scene, asString(args.name) || 'Group', { position: local.position, rotation: local.rotation, parentId });
       let scene = withAssets(ctx.scene, [group]);
       const patches = new Map<string, SetDesignAsset>();
       for (const id of list) {
@@ -281,9 +281,9 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'group.ungroup',
-    label: 'Gruppe auflösen',
-    menu: ['Objekt', 'Gruppe'],
-    shortcut: 'Strg+Alt+G',
+    label: 'Ungroup',
+    menu: ['Object', 'Group'],
+    shortcut: 'Ctrl+Alt+G',
     description: 'Dissolve groups: their children move to the group\'s parent (keeping their place in the world) and the group itself is removed.',
     params: { objects: { type: 'array', description: 'Group ids or names (default: the selected groups).', items: { type: 'string' } } },
     run: (ctx, args) => {
@@ -312,9 +312,9 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'object.parent',
-    label: 'Parent setzen',
-    menu: ['Objekt', 'Parent'],
-    shortcut: 'Strg+P / Alt+P',
+    label: 'Set parent',
+    menu: ['Object', 'Parent'],
+    shortcut: 'Ctrl+P / Alt+P',
     description: 'Make objects children of a parent object or group (parent: id/name), or clear their parent (parent: null). keepWorld=true (default) keeps them where they are in the world, like Blender\'s Ctrl+P "Keep Transform"; keepWorld=false keeps their numbers, so they jump to be relative to the new parent. Cameras and lights cannot be parented.',
     params: {
       objects: OBJECTS_PARAM,
@@ -342,8 +342,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'material.set',
-    label: 'Material setzen',
-    menu: ['Objekt', 'Material'],
+    label: 'Set material',
+    menu: ['Object', 'Material'],
     description: 'Set a PBR material on meshes and models (groups: on everything inside). Values: color (hex base colour), roughness/metalness/opacity (0..1), emissive (hex) + emissiveIntensity, texture maps { baseColor, normal, roughness, metalness, ao, displacement, emissive } as file://, https:// or data: URLs (baseColor/emissive are sRGB, the others linear; maps that fail to load are skipped), repeat [u, v] tiling (default [1, 1]), displacementScale in metres, a material name and attribution { author, license, url } for downloaded textures. Maps are merged with existing ones; clearMaps=true removes them first; a map set to "" removes it. Solid shading and clay renders ignore maps; material/rendered shading and Blender export use them. On models the material replaces their own materials.',
     params: {
       objects: OBJECTS_PARAM,
@@ -382,8 +382,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'object.drop_to_floor',
-    label: 'Auf den Boden setzen',
-    menu: ['Objekt', 'Ausrichten'],
+    label: 'Drop to floor',
+    menu: ['Object', 'Align'],
     description: 'Move objects straight down/up so their lowest point touches the floor (z = floorZ, default 0). With toSurface=true they land on the highest object below them instead (table top, shelf board), or on the floor when nothing is below. Groups move as a whole.',
     params: {
       objects: OBJECTS_PARAM,
@@ -420,8 +420,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'object.align',
-    label: 'Ausrichten',
-    menu: ['Objekt', 'Ausrichten'],
+    label: 'Align',
+    menu: ['Object', 'Align'],
     description: 'Align objects along one world axis (Blender convention) to a target object or a coordinate. side picks which part of each object is aligned: min (left/front/bottom face), center or max (right/back/top face); targetSide picks the target\'s face (default = side). Examples: bottoms level → axis z, side min, to "Table"; put a cabinet against the left of a wall → axis x, side max, targetSide min, to "Wall". offset adds metres along the axis. Groups move as a whole.',
     params: {
       objects: OBJECTS_PARAM,
@@ -463,8 +463,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'object.place_on',
-    label: 'Auf Objekt stellen',
-    menu: ['Objekt', 'Ausrichten'],
+    label: 'Place on object',
+    menu: ['Object', 'Align'],
     description: 'Put an object on top of another (side: top): its lowest point goes to the target\'s top and it is centred on the target\'s top face, shifted by offset [x, y] metres. keepXY=true only sets the height. Uses bounding boxes (exact for primitives, measured or estimated for models).',
     params: {
       object: OBJECT_PARAM,
@@ -494,8 +494,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'build.room',
-    label: 'Raum bauen',
-    menu: ['Hinzufügen', 'Bausteine'],
+    label: 'Build room',
+    menu: ['Add', 'Building blocks'],
     description: 'Build a room as a group: floor slab (top at z = 0), four walls standing outside an interior of width (x) × depth (y) and optional ceiling. Openings cut real holes: each wall with doors/windows is split into segments plus sill and lintel pieces (no overlaps). Opening offset = centre of the opening along the wall in metres from the wall centre (north/south walls: + is towards +X/east; east/west walls: + is towards +Y/north). Doors default 0.9 × 2.1 m (sill 0), windows 1.2 × 1.2 m at sill 0.9 m. Names: "<Room>/Floor", "<Room>/Wall North", "<Room>/Wall North A", "<Room>/Wall North Lintel Door 1" … North is +Y, east is +X. The result lists the openings with their world centres, so doors/windows (build.furniture) can be put in.',
     params: {
       ...PLACEMENT_PARAMS,
@@ -559,7 +559,7 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   {
     id: 'build.array',
     label: 'Array',
-    menu: ['Hinzufügen', 'Bausteine'],
+    menu: ['Add', 'Building blocks'],
     description: 'Repeat an object (with everything inside, if it is a group) count times in total, each copy shifted by offset [x, y, z] metres in world space (Blender convention) and optionally turned by rotateStep [rx, ry, rz] degrees per copy about its own origin. With group=true (default) the original and the copies are put into a new group "<name> Array". Example: 6 chairs 0.6 m apart → count 6, offset [0.6, 0, 0].',
     params: {
       object: OBJECT_PARAM,
@@ -611,8 +611,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'build.scatter',
-    label: 'Verstreuen',
-    menu: ['Hinzufügen', 'Bausteine'],
+    label: 'Scatter',
+    menu: ['Add', 'Building blocks'],
     description: 'Scatter copies of an object (or new primitives) over a floor area or the top of an object, deterministically: the same seed gives the same layout. area: { center: [x, y], size: [w, d], z? } in world metres, or { onObject: "Table" } (its top face). Copies stand on the surface (their lowest point at its height), keep at least minDistance metres between centres, get a random turn about Z (randomRotationZ, default true) and a random uniform scale within scaleRange [min, max]. The original object stays where it is. With group=true (default) the copies go into a group "<name> Scatter". Fewer than count are placed when minDistance does not leave room (see placed).',
     params: {
       object: { type: 'string', description: 'Object/group to copy (id or name). Alternative: primitive.' },
@@ -691,7 +691,7 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
       let scene = ctx.scene;
       let group: SetDesignAsset | null = null;
       if (asBool(args.group) ?? true) {
-        group = makeGroup(ctx, scene, asString(args.name) || `${source?.name || PRIMITIVES.find((p) => p.id === primitive)?.label || 'Objekt'} Scatter`, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, parentId: null });
+        group = makeGroup(ctx, scene, asString(args.name) || `${source?.name || PRIMITIVES.find((p) => p.id === primitive)?.label || 'Object'} Scatter`, { position: { x: 0, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0 }, parentId: null });
         scene = withAssets(scene, [group]);
       }
       const parentId = group?.id || (source ? parentOf(scene, source)?.id || null : null);
@@ -707,7 +707,7 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
           .multiply(templateWorld);
         const copies = source
           ? cloneSubtree(scene, source.id, ctx.makeId)
-          : [{ ...template!, id: ctx.makeId('obj'), name: uniqueName(scene, PRIMITIVES.find((p) => p.id === primitive)?.label || 'Objekt') }];
+          : [{ ...template!, id: ctx.makeId('obj'), name: uniqueName(scene, PRIMITIVES.find((p) => p.id === primitive)?.label || 'Object') }];
         const root = { ...copies[0], ...localFromWorld(scene, parentId, world) };
         if (parentId) root.parentId = parentId; else delete root.parentId;
         copies[0] = root;
@@ -724,8 +724,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'build.stairs',
-    label: 'Treppe bauen',
-    menu: ['Hinzufügen', 'Bausteine'],
+    label: 'Build stairs',
+    menu: ['Add', 'Building blocks'],
     description: `Build a straight staircase as a group of solid steps standing on the floor. It climbs along local +Y from location (centre of the front edge of the first step), so rotationZ 0 climbs north (+Y), 90 climbs west (-X). Defaults: ${STAIRS_DEFAULTS.steps} steps, width ${STAIRS_DEFAULTS.width} m, rise ${STAIRS_DEFAULTS.rise} m, run (tread depth) ${STAIRS_DEFAULTS.run} m. Total height = steps × rise.`,
     params: {
       ...PLACEMENT_PARAMS,
@@ -756,8 +756,8 @@ export const BUILDER_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'build.furniture',
-    label: 'Möbel-Blockout',
-    menu: ['Hinzufügen', 'Bausteine'],
+    label: 'Furniture blockout',
+    menu: ['Add', 'Building blocks'],
     description: `Simple, true-to-scale blockout furniture made of primitives, as a group standing on the floor at location (centre of its footprint), front facing -Y. Types and default size [width, depth, height] in metres: ${Object.entries(FURNITURE_SIZES).map(([type, d]) => `${type} ${d.size.join(' × ')} (${d.note})`).join('; ')}. size overrides the default. A window's location z is its bottom edge (default 0.9 m); lamp with withLight=true also adds a warm point light in the shade.`,
     params: {
       ...PLACEMENT_PARAMS,

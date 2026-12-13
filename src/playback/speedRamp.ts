@@ -313,11 +313,11 @@ export function rippleTrackAfter<T extends RampClip & { id: string; trackId: str
 type PresetShape = Array<[pos: number, speed: number]>;
 
 export const SPEED_RAMP_PRESETS: Array<{ id: Exclude<SpeedRampPresetId, 'custom'>; label: string; hint: string; shape: PresetShape }> = [
-  { id: 'ramp-in', label: 'Ramp in', hint: 'Schnell rein, bremst auf Normaltempo', shape: [[0, 4], [0.3, 1], [1, 1]] },
-  { id: 'ramp-out', label: 'Ramp out', hint: 'Normal, beschleunigt zum Ende', shape: [[0, 1], [0.7, 1], [1, 4]] },
-  { id: 'montage', label: 'Montage', hint: 'Normal → schnell → Zeitlupe → schnell → normal', shape: [[0, 1], [0.18, 3], [0.42, 0.4], [0.58, 0.4], [0.82, 3], [1, 1]] },
-  { id: 'hero', label: 'Hero', hint: 'Schnell, tiefe Zeitlupe in der Mitte, schnell', shape: [[0, 3], [0.3, 3], [0.45, 0.25], [0.6, 0.25], [0.75, 3], [1, 3]] },
-  { id: 'bullet', label: 'Bullet', hint: 'Normal, kurzer Zeitlupen-Moment, normal', shape: [[0, 1], [0.38, 1], [0.5, 0.2], [0.62, 1], [1, 1]] },
+  { id: 'ramp-in', label: 'Ramp in', hint: 'Fast in, slows to normal speed', shape: [[0, 4], [0.3, 1], [1, 1]] },
+  { id: 'ramp-out', label: 'Ramp out', hint: 'Normal, speeds up toward the end', shape: [[0, 1], [0.7, 1], [1, 4]] },
+  { id: 'montage', label: 'Montage', hint: 'Normal → fast → slow motion → fast → normal', shape: [[0, 1], [0.18, 3], [0.42, 0.4], [0.58, 0.4], [0.82, 3], [1, 1]] },
+  { id: 'hero', label: 'Hero', hint: 'Fast, deep slow motion in the middle, fast', shape: [[0, 3], [0.3, 3], [0.45, 0.25], [0.6, 0.25], [0.75, 3], [1, 3]] },
+  { id: 'bullet', label: 'Bullet', hint: 'Normal, a short slow-motion moment, normal', shape: [[0, 1], [0.38, 1], [0.5, 0.2], [0.62, 1], [1, 1]] },
 ];
 
 /** Builds a preset ramp over the clip's current source window. */

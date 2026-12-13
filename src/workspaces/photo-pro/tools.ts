@@ -1,5 +1,5 @@
 /**
- * Tools panel definition: tool ids, German labels, groups (flyouts) and the
+ * Tools panel definition: tool ids, labels, groups (flyouts) and the
  * single-key shortcuts. Shift+key cycles through a group like Photoshop.
  */
 
@@ -25,26 +25,26 @@ export type ToolId =
 export type ToolInfo = { id: ToolId; label: string; hint: string; cursor: string };
 
 export const TOOL_INFO: Record<ToolId, ToolInfo> = {
-  move: { id: 'move', label: 'Verschieben-Werkzeug', hint: 'Aktive Ebene ziehen; Pfeiltasten verschieben um 1 px (Umschalt: 10 px).', cursor: 'move' },
-  'marquee-rect': { id: 'marquee-rect', label: 'Auswahlrechteck-Werkzeug', hint: 'Ziehen für eine Auswahl. Umschalt: Quadrat bzw. hinzufügen, Alt: aus der Mitte bzw. subtrahieren.', cursor: 'crosshair' },
-  'marquee-ellipse': { id: 'marquee-ellipse', label: 'Auswahlellipse-Werkzeug', hint: 'Ziehen für eine elliptische Auswahl. Umschalt: Kreis, Alt: aus der Mitte.', cursor: 'crosshair' },
-  lasso: { id: 'lasso', label: 'Lasso-Werkzeug', hint: 'Freihand um einen Bereich ziehen.', cursor: 'crosshair' },
-  'lasso-poly': { id: 'lasso-poly', label: 'Polygon-Lasso-Werkzeug', hint: 'Punkte setzen, Doppelklick oder Eingabe schließt die Auswahl.', cursor: 'crosshair' },
-  'object-select': { id: 'object-select', label: 'Objektauswahl-Werkzeug (KI)', hint: 'Motiv auswählen per KI-Freistellung (Replicate).', cursor: 'crosshair' },
-  'sam-select': { id: 'sam-select', label: 'SAM-3-Auswahl (KI)', hint: 'Aufs Objekt klicken = einschließen, Alt/Umschalt+Klick = ausschließen, Ziehen = Rahmen ums Objekt. Weitere Klicks verfeinern dasselbe Objekt; Esc oder Eingabe beendet es. Jeder Klick ist ein SAM-3-Aufruf über fal (ca. 0,005 $).', cursor: 'crosshair' },
-  'select-brush': { id: 'select-brush', label: 'Auswahlpinsel', hint: 'Malt die Auswahl lila über das Bild; Alt malt weg. Dann Prompt eingeben und Generieren – nur die bemalte Stelle ändert sich.', cursor: 'none' },
-  crop: { id: 'crop', label: 'Freistellungswerkzeug', hint: 'Griffe ziehen, Eingabe bestätigt, Esc bricht ab.', cursor: 'crosshair' },
-  eyedropper: { id: 'eyedropper', label: 'Pipette-Werkzeug', hint: 'Klick nimmt die Vordergrundfarbe auf, Alt+Klick die Hintergrundfarbe.', cursor: 'crosshair' },
-  'spot-heal': { id: 'spot-heal', label: 'Bereichsreparatur-Pinsel (KI)', hint: 'Über Störendes malen, dann „Reparieren“ – die KI rekonstruiert den Bereich.', cursor: 'none' },
-  brush: { id: 'brush', label: 'Pinsel-Werkzeug', hint: 'Malt mit der Vordergrundfarbe auf die aktive Ebene. [ und ] ändern die Größe.', cursor: 'none' },
-  'clone-stamp': { id: 'clone-stamp', label: 'Kopierstempel-Werkzeug', hint: 'Alt+Klick setzt die Quelle, dann malen.', cursor: 'none' },
-  eraser: { id: 'eraser', label: 'Radiergummi-Werkzeug', hint: 'Löscht Pixel der aktiven Ebene (Transparenz).', cursor: 'none' },
-  gradient: { id: 'gradient', label: 'Verlaufswerkzeug', hint: 'Ziehen: Verlauf von Vorder- zu Hintergrundfarbe (in der Auswahl).', cursor: 'crosshair' },
-  dodge: { id: 'dodge', label: 'Abwedler-Werkzeug', hint: 'Hellt Bereiche auf.', cursor: 'none' },
-  burn: { id: 'burn', label: 'Nachbelichter-Werkzeug', hint: 'Dunkelt Bereiche ab.', cursor: 'none' },
-  text: { id: 'text', label: 'Horizontales Textwerkzeug', hint: 'Klicken erstellt eine Textebene; Klick auf Text bearbeitet ihn. Esc beendet.', cursor: 'text' },
-  hand: { id: 'hand', label: 'Hand-Werkzeug', hint: 'Ansicht verschieben (auch mit gedrückter Leertaste).', cursor: 'grab' },
-  zoom: { id: 'zoom', label: 'Zoom-Werkzeug', hint: 'Klick zoomt ein, Alt+Klick zoomt aus.', cursor: 'zoom-in' },
+  move: { id: 'move', label: 'Move tool', hint: 'Drag the active layer; arrow keys move it by 1 px (Shift: 10 px).', cursor: 'move' },
+  'marquee-rect': { id: 'marquee-rect', label: 'Rectangular marquee tool', hint: 'Drag to make a selection. Shift: square or add, Alt: from the center or subtract.', cursor: 'crosshair' },
+  'marquee-ellipse': { id: 'marquee-ellipse', label: 'Elliptical marquee tool', hint: 'Drag to make an elliptical selection. Shift: circle, Alt: from the center.', cursor: 'crosshair' },
+  lasso: { id: 'lasso', label: 'Lasso tool', hint: 'Drag freehand around an area.', cursor: 'crosshair' },
+  'lasso-poly': { id: 'lasso-poly', label: 'Polygonal lasso tool', hint: 'Set points; double-click or Enter closes the selection.', cursor: 'crosshair' },
+  'object-select': { id: 'object-select', label: 'Object selection tool (AI)', hint: 'Select the subject with an AI cutout (Replicate).', cursor: 'crosshair' },
+  'sam-select': { id: 'sam-select', label: 'SAM 3 selection (AI)', hint: 'Click the object = include, Alt/Shift+click = exclude, drag = box around the object. More clicks refine the same object; Esc or Enter finishes it. Each click is a SAM 3 call via fal (about $0.005).', cursor: 'crosshair' },
+  'select-brush': { id: 'select-brush', label: 'Selection brush', hint: 'Paints the selection in purple over the image; Alt erases. Then enter a prompt and generate – only the painted area changes.', cursor: 'none' },
+  crop: { id: 'crop', label: 'Crop tool', hint: 'Drag the handles, Enter commits, Esc cancels.', cursor: 'crosshair' },
+  eyedropper: { id: 'eyedropper', label: 'Eyedropper tool', hint: 'Click picks the foreground color, Alt+click the background color.', cursor: 'crosshair' },
+  'spot-heal': { id: 'spot-heal', label: 'Spot healing brush (AI)', hint: 'Paint over distractions, then “Heal” – the AI reconstructs the area.', cursor: 'none' },
+  brush: { id: 'brush', label: 'Brush tool', hint: 'Paints with the foreground color on the active layer. [ and ] change the size.', cursor: 'none' },
+  'clone-stamp': { id: 'clone-stamp', label: 'Clone stamp tool', hint: 'Alt+click sets the source, then paint.', cursor: 'none' },
+  eraser: { id: 'eraser', label: 'Eraser tool', hint: 'Erases pixels of the active layer (transparency).', cursor: 'none' },
+  gradient: { id: 'gradient', label: 'Gradient tool', hint: 'Drag: gradient from foreground to background color (within the selection).', cursor: 'crosshair' },
+  dodge: { id: 'dodge', label: 'Dodge tool', hint: 'Lightens areas.', cursor: 'none' },
+  burn: { id: 'burn', label: 'Burn tool', hint: 'Darkens areas.', cursor: 'none' },
+  text: { id: 'text', label: 'Horizontal type tool', hint: 'Click creates a text layer; click on text edits it. Esc finishes.', cursor: 'text' },
+  hand: { id: 'hand', label: 'Hand tool', hint: 'Move the view (also while holding Space).', cursor: 'grab' },
+  zoom: { id: 'zoom', label: 'Zoom tool', hint: 'Click zooms in, Alt+click zooms out.', cursor: 'zoom-in' },
 };
 
 export type ToolGroup = { id: string; key: string; tools: ToolId[] };
@@ -99,5 +99,5 @@ export const isSelectionTool = (tool: ToolId) => SELECTION_TOOLS.includes(tool);
 /** Tools that write pixels into the active raster layer. */
 export const writesPixels = (tool: ToolId) => ['brush', 'eraser', 'clone-stamp', 'dodge', 'burn', 'gradient'].includes(tool);
 
-/** Clone stamp "Aufnehmen": which pixels it copies from. */
+/** Clone stamp "Sample": which pixels it copies from. */
 export type CloneSample = 'all' | 'below' | 'current';

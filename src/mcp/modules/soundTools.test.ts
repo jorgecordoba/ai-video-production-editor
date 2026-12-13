@@ -236,7 +236,7 @@ test('every sound command is published as an MCP tool with a schema and a test c
       assert.ok(CASES[tool.name], `missing MCP test case for ${tool.name}`);
       assert.ok(tool.description.length > 20, `${tool.name} needs a description`);
     }
-    assert.match(listed.get('sound_clip_delete')!.description, /LÖSCHT/);
+    assert.match(listed.get('sound_clip_delete')!.description, /DELETES/);
   } finally {
     mcp.dispose();
   }
@@ -256,12 +256,12 @@ for (const tool of SOUND_TOOLS) {
   });
 }
 
-test('MCP sound tools report bad input as ok:false with a German message', async () => {
+test('MCP sound tools report bad input as ok:false with a readable message', async () => {
   const { mcp } = await setup();
   try {
     const bad = await mcp.call('sound_mixer_set_fader', { trackId: 'zzz', db: 0 });
     assert.equal(bad.ok, false);
-    assert.match(String(bad.message), /Spur/);
+    assert.match(String(bad.message), /Track/);
     const badView = await mcp.call('sound_view_set', { view: 'logic' });
     assert.equal(badView.ok, false);
     const empty = await mcp.call('sound_measure_loudness', { start: 3, end: 3 });
@@ -302,13 +302,28 @@ test('locked tracks refuse clip edits over MCP', async () => {
     ] as const) {
       const r = await mcp.call(name, args as Record<string, unknown>);
       assert.equal(r.ok, false, name);
-      assert.match(String(r.message), /gesperrt/, name);
+      assert.match(String(r.message), /locked/, name);
     }
     assert.equal(state.timelineClips.find((c) => c.id === 'c1')!.start, 1, 'clip untouched');
     // the other track stays editable, and unlocking works
     assert.equal((await mcp.call('sound_clip_move', { clipId: 'c2', start: 1, mode: 'slip' })).ok, true);
     await mcp.call('sound_mixer_toggle_lock', { trackId: 'a1', locked: false });
     assert.equal((await mcp.call('sound_clip_move', { clipId: 'c1', start: 4, mode: 'slip' })).ok, true);
+  } finally {
+    mcp.dispose();
+  }
+});
+
+test('sound_list_commands still filters by the old German group names', async () => {
+  const { mcp } = await setup();
+  try {
+    const groups = (r: Record<string, unknown>) => new Set((r.commands as Array<{ group: string }>).map((c) => c.group));
+    const edit = await mcp.call('sound_list_commands', { group: 'Edit' });
+    const legacyEdit = await mcp.call('sound_list_commands', { group: 'Bearbeiten' });
+    assert.ok((edit.commands as unknown[]).length > 0);
+    assert.deepEqual(legacyEdit.commands, edit.commands);
+    assert.deepEqual([...groups(await mcp.call('sound_list_commands', { group: 'Ansicht' }))], ['View']);
+    assert.equal(((await mcp.call('sound_list_commands', { group: 'constructor' })).commands as unknown[]).length, 0);
   } finally {
     mcp.dispose();
   }

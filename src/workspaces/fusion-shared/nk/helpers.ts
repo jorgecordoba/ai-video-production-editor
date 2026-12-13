@@ -92,7 +92,7 @@ export function drawShape(ctx: NkContext, coverage: (x: number, y: number) => nu
 }
 
 export const DRAW_COMMON: NkParamDef[] = [
-  bool('replace', 'replace', false, 'Eingang verwerfen und nur die Form ausgeben.'),
+  bool('replace', 'replace', false, 'Discard the input and output only the shape.'),
   en('operation', 'operation', 'over', ['over', 'plus', 'max']),
 ];
 

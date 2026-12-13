@@ -205,40 +205,40 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
 
   const apply = useCallback((fn: (a: SetDesignAnimation, refs: KeyRef[]) => SetDesignAnimation, label: string, needSelection = true) => {
     const refs = selectedRefs();
-    if (needSelection && !refs.length) { onToast('Keine Keyframes ausgewählt.'); return; }
+    if (needSelection && !refs.length) { onToast('No keyframes selected.'); return; }
     writeAnim(fn(anim, refs), label);
   }, [anim, selectedRefs, onToast]);
 
-  const deleteSelected = () => apply((a, refs) => deleteKeys(a, refs).anim, 'Keyframes löschen');
+  const deleteSelected = () => apply((a, refs) => deleteKeys(a, refs).anim, 'Delete keyframes');
   const copySelected = () => {
     const refs = selectedRefs();
-    if (!refs.length) { onToast('Keine Keyframes ausgewählt.'); return; }
+    if (!refs.length) { onToast('No keyframes selected.'); return; }
     clipboard = copyKeys(anim, refs);
-    onToast(`${refs.length} Keyframes kopiert.`);
+    onToast(`${refs.length} keyframes copied.`);
   };
   const pasteAtPlayhead = () => {
-    if (!clipboard?.entries.length) { onToast('Zwischenablage ist leer (Strg+C auf Keyframes).'); return; }
+    if (!clipboard?.entries.length) { onToast('Clipboard is empty (Ctrl+C on keyframes).'); return; }
     const sameTarget = new Set(clipboard.entries.map((e) => e.channel.split('|')[0]));
     const toTarget = sameTarget.size === 1 && selectedIds.length === 1 && !sameTarget.has(selectedIds[0]) ? selectedIds[0] : undefined;
     const out = pasteKeys(anim, clipboard, animationPlayer.getState().frame, toTarget);
-    writeAnim(out.anim, 'Keyframes einfügen');
+    writeAnim(out.anim, 'Paste keyframes');
     setSelection(new Set(out.pasted.map(keyRefId)));
   };
   const setInterp = (interp: SetDesignAnimInterpolation) => apply((a, refs) => setInterpolation(a, refs, interp).anim, 'Interpolation');
   const setEasing = (id: string) => apply((a, refs) => applyEasing(a, refs, id).anim, 'Easing');
-  const setHandles = (type: SetDesignAnimHandleType) => apply((a, refs) => setHandleType(a, refs, type).anim, 'Tangententyp');
+  const setHandles = (type: SetDesignAnimHandleType) => apply((a, refs) => setHandleType(a, refs, type).anim, 'Handle type');
   const insertKey = () => runCommand('anim.key_insert', {}, onToast);
 
   const interpolationItems = (): PopupItem[] => [
     { kind: 'section', label: 'Interpolation' },
-    { label: 'Konstant', onSelect: () => setInterp('constant') },
+    { label: 'Constant', onSelect: () => setInterp('constant') },
     { label: 'Linear', onSelect: () => setInterp('linear') },
     { label: 'Bezier', onSelect: () => setInterp('bezier') },
     { kind: 'section', label: 'Easing' },
     ...EASING_PRESETS.filter((p) => p.bezier || p.id === 'auto').map((p) => ({ label: p.label, onSelect: () => setEasing(p.id) })),
   ];
   const handleItems = (): PopupItem[] => [
-    { kind: 'section', label: 'Tangenten' },
+    { kind: 'section', label: 'Handles' },
     ...HANDLE_TYPES.map((t) => ({ label: HANDLE_LABELS[t], onSelect: () => setHandles(t) })),
   ];
 
@@ -268,7 +268,7 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
     else if (key === 'Home' || key === 'f') frameAll(false);
     else if (key === 'NumpadDecimal' || key === '.') frameAll(true);
     else if (key === 't') setMenu({ x: lastPointer.current.x, y: lastPointer.current.y, title: 'Interpolation', items: interpolationItems() });
-    else if (key === 'v') setMenu({ x: lastPointer.current.x, y: lastPointer.current.y, title: 'Tangenten', items: handleItems() });
+    else if (key === 'v') setMenu({ x: lastPointer.current.x, y: lastPointer.current.y, title: 'Handles', items: handleItems() });
     else handled = false;
     if (handled) { event.preventDefault(); event.stopPropagation(); }
   };
@@ -327,10 +327,10 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
     if (event.button === 1 || (event.button === 0 && event.altKey)) { setDrag({ kind: 'pan', x: p.x, y: p.y, view }); return; }
     if (event.button === 2) {
       setMenu({ x: event.clientX, y: event.clientY, title: 'Keyframes', items: [
-        { label: 'Keyframe einfügen', shortcut: 'I', onSelect: insertKey },
-        { label: 'Kopieren', shortcut: 'Strg+C', onSelect: copySelected },
-        { label: 'Am Abspielkopf einfügen', shortcut: 'Strg+V', onSelect: pasteAtPlayhead },
-        { label: 'Löschen', shortcut: 'X', onSelect: deleteSelected },
+        { label: 'Insert keyframe', shortcut: 'I', onSelect: insertKey },
+        { label: 'Copy', shortcut: 'Ctrl+C', onSelect: copySelected },
+        { label: 'Paste at playhead', shortcut: 'Ctrl+V', onSelect: pasteAtPlayhead },
+        { label: 'Delete', shortcut: 'X', onSelect: deleteSelected },
         { kind: 'separator' },
         ...interpolationItems(),
         ...(mode === 'graph' ? handleItems() : []),
@@ -376,7 +376,7 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
       let dvDisplay = mode === 'graph' ? -(dyPx / plotH) * (view.vMax - view.vMin) : 0;
       if (event.shiftKey) { if (Math.abs(p.x - drag.x) > Math.abs(dyPx)) dvDisplay = 0; else df = 0; }
       if (!drag.moved && Math.abs(p.x - drag.x) < 3 && Math.abs(dyPx) < 3) return;
-      if (!drag.moved) setDesignBus.beginInteraction('Keyframes verschieben');
+      if (!drag.moved) setDesignBus.beginInteraction('Move keyframes');
       // Value offsets per channel (normalised curves move by their own scale).
       let next = drag.anim;
       const byChannel = new Map<string, KeyRef[]>();
@@ -388,7 +388,7 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
     } else if (drag.kind === 'handle') {
       const key = drag.anim.channels.find((c) => channelId(c) === drag.ref.channel)?.keys.find((k) => k.frame === drag.ref.frame);
       if (!key) return;
-      if (!drag.moved) setDesignBus.beginInteraction('Tangente');
+      if (!drag.moved) setDesignBus.beginInteraction('Handle');
       const n = normalize ? norm.get(drag.ref.channel) : null;
       const value = n ? yv(p.y) * n.half + n.mid : yv(p.y);
       writeAnim(setHandle(drag.anim, drag.ref, drag.side, { frame: xf(p.x), value }));
@@ -499,51 +499,51 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
 
   const transport = (
     <div className="sdx-anim__transport" data-automation-id="setdesign-anim-transport">
-      <button type="button" className="sdx-btn sdx-btn--icon" onClick={onToggleOpen} title={open ? 'Animationseditor einklappen' : 'Dope Sheet / Graph-Editor öffnen'} data-automation-id="setdesign-anim-toggle">
+      <button type="button" className="sdx-btn sdx-btn--icon" onClick={onToggleOpen} title={open ? 'Collapse the animation editor' : 'Open dope sheet / graph editor'} data-automation-id="setdesign-anim-toggle">
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {open && (
         <div className="sdx-seg" title="Editor">
           <button type="button" className={mode === 'dopesheet' ? 'is-on' : ''} onClick={() => setMode('dopesheet')} data-automation-id="setdesign-anim-mode-dopesheet">Dope Sheet</button>
-          <button type="button" className={mode === 'graph' ? 'is-on' : ''} onClick={() => setMode('graph')} data-automation-id="setdesign-anim-mode-graph">Graph-Editor</button>
+          <button type="button" className={mode === 'graph' ? 'is-on' : ''} onClick={() => setMode('graph')} data-automation-id="setdesign-anim-mode-graph">Graph editor</button>
         </div>
       )}
       <span className="sdx-anim__sep" />
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Zum Anfang (Shift+←)" onClick={() => animationPlayer.jumpStart()}><SkipBack size={13} /></button>
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Vorheriger Keyframe (↓)" onClick={() => animationPlayer.jumpKey(-1)}><ChevronsLeft size={13} /></button>
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Frame zurück (←)" onClick={() => animationPlayer.step(-1)}><StepBack size={13} /></button>
-      <button type="button" className={`sdx-btn sdx-btn--icon${player.playing ? ' sdx-btn--on' : ''}`} title={player.playing ? 'Pause (Leertaste)' : 'Abspielen (Leertaste)'} onClick={() => animationPlayer.toggle()} data-automation-id="setdesign-anim-play">
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Go to start (Shift+←)" onClick={() => animationPlayer.jumpStart()}><SkipBack size={13} /></button>
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Previous keyframe (↓)" onClick={() => animationPlayer.jumpKey(-1)}><ChevronsLeft size={13} /></button>
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Back one frame (←)" onClick={() => animationPlayer.step(-1)}><StepBack size={13} /></button>
+      <button type="button" className={`sdx-btn sdx-btn--icon${player.playing ? ' sdx-btn--on' : ''}`} title={player.playing ? 'Pause (Space)' : 'Play (Space)'} onClick={() => animationPlayer.toggle()} data-automation-id="setdesign-anim-play">
         {player.playing ? <Pause size={13} /> : <Play size={13} />}
       </button>
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Frame vor (→)" onClick={() => animationPlayer.step(1)}><StepForward size={13} /></button>
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Nächster Keyframe (↑)" onClick={() => animationPlayer.jumpKey(1)}><ChevronsRight size={13} /></button>
-      <button type="button" className="sdx-btn sdx-btn--icon" title="Zum Ende (Shift+→)" onClick={() => animationPlayer.jumpEnd()}><SkipForward size={13} /></button>
-      <button type="button" className={`sdx-btn sdx-btn--icon${player.loop ? ' sdx-btn--on' : ''}`} title="Schleife" onClick={() => animationPlayer.setLoop(!player.loop)} data-automation-id="setdesign-anim-loop"><Repeat size={13} /></button>
-      <label className="sdx-anim__field" title="Aktueller Frame">
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Forward one frame (→)" onClick={() => animationPlayer.step(1)}><StepForward size={13} /></button>
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Next keyframe (↑)" onClick={() => animationPlayer.jumpKey(1)}><ChevronsRight size={13} /></button>
+      <button type="button" className="sdx-btn sdx-btn--icon" title="Go to end (Shift+→)" onClick={() => animationPlayer.jumpEnd()}><SkipForward size={13} /></button>
+      <button type="button" className={`sdx-btn sdx-btn--icon${player.loop ? ' sdx-btn--on' : ''}`} title="Loop" onClick={() => animationPlayer.setLoop(!player.loop)} data-automation-id="setdesign-anim-loop"><Repeat size={13} /></button>
+      <label className="sdx-anim__field" title="Current frame">
         <input className="sdx-input sdx-anim__num" type="number" value={frame} onChange={(e) => animationPlayer.seek(Number(e.target.value) || 0)} onKeyDown={(e) => e.stopPropagation()} data-automation-id="setdesign-anim-frame" />
       </label>
-      <span className="sdx-anim__meta" title="Zeit ab Startframe">{timecode}</span>
+      <span className="sdx-anim__meta" title="Time from the start frame">{timecode}</span>
       <span className="sdx-anim__sep" />
       <label className="sdx-anim__field">Start <input className="sdx-input sdx-anim__num" type="number" value={anim.frameStart} onChange={(e) => setRange({ frameStart: Number(e.target.value) })} onKeyDown={(e) => e.stopPropagation()} /></label>
-      <label className="sdx-anim__field">Ende <input className="sdx-input sdx-anim__num" type="number" value={anim.frameEnd} onChange={(e) => setRange({ frameEnd: Number(e.target.value) })} onKeyDown={(e) => e.stopPropagation()} /></label>
-      <label className="sdx-anim__field" title={anim.useProjectFps ? `Folgt dem Projekt (${animationPlayer.projectFps()} fps)` : 'Eigene Bildrate'}>
+      <label className="sdx-anim__field">End <input className="sdx-input sdx-anim__num" type="number" value={anim.frameEnd} onChange={(e) => setRange({ frameEnd: Number(e.target.value) })} onKeyDown={(e) => e.stopPropagation()} /></label>
+      <label className="sdx-anim__field" title={anim.useProjectFps ? `Follows the project (${animationPlayer.projectFps()} fps)` : 'Custom frame rate'}>
         <select className="sdx-input" value={anim.useProjectFps ? 'project' : String(anim.fps)} onChange={(e) => (e.target.value === 'project' ? setRange({ useProjectFps: true }) : setRange({ fps: Number(e.target.value) }))} data-automation-id="setdesign-anim-fps">
-          <option value="project">Projekt ({animationPlayer.projectFps()} fps)</option>
+          <option value="project">Project ({animationPlayer.projectFps()} fps)</option>
           {[23.976, 24, 25, 29.97, 30, 48, 50, 60].map((f) => <option key={f} value={String(f)}>{f} fps</option>)}
           {!anim.useProjectFps && ![23.976, 24, 25, 29.97, 30, 48, 50, 60].includes(anim.fps) && <option value={String(anim.fps)}>{anim.fps} fps</option>}
         </select>
       </label>
       {player.playing && <span className="sdx-anim__meta">{player.measuredFps ? `${player.measuredFps} fps` : ''}</span>}
       <span style={{ flex: 1 }} />
-      <button type="button" className="sdx-btn" title="Keyframe für die Auswahl einfügen (I)" onClick={insertKey} disabled={!selectedIds.length} data-automation-id="setdesign-anim-insert"><KeyRound size={12} /> Keyframe</button>
+      <button type="button" className="sdx-btn" title="Insert a keyframe for the selection (I)" onClick={insertKey} disabled={!selectedIds.length} data-automation-id="setdesign-anim-insert"><KeyRound size={12} /> Keyframe</button>
       <button
         type="button"
         className={`sdx-btn${player.autoKey !== 'off' ? ' sdx-anim__autokey--on' : ''}`}
-        title={player.autoKey === 'off' ? 'Auto-Key aus' : player.autoKey === 'all' ? 'Auto-Key: jede Transformation wird gekeyt' : 'Auto-Key: Änderungen an animierten Eigenschaften werden gekeyt'}
+        title={player.autoKey === 'off' ? 'Auto-Key off' : player.autoKey === 'all' ? 'Auto-Key: every transform is keyed' : 'Auto-Key: changes to animated properties are keyed'}
         onClick={() => animationPlayer.setAutoKey(player.autoKey === 'off' ? 'available' : player.autoKey === 'available' ? 'all' : 'off')}
         data-automation-id="setdesign-anim-autokey"
       >
-        <span className="sdx-anim__dot" /> Auto-Key{player.autoKey === 'all' ? ' (alle)' : ''}
+        <span className="sdx-anim__dot" /> Auto-Key{player.autoKey === 'all' ? ' (all)' : ''}
       </button>
     </div>
   );
@@ -575,39 +575,39 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
       }} />
       {transport}
       <div className="sdx-anim__tools">
-        <label className="sdx-check"><input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} /> Nur Auswahl</label>
-        {mode === 'graph' && <label className="sdx-check"><input type="checkbox" checked={normalize} onChange={(e) => setNormalize(e.target.checked)} /> Normalisieren</label>}
+        <label className="sdx-check"><input type="checkbox" checked={onlySelected} onChange={(e) => setOnlySelected(e.target.checked)} /> Only selected</label>
+        {mode === 'graph' && <label className="sdx-check"><input type="checkbox" checked={normalize} onChange={(e) => setNormalize(e.target.checked)} /> Normalise</label>}
         <span className="sdx-anim__sep" />
-        <div className="sdx-seg" title="Interpolation der ausgewählten Keys (T)">
+        <div className="sdx-seg" title="Interpolation of the selected keys (T)">
           {(['constant', 'linear', 'bezier'] as const).map((i) => (
-            <button key={i} type="button" disabled={!selCount} className={selectedKey?.key.interpolation === i ? 'is-on' : ''} onClick={() => setInterp(i)} data-automation-id={`setdesign-anim-interp-${i}`}>{i === 'constant' ? 'Konstant' : i === 'linear' ? 'Linear' : 'Bezier'}</button>
+            <button key={i} type="button" disabled={!selCount} className={selectedKey?.key.interpolation === i ? 'is-on' : ''} onClick={() => setInterp(i)} data-automation-id={`setdesign-anim-interp-${i}`}>{i === 'constant' ? 'Constant' : i === 'linear' ? 'Linear' : 'Bezier'}</button>
           ))}
         </div>
-        <select className="sdx-input" value="" disabled={!selCount} onChange={(e) => { if (e.target.value) setEasing(e.target.value); }} title="Easing-Preset auf die Segmente ab den ausgewählten Keys" data-automation-id="setdesign-anim-easing">
+        <select className="sdx-input" value="" disabled={!selCount} onChange={(e) => { if (e.target.value) setEasing(e.target.value); }} title="Easing preset for the segments from the selected keys" data-automation-id="setdesign-anim-easing">
           <option value="">Easing …</option>
           {EASING_PRESETS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
         </select>
         {mode === 'graph' && (
-          <select className="sdx-input" value="" disabled={!selCount} onChange={(e) => { if (e.target.value) setHandles(e.target.value as SetDesignAnimHandleType); }} title="Tangententyp (V)" data-automation-id="setdesign-anim-handles">
-            <option value="">Tangenten …</option>
+          <select className="sdx-input" value="" disabled={!selCount} onChange={(e) => { if (e.target.value) setHandles(e.target.value as SetDesignAnimHandleType); }} title="Handle type (V)" data-automation-id="setdesign-anim-handles">
+            <option value="">Handles …</option>
             {HANDLE_TYPES.map((t) => <option key={t} value={t}>{HANDLE_LABELS[t]}</option>)}
           </select>
         )}
-        <button type="button" className="sdx-btn sdx-btn--icon" title="Ausgewählte Keys löschen (X)" disabled={!selCount} onClick={deleteSelected}><Trash2 size={12} /></button>
-        <button type="button" className="sdx-btn sdx-btn--icon" title="Alles zeigen (Home)" onClick={() => frameAll(false)}><Maximize2 size={12} /></button>
+        <button type="button" className="sdx-btn sdx-btn--icon" title="Delete selected keys (X)" disabled={!selCount} onClick={deleteSelected}><Trash2 size={12} /></button>
+        <button type="button" className="sdx-btn sdx-btn--icon" title="Frame all (Home)" onClick={() => frameAll(false)}><Maximize2 size={12} /></button>
         <span style={{ flex: 1 }} />
         {selectedKey ? (
           <span className="sdx-anim__keyinfo">
             Frame <NumberInput value={selectedKey.key.frame} onCommit={(v) => runCommand('anim.key_edit', { edits: [{ channel: selectedKey.ref.channel, frame: selectedKey.ref.frame, newFrame: Math.round(v) }] }, onToast)} />
-            Wert <NumberInput value={Number(selectedKey.key.value.toFixed(4))} onCommit={(v) => runCommand('anim.key_edit', { edits: [{ channel: selectedKey.ref.channel, frame: selectedKey.ref.frame, value: v }] }, onToast)} />
+            Value <NumberInput value={Number(selectedKey.key.value.toFixed(4))} onCommit={(v) => runCommand('anim.key_edit', { edits: [{ channel: selectedKey.ref.channel, frame: selectedKey.ref.frame, value: v }] }, onToast)} />
             <span className="sdx-anim__meta">{PATH_UNITS[selectedKey.channel.path] || ''}</span>
           </span>
-        ) : <span className="sdx-anim__meta">{selCount ? `${selCount} Keys ausgewählt` : 'Klick: Key wählen · Ziehen: Rahmen · Alt/Mitte: Verschieben · Rad: Zoom · T: Interpolation'}</span>}
+        ) : <span className="sdx-anim__meta">{selCount ? `${selCount} keys selected` : 'Click: select key · Drag: box · Alt/middle: pan · Wheel: zoom · T: interpolation'}</span>}
       </div>
       <div className="sdx-anim__body">
         {showList && (
           <div className="sdx-anim__list" style={{ width: LIST_W }}>
-            <div className="sdx-anim__listhead" style={{ height: RULER }}>{anim.channels.length ? `${visibleTargets.length} Objekte` : 'Keine Animation'}</div>
+            <div className="sdx-anim__listhead" style={{ height: RULER }}>{anim.channels.length ? `${visibleTargets.length} objects` : 'No animation'}</div>
             <div className="sdx-anim__listrows" onScroll={(e) => { setScrollTop(e.currentTarget.scrollTop); if (scrollRef.current && scrollRef.current !== e.currentTarget) scrollRef.current.scrollTop = e.currentTarget.scrollTop; }} ref={mode === 'dopesheet' ? scrollRef : undefined}>
               {rows.map((row) => (
                 <div key={row.id} className={`sdx-anim__row sdx-anim__row--${row.kind}${row.kind === 'object' && selectedIds.includes(row.target) ? ' is-selected' : ''}`} style={{ height: ROW }}
@@ -617,7 +617,7 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
                     setSelection(new Set(refs.map(keyRefId)));
                   }}
                 >
-                  {row.kind === 'summary' && <span>Übersicht</span>}
+                  {row.kind === 'summary' && <span>Summary</span>}
                   {row.kind === 'object' && (
                     <>
                       <button type="button" className="sdx-anim__twisty" onClick={(e) => { e.stopPropagation(); setCollapsed((prev) => { const n = new Set(prev); if (n.has(row.target)) n.delete(row.target); else n.add(row.target); return n; }); }}>
@@ -633,11 +633,11 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
                       <span className="sdx-anim__rowname">{row.label}</span>
                       {row.channel.mute && <VolumeX size={11} className="sdx-anim__muted" />}
                       {mode === 'graph' && (
-                        <button type="button" className="sdx-anim__eye" title="Kurve ein-/ausblenden" onClick={(e) => { e.stopPropagation(); setHidden((prev) => { const n = new Set(prev); if (n.has(row.id)) n.delete(row.id); else n.add(row.id); return n; }); }}>
+                        <button type="button" className="sdx-anim__eye" title="Show/hide curve" onClick={(e) => { e.stopPropagation(); setHidden((prev) => { const n = new Set(prev); if (n.has(row.id)) n.delete(row.id); else n.add(row.id); return n; }); }}>
                           {hidden.has(row.id) ? <EyeOff size={11} /> : <Eye size={11} />}
                         </button>
                       )}
-                      <button type="button" className="sdx-anim__eye" title={row.channel.mute ? 'Stummschaltung aufheben' : 'Kanal stummschalten'} onClick={(e) => { e.stopPropagation(); runCommand('anim.settings', row.channel.mute ? { unmute: [row.id] } : { mute: [row.id] }, onToast); }}>
+                      <button type="button" className="sdx-anim__eye" title={row.channel.mute ? 'Unmute' : 'Mute channel'} onClick={(e) => { e.stopPropagation(); runCommand('anim.settings', row.channel.mute ? { unmute: [row.id] } : { mute: [row.id] }, onToast); }}>
                         <VolumeX size={11} />
                       </button>
                     </>
@@ -645,7 +645,7 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
                 </div>
               ))}
               {!anim.channels.length && (
-                <div className="sdx-anim__empty">Objekt wählen und <b>I</b> drücken (Keyframe), Abspielkopf versetzen, Objekt bewegen: Auto-Key setzt den nächsten Key.<br />Oder im Kamera-Tab eine Kamerafahrt als Keyframes anlegen.</div>
+                <div className="sdx-anim__empty">Select an object and press <b>I</b> (keyframe), move the playhead, move the object: Auto-Key sets the next key.<br />Or create a camera move as keyframes in the Camera tab.</div>
               )}
             </div>
           </div>
@@ -741,11 +741,11 @@ const AnimationEditor: React.FC<Props> = ({ open, onToggleOpen, height, onResize
 };
 
 const HANDLE_LABELS: Record<SetDesignAnimHandleType, string> = {
-  auto_clamped: 'Automatisch begrenzt',
-  auto: 'Automatisch',
-  vector: 'Vektor (gerade)',
-  aligned: 'Ausgerichtet',
-  free: 'Frei',
+  auto_clamped: 'Auto clamped',
+  auto: 'Automatic',
+  vector: 'Vector (straight)',
+  aligned: 'Aligned',
+  free: 'Free',
 };
 
 /** Number input that commits on Enter/blur (keys stay in the field). */

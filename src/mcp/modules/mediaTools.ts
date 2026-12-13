@@ -44,7 +44,7 @@ const stringList: JsonSchema = { type: 'array', items: { type: 'string' } };
 const importOptionProps: Record<string, JsonSchema> = {
   copyToProject: { type: 'boolean', description: 'Copy files into the project media folder (desktop app with saved project). Default: page setting.' },
   bin: { type: 'string', description: 'Put the imported items into this bin (created if missing). Empty string = no bin.' },
-  sequence: { type: 'string', description: 'Create a sequence from the selection: clips are appended to the end of the timeline in order and grouped in bin "Sequenz – <name>". Empty string = off.' },
+  sequence: { type: 'string', description: 'Create a sequence from the selection: clips are appended to the end of the timeline in order and grouped in bin "Sequence – <name>". Empty string = off.' },
   sequenceOrder: { type: 'string', enum: ['selection', 'name', 'date'], description: 'Order of the new sequence (default: selection order).' },
   transcribe: { type: 'boolean', description: 'Transcribe video/audio after import (only if the app provides a transcription service).' },
 };

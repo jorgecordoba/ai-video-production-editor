@@ -33,8 +33,8 @@ test('resolveSamAudioPrompt maps presets and keeps free text', () => {
   assert.equal(resolveSamAudioPrompt('Dialogue'), 'speech');
   assert.equal(resolveSamAudioPrompt('Musik'), 'music');
   assert.equal(resolveSamAudioPrompt('  footsteps on gravel '), 'footsteps on gravel');
-  assert.throws(() => resolveSamAudioPrompt('   '), /Prompt/);
-  assert.throws(() => resolveSamAudioPrompt(undefined), /Prompt/);
+  assert.throws(() => resolveSamAudioPrompt('   '), /prompt/);
+  assert.throws(() => resolveSamAudioPrompt(undefined), /prompt/);
 });
 
 test('samAudioRoleForPrompt routes the isolated sound to a stem bus', () => {
@@ -72,7 +72,7 @@ test('parseSamAudioOutput reads target, residual and duration (also wrapped in d
   assert.equal(parseSamAudioOutput({ data: raw }).target.url, 'https://fal.media/t.wav');
   const noResidual = parseSamAudioOutput({ target: { url: 'https://fal.media/t.mp3' } });
   assert.deepEqual([noResidual.residual, noResidual.duration], [null, null]);
-  assert.throws(() => parseSamAudioOutput({ residual: { url: 'x' } }), /keine getrennte Spur/);
+  assert.throws(() => parseSamAudioOutput({ residual: { url: 'x' } }), /no separated track/);
 });
 
 test('buildMireloSfxInput: defaults, limits, prompt only when set', () => {

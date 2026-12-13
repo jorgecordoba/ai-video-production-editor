@@ -1,5 +1,5 @@
 /**
- * Application menu bar (Datei, Bearbeiten, Bild, …). Menus are plain data so
+ * Application menu bar (File, Edit, Image, …). Menus are plain data so
  * every entry maps to a handler; unavailable entries are rendered disabled.
  */
 import React, { useEffect, useRef, useState } from 'react';

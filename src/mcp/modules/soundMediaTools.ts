@@ -20,15 +20,15 @@ import { resolveSamAudioPrompt, samAudioRoleForPrompt } from '../../services/fal
 
 const requireConfirm = (args: Record<string, unknown>, what: string) => {
   if (args.confirm !== true) {
-    throw new Error(`${what} verbraucht Provider-Credits. Nach Rückfrage beim Nutzer erneut mit confirm: true aufrufen.`);
+    throw new Error(`${what} spends provider credits. Ask the user, then call again with confirm: true.`);
   }
 };
 
-const CONFIRM: JsonSchema = { type: 'boolean', description: 'Muss true sein (verbraucht Provider-Credits).' };
+const CONFIRM: JsonSchema = { type: 'boolean', description: 'Must be true (spends provider credits).' };
 const PLACE_PROPS: Record<string, JsonSchema> = {
-  placeOnTimeline: { type: 'boolean', description: 'Ergebnis in die Timeline legen (Standard: ja)' },
-  trackId: { type: 'string', description: 'optional: Zielspur (Standard: freie Audiospur, sonst neue Spur)' },
-  start: { type: 'number', description: 'optional: Startzeit in Sekunden (Standard: Abspielposition)' },
+  placeOnTimeline: { type: 'boolean', description: 'Put the result on the timeline (default: yes)' },
+  trackId: { type: 'string', description: 'optional: target track (default: a free audio track, otherwise a new track)' },
+  start: { type: 'number', description: 'optional: start time in seconds (default: playhead)' },
 };
 
 /** Media duration in seconds: from the item, else by decoding, else 5 s. */
@@ -54,8 +54,8 @@ export const placeOnTimeline = async (
   let track: TimelineTrack | undefined;
   if (opts.trackId) {
     track = tracks.find((t) => t.id === opts.trackId);
-    if (!track) throw new Error(`Spur „${opts.trackId}“ gibt es nicht.`);
-    if (track.isLocked) throw new Error(`Spur „${track.name ?? track.id}“ ist gesperrt.`);
+    if (!track) throw new Error(`Track "${opts.trackId}" does not exist.`);
+    if (track.isLocked) throw new Error(`Track "${track.name ?? track.id}" is locked.`);
   } else {
     track = tracks.find((t) => t.type === 'audio' && free(t));
   }
@@ -111,26 +111,26 @@ const resolveSource = async (ctx: StudioToolContext, args: Record<string, unknow
   const services = getSoundAudioServices();
   if (typeof args.clipId === 'string') {
     const clip = state.timelineClips.find((c) => c.id === args.clipId);
-    if (!clip) throw new Error(`Clip „${args.clipId}“ gibt es nicht.`);
+    if (!clip) throw new Error(`Clip "${args.clipId}" does not exist.`);
     const media = state.mediaItems.find((m) => m.id === clip.mediaId);
-    if (!media || (media.type !== 'audio' && media.type !== 'video')) throw new Error('Der Clip hat keinen Ton.');
+    if (!media || (media.type !== 'audio' && media.type !== 'video')) throw new Error('The clip has no audio.');
     return { name: media.name, url: media.url, payload: () => services.urlToPayload(media.url), startAt: clip.start };
   }
   if (typeof args.mediaId === 'string') {
     const media = state.mediaItems.find((m) => m.id === args.mediaId);
-    if (!media) throw new Error(`Medium „${args.mediaId}“ gibt es nicht.`);
+    if (!media) throw new Error(`Media item "${args.mediaId}" does not exist.`);
     return { name: media.name, url: media.url, payload: () => services.urlToPayload(media.url) };
   }
   if (typeof args.assetId === 'string') {
     const assets = await listLibraryAudio(ctx);
     const asset = assets.find((a) => a.id === args.assetId);
-    if (!asset?.url) throw new Error(`Library-Asset „${args.assetId}“ gibt es nicht (sound_library_list).`);
+    if (!asset?.url) throw new Error(`Library asset "${args.assetId}" does not exist (sound_library_list).`);
     return { name: asset.name, url: asset.url, payload: () => services.urlToPayload(asset.url as string) };
   }
   // the MCP server turns *Path args into file:// URLs; both keys are accepted
   const url = typeof args.url === 'string' ? args.url : typeof args.filePath === 'string' ? (args.filePath.startsWith('/') ? `file://${args.filePath}` : args.filePath) : null;
   if (url) return { name: url.split('/').pop() || 'audio', url, payload: () => services.urlToPayload(url) };
-  throw new Error('Quelle fehlt: clipId, mediaId, assetId, url oder filePath angeben.');
+  throw new Error('Source missing: pass clipId, mediaId, assetId, url or filePath.');
 };
 
 type LibraryAudio = { id: string; name: string; url?: string | null; duration?: number; projectName: string; origin: string; generatedBy?: string };
@@ -142,11 +142,11 @@ const listLibraryAudio = async (ctx: StudioToolContext): Promise<LibraryAudio[]>
 };
 
 const SOURCE_PROPS: Record<string, JsonSchema> = {
-  clipId: { type: 'string', description: 'Timeline-Clip als Quelle' },
-  mediaId: { type: 'string', description: 'Medium aus dem Medienpool' },
-  assetId: { type: 'string', description: 'Audio aus der Bibliothek (sound_library_list)' },
-  url: { type: 'string', description: 'https-, file- oder data-URL' },
-  filePath: { type: 'string', description: 'lokaler Dateipfad' },
+  clipId: { type: 'string', description: 'Timeline clip as the source' },
+  mediaId: { type: 'string', description: 'Media item from the media pool' },
+  assetId: { type: 'string', description: 'Audio from the library (sound_library_list)' },
+  url: { type: 'string', description: 'https, file or data URL' },
+  filePath: { type: 'string', description: 'local file path' },
 };
 
 /** Video source for Mirelo SFX: clipId (offset/length from the clip), mediaId, videoUrl or videoPath. */
@@ -154,16 +154,16 @@ const resolveVideoSource = (ctx: StudioToolContext, args: Record<string, unknown
   const state = ctx.getState();
   if (typeof args.clipId === 'string') {
     const clip = state.timelineClips.find((c) => c.id === args.clipId);
-    if (!clip) throw new Error(`Clip „${args.clipId}“ gibt es nicht.`);
+    if (!clip) throw new Error(`Clip "${args.clipId}" does not exist.`);
     const media = state.mediaItems.find((m) => m.id === clip.mediaId);
-    if (!media || media.type !== 'video') throw new Error('Mirelo SFX braucht einen Video-Clip.');
+    if (!media || media.type !== 'video') throw new Error('Mirelo SFX needs a video clip.');
     const sourceLength = typeof clip.sourceOut === 'number' && typeof clip.sourceIn === 'number' ? clip.sourceOut - clip.sourceIn : clip.end - clip.start;
     return { name: media.name, url: media.url, startAt: clip.start, startOffset: Math.max(0, clip.sourceIn ?? 0), length: sourceLength > 0 ? sourceLength : undefined };
   }
   if (typeof args.mediaId === 'string') {
     const media = state.mediaItems.find((m) => m.id === args.mediaId);
-    if (!media) throw new Error(`Medium „${args.mediaId}“ gibt es nicht.`);
-    if (media.type !== 'video') throw new Error('Mirelo SFX braucht ein Video.');
+    if (!media) throw new Error(`Media item "${args.mediaId}" does not exist.`);
+    if (media.type !== 'video') throw new Error('Mirelo SFX needs a video.');
     return { name: media.name, url: media.url, length: media.duration };
   }
   // the MCP server turns *Path args into file:// URLs; plain paths are accepted too
@@ -179,19 +179,19 @@ const clampNumber = (value: unknown, min: number, max: number): number | undefin
 const tools: StudioTool[] = [
   {
     name: 'sound_generate_voice',
-    description: 'Erzeugt Sprache aus Text (ElevenLabs oder MiniMax Speech 02 HD), legt sie in den Medienpool und an die Abspielposition auf eine freie Audiospur (Rolle Dialog). Verbraucht Credits: confirm: true nötig.',
+    description: 'Generates speech from text (ElevenLabs or MiniMax Speech 02 HD), puts it in the media pool and at the playhead on a free audio track (dialog role). Spends credits: confirm: true required.',
     writes: true,
     cost: 'paid',
     parameters: {
       type: 'object',
       properties: {
-        text: { type: 'string', description: 'Was die Stimme sagt' },
-        provider: { type: 'string', enum: ['elevenlabs', 'minimax'], description: 'Standard: elevenlabs' },
-        voiceId: { type: 'string', description: 'ElevenLabs: Voice-ID' },
-        modelId: { type: 'string', description: 'ElevenLabs: Modell (Standard eleven_v4; auch eleven_v4_turbo, eleven_v3, eleven_multilingual_v2, eleven_flash_v2_5)' },
-        outputFormat: { type: 'string', description: 'ElevenLabs: z. B. mp3_44100_128' },
-        voice: { type: 'string', description: 'MiniMax: Stimme' },
-        speed: { type: 'number', minimum: 0.5, maximum: 1.5, description: 'MiniMax: Tempo' },
+        text: { type: 'string', description: 'What the voice says' },
+        provider: { type: 'string', enum: ['elevenlabs', 'minimax'], description: 'Default: elevenlabs' },
+        voiceId: { type: 'string', description: 'ElevenLabs: voice id' },
+        modelId: { type: 'string', description: 'ElevenLabs: model (default eleven_v4; also eleven_v4_turbo, eleven_v3, eleven_multilingual_v2, eleven_flash_v2_5)' },
+        outputFormat: { type: 'string', description: 'ElevenLabs: e.g. mp3_44100_128' },
+        voice: { type: 'string', description: 'MiniMax: voice' },
+        speed: { type: 'number', minimum: 0.5, maximum: 1.5, description: 'MiniMax: speed' },
         ...PLACE_PROPS,
         confirm: CONFIRM,
       },
@@ -199,7 +199,7 @@ const tools: StudioTool[] = [
     },
     handler: async (args, ctx) => {
       const text = str(args, 'text');
-      requireConfirm(args, 'Sprachgenerierung');
+      requireConfirm(args, 'Speech generation');
       const s = getSoundAudioServices();
       const provider = args.provider === 'minimax' ? 'minimax' : 'elevenlabs';
       const item = provider === 'minimax'
@@ -210,16 +210,16 @@ const tools: StudioTool[] = [
   },
   {
     name: 'sound_generate_music',
-    description: 'Erzeugt Musik (Lyria 2: kurzer Cue mit Dauer; Sonauto v3: ganzer Song, optional instrumental), legt sie in den Medienpool und auf eine freie Audiospur (Rolle Musik). Verbraucht Credits: confirm: true nötig.',
+    description: 'Generates music (Lyria 2: short cue with a duration; Sonauto v3: full song, optionally instrumental), puts it in the media pool and on a free audio track (music role). Spends credits: confirm: true required.',
     writes: true,
     cost: 'paid',
     parameters: {
       type: 'object',
       properties: {
-        prompt: { type: 'string', description: 'Stil, Tempo, Stimmung, Instrumente' },
-        provider: { type: 'string', enum: ['lyria2', 'sonauto-v3'], description: 'Standard: lyria2' },
-        duration: { type: 'number', minimum: 4, maximum: 120, description: 'Lyria 2: Sekunden (Standard 20)' },
-        instrumental: { type: 'boolean', description: 'Sonauto: ohne Gesang (Standard: ja)' },
+        prompt: { type: 'string', description: 'Style, tempo, mood, instruments' },
+        provider: { type: 'string', enum: ['lyria2', 'sonauto-v3'], description: 'Default: lyria2' },
+        duration: { type: 'number', minimum: 4, maximum: 120, description: 'Lyria 2: seconds (default 20)' },
+        instrumental: { type: 'boolean', description: 'Sonauto: no vocals (default: yes)' },
         ...PLACE_PROPS,
         confirm: CONFIRM,
       },
@@ -227,10 +227,10 @@ const tools: StudioTool[] = [
     },
     handler: async (args, ctx) => {
       const prompt = str(args, 'prompt');
-      requireConfirm(args, 'Musikgenerierung');
+      requireConfirm(args, 'Music generation');
       const s = getSoundAudioServices();
       const provider = args.provider === 'sonauto-v3' ? 'sonauto-v3' : 'lyria2';
-      if (provider === 'sonauto-v3' && !(await s.sonautoAvailable())) throw new Error('Für Sonauto fehlt der API-Key (Einstellungen).');
+      if (provider === 'sonauto-v3' && !(await s.sonautoAvailable())) throw new Error('The Sonauto API key is missing (Settings).');
       const item = provider === 'sonauto-v3'
         ? await s.sonautoMusic(prompt, { instrumental: args.instrumental !== false })
         : await s.lyriaMusic(prompt, { duration: typeof args.duration === 'number' ? Math.min(120, Math.max(4, args.duration)) : 20 });
@@ -239,23 +239,23 @@ const tools: StudioTool[] = [
   },
   {
     name: 'sound_generate_sfx',
-    description: 'Erzeugt Soundeffekte und legt sie in den Medienpool und auf eine freie Audiospur (Rolle Effekte). model lyria2: aus einer Beschreibung (prompt). model mirelo (Mirelo SFX 1.5, video-to-audio): passend zum Bild eines Videos (clipId, mediaId, videoUrl oder videoPath), prompt optional, max. 10 s ab startOffset, 2–8 Varianten; bei clipId gelten Clip-Ausschnitt und Clip-Start. Ohne model wird bei Video-Quelle mirelo genutzt. Verbraucht Credits: confirm: true nötig.',
+    description: 'Generates sound effects and puts them in the media pool and on a free audio track (effects role). model lyria2: from a description (prompt). model mirelo (Mirelo SFX 1.5, video-to-audio): matching the picture of a video (clipId, mediaId, videoUrl or videoPath), prompt optional, max. 10 s from startOffset, 2–8 variants; with clipId the clip range and clip start apply. Without model, mirelo is used for a video source. Spends credits: confirm: true required.',
     writes: true,
     cost: 'paid',
     parameters: {
       type: 'object',
       properties: {
-        model: { type: 'string', enum: ['lyria2', 'mirelo'], description: 'Standard: lyria2, bei Video-Quelle mirelo' },
-        prompt: { type: 'string', description: 'z. B. „Whoosh, Einschlag, Regen auf Blechdach“ (lyria2: Pflicht; mirelo: optionale Lenkung)' },
-        duration: { type: 'number', minimum: 1, maximum: 60, description: 'Sekunden (lyria2: 2–60, Standard 6; mirelo: 1–10, Standard Cliplänge bzw. 10)' },
-        clipId: { type: 'string', description: 'mirelo: Video-Clip der Timeline' },
-        mediaId: { type: 'string', description: 'mirelo: Video aus dem Medienpool' },
-        videoUrl: { type: 'string', description: 'mirelo: https-, file- oder data-URL des Videos' },
-        videoPath: { type: 'string', description: 'mirelo: lokaler Videopfad' },
-        startOffset: { type: 'number', minimum: 0, description: 'mirelo: Start im Video in Sekunden (bei clipId Standard: Clip-In)' },
-        numSamples: { type: 'number', minimum: 2, maximum: 8, description: 'mirelo: Anzahl Varianten (Standard 2)' },
-        seed: { type: 'number', minimum: 1, description: 'mirelo: optionaler Seed' },
-        placeAllCandidates: { type: 'boolean', description: 'mirelo: alle Varianten auf eigene Spuren legen (Standard: nur die erste, die übrigen in den Medienpool)' },
+        model: { type: 'string', enum: ['lyria2', 'mirelo'], description: 'Default: lyria2, mirelo for a video source' },
+        prompt: { type: 'string', description: 'e.g. "whoosh, impact, rain on a tin roof" (lyria2: required; mirelo: optional guidance)' },
+        duration: { type: 'number', minimum: 1, maximum: 60, description: 'Seconds (lyria2: 2–60, default 6; mirelo: 1–10, default clip length or 10)' },
+        clipId: { type: 'string', description: 'mirelo: video clip on the timeline' },
+        mediaId: { type: 'string', description: 'mirelo: video from the media pool' },
+        videoUrl: { type: 'string', description: 'mirelo: https, file or data URL of the video' },
+        videoPath: { type: 'string', description: 'mirelo: local video path' },
+        startOffset: { type: 'number', minimum: 0, description: 'mirelo: start in the video in seconds (with clipId, default: clip in point)' },
+        numSamples: { type: 'number', minimum: 2, maximum: 8, description: 'mirelo: number of variants (default 2)' },
+        seed: { type: 'number', minimum: 1, description: 'mirelo: optional seed' },
+        placeAllCandidates: { type: 'boolean', description: 'mirelo: put every variant on its own track (default: only the first, the rest go to the media pool)' },
         ...PLACE_PROPS,
         confirm: CONFIRM,
       },
@@ -266,12 +266,12 @@ const tools: StudioTool[] = [
       const model = args.model === 'mirelo' || (args.model !== 'lyria2' && video) ? 'mirelo' : 'lyria2';
       if (model === 'lyria2') {
         const prompt = str(args, 'prompt');
-        requireConfirm(args, 'SFX-Generierung');
+        requireConfirm(args, 'SFX generation');
         const item = await getSoundAudioServices().lyriaMusic(prompt, { duration: typeof args.duration === 'number' ? Math.min(60, Math.max(2, args.duration)) : 6 });
         return { provider: 'lyria2', ...(await deliver(ctx, [item], args, 'effects', 'Lyria 2 SFX')) };
       }
-      if (!video) throw new Error('Mirelo SFX braucht ein Video: clipId, mediaId, videoUrl oder videoPath angeben.');
-      requireConfirm(args, 'SFX-Generierung (Mirelo)');
+      if (!video) throw new Error('Mirelo SFX needs a video: pass clipId, mediaId, videoUrl or videoPath.');
+      requireConfirm(args, 'SFX generation (Mirelo)');
       const duration = clampNumber(args.duration, 1, 10) ?? clampNumber(video.length, 1, 10) ?? 10;
       const startOffset = clampNumber(args.startOffset, 0, Number.MAX_SAFE_INTEGER) ?? video.startOffset ?? 0;
       const items = await getSoundAudioServices().mireloSfx(video.url, {
@@ -282,7 +282,7 @@ const tools: StudioTool[] = [
         seed: clampNumber(args.seed, 1, Number.MAX_SAFE_INTEGER),
         sourceName: video.name,
       });
-      if (!items.length) throw new Error('Mirelo SFX hat kein Audio geliefert.');
+      if (!items.length) throw new Error('Mirelo SFX returned no audio.');
       const at = { ...args, start: typeof args.start === 'number' ? args.start : video.startAt };
       const label = 'Mirelo SFX 1.5';
       if (args.placeAllCandidates === true) {
@@ -295,19 +295,19 @@ const tools: StudioTool[] = [
   },
   {
     name: 'sound_stems_separate',
-    description: 'Trennt Audio in Stems. model demucs (Standard): Vocals, Drums, Bass, Other. model sam-audio (Meta SAM Audio): isoliert per prompt einen Klang (music, sfx, dialogue oder freie Beschreibung wie „footsteps“) und liefert zusätzlich den Rest (residual), z. B. um Musik, Effekte und Dialog eines Seedance/Veo-Clips zu trennen; Videoquellen gehen auch (die Tonspur wird extrahiert). Quelle: clipId, mediaId, assetId (Bibliothek), url oder filePath. Ergebnisse in den Medienpool und, bei placeOnTimeline, jeweils auf eigene freie Spuren ab Clip-Start. Verbraucht Credits: confirm: true nötig.',
+    description: 'Separates audio into stems. model demucs (default): vocals, drums, bass, other. model sam-audio (Meta SAM Audio): isolates one sound by prompt (music, sfx, dialogue or a free description such as "footsteps") and also returns the rest (residual), e.g. to separate the music, effects and dialogue of a Seedance/Veo clip; video sources work too (the audio track is extracted). Source: clipId, mediaId, assetId (library), url or filePath. Results go to the media pool and, with placeOnTimeline, each onto its own free track from the clip start. Spends credits: confirm: true required.',
     writes: true,
     cost: 'paid',
     parameters: {
       type: 'object',
       properties: {
         ...SOURCE_PROPS,
-        model: { type: 'string', enum: ['demucs', 'sam-audio'], description: 'Standard: demucs, mit prompt sam-audio' },
-        prompt: { type: 'string', description: 'sam-audio: music, sfx, dialogue oder freie Beschreibung des Klangs' },
-        includeResidual: { type: 'boolean', description: 'sam-audio: auch den Rest (alles außer dem Prompt) liefern (Standard: ja)' },
-        acceleration: { type: 'string', enum: ['fast', 'balanced', 'quality'], description: 'sam-audio: Standard balanced' },
-        predictSpans: { type: 'boolean', description: 'sam-audio: Zeitbereiche des Klangs automatisch erkennen (Standard: nein)' },
-        rerankingCandidates: { type: 'number', minimum: 1, maximum: 7, description: 'sam-audio: Kandidaten für das Reranking (Standard 1; mehr = besser, teurer)' },
+        model: { type: 'string', enum: ['demucs', 'sam-audio'], description: 'Default: demucs, sam-audio with a prompt' },
+        prompt: { type: 'string', description: 'sam-audio: music, sfx, dialogue or a free description of the sound' },
+        includeResidual: { type: 'boolean', description: 'sam-audio: also return the rest (everything except the prompt) (default: yes)' },
+        acceleration: { type: 'string', enum: ['fast', 'balanced', 'quality'], description: 'sam-audio: default balanced' },
+        predictSpans: { type: 'boolean', description: 'sam-audio: detect the time ranges of the sound automatically (default: no)' },
+        rerankingCandidates: { type: 'number', minimum: 1, maximum: 7, description: 'sam-audio: candidates for reranking (default 1; more = better, more expensive)' },
         ...PLACE_PROPS,
         confirm: CONFIRM,
       },
@@ -318,7 +318,7 @@ const tools: StudioTool[] = [
       const model = args.model === 'sam-audio' || (args.model !== 'demucs' && typeof args.prompt === 'string' && args.prompt.trim()) ? 'sam-audio' : 'demucs';
       if (model === 'sam-audio') {
         const prompt = resolveSamAudioPrompt(typeof args.prompt === 'string' ? args.prompt : '');
-        requireConfirm(args, 'Stem-Trennung (SAM Audio)');
+        requireConfirm(args, 'Stem separation (SAM Audio)');
         const items = await getSoundAudioServices().samAudio(source.url, String(args.prompt), {
           includeResidual: args.includeResidual !== false,
           acceleration: args.acceleration === 'fast' || args.acceleration === 'quality' || args.acceleration === 'balanced' ? args.acceleration : undefined,
@@ -326,53 +326,53 @@ const tools: StudioTool[] = [
           rerankingCandidates: clampNumber(args.rerankingCandidates, 1, 7),
           sourceName: source.name,
         });
-        if (!items.length) throw new Error('SAM Audio hat keine Spur geliefert.');
+        if (!items.length) throw new Error('SAM Audio returned no track.');
         const at = { ...args, start: typeof args.start === 'number' ? args.start : source.startAt, trackId: undefined };
         const target = await deliver(ctx, [items[0]], at, samAudioRoleForPrompt(String(args.prompt)), 'SAM Audio');
         const firstStart = (target.placed[0] as { start?: number } | undefined)?.start;
         const residual = items.length > 1 ? await deliver(ctx, items.slice(1), { ...at, start: typeof firstStart === 'number' ? firstStart : at.start }, null, 'SAM Audio (residual)') : { media: [], placed: [] };
         return { source: source.name, model, prompt, media: [...target.media, ...residual.media], placed: [...target.placed, ...residual.placed] };
       }
-      requireConfirm(args, 'Stem-Trennung');
+      requireConfirm(args, 'Stem separation');
       const stems = await getSoundAudioServices().demucs(await source.payload());
-      if (!stems.length) throw new Error('Demucs hat keine Stems geliefert.');
+      if (!stems.length) throw new Error('Demucs returned no stems.');
       const result = await deliver(ctx, stems, { ...args, start: typeof args.start === 'number' ? args.start : source.startAt, trackId: undefined }, null, 'Demucs Stem');
       return { source: source.name, model, ...result };
     },
   },
   {
     name: 'sound_mastering_status',
-    description: 'Prüft die lokale Mastering-Umgebung (Python, pyloudnorm …): bereit, verfügbar, Pfade, Version, Fehler.',
+    description: 'Checks the local mastering environment (Python, pyloudnorm …): ready, available, paths, version, errors.',
     parameters: { type: 'object', properties: {} },
     handler: async () => ({ status: await getSoundAudioServices().masteringStatus() }),
   },
   {
     name: 'sound_mastering_setup',
-    description: 'Richtet die lokale Mastering-Umgebung ein (legt eine Python-Umgebung an und installiert die Pakete; dauert einige Minuten, keine Credits).',
+    description: 'Sets up the local mastering environment (creates a Python environment and installs the packages; takes a few minutes, no credits).',
     writes: true,
     parameters: { type: 'object', properties: {} },
     handler: async () => ({ status: await getSoundAudioServices().masteringSetup() }),
   },
   {
     name: 'sound_mastering_run',
-    description: 'Mastert eine Audiodatei lokal: mode manual (EQ-Match an eine Referenz, Multiband-Kompression, Stereobreite, Limiter, Ziel-LUFS) oder spotify_auto (automatisches Streaming-Profil). Quelle wie bei sound_stems_separate, Referenz optional über referenceClipId/referenceMediaId/referenceUrl. Ergebnis (24-bit WAV) in den Medienpool, optional in die Timeline. Keine Credits.',
+    description: 'Masters an audio file locally: mode manual (EQ match to a reference, multiband compression, stereo width, limiter, target LUFS) or spotify_auto (automatic streaming profile). Source as in sound_stems_separate, reference optional via referenceClipId/referenceMediaId/referenceUrl. Result (24-bit WAV) goes to the media pool, optionally onto the timeline. No credits.',
     writes: true,
     parameters: {
       type: 'object',
       properties: {
-        mode: { type: 'string', enum: ['manual', 'spotify_auto'], description: 'Standard: manual' },
+        mode: { type: 'string', enum: ['manual', 'spotify_auto'], description: 'Default: manual' },
         ...SOURCE_PROPS,
-        referenceClipId: { type: 'string', description: 'optional: Referenz-Clip' },
-        referenceMediaId: { type: 'string', description: 'optional: Referenz-Medium' },
-        referenceUrl: { type: 'string', description: 'optional: Referenz-URL' },
-        compressionStrength: { type: 'number', minimum: 0, maximum: 10, description: 'Standard 5' },
-        stereoWidthPercent: { type: 'number', minimum: 0, maximum: 200, description: 'Standard 100' },
-        targetLufs: { type: 'number', minimum: -30, maximum: -6, description: 'Standard −14' },
+        referenceClipId: { type: 'string', description: 'optional: reference clip' },
+        referenceMediaId: { type: 'string', description: 'optional: reference media item' },
+        referenceUrl: { type: 'string', description: 'optional: reference URL' },
+        compressionStrength: { type: 'number', minimum: 0, maximum: 10, description: 'Default 5' },
+        stereoWidthPercent: { type: 'number', minimum: 0, maximum: 200, description: 'Default 100' },
+        targetLufs: { type: 'number', minimum: -30, maximum: -6, description: 'Default −14' },
         eqMatchAmount: { type: 'number', minimum: 0, maximum: 1, description: 'optional' },
         limiterCeilingDbtp: { type: 'number', minimum: -6, maximum: 0, description: 'optional' },
         lowMidCrossoverHz: { type: 'number', description: 'optional' },
         midHighCrossoverHz: { type: 'number', description: 'optional' },
-        placeOnTimeline: { type: 'boolean', description: 'Ergebnis in die Timeline legen (Standard: nein)' },
+        placeOnTimeline: { type: 'boolean', description: 'Put the result on the timeline (default: no)' },
         trackId: PLACE_PROPS.trackId,
         start: PLACE_PROPS.start,
       },
@@ -380,7 +380,7 @@ const tools: StudioTool[] = [
     handler: async (args, ctx) => {
       const s = getSoundAudioServices();
       const status = await s.masteringStatus();
-      if (!status.ready) throw new Error(`Mastering-Umgebung nicht bereit${status.error ? `: ${status.error}` : ''}. Erst sound_mastering_setup.`);
+      if (!status.ready) throw new Error(`Mastering environment not ready${status.error ? `: ${status.error}` : ''}. Run sound_mastering_setup first.`);
       const target = await resolveSource(ctx, args);
       const refArgs = { clipId: args.referenceClipId, mediaId: args.referenceMediaId, url: args.referenceUrl };
       const reference = refArgs.clipId || refArgs.mediaId || refArgs.url ? await resolveSource(ctx, refArgs) : null;
@@ -422,12 +422,12 @@ const tools: StudioTool[] = [
   },
   {
     name: 'sound_library_list',
-    description: 'Listet Audio aus dem Projekt (Medienpool) und aus der Bibliothek (letzte Projekte): id/assetId, Name, Dauer, Projekt, Herkunft. Mit query filtern.',
+    description: 'Lists audio from the project (media pool) and from the library (recent projects): id/assetId, name, duration, project, origin. Filter with query.',
     parameters: {
       type: 'object',
       properties: {
-        query: { type: 'string', description: 'optional: Suchtext (Name oder Projekt)' },
-        scope: { type: 'string', enum: ['project', 'library', 'all'], description: 'Standard: all' },
+        query: { type: 'string', description: 'optional: search text (name or project)' },
+        scope: { type: 'string', enum: ['project', 'library', 'all'], description: 'Default: all' },
       },
     },
     handler: async (args, ctx) => {
@@ -445,14 +445,14 @@ const tools: StudioTool[] = [
   },
   {
     name: 'sound_library_add_to_timeline',
-    description: 'Legt Projekt-Audio (mediaId) oder Bibliotheks-Audio (assetId, wird dafür in den Medienpool übernommen) in die Timeline: Zielspur oder freie Audiospur, Start oder Abspielposition, optional mit Stem-Rolle.',
+    description: 'Puts project audio (mediaId) or library audio (assetId, copied into the media pool for this) on the timeline: target track or a free audio track, start or playhead, optionally with a stem role.',
     writes: true,
     parameters: {
       type: 'object',
       properties: {
-        mediaId: { type: 'string', description: 'Medium aus dem Medienpool' },
-        assetId: { type: 'string', description: 'Audio aus der Bibliothek' },
-        role: { type: 'string', enum: ['dialog', 'music', 'effects', 'ambience'], description: 'optional: Stem-Rolle der Zielspur' },
+        mediaId: { type: 'string', description: 'Media item from the media pool' },
+        assetId: { type: 'string', description: 'Audio from the library' },
+        role: { type: 'string', enum: ['dialog', 'music', 'effects', 'ambience'], description: 'optional: stem role of the target track' },
         trackId: PLACE_PROPS.trackId,
         start: PLACE_PROPS.start,
       },
@@ -461,17 +461,17 @@ const tools: StudioTool[] = [
       let item: MediaItem | undefined;
       if (typeof args.mediaId === 'string') {
         item = ctx.getState().mediaItems.find((m) => m.id === args.mediaId);
-        if (!item) throw new Error(`Medium „${args.mediaId}“ gibt es nicht.`);
+        if (!item) throw new Error(`Media item "${args.mediaId}" does not exist.`);
       } else if (typeof args.assetId === 'string') {
         const asset = (await listLibraryAudio(ctx)).find((a) => a.id === args.assetId);
-        if (!asset?.url) throw new Error(`Library-Asset „${args.assetId}“ gibt es nicht (sound_library_list).`);
+        if (!asset?.url) throw new Error(`Library asset "${args.assetId}" does not exist (sound_library_list).`);
         item = ctx.getState().mediaItems.find((m) => m.url === asset.url);
         if (!item) {
           item = { id: `media-lib-${Date.now().toString(36)}`, name: asset.name, type: 'audio', url: asset.url, source: 'upload', duration: asset.duration, generatedBy: asset.generatedBy, originProjectPath: null };
           ctx.actions.addMediaItem(item);
         }
-      } else throw new Error('mediaId oder assetId angeben.');
-      if (item.type !== 'audio' && item.type !== 'video') throw new Error('Das Medium hat keinen Ton.');
+      } else throw new Error('Pass mediaId or assetId.');
+      if (item.type !== 'audio' && item.type !== 'video') throw new Error('The media item has no audio.');
       const role = typeof args.role === 'string' && ['dialog', 'music', 'effects', 'ambience'].includes(args.role) ? (args.role as StemRole) : null;
       return { mediaId: item.id, ...(await placeOnTimeline(ctx, item, { trackId: typeof args.trackId === 'string' ? args.trackId : undefined, start: typeof args.start === 'number' ? args.start : undefined, role })) };
     },
@@ -480,4 +480,4 @@ const tools: StudioTool[] = [
 
 export const SOUND_MEDIA_TOOLS = tools;
 
-registerStudioToolModule({ id: 'sound-media', label: 'Sound: Generierung, Stems, Mastering, Bibliothek', tools });
+registerStudioToolModule({ id: 'sound-media', label: 'Sound: generation, stems, mastering, library', tools });

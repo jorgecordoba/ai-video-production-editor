@@ -61,9 +61,9 @@ export type StudioTool = {
   parameters: JsonSchema;
   /** Marks tools that change project data (shown to users as "write"). */
   writes?: boolean;
-  /** Spends provider credits (prefixed "[KOSTET CREDITS]" in the description). */
+  /** Spends provider credits (prefixed "[COSTS CREDITS]" in the description). */
   cost?: 'paid';
-  /** Deletes or irreversibly overwrites data (prefixed "[LÖSCHT]"). */
+  /** Deletes or irreversibly overwrites data (prefixed "[DELETES]"). */
   destructive?: boolean;
   handler: (args: Record<string, unknown>, ctx: StudioToolContext) => Promise<StudioToolResult> | StudioToolResult;
 };
@@ -103,7 +103,7 @@ export function collectStudioTools(getContext: () => StudioToolContext) {
     for (const tool of module.tools) {
       if (seen.has(tool.name)) throw new Error(`Duplicate MCP tool name "${tool.name}" (module ${module.id}).`);
       seen.add(tool.name);
-      const prefix = `${tool.cost === 'paid' ? '[KOSTET CREDITS] ' : ''}${tool.destructive ? '[LÖSCHT] ' : ''}`;
+      const prefix = `${tool.cost === 'paid' ? '[COSTS CREDITS] ' : ''}${tool.destructive ? '[DELETES] ' : ''}`;
       declarations.push({ name: tool.name, description: `${prefix}${tool.description}${tool.writes ? ' (changes the project)' : ''}`, parameters: tool.parameters });
       executor[tool.name] = async (args) => {
         try {

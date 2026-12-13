@@ -121,7 +121,7 @@ const TrustLogoItem: React.FC<{ item: TrustItem }> = ({ item }) => {
 };
 
 export const TrustStrip: React.FC = () => (
-  <div className="trust-strip" aria-label="Technologien im Einsatz">
+  <div className="trust-strip" aria-label="Technologies in use">
     {trustItems.map((item) => (
       <TrustLogoItem key={item.name} item={item} />
     ))}
@@ -394,7 +394,7 @@ export const PricingComparisonTable: React.FC = () => {
 
   return (
     <div className="pricing-table-wrap">
-      <table className="pricing-table" aria-label="Pricing Vergleich">
+      <table className="pricing-table" aria-label="Pricing comparison">
         <thead>
           <tr>
             <th>{t('table_head_comp')}</th>
@@ -462,7 +462,7 @@ export const TeamGrid: React.FC = () => (
         <div className="team-name">Ludwig Maximillian Kienle</div>
         <div className="team-role">Founder · Creative Director</div>
       </div>
-      <p className="team-bio">Fokus auf cinematic AI production, Brand Storytelling und hochwertige visuelle Kampagnen.</p>
+      <p className="team-bio">Focus on cinematic AI production, brand storytelling and high-end visual campaigns.</p>
     </article>
   </div>
 );
@@ -472,31 +472,31 @@ export const StudioShowcase: React.FC = () => {
   const studioFeatures = [
     {
       title: 'Infinite Scene Map',
-      description: 'Dein gesamter Film auf einer Canvas. Behalte den Ueberblick ueber Story-Arcs, Szenen und Assets.',
-      bullets: ['Story-Uebersicht', 'Szenen-Tagging'],
+      description: 'Your whole film on one canvas. Keep track of story arcs, scenes and assets.',
+      bullets: ['Story overview', 'Scene tagging'],
       image: '/assets/features/scene_map_v2.png',
       span: 2,
       icon: '🗺️',
     },
     {
       title: 'AI Avatar Studio',
-      description: 'Dirigiere digitale Darsteller mit praezisem Lip-Sync und emotionaler Tiefe.',
-      bullets: ['Custom Avatare', 'Multi-Language'],
+      description: 'Direct digital actors with precise lip-sync and emotional depth.',
+      bullets: ['Custom avatars', 'Multi-language'],
       image: '/assets/features/avatar_studio_v2.png',
       span: 1,
       icon: '👤',
     },
     {
       title: 'AI Director',
-      description: 'Text-to-Set in Echtzeit. Kontrolliere Licht, Kameraobjektive und Bewegungen.',
-      bullets: ['Virtuelle Linsen', 'Licht-Steuerung'],
+      description: 'Text-to-set in real time. Control lights, camera lenses and movement.',
+      bullets: ['Virtual lenses', 'Light control'],
       image: '/assets/features/set_design_v2.png',
       span: 1,
       icon: '🎬',
     },
     {
       title: 'Concept & Casting',
-      description: 'Entwickle konsistente Charaktere und einzigartige Stilwelten.',
+      description: 'Develop consistent characters and unique visual styles.',
       bullets: ['Face Consistency', 'Style Transfer'],
       image: '/assets/features/concept_casting.png',
       span: 2,

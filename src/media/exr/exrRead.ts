@@ -64,9 +64,9 @@ const sameBox = (a: ExrBox, b: ExrBox) => a.xMin === b.xMin && a.yMin === b.yMin
 
 function unsupportedReason(part: ExrPartHeader): string | null {
   if (canDecodeNatively(part.compression) || THREE_CODECS.has(part.compression)) return null;
-  if (part.compression === 'b44' || part.compression === 'b44a') return 'B44/B44A-komprimierte EXRs werden nicht unterstützt. Bitte als ZIP, PIZ oder DWAA speichern.';
-  if (part.compression.startsWith('htj2k')) return 'HTJ2K-komprimierte EXRs (OpenEXR 3.4) werden noch nicht unterstützt. Bitte als ZIP, PIZ oder DWAA speichern.';
-  return `EXR-Kompression ${part.compression.toUpperCase()} wird nicht unterstützt.`;
+  if (part.compression === 'b44' || part.compression === 'b44a') return 'B44/B44A-compressed EXRs are not supported. Please save as ZIP, PIZ or DWAA.';
+  if (part.compression.startsWith('htj2k')) return 'HTJ2K-compressed EXRs (OpenEXR 3.4) are not supported yet. Please save as ZIP, PIZ or DWAA.';
+  return `EXR compression ${part.compression.toUpperCase()} is not supported.`;
 }
 
 // ---------------------------------------------------------------- three.js fallback
@@ -102,7 +102,7 @@ type Role = 'R' | 'G' | 'B' | 'A' | 'Y';
 function readChunks(bytes: Uint8Array, info: ExrFileInfo, partIndex: number, offsets: number[]): Chunk[] {
   return offsets.map((offset) => {
     const r = new ByteReader(bytes, offset);
-    if (info.multipart && r.i32() !== partIndex) throw new ExrError('EXR-Chunk gehört zu einem anderen Teil.');
+    if (info.multipart && r.i32() !== partIndex) throw new ExrError('EXR chunk belongs to another part.');
     const y = r.i32();
     const size = r.i32();
     r.need(size);
@@ -193,7 +193,7 @@ function decodePartThree(bytes: Uint8Array, info: ExrFileInfo, partIndex: number
   const part = info.parts[partIndex];
   const out: Record<string, Float32Array> = {};
   if (isPartTiled(info, part)) {
-    for (const name of wanted) unavailable[name] = `Gekachelte ${part.compression.toUpperCase()}-EXRs werden nicht unterstützt.`;
+    for (const name of wanted) unavailable[name] = `Tiled ${part.compression.toUpperCase()} EXRs are not supported.`;
     return out;
   }
   const chunks = readChunks(bytes, info, partIndex, offsets);
@@ -202,7 +202,7 @@ function decodePartThree(bytes: Uint8Array, info: ExrFileInfo, partIndex: number
     try {
       threePass(part, chunks, roles, out, keep);
     } catch (error) {
-      throw new ExrError(`EXR (${part.compression.toUpperCase()}) konnte nicht gelesen werden: ${error instanceof Error ? error.message : String(error)}`);
+      throw new ExrError(`Could not read EXR (${part.compression.toUpperCase()}): ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   if (part.compression === 'piz') {
@@ -215,7 +215,7 @@ function decodePartThree(bytes: Uint8Array, info: ExrFileInfo, partIndex: number
       }
       for (const name of list) run(new Map<number, Role>([[index.get(name)!, 'Y']]), (role) => (role === 'Y' ? name : undefined));
     }
-    for (const name of wanted) if (part.channels[index.get(name)!]?.type === 'uint') unavailable[name] = 'UINT-Kanäle in PIZ-EXRs werden nicht unterstützt.';
+    for (const name of wanted) if (part.channels[index.get(name)!]?.type === 'uint') unavailable[name] = 'UINT channels in PIZ EXRs are not supported.';
     return out;
   }
   // DWAA / DWAB classify channels by name: names must stay as they are.
@@ -225,7 +225,7 @@ function decodePartThree(bytes: Uint8Array, info: ExrFileInfo, partIndex: number
   });
   const hasRgb = ['R', 'G', 'B'].every((name) => index.has(name));
   if (hasRgb || index.has('Y')) run(roles, (role) => (wanted.includes(role) && index.has(role) ? role : undefined));
-  for (const name of wanted) if (!out[name]) unavailable[name] = hasRgb || index.has('Y') ? 'In DWA-EXRs sind nur R, G, B, A und Y lesbar.' : 'DWA-EXRs ohne R/G/B-Kanäle werden nicht unterstützt.';
+  for (const name of wanted) if (!out[name]) unavailable[name] = hasRgb || index.has('Y') ? 'Only R, G, B, A and Y can be read in DWA EXRs.' : 'DWA EXRs without R/G/B channels are not supported.';
   return out;
 }
 

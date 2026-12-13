@@ -54,7 +54,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
   tools: [
     {
       name: 'photo_state',
-      description: 'Read the photo editor: open documents, active document (size, selection), active tool, layers and the history list (Protokoll) with the current index.',
+      description: 'Read the photo editor: open documents, active document (size, selection), active tool, layers and the history list with the current index.',
       parameters: { type: 'object', properties: {} },
       handler: (_args, ctx) => live(ctx, PHOTO_LIVE.state),
     },
@@ -82,7 +82,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
           name ||= item.name;
         }
         if (!url) throw new Error('Pass mediaId or url.');
-        return live(ctx, PHOTO_LIVE.open, { url, name: name || 'Bild.png', asLayer: Boolean(args.asLayer) }, 15000);
+        return live(ctx, PHOTO_LIVE.open, { url, name: name || 'Image.png', asLayer: Boolean(args.asLayer) }, 15000);
       },
     },
     {
@@ -94,7 +94,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
         properties: { width: { type: 'integer', minimum: 1, maximum: 16000 }, height: { type: 'integer', minimum: 1, maximum: 16000 }, background: { type: 'string', description: '"#ffffff", "#000000", any hex colour or "transparent".' }, name: { type: 'string' } },
         required: ['width', 'height'],
       },
-      handler: (args, ctx) => live(ctx, PHOTO_LIVE.newDocument, { width: Math.round(numArg(args, 'width')), height: Math.round(numArg(args, 'height')), background: str(args, 'background', '#ffffff'), name: str(args, 'name', 'Unbenannt-1') }),
+      handler: (args, ctx) => live(ctx, PHOTO_LIVE.newDocument, { width: Math.round(numArg(args, 'width')), height: Math.round(numArg(args, 'height')), background: str(args, 'background', '#ffffff'), name: str(args, 'name', 'Untitled-1') }),
     },
     {
       name: 'photo_layers_list',
@@ -246,7 +246,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'photo_smart_filter_apply',
-      description: 'Bake the smart filters of a raster layer into its pixels ("Effekte ins Bild übernehmen").',
+      description: 'Bake the smart filters of a raster layer into its pixels ("Apply effects to image").',
       writes: true,
       parameters: { type: 'object', properties: { layerId } },
       handler: (args, ctx) => live(ctx, PHOTO_LIVE.smartFilterApply, args, 30000),
@@ -428,7 +428,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'photo_copilot_run',
-      description: 'Hand a request to the in-app Photo Copilot (Gemini orchestrating SAM 3, the selection brush and the inpaint models), e.g. "Mach den Himmel zu einem Sonnenuntergang". The panel opens, the user watches and hears each step; returns the reply and the steps. Spends provider credits.',
+      description: 'Hand a request to the in-app Photo Copilot (Gemini orchestrating SAM 3, the selection brush and the inpaint models), e.g. "Turn the sky into a sunset". The panel opens, the user watches and hears each step; returns the reply and the steps. Spends provider credits.',
       writes: true,
       cost: 'paid',
       parameters: { type: 'object', properties: { text: { type: 'string', description: 'The request, in the user\'s words.' } }, required: ['text'] },
@@ -461,7 +461,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'photo_merge_down',
-      description: 'Merge the layer (active when omitted) into the layer below ("Auf eine Ebene reduzieren").',
+      description: 'Merge the layer (active when omitted) into the layer below ("Merge down").',
       writes: true,
       parameters: { type: 'object', properties: { layerId } },
       handler: (args, ctx) => live(ctx, PHOTO_LIVE.mergeDown, args, 30000),
@@ -475,7 +475,7 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'photo_history_undo',
-      description: 'Step back in the history (Protokoll) by steps (default 1).',
+      description: 'Step back in the history by steps (default 1).',
       writes: true,
       parameters: { type: 'object', properties: { steps: { type: 'integer', minimum: 1 } } },
       handler: pass(PHOTO_LIVE.historyUndo),
@@ -489,14 +489,14 @@ export const PHOTO_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'photo_history_jump',
-      description: 'Jump to a history state by index (0 = opened document), like clicking an entry in the Protokoll panel.',
+      description: 'Jump to a history state by index (0 = opened document), like clicking an entry in the History panel.',
       writes: true,
       parameters: { type: 'object', properties: { index: { type: 'integer', minimum: 0 } }, required: ['index'] },
       handler: (args, ctx) => live(ctx, PHOTO_LIVE.historyJump, { index: Math.round(numArg(args, 'index')) }),
     },
     {
       name: 'photo_shot_match',
-      description: 'Shot-Matcher: grade the active document like a reference frame (another shot). Matches black/white point and the luminance curve (quantile histogram match), the colour cast in shadows/midtones/highlights and the saturation, and adds three editable adjustment layers on top: "Shot-Match: Kurve" (curves), "Shot-Match: Farbbalance" (colorBalance) and "Shot-Match: Sättigung" (hueSaturation). Running it again replaces those layers. Letterbox bars are ignored. Runs locally, free. Reference: referenceMediaId (Media Bin image), referenceUrl (https/data/file URL or absolute path), imagePath (local file) or referenceDocumentId (another open photo document, id from photo_state). strength 0…1 (default 1) scales every value. Check the result with photo_view.',
+      description: 'Shot-Matcher: grade the active document like a reference frame (another shot). Matches black/white point and the luminance curve (quantile histogram match), the colour cast in shadows/midtones/highlights and the saturation, and adds three editable adjustment layers named "Shot-Match: …" on top (curves, colorBalance and hueSaturation). Running it again replaces those layers. Letterbox bars are ignored. Runs locally, free. Reference: referenceMediaId (Media Bin image), referenceUrl (https/data/file URL or absolute path), imagePath (local file) or referenceDocumentId (another open photo document, id from photo_state). strength 0…1 (default 1) scales every value. Check the result with photo_view.',
       writes: true,
       parameters: {
         type: 'object',

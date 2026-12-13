@@ -1197,7 +1197,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
     const burstLimit = burstMode ? getBurstModel(modelId)?.promptLimit : undefined;
     if (burstLimit && prompt.trim().length > burstLimit) {
-      setStatus(`Burst Frame prompt has ${prompt.trim().length} characters; ${modelOption?.label || modelId} allows ${burstLimit}. Click "Burst-Prompt übernehmen" again to fit it.`);
+      setStatus(`Burst Frame prompt has ${prompt.trim().length} characters; ${modelOption?.label || modelId} allows ${burstLimit}. Click "Use Burst prompt" again to fit it.`);
       return;
     }
 
@@ -1933,7 +1933,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 </div>
                 <label className="flex items-center gap-2 text-xs text-gray-300" data-automation-id="burst-frame.toggle">
                   <input type="checkbox" checked={burstMode} onChange={(event) => setBurstMode(event.target.checked)} />
-                  Burst Frame (Phil Langer): 20 Einstellungen aus einem Startbild
+                  Burst Frame (Phil Langer): 20 shots from one start frame
                 </label>
                 {burstMode && (
                   <BurstFramePanel

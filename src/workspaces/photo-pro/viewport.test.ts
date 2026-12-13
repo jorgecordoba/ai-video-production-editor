@@ -38,10 +38,11 @@ test('proxy scale is a power of two covering zoom·dpr', () => {
   assert.ok(proxyScale(0.001, 1) >= 1 / 32);
 });
 
-test('zoom formatting and parsing use German decimals', () => {
-  assert.equal(formatZoom(1 / 3), '33,3 %');
+test('zoom formatting uses decimal points and parsing accepts a comma or a point', () => {
+  assert.equal(formatZoom(1 / 3), '33.3 %');
   assert.equal(formatZoom(2), '200 %');
   assert.ok(Math.abs(parseZoom('33,3 %')! - 0.333) < 1e-9);
+  assert.ok(Math.abs(parseZoom('33.3 %')! - 0.333) < 1e-9);
   assert.equal(parseZoom('abc'), null);
-  assert.equal(formatDocSize(3840, 2160), '31,6 MB');
+  assert.equal(formatDocSize(3840, 2160), '31.6 MB');
 });

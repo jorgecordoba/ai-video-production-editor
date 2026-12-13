@@ -373,9 +373,9 @@ export function checkBurstFramePrompt(prompt: string, options: { maxChars?: numb
     const match = SHOT_LINE.exec(line);
     return Number(match?.[1] ?? match?.[2]);
   });
-  if (shotLines.length !== 20 || numbers.some((n, i) => n !== i + 1)) problems.push(`Es müssen genau 20 nummerierte Shots [01]–[20] sein (gefunden: ${shotLines.length}).`);
+  if (shotLines.length !== 20 || numbers.some((n, i) => n !== i + 1)) problems.push(`There must be exactly 20 numbered shots [01]–[20] (found: ${shotLines.length}).`);
   const missingLock = shotLines.filter((line) => !/still, locked frame/i.test(line)).length;
-  if (missingLock) problems.push(`${missingLock} Shot-Zeile(n) ohne „still, locked frame“.`);
+  if (missingLock) problems.push(`${missingLock} shot line(s) without “still, locked frame”.`);
   const required: Array<[RegExp, string]> = [
     [/20 distinct static shots in \d+(?:\.\d+)? seconds, approximately \d+(?:\.\d+)? seconds each/i, '20 distinct static shots … seconds each'],
     [/instantaneous hard cuts; no transition frames/i, 'instantaneous hard cuts; no transition frames'],
@@ -384,12 +384,12 @@ export function checkBurstFramePrompt(prompt: string, options: { maxChars?: numb
     [/no morphing, cross-dissolves, double exposure,? (or )?blended viewpoints/i, 'no morphing … blended viewpoints'],
     [/continuity lock/i, 'CONTINUITY LOCK'],
   ];
-  for (const [pattern, label] of required) if (!pattern.test(prompt)) problems.push(`Pflichtregel fehlt: ${label}`);
+  for (const [pattern, label] of required) if (!pattern.test(prompt)) problems.push(`Required rule missing: ${label}`);
   const timing = /20 distinct static shots in (\d+(?:\.\d+)?) seconds, approximately (\d+(?:\.\d+)?) seconds each/i.exec(prompt);
-  if (timing && Math.abs(Number(timing[1]) / 20 - Number(timing[2])) > 0.02) problems.push(`Taktung passt nicht: ${timing[1]} s / 20 ≠ ${timing[2]} s.`);
+  if (timing && Math.abs(Number(timing[1]) / 20 - Number(timing[2])) > 0.02) problems.push(`Timing does not add up: ${timing[1]} s / 20 ≠ ${timing[2]} s.`);
   const actionWords = shotLines.filter((line) => /\b(turns?|walks?|moves?|raises?|smiles?|speaks?|looks? up|nods?)\b/i.test(line));
-  if (actionWords.length) problems.push(`${actionWords.length} Shot(s) beschreiben eine Handlung über Zeit.`);
-  if (options.maxChars && prompt.length > options.maxChars) problems.push(`Prompt ist ${prompt.length} Zeichen lang, das Modell erlaubt ${options.maxChars}.`);
+  if (actionWords.length) problems.push(`${actionWords.length} shot(s) describe an action over time.`);
+  if (options.maxChars && prompt.length > options.maxChars) problems.push(`Prompt is ${prompt.length} characters long; the model allows ${options.maxChars}.`);
   return { ok: problems.length === 0, problems };
 }
 

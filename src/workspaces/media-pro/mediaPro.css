@@ -98,7 +98,7 @@
 
 /* browser */
 .mpx-browser { grid-area: browser; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--mpx-panel); position: relative; }
-.mpx-browser--drag::after { content: 'Dateien ablegen, um sie zur Auswahl hinzuzufügen'; position: absolute; inset: 0.5rem; display: grid; place-items: center; border: 2px dashed var(--mpx-accent); border-radius: 6px; background: rgb(var(--mpx-accent-rgb) / 0.1); color: #fff; font-size: 13px; pointer-events: none; z-index: 5; }
+.mpx-browser--drag::after { content: 'Drop files to add them to the selection'; position: absolute; inset: 0.5rem; display: grid; place-items: center; border: 2px dashed var(--mpx-accent); border-radius: 6px; background: rgb(var(--mpx-accent-rgb) / 0.1); color: #fff; font-size: 13px; pointer-events: none; z-index: 5; }
 .mpx-bar { display: flex; align-items: center; gap: 0.35rem; padding: 0.4rem 0.6rem; border-bottom: 1px solid var(--mpx-line); background: var(--mpx-head); }
 .mpx-crumbs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.1rem; overflow: hidden; white-space: nowrap; }
 .mpx-crumbs__item { background: none; border: 0; color: var(--mpx-dim); font-size: 12px; padding: 0.15rem 0.3rem; border-radius: 3px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; max-width: 14rem; }

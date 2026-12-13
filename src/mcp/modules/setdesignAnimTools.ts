@@ -108,7 +108,7 @@ export const SETDESIGN_ANIM_TOOLS: StudioTool[] = [
   },
   {
     name: 'setdesign_anim_set_keyframe',
-    description: `${PREFIX}set keyframes. With value: one key on object.path[.axis] at frame (default: the playhead) — e.g. { object: "Kamera", path: "lens", frame: 48, value: 85 }. Without value: keys the object's current values of paths (default location, rotation, scale; cameras also lens; lights power), like pressing I in Blender. Keys already at that frame are replaced.`,
+    description: `${PREFIX}set keyframes. With value: one key on object.path[.axis] at frame (default: the playhead) — e.g. { object: "Camera", path: "lens", frame: 48, value: 85 }. Without value: keys the object's current values of paths (default location, rotation, scale; cameras also lens; lights power), like pressing I in Blender. Keys already at that frame are replaced.`,
     writes: true,
     parameters: commandSchema('anim.key_set', {
       objects: { type: 'array', description: 'Key the current values of these objects (instead of object + value).', items: { type: 'string' } },

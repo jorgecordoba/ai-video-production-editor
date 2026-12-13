@@ -84,6 +84,18 @@ test('exercises: start graph fails, solution passes', () => {
   }
 });
 
+test('keying check accepts comps saved with the old German background name and fails without a background', () => {
+  const ex = NK_EXERCISES.find((entry) => entry.id === 'keying')!;
+  const solved = ex.solution();
+  const renamed = { ...solved, nodes: solved.nodes.map((node) => (node.name === 'BG_New' ? { ...node, name: 'BG_Neu' } : node)) };
+  assert.equal(checkExercise(ex, renamed).ok, true, 'a solution saved with BG_Neu still passes');
+  const startRenamed = ex.build();
+  const startOld = { ...startRenamed, nodes: startRenamed.nodes.map((node) => (node.name === 'BG_New' ? { ...node, name: 'BG_Neu' } : node)) };
+  assert.equal(checkExercise(ex, startOld).ok, false, 'an unsolved comp saved with BG_Neu still fails');
+  const noBg = { ...solved, nodes: solved.nodes.map((node) => (node.name === 'BG_New' ? { ...node, name: 'Something' } : node)) };
+  assert.equal(checkExercise(ex, noBg).ok, false, 'no background node is a failed check, not a self-comparison');
+});
+
 test('exercise tag survives persistence', () => {
   const ex = NK_EXERCISES[0];
   const tagged = withExerciseTag({ ...ex.build(), id: 'c-ex' }, ex.id);

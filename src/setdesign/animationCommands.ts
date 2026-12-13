@@ -191,8 +191,8 @@ const aspectOf = (scene: SetDesignState) => {
 export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   {
     id: 'anim.key_insert',
-    label: 'Keyframe einfügen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Insert keyframe',
+    menu: ['Object', 'Animation'],
     shortcut: 'I',
     description: 'Insert keyframes with the current values of objects (default: the selection) at a frame (default: the playhead). paths picks the properties (default location, rotation, scale; cameras also lens; lights power). Existing keys at that frame are replaced.',
     params: {
@@ -220,8 +220,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.key_set',
-    label: 'Keyframe setzen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Set keyframe',
+    menu: ['Object', 'Animation'],
     description: 'Set one keyframe to an explicit value: object, path (location, rotation, scale, lens, focus_distance, fstop, power, intensity, temperature), axis x/y/z (or index 0-2) for vector properties, frame and value (Blender convention: metres Z up, degrees, mm). Replaces a key at that frame.',
     params: {
       object: OBJECT_PARAM,
@@ -251,8 +251,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.key_delete',
-    label: 'Keyframes löschen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Delete keyframes',
+    menu: ['Object', 'Animation'],
     description: 'Delete keyframes: keys, or every key of objects (optionally only paths / frames), or all: true.',
     params: { keys: KEYS_PARAM, objects: OBJECTS_PARAM, paths: PATHS_PARAM, frames: { type: 'array', description: 'Only keys at these frames.', items: { type: 'number' } }, all: { type: 'boolean', description: 'Every key of the set.' } },
     run: (ctx, args) => {
@@ -264,8 +264,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.key_move',
-    label: 'Keyframes verschieben',
-    menu: ['Objekt', 'Animation'],
+    label: 'Move keyframes',
+    menu: ['Object', 'Animation'],
     description: 'Move keys by deltaFrame (time) and deltaValue, with their handles. Keys already at the target frame are replaced. Pass keys, or objects (+ frames) to move whole poses.',
     params: { keys: KEYS_PARAM, objects: OBJECTS_PARAM, frames: { type: 'array', description: 'Only keys at these frames.', items: { type: 'number' } }, deltaFrame: { type: 'number', description: 'Frames to move (negative = earlier).' }, deltaValue: { type: 'number', description: 'Value offset.' } },
     run: (ctx, args) => {
@@ -277,8 +277,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.key_edit',
-    label: 'Keyframe bearbeiten',
-    menu: ['Objekt', 'Animation'],
+    label: 'Edit keyframe',
+    menu: ['Object', 'Animation'],
     description: 'Set frame and/or value of single keys: edits [{ channel, frame, newFrame?, value? }].',
     params: { edits: { type: 'array', description: 'Edits [{ channel, frame, newFrame, value }].', items: { type: 'object' } } },
     required: ['edits'],
@@ -297,7 +297,7 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   {
     id: 'anim.interpolation',
     label: 'Interpolation / Easing',
-    menu: ['Objekt', 'Animation'],
+    menu: ['Object', 'Animation'],
     shortcut: 'T',
     description: `Set the interpolation (constant, linear, bezier), an easing preset (${EASING_PRESETS.map((p) => p.id).join(', ')}) or the bezier handle type (${HANDLE_TYPES.join(', ')}) of keys. Interpolation and easing apply to the segment that starts at each key.`,
     params: {
@@ -331,8 +331,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.handle',
-    label: 'Bezier-Tangente setzen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Set Bezier handle',
+    menu: ['Object', 'Animation'],
     description: 'Move the left or right bezier handle of one key to an absolute point (handleFrame, handleValue). Auto handles become aligned (the opposite handle stays on one line), vector handles free.',
     params: {
       channel: { type: 'string', description: 'Channel id "objectId|path|index".' },
@@ -353,8 +353,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.key_copy',
-    label: 'Keyframes kopieren und einfügen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Copy and paste keyframes',
+    menu: ['Object', 'Animation'],
     description: 'Copy keys and paste them so the earliest lands on frame (default: playhead). With toObject the keys go onto another object (same property and axis).',
     params: { keys: KEYS_PARAM, objects: OBJECTS_PARAM, frames: { type: 'array', description: 'Only keys at these frames.', items: { type: 'number' } }, frame: { type: 'number', description: 'Paste frame (default: playhead).' }, toObject: { type: 'string', description: 'Paste onto this object (id or name).' } },
     run: (ctx, args) => {
@@ -370,8 +370,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.settings',
-    label: 'Animation: Einstellungen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Animation: settings',
+    menu: ['Object', 'Animation'],
     description: 'Frame range (frameStart, frameEnd), fps, and whether fps follows the project (useProjectFps). mute mutes/unmutes channels.',
     params: {
       frameStart: { type: 'number', description: 'First frame.' },
@@ -399,8 +399,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.clear',
-    label: 'Animation entfernen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Clear animation',
+    menu: ['Object', 'Animation'],
     shortcut: 'Alt+I',
     description: 'Remove all animation of objects (default: the selection), or of the whole set with all: true.',
     params: { objects: OBJECTS_PARAM, all: { type: 'boolean', description: 'Remove every channel.' } },
@@ -415,8 +415,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.camera_move',
-    label: 'Kamerafahrt als Keyframes',
-    menu: ['Objekt', 'Animation'],
+    label: 'Camera move as keyframes',
+    menu: ['Object', 'Animation'],
     description: `Key a camera move preset (${CAMERA_MOVE_PRESETS.map((p) => p.id).join(', ')}) on a scene camera (default: the active camera), starting at its current pose. frames = length (default 96), startFrame default the playhead. The keys are editable in the graph editor.`,
     params: {
       camera: { type: 'string', description: 'Camera id or name (default: active camera).' },
@@ -442,8 +442,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.import_camera_path',
-    label: 'Kamerafahrt (Klassisch) übernehmen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Import camera move (classic)',
+    menu: ['Object', 'Animation'],
     description: 'Convert the viewport camera move of the classic page (cameraPath keyframes, seconds) into keys on a scene camera (default: the active camera): location, rotation (aimed at the target) and lens from the field of view.',
     params: { camera: { type: 'string', description: 'Camera id or name (default: active camera).' }, startFrame: { type: 'number', description: 'Frame of the first keyframe (default: frameStart).' } },
     run: (ctx, args) => {
@@ -461,8 +461,8 @@ export const ANIMATION_COMMANDS: SetDesignCommand[] = [
   },
   {
     id: 'anim.import_blocking',
-    label: 'Blocking (Scene Map) übernehmen',
-    menu: ['Objekt', 'Animation'],
+    label: 'Import blocking (Scene Map)',
+    menu: ['Object', 'Animation'],
     description: 'Convert the Scene Map blocking tracks (cameras and characters walking, seconds) into keys: cameras get location, rotation and lens, person stand-ins location and turn. Hold segments become constant, linear stays linear, smooth becomes bezier ease in/out.',
     params: { startFrame: { type: 'number', description: 'Frame for blocking time 0 (default: frameStart).' } },
     run: (ctx, args) => {

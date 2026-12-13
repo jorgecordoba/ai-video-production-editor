@@ -14,13 +14,13 @@ export type SensorPreset = { id: string; label: string; short: { de: string; en:
 
 /** Common sensor/film-gate sizes (public format specifications). */
 export const SENSOR_PRESETS: SensorPreset[] = [
-  { id: 'super35', label: 'Super 35 (24,89 × 18,66 mm)', short: { de: 'Super 35', en: 'Super 35' }, widthMm: 24.89, heightMm: 18.66 },
-  { id: 'full-frame', label: 'Vollformat (36 × 24 mm)', short: { de: 'Vollformat', en: 'full frame' }, widthMm: 36, heightMm: 24 },
-  { id: 'large-format', label: 'Large Format Open Gate (36,7 × 25,54 mm)', short: { de: 'Large Format', en: 'large format' }, widthMm: 36.7, heightMm: 25.54 },
-  { id: 'aps-c', label: 'APS-C (23,6 × 15,6 mm)', short: { de: 'APS-C', en: 'APS-C' }, widthMm: 23.6, heightMm: 15.6 },
-  { id: 'mft', label: 'Micro Four Thirds (17,3 × 13 mm)', short: { de: 'Micro Four Thirds', en: 'Micro Four Thirds' }, widthMm: 17.3, heightMm: 13 },
-  { id: 'super16', label: 'Super 16 (12,52 × 7,41 mm)', short: { de: 'Super 16', en: 'Super 16' }, widthMm: 12.52, heightMm: 7.41 },
-  { id: 'phone', label: 'Smartphone-Hauptkamera (9,8 × 7,3 mm)', short: { de: 'Smartphone', en: 'smartphone' }, widthMm: 9.8, heightMm: 7.3 },
+  { id: 'super35', label: 'Super 35 (24.89 × 18.66 mm)', short: { de: 'Super 35', en: 'Super 35' }, widthMm: 24.89, heightMm: 18.66 },
+  { id: 'full-frame', label: 'Full frame (36 × 24 mm)', short: { de: 'Vollformat', en: 'full frame' }, widthMm: 36, heightMm: 24 },
+  { id: 'large-format', label: 'Large Format Open Gate (36.7 × 25.54 mm)', short: { de: 'Large Format', en: 'large format' }, widthMm: 36.7, heightMm: 25.54 },
+  { id: 'aps-c', label: 'APS-C (23.6 × 15.6 mm)', short: { de: 'APS-C', en: 'APS-C' }, widthMm: 23.6, heightMm: 15.6 },
+  { id: 'mft', label: 'Micro Four Thirds (17.3 × 13 mm)', short: { de: 'Micro Four Thirds', en: 'Micro Four Thirds' }, widthMm: 17.3, heightMm: 13 },
+  { id: 'super16', label: 'Super 16 (12.52 × 7.41 mm)', short: { de: 'Super 16', en: 'Super 16' }, widthMm: 12.52, heightMm: 7.41 },
+  { id: 'phone', label: 'Smartphone main camera (9.8 × 7.3 mm)', short: { de: 'Smartphone', en: 'smartphone' }, widthMm: 9.8, heightMm: 7.3 },
 ];
 
 export const LENS_PRESETS_MM = [14, 18, 21, 24, 28, 32, 35, 40, 50, 65, 75, 85, 100, 135];

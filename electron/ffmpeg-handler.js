@@ -1327,7 +1327,7 @@ const resolveSoundMixEntry = async ({ folderPath, project, range, options, onPro
             range: { start: range.start, end: range.end },
             sampleRate: options.audio.sampleRate,
             channels: options.audio.channels,
-            // Sound workspace master: "Export auf Ziel-Loudness normalisieren" (LUFS + true-peak limit)
+            // Sound workspace master: "Normalize export to target loudness" (LUFS + true-peak limit)
             normalize: project?.soundMix?.master?.normalizeOnExport === true,
             onProgress: (fraction) => {
                 if (onProgress) onProgress({ stage: 'audio-mixdown', percent: clamp(Number(fraction) || 0, 0, 1) * 100, jobId: options.jobId });
@@ -1341,7 +1341,7 @@ const resolveSoundMixEntry = async ({ folderPath, project, range, options, onPro
         if (timer) clearInterval(timer);
     }
     if (!result?.path || !fs.existsSync(result.path)) {
-        throw new Error('Sound-Mixdown lieferte keine WAV-Datei.');
+        throw new Error('Sound mixdown produced no WAV file.');
     }
     // The mixdown already covers [start, end]; place it at range.start on the timeline.
     return {
@@ -1491,7 +1491,7 @@ const buildAudioOnlyCommand = ({ deliveryJob, outputPath }) => {
         inputIndex += 1;
     });
     if (graphEntries.length === 0) {
-        throw new Error('Im gewählten Bereich liegt kein hörbarer Clip – Nur-Audio-Export nicht möglich.');
+        throw new Error('No audible clip in the selected range – audio-only export is not possible.');
     }
     const graph = delivery.buildAudioGraph({ entries: graphEntries, range, sampleRate: options.audio.sampleRate, channels: options.audio.channels });
     cmd.complexFilter(graph.filters);
@@ -1543,8 +1543,8 @@ const runDeliveryCommand = (cmd, { durationSeconds, onProgress, meta = {}, senti
 
 const describeDelivery = (options, outputSettings, encoderConfig) => {
     if (options.outputKind === 'audio') return `Audio ${options.audio.codec} ${options.audio.sampleRate / 1000} kHz`;
-    if (options.outputKind === 'still') return `Einzelbild ${options.imageFormat.toUpperCase()}`;
-    if (options.outputKind === 'sequence') return `Bildsequenz ${options.imageFormat.toUpperCase()}`;
+    if (options.outputKind === 'still') return `Still ${options.imageFormat.toUpperCase()}`;
+    if (options.outputKind === 'sequence') return `Image sequence ${options.imageFormat.toUpperCase()}`;
     return describeOutputFormat(outputSettings, encoderConfig);
 };
 
@@ -1626,13 +1626,13 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         ? buildEncoderConfig(isAudio ? options.audio.codec : options.imageFormat, isAudio ? 'Audio' : options.imageFormat.toUpperCase(), null)
         : await getEncoderPreference(settings?.gpuAcceleration || 'auto', outputSettings.codec, outputSettings.bitDepth);
     if (!isAudio && !isImage && options.proresProfile === '4444' && outputSettings.codec === 'prores' && encoderConfig.codec === 'prores_videotoolbox') {
-        encoderConfig = buildEncoderConfig('prores_ks', 'CPU ProRes 4444', 'ProRes 4444 mit Alpha nutzt den CPU-Encoder.');
+        encoderConfig = buildEncoderConfig('prores_ks', 'CPU ProRes 4444', 'ProRes 4444 with alpha uses the CPU encoder.');
     }
 
     if (onProgress) {
         const note = [
             describeDelivery(options, outputSettings, encoderConfig),
-            `Bereich ${formatNumber(range.start, 2)}–${formatNumber(range.end, 2)} s`,
+            `Range ${formatNumber(range.start, 2)}–${formatNumber(range.end, 2)} s`,
             deliveryJob.soundMix ? 'Audio: Sound-Mixdown' : '',
             encoderConfig.fallbackReason,
         ].filter(Boolean).join(' · ');

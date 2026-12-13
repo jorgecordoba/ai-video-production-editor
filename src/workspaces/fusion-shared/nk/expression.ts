@@ -77,7 +77,7 @@ function tokenize(src: string): Tok[] {
       i += 1;
       continue;
     }
-    throw new Error(`Unerwartetes Zeichen „${ch}“`);
+    throw new Error(`Unexpected character "${ch}"`);
   }
   return out;
 }
@@ -90,13 +90,13 @@ export function compileExpr(src: string, allowed: string[]): Expr {
   const peek = () => toks[pos];
   const isOp = (v: string) => peek()?.k === 'op' && peek()!.v === v;
   const expect = (v: string) => {
-    if (!isOp(v)) throw new Error(`„${v}“ erwartet`);
+    if (!isOp(v)) throw new Error(`Expected "${v}"`);
     pos += 1;
   };
 
   const primary = (): Expr => {
     const t = peek();
-    if (!t) throw new Error('Ausdruck unvollständig');
+    if (!t) throw new Error('Incomplete expression');
     pos += 1;
     if (t.k === 'num') return () => t.v;
     if (t.k === 'op' && t.v === '(') {
@@ -107,7 +107,7 @@ export function compileExpr(src: string, allowed: string[]): Expr {
     if (t.k === 'id') {
       if (isOp('(')) {
         const fn = FUNCS[t.v];
-        if (!fn) throw new Error(`Unbekannte Funktion ${t.v}`);
+        if (!fn) throw new Error(`Unknown function ${t.v}`);
         pos += 1;
         const args: Expr[] = [];
         if (!isOp(')')) {
@@ -121,10 +121,10 @@ export function compileExpr(src: string, allowed: string[]): Expr {
         return (vars) => fn(...args.map((arg) => arg(vars)));
       }
       if (t.v in CONSTS) return () => CONSTS[t.v];
-      if (!known.has(t.v)) throw new Error(`Unbekannte Variable ${t.v} (erlaubt: ${allowed.join(', ')})`);
+      if (!known.has(t.v)) throw new Error(`Unknown variable ${t.v} (allowed: ${allowed.join(', ')})`);
       return (vars) => vars[t.v] ?? 0;
     }
-    throw new Error(`Unerwartet: ${t.v}`);
+    throw new Error(`Unexpected: ${t.v}`);
   };
   const unary = (): Expr => {
     if (isOp('-')) {
@@ -181,7 +181,7 @@ export function compileExpr(src: string, allowed: string[]): Expr {
     return cond;
   }
   const result = ternary();
-  if (pos < toks.length) throw new Error(`Überzählig: ${(toks[pos] as Tok).v}`);
+  if (pos < toks.length) throw new Error(`Unexpected token: ${(toks[pos] as Tok).v}`);
   return result;
 }
 

@@ -59,16 +59,16 @@ export type ExrDecodeOptions = {
 
 function pickPart(info: ExrFileInfo, choice: number | string | undefined): number {
   if (typeof choice === 'number') {
-    if (choice < 0 || choice >= info.parts.length) throw new ExrError(`EXR-Teil ${choice} gibt es nicht (${info.parts.length} Teile).`);
+    if (choice < 0 || choice >= info.parts.length) throw new ExrError(`EXR part ${choice} does not exist (${info.parts.length} parts).`);
     return choice;
   }
   if (typeof choice === 'string') {
     const index = info.parts.findIndex((part) => part.name === choice);
-    if (index < 0) throw new ExrError(`EXR-Teil „${choice}“ nicht gefunden.`);
+    if (index < 0) throw new ExrError(`EXR part "${choice}" not found.`);
     return index;
   }
   const image = info.parts.findIndex((part) => !isPartDeep(info, part));
-  if (image < 0) throw new ExrUnsupportedError('Deep-EXR-Dateien werden nicht unterstützt.');
+  if (image < 0) throw new ExrUnsupportedError('Deep EXR files are not supported.');
   return image;
 }
 
@@ -83,7 +83,7 @@ export function readOffsetTables(bytes: Uint8Array, info: ExrFileInfo): number[]
   });
   const valid = (offset: number) => offset >= r.pos && offset < bytes.length;
   if (tables.every((table) => table.every(valid))) return tables;
-  if (info.multipart) throw new ExrError('EXR-Offset-Tabelle ist beschädigt.');
+  if (info.multipart) throw new ExrError('EXR offset table is corrupt.');
   // Single part: walk the chunks in file order.
   const part = info.parts[0];
   const tiled = isPartTiled(info, part);
@@ -160,13 +160,13 @@ function decodeScanlines(bytes: Uint8Array, offsets: number[], target: Target, m
   const lines = LINES_PER_BLOCK[part.compression];
   for (const offset of offsets) {
     const r = new ByteReader(bytes, offset);
-    if (multipart && r.i32() !== partIndex) throw new ExrError('EXR-Chunk gehört zu einem anderen Teil.');
+    if (multipart && r.i32() !== partIndex) throw new ExrError('EXR chunk belongs to another part.');
     const y0 = r.i32();
     const size = r.i32();
-    if (size < 0) throw new ExrError('EXR-Chunk beschädigt.');
+    if (size < 0) throw new ExrError('EXR chunk is corrupt.');
     r.need(size);
     const y1 = Math.min(dw.yMax, y0 + lines - 1);
-    if (y0 < dw.yMin || y0 > dw.yMax) throw new ExrError('EXR-Chunk liegt außerhalb des Datenfensters.');
+    if (y0 < dw.yMin || y0 > dw.yMax) throw new ExrError('EXR chunk lies outside the data window.');
     const layout = layoutFor(part, dw.xMin, dw.xMax, y0, y1);
     const raw = decompressBlock(part.compression, bytes.subarray(r.pos, r.pos + size), layout);
     scatter(target, raw, dw.xMin, dw.xMax, y0, y1);
@@ -177,24 +177,24 @@ function decodeTiles(bytes: Uint8Array, offsets: number[], target: Target, multi
   const { part } = target;
   const dw = part.dataWindow;
   const tiles = part.tiles;
-  if (!tiles) throw new ExrError('Gekachelte EXR-Datei ohne tiles-Attribut.');
-  if (part.channels.some((ch) => ch.xSampling !== 1 || ch.ySampling !== 1)) throw new ExrError('Gekachelte EXR-Dateien dürfen keine Unterabtastung haben.');
+  if (!tiles) throw new ExrError('Tiled EXR file without a tiles attribute.');
+  if (part.channels.some((ch) => ch.xSampling !== 1 || ch.ySampling !== 1)) throw new ExrError('Tiled EXR files must not use subsampling.');
   for (const offset of offsets) {
     const r = new ByteReader(bytes, offset);
-    if (multipart && r.i32() !== partIndex) throw new ExrError('EXR-Chunk gehört zu einem anderen Teil.');
+    if (multipart && r.i32() !== partIndex) throw new ExrError('EXR chunk belongs to another part.');
     const tx = r.i32();
     const ty = r.i32();
     const lx = r.i32();
     const ly = r.i32();
     const size = r.i32();
     if (lx !== 0 || ly !== 0) continue; // only the full-resolution level
-    if (size < 0) throw new ExrError('EXR-Kachel beschädigt.');
+    if (size < 0) throw new ExrError('EXR tile is corrupt.');
     r.need(size);
     const x0 = dw.xMin + tx * tiles.xSize;
     const y0 = dw.yMin + ty * tiles.ySize;
     const x1 = Math.min(dw.xMax, x0 + tiles.xSize - 1);
     const y1 = Math.min(dw.yMax, y0 + tiles.ySize - 1);
-    if (x0 > dw.xMax || y0 > dw.yMax) throw new ExrError('EXR-Kachel liegt außerhalb des Datenfensters.');
+    if (x0 > dw.xMax || y0 > dw.yMax) throw new ExrError('EXR tile lies outside the data window.');
     const layout = layoutFor(part, x0, x1, y0, y1);
     const raw = decompressBlock(part.compression, bytes.subarray(r.pos, r.pos + size), layout);
     scatter(target, raw, x0, x1, y0, y1);
@@ -209,17 +209,17 @@ export { pickPart };
 export function partSize(part: ExrPartHeader) {
   const width = boxWidth(part.displayWindow);
   const height = boxHeight(part.displayWindow);
-  if (width <= 0 || height <= 0 || boxWidth(part.dataWindow) <= 0 || boxHeight(part.dataWindow) <= 0) throw new ExrError('EXR-Bildfenster ist leer.');
-  if (width * height > 16384 * 16384) throw new ExrError(`EXR ist zu groß (${width}×${height}).`);
+  if (width <= 0 || height <= 0 || boxWidth(part.dataWindow) <= 0 || boxHeight(part.dataWindow) <= 0) throw new ExrError('EXR image window is empty.');
+  if (width * height > 16384 * 16384) throw new ExrError(`EXR is too large (${width}×${height}).`);
   return { width, height };
 }
 
 /** Decodes the wanted channels (all when null) of one part with the built-in codecs. */
 export function decodePartNative(bytes: Uint8Array, info: ExrFileInfo, partIndex: number, offsets: number[], wanted: Set<string> | null): Record<string, Float32Array> {
   const part = info.parts[partIndex];
-  if (isPartDeep(info, part)) throw new ExrUnsupportedError('Deep-EXR-Dateien werden nicht unterstützt.');
+  if (isPartDeep(info, part)) throw new ExrUnsupportedError('Deep EXR files are not supported.');
   if (!canDecodeNatively(part.compression))
-    throw new ExrUnsupportedError(`EXR-Kompression ${part.compression.toUpperCase()} wird vom eingebauten Decoder nicht gelesen.`);
+    throw new ExrUnsupportedError(`EXR compression ${part.compression.toUpperCase()} is not read by the built-in decoder.`);
   const { width, height } = partSize(part);
   const planes = part.channels.map((ch) => (!wanted || wanted.has(ch.name) ? new Float32Array(width * height) : null));
   const out: Record<string, Float32Array> = {};

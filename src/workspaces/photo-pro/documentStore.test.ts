@@ -29,7 +29,7 @@ test('documents persist across calls (remount) and module re-execution (HMR)', a
   assert.deepEqual(photoDocs().sessions, []);
 });
 
-// Generative fill bug (2026-12-05): the fill finished ("fertig … eingefügt") but the layer
+// Generative fill bug (2026-12-05): the fill finished ("done … added") but the layer
 // never reached the document, because the page remounted while the model ran and the
 // result went into the unmounted instance's React state. Results now go through the
 // shared queue, by document id.
@@ -44,8 +44,8 @@ test('a fill result queued after the page unmounted reaches its document on the 
   resetPhotoDocs();
   const shared = photoDocs<Sess, unknown>();
   shared.sessions = [
-    { id: 'v3', history: createHistory({ name: 'Startframe v3', layers: ['Hintergrund'] }) },
-    { id: 'v3b', history: createHistory({ name: 'Startframe v3b', layers: ['Hintergrund'] }) },
+    { id: 'v3', history: createHistory({ name: 'Start frame v3', layers: ['Background'] }) },
+    { id: 'v3b', history: createHistory({ name: 'Start frame v3b', layers: ['Background'] }) },
   ];
   shared.activeId = 'v3b';
 
@@ -54,7 +54,7 @@ test('a fill result queued after the page unmounted reaches its document on the 
   const unsubscribeA = onPendingCommit(shared, () => { aCalls += 1; });
   unsubscribeA();
 
-  queueDocCommit<Add>(shared, { docId: 'v3b', action: { type: 'add', layer: 'Generative Füllung' }, label: 'Generative Füllung', pixelKeys: ['px-9'] });
+  queueDocCommit<Add>(shared, { docId: 'v3b', action: { type: 'add', layer: 'Generative fill' }, label: 'Generative fill', pixelKeys: ['px-9'] });
   assert.equal(aCalls, 0, 'the unmounted page is not called');
   assert.deepEqual(pendingPixelKeys(shared), ['px-9'], 'pixels stay protected from GC until applied');
 
@@ -63,9 +63,9 @@ test('a fill result queued after the page unmounted reaches its document on the 
   const { sessions, applied, dropped } = applyPendingCommits(shared.sessions, queued, step);
   assert.equal(applied.length, 1);
   assert.equal(dropped.length, 0);
-  assert.deepEqual(layersOf(sessions, 'v3b'), ['Hintergrund', 'Generative Füllung']);
-  assert.deepEqual(layersOf(sessions, 'v3'), ['Hintergrund'], 'the other document is untouched');
-  assert.equal(sessions.find((s) => s.id === 'v3b')!.history.entries.at(-1)!.label, 'Generative Füllung');
+  assert.deepEqual(layersOf(sessions, 'v3b'), ['Background', 'Generative fill']);
+  assert.deepEqual(layersOf(sessions, 'v3'), ['Background'], 'the other document is untouched');
+  assert.equal(sessions.find((s) => s.id === 'v3b')!.history.entries.at(-1)!.label, 'Generative fill');
   assert.deepEqual(pendingPixelKeys(shared), []);
   resetPhotoDocs();
 });
@@ -74,18 +74,18 @@ test('a mounted page is notified; the result goes to the start document even if 
   resetPhotoDocs();
   const shared = photoDocs<Sess, unknown>();
   let sessions: Sess[] = [
-    { id: 'v3', history: createHistory({ name: 'v3', layers: ['Hintergrund'] }) },
-    { id: 'v3b', history: createHistory({ name: 'v3b', layers: ['Hintergrund'] }) },
+    { id: 'v3', history: createHistory({ name: 'v3', layers: ['Background'] }) },
+    { id: 'v3b', history: createHistory({ name: 'v3b', layers: ['Background'] }) },
   ];
   const stop = onPendingCommit(shared, () => { sessions = applyPendingCommits(sessions, takePendingCommits<Add>(shared), step).sessions; });
   shared.activeId = 'v3'; // user switched tabs while the model ran
-  queueDocCommit<Add>(shared, { docId: 'v3b', action: { type: 'add', layer: 'Fill' }, label: 'Generative Füllung', pixelKeys: ['k'] });
-  assert.deepEqual(layersOf(sessions, 'v3b'), ['Hintergrund', 'Fill']);
-  assert.deepEqual(layersOf(sessions, 'v3'), ['Hintergrund']);
+  queueDocCommit<Add>(shared, { docId: 'v3b', action: { type: 'add', layer: 'Fill' }, label: 'Generative fill', pixelKeys: ['k'] });
+  assert.deepEqual(layersOf(sessions, 'v3b'), ['Background', 'Fill']);
+  assert.deepEqual(layersOf(sessions, 'v3'), ['Background']);
   stop();
 
   // A document closed meanwhile: the step is dropped, nothing else changes.
-  queueDocCommit<Add>(shared, { docId: 'closed', action: { type: 'add', layer: 'x' }, label: 'Generative Füllung', pixelKeys: [] });
+  queueDocCommit<Add>(shared, { docId: 'closed', action: { type: 'add', layer: 'x' }, label: 'Generative fill', pixelKeys: [] });
   const result = applyPendingCommits(sessions, takePendingCommits<Add>(shared), step);
   assert.equal(result.dropped.length, 1);
   assert.equal(result.sessions, sessions);

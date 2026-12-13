@@ -3,12 +3,12 @@
  * shot) with three ordinary, editable adjustment layers. Runs locally on
  * small downscaled copies of both images, no AI and no credits.
  *
- *  1. Gradationskurven – luminance histogram matching at robust quantiles
+ *  1. Curves – luminance histogram matching at robust quantiles
  *     (black point, shadows, mid grey, highlights, white point).
- *  2. Farbbalance – the mean colour cast (channel − luma) per tonal range
- *     (Tiefen / Mitten / Lichter), fitted iteratively through the same
- *     maths the compositor uses, with "Luminanz erhalten" on.
- *  3. Farbton/Sättigung – mean HSL saturation (mid tones weighted most).
+ *  2. Color balance – the mean colour cast (channel − luma) per tonal range
+ *     (shadows / midtones / highlights), fitted iteratively through the same
+ *     maths the compositor uses, with "Preserve luminosity" on.
+ *  3. Hue/saturation – mean HSL saturation (mid tones weighted most).
  *
  * Each stage is measured on the target *after* the previous stages, so the
  * layers work together in the order they are stacked (curves at the bottom).
@@ -182,7 +182,7 @@ export function fitColorBalance(rgba: Uint8ClampedArray, reference: ToneStats, i
     : { type: 'colorBalance', shadows: [0, 0, 0], midtones: [0, 0, 0], highlights: [0, 0, 0], preserveLuminosity: true };
   const ranges = ['shadows', 'midtones', 'highlights'] as const;
   // Rough cast change per slider unit: 0.8 levels × the mean tone weight of
-  // the range, × ~0.7 because "Luminanz erhalten" takes part of it back.
+  // the range, × ~0.7 because "Preserve luminosity" takes part of it back.
   // Only the step size depends on it; the loop measures the real result.
   const gain = [0.8 * 0.35, 0.8 * 0.5, 0.8 * 0.35].map((g) => g * 0.7);
   for (let it = 0; it < iterations; it += 1) {
@@ -220,7 +220,7 @@ export function computeShotMatch(target: Pixels, reference: Pixels, strength = 1
   const trim = opts.trimBars !== false;
   const tgt = samplePixels(target, trim);
   const ref = samplePixels(reference, trim);
-  if (tgt.length < 64 || ref.length < 64) throw new Error('Bild zu klein oder ganz transparent.');
+  if (tgt.length < 64 || ref.length < 64) throw new Error('Image too small or fully transparent.');
   const targetStats = measure(tgt);
   const referenceStats = measure(ref);
 
@@ -252,9 +252,9 @@ export function computeShotMatch(target: Pixels, reference: Pixels, strength = 1
 
 /** Layer names used for the result (re-running replaces layers with these names). */
 export const SHOT_MATCH_LAYER_NAMES = {
-  curves: `${SHOT_MATCH_PREFIX}: Kurve`,
-  colorBalance: `${SHOT_MATCH_PREFIX}: Farbbalance`,
-  hueSaturation: `${SHOT_MATCH_PREFIX}: Sättigung`,
+  curves: `${SHOT_MATCH_PREFIX}: Curve`,
+  colorBalance: `${SHOT_MATCH_PREFIX}: Color balance`,
+  hueSaturation: `${SHOT_MATCH_PREFIX}: Saturation`,
 } as const;
 
 export const isShotMatchLayerName = (name: string) => name.startsWith(`${SHOT_MATCH_PREFIX}:`);

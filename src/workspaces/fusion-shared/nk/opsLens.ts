@@ -361,12 +361,12 @@ export function sensor(src: FImg, s: { grain: number; grainSize: number; noise: 
 // ── Shared knob sets ────────────────────────────────────────────────────────
 
 const BOKEH_KNOBS: NkParamDef[] = [
-  int('blades', 'blades', 7, 0, 18, 'Anzahl der Blendenlamellen; 0 = runde Blende.'),
-  f('roundness', 'roundness', 0.4, -0.3, 1, 0.01, undefined, '0 = gerade Lamellen (Polygon), 1 = Kreis, negativ = sternförmig eingedellt.'),
+  int('blades', 'blades', 7, 0, 18, 'Number of aperture blades; 0 = round aperture.'),
+  f('roundness', 'roundness', 0.4, -0.3, 1, 0.01, undefined, '0 = straight blades (polygon), 1 = circle, negative = star-shaped indent.'),
   f('rotation', 'rotation', 0, 0, 180, 0.5, '°'),
-  f('catEye', "cat's eye", 0.3, 0, 1, 0.01, undefined, 'Mechanische Vignettierung: Bokeh wird zum Rand hin zur Katzenaugen-Form beschnitten.'),
-  f('swirl', 'swirl', 0, 0, 1.5, 0.01, undefined, 'Tangentiale Streckung zum Rand (Wirbel-Bokeh alter Petzval/Biotar-Rechnungen).'),
-  f('bokehSqueeze', 'bokeh squeeze', 1, 0.3, 2, 0.01, undefined, '< 1 = hochovale Bokeh wie bei anamorphotischen Objektiven.'),
+  f('catEye', "cat's eye", 0.3, 0, 1, 0.01, undefined, 'Mechanical vignetting: bokeh is clipped into a cat-eye shape towards the edge.'),
+  f('swirl', 'swirl', 0, 0, 1.5, 0.01, undefined, 'Tangential stretch towards the edge (swirly bokeh of old Petzval/Biotar designs).'),
+  f('bokehSqueeze', 'bokeh squeeze', 1, 0.3, 2, 0.01, undefined, '< 1 = vertically oval bokeh as with anamorphic lenses.'),
 ];
 
 const shapeOf = (ctx: NkContext): BokehShape => ({
@@ -401,15 +401,15 @@ function radiusFn(ctx: NkContext, basePx: number, fieldCurvature: number): (x: n
 }
 
 const flareKnobs = (prefix = ''): NkParamDef[] => [
-  f(`${prefix}flare`, 'flare', prefix ? 0 : 0.6, 0, 4, 0.01, undefined, 'Stärke der Geisterbilder (Reflexe zwischen den Linsen), gespiegelt durch die Bildmitte.'),
-  f(`${prefix}flareThreshold`, 'flare threshold', 1, 0, 8, 0.01, undefined, 'Nur Lichter über diesem linearen Wert erzeugen Flares.'),
+  f(`${prefix}flare`, 'flare', prefix ? 0 : 0.6, 0, 4, 0.01, undefined, 'Strength of the ghosts (reflections between lens elements), mirrored through the image center.'),
+  f(`${prefix}flareThreshold`, 'flare threshold', 1, 0, 8, 0.01, undefined, 'Only highlights above this linear value produce flares.'),
   int(`${prefix}ghosts`, 'ghosts', 5, 0, 12),
-  f(`${prefix}dispersal`, 'dispersal', 0.35, 0.05, 1, 0.01, undefined, 'Abstand der Geister entlang der optischen Achse.'),
+  f(`${prefix}dispersal`, 'dispersal', 0.35, 0.05, 1, 0.01, undefined, 'Spacing of the ghosts along the optical axis.'),
   f(`${prefix}halo`, 'halo', 0.4, 0, 3, 0.01),
   f(`${prefix}haloWidth`, 'halo width', 0.45, 0.05, 0.9, 0.01),
   f(`${prefix}flareSoft`, 'ghost softness', 6, 0, 60, 0.5, 'px@1080'),
-  f(`${prefix}flareChroma`, 'ghost chroma', 0.5, 0, 3, 0.01, undefined, 'Farbsäume der Geister (Dispersion der Vergütung).'),
-  vec(`${prefix}coating`, 'coating tint', [0.6, 1, 0.75], 0, 2, 3, 0.01, 'Farbe der Vergütung: moderne Mehrschicht grün/magenta, unvergütet warm.'),
+  f(`${prefix}flareChroma`, 'ghost chroma', 0.5, 0, 3, 0.01, undefined, 'Color fringing of the ghosts (coating dispersion).'),
+  vec(`${prefix}coating`, 'coating tint', [0.6, 1, 0.75], 0, 2, 3, 0.01, 'Coating color: modern multi-coating green/magenta, uncoated warm.'),
   f(`${prefix}streak`, 'streak', 0, 0, 4, 0.01, undefined, 'Anamorphotischer Lichtstreifen (horizontal).'),
   f(`${prefix}streakLength`, 'streak length', 600, 10, 3000, 1, 'px@1080'),
   vec(`${prefix}streakTint`, 'streak tint', [0.35, 0.6, 1.4], 0, 3, 3, 0.01),
@@ -437,50 +437,50 @@ const flareOf = (ctx: NkContext, prefix = ''): FlareSettings => {
 
 const LENS_KNOBS: NkParamDef[] = [
   // Geometry
-  f('k1', 'distortion k1', 0, -0.4, 0.4, 0.001, undefined, 'Radiale Verzeichnung: negativ = Tonne (Weitwinkel), positiv = Kissen (Tele).'),
+  f('k1', 'distortion k1', 0, -0.4, 0.4, 0.001, undefined, 'Radial distortion: negative = barrel (wide angle), positive = pincushion (tele).'),
   f('k2', 'distortion k2', 0, -0.4, 0.4, 0.001),
-  f('distSqueeze', 'anamorphic squeeze', 1, 0.5, 2.5, 0.01, undefined, 'Horizontale Streckung der Verzeichnung (anamorphotische Optik).'),
-  f('breathing', 'breathing', 0, 0, 2, 0.01, undefined, 'Wie stark der Bildausschnitt beim Fokussieren pumpt.'),
-  f('focusPull', 'focus pull', 0, -1, 1, 0.01, undefined, 'Fokusweg (animierbar); zusammen mit breathing ergibt das das Pumpen.'),
+  f('distSqueeze', 'anamorphic squeeze', 1, 0.5, 2.5, 0.01, undefined, 'Horizontal stretch of the distortion (anamorphic optics).'),
+  f('breathing', 'breathing', 0, 0, 2, 0.01, undefined, 'How much the framing pumps while focusing.'),
+  f('focusPull', 'focus pull', 0, -1, 1, 0.01, undefined, 'Focus travel (animatable); together with breathing this creates the pumping.'),
   // Aberration
-  f('ca', 'lateral CA', 0, 0, 10, 0.01, 'px@1080', 'Farbquerfehler: Rot/Blau-Versatz in den Ecken.'),
+  f('ca', 'lateral CA', 0, 0, 10, 0.01, 'px@1080', 'Lateral chromatic aberration: red/blue offset in the corners.'),
   f('caAniso', 'CA anisotropy', 1, 0.5, 2.5, 0.01),
-  f('bloom', 'spherical veil', 0, 0, 1.5, 0.01, undefined, 'Sphärische Aberration: weicher Schleier um scharfen Kern (offenblendig, Vintage).'),
+  f('bloom', 'spherical veil', 0, 0, 1.5, 0.01, undefined, 'Spherical aberration: soft haze around a sharp core (wide open, vintage).'),
   f('bloomSize', 'veil size', 8, 1, 60, 0.5, 'px@1080'),
   // Defocus
-  f('defocus', 'defocus', 0, 0, 60, 0.1, 'px@1080', 'Unschärferadius. Mit use depth wird er pro Pixel aus der Tiefe (A) skaliert.'),
-  bool('useDepth', 'use depth (A)', false, 'Tiefenbild am A-Eingang (rot) steuert die Unschärfe: 0 = Fokusebene.'),
+  f('defocus', 'defocus', 0, 0, 60, 0.1, 'px@1080', 'Defocus radius. With use depth it is scaled per pixel by the depth (A).'),
+  bool('useDepth', 'use depth (A)', false, 'Depth image on the A input (red) drives the defocus: 0 = focal plane.'),
   f('focusDepth', 'focus plane', 0.5, 0, 1, 0.001),
   f('depthRange', 'depth of field', 0.3, 0.001, 2, 0.001),
   ...BOKEH_KNOBS,
-  f('fieldCurvature', 'field curvature', 0, 0, 1, 0.01, undefined, 'Bildfeldwölbung: Ränder werden auch ohne Defocus weich.'),
-  f('axialCA', 'axial CA', 0, 0, 0.4, 0.005, undefined, 'Farblängsfehler: rote/blaue Säume an unscharfen Kanten (3× Rechenzeit).'),
-  f('bokehGain', 'bokeh gain', 0.5, 0, 4, 0.01, undefined, 'Hebt Lichter vor dem Defocus an, damit helle Bokeh-Kugeln entstehen.'),
+  f('fieldCurvature', 'field curvature', 0, 0, 1, 0.01, undefined, 'Field curvature: edges go soft even without defocus.'),
+  f('axialCA', 'axial CA', 0, 0, 0.4, 0.005, undefined, 'Axial chromatic aberration: red/blue fringes on defocused edges (3× render time).'),
+  f('bokehGain', 'bokeh gain', 0.5, 0, 4, 0.01, undefined, 'Boosts highlights before the defocus so bright bokeh balls appear.'),
   // Diffusion and halation
-  f('diffusion', 'diffusion', 0, 0, 1.5, 0.01, undefined, 'Diffusionsfilter (Mist): weicher, kontrastärmer, Lichter blühen.'),
+  f('diffusion', 'diffusion', 0, 0, 1.5, 0.01, undefined, 'Diffusion filter (mist): softer, less contrast, highlights bloom.'),
   f('diffusionSize', 'diffusion size', 40, 2, 200, 0.5, 'px@1080'),
   f('blackLift', 'black lift', 0.3, 0, 2, 0.01),
   vec('diffusionTint', 'diffusion tint', [1, 1, 1], 0, 2, 3, 0.01),
-  f('halation', 'halation', 0, 0, 3, 0.01, undefined, 'Rötlicher Lichthof um Spitzlichter (Film).'),
+  f('halation', 'halation', 0, 0, 3, 0.01, undefined, 'Reddish halation around highlights (film).'),
   f('halationSize', 'halation size', 40, 2, 200, 0.5, 'px@1080'),
   f('halationThreshold', 'halation threshold', 0.7, 0, 4, 0.01),
   vec('halationTint', 'halation tint', [1, 0.32, 0.12], 0, 2, 3, 0.01),
   // Flare
   ...flareKnobs(),
   // Dirt
-  f('dirt', 'lens dirt', 0, 0, 1, 0.01, undefined, 'Schmutz und Staub auf der Frontlinse, sichtbar nur im Gegenlicht.'),
+  f('dirt', 'lens dirt', 0, 0, 1, 0.01, undefined, 'Dirt and dust on the front element, visible only against the light.'),
   f('dirtScale', 'dirt scale', 1, 0.3, 3, 0.01),
   int('dirtSeed', 'dirt seed', 1, 0, 999),
   // Vignette
-  f('vignette', 'vignette', 0.25, 0, 1, 0.01, undefined, 'Optische Randabschattung (Stärke in der Ecke).'),
-  f('vignetteFalloff', 'vignette falloff', 0.5, 0.05, 2, 0.01, undefined, 'Klein = nur ganz außen, groß = breiter Verlauf.'),
+  f('vignette', 'vignette', 0.25, 0, 1, 0.01, undefined, 'Optical vignetting (strength in the corner).'),
+  f('vignetteFalloff', 'vignette falloff', 0.5, 0.05, 2, 0.01, undefined, 'Small = only at the very edge, large = wide falloff.'),
   f('vignetteAspect', 'vignette aspect', 1.3, 0.5, 2.5, 0.01),
-  f('mechVignette', 'mechanical vignette', 0, 0, 1, 0.01, undefined, 'Harte Abschattung durch Fassung/Kompendium.'),
+  f('mechVignette', 'mechanical vignette', 0, 0, 1, 0.01, undefined, 'Hard shading from the lens barrel/matte box.'),
   // Sensor
   f('grain', 'grain', 0, 0, 3, 0.01),
   f('grainSize', 'grain size', 1, 0.3, 4, 0.01, 'px@1080'),
   f('noise', 'sensor noise', 0, 0, 2, 0.01),
-  f('debayer', 'debayer softness', 0, 0, 1, 0.01, undefined, 'Leichtes Verschmieren der Farbe wie bei Bayer-Sensoren.'),
+  f('debayer', 'debayer softness', 0, 0, 1, 0.01, undefined, 'Slight color smearing as with Bayer sensors.'),
 ];
 
 export function runLens(ctx: NkContext): FImg {
@@ -514,7 +514,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Lens',
     label: 'Lens',
     cat: 'Lens',
-    description: 'Komplettes Objektiv in einem Node: Verzeichnung, Farbfehler, Defocus mit Blendenform, Diffusion, Halation, Flares, Schmutz, Vignette und Sensor. Presets setzen alle Regler auf einmal.',
+    description: 'A complete lens in one node: distortion, chromatic aberration, defocus with aperture shape, diffusion, halation, flares, dirt, vignette and sensor. Presets set all controls at once.',
     inputs: ['input', 'a'],
     inputLabels: { input: 'Source', a: 'Depth' },
     params: LENS_KNOBS,
@@ -527,7 +527,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'LensDefocus',
     label: 'LensDefocus',
     cat: 'Lens',
-    description: 'Objektiv-Unschärfe mit echter Blendenform (Lamellen, Rundung), Katzenauge, Wirbel, ovalen Anamorph-Bokeh, Bildfeldwölbung und Farblängsfehler. Optional Tiefe am A-Eingang.',
+    description: 'Lens defocus with a real aperture shape (blades, roundness), cat-eye, swirl, oval anamorphic bokeh, field curvature and axial chromatic aberration. Optional depth on the A input.',
     inputs: ['input', 'a'],
     inputLabels: { input: 'Source', a: 'Depth' },
     params: [
@@ -551,7 +551,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'ChromaticAberration',
     label: 'ChromaticAberration',
     cat: 'Lens',
-    description: 'Farbquerfehler: Rot wird nach außen, Blau nach innen versetzt — zum Rand hin stärker.',
+    description: 'Lateral chromatic aberration: red shifts outwards, blue inwards — stronger towards the edge.',
     inputs: ['input'],
     params: [f('ca', 'amount', 2, -20, 20, 0.01, 'px@1080'), f('caAniso', 'anisotropy', 1, 0.5, 2.5, 0.01, undefined, '> 1 = horizontal betont (anamorphotisch).')],
     keywords: ['ca', 'farbsaum', 'fringe', 'aberration', 'prisma'],
@@ -561,7 +561,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Vignette',
     label: 'Vignette',
     cat: 'Lens',
-    description: 'Randabschattung im Linearlicht: weicher optischer Abfall plus harte mechanische Kante.',
+    description: 'Vignetting in linear light: soft optical falloff plus a hard mechanical edge.',
     inputs: ['input'],
     params: [
       f('vignette', 'amount', 0.4, 0, 1, 0.01),
@@ -576,7 +576,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Breathing',
     label: 'Breathing',
     cat: 'Lens',
-    description: 'Fokus-Atmen: der Bildausschnitt zoomt leicht mit dem Fokusweg. focus pull animieren.',
+    description: 'Focus breathing: the framing zooms slightly with focus travel. Animate focus pull.',
     inputs: ['input'],
     params: [f('breathing', 'breathing', 0.5, 0, 2, 0.01), f('focusPull', 'focus pull', 0, -1, 1, 0.01)],
     keywords: ['focus breathing', 'pumpen', 'schärfeverlagerung'],
@@ -589,7 +589,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Halation',
     label: 'Halation',
     cat: 'Lens',
-    description: 'Rot-oranger Lichthof um helle Kanten, wie Licht, das von der Filmunterlage zurückstreut.',
+    description: 'Red-orange halation around bright edges, like light scattering back from the film base.',
     inputs: ['input'],
     params: [
       f('halation', 'amount', 0.8, 0, 3, 0.01),
@@ -604,7 +604,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Diffusion',
     label: 'Diffusion',
     cat: 'Lens',
-    description: 'Diffusionsfilter vor dem Objektiv (Mist/Satin): weniger Kontrast, angehobene Schwärzen, blühende Lichter — energieerhaltend.',
+    description: 'Diffusion filter in front of the lens (mist/satin): less contrast, lifted blacks, blooming highlights — energy-preserving.',
     inputs: ['input'],
     params: [
       f('diffusion', 'amount', 0.4, 0, 1.5, 0.01),
@@ -620,7 +620,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'LensFlare',
     label: 'LensFlare',
     cat: 'Lens',
-    description: 'Flares aus den Lichtern des Bildes: Geisterbilder entlang der optischen Achse, Halo-Ring und anamorphotischer Streifen.',
+    description: 'Flares from the image highlights: ghosts along the optical axis, halo ring and anamorphic streak.',
     inputs: ['input'],
     params: flareKnobs(),
     keywords: ['flare', 'ghost', 'streak', 'anamorph', 'gegenlicht', 'j.j.'],
@@ -630,7 +630,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'AnamorphicStreak',
     label: 'AnamorphicStreak',
     cat: 'Lens',
-    description: 'Nur der horizontale Lichtstreifen anamorphotischer Objektive.',
+    description: 'Just the horizontal light streak of anamorphic lenses.',
     inputs: ['input'],
     params: [
       f('streak', 'amount', 1, 0, 4, 0.01),
@@ -650,7 +650,7 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'LensDirt',
     label: 'LensDirt',
     cat: 'Lens',
-    description: 'Prozeduraler Schmutz und Staub auf der Frontlinse; leuchtet nur dort auf, wo helles Licht darauf fällt.',
+    description: 'Procedural dirt and dust on the front element; lights up only where bright light hits it.',
     inputs: ['input'],
     params: [f('dirt', 'amount', 0.4, 0, 1, 0.01), f('dirtScale', 'scale', 1, 0.3, 3, 0.01), int('dirtSeed', 'seed', 1, 0, 999), f('dirtGlow', 'glow size', 60, 5, 300, 1, 'px@1080')],
     keywords: ['schmutz', 'staub', 'dust', 'smudge', 'gegenlicht'],
@@ -660,12 +660,12 @@ export const LENS_OPS: NkOpDef[] = [
     id: 'Sensor',
     label: 'Sensor',
     cat: 'Lens',
-    description: 'Aufnahme-Finish: Filmkorn (in den Mitteltönen am stärksten), Sensorrauschen (in den Schatten) und Debayer-Weichheit.',
+    description: 'Capture finish: film grain (strongest in the midtones), sensor noise (in the shadows) and debayer softness.',
     inputs: ['input'],
     params: [
       f('grain', 'grain', 0.8, 0, 3, 0.01),
       f('grainSize', 'grain size', 1, 0.3, 4, 0.01, 'px@1080'),
-      f('mono', 'grain monochrome', 0.6, 0, 1, 0.01, undefined, '1 = Korn in allen Kanälen gleich (S/W-artig), 0 = unabhängige Farbschichten.'),
+      f('mono', 'grain monochrome', 0.6, 0, 1, 0.01, undefined, '1 = same grain in all channels (B/W-like), 0 = independent color layers.'),
       f('noise', 'sensor noise', 0.1, 0, 2, 0.01),
       f('debayer', 'debayer softness', 0.2, 0, 1, 0.01),
       int('seed', 'seed', 0, 0, 999),

@@ -616,7 +616,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         </ul>
         <div className="lib-sidebar__label">Sources</div>
         <ul className="lib-sidebar__list" role="list">
-          <li><button type="button" className={`lib-sidebar__item ${collection === 'local' ? 'lib-sidebar__item--active' : ''}`} onClick={() => setCollection('local')}><SearchIcon className="lib-sidebar__icon" /><span className="lib-sidebar__text">Local library · KI-Suche</span></button></li>
+          <li><button type="button" className={`lib-sidebar__item ${collection === 'local' ? 'lib-sidebar__item--active' : ''}`} onClick={() => setCollection('local')}><SearchIcon className="lib-sidebar__icon" /><span className="lib-sidebar__text">Local library · AI search</span></button></li>
           <li><button type="button" className={`lib-sidebar__item ${collection === 'stock' ? 'lib-sidebar__item--active' : ''}`} onClick={() => setCollection('stock')}><SearchIcon className="lib-sidebar__icon" /><span className="lib-sidebar__text">Unsplash stock</span></button></li>
           <li><button type="button" className={`lib-sidebar__item ${collection === 'packs' ? 'lib-sidebar__item--active' : ''}`} onClick={() => setCollection('packs')}><BoxIcon className="lib-sidebar__icon" /><span className="lib-sidebar__text">Asset packs</span><span className="lib-sidebar__count">{assetPacks.length}</span></button></li>
         </ul>

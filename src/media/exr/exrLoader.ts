@@ -38,8 +38,8 @@ const xhrBytes = (url: string) =>
     const xhr = new XMLHttpRequest();
     xhr.open('GET', url);
     xhr.responseType = 'arraybuffer';
-    xhr.onload = () => (xhr.response ? resolve(new Uint8Array(xhr.response as ArrayBuffer)) : reject(new Error('Leere Antwort')));
-    xhr.onerror = () => reject(new Error(`EXR konnte nicht gelesen werden: ${url}`));
+    xhr.onload = () => (xhr.response ? resolve(new Uint8Array(xhr.response as ArrayBuffer)) : reject(new Error('Empty response')));
+    xhr.onerror = () => reject(new Error(`Could not read EXR: ${url}`));
     xhr.send();
   });
 
@@ -63,7 +63,7 @@ export async function loadUrlBytes(url: string): Promise<Uint8Array> {
     return xhrBytes(url);
   }
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`EXR konnte nicht geladen werden (HTTP ${response.status}).`);
+  if (!response.ok) throw new Error(`Could not load EXR (HTTP ${response.status}).`);
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -125,7 +125,7 @@ function createLoaded(url: string, bytes: Uint8Array): LoadedExr {
     },
     previewUrl() {
       preview ??= new Promise<string>((resolve, reject) => {
-        loaded.canvas().toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error('Vorschau konnte nicht erzeugt werden.'))), 'image/png');
+        loaded.canvas().toBlob((blob) => (blob ? resolve(URL.createObjectURL(blob)) : reject(new Error('Could not create the preview.'))), 'image/png');
       });
       return preview;
     },

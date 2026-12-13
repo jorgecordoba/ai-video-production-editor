@@ -162,7 +162,7 @@ export const MAX_SENDS = 5;
 export const MAX_FADE_SEC = 600;
 
 export const STEM_ROLES: StemRole[] = ['dialog', 'music', 'effects', 'ambience'];
-export const STEM_LABELS: Record<StemRole, string> = { dialog: 'Dialog', music: 'Musik', effects: 'Effekte', ambience: 'Atmo' };
+export const STEM_LABELS: Record<StemRole, string> = { dialog: 'Dialogue', music: 'Music', effects: 'Effects', ambience: 'Ambience' };
 export const STEM_BUS_IDS: Record<StemRole, string> = { dialog: 'sub-dialog', music: 'sub-music', effects: 'sub-effects', ambience: 'sub-ambience' };
 
 /* ─── numbers ─── */
@@ -203,33 +203,33 @@ const DIALOGUE_BASE: Omit<DialogueParams, 'preset'> = {
 
 export const DIALOGUE_PRESETS: Record<DialoguePresetId, { label: string; hint: string; params: Omit<DialogueParams, 'preset'> }> = {
   natural: {
-    label: 'Natürlich',
-    hint: 'Leise Aufräumen: wenig Rauschminderung, sanfter EQ, kaum Kompression.',
+    label: 'Natural',
+    hint: 'Gentle clean-up: light noise reduction, soft EQ, hardly any compression.',
     params: { ...DIALOGUE_BASE, denoiseDb: 8, dereverb: 0.15, warmthDb: 0.5, mudDb: -1.5, presenceDb: 1.5, airDb: 1, deessDb: 4, levelerDb: 4, compression: 0.25 },
   },
   cinema: {
-    label: 'Kino (Hollywood)',
-    hint: 'Film-Dialog: sauber, präsent, warm, gleichmäßig. Für −24 LKFS / −27 LUFS Dialog-Mischungen.',
+    label: 'Cinema (Hollywood)',
+    hint: 'Film dialogue: clean, present, warm, even. For −24 LKFS / −27 LUFS dialogue mixes.',
     params: { ...DIALOGUE_BASE, denoiseDb: 14, dereverb: 0.4, hpfHz: 75, warmthDb: 1.5, mudDb: -3, presenceDb: 2.5, airDb: 2.5, deessDb: 6, levelerDb: 6, compression: 0.45 },
   },
   broadcast: {
     label: 'Broadcast / Interview',
-    hint: 'Deutlich und dicht wie im TV-Interview: mehr Präsenz und Kompression.',
+    hint: 'Clear and dense like a TV interview: more presence and compression.',
     params: { ...DIALOGUE_BASE, denoiseDb: 14, dereverb: 0.35, hpfHz: 90, warmthDb: 0.5, mudDb: -3, presenceDb: 3.5, airDb: 2, deessDb: 7, levelerDb: 8, compression: 0.65 },
   },
   podcast: {
-    label: 'Podcast nah',
-    hint: 'Nahe, volle Stimme für Voice-over und Podcast, für −16/−14 LUFS.',
+    label: 'Podcast close-up',
+    hint: 'Close, full voice for voice-over and podcast, for −16/−14 LUFS.',
     params: { ...DIALOGUE_BASE, denoiseDb: 12, dereverb: 0.3, hpfHz: 70, warmthDb: 2.5, mudDb: -2.5, presenceDb: 2, airDb: 3, deessDb: 7, levelerDb: 8, compression: 0.7 },
   },
   rescue: {
-    label: 'Rettung (laute Location)',
-    hint: 'Für verrauschte oder hallige Takes: kräftige Rauschminderung und Enthallung.',
+    label: 'Rescue (noisy location)',
+    hint: 'For noisy or reverberant takes: strong noise reduction and de-reverb.',
     params: { ...DIALOGUE_BASE, denoiseDb: 24, dereverb: 0.75, hpfHz: 110, warmthDb: 0.5, mudDb: -4, presenceDb: 3, airDb: 1, deessDb: 6, levelerDb: 8, compression: 0.55 },
   },
   phone: {
-    label: 'Telefon / Funk (Effekt)',
-    hint: 'Gestalterischer Effekt: schmalbandig wie Telefon oder Funk.',
+    label: 'Phone / radio (effect)',
+    hint: 'Creative effect: narrow-band like a phone or radio.',
     params: { ...DIALOGUE_BASE, denoiseDb: 10, dereverb: 0.2, hpfHz: 400, warmthDb: -6, mudDb: 3, presenceDb: 6, airDb: -12, deessDb: 0, levelerDb: 6, compression: 0.8 },
   },
 };
@@ -241,7 +241,7 @@ export const dialoguePresetParams = (preset: DialoguePresetId): DialogueParams =
 export const LOUDNESS_TARGETS: Array<{ lufs: number; truePeakDb: number; label: string }> = [
   { lufs: -24, truePeakDb: -2, label: '−24 LKFS · Film/TV USA (ATSC A/85)' },
   { lufs: -23, truePeakDb: -1, label: '−23 LUFS · Broadcast EU (EBU R128)' },
-  { lufs: -27, truePeakDb: -2, label: '−27 LUFS · Netflix-Dialogziel (hier als Programm-Loudness gemessen)' },
+  { lufs: -27, truePeakDb: -2, label: '−27 LUFS · Netflix dialogue target (measured here as program loudness)' },
   { lufs: -16, truePeakDb: -1, label: '−16 LUFS · Podcast' },
   { lufs: -14, truePeakDb: -1, label: '−14 LUFS · Streaming (YouTube, Spotify)' },
 ];
@@ -294,7 +294,7 @@ export const defaultBuses = (): BusMix[] => [
     inserts: [],
     outputBusId: MAIN_BUS_ID,
   })),
-  { id: 'aux-reverb', name: 'Hall', kind: 'aux', gainDb: -6, pan: 0, mute: false, solo: false, inserts: [createInsert('delay', 'ins-aux-delay')], outputBusId: MAIN_BUS_ID },
+  { id: 'aux-reverb', name: 'Reverb', kind: 'aux', gainDb: -6, pan: 0, mute: false, solo: false, inserts: [createInsert('delay', 'ins-aux-delay')], outputBusId: MAIN_BUS_ID },
 ];
 
 export const defaultUiState = (): SoundUiState => ({

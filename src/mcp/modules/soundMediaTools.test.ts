@@ -142,7 +142,7 @@ test('every sound media tool has a test case, paid ones are marked and need conf
       assert.ok(CASES[tool.name], `missing test case for ${tool.name}`);
     }
     for (const name of ['sound_generate_voice', 'sound_generate_music', 'sound_generate_sfx', 'sound_stems_separate']) {
-      assert.match(listed.get(name)!.description, /KOSTET CREDITS/);
+      assert.match(listed.get(name)!.description, /COSTS CREDITS/);
       assert.ok(((listed.get(name)!.inputSchema as { required?: string[] }).required ?? []).includes('confirm'), `${name} requires confirm`);
     }
   } finally {
@@ -195,9 +195,9 @@ test('mastering refuses when the environment is not ready; bad sources are repor
     const bad = await mcp.call('sound_stems_separate', { clipId: 'nope', confirm: true });
     assert.equal(bad.ok, false);
     const none = await mcp.call('sound_stems_separate', { confirm: true });
-    assert.match(String(none.message), /Quelle fehlt/);
+    assert.match(String(none.message), /Source missing/);
     const locked = await mcp.call('sound_library_add_to_timeline', { mediaId: 'm1', trackId: 'a2' });
-    assert.match(String(locked.message), /gesperrt/);
+    assert.match(String(locked.message), /locked/);
   } finally {
     mcp.dispose();
   }
@@ -250,7 +250,7 @@ test('sound_stems_separate: a prompt alone selects SAM Audio; no residual on req
     const before = calls.length;
     const empty = await env.mcp.call('sound_stems_separate', { mediaId: 'm1', model: 'sam-audio', prompt: '  ', confirm: true });
     assert.equal(empty.ok, false);
-    assert.match(String(empty.message), /Prompt/);
+    assert.match(String(empty.message), /prompt/i);
     const unconfirmed = await env.mcp.call('sound_stems_separate', { mediaId: 'm1', prompt: 'sfx' });
     assert.match(String(unconfirmed.message), /confirm: true/);
     assert.equal(calls.filter((c, i) => i >= before && c.service === 'sam').length, 0, 'no provider call');
@@ -292,9 +292,9 @@ test('sound_generate_sfx with Mirelo: videoPath, duration capped at 10 s, placeA
     assert.equal((r.placed as Array<{ trackId?: string }>).filter((p) => p.trackId).length, 2);
 
     const noVideo = await env.mcp.call('sound_generate_sfx', { model: 'mirelo', confirm: true });
-    assert.match(String(noVideo.message), /Video/);
+    assert.match(String(noVideo.message), /video/i);
     const audioMedia = await env.mcp.call('sound_generate_sfx', { mediaId: 'm1', confirm: true });
-    assert.match(String(audioMedia.message), /Video/);
+    assert.match(String(audioMedia.message), /video/i);
     const unconfirmed = await env.mcp.call('sound_generate_sfx', { clipId: 'vc' });
     assert.match(String(unconfirmed.message), /confirm: true/);
     const lyriaWithoutPrompt = await env.mcp.call('sound_generate_sfx', { confirm: true });

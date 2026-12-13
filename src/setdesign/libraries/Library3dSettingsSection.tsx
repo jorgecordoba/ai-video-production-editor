@@ -13,7 +13,7 @@ export const openLibrarySettings = () => {
   try { window.dispatchEvent(new CustomEvent(OPEN_LIBRARY_SETTINGS_EVENT, { detail: { section: 'libraries3d' } })); } catch { /* not in a browser */ }
 };
 
-const TYPE_LABEL: Record<string, string> = { model: 'Modelle', hdri: 'HDRIs', texture: 'Texturen' };
+const TYPE_LABEL: Record<string, string> = { model: 'Models', hdri: 'HDRIs', texture: 'Textures' };
 
 const KeyRow: React.FC<{ provider: LibraryProvider; compact: boolean }> = ({ provider, compact }) => {
   const [value, setValue] = useState(() => getLibraryKey(provider));
@@ -28,15 +28,15 @@ const KeyRow: React.FC<{ provider: LibraryProvider; compact: boolean }> = ({ pro
         <div className="sdx-lib-keyrow__head">
           <strong>{provider.label}</strong>
           <span className={`sdx-lib-dot${configured ? ' is-on' : ''}`} />
-          {provider.keyUrl && <a href={provider.keyUrl} target="_blank" rel="noreferrer">Key holen ↗</a>}
+          {provider.keyUrl && <a href={provider.keyUrl} target="_blank" rel="noreferrer">Get a key ↗</a>}
         </div>
         <div style={{ display: 'flex', gap: 4 }}>
           <input className="sdx-input" style={{ flex: 1 }} type="password" autoComplete="off" spellCheck={false} placeholder={provider.keyPlaceholder || provider.keyLabel || 'API key'} value={value}
             onChange={(event) => { setValue(event.target.value); setSaved(false); }}
             onKeyDown={(event) => { event.stopPropagation(); if (event.key === 'Enter') save(); }} />
-          <button type="button" className="sdx-btn" disabled={saved} onClick={save}>Speichern</button>
+          <button type="button" className="sdx-btn" disabled={saved} onClick={save}>Save</button>
         </div>
-        <div className="sdx-note">{provider.keyOnlyForDownload ? 'Suche geht ohne Key, Download braucht ihn. ' : ''}{provider.licenseSummary}</div>
+        <div className="sdx-note">{provider.keyOnlyForDownload ? 'Search works without a key; downloads need one. ' : ''}{provider.licenseSummary}</div>
       </div>
     );
   }

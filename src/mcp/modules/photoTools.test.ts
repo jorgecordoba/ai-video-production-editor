@@ -23,7 +23,7 @@ function fakePhotoPage() {
   let h: History<PhotoDoc> | null = null;
   const calls: Array<{ name: string; args: Record<string, any> }> = [];
   let n = 0;
-  const doc = () => { if (!h) throw new Error('Kein Dokument geöffnet'); return currentState(h); };
+  const doc = () => { if (!h) throw new Error('No document open'); return currentState(h); };
   const apply = (action: Parameters<typeof docReducer>[1], label: string) => { h = commit(h!, docReducer(doc(), action), label, { now: (n += 10000) }); };
   const listed = () => ({ document: describeDoc(doc()), layers: describeLayers(doc()) });
   const log = (name: string, args: Record<string, any>) => calls.push({ name, args });
@@ -40,7 +40,7 @@ function fakePhotoPage() {
       apply({ type: 'add', layer: { ...layer, ...(args.opacity !== undefined ? { opacity: args.opacity } : {}) } }, 'Neue Ebene');
       return { layerId: id, ...listed() };
     },
-    [PHOTO_LIVE.layerRemove]: (args) => { const l = resolveLayer(doc(), args.layerId); apply({ type: 'remove', id: l.id }, 'Ebene löschen'); return listed(); },
+    [PHOTO_LIVE.layerRemove]: (args) => { const l = resolveLayer(doc(), args.layerId); apply({ type: 'remove', id: l.id }, 'Delete layer'); return listed(); },
     [PHOTO_LIVE.layerReorder]: (args: Record<string, any>) => {
       const l = resolveLayer(doc(), args.layerId);
       apply(args.index !== undefined ? { type: 'reorder', id: l.id, toIndex: args.index } : { type: 'step', id: l.id, delta: args.delta }, 'Anordnen');
@@ -59,13 +59,13 @@ function fakePhotoPage() {
     },
     [PHOTO_LIVE.smartFilterAdd]: (args: Record<string, any>) => {
       const l = resolveLayer(doc(), args.layerId);
-      if (l.kind !== 'raster') throw new Error('keine Pixelebene');
+      if (l.kind !== 'raster') throw new Error('not a pixel layer');
       apply({ type: 'update', id: l.id, patch: { fx: [...l.fx, args.instance] } }, 'Smartfilter');
       return { layerId: l.id, instanceId: args.instance.id };
     },
     [PHOTO_LIVE.smartFilterRemove]: (args) => {
       const l = resolveLayer(doc(), args.layerId);
-      if (l.kind !== 'raster') throw new Error('keine Pixelebene');
+      if (l.kind !== 'raster') throw new Error('not a pixel layer');
       apply({ type: 'update', id: l.id, patch: { fx: l.fx.filter((fx) => fx.id !== args.instanceId) } }, 'Smartfilter entfernen');
       return { removed: args.instanceId };
     },
@@ -73,8 +73,8 @@ function fakePhotoPage() {
     [PHOTO_LIVE.selectionSet]: (args) => { log('selection', args); apply({ type: 'selection', selection: args.mode === 'none' ? null : { pixelKey: 'sel', bounds: args.rect ?? { x: 0, y: 0, width: 64, height: 32 } } }, 'Auswahl'); return { selection: describeDoc(doc()).selection }; },
     [PHOTO_LIVE.generativeFill]: (args) => { log('fill', args); return listed(); },
     [PHOTO_LIVE.crop]: (args: Record<string, any>) => { apply({ type: 'crop', rect: args.rect }, 'Freistellen'); return { document: describeDoc(doc()) }; },
-    [PHOTO_LIVE.mergeDown]: (args) => { log('merge', args); const d = doc(); const top = resolveLayer(d, args.layerId); const i = d.layers.indexOf(top); apply({ type: 'replace', ids: [d.layers[i - 1].id, top.id], layer: makeRasterLayer('M', 'Merged', 'px-m', 64, 32) }, 'Auf eine Ebene reduzieren'); return listed(); },
-    [PHOTO_LIVE.flatten]: () => { apply({ type: 'replace', ids: doc().layers.map((l) => l.id), layer: makeRasterLayer('F', 'Hintergrund', 'px-f', 64, 32) }, 'Auf Hintergrundebene reduzieren'); return listed(); },
+    [PHOTO_LIVE.mergeDown]: (args) => { log('merge', args); const d = doc(); const top = resolveLayer(d, args.layerId); const i = d.layers.indexOf(top); apply({ type: 'replace', ids: [d.layers[i - 1].id, top.id], layer: makeRasterLayer('M', 'Merged', 'px-m', 64, 32) }, 'Merge down'); return listed(); },
+    [PHOTO_LIVE.flatten]: () => { apply({ type: 'replace', ids: doc().layers.map((l) => l.id), layer: makeRasterLayer('F', 'Hintergrund', 'px-f', 64, 32) }, 'Flatten image'); return listed(); },
     [PHOTO_LIVE.historyUndo]: (args) => { for (let i = 0; i < Number(args.steps ?? 1); i += 1) h = undo(h!); return { index: h!.index }; },
     [PHOTO_LIVE.historyRedo]: (args) => { for (let i = 0; i < Number(args.steps ?? 1); i += 1) h = redo(h!); return { index: h!.index }; },
     [PHOTO_LIVE.historyJump]: (args) => { h = jumpTo(h!, Number(args.index)); return { index: h!.index }; },
@@ -179,7 +179,7 @@ test('photo tools open the PHOTO page when it is not mounted', async () => {
     page = fakePhotoPage();
     const result = await pending;
     assert.equal(result.ok, false);
-    assert.match(String(result.message), /Kein Dokument/);
+    assert.match(String(result.message), /No document open/);
   } finally {
     mcp.dispose();
     page?.dispose();
