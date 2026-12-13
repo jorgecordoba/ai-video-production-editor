@@ -3185,7 +3185,13 @@ function App() {
                 storageLinks: loadedCollaboration.storageLinks || [],
             });
             setProjectSync({ ...DEFAULT_PROJECT_SYNC, ...project.sync });
-            setProjectSyncStatus(project.journalRestoredCount > 0
+            const recoveredNote = project.recoveredFromBackup
+                ? `project.json could not be read (${project.recoveryReason || 'unknown error'}), so the previous save was opened; changes saved after it are not in it. The unreadable file was kept as project.unreadable.json.`
+                : '';
+            if (recoveredNote) console.warn('[project]', recoveredNote);
+            setProjectSyncStatus(recoveredNote
+                ? { state: 'idle', message: recoveredNote }
+                : project.journalRestoredCount > 0
                 ? { state: 'idle', message: `${project.journalRestoredCount} result${project.journalRestoredCount === 1 ? '' : 's'} delivered after the last save came back from pending-tasks.json. Save the project to keep ${project.journalRestoredCount === 1 ? 'it' : 'them'}.` }
                 : { state: 'idle' });
             resetReferences(project.references || []);

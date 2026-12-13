@@ -31,7 +31,7 @@ import type {
   SceneWallState,
 } from '../types';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
-import { classifyTakeFailure, describeTakeUrl, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
+import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -723,6 +723,8 @@ export type SaveProjectOptions = {
  * every save would download it and write it again.
  */
 const savedTakeFiles = new Map<string, Map<string, string>>();
+/** Windows folders ignore letter case: one registry per folder however it was typed (review 6, L4). */
+const takeRegistryKey = (folder: string) => (/^[A-Za-z]:|^[\\/]{2}[^\\/]/.test(folder) ? folder.replace(/\\/g, '/').toLowerCase() : folder);
 
 const isOnline = () => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine);
 
@@ -744,7 +746,9 @@ export const saveProjectToFolder = async (
       return await fetchAsset(url, api);
     } catch (error) {
       const marker = new ArrayBuffer(0);
-      unreadableMarkers.set(marker, url);
+      // Kept as a file:// URL: the loader reads a plain disk path as relative to the project
+      // folder, so a missing C:\… or /Volumes/… file came back as a broken path (review 6, L3).
+      unreadableMarkers.set(marker, asFileUrl(url));
       unreadableAssets.push({ url, reason: error instanceof Error ? error.message : String(error) });
       return { buffer: marker, mime: '' };
     }
@@ -784,7 +788,7 @@ export const saveProjectToFolder = async (
   };
 
   const takeFolderUrl = toFileUrl(resolvedSaveFolder, '');
-  const takeRegistry = savedTakeFiles.get(resolvedSaveFolder) || new Map<string, string>();
+  const takeRegistry = savedTakeFiles.get(takeRegistryKey(resolvedSaveFolder)) || new Map<string, string>();
   // A file this session wrote may have been deleted or moved outside the app since (review 5,
   // R5-4): forget it, so its take is read and written again (or reported as unreadable) instead of
   // being saved as a path to a file that is gone. A failed check keeps the entry.
@@ -1606,6 +1610,28 @@ export const saveProjectToFolder = async (
     worldGen: snapshot.worldGen,
   };
 
+  // A missing file on a drive that is not connected is not lost: plugging the drive back in brings
+  // it back. The dialog's default was "Remove these takes and save" for it (review 6, L5).
+  if (api.statProjectPath && skippedTakes.some((take) => take.kind === 'permanent')) {
+    const rootPresent = new Map<string, boolean>();
+    for (const take of skippedTakes) {
+      if (take.kind !== 'permanent') continue;
+      const root = fileUrlVolumeRoot(asFileUrl(take.url));
+      if (!root) continue;
+      if (!rootPresent.has(root)) {
+        try {
+          rootPresent.set(root, Boolean((await api.statProjectPath({ folderPath: root, relativePath: '' }))?.exists));
+        } catch {
+          rootPresent.set(root, false);
+        }
+      }
+      if (!rootPresent.get(root)) {
+        take.kind = 'transient';
+        take.reason = `${take.reason} (${root} is not connected)`;
+      }
+    }
+  }
+
   let removedTakes: SkippedTake[] = [];
   if (skippedTakes.length && options.onTakeFailures) {
     const decision = await options.onTakeFailures(skippedTakes);
@@ -1632,10 +1658,31 @@ export const saveProjectToFolder = async (
   });
   const savedProjectFile = unreadablePaths.size ? replaceExactStrings(projectFile, unreadablePaths) : projectFile;
 
-  await api.saveProject({ folderPath, project: savedProjectFile, assets: writtenAssets });
+  try {
+    await api.saveProject({ folderPath, project: savedProjectFile, assets: writtenAssets });
+  } catch (error) {
+    // project.json was not written, but new take files may have been (review 6, L1). Each was
+    // given a path that was free on disk, so a file there with the full size is the one just
+    // written: remember it, or every retry would write the take again under the next number.
+    if (api.statProjectPath && newTakeFiles.length) {
+      const sizeByPath = new Map(writtenAssets.map((asset) => [asset.relativePath, typeof asset.data === 'string' ? -1 : (asset.data as ArrayBuffer).byteLength]));
+      for (const [url, path] of newTakeFiles) {
+        const size = sizeByPath.get(path);
+        if (size === undefined || size < 0) continue;
+        try {
+          const result = await api.statProjectPath({ folderPath: resolvedSaveFolder, relativePath: path });
+          if (result?.exists && result.size === size) takeRegistry.set(url, path);
+        } catch {
+          // Unknown: the take is written again next time.
+        }
+      }
+      savedTakeFiles.set(takeRegistryKey(resolvedSaveFolder), takeRegistry);
+    }
+    throw error;
+  }
   if (newTakeFiles.length) {
     for (const [url, path] of newTakeFiles) if (!unreadablePaths.has(path)) takeRegistry.set(url, path);
-    savedTakeFiles.set(resolvedSaveFolder, takeRegistry);
+    savedTakeFiles.set(takeRegistryKey(resolvedSaveFolder), takeRegistry);
   }
   if (skippedTakes.length) {
     console.warn('[project] saved without takes that could not be read', skippedTakes.map(({ shot, take, label, reason, kind }) => ({ shot, take, label, reason, kind })));
@@ -1655,7 +1702,17 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
     pendingVideoVersions: undefined,
     selectedPendingVideoUrl: undefined,
   };
-  if (!shot.videoVersionPaths?.length && !pending.length) return base;
+  if (!shot.videoVersionPaths?.length && !pending.length) {
+    // A project saved by upstream: the shown take is the file (videoPath), and videoVersions still
+    // lists every take by its original URL, the shown one included. That entry is the file now:
+    // kept as a URL, the first fork save downloaded it again as a second identical take, or listed
+    // it as unreadable once the provider link expired (review 6, L6).
+    const raw = Array.isArray((shot as { videoVersions?: unknown }).videoVersions) ? ((shot as { videoVersions?: unknown[] }).videoVersions as unknown[]).filter((url): url is string => typeof url === 'string' && Boolean(url)) : [];
+    if (!savedUrl || !raw.length) return base;
+    const shown = Number.isInteger(shot.selectedVideoIndex) && shot.selectedVideoIndex! >= 0 && shot.selectedVideoIndex! < raw.length ? shot.selectedVideoIndex! : raw.length - 1;
+    const versions = raw.map((url, index) => (index === shown ? savedUrl : url)).filter((url, index, list) => list.indexOf(url) === index);
+    return { ...base, videoVersions: versions, selectedVideoIndex: versions.indexOf(savedUrl) };
+  }
   const saved = (shot.videoVersionPaths || []).map((path) => resolveAssetUrl(path)).filter((value): value is string => Boolean(value));
   const videoVersions = restorePendingTakes(saved, pending);
   const videoUrl = shot.selectedPendingVideoUrl && videoVersions.includes(shot.selectedPendingVideoUrl) ? shot.selectedPendingVideoUrl : savedUrl;
@@ -1670,7 +1727,7 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project } = (await api.loadProject({ folderPath: resolvedFolderPath })) as { project: ProjectLoadResult };
+  const { project, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath })) as { project: ProjectLoadResult; recoveredFromBackup?: boolean; recoveryReason?: string };
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
     // A URL here is a file the save could not read (kept to retry), or an older project's URL.
@@ -1873,6 +1930,12 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     videoRunwayPendingTasks: withJournal.videoTasks,
     /** Runway tasks found only in the task journal (accepted after the last save). */
     journalTaskCount: withJournal.added,
+    /**
+     * project.json could not be read and the previous save (project.backup.json) was opened
+     * instead; the unreadable file is kept as project.unreadable.json (review 6, L2).
+     */
+    recoveredFromBackup: Boolean(recoveredFromBackup),
+    recoveryReason: recoveryReason || null,
     /** Takes, Library items and tasks put back from results delivered after the last save. */
     journalRestoredCount: delivered.restored,
     /** What of it is still unsaved: the app keeps it in the journal until the next save. */

@@ -207,3 +207,20 @@ test('projectRelativePath: the drive letter case does not count (review 5, R5-4)
   assert.equal(projectRelativePath('file:///C:/Films/Ep1/media/videos/a.mp4', 'file:///c:/Films/Ep1/'), 'media/videos/a.mp4');
   assert.equal(projectRelativePath('file:///D:/Films/Ep1/a.mp4', 'file:///C:/Films/Ep1'), null, 'another drive is another folder');
 });
+
+test('a Windows project folder typed in another letter case is the same folder (review 6, L4)', async () => {
+  const { projectRelativePath: rel } = await import('./shotTakes.ts');
+  assert.equal(rel('file:///C:/users/me/film/media/a.mp4', 'file:///C:/Users/Me/Film'), 'media/a.mp4');
+  assert.equal(rel('file://server/Share/Film/x.png', 'file://SERVER/share/film'), 'x.png');
+  assert.equal(rel('file:///Users/me/film/a.mp4', 'file:///Users/Me/Film'), null, 'POSIX paths keep their case');
+});
+
+test('the drive or volume of a file URL, so a take on an unplugged drive is not called lost (review 6, L5)', async () => {
+  const { fileUrlVolumeRoot } = await import('./shotTakes.ts');
+  assert.equal(fileUrlVolumeRoot('file:///e:/Footage/a.mp4'), 'E:/');
+  assert.equal(fileUrlVolumeRoot('file://nas/media/Film/a.mp4'), '//nas/media/');
+  assert.equal(fileUrlVolumeRoot('file:///Volumes/SSD%20T7/a.mp4'), '/Volumes/SSD T7/');
+  assert.equal(fileUrlVolumeRoot('file:///media/me/Disk/a.mp4'), '/media/me/Disk/');
+  assert.equal(fileUrlVolumeRoot('file:///Users/me/a.mp4'), null);
+  assert.equal(fileUrlVolumeRoot('https://x/a.mp4'), null);
+});

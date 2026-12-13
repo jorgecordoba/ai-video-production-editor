@@ -1855,12 +1855,12 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 
 **Low** (reviewer's findings, to verify one by one):
 - Save/load:
-  - [ ] L1: a failed project.json write duplicates new media files at each retry (registry updated only after success).
-  - [ ] L2: an unreadable project.json is replaced by the previous save silently (`recoveredFromBackup` dropped by the renderer).
-  - [ ] L3: an unreadable asset with a plain disk path is saved as a relative path.
-  - [ ] L4: the same folder in another letter case copies every file again (beyond the drive letter).
-  - [ ] L5: a `file:` take on an unplugged drive is classed "permanent", so the dialog defaults to "Remove these takes and save".
-  - [ ] L6: upstream projects: the first fork save downloads upstream's raw take URL again as a second identical take, or lists it as unreadable.
+  - [x] L1: a failed project.json write duplicates new media files at each retry (registry updated only after success).
+  - [x] L2: an unreadable project.json is replaced by the previous save silently (`recoveredFromBackup` dropped by the renderer).
+  - [x] L3: an unreadable asset with a plain disk path is saved as a relative path.
+  - [x] L4: the same folder in another letter case copies every file again (beyond the drive letter).
+  - [x] L5: a `file:` take on an unplugged drive is classed "permanent", so the dialog defaults to "Remove these takes and save".
+  - [x] L6: upstream projects: the first fork save downloads upstream's raw take URL again as a second identical take, or lists it as unreadable.
 - Runway:
   - [ ] L7: shots with no frame and no references count as ready on Kling 4.0 and on Seedance/H3/WAN in references mode, so Film all pays text-to-video for them.
   - [ ] L8: Ruby HDR and Runway speech tasks are not tracked, yet their timeout says "use Collect".
@@ -1925,3 +1925,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - Verified the generated override end to end on the fake home: no MCP startup.
 - Not covered: servers defined in managed/system config layers outside config.toml.
 - Tests: agent-utils test rewritten (parser cases, override shape, no servers → no table). npm test: 1558 pass, 81 known failures, 1 skipped; tsc 0 errors.
+
+## R6-L1..L6: save and load (all confirmed by reading, then fixed)
+
+- L1: `saveProjectToFolder` registered new take files only after `api.saveProject` succeeded. New take paths avoid files on disk, so after a failed project.json write (assets already written) every retry wrote the take again under the next number. Now, on failure, each new take path that exists with the full size is registered before the error is rethrown.
+- L2: main's `project:load` now copies the unreadable project.json to `project.unreadable.json` before the backup replaces it, and returns `recoveryReason`. `loadProjectFromFolder` returns `recoveredFromBackup`/`recoveryReason`; App shows it in the project status ("project.json could not be read (…), so the previous save was opened…") and logs it.
+- L3: an unreadable asset is kept in project.json as `asFileUrl(url)`: a plain disk path was read back as project-relative.
+- L4: `projectRelativePath` compares Windows (drive or UNC) folder prefixes ignoring letter case; POSIX paths keep their case. The session take registry is keyed by a lower-cased Windows folder (`takeRegistryKey`).
+- L5: `fileUrlVolumeRoot` (drive letter, UNC share, /Volumes, /media, /run/media, /mnt). A "permanent" failure of a file on a volume whose root does not exist becomes "transient" with "(E:/ is not connected)", so the dialog no longer defaults to removing it.
+- L6: `loadShotTakes`: an upstream record (videoPath, raw `videoVersions`, no `videoVersionPaths`) gets its shown raw entry (`selectedVideoIndex`, else the last) replaced by the saved file, so the first fork save neither downloads it again nor lists it as unreadable.
+- Tests: projectServiceTakes +2 (L1; L2/L3/L5/L6), shotTakes +2 (L4, L5). All new tests fail with the change stashed. npm test: 1562 pass, 81 known failures, 1 skipped; tsc 0 errors.
+- E2E (Electron + CDP): two saves ("first", "second"), project.json corrupted from the shell; load opened "first" with recoveredFromBackup and the JSON error as reason, project.unreadable.json held the broken text, project.json parsed again. Test folder removed.

@@ -304,6 +304,7 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
   const backupPath = projectBackupFilePath(folderPath);
   let project;
   let recoveredFromBackup = false;
+  let recoveryReason;
   try {
     const raw = await fs.readFile(primaryPath, 'utf8');
     project = parseProjectJson(raw, PROJECT_FILE_NAME);
@@ -312,6 +313,9 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
       const backupRaw = await fs.readFile(backupPath, 'utf8');
       project = parseProjectJson(backupRaw, PROJECT_FILE_BACKUP_NAME);
       recoveredFromBackup = true;
+      recoveryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
+      // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
+      await fs.copyFile(primaryPath, path.join(folderPath, 'project.unreadable.json')).catch(() => undefined);
       await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
     } catch (backupError) {
       const primaryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
@@ -347,6 +351,7 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
       references,
     },
     recoveredFromBackup,
+    recoveryReason,
   };
 });
 

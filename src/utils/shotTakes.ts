@@ -129,6 +129,27 @@ export const classifyTakeFailure = (url: string, error: unknown, online = true):
   return 'transient';
 };
 
+/**
+ * The drive or volume a file:// URL is on, as a disk path ("E:/", "//server/share/",
+ * "/Volumes/Disk/", "/media/me/Disk/", "/mnt/disk/", "/run/media/me/Disk/"), or null for
+ * the system disk. A take there that cannot be read may only be on a drive that is unplugged
+ * (review 6, L5): if the drive itself is missing, the take is not lost.
+ */
+export const fileUrlVolumeRoot = (url: string): string | null => {
+  if (!url.startsWith('file:')) return null;
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return null; }
+  const path = decodeURIComponent(parsed.pathname);
+  if (parsed.host) {
+    const share = path.split('/').filter(Boolean)[0];
+    return share ? `//${parsed.host}/${share}/` : null;
+  }
+  const drive = /^\/([A-Za-z]):\//.exec(path);
+  if (drive) return `${drive[1].toUpperCase()}:/`;
+  const mount = /^\/(Volumes\/[^/]+|media\/[^/]+\/[^/]+|run\/media\/[^/]+\/[^/]+|mnt\/[^/]+)\//.exec(path);
+  return mount ? `/${mount[1]}/` : null;
+};
+
 /** Put pending takes back among the saved ones, at their original places. */
 export const restorePendingTakes = (saved: string[], pending?: PendingTake[]) => {
   if (!pending?.length) return saved;
@@ -223,7 +244,12 @@ export const projectRelativePath = (url: string, folderUrl: string): string | nu
   const folder = withUpperDrive(folderUrl);
   const prefix = folder.endsWith('/') ? folder : `${folder}/`;
   url = withUpperDrive(url);
-  if (!url.startsWith('file:') || !url.startsWith(prefix)) return null;
+  if (!url.startsWith('file:')) return null;
+  // Windows paths (a drive or a UNC share) ignore letter case: "C:/Users/Me/Film" and
+  // "C:/users/me/film" are one folder, and its files must not be copied again (review 6, L4).
+  const caseInsensitive = /^file:\/\/\/[A-Z](:|%3A)/i.test(prefix) || /^file:\/\/[^/]/.test(prefix);
+  const head = url.slice(0, prefix.length);
+  if (caseInsensitive ? head.toLowerCase() !== prefix.toLowerCase() : head !== prefix) return null;
   try {
     // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
     const relative = url.slice(prefix.length).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');

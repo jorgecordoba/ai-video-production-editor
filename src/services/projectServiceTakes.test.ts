@@ -594,3 +594,67 @@ test('loading puts back a take delivered after the last save from pending-tasks.
   assert.equal(project.journalRestoredCount, 1);
   assert.equal(project.journalUnsaved.takes.length, 1);
 });
+
+test('a project.json write that fails after the take files were written does not write them again under new numbers (review 6, L1)', async () => {
+  remote.set('https://cdn.example/take.mp4', bytes(7));
+  const api = (globalThis as any).window.electron.project;
+  const realSave = api.saveProject;
+  api.statProjectPath = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => {
+    const data = disk.get(`${folderPath}/${relativePath}`);
+    return data ? { exists: true, size: data.byteLength } : { exists: false };
+  };
+  api.saveProject = async (payload: any) => {
+    for (const asset of payload.assets) {
+      disk.set(`${payload.folderPath}/${asset.relativePath}`, new Uint8Array(asset.data));
+      takeWrites.push(asset.relativePath);
+    }
+    throw new Error('ENOSPC: no space left on device, write project.json');
+  };
+  const shots = [shot({ shot: 1, videoUrl: 'https://cdn.example/take.mp4', videoVersions: ['https://cdn.example/take.mp4'] })];
+  await assert.rejects(saveProjectToFolder('/l1', snapshot(shots)), /ENOSPC/);
+  api.saveProject = realSave;
+  takeWrites = [];
+  await saveProjectToFolder('/l1', snapshot(shots));
+  assert.deepEqual(takeWrites, [], 'the take file from the failed save is used, not written again');
+  assert.equal(saved['/l1'].projectHub.shotPrompts[0].videoVersionPaths.length, 1);
+  assert.equal([...disk.keys()].filter((key) => key.startsWith('/l1/') && key.includes('_video')).length, 1, 'one file for the take');
+});
+
+test('save/load details (review 6, L2, L3, L5, L6)', async () => {
+  const api = (globalThis as any).window.electron.project;
+  // L6: an upstream project keeps the shown take as a file and every take by its original URL.
+  saved['/up'] = { projectHub: { shotPrompts: [{ shot: 1, prompt: 'p', description: 'p', characters: [], environment: null,
+    videoPath: 'media/videos/storyboards/shot_1_video.mp4', videoVersions: ['https://old/take1.mp4', 'https://old/take2.mp4'], selectedVideoIndex: 1 }] } };
+  disk.set('/up/media/videos/storyboards/shot_1_video.mp4', bytes(2));
+  const upstream = (await loadProjectFromFolder('/up')).projectHub!.shotPrompts[0];
+  assert.deepEqual(upstream.videoVersions, ['https://old/take1.mp4', fileUrl('/up', 'media/videos/storyboards/shot_1_video.mp4')]);
+  assert.equal(upstream.selectedVideoIndex, 1);
+  remote.set('https://old/take1.mp4', bytes(1));
+  takeWrites = [];
+  await saveProjectToFolder('/up', snapshot([upstream]));
+  assert.equal(takeWrites.length, 1, 'only the take that is not a file yet is written');
+  assert.equal(fetched.includes('https://old/take2.mp4'), false, 'the shown take is not downloaded again');
+
+  // L2: the previous save was opened because project.json could not be read.
+  const realLoad = api.loadProject;
+  api.loadProject = async (payload: any) => ({ ...(await realLoad(payload)), recoveredFromBackup: true, recoveryReason: 'Unexpected end of JSON input' });
+  const recovered = await loadProjectFromFolder('/up');
+  assert.equal(recovered.recoveredFromBackup, true);
+  assert.match(recovered.recoveryReason || '', /JSON/);
+  api.loadProject = realLoad;
+  assert.equal((await loadProjectFromFolder('/up')).recoveredFromBackup, false);
+
+  // L5: a take on a drive that is not connected stays a "may work later" failure.
+  api.statProjectPath = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+    folderPath === 'E:/' ? { exists: false } : folderPath === 'C:/' ? { exists: true } : { exists: disk.has(`${folderPath}/${relativePath}`) });
+  let failures: any[] = [];
+  await saveProjectToFolder('/l5', snapshot([shot({ shot: 1, videoUrl: 'file:///E:/Footage/a.mp4', videoVersions: ['file:///E:/Footage/a.mp4', 'file:///C:/gone/b.mp4'] })]), undefined, {
+    onTakeFailures: async (list) => { failures = list; return 'keep'; },
+  });
+  assert.deepEqual(failures.map((failure) => failure.kind), ['transient', 'permanent']);
+  assert.match(failures[0].reason, /E:\/ is not connected/);
+
+  // L3: an unreadable asset with a plain disk path is kept as a file URL, not as a relative path.
+  await saveProjectToFolder('/l3', { ...snapshot([]), mediaItems: [{ id: 'm', name: 'x.png', type: 'image', url: 'C:\\Pictures\\x.png', source: 'upload' }] });
+  assert.equal(saved['/l3'].mediaItems[0].path, 'file:///C:/Pictures/x.png');
+});
