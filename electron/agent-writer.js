@@ -14,7 +14,8 @@ const os = require('os');
 const { app, BrowserWindow } = require('electron');
 const agentUtils = require('./agent-utils');
 const { untilRendererResets } = require('./renderer-lifecycle');
-const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, list } = require('./local-agents');
+const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, pathWithExtras, antigravityTextOnlyArgs, list } = require('./local-agents');
+const { deleteCodexThread } = require('./codex-thread-cleanup');
 
 const WRITER_TIMEOUT_MS = 15 * 60 * 1000;
 /** Starting the agent and opening its session; a hung `agy acp` must not hold a queue slot for 15 min. */
@@ -104,6 +105,8 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
   let idleTimer = null;
   try {
     if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
+    // Only flags this agy's own help lists (R5-5).
+    if (id === 'antigravity') connection.extraArgs = await antigravityTextOnlyArgs(binary);
     if (connection.cancelled) throw new Error('cancelled');
     connection.start(cwd);
     const turn = (async () => {
@@ -155,6 +158,11 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
     // on Windows a running process keeps the folder busy (EBUSY/EPERM).
     await connection.stop();
     removeFolder(cwd);
+    // codex-acp saves every thread; a script-writing turn is not a session the user should find in
+    // ~/.codex/sessions or `codex resume`. Deleted in the background once the adapter is gone.
+    if (id === 'codex' && connection.sessionId) {
+      void deleteCodexThread({ binary: connection.codexPath || binary, threadId: connection.sessionId, env: { ...process.env, PATH: pathWithExtras() } });
+    }
   }
 };
 

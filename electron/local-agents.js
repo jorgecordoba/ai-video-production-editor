@@ -60,7 +60,7 @@ const AGENTS = {
     binary: 'agy',
     args: ['acp'],
     loginCommand: 'agy',
-    loginHint: 'Run `agy` in a terminal once and sign in with your Google account.',
+    loginHint: 'Run `agy` in a terminal once and sign in with your Google account (or `agy acp --login` for a personal Google account).',
     writerOnly: true,
   },
 };
@@ -78,6 +78,17 @@ const readVersion = async (binary) => {
   // A probe that hangs is stopped with everything it started (review 4, L7).
   const stdout = await runShortCommand(shell ? `"${binary}"` : binary, ['--version'], { timeoutMs: 8000, shell, env: { ...process.env, PATH: pathWithExtras() } });
   return stdout === null ? null : String(stdout).trim().split('\n')[0];
+};
+
+/** Flags this agy supports for text-only turns, from its own `agy acp --help` (asked once per binary). */
+const antigravityHelp = new Map();
+const antigravityTextOnlyArgs = async (binary) => {
+  if (!binary) return [];
+  if (!antigravityHelp.has(binary)) {
+    const shell = agentUtils.needsShell(binary);
+    antigravityHelp.set(binary, runShortCommand(shell ? `"${binary}"` : binary, ['acp', '--help'], { timeoutMs: 8000, shell, env: { ...process.env, PATH: pathWithExtras() } }));
+  }
+  return agentUtils.antigravityTextOnlyFlags(await antigravityHelp.get(binary));
 };
 
 const resolveAdapter = (agent) => {
@@ -198,7 +209,7 @@ class AcpConnection {
     } else {
       // Native ACP server (Antigravity): run the CLI itself.
       const shell = agentUtils.needsShell(this.binaryPath);
-      this.proc = spawn(shell ? `"${this.binaryPath}"` : this.binaryPath, this.agent.args || [], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell, windowsHide: true, ...treeSpawnOptions() });
+      this.proc = spawn(shell ? `"${this.binaryPath}"` : this.binaryPath, [...(this.agent.args || []), ...(this.extraArgs || [])], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], shell, windowsHide: true, ...treeSpawnOptions() });
     }
     this.proc.stdout.setEncoding('utf8');
     this.proc.stdout.on('data', (chunk) => this.onData(chunk));
@@ -428,5 +439,5 @@ onEvent(broadcast);
 module.exports = {
   list, prompt, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
   // For agent-writer.js (text-only turns on their own short-lived sessions).
-  AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath,
+  AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, pathWithExtras, antigravityTextOnlyArgs,
 };

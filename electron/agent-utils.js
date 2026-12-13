@@ -157,6 +157,24 @@ const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
  * the rejected permission requests, the empty temp folder and no client fs. Reads the read-only
  * sandbox allows (files outside the temp folder) are not prevented.
  */
+/**
+ * Extra `agy acp` flags for a text-only writer turn, taken only from what this agy's own
+ * `agy acp --help` lists (R5-5): an unknown flag would stop an older agy from starting.
+ * - `--sandbox` (documented): terminal sandbox restrictions on, in case a tool call slips through.
+ * - `--disable-telemetry` (documented): no telemetry for these turns.
+ * - `--include-default-customizations=false` (listed by agy's help, not in Google's docs): no
+ *   built-in skills or plugins.
+ */
+const antigravityTextOnlyFlags = (helpText) => {
+  const help = String(helpText || '');
+  const has = (flag) => new RegExp(`(^|\\s)${flag}(?![\\w-])`, 'm').test(help);
+  return [
+    ...(has('--sandbox') ? ['--sandbox'] : []),
+    ...(has('--disable-telemetry') ? ['--disable-telemetry'] : []),
+    ...(has('--include-default-customizations') ? ['--include-default-customizations=false'] : []),
+  ];
+};
+
 const textOnlySessionParams = (agentId) => {
   // persistSession: false, or every text turn leaves a session transcript in ~/.claude/projects/.
   if (agentId === 'claude-code') return { _meta: { claudeCode: { options: { settingSources: [], strictMcpConfig: true, tools: [], persistSession: false } } } };
@@ -234,4 +252,4 @@ const textOnlyEnv = (agentId, { codexConfigText } = {}) => {
   return { CODEX_CONFIG: JSON.stringify({ ...(Object.keys(servers).length ? { mcp_servers: servers } : {}), web_search: 'disabled' }) };
 };
 
-module.exports = { writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+module.exports = { antigravityTextOnlyFlags, writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

@@ -7,6 +7,7 @@ const fs = require('fs');
 const Module = require('module');
 
 const quitHandlers = [];
+const codexDeletes = [];
 let lastConnection = null;
 let promptBehaviour = 'answer';
 let sessionModes = { currentModeId: 'read-only', availableModes: [{ id: 'read-only' }] };
@@ -48,13 +49,16 @@ class FakeConnection {
 const fakes = {
   electron: { app: { on: (event, handler) => { if (event === 'before-quit') quitHandlers.push(handler); } }, BrowserWindow: { getAllWindows: () => [] } },
   './local-agents': {
-    AGENTS: { fake: { label: 'Fake agent', binary: 'fake' } },
+    AGENTS: { fake: { label: 'Fake agent', binary: 'fake' }, codex: { label: 'Codex', binary: 'codex' }, antigravity: { label: 'Antigravity', binary: 'agy', args: ['acp'] } },
     AcpConnection: FakeConnection,
     findBinary: () => 'fake-binary',
     resolveAdapter: () => null,
     pickCodexPath: async () => null,
     list: () => [],
+    pathWithExtras: () => 'PATH',
+    antigravityTextOnlyArgs: async (binary) => (binary === 'fake-binary' ? ['--sandbox', '--disable-telemetry'] : []),
   },
+  './codex-thread-cleanup': { deleteCodexThread: (args) => { codexDeletes.push(args); return Promise.resolve('deleted'); } },
 };
 const realLoad = Module._load;
 Module._load = function load(request, parent, isMain) {
@@ -139,4 +143,25 @@ test('a reply cut off at the output limit, or refused, is an error, not a finish
     await assert.rejects(writer.writeText({ agent: 'fake', text: 'Write a scene', requestId: 'r-' + reason }), pattern);
   }
   promptBehaviour = 'answer';
+});
+
+test('after a Codex writer turn its saved thread is deleted; other agents are left alone (R5-5)', async () => {
+  promptBehaviour = 'answer';
+  codexDeletes.length = 0;
+  await writer.writeText({ agent: 'fake', text: 'Write a scene', requestId: 'r-fake' });
+  assert.equal(codexDeletes.length, 0);
+  const result = await writer.writeText({ agent: 'codex', text: 'Write a scene', requestId: 'r-codex' });
+  assert.equal(result.text, 'Hello script');
+  assert.equal(codexDeletes.length, 1);
+  assert.equal(codexDeletes[0].threadId, 's1');
+  assert.equal(codexDeletes[0].binary, 'fake-binary');
+  assert.ok(lastConnection.stopped, 'the adapter is stopped before the thread is deleted');
+});
+
+test('an Antigravity writer turn starts with the text-only flags its agy supports (R5-5)', async () => {
+  promptBehaviour = 'answer';
+  await writer.writeText({ agent: 'antigravity', text: 'Write a scene', requestId: 'r-agy' });
+  assert.deepEqual(lastConnection.extraArgs, ['--sandbox', '--disable-telemetry']);
+  await writer.writeText({ agent: 'fake', text: 'Write a scene', requestId: 'r-fake-2' });
+  assert.equal(lastConnection.extraArgs, undefined);
 });

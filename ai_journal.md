@@ -2024,3 +2024,45 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - npm test: 1574 pass, 81 known failures, 1 skipped.
 - tsc: 0 errors.
 - No real agent turns or paid voice calls were made.
+
+## R5-5 rest (done): Codex writer threads are deleted after the turn; Antigravity gets the text-only flags its agy lists
+
+### Codex
+- **Verified:**
+  - codex-acp 2.2.2 (installed) and 2.14.1 (latest, downloaded to the scratchpad, not run) both start `newSession` threads without `ephemeral`, and neither reads any option for it.
+  - ACP `session/delete` only archives the thread (it stays in `archived_sessions`). A real delete only happens when the client declares JetBrains' AIR `sessionIndex` capability, which we must not pretend to have.
+  - Codex 0.174 app-server has `thread/delete`. Probed with a temporary fake `CODEX_HOME` (no auth, no turn):
+    1. `thread/start` gives the rollout path; the file is written lazily.
+    2. `thread/name/set` writes the file.
+    3. A separate, short-lived `codex app-server` with `thread/delete` removes it.
+    4. Deleting again answers "no rollout found".
+- **Fix:**
+  - New `electron/codex-thread-cleanup.js`: `deleteCodexThread({ binary, threadId, env })` spawns `<codex> app-server` and sends `initialize`, `initialized` and `thread/delete`. It resolves to 'deleted', 'missing' or 'failed' and never rejects. It times out after 20 s and stops the process tree. It uses the user's own CLI and login; no token is read.
+  - `agent-writer.writeText` calls it in the background, after the adapter has stopped and the temp folder is gone, for Codex turns with a session id. It uses `connection.codexPath` or the user's binary.
+  - `local-agents` exports `pathWithExtras`.
+- **Real check:** the module, run against the real Codex 0.174 with a fake `CODEX_HOME`, gave 'deleted' (file gone), then 'missing'.
+- **Not run:** a real Codex writer turn (paid/agent turns are off limits). The user's next Codex script turn should leave nothing new in `~/.codex/sessions`.
+
+### Antigravity
+- **Verified:** Google's ACP docs (antigravity.google/docs/cli/acp) document these for `agy acp`:
+  - `--sandbox` (terminal sandbox restrictions);
+  - `--disable-telemetry`;
+  - `--login` (personal Google account sign-in in the terminal).
+
+  Neither `--include-default-customizations` (seen only in third-party copies of `agy acp --help`) nor `disableBuiltInTools` is documented. The docs advise checking `agy acp --help`. `agy` is not installed here.
+- **Fix:**
+  - New `agentUtils.antigravityTextOnlyFlags(helpText)` adds `--sandbox`, `--disable-telemetry` and `--include-default-customizations=false` only when this agy's help lists them, matching whole flag names.
+  - `local-agents.antigravityTextOnlyArgs(binary)` runs `agy acp --help` once per binary (8 s, through `runShortCommand`).
+  - `AcpConnection` appends `extraArgs` for native ACP agents, and `agent-writer` sets them for Antigravity.
+  - The login hint mentions `agy acp --login`.
+  - The `disableBuiltInTools` `_meta` stays; unknown keys are ignored.
+- **Not verified:** a real agy (not installed here).
+
+### Tests
+- New `codex-thread-cleanup.test.js` (2).
+- `agent-writer.test.js` +2 (a Codex turn deletes its thread after stop, other agents don't; Antigravity extra args).
+- `agent-utils.test.js` +1 (help parsing).
+- npm test: 1579 pass, 81 known failures, 1 skipped.
+- tsc: 0 errors.
+- E2E boot: `listWriters` shows Claude Code 2.1.346, Codex 0.174.0, and Antigravity not installed.
+- Probe files removed from the scratchpad.

@@ -164,3 +164,10 @@ test('writerActivity keeps text, thoughts, tool calls and plans; mergeActivity j
   assert.equal(writerActivity({ sessionUpdate: 'agent_message_chunk', content: { type: 'image' } }), null);
   assert.deepEqual(mergeActivity([{ kind: 'text', text: 'a' }, { kind: 'text', text: 'b' }, { kind: 'thought', text: 'c' }, { kind: 'text', text: 'd' }]), [{ kind: 'text', text: 'ab' }, { kind: 'thought', text: 'c' }, { kind: 'text', text: 'd' }]);
 });
+
+test('Antigravity text-only flags come only from what agy acp --help lists (R5-5)', () => {
+  const help = 'Usage:\n  agy acp [flags]\n\nFlags:\n      --agent string\n      --sandbox                 Run with terminal sandbox restrictions enabled\n      --disable-telemetry       Disable telemetry for this server\n      --include-default-customizations   Include built-in skills and plugins (default true)\n';
+  assert.deepEqual(agentUtils.antigravityTextOnlyFlags(help), ['--sandbox', '--disable-telemetry', '--include-default-customizations=false']);
+  assert.deepEqual(agentUtils.antigravityTextOnlyFlags('Flags:\n      --sandboxed-shell\n      --agent string'), [], 'a longer flag name is not a match');
+  assert.deepEqual(agentUtils.antigravityTextOnlyFlags(null), [], 'no help (old agy, probe failed): no extra flags');
+});
