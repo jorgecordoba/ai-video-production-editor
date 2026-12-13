@@ -100,6 +100,8 @@ import logoGrok from '../assets/logos/logo_grok_1772276108537.png';
 import logoSeedream from '../assets/logos/logo_seedream_1772276120681.png';
 import logoBytedance from '../assets/logos/logo_bytedance_1772276133419.png';
 import logoQwen from '../assets/logos/logo_qwen_1772276147335.png';
+import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate } from '../utils/imageModelHosts';
+import { liveImageModelEnv } from '../services/modelAvailability';
 
 interface ImageGenerationWorkspaceProps {
   onAddGeneratedMedia: (item: MediaItem) => void;
@@ -252,6 +254,10 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
 ];
 
 const LOCAL_IMAGE_MODEL_IDS = new Set<ImageModelId>(['flux-3-klein-local', 'qwen-image-21-local', 'qwen-image-21-turbo-local', 'z-image-turbo-local', 'flux-2-klein-4b-local', 'draw-things']);
+
+/** Auto's candidates: cloud models only (local ones may not be downloaded). */
+const autoImageCandidates = (): ImageModelId[] =>
+  MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(id) && isAutoImageCandidate(id));
 
 const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9', '235:100', '239:100'] as const;
 const IMAGE_SIZES = ['1K', '2K', '4K'] as const;
@@ -2435,6 +2441,14 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       return;
     }
     // Local models and MachGen (the user's own key) do not use hosted credits.
+    // Same check as the model picker: stop before billing checks, uploads or requests when the model cannot run.
+    {
+      const blocked = imageModelBlockReason(modelId, liveImageModelEnv({ geminiReplicateFallback: true }), autoImageCandidates());
+      if (blocked) {
+        setStatus(`${MODEL_OPTIONS.find((option) => option.id === modelId)?.label || modelId} cannot run: ${blocked}. Nothing was sent.`);
+        return;
+      }
+    }
     if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && onValidateHostedGeneration) {
       const pricing = IMAGE_MODEL_PRICING[modelId];
       if (pricing) {
@@ -2459,10 +2473,12 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     setStatus('Generating image...');
     try {
       setActiveJobs((prev) => prev.map((job) => (job.id === jobId ? { ...job, status: 'running' } : job)));
-      const hasGeminiKey = Boolean(process.env.API_KEY || localStorage.getItem('gemini_api_key'));
-      const hasReplicateKey = Boolean(localStorage.getItem('replicate_api_key'));
-      const fallbackGeminiFlashToReplicate = modelId === 'gemini-flash' && !hasGeminiKey && hasReplicateKey;
-      const fallbackGeminiProToReplicate = modelId === 'gemini-pro' && !hasGeminiKey && hasReplicateKey;
+      // Same key checks as the picker (hosted proxy included), so picker and dispatch agree.
+      const dispatchEnv = liveImageModelEnv({ geminiReplicateFallback: true });
+      const hasGeminiKey = Boolean(process.env.API_KEY) || dispatchEnv.hasKey('gemini');
+      const hasReplicateKey = dispatchEnv.hasKey('replicate');
+      // Checked inside the gemini-flash / gemini-pro cases, so it also applies when Auto picked them.
+      const geminiFallsBackToReplicate = !hasGeminiKey && hasReplicateKey;
       const tagContext = buildPromptWithCharacterTags(finalPrompt);
       const mergedReferences = [...activeReferences, ...tagContext.refs].filter(
         (ref, index, arr) => arr.findIndex((other) => other.url === ref.url) === index
@@ -2502,8 +2518,12 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           ? effectiveAspectRatio
           : '16:9'
       ) as '21:9' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
-      const autoPick = modelId === 'auto'
-        ? pickImageModel({ prompt: finalPrompt, hasReferences: referenceImages.length > 0 }, MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && id !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(id)), 'seedream-v5-pro-fal')
+      // Auto picks only among cloud models that can run with the saved keys.
+      const autoPool = modelId === 'auto'
+        ? autoImageModelPool(autoImageCandidates(), dispatchEnv, AUTO_IMAGE_FALLBACKS as readonly ImageModelId[])
+        : null;
+      const autoPick = autoPool
+        ? pickImageModel({ prompt: finalPrompt, hasReferences: referenceImages.length > 0 }, autoPool.pool, autoPool.fallback)
         : null;
       const resolvedModelId: ImageModelId = autoPick ? autoPick.model : modelId;
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
@@ -2511,7 +2531,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       const shapedPrompt = adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: referenceImages.length > 0, negatives: negativePrompt.trim() ? [negativePrompt.trim()] : undefined });
       switch (resolvedModelId) {
         case 'gemini-flash':
-          if (fallbackGeminiFlashToReplicate) {
+          if (geminiFallsBackToReplicate) {
             setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
             item = await generateImageWithGemini3ProReplicate(
               shapedPrompt,
@@ -2532,7 +2552,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           }
           break;
         case 'gemini-pro':
-          if (fallbackGeminiProToReplicate) {
+          if (geminiFallsBackToReplicate) {
             setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
             item = await generateImageWithGemini3ProReplicate(
               shapedPrompt,
@@ -2586,7 +2606,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         case 'seedream-v55-fal':
         case 'seedream-v5-pro-fal':
           item = await generateImageWithFalSeedreamV5Pro(shapedPrompt, {
-            version: modelId === 'seedream-v55-fal' ? '5.5' : '5.0-pro',
+            version: resolvedModelId === 'seedream-v55-fal' ? '5.5' : '5.0-pro',
             aspectRatio: qwenMaxAspectRatio,
             resolution: imageSize === '1K' ? '1K' : '2K',
             outputFormat: 'png',
@@ -2595,11 +2615,11 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         case 'seedream-v55-fal-edit':
         case 'seedream-v5-pro-fal-edit':
           if (referenceImages.length === 0) {
-            throw new Error(`${modelId === 'seedream-v55-fal-edit' ? 'Seedream 5.5' : 'Seedream 5.0 Pro'} Edit requires at least one reference image.`);
+            throw new Error(`${resolvedModelId === 'seedream-v55-fal-edit' ? 'Seedream 5.5' : 'Seedream 5.0 Pro'} Edit requires at least one reference image.`);
           }
           {
             const edited = await editImageWithFalSeedreamV5Pro(shapedPrompt, referenceImages.slice(0, 10), {
-              version: modelId === 'seedream-v55-fal-edit' ? '5.5' : '5.0-pro',
+              version: resolvedModelId === 'seedream-v55-fal-edit' ? '5.5' : '5.0-pro',
               aspectRatio: qwenMaxAspectRatio,
               numOutputs: 1,
               outputFormat: 'png',
@@ -2633,10 +2653,10 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           break;
         case 'machgen-flux2-dev':
         case 'machgen-hidream-o1':
-          item = await generateImageWithMachgen(modelId === 'machgen-flux2-dev' ? 'FLUX.2-dev' : 'HiDream-O1-Image', shapedPrompt, {
+          item = await generateImageWithMachgen(resolvedModelId === 'machgen-flux2-dev' ? 'FLUX.2-dev' : 'HiDream-O1-Image', shapedPrompt, {
             aspectRatio: effectiveAspectRatio,
             imageSize: imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K',
-            references: modelId === 'machgen-flux2-dev' && referenceImages.length > 0 ? referenceImages.slice(0, 4) : undefined,
+            references: resolvedModelId === 'machgen-flux2-dev' && referenceImages.length > 0 ? referenceImages.slice(0, 4) : undefined,
           });
           break;
         case 'krea-3-fal':
@@ -2784,8 +2804,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         case 'gpt-image-25-flare-fal':
         case 'gpt-image-25-sunburst-fal':
           item = await generateImageWithFalGptImage25(shapedPrompt, {
-            variant: modelId.includes('sunburst') ? 'sunburst' : 'flare',
-            version: modelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
+            variant: resolvedModelId.includes('sunburst') ? 'sunburst' : 'flare',
+            version: resolvedModelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
             aspectRatio: qwenMaxAspectRatio,
             numOutputs: 1,
             quality: 'high',
@@ -2797,12 +2817,12 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         case 'gpt-image-25-flare-fal-edit':
         case 'gpt-image-25-sunburst-fal-edit':
           if (referenceImages.length === 0) {
-            throw new Error(`${MODEL_OPTIONS.find((m) => m.id === modelId)?.label || 'GPT Image Edit (FAL)'} requires at least one reference image.`);
+            throw new Error(`${MODEL_OPTIONS.find((m) => m.id === resolvedModelId)?.label || 'GPT Image Edit (FAL)'} requires at least one reference image.`);
           }
           {
             const edited = await editImageWithFalGptImage25(shapedPrompt, referenceImages, {
-              variant: modelId.includes('sunburst') ? 'sunburst' : 'flare',
-              version: modelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
+              variant: resolvedModelId.includes('sunburst') ? 'sunburst' : 'flare',
+              version: resolvedModelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
               aspectRatio: qwenMaxAspectRatio,
               numOutputs: 1,
               quality: 'high',
@@ -2817,7 +2837,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         case 'soul-2-hf':
         case 'soul-standard-hf':
         case 'soul-cinema-hf':
-          item = await generateImageWithHiggsfield(modelId, shapedPrompt, { aspectRatio: effectiveAspectRatio, resolution: '1080p' });
+          item = await generateImageWithHiggsfield(resolvedModelId, shapedPrompt, { aspectRatio: effectiveAspectRatio, resolution: '1080p' });
           break;
         case 'gpt-image-1-5':
           item = await generateImageWithGptImage15(shapedPrompt, effectiveAspectRatio as any, referenceImages);
@@ -3539,6 +3559,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           referenceLimits={MODEL_REFERENCE_LIMITS}
                           referenceCount={contextReferences.length}
                           priceHint={modelPriceHint}
+                          hostGroup={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv({ geminiReplicateFallback: true }))}
                         />
                         {selectedModelOption?.goodFor && (
                           <p className="text-[11px] leading-snug text-gray-500" data-automation-id="image-gen.model-description">{selectedModelOption.goodFor}</p>

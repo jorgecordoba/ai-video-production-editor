@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { groupImageModels, type ImageModelOptionLike } from './imageGenModelUtils.ts';
+import { groupImageModels, matchesImageModelQuery, type ImageModelOptionLike } from './imageGenModelUtils.ts';
+import type { GroupedModels, ModelHost } from '../../utils/modelHosts';
 
 export type ImageModelPickerOption = ImageModelOptionLike & { icon?: string };
 
@@ -12,6 +13,11 @@ type Props<T extends ImageModelPickerOption> = {
   referenceCount: number;
   /** Short price hint per model, e.g. "~$0.04" or "local". */
   priceHint?: (id: string) => string | null;
+  /**
+   * Groups by the provider that runs each model and hides providers that cannot run (no key), like
+   * the shared ModelPicker. Without it, models are grouped by family and all are listed.
+   */
+  hostGroup?: (options: readonly T[], selectedId: string) => GroupedModels<T>;
 };
 
 const ModelIcon: React.FC<{ option: ImageModelPickerOption; size: 'sm' | 'md' }> = ({ option, size }) => {
@@ -26,30 +32,41 @@ const ModelIcon: React.FC<{ option: ImageModelPickerOption; size: 'sm' | 'md' }>
 };
 
 /** Searchable, grouped model picker for the Images page. */
-export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint }: Props<T>) {
+export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, hostGroup }: Props<T>) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
+  const [hostFilter, setHostFilter] = useState<ModelHost | 'all'>('all');
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const selected = options.find((option) => option.id === value);
 
-  const groups = useMemo(() => groupImageModels(options, query), [options, query]);
-  const flat = useMemo(() => groups.flatMap((group) => group.models), [groups]);
+  // Not memoised for hostGroup: keys live in localStorage, so every render sees Settings changes.
+  const byHost = hostGroup ? hostGroup(options, value) : null;
+  const activeHost = byHost && hostFilter !== 'all' && byHost.groups.some((group) => group.host === hostFilter) ? hostFilter : 'all';
+  const familyGroups = useMemo(() => groupImageModels(options, query), [options, query]);
+  const groups = byHost
+    ? byHost.groups
+      .filter((group) => activeHost === 'all' || group.host === activeHost)
+      .map((group) => ({ id: group.host, label: group.label, models: group.options.filter((option) => matchesImageModelQuery(option, query)) }))
+      .filter((group) => group.models.length > 0)
+    : familyGroups;
+  const hiddenCount = byHost ? byHost.hidden.reduce((sum, entry) => sum + entry.count, 0) : 0;
+  const flat = groups.flatMap((group) => group.models);
 
   useEffect(() => {
     if (!open) return;
     setHighlight(Math.max(0, flat.findIndex((option) => option.id === value)));
-    const handle = (event: MouseEvent) => {
+    const handle = (event: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
     };
-    document.addEventListener('mousedown', handle);
+    document.addEventListener('pointerdown', handle);
     requestAnimationFrame(() => searchRef.current?.focus());
-    return () => document.removeEventListener('mousedown', handle);
+    return () => document.removeEventListener('pointerdown', handle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => { setHighlight(0); }, [query]);
+  useEffect(() => { setHighlight(0); }, [query, activeHost]);
 
   const choose = (option: T) => {
     onChange(option.id);
@@ -90,6 +107,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
           {selected && <ModelIcon option={selected} size="sm" />}
           <span className="text-gray-100 text-sm font-medium truncate">{selected?.label ?? value}</span>
           {selected && <span className="text-[10px] text-gray-500 truncate">{selected.provider}</span>}
+          {byHost?.selectedUnavailable && <span className="text-[10px] font-bold text-amber-300 whitespace-nowrap" title={byHost.selectedUnavailable.reason}>{byHost.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : '⚠ no key'}</span>}
         </span>
         <span className="flex items-center gap-2 flex-shrink-0">
           {referenceBadge(value)}
@@ -97,22 +115,54 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
         </span>
       </button>
       {open && (
-        <div className="absolute top-full left-0 right-0 mt-2 z-30 app-menu border border-indigo-500/20 rounded-2xl shadow-2xl overflow-hidden">
+        <div
+          className="absolute top-full left-0 right-0 mt-2 z-30 app-menu border border-indigo-500/20 rounded-2xl shadow-2xl overflow-hidden"
+          // Escape also works from the filter chips, not only from the search box.
+          onKeyDown={(event) => { if (event.key === 'Escape' && event.target !== searchRef.current) { event.preventDefault(); setOpen(false); } }}
+        >
           <div className="p-2 border-b border-white/5">
             <input
               ref={searchRef}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               onKeyDown={onKeyDown}
-              placeholder={`Search ${options.length} models… (e.g. "seedream edit", "flux", "local")`}
+              placeholder={`Search ${byHost ? byHost.groups.reduce((sum, group) => sum + group.options.length, 0) : options.length} models… (e.g. "seedream edit", "flux", "local")`}
               className="app-input w-full"
               data-automation-id="image-gen.model-picker.search"
             />
           </div>
+          {byHost && byHost.groups.length > 1 && (
+            <div className="flex flex-wrap gap-1 px-2 pb-2 border-b border-white/5" data-automation-id="image-gen.model-picker.filters">
+              {[{ host: 'all' as const, label: 'All' }, ...byHost.groups.map((group) => ({ host: group.host, label: `${group.label} (${group.options.length})` }))].map((chip) => (
+                <button
+                  key={chip.host}
+                  type="button"
+                  data-host={chip.host}
+                  className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${activeHost === chip.host ? 'bg-indigo-600/40 border-indigo-400/60 text-indigo-100' : 'border-white/10 text-gray-400 hover:text-gray-200'}`}
+                  aria-pressed={activeHost === chip.host}
+                  onClick={() => { setHostFilter(chip.host); searchRef.current?.focus(); }}
+                >
+                  {chip.label}
+                </button>
+              ))}
+            </div>
+          )}
           <div className="max-h-[420px] overflow-y-auto" role="listbox">
-            {groups.length === 0 && <div className="p-4 text-sm text-gray-500">No model matches “{query}”.</div>}
+            {byHost?.selectedUnavailable && (
+              <div data-host="selected">
+                <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-amber-300">Selected, cannot run</div>
+                <div className="px-3 py-2 flex items-start gap-3 text-gray-300" aria-selected="true" role="option">
+                  <ModelIcon option={byHost.selectedUnavailable.option} size="md" />
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm font-medium">{byHost.selectedUnavailable.option.label}</div>
+                    <div className="text-[11px] text-amber-300">{byHost.selectedUnavailable.reason}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+            {groups.length === 0 && <div className="p-4 text-sm text-gray-500">{query.trim() ? <>No model matches “{query}”.</> : 'No model can run: add an API key in Settings → API keys.'}</div>}
             {groups.map((group) => (
-              <div key={group.id}>
+              <div key={group.id} data-host={group.id}>
                 <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-gray-500">{group.label}</div>
                 {group.models.map((option) => {
                   const index = flat.indexOf(option);
@@ -144,6 +194,12 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
               </div>
             ))}
           </div>
+          {byHost && (hiddenCount > 0 || byHost.routeReasons.length > 0) && (
+            <div className="px-3 py-2 text-[10px] text-gray-500 border-t border-white/5 space-y-0.5" data-automation-id="image-gen.model-picker.hidden">
+              {hiddenCount > 0 && <div>{hiddenCount} model{hiddenCount === 1 ? '' : 's'} hidden: no API key for {byHost.hidden.map((entry) => entry.label).join(', ')}. Add keys in Settings → API keys.</div>}
+              {byHost.routeReasons.map((reason) => <div key={reason}>Hidden: {reason}.</div>)}
+            </div>
+          )}
         </div>
       )}
     </div>

@@ -5,7 +5,11 @@ import { generateVideoWithVeo } from '../services/geminiService';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
-import { RunwayDraftEnhanceButton, RunwayModelOptGroup, RunwayModelOptions } from '../components/RunwayVideoControls';
+import { RunwayDraftEnhanceButton, RunwayModelOptions } from '../components/RunwayVideoControls';
+import { ModelPicker, type ModelPickerOption } from '../components/ModelPicker';
+import { liveModelEnv } from '../services/modelAvailability';
+import { autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, VIDEO_WORKSPACE_RANKING_IDS } from '../utils/videoModelHosts';
+import type { ModelEnv } from '../utils/modelHosts';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import {
   generateVideoWithSeedance,
@@ -52,8 +56,18 @@ import { videoSizeForAspect } from '../services/localWorkflowFill';
 import { generateCatalogVideo } from '../services/videoCatalogRouter';
 import { getFalVideoCatalogEntry } from '../services/falVideoCatalog';
 
-/** Auto never picks a local model: it may not be downloaded. */
-const option_isCloud = (id: string) => !id.endsWith('-local') && !isRunwayVideoModel(id);
+/**
+ * Auto never picks a local model (it may not be downloaded), a Runway model (Gen-4.5 refuses long
+ * prompts), or Motion Control (it needs a motion reference video).
+ */
+const option_isCloud = (id: string) => !id.endsWith('-local') && !isRunwayVideoModel(id) && id !== 'kling-motion';
+
+/** Auto's fallbacks here, in order; without a start frame the text-to-video model comes first. */
+const autoVideoFallbacksHere = (hasStartFrame: boolean): VideoModelId[] =>
+  hasStartFrame ? ['seedance-25-i2v-fal', 'seedance-25-t2v-fal'] : ['seedance-25-t2v-fal', 'seedance-25-i2v-fal'];
+
+/** Auto's candidates: every cloud model in the list (MODEL_OPTIONS is defined below; called at run time). */
+const autoVideoCandidates = (): VideoModelId[] => MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && option_isCloud(id));
 
 /** Video workspace ids for the models served by MachGen. */
 const MACHGEN_VIDEO_IDS: Partial<Record<VideoModelId, MachgenVideoModelId>> = {
@@ -162,6 +176,48 @@ type GenerationReadinessItem = {
   state: 'ready' | 'needed' | 'optional';
 };
 
+/**
+ * The Video Engine picker's entries, with the labels the old select used. Grouped by the provider
+ * that runs each model and filtered by API key (ModelPicker + groupVideoModels). Models without an
+ * entry here (FLUX.3 Video, Wan 3.0, some MachGen and the local ones) stay reachable as before:
+ * through Auto, saved settings or agents.
+ */
+const VIDEO_ENGINE_ENTRIES: Array<[VideoModelId, string]> = [
+  ['veo-fast', "Veo 3.1 Fast"],
+  ['veo', "Veo 3.1 (HQ)"],
+  ['grok-video', "Grok Imagine Video"],
+  ['grok-imagine-i2v-fal', "Grok Imagine I2V (FAL)"],
+  ['happy-horse-t2v-fal', "Happy Horse 1.0 T2V"],
+  ['happy-horse-i2v-fal', "Happy Horse 1.0 I2V"],
+  ['wan-v27-t2v-fal', "WAN 2.7 T2V"],
+  ['wan-v27-i2v-fal', "WAN 2.7 I2V"],
+  ['kling-26', "Kling 2.6"],
+  ['kling-25', "Kling 2.5 Turbo"],
+  ['kling-o3-pro-fal', "Kling O3 Pro (FAL)"],
+  ['kling-v3-pro-i2v-fal', "Kling v3 Pro I2V (FAL)"],
+  ['kling-v3-pro-t2v-fal', "Kling v3 Pro T2V (FAL)"],
+  ['kling-motion', "Kling 2.6 Motion Control"],
+  ['magi-2', "MAGI-2 1080p \u00b7 $0.08/s (Sand AI / WaveSpeed)"],
+  ['machgen-minimax-h3-turbo', "MiniMax H3 Turbo (MachGen)"],
+  ['machgen-minimax-h3', "MiniMax H3 (MachGen)"],
+  ['minimax-h3-fal', "MiniMax H3 (FAL)"],
+  ['hailuo-2.3-fal', "MiniMax Hailuo 2.3 (FAL)"],
+  ['seedance', "Seedance 1.5 Pro"],
+  ['seedance-2-fal', "Seedance 2.0 I2V (FAL)"],
+  ['seedance-2-omni-fal', "Seedance 2.0 Omni (FAL)"],
+  ['seedance-25-t2v-fal', "Seedance 2.5 T2V (FAL)"],
+  ['seedance-25-i2v-fal', "Seedance 2.5 I2V (FAL)"],
+  ['seedance-25-ref-fal', "Seedance 2.5 Omni (FAL)"],
+  ['wan-i2v', "Wan 2.2 I2V Fast"],
+  ['pixverse-c1-ref-fal', "PixVerse C1 Reference (FAL)"],
+  ['aurora-fal', "Creatify Aurora (Avatar)"],
+  ['ltx', "LTX 2 Fast"],
+  ['ltx-23-fast', "LTX 2.3 Fast"],
+  ['ltx-23-pro', "LTX 2.3 Pro"],
+  ['ltx-audio', "LTX Audio-to-Video"],
+  ['p-video', "P-Video"],
+];
+
 const REQUIRED_GUIDE_READINESS_LABELS = new Set(['Start frame', 'Reference', 'Motion ref', 'Ref video', 'Audio']);
 
 const MODEL_OPTIONS: ModelOption[] = [
@@ -211,6 +267,22 @@ const MODEL_OPTIONS: ModelOption[] = [
   { id: 'ltx-audio', label: 'LTX Audio-to-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true, requiresAudio: true },
   { id: 'p-video', label: 'P-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true },
 ];
+
+const VIDEO_ENGINE_OPTIONS: ModelPickerOption[] = [
+  { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', badge: '✨ Auto' },
+  ...RUNWAY_MODEL_OPTIONS.map((option) => ({ id: option.id, label: option.label, provider: option.provider, goodFor: option.hint })),
+  ...VIDEO_ENGINE_ENTRIES.filter(([id]) => !isRunwayVideoModel(id)).map(([id, label]) => ({ id, label, provider: MODEL_OPTIONS.find((option) => option.id === id)?.provider || '' })),
+];
+
+/**
+ * The engine list, plus the current model when it is not in it (a saved preference or an agent can
+ * set one of the models the list leaves out): it then shows with its label and any "cannot run" note.
+ */
+const videoEngineOptionsFor = (current: VideoModelId): ModelPickerOption[] => {
+  if (VIDEO_ENGINE_OPTIONS.some((option) => option.id === current)) return VIDEO_ENGINE_OPTIONS;
+  const extra = MODEL_OPTIONS.find((option) => option.id === current);
+  return extra ? [...VIDEO_ENGINE_OPTIONS, { id: extra.id, label: extra.label, provider: extra.provider }] : VIDEO_ENGINE_OPTIONS;
+};
 
 const isSeedanceI2V = (modelId: VideoModelId) => modelId === 'seedance-2-fal' || modelId === 'seedance-25-i2v-fal';
 const isSeedanceOmni = (modelId: VideoModelId) => modelId === 'seedance-2-omni-fal' || modelId === 'seedance-25-ref-fal';
@@ -612,6 +684,20 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [pVideoPromptUpsampling, setPVideoPromptUpsampling] = useState<boolean>(true);
   const [seedanceGenerateAudio, setSeedanceGenerateAudio] = useState<boolean>(true);
   const [seedanceResolution, setSeedanceResolution] = useState<SeedanceResolution>('720p');
+  // Seedance 2.5 in 4K always runs on BytePlus (falAiService: shouldUseBytePlus({ needs4k })).
+  // Applied only when checking a run of Seedance 2.5 (or Auto, which may pick it), never in the
+  // picker: there a stale 4K would hide every Seedance 2.5 model with no resolution control left.
+  // Seedance 2.5 Omni with a video or audio reference always runs on fal: BytePlus takes those only
+  // as hosted URLs (falAiService.generateVideoWithFalSeedance25Reference).
+  const runHostEnv = (runModelId: VideoModelId): ModelEnv => {
+    const env = liveModelEnv();
+    if (runModelId === 'seedance-25-ref-fal' && (motionReferenceFile || motionReferenceUrl || audioFile)) {
+      return { ...env, byteDanceOnBytePlus: () => false };
+    }
+    return seedanceResolution === '4k' && (runModelId === 'auto' || isSeedance25(runModelId))
+      ? { ...env, byteDanceOnBytePlus: () => true }
+      : env;
+  };
   const [seedanceOmniGenerateAudio, setSeedanceOmniGenerateAudio] = useState<boolean>(true);
   const [pixverseGenerateAudio, setPixverseGenerateAudio] = useState<boolean>(false);
   const [klingGenerateAudio, setKlingGenerateAudio] = useState<boolean>(true);
@@ -1015,6 +1101,24 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus('Add your Runway API key in Settings.');
       return;
     }
+    // Same check as the Video Engine picker: stop before anything is sent when the model cannot run.
+    {
+      const modelEnv = runHostEnv(modelId);
+      if (modelId === 'auto') {
+        try {
+          autoVideoModelPool(autoVideoCandidates(), modelEnv, autoVideoFallbacksHere(true));
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : String(error));
+          return;
+        }
+      } else {
+        const host = resolveVideoModelHost(modelId, modelEnv);
+        if (!host.available) {
+          setStatus(`${MODEL_OPTIONS.find((option) => option.id === modelId)?.label || modelId} cannot run: ${host.reason}. Nothing was sent.`);
+          return;
+        }
+      }
+    }
     if (billingMode === 'hosted' && !isRunwayVideoModel(modelId) && !MACHGEN_VIDEO_IDS[modelId] && onValidateHostedGeneration) {
       const pricing = VIDEO_MODEL_PRICING[modelId];
       if (pricing) {
@@ -1173,13 +1277,19 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       const veoStartReference = reference || veoElementReferences[0];
 
       let item: MediaItem;
-      const autoPick = modelId === 'auto'
-        ? pickVideoModel({
+      // Auto picks only cloud models that can run with the saved keys (see autoVideoModelPool).
+      const autoHasStartFrame = Boolean(reference || seedanceStoryboardReference);
+      const autoPool = modelId === 'auto'
+        ? autoVideoModelPool(autoVideoCandidates(), runHostEnv('auto'), autoVideoFallbacksHere(autoHasStartFrame))
+        : null;
+      // The ranking knows models by their Filming ids; pickWithRankingIds translates.
+      const autoPick = autoPool
+        ? pickWithRankingIds(autoPool.pool, autoPool.fallback, VIDEO_WORKSPACE_RANKING_IDS, (available, fallback) => pickVideoModel({
           prompt: finalPrompt,
-          hasStartFrame: Boolean(reference || seedanceStoryboardReference),
+          hasStartFrame: autoHasStartFrame,
           referenceCount: storyboardReferencePayloads.length,
           durationSeconds: normalizedDurationSeconds,
-        }, MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && option_isCloud(id)), 'seedance-25-i2v-fal')
+        }, available, fallback))
         : null;
       const resolvedModelId: VideoModelId = autoPick ? autoPick.model : modelId;
       // Per-model shaping happens last, once the model is known (see PromptPreview under the prompt box).
@@ -1825,61 +1935,16 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 </div>
               <div>
                 <label className="text-xs uppercase tracking-[0.12em] text-gray-500">Video Engine</label>
-                <select
-                  value={modelId}
-                  onChange={(event) => setModelId(event.target.value as VideoModelId)}
-                  className="app-select mt-2"
-                >
-                  <option value="auto">✨ Auto (best for the shot)</option>
-                  <RunwayModelOptGroup />
-                  <optgroup label="Google">
-                    <option value="veo-fast">Veo 3.1 Fast</option>
-                    <option value="veo">Veo 3.1 (HQ)</option>
-                  </optgroup>
-                  <optgroup label="xAI / Grok">
-                    <option value="grok-video">Grok Imagine Video</option>
-                    <option value="grok-imagine-i2v-fal">Grok Imagine I2V (FAL)</option>
-                  </optgroup>
-                  <optgroup label="FAL / Alibaba">
-                    <option value="happy-horse-t2v-fal">Happy Horse 1.0 T2V</option>
-                    <option value="happy-horse-i2v-fal">Happy Horse 1.0 I2V</option>
-                    <option value="wan-v27-t2v-fal">WAN 2.7 T2V</option>
-                    <option value="wan-v27-i2v-fal">WAN 2.7 I2V</option>
-                  </optgroup>
-                  <optgroup label="Kling">
-                    <option value="kling-26">Kling 2.6</option>
-                    <option value="kling-25">Kling 2.5 Turbo</option>
-                    <option value="kling-o3-pro-fal">Kling O3 Pro (FAL)</option>
-                    <option value="kling-v3-pro-i2v-fal">Kling v3 Pro I2V (FAL)</option>
-                    <option value="kling-v3-pro-t2v-fal">Kling v3 Pro T2V (FAL)</option>
-                    <option value="kling-motion">Kling 2.6 Motion Control</option>
-                  </optgroup>
-                  <optgroup label="Sand AI">
-                    <option value="magi-2">MAGI-2 1080p · $0.08/s (Sand AI / WaveSpeed)</option>
-                  </optgroup>
-                  <optgroup label="MiniMax / Hailuo">
-                    <option value="machgen-minimax-h3-turbo">MiniMax H3 Turbo (MachGen)</option>
-                    <option value="machgen-minimax-h3">MiniMax H3 (MachGen)</option>
-                    <option value="minimax-h3-fal">MiniMax H3 (FAL)</option>
-                    <option value="hailuo-2.3-fal">MiniMax Hailuo 2.3 (FAL)</option>
-                  </optgroup>
-                  <optgroup label="Other">
-                    <option value="seedance">Seedance 1.5 Pro</option>
-                    <option value="seedance-2-fal">Seedance 2.0 I2V (FAL)</option>
-                    <option value="seedance-2-omni-fal">Seedance 2.0 Omni (FAL)</option>
-                    <option value="seedance-25-t2v-fal">Seedance 2.5 T2V (FAL)</option>
-                    <option value="seedance-25-i2v-fal">Seedance 2.5 I2V (FAL)</option>
-                    <option value="seedance-25-ref-fal">Seedance 2.5 Omni (FAL)</option>
-                    <option value="wan-i2v">Wan 2.2 I2V Fast</option>
-                    <option value="pixverse-c1-ref-fal">PixVerse C1 Reference (FAL)</option>
-                    <option value="aurora-fal">Creatify Aurora (Avatar)</option>
-                    <option value="ltx">LTX 2 Fast</option>
-                    <option value="ltx-23-fast">LTX 2.3 Fast</option>
-                    <option value="ltx-23-pro">LTX 2.3 Pro</option>
-                    <option value="ltx-audio">LTX Audio-to-Video</option>
-                    <option value="p-video">P-Video</option>
-                  </optgroup>
-                </select>
+                <div className="mt-2">
+                  <ModelPicker
+                    options={videoEngineOptionsFor(modelId)}
+                    value={modelId}
+                    onChange={(id) => setModelId(id as VideoModelId)}
+                    group={(list, selected) => groupVideoModels(list, selected, liveModelEnv(), option_isCloud)}
+                    testId="video-model-picker"
+                    minWidthClass="min-w-0"
+                  />
+                </div>
               </div>
               <RunwayModelOptions runway={runway} />
               <div className="video-model-summary">

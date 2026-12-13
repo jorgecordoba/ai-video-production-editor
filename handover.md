@@ -31,7 +31,11 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
 - **Upstream base:** merge base `d18345d` (upstream 3.4.0); the fork adds 139 commits.
-- **Filming model picker:** grouped by the provider that really runs each model, with filter chips; providers without an API key are hidden (`src/utils/videoModelHosts.ts`, `src/components/filming/VideoModelPicker.tsx`). Auto picks only runnable models, and filming fails before any paid step when the model cannot run.
+- **Model pickers grouped by provider, everywhere:** Filming, Concept, Storyboard, Marketing, the Images and Video workspaces, and the outfit/angle/sheet/clay selects group models by the provider that really runs them and hide providers without an API key.
+  - Host logic: `src/utils/modelHosts.ts` (shared), `videoModelHosts.ts`, `imageModelHosts.ts`; live keys and routes: `src/services/modelAvailability.ts`.
+  - UI: `src/components/ModelPicker.tsx` (dropdown with chips), `HostGroupedSelect.tsx` (native select), `filming/VideoModelPicker.tsx` (wrapper), and the `hostGroup` prop of `imageGen/ImageModelPicker.tsx`.
+  - Auto picks only runnable models everywhere. Generation stops with "… cannot run: reason. Nothing was sent." before any paid step (Filming, Video, Images, Concept, Storyboard, Marketing).
+  - When adding a model id to a workspace, add it to the host sets in `videoModelHosts.ts` / `imageModelHosts.ts`; an unknown id falls back to Replicate (video) or the Gemini route (image).
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
@@ -40,7 +44,11 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. Before releasing, the user is asking for things the app still misses, one at a time. Done: the Filming model picker (already in the release notes). Candidates for the same picker treatment, if the user wants: the Video workspace model select, the Project Hub image model dropdowns (reference, storyboard), the Advanced window's chips.
+1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere (in the release notes). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
+   Known and kept (older bugs, reported to the user):
+   - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
+   - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
+   - Outfits: "same" falls back to Replicate Seedream 4.5 for many models.
 2. The user picks the version (1.0.0-beta.1 advised, or 3.5.0-beta.1). Then, if they want:
    - rename the notes file to the chosen version;
    - make `fork-release.yml` use the notes file (`--notes-file`);

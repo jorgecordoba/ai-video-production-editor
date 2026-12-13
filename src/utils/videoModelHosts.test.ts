@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, groupVideoModels, resolveVideoModelHost, runnableVideoModels, type KeyedHost, type VideoHostEnv } from './videoModelHosts.ts';
+import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, runnableVideoModels, VIDEO_WORKSPACE_RANKING_IDS, type KeyedHost, type VideoHostEnv } from './videoModelHosts.ts';
+import { pickVideoModel } from './modelAutoSelect.ts';
 
 const CATALOG = new Set(['wan-3.0-prime-fal', 'kling-3-fal', 'higgsfield-only']);
 
@@ -9,7 +10,7 @@ const env = (keys: KeyedHost[], extra: Partial<VideoHostEnv> = {}): VideoHostEnv
     googleProvider: 'gemini',
     // Same rule as videoCatalogRouter.resolveCatalogProvider with the "auto" preference.
     catalogHost: (id) => (id === 'higgsfield-only' || id === 'higgsfield-dop-lite' ? 'higgsfield' : keys.includes('fal') || !keys.includes('higgsfield') ? 'fal' : 'higgsfield'),
-    seedance25OnBytePlus: () => keys.includes('byteplus') && !keys.includes('fal'),
+    byteDanceOnBytePlus: () => keys.includes('byteplus') && !keys.includes('fal'),
     magi2Preference: 'auto',
     isRunwayModel: (id) => id.startsWith('runway-'),
     isCatalogModel: (id) => CATALOG.has(id),
@@ -112,4 +113,49 @@ test('with only Runway, Auto falls back to Runway Seedance 2.5, not Gen-4.5 (rev
     const ids = OPTIONS.map((option) => option.id).filter((id) => id !== 'auto');
     assert.equal(autoVideoModelPool(ids, env(['runway']), AUTO_VIDEO_FALLBACKS).fallback, 'runway-seedance25');
     assert.equal(autoVideoModelPool(ids, env(['fal', 'runway']), AUTO_VIDEO_FALLBACKS).fallback, 'seedance-2.5-i2v-fal');
+});
+
+test('Video workspace ids follow the same routing as their Filming twins', () => {
+    const e = env(['fal', 'replicate', 'machgen', 'xai']);
+    const hostOf = (id: string, en = e) => { const r = resolveVideoModelHost(id, en); return r.available ? r.host : `-${r.host}`; };
+    assert.equal(hostOf('veo'), '-replicate', 'Veo needs the Replicate route');
+    assert.equal(hostOf('veo-fast', env(['replicate'], { googleProvider: 'replicate' })), 'replicate');
+    assert.equal(hostOf('grok-video'), 'xai');
+    assert.equal(hostOf('kling-26'), 'replicate');
+    assert.equal(hostOf('ltx-audio'), 'replicate');
+    assert.equal(hostOf('happy-horse-t2v-fal'), 'fal');
+    assert.equal(hostOf('seedance-25-ref-fal', env(['byteplus'])), 'byteplus');
+    assert.equal(hostOf('machgen-minimax-h3'), 'machgen');
+    assert.equal(hostOf('machgen-minimax-h3', env(['fal'])), '-machgen');
+    assert.equal(hostOf('ltx-23-local', env([])), 'local');
+});
+
+test('Video workspace Auto: the ranking finds workspace ids, so a text-only shot gets text-to-video', () => {
+    const pool = ['seedance-25-i2v-fal', 'seedance-25-t2v-fal', 'machgen-minimax-h3'] as const;
+    const pick = (hasStartFrame: boolean) => pickWithRankingIds(pool, 'seedance-25-i2v-fal', VIDEO_WORKSPACE_RANKING_IDS, (available, fallback) =>
+        pickVideoModel({ prompt: 'a car drives through the desert at sunset', hasStartFrame }, available, fallback));
+    assert.equal(pick(false).model, 'seedance-25-t2v-fal');
+    assert.equal(pick(true).model, 'seedance-25-i2v-fal');
+    // Ids without an alias pass through; an unknown pick falls back.
+    const passthrough = pickWithRankingIds(['x', 'y'] as const, 'y', {}, () => ({ model: 'x', reason: 'r' }));
+    assert.equal(passthrough.model, 'x');
+});
+
+test('Auto in the picker counts only the models Auto may pick (Video workspace leaves Runway out)', () => {
+    const options = [
+        { id: 'auto', label: 'Auto', provider: 'Studio' },
+        { id: 'runway-gen45', label: 'Gen-4.5', provider: 'Runway' },
+    ];
+    const runwayOnly = env(['runway'], { isRunwayModel: (id) => id.startsWith('runway-') });
+    assert.equal(groupVideoModels(options, 'auto', runwayOnly).selectedUnavailable, null, 'Filming: Runway counts');
+    assert.equal(groupVideoModels(options, 'auto', runwayOnly, (id) => !id.startsWith('runway-')).selectedUnavailable?.option.id, 'auto');
+});
+
+test('Seedance 2.5 in 4K needs BytePlus even when ByteDance models are set to fal', () => {
+    const falPreferred = env(['byteplus'], { byteDanceOnBytePlus: () => false });
+    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', falPreferred).available, false);
+    // The Video workspace passes this env when the resolution is 4K.
+    const fourK = { ...falPreferred, byteDanceOnBytePlus: () => true };
+    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', fourK).host, 'byteplus');
+    assert.equal(resolveVideoModelHost('seedance-25-i2v-fal', fourK).available, true);
 });

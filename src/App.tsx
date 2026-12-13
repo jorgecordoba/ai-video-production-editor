@@ -915,6 +915,9 @@ const hasAnyLocalApiKey = () => {
         localStorage.getItem('sandai_api_key') ||
         localStorage.getItem('runway_api_key') ||
         localStorage.getItem('wavespeed_api_key') ||
+        // The model pickers count these providers too (BytePlus runs Seedance/Seedream, Higgsfield runs Soul).
+        localStorage.getItem('byteplus_api_key') ||
+        localStorage.getItem('higgsfield_api_key') ||
         localStorage.getItem('unsplash_access_key')
     );
 };

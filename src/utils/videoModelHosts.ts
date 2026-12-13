@@ -4,94 +4,59 @@
  * Replicate, "FAL" for a catalog model that may run on Higgsfield); this module follows the real
  * request routing in ProjectHubWorkspace.renderVideoAttempt and the services it calls.
  *
- * Pure: the live key and preference lookups are passed in as `VideoHostEnv`
- * (see services/videoModelAvailability.ts), so tests can drive every case.
+ * Grouping and the shared types live in modelHosts.ts; live lookups in services/modelAvailability.ts.
  */
 
-export type VideoHost =
-    | 'studio'
-    | 'runway'
-    | 'fal'
-    | 'replicate'
-    | 'byteplus'
-    | 'higgsfield'
-    | 'xai'
-    | 'sandai'
-    | 'wavespeed';
+import { groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
-export type KeyedHost = Exclude<VideoHost, 'studio'>;
+export type { KeyedHost, PickerOption } from './modelHosts.ts';
+export type VideoHostEnv = ModelEnv;
+export type VideoModelHost = HostResolution;
 
-export const VIDEO_HOST_LABELS: Record<VideoHost, string> = {
-    studio: 'Studio',
-    runway: 'Runway',
-    fal: 'fal',
-    replicate: 'Replicate',
-    byteplus: 'BytePlus',
-    higgsfield: 'Higgsfield',
-    xai: 'xAI',
-    sandai: 'Sand AI',
-    wavespeed: 'WaveSpeedAI',
-};
+// Filming (ProjectHubWorkspace.renderVideoAttempt) and the Video workspace (VideoGenerationWorkspace's
+// generate switch) name the same models differently; both sets of ids are listed.
 
-/** Order of the groups in the picker. */
-export const VIDEO_HOST_ORDER: VideoHost[] = ['studio', 'runway', 'fal', 'replicate', 'byteplus', 'higgsfield', 'xai', 'sandai', 'wavespeed'];
-
-export type VideoHostEnv = {
-    /** A usable key for the host: the user's own key, or (browser build) the hosted BYOK proxy. */
-    hasKey: (host: KeyedHost) => boolean;
-    /** Settings → "Run Google models via": Veo runs only through Replicate (Gemini API Veo is shut down). */
-    googleProvider: string;
-    /** Host of a fal-catalog / Higgsfield model (videoCatalogRouter.resolveCatalogProvider). */
-    catalogHost: (modelId: string) => 'fal' | 'higgsfield';
-    /** Whether Seedance 2.5 goes to BytePlus (byteplusService.shouldUseBytePlus). */
-    seedance25OnBytePlus: () => boolean;
-    /** MAGI-2 host preference (magi2Service.getMagi2HostPreference). */
-    magi2Preference: 'auto' | 'sandai' | 'wavespeed';
-    isRunwayModel: (modelId: string) => boolean;
-    isCatalogModel: (modelId: string) => boolean;
-};
-
-/** Filming models served by replicateService (the Kling, Wan and Seedance 1.5 ids are labelled "Bytedance"). */
+/** Models served by replicateService (the Kling, Wan and Seedance 1.5 ids are labelled "Bytedance"). */
 const REPLICATE_MODELS = new Set([
     'seedance-1.5-pro', 'wan-2.2-i2v-fast', 'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro',
     'ltx-2-fast', 'ltx-2.3-fast', 'ltx-2.3-pro', 'ltx-audio-to-video', 'p-video',
+    // Video workspace
+    'seedance', 'wan-i2v', 'kling-26', 'kling-25', 'kling-motion', 'ltx', 'ltx-23-fast', 'ltx-23-pro', 'ltx-audio',
 ]);
 
+/** Video workspace ids served by MachGen (machgenService). */
+const MACHGEN_MODELS = new Set(['machgen-minimax-h3-turbo', 'machgen-minimax-h3', 'machgen-ltx-23-pro', 'machgen-vidu-q3-turbo', 'machgen-wan22-a14b']);
+
+/** Video workspace ids run by local ComfyUI: no key; they need the model downloaded. */
+const LOCAL_MODELS = new Set(['wan-22-5b-local', 'ltx-23-local', 'ltx-25-local']);
+
 /** Seedance 2.5 ids whose fal functions hand the request to BytePlus when BytePlus is chosen. */
-const SEEDANCE_25_MODELS = new Set(['seedance-2.5-i2v-fal', 'seedance-2.5-t2v-fal', 'seedance-2.5-omni-fal']);
+const SEEDANCE_25_MODELS = new Set(['seedance-2.5-i2v-fal', 'seedance-2.5-t2v-fal', 'seedance-2.5-omni-fal', 'seedance-25-t2v-fal', 'seedance-25-i2v-fal', 'seedance-25-ref-fal']);
 
 /** fal-only ids with their own request in renderVideoAttempt. */
 const FAL_MODELS = new Set([
     'seedance-2.0-fal', 'seedance-2.0-omni-fal', 'minimax-h3-reference-fal', 'wan-2.7-t2v-fal', 'wan-2.7-i2v-fal',
     'pixverse-c1-reference-fal', 'grok-imagine-i2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal',
     'kling-v3-pro-t2v-fal', 'aurora-fal',
+    // Video workspace
+    'seedance-2-fal', 'seedance-2-omni-fal', 'wan-v27-t2v-fal', 'wan-v27-i2v-fal', 'wan-30-t2v-fal', 'wan-30-i2v-fal',
+    'flux-3-t2v-fal', 'flux-3-i2v-fal', 'happy-horse-t2v-fal', 'happy-horse-i2v-fal', 'pixverse-c1-ref-fal',
 ]);
-
-export type VideoModelHost = {
-    host: VideoHost;
-    available: boolean;
-    /** Why it cannot run, when `available` is false. */
-    reason?: string;
-    /** 'route': a key may exist, but a setting sends the model where it cannot run (Veo on the Gemini API). */
-    blockedBy?: 'key' | 'route';
-};
-
-const needsKey = (host: KeyedHost, env: VideoHostEnv): VideoModelHost => (env.hasKey(host)
-    ? { host, available: true }
-    : { host, available: false, reason: `Needs a ${VIDEO_HOST_LABELS[host]} API key`, blockedBy: 'key' });
 
 export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost => {
     if (modelId === 'auto') return { host: 'studio', available: true };
     if (env.isRunwayModel(modelId)) return needsKey('runway', env);
-    if (/^veo-\d/.test(modelId)) {
+    if (/^veo-\d/.test(modelId) || modelId === 'veo' || modelId === 'veo-fast') {
         if (env.googleProvider !== 'replicate') {
             return { host: 'replicate', available: false, reason: 'Veo runs only with "Run Google models via: Replicate" (Settings → API keys)', blockedBy: 'route' };
         }
         return needsKey('replicate', env);
     }
-    if (modelId === 'grok-imagine-video') return needsKey('xai', env);
+    if (modelId === 'grok-imagine-video' || modelId === 'grok-video') return needsKey('xai', env);
+    if (MACHGEN_MODELS.has(modelId)) return needsKey('machgen', env);
+    if (LOCAL_MODELS.has(modelId)) return { host: 'local', available: true };
     if (REPLICATE_MODELS.has(modelId)) return needsKey('replicate', env);
-    if (SEEDANCE_25_MODELS.has(modelId)) return needsKey(env.seedance25OnBytePlus() ? 'byteplus' : 'fal', env);
+    if (SEEDANCE_25_MODELS.has(modelId)) return needsKey(env.byteDanceOnBytePlus() ? 'byteplus' : 'fal', env);
     if (FAL_MODELS.has(modelId)) return needsKey('fal', env);
     if (modelId === 'magi-2') {
         if (env.magi2Preference !== 'auto') return needsKey(env.magi2Preference, env);
@@ -104,58 +69,14 @@ export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): Video
     return needsKey('replicate', env);
 };
 
-export type PickerOption = { id: string; label: string; provider: string };
 
-export type VideoModelGroup<T extends PickerOption> = {
-    host: VideoHost;
-    label: string;
-    options: T[];
-};
-
-export type GroupedVideoModels<T extends PickerOption> = {
-    /** Groups of runnable models, in VIDEO_HOST_ORDER, empty groups left out. */
-    groups: VideoModelGroup<T>[];
-    /** The selected model when it cannot run (kept visible so the user sees why). */
-    selectedUnavailable: { option: T; reason: string; blockedBy: 'key' | 'route' } | null;
-    /** How many models are hidden for lack of a key, per host label. */
-    hidden: { host: VideoHost; label: string; count: number }[];
-    /** Models hidden by a setting rather than a missing key (Veo while Google models use the Gemini API). */
-    routeBlocked: number;
-};
-
-export const groupVideoModels = <T extends PickerOption>(options: readonly T[], selectedId: string | null | undefined, env: VideoHostEnv): GroupedVideoModels<T> => {
-    const byHost = new Map<VideoHost, T[]>();
-    const hiddenByHost = new Map<VideoHost, number>();
-    let selectedUnavailable: GroupedVideoModels<T>['selectedUnavailable'] = null;
-    let routeBlocked = 0;
-    // Auto can run only if some other model can.
-    const autoRunnable = options.some((option) => option.id !== 'auto' && resolveVideoModelHost(option.id, env).available);
-    for (const option of options) {
-        const resolved: VideoModelHost = option.id === 'auto' && !autoRunnable
-            ? { host: 'studio', available: false, reason: 'No video model has an API key', blockedBy: 'key' }
-            : resolveVideoModelHost(option.id, env);
-        if (!resolved.available) {
-            if (resolved.blockedBy === 'route') routeBlocked += 1;
-            else if (resolved.host !== 'studio') hiddenByHost.set(resolved.host, (hiddenByHost.get(resolved.host) || 0) + 1);
-            if (option.id === selectedId) selectedUnavailable = { option, reason: resolved.reason || 'Needs an API key', blockedBy: resolved.blockedBy || 'key' };
-            continue;
-        }
-        const list = byHost.get(resolved.host) || [];
-        list.push(option);
-        byHost.set(resolved.host, list);
-    }
-    const ordered = (map: Map<VideoHost, unknown>) => VIDEO_HOST_ORDER.filter((host) => map.has(host));
-    return {
-        groups: ordered(byHost).map((host) => ({ host, label: VIDEO_HOST_LABELS[host], options: byHost.get(host) || [] })),
-        selectedUnavailable,
-        hidden: ordered(hiddenByHost).map((host) => ({ host, label: VIDEO_HOST_LABELS[host], count: hiddenByHost.get(host) || 0 })),
-        routeBlocked,
-    };
-};
+/** `isAutoCandidate`: the ids Auto may pick here, so Auto shows as runnable only when one of them is. */
+export const groupVideoModels = <T extends PickerOption>(options: readonly T[], selectedId: string | null | undefined, env: VideoHostEnv, isAutoCandidate?: (id: string) => boolean): GroupedModels<T> =>
+    groupModels(options, selectedId, (id) => resolveVideoModelHost(id, env), { noun: 'video', isAutoCandidate });
 
 /** Model ids Auto may pick: only those that can run now. */
 export const runnableVideoModels = <T extends string>(ids: readonly T[], env: VideoHostEnv): T[] =>
-    ids.filter((id) => resolveVideoModelHost(id, env).available);
+    runnableModels(ids, (id) => resolveVideoModelHost(id, env));
 
 /**
  * Auto's pool and fallback. The pool is the runnable models (minus `exclude`); the fallback is
@@ -177,3 +98,37 @@ export const autoVideoModelPool = <T extends string>(ids: readonly T[], env: Vid
  * Gen-4.5 stops at 1,000 characters).
  */
 export const AUTO_VIDEO_FALLBACKS = ['seedance-2.5-i2v-fal', 'runway-seedance25'] as const;
+
+/**
+ * Auto's ranking (modelAutoSelect.pickVideoModel) uses Filming ids; the Video workspace names the
+ * same models differently. Each workspace id here maps to its ranking id, so the ranking can find it.
+ * Motion Control is left out: it needs a motion reference video.
+ */
+export const VIDEO_WORKSPACE_RANKING_IDS: Readonly<Record<string, string>> = {
+    'seedance-25-i2v-fal': 'seedance-2.5-i2v-fal',
+    'seedance-25-t2v-fal': 'seedance-2.5-t2v-fal',
+    'seedance-25-ref-fal': 'seedance-2.5-omni-fal',
+    'seedance-2-fal': 'seedance-2.0-fal',
+    'seedance-2-omni-fal': 'seedance-2.0-omni-fal',
+    veo: 'veo-3.1-generate-preview',
+    'veo-fast': 'veo-3.1-fast-generate-preview',
+    'wan-v27-i2v-fal': 'wan-2.7-i2v-fal',
+    'wan-v27-t2v-fal': 'wan-2.7-t2v-fal',
+    'pixverse-c1-ref-fal': 'pixverse-c1-reference-fal',
+};
+
+/**
+ * Runs Auto's ranking over workspace ids: translates them to ranking ids, picks, and translates the
+ * pick back. Ids without an alias are passed through unchanged.
+ */
+export const pickWithRankingIds = <T extends string>(
+    pool: readonly T[],
+    fallback: T,
+    aliases: Readonly<Record<string, string>>,
+    pick: (available: readonly string[], fallback: string) => { model: string; reason: string },
+): { model: T; reason: string } => {
+    const toRanking = (id: T) => aliases[id] ?? id;
+    const back = new Map<string, T>(pool.map((id) => [toRanking(id), id]));
+    const result = pick(pool.map(toRanking), toRanking(fallback));
+    return { model: back.get(result.model) ?? fallback, reason: result.reason };
+};

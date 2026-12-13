@@ -189,6 +189,20 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - Runway and MachGen usage on your own key is no longer charged to the hosted balance.
 
 ### App
+
+- **Every model picker is grouped by provider**, like Filming's: Concept, Storyboard, Marketing,
+  the Images and Video workspaces, and the outfit, angle, character-sheet and clay selects. Only
+  providers with an API key are listed; a chosen model that cannot run stays visible with the
+  reason. Auto everywhere picks only models that can run, and generation stops with "Nothing was
+  sent" before any paid step when the chosen model cannot run.
+- Fixes found on the way:
+  - Images workspace, Auto: the model Auto picked now really runs. Before, Seedream 5.5 ran as
+    5.0 Pro, GPT Image 2.6 as 2.5, and MachGen and Higgsfield got the wrong model.
+  - Storyboard: Flux 1.1 Pro and Z-Turbo run on Replicate instead of falling through to Gemini,
+    and Auto's pick drives the Gemini model.
+  - Video workspace, Auto: picks text-to-video when there is no start frame, and never Motion
+    Control.
+  - Marketing: Qwen Image Max Edit (FAL) now runs on fal, not Replicate.
 - **Only one copy of the app runs at a time.** A second launch focuses the open window. This
   fixes settings and keys that seemed lost when several copies ran.
 - After a native alert or confirm dialog on Windows, text fields work again.

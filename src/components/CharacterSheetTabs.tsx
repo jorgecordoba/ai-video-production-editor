@@ -1,7 +1,14 @@
 import React from 'react';
+import { HostGroupedSelect } from './HostGroupedSelect';
+import { groupImageModelsByHost } from '../utils/imageModelHosts';
+import { liveImageModelEnv } from '../services/modelAvailability';
 import type { CreatureMaterial, CreatureWorkshop, ReferenceItem } from '../types';
 import { fileToBase64 } from '../utils/helpers';
 import { buildCreatureLocationNote } from '../utils/characterSheet';
+
+/** Sheet and clay model selects: grouped by the provider that runs each model, providers without a key hidden. */
+const groupByHost = <T extends { id: string; label: string; provider: string }>(list: readonly T[], selected: string) =>
+  groupImageModelsByHost(list, selected, liveImageModelEnv());
 
 export type CreatureStep = 'clay' | 'claySheet' | 'face' | 'material' | 'combine';
 export type SheetModelOption = { id: string; label: string };
@@ -68,9 +75,14 @@ export const ReferenceSheetTab: React.FC<{
           When a sheet exists, storyboard frames use it as this character&apos;s reference.
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <select value={model} onChange={(event) => onModelChange(event.target.value)} className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200">
-            {modelOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-          </select>
+          <HostGroupedSelect
+            options={modelOptions}
+            value={model}
+            onChange={onModelChange}
+            group={groupByHost}
+            leading={modelOptions.filter((option) => option.id === 'project')}
+            className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200"
+          />
           <button type="button" className={primary} disabled={character.isGeneratingSheet} onClick={onGenerate}>
             {character.isGeneratingSheet ? 'Generating sheet…' : character.characterSheetUrl ? 'Regenerate sheet' : 'Generate sheet'}
           </button>
@@ -152,9 +164,14 @@ export const CreatureWorkshopTab: React.FC<{
           onChange={(event) => onUpdateCreature({ shapeDetails: event.target.value })}
         />
         <div className="flex flex-wrap items-center gap-2">
-          <select value={clayModel} onChange={(event) => onClayModelChange(event.target.value)} className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200">
-            {clayModelOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-          </select>
+          <HostGroupedSelect
+            options={clayModelOptions}
+            value={clayModel}
+            onChange={onClayModelChange}
+            group={groupByHost}
+            leading={clayModelOptions.filter((option) => option.id === 'project')}
+            className="bg-gray-950 border border-gray-800 rounded px-2 py-1.5 text-xs text-gray-200"
+          />
           <button type="button" className={primary} disabled={anyBusy} onClick={() => onRunStep('clay')}>{isBusy('clay') ? 'Sculpting…' : 'Sculpt clay bust'}</button>
           <button type="button" className={secondary} disabled={anyBusy} onClick={() => onRunStep('claySheet')}>{isBusy('claySheet') ? 'Sculpting…' : 'Clay turnaround (3 views)'}</button>
           <UploadButton title="Upload clay" onImage={(url) => onUpdateCreature({ clayUrl: url })} />

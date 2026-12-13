@@ -2167,3 +2167,37 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 
   QA ran before the last Sol fixes (fallback list, focus after picking). Those are covered by unit tests and tsc.
 - **Final checks:** npm test 1670 pass, 0 fail, 4 skipped (Linux). tsc: 0 errors.
+
+## Model pickers grouped by provider everywhere, consistently (2026-12-13)
+
+- **Request (user):** "sube y aplica a otros sitios de forma que sea consistente". 944dc40 (Filming picker) was pushed (`19dd89f..944dc40`), then the same treatment applied to the other model pickers.
+- **Shared layer:**
+  - `src/utils/modelHosts.ts` (new): hosts, labels, order, `needsKey`, `groupModels` (optional `isAutoCandidate`: Auto shows as runnable only when a model Auto may pick can run), `runnableModels`.
+  - `src/utils/videoModelHosts.ts` now builds on it and also knows the Video workspace ids. New `VIDEO_WORKSPACE_RANKING_IDS` + `pickWithRankingIds`: Auto's ranking uses Filming ids, so before this the Video workspace's Auto never matched its own ids and always took the fallback.
+  - `src/utils/imageModelHosts.ts` (new): image routing. Google models follow "Run Google models via"; the Gemini→Replicate fallback for gemini-flash/gemini-pro exists only in the Images workspace (`env.geminiReplicateFallback`); Imagen is route-blocked on the Replicate route; ByteDance Seedream 5 Pro/5.5 go to BytePlus or fal; Midjourney only in the desktop app; local models need no key. `isAutoImageCandidate` leaves out local, Midjourney and base-image models (qwen, multi-angle, firered, z-turbo-img2img). `imageModelBlockReason` for the pre-flight check.
+  - `src/services/modelAvailability.ts` (renamed from videoModelAvailability.ts): `liveModelEnv`, `liveImageModelEnv(opts)`; presence checks only, every storage read in `safely`.
+- **UI:** `src/components/ModelPicker.tsx` (generic dropdown with chips, moved from filming/VideoModelPicker.tsx, which is now a wrapper), `src/components/HostGroupedSelect.tsx` (native select with optgroups and a "Selected, cannot run" group), `hostGroup` prop on `imageGen/ImageModelPicker.tsx`.
+- **Applied in:** Concept and Storyboard reference pickers, Marketing (chip list → picker), outfit/angle `EditModelSelect`, character sheet and clay selects, Video workspace engine (native select → picker), Images workspace picker.
+- **Pre-flight "cannot run" checks** ("… cannot run: reason. Nothing was sent."): Images workspace (before hosted billing validation and uploads), Concept (`generateReferenceImage`, angles path), Storyboard (`handleGenerateShotImage`, before the paid context helpers), Marketing, Video workspace.
+- **Reviews:**
+  - **Sol (Codex), 6 high, fixed:**
+    - Storyboard Auto could pick Flux/Z-Turbo, which had no Storyboard branch and fell to Gemini → branches added (Replicate, as in Concept);
+    - Project Hub listed Gemini 3 Pro under Replicate (fallback exists only in Images) → fallback opt-in;
+    - Images Auto computed the Replicate fallback from `modelId` ('auto') → one flag checked inside the case;
+    - Images Auto sent MachGen/Seedream/GPT Image/Higgsfield variants from `modelId` → every branch reads `resolvedModelId` (this also fixes the older bug noted in the mapping);
+    - Video Auto chose I2V for text prompts → ranking ids + T2V-first fallback without a start frame;
+    - Seedance 2.5 at 4K blocked with a BytePlus key and fal preference → 4K counts as BytePlus in the run check.
+  - **Security (Claude):** nothing critical/high; mediums (same Gemini fallback and Images Auto issues) fixed. Low "build-time Gemini key ignored" does not apply: Vite defines `process.env` as `{}`.
+  - **Security (Alt):** no key leaks, XSS or Electron issues. Highs overlapped Sol's, plus: multi-angle used Concept's route in Marketing/Auto (`editMultiAngleImages` takes `useFal`), missing pre-flight checks (added), Images fallback ignored the hosted proxy (now uses the same env as the picker).
+  - **Neon (Antigravity), 2 high, fixed:** a stale 4K hid every Seedance 2.5 model with no control left to change it (override now only in the run check, `runHostEnv`); `generateReferenceImageWithAngles` skipped the check and the fal route. Minor fixed: model missing from the Video engine list appended (`videoEngineOptionsFor`), Escape from Image picker chips, `aria-pressed`, popover max width, visible-model count, empty-state copy, route reasons in HostGroupedSelect's title.
+  - **Re-checks:** Neon: all fixed, no new high. Sol: earlier fixes confirmed; new highs fixed: Storyboard Imagen 4 ran Nano Banana (Imagen branch added); Seedance 2.5 Omni with a video/audio reference needs fal (run check); the global "any key" gate ignored BytePlus and Higgsfield keys (`hasAnyLocalApiKey`).
+  - **Kept (older, reported to the user):** Video Auto drops storyboard references before ranking (`supportsStoryboardRefs` is false for Auto); hosted web Auto validates credits against the 'auto' pricing entry before resolving; Creature workshop swaps Soul to Seedream without a Higgsfield key; ComfyUI address saved as `url` but read as `baseUrl` (always 127.0.0.1:8188); outfits "same" falls back to Replicate Seedream 4.5. No catalog-drift test (option tables live in the .tsx files). Pickers not converted: Photo inpaint, Project Hub inpaint, NodeWorkspace, Avatar, SetDesign, BurstScenePanel, Upscale.
+- **Tests:** new `src/utils/imageModelHosts.test.ts` (8 tests); `videoModelHosts.test.ts` now 17 (Video ids, ranking aliases T2V/I2V, Auto candidates, 4K). npm test (Linux): 1682 pass, 0 fail, 4 skipped. tsc: 0 errors. `git diff --check` clean.
+- **E2E (own run, fake fal key, no generation):** Concept chips Studio/fal/Midjourney/Local, footer lists 22 hidden models; Images picker "Gemini 3 Pro ⚠ no key", chips Studio/fal (32)/Local (7), 21 hidden; Video "Veo 3.1 Fast ⚠ cannot run" with the route line.
+- **QA (paseo "Personal - QA", Electron under xvfb, throwaway profile, fake keys only, no Generate/Film): PASS.**
+  - Images, only fal: Studio (1) / fal (32) / Local (7), placeholder "Search 40 models…", 21 hidden; Gemini 3 Pro "⚠ no key" + "Selected, cannot run"; fal chip filters and sets `aria-pressed`; Escape from a chip closes.
+  - Images, only Replicate (Gemini route): Nano Banana 2 and Gemini 3 Pro listed under Replicate (Images fallback).
+  - Concept/Storyboard, only Replicate: Studio / Replicate (12) / Midjourney / Local, Gemini 3 Pro not listed; Imagen "⚠ no key". Marketing: one Replicate group, 14 hidden.
+  - Video: only Runway → Veo "⚠ cannot run" with the route reason, Runway group only; only fal → fal (17), Seedance 2.5 listed; 4K then another model → Seedance 2.5 still listed (no trap).
+  - Filming picker unchanged (Studio / Replicate (9)). No React errors or page errors.
+  - Not verified in the app: the native outfit/angle and sheet/clay selects (they need a character/project); covered by tsc and the shared grouping tests.

@@ -20,7 +20,10 @@ import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, dr
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
 import { VideoModelPicker } from '../components/filming/VideoModelPicker';
-import { liveVideoHostEnv } from '../services/videoModelAvailability';
+import { ModelPicker } from '../components/ModelPicker';
+import { HostGroupedSelect } from '../components/HostGroupedSelect';
+import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate } from '../utils/imageModelHosts';
+import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
@@ -439,21 +442,16 @@ function EditModelSelect<T extends string>({ value, onChange, options, sameLabel
     className?: string;
 }) {
     return (
-        <select
+        <HostGroupedSelect
+            options={options}
             value={value}
-            onChange={(e) => onChange(e.target.value as T)}
+            onChange={(id) => onChange(id as T)}
+            group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
+            leading={[{ id: 'same', label: sameLabel }]}
+            groupLabel={(host, label) => (host === 'local' ? 'Local (download in Local AI)' : label)}
             className={className || 'bg-gray-800 text-white text-xs px-2 py-1.5 rounded border border-gray-700 max-w-[15rem]'}
             title={title}
-        >
-            <option value="same">{sameLabel}</option>
-            {(['Cloud', 'Local'] as const).map((group) => (
-                <optgroup key={group} label={group === 'Local' ? 'Local (download in Local AI)' : 'Cloud'}>
-                    {options.filter((option) => option.group === group).map((option) => (
-                        <option key={option.id} value={option.id}>{option.label}</option>
-                    ))}
-                </optgroup>
-            ))}
-        </select>
+        />
     );
 }
 
@@ -1039,6 +1037,54 @@ const FILMING_VIDEO_MODELS: FilmingVideoModel[] = [
     'magi-2',
     ...RUNWAY_MODEL_OPTIONS.map((option) => option.id),
 ];
+
+/** Auto for reference and storyboard images: picks only among models that can run with the saved keys. */
+const pickAutoReferenceModel = (context: { prompt: string; hasReferences: boolean }): ReferenceImageModel => {
+    const { pool, fallback } = autoImageModelPool(
+        REFERENCE_MODEL_OPTIONS.map((option) => option.id).filter(isAutoImageCandidate),
+        liveImageModelEnv(),
+        AUTO_IMAGE_FALLBACKS as readonly ReferenceImageModel[],
+    );
+    return pickImageModel(context, pool, fallback).model;
+};
+
+/**
+ * Throws before anything is sent when an image model cannot run with the saved keys and routes
+ * (the same check the pickers show as "⚠ no key" / "⚠ cannot run").
+ */
+const assertImageModelCanRun = (modelId: string, label?: string) => {
+    const reason = imageModelBlockReason(modelId, liveImageModelEnv(), REFERENCE_MODEL_OPTIONS.map((option) => option.id));
+    if (reason) throw new Error(`${label || modelId} cannot run: ${reason}. Nothing was sent.`);
+};
+
+/** Marketing image models, in the order the old chip list used; grouped by host in the picker. */
+const MARKETING_PICKER_OPTIONS = ([
+    'nano-banana-pro',
+    'nano-21',
+    'nano-banana-21-fal',
+    'imagen',
+    'gemini-pro',
+    'grok-image',
+    'grok-image-fal',
+    'nano-banana-2-fal',
+    'z-image',
+    'qwen-2512',
+    'qwen-max-fal',
+    'qwen-image-21-fal',
+    'qwen-multiangle',
+    'qwen-multiangle-fal',
+    'qwen',
+    'machgen-flux2-dev',
+    'machgen-hidream-o1',
+    'nano',
+    'z-turbo',
+    'flux',
+    'flux-klein',
+    'flux-2-turbo',
+    'gpt-image-1.5',
+    'seedream-v5-lite-fal',
+    'seedream',
+] as MarketingImageModel[]).map((id) => ({ id, label: MARKETING_MODEL_LABELS[id], provider: '' }));
 
 const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string; provider: string; icon?: string; goodFor?: string; badge?: string }> = [
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue (when Google models run through Replicate), Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
@@ -4434,8 +4480,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     });
     const [environmentWorldModel, setEnvironmentWorldModel] = useState<MarbleModel>(DEFAULT_WORLD_MODEL_ID);
     const environmentWorldModelOptions = useMemo(() => getWorldModelOptionsForProvider('worldlabs'), []);
-    const [isReferenceModelDropdownOpen, setIsReferenceModelDropdownOpen] = useState(false);
-    const [isStoryboardModelDropdownOpen, setIsStoryboardModelDropdownOpen] = useState(false);
     const [marketingImageModel, setMarketingImageModel] = useState<MarketingImageModel>(() => storedUiPrefs.marketingImageModel || 'nano-banana-pro');
     const [videoModel, setVideoModel] = useState<FilmingVideoModel>(() => storedUiPrefs.videoModel || 'auto');
     const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
@@ -7186,16 +7230,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const editMultiAngleImages = async (
         prompt: string,
         baseImage: { base64: string; mimeType: string } | Array<{ base64: string; mimeType: string }>,
-        opts?: { numOutputs?: number }
+        // useFal: which route to take; defaults to the Concept/Storyboard reference model.
+        opts?: { numOutputs?: number; useFal?: boolean }
     ) => {
-        if (useFalMultiAngle) {
-            return editImageWithFalQwenMultiAngle(prompt, baseImage, opts);
+        const { useFal = useFalMultiAngle, ...editOpts } = opts || {};
+        if (useFal) {
+            return editImageWithFalQwenMultiAngle(prompt, baseImage, editOpts);
         }
         const [firstImage] = Array.isArray(baseImage) ? baseImage : [baseImage];
         if (!firstImage) {
             throw new Error('Qwen Multi-Angle requires at least one reference image.');
         }
-        return editImageWithQwenMultiAngle(prompt, firstImage, opts);
+        return editImageWithQwenMultiAngle(prompt, firstImage, editOpts);
     };
 
     const buildMoodboardReferences = async (baseImageUrl?: string) => {
@@ -7224,9 +7270,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     ): Promise<MediaItem> => {
         const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
         const requestedReferenceModel = modelOverride || referenceImageModel;
+        assertImageModelCanRun(requestedReferenceModel, REFERENCE_MODEL_LABELS[requestedReferenceModel]);
         // Auto picks a model per prompt, like the Storyboard render.
         const selectedReferenceModel = requestedReferenceModel === 'auto'
-            ? pickImageModel({ prompt, hasReferences: Boolean(baseImageUrl) }, REFERENCE_MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto'), 'seedream-v5-pro-fal').model
+            ? pickAutoReferenceModel({ prompt, hasReferences: Boolean(baseImageUrl) })
             : requestedReferenceModel;
         if (requestedReferenceModel === 'auto') console.info(`Auto model: ${selectedReferenceModel}`);
         const selectedIsMultiAngleModel = isReferenceModelMultiAngleMode(selectedReferenceModel);
@@ -7344,7 +7391,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
             }
             const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage);
+            const images = await editMultiAngleImages(prompt, baseImage, { useFal: selectedReferenceModel === 'qwen-multiangle-fal' });
             image = images[0];
         } else if (selectedReferenceModel === 'qwen') {
             if (!baseImageUrl) {
@@ -7487,6 +7534,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const generateMarketingImage = async (asset: ExtraAsset): Promise<MediaItem> => {
+        assertImageModelCanRun(marketingImageModel, MARKETING_MODEL_LABELS[marketingImageModel]);
         const { refs, characterNames, environmentNames, storyboardNotes } = await gatherMarketingReferences(asset);
         const contextLines: string[] = [];
         if (characterNames.length > 0) {
@@ -7645,7 +7693,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 throw new Error('Qwen Multi-Angle requires a base image. Upload an image first.');
             }
             const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage);
+            const images = await editMultiAngleImages(prompt, baseImage, { useFal: false });
             return images[0];
         }
 
@@ -7654,7 +7702,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 throw new Error('Qwen Image Max Edit (FAL) requires a base image. Upload an image first.');
             }
             const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage);
+            const images = await editMultiAngleImages(prompt, baseImage, { useFal: true });
             return images[0];
         }
 
@@ -7803,12 +7851,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const image = await generateReferenceImage(prompt, aspectRatio, baseImageUrl, selectedReferenceModel);
             return { image };
         }
+        assertImageModelCanRun(selectedReferenceModel, REFERENCE_MODEL_LABELS[selectedReferenceModel]);
         if (!baseImageUrl) {
             throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
         }
 
         const baseImage = await getBase64FromUrl(baseImageUrl);
-        const images = await editMultiAngleImages(prompt, baseImage);
+        const images = await editMultiAngleImages(prompt, baseImage, { useFal: selectedReferenceModel === 'qwen-multiangle-fal' });
         if (images.length === 0) {
             throw new Error('Qwen multi-angle returned no images.');
         }
@@ -11867,6 +11916,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: true, isEditing: false } : s));
 
         try {
+            // Before the paid context helpers below: stop when the storyboard model cannot run.
+            assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
             // The shot before this one on screen (not the next-lower shot number).
             const previousShot = previousInScreenOrder(shotPrompts, shotNumber) || undefined;
             let usePreviousShotContext = shot.usePreviousShotContext;
@@ -12092,7 +12143,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ? `visual triggers: ${shot.visualTriggers.join(', ')}`
                 : '';
             const basePrompt = shot.continuityRefinedPrompt?.trim() || shot.prompt || shot.description || '';
-            const modelToUse = referenceImageModel === 'gemini-pro' ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image-preview';
             const referenceImages = contextImages;
             const compositionData = poseData || sketchData;
             const supplementalReferences = poseData && sketchData
@@ -12125,9 +12175,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             const renderStoryboardAttempt = async (rawPrompt: string) => {
                 const activeReferenceModel = referenceImageModel === 'auto'
-                    ? pickImageModel({ prompt: rawPrompt, hasReferences: gptInputs.length > 0 }, REFERENCE_MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto'), 'seedream-v5-pro-fal').model
+                    ? pickAutoReferenceModel({ prompt: rawPrompt, hasReferences: gptInputs.length > 0 })
                     : referenceImageModel;
                 if (referenceImageModel === 'auto') console.info(`Auto model: ${activeReferenceModel}`);
+                // Follows the model Auto picked, not the 'auto' setting.
+                const modelToUse = activeReferenceModel === 'gemini-pro' ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image-preview';
                 const fullPrompt = adaptPromptForModel(activeReferenceModel, rawPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: supplementalReferences.length > 0 });
                 const seedreamInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
                 const seedreamPrompt = compositionData
@@ -12206,15 +12258,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     imageMedia = await generateImageWithFalFlux3(fullPrompt, toFlux3Options(effectiveAspectRatio, imageSize));
                 } else if (activeReferenceModel === 'flux-3-edit-fal') {
                     imageMedia = (await editImageWithFalFlux3(gptImage2Prompt, gptInputs.slice(0, 10), toFlux3Options(effectiveAspectRatio, imageSize)))[0];
-                } else if (isMultiAngleModel) {
+                } else if (activeReferenceModel === 'qwen-multiangle' || activeReferenceModel === 'qwen-multiangle-fal') {
                     if (qwenInputs.length === 0) {
                         throw new Error('Qwen Multi-Angle requires at least one reference or sketch image for storyboards.');
                     }
                     const falInputs = qwenInputs.slice(0, 4);
+                    const activeUsesFal = activeReferenceModel === 'qwen-multiangle-fal';
                     const images = await editMultiAngleImages(
                         qwenPrompt,
-                        useFalMultiAngle ? falInputs : falInputs[0],
-                        { numOutputs: 1 }
+                        activeUsesFal ? falInputs : falInputs[0],
+                        { numOutputs: 1, useFal: activeUsesFal }
                     );
                     imageMedia = images[0];
                 } else if (activeReferenceModel === 'qwen') {
@@ -12324,6 +12377,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 } else if (activeReferenceModel === 'flux-2-turbo') {
                     const baseImage = supplementalReferences[0];
                     imageMedia = await generateImageWithFlux2Turbo(fullPrompt, modelAspectRatio, baseImage, loraOptions);
+                } else if (activeReferenceModel === 'imagen') {
+                    // Text-only, as in Concept (before, Imagen fell through to Nano Banana).
+                    imageMedia = await generateImageWithImagen(fullPrompt, modelAspectRatio);
+                } else if (activeReferenceModel === 'z-turbo') {
+                    // Text-only on Replicate, as in Concept.
+                    imageMedia = await generateImageWithZTurbo(fullPrompt, modelAspectRatio, loraOptions);
+                } else if (activeReferenceModel === 'flux') {
+                    imageMedia = await generateImageWithFlux(fullPrompt, modelAspectRatio, loraOptions);
                 } else if (activeReferenceModel === 'seedream') {
                     if (seedreamInputs.length > 0) {
                         imageMedia = await generateImageWithSeedreamReferences(
@@ -17281,61 +17342,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         {styleRefsButton}
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                                             <span className="text-xs font-bold text-gray-400 px-2">Model:</span>
-                                            <div className="relative z-10 w-full min-w-[220px]">
-                                                <div
-                                                    className="app-input cursor-pointer flex items-center justify-between bg-gray-900 border-gray-700 hover:border-indigo-500/50 py-1.5 px-2 rounded"
-                                                    onClick={() => setIsReferenceModelDropdownOpen(!isReferenceModelDropdownOpen)}
-                                                >
-                                                    <div className="flex items-center gap-2">
-                                                        {REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.icon ? (
-                                                            <img src={REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.icon} className="w-4 h-4 rounded object-contain bg-black/40" alt="" />
-                                                        ) : (
-                                                            <div className="w-4 h-4 rounded bg-gray-800 flex items-center justify-center border border-gray-700">
-                                                                <span className="text-[9px] uppercase font-bold text-gray-400">{REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.provider[0]}</span>
-                                                            </div>
-                                                        )}
-                                                        <span className="text-gray-200 text-xs font-bold">{REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.label}</span>
-                                                    </div>
-                                                    <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
-                                                </div>
-                                                {isReferenceModelDropdownOpen && (
-                                                    <div className="absolute top-full left-0 mt-1 w-[300px] max-h-[300px] overflow-y-auto bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10">
-                                                        {REFERENCE_MODEL_OPTIONS.map((option) => (
-                                                            <div
-                                                                key={option.id}
-                                                                className={`p-2 cursor-pointer hover:bg-indigo-900/40 border-b border-gray-800/80 last:border-0 flex items-start gap-2 transition-colors ${referenceImageModel === option.id ? 'bg-indigo-950/40' : ''}`}
-                                                                onClick={() => {
-                                                                    if (option.id === 'seedream' && imageSize === '1K') setImageSize('2K');
-                                                                    setReferenceImageModel(option.id);
-                                                                    setIsReferenceModelDropdownOpen(false);
-                                                                }}
-                                                            >
-                                                                {option.icon ? (
-                                                                    <img src={option.icon} className="w-8 h-8 rounded mt-0.5 object-cover bg-black/40 shadow-sm border border-gray-800" alt="" />
-                                                                ) : (
-                                                                    <div className="w-8 h-8 rounded mt-0.5 bg-gray-800 flex items-center justify-center flex-shrink-0 shadow-sm border border-gray-700">
-                                                                        <span className="text-xs text-gray-400 font-bold uppercase">{option.provider[0]}</span>
-                                                                    </div>
-                                                                )}
-                                                                <div className="flex flex-col flex-1">
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <span className={`text-[11px] font-bold ${referenceImageModel === option.id ? 'text-indigo-300' : 'text-gray-200'}`}>{option.label}</span>
-                                                                        <div className="flex items-center gap-1">
-                                                                            {option.badge && (
-                                                                                <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full ${option.badge.includes('Recommended') ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : option.badge.includes('Cheapest') ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'}`}>{option.badge}</span>
-                                                                            )}
-                                                                            <span className="text-[8px] uppercase tracking-wider text-gray-400 px-1 py-0.5 bg-gray-950/80 rounded border border-gray-800">{option.provider}</span>
-                                                                        </div>
-                                                                    </div>
-                                                                    {option.goodFor && (
-                                                                        <span className="text-[10px] text-indigo-200/60 mt-0.5 leading-snug break-words pr-1">{option.goodFor}</span>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
+                                            <ModelPicker
+                                                options={REFERENCE_MODEL_OPTIONS}
+                                                value={referenceImageModel}
+                                                onChange={(id) => {
+                                                    if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                                                    setReferenceImageModel(id);
+                                                }}
+                                                group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
+                                                testId="concept-model-picker"
+                                                minWidthClass="min-w-[220px]"
+                                            />
                                             {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
                                                 <select
                                                     value={imageSize}
@@ -18966,61 +18983,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             )}
                                             <div className="h-4 w-px bg-gray-600 flex-shrink-0"></div>
                                             <span className="text-xs font-bold text-gray-400 px-2 flex-shrink-0">Model:</span>
-                                            <div className="relative z-10 w-full min-w-[220px]">
-                                                <div
-                                                    className="app-input cursor-pointer flex items-center justify-between bg-gray-900 border-gray-700 hover:border-indigo-500/50 py-1.5 px-2 rounded"
-                                                    onClick={() => setIsStoryboardModelDropdownOpen(!isStoryboardModelDropdownOpen)}
-                                                >
-                                                    <div className="flex items-center gap-2">
-                                                        {REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.icon ? (
-                                                            <img src={REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.icon} className="w-4 h-4 rounded object-contain bg-black/40" alt="" />
-                                                        ) : (
-                                                            <div className="w-4 h-4 rounded bg-gray-800 flex items-center justify-center border border-gray-700">
-                                                                <span className="text-[9px] uppercase font-bold text-gray-400">{REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.provider[0]}</span>
-                                                            </div>
-                                                        )}
-                                                        <span className="text-gray-200 text-xs font-bold">{REFERENCE_MODEL_OPTIONS.find(o => o.id === referenceImageModel)?.label}</span>
-                                                    </div>
-                                                    <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
-                                                </div>
-                                                {isStoryboardModelDropdownOpen && (
-                                                    <div className="absolute top-full left-0 mt-1 w-[320px] max-h-[340px] overflow-y-auto bg-gray-900 border border-indigo-500/30 rounded-lg shadow-2xl shadow-indigo-900/10">
-                                                        {REFERENCE_MODEL_OPTIONS.map((option) => (
-                                                            <div
-                                                                key={option.id}
-                                                                className={`p-2.5 cursor-pointer hover:bg-indigo-900/40 border-b border-gray-800/80 last:border-0 flex items-start gap-2.5 transition-colors ${referenceImageModel === option.id ? 'bg-indigo-950/40' : ''}`}
-                                                                onClick={() => {
-                                                                    if (option.id === 'seedream' && imageSize === '1K') setImageSize('2K');
-                                                                    setReferenceImageModel(option.id);
-                                                                    setIsStoryboardModelDropdownOpen(false);
-                                                                }}
-                                                            >
-                                                                {option.icon ? (
-                                                                    <img src={option.icon} className="w-8 h-8 rounded mt-0.5 object-cover bg-black/40 shadow-sm border border-gray-800 flex-shrink-0" alt="" />
-                                                                ) : (
-                                                                    <div className="w-8 h-8 rounded mt-0.5 bg-gray-800 flex items-center justify-center flex-shrink-0 shadow-sm border border-gray-700">
-                                                                        <span className="text-xs text-gray-400 font-bold uppercase">{option.provider[0]}</span>
-                                                                    </div>
-                                                                )}
-                                                                <div className="flex flex-col flex-1 min-w-0">
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <span className={`text-[11px] font-bold truncate ${referenceImageModel === option.id ? 'text-indigo-300' : 'text-gray-200'}`}>{option.label}</span>
-                                                                        <div className="flex items-center gap-1 flex-shrink-0">
-                                                                            {option.badge && (
-                                                                                <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full whitespace-nowrap ${option.badge.includes('Recommended') ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : option.badge.includes('Cheapest') ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'}`}>{option.badge}</span>
-                                                                            )}
-                                                                            <span className="text-[8px] uppercase tracking-wider text-gray-400 px-1 py-0.5 bg-gray-950/80 rounded border border-gray-800">{option.provider}</span>
-                                                                        </div>
-                                                                    </div>
-                                                                    {option.goodFor && (
-                                                                        <span className="text-[10px] text-indigo-200/60 mt-0.5 leading-snug break-words pr-1">{option.goodFor}</span>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
+                                            <ModelPicker
+                                                options={REFERENCE_MODEL_OPTIONS}
+                                                value={referenceImageModel}
+                                                onChange={(id) => {
+                                                    if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                                                    setReferenceImageModel(id);
+                                                }}
+                                                group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
+                                                testId="storyboard-model-picker"
+                                                minWidthClass="min-w-[220px]"
+                                            />
                                         </div>
                                     </div>
                                     {renderSceneStrip('storyboard')}
@@ -21546,46 +21519,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             </div>
                                         )}
                                     </div>
-                                    <div className="mt-3 flex flex-wrap gap-1.5 max-h-[80px] overflow-y-auto scrollbar-none">
-                                        {(
-                                            [
-                                                'nano-banana-pro',
-                                                'nano-21',
-                                                'nano-banana-21-fal',
-                                                'imagen',
-                                                'gemini-pro',
-                                                'grok-image',
-                                                'grok-image-fal',
-                                                'nano-banana-2-fal',
-                                                'z-image',
-                                                'qwen-2512',
-                                                'qwen-max-fal',
-                                                'qwen-image-21-fal',
-                                                'qwen-multiangle',
-                                                'qwen-multiangle-fal',
-                                                'qwen',
-                                                'machgen-flux2-dev',
-                                                'machgen-hidream-o1',
-                                                'nano',
-                                                'z-turbo',
-                                                'flux',
-                                                'flux-klein',
-                                                'flux-2-turbo',
-                                                'gpt-image-1.5',
-                                                'seedream-v5-lite-fal',
-                                                'seedream',
-                                            ] as MarketingImageModel[]
-                                        ).map((model) => (
-                                            <button
-                                                key={model}
-                                                onClick={() => setMarketingImageModel(model)}
-                                                className={`px-2.5 py-0.5 rounded-full border text-[10px] font-semibold transition-colors ${marketingImageModel === model
-                                                    ? 'bg-indigo-600 border-indigo-500 text-white shadow-[0_0_0_1px_rgba(99,102,241,0.4)]'
-                                                    : 'border-gray-800 text-gray-400 hover:text-white hover:border-gray-600'}`}
-                                            >
-                                                {MARKETING_MODEL_LABELS[model]}
-                                            </button>
-                                        ))}
+                                    <div className="mt-3">
+                                        <ModelPicker
+                                            options={MARKETING_PICKER_OPTIONS}
+                                            value={marketingImageModel}
+                                            onChange={(id) => setMarketingImageModel(id as MarketingImageModel)}
+                                            group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
+                                            testId="marketing-model-picker"
+                                            minWidthClass="min-w-0"
+                                        />
                                     </div>
                                     {(!apiKeyReady && !isReplicateGoogleProvider() && (marketingImageModel === 'gemini-pro' || marketingImageModel === 'imagen' || marketingImageModel === 'nano')) && (
                                         <div className="mt-2 text-[11px] text-amber-400">
