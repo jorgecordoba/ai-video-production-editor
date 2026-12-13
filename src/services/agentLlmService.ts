@@ -33,7 +33,7 @@ export const AGENT_TEXT_PROVIDER_LABELS: Record<AgentTextProvider, string> = {
  */
 export const AGENT_TEXT_PROVIDER_ISOLATION: Record<AgentTextProvider, string> = {
   'claude-code': 'text only: no tools, files, settings or MCP servers',
-  codex: 'read-only mode, no MCP servers or web search; it can still read files on this computer',
+  codex: 'read-only mode; the MCP servers in its config.toml and web search are turned off; it can still read files on this computer',
   antigravity: 'read-only mode required (refused otherwise); keeps its own settings and can read files on this computer',
 };
 

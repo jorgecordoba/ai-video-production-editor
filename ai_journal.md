@@ -1851,7 +1851,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - [x] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
 - [x] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
 - [x] R6-M5: undoing past a shot's creation drops its uncollected paid task. `carryRunwayPendingTasks` maps only over the restored shots.
-- [ ] R6-M6: Codex merges override tables, so `CODEX_CONFIG` `mcp_servers: {}` disables nothing. The reviewer ran it: the user's MCP servers start; `mcp_servers.<name>.enabled=false` works. `web_search` was also still "live". The label says "no MCP servers".
+- [x] R6-M6: Codex merges override tables, so `CODEX_CONFIG` `mcp_servers: {}` disables nothing. The reviewer ran it: the user's MCP servers start; `mcp_servers.<name>.enabled=false` works. `web_search` was also still "live". The label says "no MCP servers".
 
 **Low** (reviewer's findings, to verify one by one):
 - Save/load:
@@ -1911,3 +1911,17 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 
 - `carryRunwayPendingTasks`: a shot of the current list that the restored list lacks, holding a pending task no restored shot holds, stays in the restored list (inserted in shot-number order) with those tasks. Before, the carry mapped only over the restored shots and the task was dropped. A shot without such a task is removed by undo as before.
 - Tests: runwayPendingTasks +1 (create shot, task starts without an undo step, Undo keeps shot 2 between 1 and 3 with its task; a plain new shot still goes). npm test: 1558 pass, 81 known failures, 1 skipped; tsc 0 errors.
+
+## R6-M6: Codex text turns turn off the user's MCP servers by name
+
+- Checked with Codex 0.174 (`codex app-server`, `codex mcp list`) on a temporary CODEX_HOME with two fake servers, no turn sent, the user's config and login untouched:
+  - an override `mcp_servers = {}` leaves both servers enabled and both start on thread/start (the reviewer was right);
+  - `mcp_servers.<name>.enabled = false` for each name: thread starts, no server starts;
+  - an override for a name the config does not define makes thread/start fail, so only real names may be listed;
+  - Codex's own deprecation notice names top-level `web_search = "disabled"` as the setting, which is what we already send. The reviewer's "live" was likely the effective config read without the thread override; not reproducible without a model turn.
+- `agent-utils.js`: `codexMcpServerNames(tomlText)` (names only: `[mcp_servers.NAME]` and sub-tables, quoted names, `NAME = {…}` under `[mcp_servers]`, top-level dotted keys; comments and profiles skipped). `textOnlyEnv('codex', { codexConfigText })` sends `mcp_servers.<name>.enabled=false` for each, plus `web_search: "disabled"`.
+- `local-agents.js`: `readCodexConfigText()` reads only `$CODEX_HOME/config.toml` (or ~/.codex/config.toml), never auth files.
+- The Codex isolation label now says the MCP servers in its config.toml and web search are turned off.
+- Verified the generated override end to end on the fake home: no MCP startup.
+- Not covered: servers defined in managed/system config layers outside config.toml.
+- Tests: agent-utils test rewritten (parser cases, override shape, no servers → no table). npm test: 1558 pass, 81 known failures, 1 skipped; tsc 0 errors.

@@ -152,7 +152,7 @@ const isRestrictedMode = (modeId) => RESTRICTED_MODES.includes(modeId);
  * CLAUDE.md), use only the MCP servers we pass (none), and expose no built-in tools at all.
  * Sign-in still comes from the CLI's own login.
  *
- * Codex: see textOnlyEnv (no MCP servers, no web search). Codex and Antigravity otherwise keep
+ * Codex: see textOnlyEnv (its config.toml's MCP servers turned off by name, no web search). Codex and Antigravity otherwise keep
  * the user's own config; their turns also rely on a confirmed read-only mode (textOnlyModePlan),
  * the rejected permission requests, the empty temp folder and no client fs. Reads the read-only
  * sandbox allows (files outside the temp folder) are not prevented.
@@ -186,13 +186,52 @@ const textOnlyModePlan = (agentId, modes) => {
   };
 };
 
+/** A TOML key or table-name part: bare, or a basic/literal quoted string. */
+const tomlKeyPart = (raw) => {
+  const text = raw.trim();
+  if ((text.startsWith('"') && text.endsWith('"')) || (text.startsWith("'") && text.endsWith("'"))) return text.slice(1, -1);
+  return text;
+};
+const splitTomlKey = (key) => (key.match(/"[^"]*"|'[^']*'|[^.]+/g) || []).map(tomlKeyPart);
+
+/**
+ * The MCP server names a Codex config.toml defines (only the names: nothing else is read or kept):
+ * [mcp_servers.NAME] tables (and their sub-tables), NAME = { ... } under [mcp_servers], and dotted
+ * mcp_servers.NAME.key = ... at the top level. Comment lines are skipped.
+ */
+const codexMcpServerNames = (tomlText) => {
+  const names = new Set();
+  let table = [];
+  for (const rawLine of String(tomlText || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const header = line.match(/^\[\[?\s*([^\]]+?)\s*\]\]?/);
+    if (header) {
+      table = splitTomlKey(header[1]);
+      if (table[0] === 'mcp_servers' && table[1]) names.add(table[1]);
+      continue;
+    }
+    const assignment = line.match(/^((?:"[^"]*"|'[^']*'|[^="'])+?)\s*=/);
+    if (!assignment) continue;
+    const key = [...table, ...splitTomlKey(assignment[1])];
+    if (key[0] === 'mcp_servers' && key[1] && key.length >= 2) names.add(key[1]);
+  }
+  return [...names];
+};
+
 /**
  * Extra environment for a text-only turn. Codex: codex-acp passes CODEX_CONFIG to every new
- * thread as config overrides, here no MCP servers (the user's own, this editor's tool server
- * included) and no web search. Sign-in is untouched (Codex reads its own login).
+ * thread as config overrides, merged into the user's config. An empty mcp_servers table therefore
+ * disabled nothing (review 6, M6; checked with codex app-server 0.174: the servers still started).
+ * Each server the user's config.toml defines is turned off by name (enabled = false: checked, none
+ * starts), this editor's tool server included. Only names that exist are listed: an override for
+ * an unknown server makes the thread fail to start. web_search = "disabled" at the top level is the
+ * key Codex names for this. Sign-in is untouched (Codex reads its own login).
  */
-const textOnlyEnv = (agentId) => (agentId === 'codex'
-  ? { CODEX_CONFIG: JSON.stringify({ mcp_servers: {}, web_search: 'disabled' }) }
-  : {});
+const textOnlyEnv = (agentId, { codexConfigText } = {}) => {
+  if (agentId !== 'codex') return {};
+  const servers = Object.fromEntries(codexMcpServerNames(codexConfigText).map((name) => [name, { enabled: false }]));
+  return { CODEX_CONFIG: JSON.stringify({ ...(Object.keys(servers).length ? { mcp_servers: servers } : {}), web_search: 'disabled' }) };
+};
 
-module.exports = { writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+module.exports = { writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

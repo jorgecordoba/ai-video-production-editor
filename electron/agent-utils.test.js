@@ -81,9 +81,33 @@ test('text-only turns fail closed without a confirmed read-only mode (review 4, 
   assert.match(textOnlyModePlan('claude-code', modes('bypassPermissions', 'bypassPermissions')).error, /could not switch/);
 });
 
-test('Codex text turns get no MCP servers and no web search (review 4, #3)', () => {
-  const { textOnlyEnv } = require('./agent-utils');
-  assert.deepEqual(JSON.parse(textOnlyEnv('codex').CODEX_CONFIG), { mcp_servers: {}, web_search: 'disabled' });
+test('Codex text turns turn off each configured MCP server by name and web search (review 4, #3; review 6, M6)', () => {
+  const { textOnlyEnv, codexMcpServerNames } = require('./agent-utils');
+  // An empty mcp_servers table is merged into the user's config and disabled nothing.
+  assert.deepEqual(JSON.parse(textOnlyEnv('codex').CODEX_CONFIG), { web_search: 'disabled' }, 'no servers: none listed (an unknown name fails the thread)');
+  const toml = [
+    'model = "x"',
+    '# [mcp_servers.commented]',
+    '[mcp_servers.ai-video-studio]',
+    'command = "node"',
+    'args = ["a=b", "[mcp_servers.not_a_table]"]',
+    '[mcp_servers.ai-video-studio.env]',
+    'TOKEN_VAR = "x"',
+    '[mcp_servers."quoted.name"]  # note',
+    'url = "http://localhost/mcp"',
+    '[mcp_servers]',
+    'inline = { command = "x" }',
+    '[profiles.work.mcp_servers.profile_only]',
+    'command = "y"',
+    '[other]',
+    'mcp_servers = 1',
+  ].join('\n') + '\nmcp_servers.top.command = "z"\n';
+  assert.deepEqual(codexMcpServerNames(toml), ['ai-video-studio', 'quoted.name', 'inline']);
+  assert.deepEqual(codexMcpServerNames('mcp_servers.top.command = "z"'), ['top']);
+  assert.deepEqual(JSON.parse(textOnlyEnv('codex', { codexConfigText: toml }).CODEX_CONFIG), {
+    mcp_servers: { 'ai-video-studio': { enabled: false }, 'quoted.name': { enabled: false }, inline: { enabled: false } },
+    web_search: 'disabled',
+  });
   assert.deepEqual(textOnlyEnv('claude-code'), {});
   assert.deepEqual(textOnlyEnv('antigravity'), {});
 });

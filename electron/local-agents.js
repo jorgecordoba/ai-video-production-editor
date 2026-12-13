@@ -18,6 +18,18 @@ const { stopProcessTree, runShortCommand, treeSpawnOptions } = require('./proces
 
 const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
+
+/**
+ * Codex's config.toml, for the names of the MCP servers a text turn turns off (review 6, M6). Only
+ * this file is read (never auth.json); agentUtils.codexMcpServerNames keeps only the names.
+ */
+const readCodexConfigText = () => {
+  try {
+    return fs.readFileSync(path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml'), 'utf8');
+  } catch {
+    return '';
+  }
+};
 const LOCAL_APP_DATA = process.env.LOCALAPPDATA || path.join(HOME, 'AppData', 'Local');
 const EXTRA_PATHS = process.platform === 'win32'
   ? [path.join(HOME, '.local', 'bin'), path.join(LOCAL_APP_DATA, 'agy', 'bin'), path.join(process.env.APPDATA || path.join(HOME, 'AppData', 'Roaming'), 'npm')]
@@ -178,7 +190,7 @@ class AcpConnection {
     }
     // Unset, the adapter runs the Codex bundled with it; see pickCodexPath.
     if (this.id === 'codex' && this.codexPath) env.CODEX_PATH = this.codexPath;
-    if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id));
+    if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id, { codexConfigText: this.id === 'codex' ? readCodexConfigText() : '' }));
     if (this.agent.adapterPackage) {
       // The adapter needs a node binary; Electron can act as one.
       env.ELECTRON_RUN_AS_NODE = '1';
