@@ -227,16 +227,23 @@ export const StoryProjectPage: React.FC<StoryProjectPageProps> = ({
   const getHighestShotNumber = useCallback(() => highestShotRef.current, []);
   const onHighestRef = useRef(onHighestShotNumberChange);
   useEffect(() => { onHighestRef.current = onHighestShotNumberChange; }, [onHighestShotNumberChange]);
+  // Report every raise the host has not been told about, including shots it passed in above its
+  // saved mark: deleting the last of them must not let a reload reissue its number (review 6, L13).
+  const reportedHighestRef = useRef(0);
+  reportedHighestRef.current = Math.max(reportedHighestRef.current, highestShotNumberProp ?? 0);
+  useEffect(() => {
+    if (highestShotRef.current > reportedHighestRef.current) {
+      reportedHighestRef.current = highestShotRef.current;
+      onHighestRef.current?.(highestShotRef.current);
+    }
+  });
   const setShotPromptsState = shotPromptsState.setValue;
   const setShotPromptsGuarded = useCallback<React.Dispatch<React.SetStateAction<ShotPrompt[]>>>((update) => {
     // Read once, outside the updater (React may run it twice).
     const highestBefore = highestShotRef.current;
     setShotPromptsState((prev) => {
       const guarded = guardShotNumbers(prev, typeof update === 'function' ? update(prev) : update, highestBefore);
-      if (guarded.highest > highestShotRef.current) {
-        highestShotRef.current = guarded.highest;
-        onHighestRef.current?.(guarded.highest);
-      }
+      if (guarded.highest > highestShotRef.current) highestShotRef.current = guarded.highest;
       return guarded.shots;
     });
   }, [setShotPromptsState]);

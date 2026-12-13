@@ -11,6 +11,7 @@ import type { ProjectSyncStatus, StoryProjectFeature, StoryProjectPhase } from '
 export type StoryProjectEmbedEventName =
   | 'storyBibleChanged'
   | 'shotPromptsChanged'
+  | 'highestShotNumberChanged'
   | 'referencesChanged'
   | 'projectSyncChanged'
   | 'projectCollaborationChanged'
@@ -29,6 +30,8 @@ export type StoryProjectEmbedInitPayload = {
   projectSync?: ProjectSyncConfig;
   projectCollaboration?: ProjectCollaboration;
   shotPrompts?: ShotPrompt[];
+  /** Highest shot number the project ever used: save it from highestShotNumberChanged and pass it back. */
+  highestShotNumber?: number;
   references?: ReferenceItem[];
   recentProjects?: RecentProject[];
   apiKeyReady?: boolean;
@@ -185,6 +188,11 @@ export class StoryProjectEmbedClient {
 
   setShotPrompts(payload: ShotPrompt[]) {
     this.post('STORY_PROJECT_SET_SHOT_PROMPTS', payload);
+  }
+
+  /** Raise the never-reuse mark for shot numbers (it never goes down). */
+  setHighestShotNumber(highest: number) {
+    this.post('STORY_PROJECT_SET_HIGHEST_SHOT_NUMBER', highest);
   }
 
   setReferences(payload: ReferenceItem[]) {

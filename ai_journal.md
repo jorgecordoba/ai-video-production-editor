@@ -1638,7 +1638,7 @@ The user chose: phased, fal first; Veo 3.1 noted for later (new low item **R4-L9
     - It passes `getHighestShotNumber` to Project Hub.
     - It wraps `setShotPrompts` with the guard, reading the mark outside the updater.
     - It reports a raised mark through the new `onHighestShotNumberChange`.
-  - A host that saves projects should pass `highestShotNumber` (the desktop app's `projectHub.lastShotNumber`). Otherwise the mark only covers the current session.
+  - A host that saves projects should pass `highestShotNumber` (the desktop app's `projectHub.lastShotNumber`). Otherwise the mark only covers the current session. (Review 6, L13: the iframe embed could not do this until then; see R6-L13.)
 - **Tests:** `shotEditing.test.ts` +1: delete, then insert gets 4, and a stray reuse is renumbered. npm test: 1522 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 
 ### R4-L4 (done): "Play test line" no longer writes an audio file into the project on every press
@@ -1867,9 +1867,9 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - [x] L9: Undo in the Video workspace can remove a just-generated paid video.
   - [x] L10: Runway credits priced with the 2% margin although the note says "charged by Runway".
 - Shot numbers:
-  - [ ] L11: the R5-6 scan misses Scene Map `storyboardShot`, `storyBible.extraAssets[].linkedShotNumbers` and Scene Wall `linkedShotNumber`.
-  - [ ] L12: merge does not repoint review annotations, shot tasks or Scene Map links of the removed shots.
-  - [ ] L13: the SDK embed does not persist the high-water mark (the journal says it does).
+  - [x] L11: the R5-6 scan misses Scene Map `storyboardShot`, `storyBible.extraAssets[].linkedShotNumbers` and Scene Wall `linkedShotNumber`.
+  - [x] L12: merge does not repoint review annotations, shot tasks or Scene Map links of the removed shots.
+  - [x] L13: the SDK embed does not persist the high-water mark (the journal says it does).
 - Voices and agents:
   - [ ] L14: a failed POST /v1/voices re-enables Create without reloading the list.
   - [ ] L15: one busy value in the voice picker lets a second sample be paid again.
@@ -1968,3 +1968,33 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - fork-release.yml: header comment, release title "AI Video Studio vX", notes (independent fork, attribution, installs next to upstream, copies settings once), job summary. docs/BUILD_GUIDE.md entry updated. NOTICE: an "AI Video Studio" section (upstream's notice kept). README: a fork note at the top.
 - Note for the user: agent connections made from the old install run its executable (`process.execPath`); press Connect again in AI Video Studio.
 - Tests: electron/user-data-migration.test.js (2: copy once without caches, original kept; no copy over own data or with no previous folder). npm test: 1568 pass, 81 known failures, 1 skipped; tsc 0 errors. E2E boot: title "AI Video Studio", header tooltip updated. The real first-start copy runs on the user's machine (Electron's appData cannot be redirected for a test).
+
+## R6-L11–L13 (done): shot numbers
+
+### L11: the never-reuse scan sees every shot link
+- **Verified:** `highestReferencedShotNumber` read `shot`, `shotNumber`, `sourceShot` and `…ShotNumbers`, so it missed Shot Designer/Scene Map `storyboardShot` (in `setDesign.stage.shots`) and Scene Wall `linkedShotNumber`. App never passed the story bible, so `extraAssets[].linkedShotNumbers` was not read either.
+- **Fix:** `storyboardShot` and `linkedShotNumber` added to the keys. App also passes `storyBible.extraAssets` and `storyBible.sceneMap`.
+- **Test:** `referencedShotNumbers.test.ts` +1. It fails on the old scan.
+
+### L12: merging shots moves their notes and links to the kept shot
+- **Verified:** `handleConfirmMerge` only changed the shot list. Review annotations, review shot tasks and Shot Designer links of the removed shots kept pointing at numbers that no longer exist.
+- **Fix:**
+  - New `utils/mergedShotReferences.ts` with `repointReviewShots` (`shotAnnotations`, `shotTasks`) and `repointStageShots` (`setDesign.stage.shots[].storyboardShot`). Set Design snapshots stay as they are, since they are history. Nothing changed means the same object comes back.
+  - ProjectHub has a new optional `onShotsMerged(keep, removed)` prop, called after a merge. App's `handleShotsMerged` updates `reviewData` and `setDesignState`.
+  - Limitation: those two states have no undo history, so undoing a merge brings the shots back but leaves their notes on the kept shot. Nothing is lost.
+- **Test:** `mergedShotReferences.test.ts` (2 tests).
+
+### L13: the SDK embed now carries the high-water mark to the host
+- **Verified:** R4-L3 added `highestShotNumber` and `onHighestShotNumberChange` to `StoryProjectPage`, but the iframe embed (`StoryProjectEmbed`, `embed.html`) neither accepted the mark from the host nor reported it, so a host had nothing to save. That made the R4-L3 note "a host that saves projects should pass highestShotNumber" impossible for embed hosts. In addition, the page reported only raises made by an edit, so shots passed in above the host's saved mark were never reported.
+- **Fix:**
+  - The embed takes `highestShotNumber` in `STORY_PROJECT_INIT` and a new `STORY_PROJECT_SET_HIGHEST_SHOT_NUMBER` message, which only raises the mark.
+  - It sends a `highestShotNumberChanged` event.
+  - The host client has a new `setHighestShotNumber`, and its types are updated.
+  - `StoryProjectPage` reports, from an effect, every mark above what the host was told (the prop or the last report), not only raises made by an edit.
+  - `docs/storyboard-embed.md` documents the message, the event and the save/restore duty.
+- **E2E** (real `embed.html` in an iframe inside the E2E app, driven by postMessage):
+  - INIT with shots 1–3 and no mark sends the event 3.
+  - INIT with 2 shots and mark 7 sends no event.
+  - Then SET_SHOT_PROMPTS with 9 shots sends the event 9.
+  - The test shots need `characters`, `products`, `visualTriggers` and `contextReferences`, or Project Hub throws.
+- **Tests overall:** npm test: 1571 pass, 81 known failures, 1 skipped. tsc: 0 errors.

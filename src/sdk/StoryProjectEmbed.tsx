@@ -33,6 +33,8 @@ type EmbedInitPayload = {
   projectSync?: ProjectSyncConfig;
   projectCollaboration?: ProjectCollaboration;
   shotPrompts?: ShotPrompt[];
+  /** Highest shot number the project ever used (save it from the highestShotNumberChanged event). */
+  highestShotNumber?: number;
   references?: ReferenceItem[];
   recentProjects?: RecentProject[];
   apiKeyReady?: boolean;
@@ -51,6 +53,7 @@ type EmbedState = {
   projectSync: ProjectSyncConfig;
   projectCollaboration: ProjectCollaboration;
   shotPrompts: ShotPrompt[];
+  highestShotNumber: number;
   references: ReferenceItem[];
   recentProjects: RecentProject[];
   apiKeyReady: boolean;
@@ -184,6 +187,7 @@ export const StoryProjectEmbed: React.FC = () => {
     projectSync: DEFAULT_PROJECT_SYNC,
     projectCollaboration: DEFAULT_PROJECT_COLLABORATION,
     shotPrompts: [],
+    highestShotNumber: 0,
     references: [],
     recentProjects: [],
     apiKeyReady: false,
@@ -267,6 +271,7 @@ export const StoryProjectEmbed: React.FC = () => {
             projectSync: initPayload.projectSync ?? DEFAULT_PROJECT_SYNC,
             projectCollaboration: initPayload.projectCollaboration ?? DEFAULT_PROJECT_COLLABORATION,
             shotPrompts: initPayload.shotPrompts ?? [],
+            highestShotNumber: Number(initPayload.highestShotNumber) || 0,
             references: initPayload.references ?? [],
             recentProjects: initPayload.recentProjects ?? [],
             apiKeyReady: initPayload.apiKeyReady ?? false,
@@ -286,6 +291,10 @@ export const StoryProjectEmbed: React.FC = () => {
           break;
         case 'STORY_PROJECT_SET_SHOT_PROMPTS':
           if (Array.isArray(payload)) updateState({ shotPrompts: payload as ShotPrompt[] });
+          break;
+        case 'STORY_PROJECT_SET_HIGHEST_SHOT_NUMBER':
+          // Only raises the mark: shot numbers are never reused.
+          if (Number(payload) > 0) updateState({ highestShotNumber: Math.max(stateRef.current.highestShotNumber, Number(payload)) });
           break;
         case 'STORY_PROJECT_SET_REFERENCES':
           if (Array.isArray(payload)) updateState({ references: payload as ReferenceItem[] });
@@ -335,6 +344,15 @@ export const StoryProjectEmbed: React.FC = () => {
   const handleShotPromptsChange = useCallback(
     (next: ShotPrompt[]) => {
       postToHost('STORY_PROJECT_EVENT', { event: 'shotPromptsChanged', data: next });
+    },
+    [postToHost],
+  );
+
+  // The embed does not save projects: the host must keep this mark with the project (as the
+  // desktop app's projectHub.lastShotNumber) and pass it back in STORY_PROJECT_INIT (review 6, L13).
+  const handleHighestShotNumberChange = useCallback(
+    (highest: number) => {
+      postToHost('STORY_PROJECT_EVENT', { event: 'highestShotNumberChanged', data: highest });
     },
     [postToHost],
   );
@@ -415,6 +433,8 @@ export const StoryProjectEmbed: React.FC = () => {
       setApiKeyReady={ready => updateState({ apiKeyReady: ready })}
       onStoryBibleChange={handleStoryBibleChange}
       onShotPromptsChange={handleShotPromptsChange}
+      highestShotNumber={memoState.highestShotNumber}
+      onHighestShotNumberChange={handleHighestShotNumberChange}
       onReferencesChange={handleReferencesChange}
       onProjectSyncChange={handleProjectSyncChange}
       onProjectCollaborationChange={handleProjectCollaborationChange}

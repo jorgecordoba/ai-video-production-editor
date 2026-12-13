@@ -5,11 +5,12 @@
  * projects) whose last shots were deleted would otherwise reissue those numbers, and a new shot
  * would inherit the old shot's review notes and links.
  *
- * It reads the fields that name shot numbers (`shotNumber`, `sourceShot`, a numeric `shot`, and
- * arrays named `…ShotNumbers`). Counting a number that is not really a storyboard shot only skips
+ * It reads the fields that name shot numbers (`shotNumber`, `sourceShot`, a numeric `shot`, Scene Map
+ * `storyboardShot`, Scene Wall `linkedShotNumber`, and arrays named `…ShotNumbers` such as the story
+ * bible's `extraAssets[].linkedShotNumbers`; review 6, L11). Counting a number that is not really a storyboard shot only skips
  * some numbers, which is harmless; reissuing one is not. Bounded in depth and size.
  */
-const SINGLE_KEYS = new Set(['shot', 'shotNumber', 'sourceShot']);
+const SINGLE_KEYS = new Set(['shot', 'shotNumber', 'sourceShot', 'storyboardShot', 'linkedShotNumber']);
 const MAX_SHOT_NUMBER = 100_000;
 const MAX_DEPTH = 12;
 const MAX_NODES = 200_000;

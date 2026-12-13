@@ -157,6 +157,7 @@ import {
 } from './services/studioAgentTaskService';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, matchesShortcut } from './utils/shortcuts';
 import { estimateGenerationCost, formatUnitSummary, withoutUpstreamMargin } from './utils/generationPricing';
+import { repointReviewShots, repointStageShots } from './utils/mergedShotReferences';
 import {
     generateVideoWithVeo,
     generateSpeechWithTTS,
@@ -1101,6 +1102,12 @@ function App() {
     const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
     const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);
     const [setDesignState, setSetDesignState] = useState<SetDesignState | null>(null);
+    // A merge removes shots; their review notes, shot tasks and Shot Designer links follow the kept
+    // shot (review 6, L12). Undo brings the shots back but not these links.
+    const handleShotsMerged = useCallback((keep: number, removed: number[]) => {
+        setReviewData((prev) => repointReviewShots(prev, removed, keep));
+        setSetDesignState((prev) => repointStageShots(prev, removed, keep));
+    }, []);
     const [sceneMapState, setSceneMapState] = useState<SceneMapState | null>(null);
     const [previsState, setPrevisState] = useState<PrevisState | null>(null);
     const [sceneWallState, setSceneWallState] = useState<SceneWallState | null>(null);
@@ -3204,12 +3211,12 @@ function App() {
                 : { state: 'idle' });
             resetReferences(project.references || []);
             setAvatars(project.avatars || []);
-            // Numbers still named by reviews, Scene Wall, Scene Map, Set Design or media provenance
+            // Numbers still named by reviews, Scene Wall, Scene Map, Set Design, story bible assets or media provenance
             // count too: a project without lastShotNumber whose last shots were deleted would reissue
             // them, and the new shot would inherit the old one's notes and links (review 5, R5-6).
             const savedHighest = Math.max(
                 project.projectHub?.lastShotNumber || 0,
-                highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems),
+                highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems, project.storyBible?.extraAssets, project.storyBible?.sceneMap),
             );
             const loadedShots = normalizeShotPrompts(project.projectHub?.shotPrompts, savedHighest);
             highestShotNumberRef.current = Math.max(savedHighest, 0, ...loadedShots.map((shot) => shot.shot || 0));
@@ -9096,6 +9103,7 @@ function App() {
 
         const renderProjectHub = (teamMode: boolean) => (
             <ProjectHubWorkspace
+                        onShotsMerged={handleShotsMerged}
                         teamMode={teamMode}
                         storyBible={storyBible}
                         setStoryBible={setStoryBible}

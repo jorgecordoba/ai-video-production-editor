@@ -19,3 +19,9 @@ test('ignores what is not a shot number', () => {
     loop.self = loop;
     assert.equal(highestReferencedShotNumber(loop), 3, 'a cycle ends at the depth limit');
 });
+
+test('counts Scene Map storyboardShot, Scene Wall linkedShotNumber and story bible asset links (review 6, L11)', () => {
+    assert.equal(highestReferencedShotNumber({ scenes: [{ stage: { shots: [{ storyboardShot: 21 }, { storyboardShot: null }] } }] }), 21);
+    assert.equal(highestReferencedShotNumber({ shotCards: [{ linkedShotNumber: 17 }] }), 17);
+    assert.equal(highestReferencedShotNumber({ assets: [{ linkedShotNumbers: [4, 19] }] }), 19);
+});

@@ -79,9 +79,10 @@ All messages use `window.postMessage`.
 
 ### Host -> Embed
 - `STORY_PROJECT_INIT`
-  - payload: `{ storyBible?, projectSync?, projectCollaboration?, shotPrompts?, references?, recentProjects?, apiKeyReady?, projectPath?, activeProfileName?, syncStatus?, token?, allowedPhases?, initialPhase?, allowedFeatures?, disabledFeatures? }`
+  - payload: `{ storyBible?, projectSync?, projectCollaboration?, shotPrompts?, highestShotNumber?, references?, recentProjects?, apiKeyReady?, projectPath?, activeProfileName?, syncStatus?, token?, allowedPhases?, initialPhase?, allowedFeatures?, disabledFeatures? }`
 - `STORY_PROJECT_SET_STORY_BIBLE` (payload: StoryBible)
 - `STORY_PROJECT_SET_SHOT_PROMPTS` (payload: ShotPrompt[])
+- `STORY_PROJECT_SET_HIGHEST_SHOT_NUMBER` (payload: number; only raises the mark)
 - `STORY_PROJECT_SET_REFERENCES` (payload: ReferenceItem[])
 - `STORY_PROJECT_SET_PROJECT_SYNC` (payload: ProjectSyncConfig)
 - `STORY_PROJECT_SET_PROJECT_COLLABORATION` (payload: ProjectCollaboration)
@@ -94,7 +95,7 @@ All messages use `window.postMessage`.
 - `STORY_PROJECT_INIT_ACK`
 - `STORY_PROJECT_STATE` (payload: full embed state)
 - `STORY_PROJECT_EVENT` (payload: `{ event, data }`)
-  - events: `storyBibleChanged`, `shotPromptsChanged`, `referencesChanged`, `projectSyncChanged`, `projectCollaborationChanged`, `apiKeyReadyChanged`, `recentProjectsChanged`, `mediaItemsChanged`, `roughCutReady`
+  - events: `storyBibleChanged`, `shotPromptsChanged`, `highestShotNumberChanged` (data: number), `referencesChanged`, `projectSyncChanged`, `projectCollaborationChanged`, `apiKeyReadyChanged`, `recentProjectsChanged`, `mediaItemsChanged`, `roughCutReady`
 
 ## Minimal host example
 See `embed-host-demo.html` for a working example.
@@ -111,3 +112,7 @@ It handles:
 
 ## Quickstart
 See `docs/storyboard-embed-quickstart.md` for a minimal open integration scope preset (Script + Storyboard only).
+
+## Shot numbers are never reused
+
+Shot numbers name files and link review notes, so a deleted number must not come back. The embed does not save projects: save the number from the `highestShotNumberChanged` event with the project (the desktop app saves it as `projectHub.lastShotNumber`) and pass it back as `highestShotNumber` in `STORY_PROJECT_INIT`. Without it, the mark only covers the current session.

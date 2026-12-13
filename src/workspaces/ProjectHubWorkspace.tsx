@@ -244,6 +244,8 @@ interface ProjectHubWorkspaceProps {
     onPullFromCloud: () => void;
     shotPrompts: ShotPrompt[];
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
+    /** Shots were merged: review notes, shot tasks and Shot Designer links of the removed ones follow the kept shot. */
+    onShotsMerged?: (keep: number, removed: number[]) => void;
     /** Shot changes that must not be an undo step (pending Runway tasks). Falls back to setShotPrompts. */
     updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Change every undo state too (a Runway result that arrived: undo must not take it back). */
@@ -4258,6 +4260,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     onPullFromCloud,
     shotPrompts,
     setShotPrompts,
+    onShotsMerged,
     updateShotsWithoutHistory,
     updateShotsInWholeHistory,
     getHighestShotNumber,
@@ -11068,6 +11071,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return;
         }
         setShotPrompts(mergeShots(shotPrompts, mergeSelection, sceneNumber));
+        onShotsMerged?.(plan.keep, plan.remove);
         setMergeSelection([]);
         setStoryboardFocusShot(plan.keep);
         if (filmingFocusShot !== null && plan.remove.includes(filmingFocusShot)) setFilmingFocusShot(plan.keep);
