@@ -99,6 +99,7 @@ import { registerLiveCommands } from '../mcp/liveCommands';
 import { EDIT_LIVE } from '../mcp/modules/timelineTools';
 import { fullscreenKeyLabel, isFullscreenKeyEvent, loadFullscreenKey, normalizeFullscreenKey, saveFullscreenKey } from './edit-pro/fullscreenShortcut';
 import { saveVideoFrameAsMedia } from '../services/videoFrameStill';
+import { frameErrorNotice, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
 import { EDIT_SHORTCUT_DOCS, formatShuttleRate, nextShuttleRate, resolveEditShortcut, shuttleStepFrames } from './edit-pro/editShortcuts';
 
 interface EditWorkspaceProps {
@@ -1055,14 +1056,14 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 projectPath: target.projectPath,
             });
             if (frameTargetRef.current.add !== target.add || frameTargetRef.current.projectPath !== target.projectPath) {
-                return fail(`The project changed while the frame was saved, so it was not added here${savedToDisk ? ` (the file is in ${target.projectPath}/media/images)` : ''}.`);
+                return fail(projectChangedFrameNotice(savedToDisk, target.projectPath));
             }
             target.add(item);
-            const message = `Saved ${item.name} (${width}×${height})${fromProxy ? ' · from the proxy: the original could not be decoded here' : ''}${savedToDisk ? '' : ' · written to disk at the next save'}`;
+            const message = savedFrameNotice({ name: item.name, width, height, fromProxy, savedToDisk });
             setProNotice(message);
             return { ok: true, message, mediaId: item.id };
         } catch (error) {
-            return fail(`Could not save the frame: ${error instanceof Error ? error.message : String(error)}`);
+            return fail(frameErrorNotice(error));
         } finally {
             savingFrameRef.current = false;
             setSavingFrame(false);

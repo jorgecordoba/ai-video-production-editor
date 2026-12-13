@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampFrameTime, dataUrlToBytes, frameStillFileName, frameTimecode, isTaintedCanvasError, pngSize } from './videoFrameStill.ts';
+import { clampFrameTime, dataUrlToBytes, frameStillFileName, frameTimecode, frameErrorNotice, frameSaveBlocker, isTaintedCanvasError, localOriginalUrl, noticeText, pngSize, projectChangedFrameNotice, savedFrameNotice } from './videoFrameStill.ts';
 
 test('clampFrameTime keeps the time inside the video', () => {
   assert.equal(clampFrameTime(2.5, 10), 2.5);
@@ -56,4 +56,50 @@ test('tainted canvas errors are recognised', () => {
   assert.equal(isTaintedCanvasError(new Error("Failed to execute 'toDataURL': Tainted canvases may not be exported.")), true);
   assert.equal(isTaintedCanvasError(new Error('Frame extraction timed out')), false);
   assert.equal(isTaintedCanvasError(null), false);
+});
+
+test('frame notices: size, proxy and disk state; project switch names the folder only when written', () => {
+  assert.equal(savedFrameNotice({ name: 'a_frame_00-00-01-500.png', width: 1920, height: 1080, fromProxy: false, savedToDisk: true }), 'Saved a_frame_00-00-01-500.png (1920×1080)');
+  assert.equal(
+    savedFrameNotice({ name: 'a.png', width: 1280, height: 720, fromProxy: true, savedToDisk: false }),
+    'Saved a.png (1280×720) · from the proxy: the original could not be decoded here · written to disk at the next save',
+  );
+  assert.equal(projectChangedFrameNotice(true, '/p'), 'The project changed while the frame was saved, so it was not added here (the file is in /p/media/images).');
+  assert.equal(projectChangedFrameNotice(false, '/p'), 'The project changed while the frame was saved, so it was not added here.');
+  assert.equal(projectChangedFrameNotice(true, null), 'The project changed while the frame was saved, so it was not added here.');
+});
+
+test('frameSaveBlocker: another session (folder or writer) refuses; no picture yet waits', () => {
+  const writerA = () => undefined;
+  const writerB = () => undefined;
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: '/a', add: writerA }, 4), null);
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: '/b', add: writerA }, 4), 'project-changed');
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: '/a', add: writerB }, 4), 'project-changed', 'same folder reopened = new session');
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: null, add: writerB }, 4), 'project-changed', 'project closed');
+  assert.equal(frameSaveBlocker({ projectPath: null, add: writerA }, { projectPath: undefined, add: writerA }, 4), null, 'unsaved project: null and undefined are the same');
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: '/a', add: writerA }, 1), 'loading');
+  assert.equal(frameSaveBlocker({ projectPath: '/a', add: writerA }, { projectPath: '/a', add: writerA }, undefined), 'loading');
+});
+
+test('localOriginalUrl: only a local file other than the played one', () => {
+  assert.equal(localOriginalUrl('file:///p/proxy.mp4', 'file:///footage/a.mov'), 'file:///footage/a.mov');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file:///p/a.mp4'), undefined, 'same file');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'https://example.com/page'), undefined, 'web page (search/moodboard source)');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'http://127.0.0.1:8080/admin'), undefined, 'no silent request to a URL from a project file');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', undefined), undefined);
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file:///C:/footage/a.mov'), 'file:///C:/footage/a.mov', 'Windows drive path');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file://localhost/footage/a.mov'), 'file://localhost/footage/a.mov');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file://server/share/a.mov'), undefined, 'UNC host');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file:////server/share/a.mov'), undefined, 'UNC as // path');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'file:///%5C%5Cserver/share/a.mov'), undefined, 'UNC as encoded backslashes');
+  assert.equal(localOriginalUrl('file:///p/a.mp4', 'not a url'), undefined);
+});
+
+test('notice text: control and BiDi characters removed, long text capped', () => {
+  assert.equal(noticeText('a\u202Eb\nc'), 'a b c');
+  assert.equal(noticeText('x'.repeat(400)).length, 300);
+  assert.equal(noticeText('a\u200Fb\u061Cc\u200Ed'), 'a b c d', 'bidi marks');
+  assert.equal(frameErrorNotice(new Error('')), 'Could not save the frame: unknown error');
+  assert.equal(frameErrorNotice(new Error('bad\u2066 thing')), 'Could not save the frame: bad thing');
+  assert.match(projectChangedFrameNotice(true, '/p\u202Eevil'), /\/p evil\/media\/images/);
 });

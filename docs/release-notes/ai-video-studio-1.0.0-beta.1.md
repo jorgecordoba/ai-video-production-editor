@@ -187,7 +187,7 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 
 ### Save frame
 - **Save the current video frame as a project image.** Use the "Save frame" button or
-  Ctrl/Cmd+Shift+E in the Edit page source monitor. The frame is saved as a full-size PNG named
+  Ctrl/Cmd+Shift+E in the Edit page source monitor or in the Library's quick look of a video. The frame is saved as a full-size PNG named
   `<clip>_frame_<timecode>.png` in the project's `media/images` folder, and a notice confirms it.
   The video is not copied.
 - The image is in the Library like any other, ready as a start frame, end frame or reference.

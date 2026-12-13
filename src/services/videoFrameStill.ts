@@ -6,7 +6,7 @@
  */
 import type { MediaItem } from '../types';
 import { extractFrameFromVideo } from '../utils/helpers';
-import { clampFrameTime, dataUrlToBytes, frameStillFileName, frameTimecode, isTaintedCanvasError, pngSize, TAINTED_FRAME_MESSAGE } from '../utils/videoFrameStill';
+import { clampFrameTime, dataUrlToBytes, frameStillFileName, frameTimecode, isTaintedCanvasError, localOriginalUrl, pngSize, TAINTED_FRAME_MESSAGE } from '../utils/videoFrameStill';
 import { writeMediaIntoProject } from './projectService';
 
 /** `originalUrl`: the full-size file when `url` is a playback proxy (MediaItem.sourceUrl). */
@@ -59,9 +59,10 @@ export const captureVideoFrame = async (input: { url: string; originalUrl?: stri
   let tainted = false;
   // The visible player may be switched to another clip while the original file loads.
   const shownSrc = input.video?.currentSrc;
-  if (input.originalUrl && input.originalUrl !== input.url) {
+  const originalUrl = localOriginalUrl(input.url, input.originalUrl);
+  if (originalUrl) {
     try {
-      ({ dataUrl, time } = await loadAndCapture(input.originalUrl, time));
+      ({ dataUrl, time } = await loadAndCapture(originalUrl, time));
     } catch {
       fromProxy = true; // e.g. ProRes, which Chromium can't decode: the proxy is the best there is
     }

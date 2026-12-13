@@ -70,3 +70,61 @@ export const isTaintedCanvasError = (error: unknown): boolean => {
 };
 
 export const TAINTED_FRAME_MESSAGE = 'The server of this video does not allow reading its frames (CORS). Import the clip into the project first, then save the frame.';
+
+/** The notice shown after a frame was saved (Edit source monitor and Library quick look). */
+export const savedFrameNotice = (saved: { name: string; width: number; height: number; fromProxy: boolean; savedToDisk: boolean }): string =>
+  `Saved ${saved.name} (${saved.width}×${saved.height})${saved.fromProxy ? ' · from the proxy: the original could not be decoded here' : ''}${saved.savedToDisk ? '' : ' · written to disk at the next save'}`;
+
+/** The notice when another project was opened while the frame was captured (the frame is not added). */
+export const projectChangedFrameNotice = (savedToDisk: boolean, projectPath?: string | null): string =>
+  `The project changed while the frame was saved, so it was not added here${savedToDisk && projectPath ? ` (the file is in ${noticeText(projectPath)}/media/images)` : ''}.`;
+
+/**
+ * Why a frame cannot be saved right now, or null. `opened` is the project session the player was
+ * opened in (folder and App's per-session writer); `now` is the current one. A player without a
+ * decoded picture yet (readyState < 2, HAVE_CURRENT_DATA) would save a frame nobody saw.
+ */
+export const frameSaveBlocker = <W,>(
+  opened: { projectPath?: string | null; add?: W },
+  now: { projectPath?: string | null; add?: W },
+  readyState: number | undefined,
+): 'project-changed' | 'loading' | null => {
+  if ((opened.projectPath ?? null) !== (now.projectPath ?? null) || opened.add !== now.add) return 'project-changed';
+  if (readyState === undefined || readyState < 2) return 'loading';
+  return null;
+};
+
+export const FRAME_LOADING_MESSAGE = 'The video is still loading. Try again when its picture shows.';
+
+/**
+ * The original file behind a playback proxy, or undefined. Only a local `file:` URL other than the
+ * played one counts: `sourceUrl` also holds web page or CDN addresses (search, moodboard), and a
+ * project file must not make the app silently load an arbitrary remote URL.
+ */
+export const localOriginalUrl = (url: string, originalUrl?: string | null): string | undefined => {
+  if (!originalUrl || originalUrl === url) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(originalUrl);
+  } catch {
+    return undefined;
+  }
+  // A host (file://server/share) or a "//" path is a UNC network path on Windows, not a local file.
+  if (parsed.protocol !== 'file:' || (parsed.hostname !== '' && parsed.hostname !== 'localhost')) return undefined;
+  let path = parsed.pathname;
+  try { path = decodeURIComponent(path); } catch { return undefined; }
+  if (/^[\\/]{2}/.test(path) || /^\/[\\/]/.test(path)) return undefined;
+  return originalUrl;
+};
+
+const UNSAFE_TEXT = /[\p{Cc}\p{Bidi_Control}]/gu;
+
+/** Notice text from an untrusted value (a path, an error message): no control or BiDi characters, capped. */
+export const noticeText = (value: string, max = 300): string => {
+  const clean = value.replace(UNSAFE_TEXT, ' ').replace(/\s+/g, ' ').trim();
+  return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean;
+};
+
+/** The notice for a failed save. */
+export const frameErrorNotice = (error: unknown): string =>
+  `Could not save the frame: ${noticeText(error instanceof Error ? error.message : String(error)) || 'unknown error'}`;

@@ -22,6 +22,8 @@ import {
   type UnsplashStockAsset,
 } from '../services/unsplashService';
 import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
+import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
+import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
 import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, EditIcon, UploadIcon, XIcon, GridIcon, ListIcon } from '../components/icons';
 
 /**
@@ -54,7 +56,11 @@ type LibraryAsset = {
   detail?: string;
   generatedBy?: string;
   createdAt?: string;
+  /** Project media only: what "Save frame" needs (the id, the original file behind a proxy, the length). */
+  media?: { id: string; originalUrl?: string; duration?: number };
 };
+
+type QuickLook = { url: string; name: string; kind: LibraryAssetKind; frame?: FrameSource; projectPath?: string | null; add?: (item: MediaItem) => void };
 
 interface AssetLibraryWorkspaceProps {
   currentProjectName?: string | null;
@@ -66,6 +72,8 @@ interface AssetLibraryWorkspaceProps {
   onEditImage?: (asset: LibraryAsset) => void;
   onEditVideo?: (asset: LibraryAsset) => void;
   onAddStockImage?: (item: MediaItem) => void;
+  /** Adds a generated image to the current project (the same path as every generated image). */
+  onAddGeneratedMedia?: (item: MediaItem) => void;
   /** Imports files into the project media (same path as the Edit media bin). */
   onImportFiles?: (files: FileList) => void | Promise<void>;
 }
@@ -92,6 +100,7 @@ const mapMediaAssets = (items: MediaItem[], projectName: string, projectPath: st
     origin,
     source: item.source,
     generatedBy: item.generatedBy,
+    media: { id: item.id, originalUrl: item.sourceUrl, duration: item.duration },
   }));
 };
 
@@ -161,6 +170,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   onEditImage,
   onEditVideo,
   onAddStockImage,
+  onAddGeneratedMedia,
   onImportFiles,
 }) => {
   const [remoteAssets, setRemoteAssets] = useState<LibraryAsset[]>([]);
@@ -171,7 +181,75 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [quickLook, setQuickLook] = useState<{ url: string; name: string; kind: LibraryAssetKind } | null>(null);
+  const [quickLook, setQuickLook] = useState<QuickLook | null>(null);
+  const quickLookVideoRef = useRef<HTMLVideoElement | null>(null);
+  // An object, so the same text twice restarts the timer.
+  const [notice, setNoticeState] = useState<{ text: string } | null>(null);
+  const setNotice = (text: string | null) => setNoticeState(text === null ? null : { text });
+  const [savingFrame, setSavingFrame] = useState(false);
+  const savingFrameRef = useRef(false);
+  // Read after the capture: a project opened meanwhile must not receive the frame.
+  const frameTargetRef = useRef({ add: onAddGeneratedMedia, projectPath: currentProjectPath });
+  frameTargetRef.current = { add: onAddGeneratedMedia, projectPath: currentProjectPath };
+
+  /** Quick look of an asset; a video of the current project can save frames. */
+  const openQuickLook = (asset: Pick<LibraryAsset, 'url' | 'name' | 'kind' | 'origin' | 'media' | 'id' | 'generatedBy'> | null) => {
+    if (!asset?.url) { setQuickLook(null); return; }
+    const canSaveFrame = asset.kind === 'video' && asset.origin === 'current' && !isArchiveAsset(asset);
+    setQuickLook({
+      url: asset.url,
+      name: asset.name,
+      kind: asset.kind,
+      // The session it was opened in (App makes a new writer per project session, even for the same folder).
+      projectPath: currentProjectPath,
+      add: onAddGeneratedMedia,
+      frame: canSaveFrame ? { id: asset.media?.id || asset.id, name: asset.name, url: asset.url, originalUrl: asset.media?.originalUrl, duration: asset.media?.duration } : undefined,
+    });
+  };
+
+  // Another project opened: a quick look of the old project's video must not save into the new one.
+  useEffect(() => { setQuickLook(null); }, [currentProjectPath, onAddGeneratedMedia]);
+
+  useEffect(() => {
+    if (!notice) return undefined;
+    const timer = window.setTimeout(() => setNoticeState(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const saveQuickLookFrame = async () => {
+    const frame = quickLook?.frame;
+    const target = frameTargetRef.current;
+    if (!frame || !target.add || savingFrameRef.current) return;
+    const video = quickLookVideoRef.current;
+    const blocker = frameSaveBlocker({ projectPath: quickLook?.projectPath, add: quickLook?.add }, target, video?.readyState);
+    if (blocker === 'project-changed') { setQuickLook(null); setNotice(projectChangedFrameNotice(false)); return; }
+    if (video?.error) { setNotice(`Could not save the frame: this video cannot be played here (${noticeText(video.error.message || `media error ${video.error.code}`)}).`); return; }
+    if (blocker || !video) { setNotice(FRAME_LOADING_MESSAGE); return; }
+    savingFrameRef.current = true;
+    setSavingFrame(true);
+    const duration = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : frame.duration && frame.duration > 0 ? frame.duration : undefined;
+    try {
+      const saved = await saveVideoFrameAsMedia({
+        source: { ...frame, duration },
+        time: video.currentTime,
+        video,
+        projectPath: target.projectPath,
+      });
+      if (frameTargetRef.current.add !== target.add || frameTargetRef.current.projectPath !== target.projectPath) {
+        setNotice(projectChangedFrameNotice(saved.savedToDisk, target.projectPath));
+        return;
+      }
+      target.add!(saved.item);
+      setNotice(savedFrameNotice({ name: saved.item.name, ...saved }));
+    } catch (error) {
+      setNotice(frameErrorNotice(error));
+    } finally {
+      savingFrameRef.current = false;
+      setSavingFrame(false);
+    }
+  };
+  const saveQuickLookFrameRef = useRef(saveQuickLookFrame);
+  saveQuickLookFrameRef.current = saveQuickLookFrame;
   const [stockQuery, setStockQuery] = useState('cinematic production design');
   const [stockOrientation, setStockOrientation] = useState<UnsplashOrientation>('landscape');
   const [stockResults, setStockResults] = useState<UnsplashStockAsset[]>([]);
@@ -295,16 +373,24 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      // While quick look is open, Escape closes it first (focus may be on the player or its buttons).
+      if (quickLook && event.key === 'Escape') { event.preventDefault(); setQuickLook(null); return; }
+      // Ctrl/Cmd+Shift+E saves the quick-look frame, as in the Edit source monitor.
+      if (quickLook?.frame && onAddGeneratedMedia && !event.defaultPrevented && (event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        if (!event.repeat) void saveQuickLookFrameRef.current();
+        return;
+      }
       if (!gridRef.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
       if (event.key === 'Escape') { setQuickLook(null); setSelectedId(null); return; }
-      if (event.key === ' ' && selected?.url) { event.preventDefault(); setQuickLook(quickLook ? null : { url: selected.url, name: selected.name, kind: selected.kind }); return; }
+      if (event.key === ' ' && selected?.url) { event.preventDefault(); if (quickLook) setQuickLook(null); else openQuickLook(selected); return; }
       const index = filteredAssets.findIndex((asset) => asset.id === selectedId);
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setSelectedId(filteredAssets[Math.min(filteredAssets.length - 1, index + 1)]?.id || null); }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); setSelectedId(filteredAssets[Math.max(0, index - 1)]?.id || null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [filteredAssets, quickLook, selected, selectedId]);
+  }, [filteredAssets, onAddGeneratedMedia, quickLook, selected, selectedId]);
 
   const renderPreview = (asset: LibraryAsset) => {
     if ((asset.kind === 'image' || asset.kind === 'reference') && asset.url && !isArchiveAsset(asset) && isLikelyImageUrl(asset.url)) {
@@ -599,7 +685,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
                         key={asset.id}
                         className={`lib-card ${isSelected ? 'lib-card--selected' : ''}`}
                         onClick={() => setSelectedId(asset.id)}
-                        onDoubleClick={() => { if (asset.url) setQuickLook({ url: asset.url, name: asset.name, kind: asset.kind }); }}
+                        onDoubleClick={() => openQuickLook(asset)}
                       >
                         <div className="lib-card__frame">
                           {renderPreview(asset)}
@@ -638,7 +724,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               {selected.origin === 'recent' && selected.projectPath && <><dt>Path</dt><dd className="truncate" title={selected.projectPath}>{selected.projectPath}</dd></>}
             </dl>
             <div className="lib-inspector__actions">
-              {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => setQuickLook({ url: selected.url!, name: selected.name, kind: selected.kind })}>Quick look</button>}
+              {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {(selected.kind === 'image' || selected.kind === 'reference') && selected.url && onEditImage && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditImage(selected)}>Edit in Photo</button>}
               {selected.kind === 'video' && selected.url && !isArchiveAsset(selected) && onEditVideo && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditVideo(selected)}>Open in Edit</button>}
               {selected.url && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
@@ -647,15 +733,29 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         </aside>
       )}
 
+      {notice && <div className="lib-toast" role="status" data-automation-id="library.notice">{notice.text}</div>}
+
       {quickLook && (
         <div className="lib-quicklook" onClick={() => setQuickLook(null)}>
           <div className="lib-quicklook__panel" onClick={(e) => e.stopPropagation()}>
             <div className="lib-quicklook__head">
               <span>{quickLook.name}</span>
+              {quickLook.frame && onAddGeneratedMedia && (
+                <button
+                  type="button"
+                  className="app-button app-secondary text-xs lib-quicklook__action"
+                  onClick={() => { void saveQuickLookFrame(); }}
+                  disabled={savingFrame}
+                  title="Save the current frame as a project image (Ctrl/Cmd+Shift+E)"
+                  data-automation-id="library.quicklook.saveFrame"
+                >
+                  {savingFrame ? 'Saving…' : 'Save frame'}
+                </button>
+              )}
               <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => setQuickLook(null)} aria-label="Close"><XIcon className="w-4 h-4" /></button>
             </div>
             <div className="lib-quicklook__body">
-              {quickLook.kind === 'video' ? <video src={quickLook.url} controls autoPlay /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <img src={quickLook.url} alt="" />}
+              {quickLook.kind === 'video' ? <video ref={quickLookVideoRef} src={quickLook.url} controls autoPlay /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <img src={quickLook.url} alt="" />}
             </div>
           </div>
         </div>

@@ -9249,6 +9249,7 @@ function App() {
                         setActiveWorkspace('COMPOSITING');
                     }}
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
+                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onImportFiles={handleAddMedia}
                 />
             );
