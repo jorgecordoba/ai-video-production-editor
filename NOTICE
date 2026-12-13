@@ -13,3 +13,12 @@ https://github.com/LudwigKienle/ai-video-production-editor
 
 Official release downloads:
 https://github.com/LudwigKienle/ai-video-production-editor/releases/latest
+
+AI Video Studio
+--------------
+AI Video Studio is an independent fork of AI Video Production Editor, maintained
+at https://github.com/jorgecordoba/ai-video-production-editor. It is not the
+official release and is not endorsed by the original maintainer. Based on AI
+Video Production Editor by Ludwig Maximillian Kienle; modified versions are
+distributed under the same GPL-3.0-or-later license. Changes are recorded in
+the Git history and in ai_journal.md.

@@ -1,3 +1,7 @@
+> **AI Video Studio** is an independent fork of AI Video Production Editor, based on AI Video Production Editor by Ludwig Maximillian Kienle
+> ([official project](https://github.com/LudwigKienle/ai-video-production-editor)). It is not the official release. Fork downloads:
+> [releases of this fork](https://github.com/jorgecordoba/ai-video-production-editor/releases/latest). See [NOTICE](NOTICE).
+
 <h1 align="center">AI Video Production Editor</h1>
 
 <p align="center">

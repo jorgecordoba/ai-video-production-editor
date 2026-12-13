@@ -1,5 +1,5 @@
 {
-  "name": "ai-video-production-editor",
+  "name": "ai-video-studio",
   "private": true,
   "version": "3.4.0",
   "description": "Local-first open-source AI video production editor for multi-model media workflows.",
@@ -99,8 +99,8 @@
     }
   },
   "build": {
-    "appId": "com.aivideoproductioneditor.app",
-    "productName": "AI Video Production Editor",
+    "appId": "com.aivideostudio.app",
+    "productName": "AI Video Studio",
     "directories": {
       "output": "release"
     },

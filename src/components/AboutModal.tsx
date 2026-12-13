@@ -1,6 +1,6 @@
 import React from 'react';
 import { User } from '../types';
-import { CheckCircleIcon, UserCircleIcon, InfoIcon, DownloadIcon } from './icons';
+import { UserCircleIcon, InfoIcon, DownloadIcon } from './icons';
 
 interface AboutModalProps {
   user: User;
@@ -18,7 +18,7 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
             </div>
             <div>
               <h2 className="text-xl font-bold">About Software</h2>
-              <p className="text-xs app-muted">AI Video Production Editor</p>
+              <p className="text-xs app-muted">AI Video Studio</p>
             </div>
           </div>
           <button onClick={onClose} className="app-muted hover:text-white">
@@ -27,17 +27,15 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
         </header>
 
         <div className="p-6 space-y-6">
-          <div className="app-card p-4">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-sm font-bold app-muted uppercase">Version</span>
-              <span className="text-sm font-mono bg-black/20 px-2 py-1 rounded">v1.0.0 (Retail)</span>
-            </div>
-            <div className="flex justify-between items-center">
-              <span className="text-sm font-bold app-muted uppercase">License</span>
-              <span className="text-sm text-emerald-300 font-bold flex items-center gap-1">
-                <CheckCircleIcon className="w-4 h-4" /> Activated
-              </span>
-            </div>
+          <div className="app-card p-4 space-y-2 text-xs">
+            <p>
+              <span className="font-bold">AI Video Studio</span> is based on{' '}
+              <a href="https://github.com/LudwigKienle/ai-video-production-editor" target="_blank" rel="noopener noreferrer" className="text-sky-300 hover:underline">AI Video Production Editor</a>{' '}
+              by Ludwig Maximillian Kienle. It is an independent fork, not the official release.
+            </p>
+            <p className="app-muted">
+              Free software under the GNU General Public License, version 3 or later. You can use, change and share it under that license.
+            </p>
           </div>
 
           <div className="bg-sky-500/10 rounded-lg p-4 border border-sky-400/30">
@@ -45,10 +43,10 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
               <DownloadIcon className="w-4 h-4 text-sky-300" /> Updates
             </h3>
             <p className="text-xs app-muted mb-4">
-              Check for the latest features and bug fixes on the official product page.
+              New versions of AI Video Studio are published on the fork's releases page.
             </p>
             <a
-              href="https://gumroad.com"
+              href="https://github.com/jorgecordoba/ai-video-production-editor/releases/latest"
               target="_blank"
               rel="noopener noreferrer"
               className="block w-full app-button app-primary text-center text-xs"
@@ -60,7 +58,7 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
           <div className="flex items-center gap-3 pt-4 border-t app-divider">
             <UserCircleIcon className="w-8 h-8 text-gray-500" />
             <div>
-              <p className="text-sm font-bold">Registered to</p>
+              <p className="text-sm font-bold">Signed in as</p>
               <p className="text-xs app-muted">
                 {user.name} ({user.email})
               </p>
@@ -69,7 +67,7 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
         </div>
 
         <div className="bg-black/20 p-4 text-center text-[10px] app-muted">
-          &copy; 2025 AI Video Production Editor. All rights reserved.
+          AI Video Studio · based on AI Video Production Editor © 2026 Ludwig Maximillian Kienle · GPL-3.0-or-later
         </div>
       </div>
     </div>

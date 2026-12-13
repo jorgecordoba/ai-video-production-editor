@@ -81,7 +81,7 @@ The `package.json` file defines several scripts to handle development, building,
 *   **Fork release workflow (this fork)**
     *   **File:** `.github/workflows/fork-release.yml`, run by hand from the Actions tab with a version number.
     *   **Function:** Runs the checks, builds unsigned Windows, Linux and (optionally) macOS installers, then creates the tag and the GitHub Release.
-    *   **Note:** Fork builds keep upstream's `appId` and `productName` on purpose. A fork installer replaces an upstream install (and the other way round), and both share the same data folder: settings, API keys, recent projects and caches. Projects live in their own folders and are not affected.
+    *   **Note:** Fork builds are their own app, **AI Video Studio** (`name` ai-video-studio, `appId` com.aivideostudio.app, `productName` AI Video Studio). They install next to upstream's AI Video Production Editor and use their own data folder (`%APPDATA%\ai-video-studio` on Windows). On the first start, `electron/user-data-migration.js` copies the previous app's data folder once (settings, API keys, recent projects; caches are skipped) and leaves the original in place. Projects live in their own folders and are not affected.
 
 Required GitHub Actions secrets for signed macOS releases:
 

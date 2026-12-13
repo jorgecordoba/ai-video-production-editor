@@ -2,10 +2,10 @@
 # builds Windows, Linux and (unsigned) macOS installers, then creates the tag and GitHub release.
 # Manual only, so it never clashes with upstream's tag-triggered "Desktop Release" workflow.
 #
-# Same app identity as upstream, on purpose (review 4, L6): the fork keeps package.json's appId and
-# productName, so a fork installer replaces an upstream install (and the other way round), and both
-# use the same data folder (settings, API keys, recent projects, caches). Projects are folders and
-# are not affected.
+# The fork ships as its own app, AI Video Studio (package name ai-video-studio, appId
+# com.aivideostudio.app): it installs next to upstream's AI Video Production Editor, not over it, and
+# has its own data folder. On its first start it copies the previous app's settings and API keys
+# once (electron/user-data-migration.js). Projects are folders and are not affected.
 name: Fork Release
 
 on:
@@ -130,13 +130,13 @@ jobs:
             echo "::error::No installers were built"
             exit 1
           fi
-          NOTES="Fork build. It installs over the upstream AI Video Production Editor and shares its settings and API keys (same app id and data folder); projects are not affected. The installers are unsigned."
-          FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Production Editor $TAG" --notes "$NOTES" --generate-notes)
+          NOTES="AI Video Studio, an independent fork of AI Video Production Editor by Ludwig Maximillian Kienle (GPL-3.0-or-later). It installs as its own app, next to an upstream install; on its first start it copies the settings and API keys of an existing AI Video Production Editor install once. Projects are not affected. The installers are unsigned."
+          FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Studio $TAG" --notes "$NOTES" --generate-notes)
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
           gh release create "$TAG" "${ASSETS[@]}" "${FLAGS[@]}"
           {
             echo "### Released $TAG"
             echo "The installers are unsigned. Windows shows a SmartScreen prompt (More info, then Run anyway);"
             echo "on macOS, right-click the app and choose Open the first time."
-            echo "It installs over an upstream install and shares its settings and keys (same app id)."
+            echo "AI Video Studio installs as its own app and copies an existing install's settings and keys once."
           } >> "$GITHUB_STEP_SUMMARY"

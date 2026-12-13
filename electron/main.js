@@ -3,6 +3,11 @@ const { app, BrowserWindow, shell, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
+// AI Video Studio has its own data folder: the first start copies the previous app's settings and
+// API keys once, before anything else touches the folder. Not with --user-data-dir (tests, E2E).
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  require('./user-data-migration').migrateUserDataOnce({ fs: fsSync, appData: app.getPath('appData'), to: app.getPath('userData'), log: (message) => console.log(message) });
+}
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, ffmpegBinaryPath } = require('./ffmpeg-handler');

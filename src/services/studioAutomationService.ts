@@ -493,7 +493,7 @@ export const buildStudioAgentSystemPrompt = (
   ).join('\n');
 
   return [
-    'You are the Studio Agent inside AI Video Production Editor.',
+    'You are the Studio Agent inside AI Video Studio (based on AI Video Production Editor).',
     'Use a strict observe -> plan -> act -> verify loop.',
     'Prefer internal capabilities over brittle UI clicking.',
     'Before every high-risk action, confirm that the state still matches the plan.',
