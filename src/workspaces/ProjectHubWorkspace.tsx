@@ -1,4 +1,6 @@
 
+import { LibraryImagePicker } from '../components/LibraryImagePicker';
+import { isOfferableLibraryUrl } from '../utils/libraryImages';
 import { registerModelList } from '../services/modelToggles';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../components/BurstFrameShotModal';
@@ -13236,11 +13238,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             };
         }));
     };
+    /** The Storyboard shot whose context-reference "From library" picker is open, if any. */
+    const [contextRefPicker, setContextRefPicker] = useState<number | null>(null);
+    /** The shot card's Start/End frame "Library" picker that is open, if any. */
+    const [filmingFramePicker, setFilmingFramePicker] = useState<{ shot: number; slot: 'start' | 'end' } | null>(null);
     /** Images offered by the Advanced window's Library pickers: Concept first, then the media library. */
     const filmingLibraryImages = useMemo(() => {
         const list: Array<{ url: string; label: string; group: string }> = [];
         const add = (url: string | null | undefined, label: string, group: string) => {
-            if (url && !list.some((item) => item.url === url)) list.push({ url, label, group });
+            // Same URL rules as the Video workspace picker (no UNC, `..`, plain http, SVG or other data).
+            if (url && isOfferableLibraryUrl(url, 'current', projectPath) && !list.some((item) => item.url === url)) list.push({ url, label, group });
         };
         const groupFor: Record<ReferenceItem['type'], string> = { character: 'Concept · Characters', environment: 'Concept · Locations', product: 'Concept · Props & products', prop: 'Concept · Props & products' };
         references.forEach((ref) => {
@@ -13253,7 +13260,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         shotPrompts.forEach((entry) => add(entry.imageUrl, `Storyboard · shot ${formatShotLabel(entry)}`, 'Storyboard'));
         (mediaItems || []).filter((item) => item.type === 'image').forEach((item) => add(item.url, item.name, 'Media library'));
         return list;
-    }, [references, shotPrompts, mediaItems]);
+    }, [references, shotPrompts, mediaItems, projectPath]);
 
     /**
      * confirmUncollected: a click on Film / Re-Film asks before filming a shot that already has a
@@ -19895,6 +19902,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 >
                                                                                     + Add
                                                                                 </button>
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => setContextRefPicker((current) => (current === shot.shot ? null : shot.shot))}
+                                                                                    className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold"
+                                                                                    data-testid={`storyboard.shot-${shot.shot}.context-refs.library`}
+                                                                                >
+                                                                                    + From library
+                                                                                </button>
                                                                             </div>
                                                                         </div>
                                                                         {geminiContextNote && (
@@ -19956,6 +19971,25 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 ))}
                                                                             </select>
                                                                         </div>
+                                                                        {contextRefPicker === shot.shot && (
+                                                                            <div className="mb-2">
+                                                                                <LibraryImagePicker
+                                                                                    images={filmingLibraryImages}
+                                                                                    emptyText="No images in Concept, the storyboard or the media library yet."
+                                                                                    testId={`storyboard.shot-${shot.shot}.context-refs.library-picker`}
+                                                                                    onClose={() => setContextRefPicker(null)}
+                                                                                    onPick={(image) => {
+                                                                                        setShotPrompts(prev => prev.map(s => s.shot === shot.shot && !(s.contextReferences || []).some(ctx => ctx.imageUrl === image.url) ? {
+                                                                                            ...s,
+                                                                                            contextReferences: [
+                                                                                                ...(s.contextReferences || []),
+                                                                                                { id: `ctx-${Date.now()}`, name: image.label, purpose: '', tag: 'other', imageUrl: image.url }
+                                                                                            ]
+                                                                                        } : s));
+                                                                                    }}
+                                                                                />
+                                                                            </div>
+                                                                        )}
                                                                         <div className="space-y-2">
                                                                             {contextReferences.map((ref, index) => {
                                                                                 const refUploadId = `ctx-upload-${shot.shot}-${ref.id}`;
@@ -20998,6 +21032,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                             >
                                                                                                 {shot.startFrameUrl ? 'Replace' : 'Upload'}
                                                                                             </button>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => setFilmingFramePicker((current) => (current?.shot === shot.shot && current.slot === 'start' ? null : { shot: shot.shot, slot: 'start' }))}
+                                                                                                className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold"
+                                                                                                data-testid={`filming.shot-${shot.shot}.start-frame.library`}
+                                                                                            >
+                                                                                                Library
+                                                                                            </button>
                                                                                             {shot.startFrameUrl && (
                                                                                                 <button
                                                                                                     onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, startFrameUrl: undefined } : s))}
@@ -21044,6 +21086,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                             >
                                                                                                 {shot.endFrameUrl ? 'Replace' : 'Upload'}
                                                                                             </button>
+                                                                                            <button
+                                                                                                type="button"
+                                                                                                onClick={() => setFilmingFramePicker((current) => (current?.shot === shot.shot && current.slot === 'end' ? null : { shot: shot.shot, slot: 'end' }))}
+                                                                                                className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold"
+                                                                                                data-testid={`filming.shot-${shot.shot}.end-frame.library`}
+                                                                                            >
+                                                                                                Library
+                                                                                            </button>
                                                                                             {shot.endFrameUrl && (
                                                                                                 <button
                                                                                                     onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, endFrameUrl: undefined } : s))}
@@ -21068,6 +21118,20 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     )}
                                                                                 </div>
                                                                             </div>
+                                                                            {filmingFramePicker?.shot === shot.shot && (
+                                                                                <LibraryImagePicker
+                                                                                    images={filmingLibraryImages}
+                                                                                    emptyText="No images in Concept, the storyboard or the media library yet."
+                                                                                    testId={`filming.shot-${shot.shot}.frame-library-picker`}
+                                                                                    title={filmingFramePicker.slot === 'start' ? 'Pick the start frame' : 'Pick the end frame'}
+                                                                                    onClose={() => setFilmingFramePicker(null)}
+                                                                                    onPick={(image) => {
+                                                                                        const field = filmingFramePicker.slot === 'start' ? 'startFrameUrl' : 'endFrameUrl';
+                                                                                        setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? { ...s, [field]: image.url } : s));
+                                                                                        setFilmingFramePicker(null);
+                                                                                    }}
+                                                                                />
+                                                                            )}
                                                                             <p className="text-[10px] text-gray-500">
                                                                                 Start frame is used as the base image. End frame is stored for review and applied when supported.
                                                                             </p>

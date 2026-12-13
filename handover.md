@@ -43,6 +43,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
   - Provider level is also enforced in the services: `assertProviderOn(host)` right before each new paid submission (fal, Replicate, Runway, xAI, Higgsfield, BytePlus, MachGen, MAGI-2, Gemini image/video, LTX). Polls/collects stay allowed; Gemini text is not blocked.
   - Model level is enforced by the resolvers (pickers, Auto, pre-flight, Smart router) and `assertImageModelCanRun` in Project Hub's direct paths. Fixed-model tools (editor AI effects, Burst, node pipelines, inpaint, relight, MCP setters) follow only the provider switch.
   - Every workspace list registers itself (`registerModelList`) at module load; Settings groups them into model families (`modelFamilyKey`) under the real host. A new model list must be registered to appear in Settings.
+- **Library image pickers:** shared `src/components/LibraryImagePicker.tsx` (`LibraryImagePicker` inline grid with search/Escape, `ReferenceImageAdder` "From library" + "Upload") and pure `src/utils/libraryImages.ts` (`libraryImagesFromAssets`, `isOfferableLibraryUrl` URL rules, `addReferenceImages`, `safeReferenceName`, `urlForState`). Used in Create Video (start/end frame, storyboard and Veo element refs; images from `useLibraryAssets`: current + recent projects), Project Hub Filming start/end frame and Storyboard context refs (`filmingLibraryImages`: current project), and the Filming Advanced window.
 - **Project file IPC containment:** `electron/project-paths.js` (`resolveProjectTarget`) keeps the `project:*` file handlers and `project:save` assets inside the project folder (lexical check only).
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
@@ -53,7 +54,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 ## Next steps
 
 1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models; "Save frame" (all three in the release notes; leftovers in items 5 and 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
-   Done too: Settings → Models (provider and model switches; leftovers in item 8).
+   Done too: Settings → Models (provider and model switches; leftovers in item 8); reference images from the Library when generating video (leftovers in item 9).
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -86,6 +87,13 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - `generateReferenceImage` sends unknown ids to Gemini Nano; Filming Seedance 2.5 Omni with refs stays on fal while the pre-flight assumed BytePlus (blocked by the fal guard when fal is off).
    - A corrupt stored value turns everything on silently (fail-open, no warning). The Filming retry loop does not re-check a fixed model turned off mid-run.
    - One id shared by different models (`qwen`, `gpt-image-2-fal`) is switched off everywhere together.
+9. Library image pickers, kept or pending:
+   - Still upload-only: Avatar (start image, avatar image), Concept character sheet/outfit uploads, Burst references, Create Video audio. Avatar and Burst need `mediaItems`/`references`/`recentProjects` passed from App.tsx.
+   - Veo takes one image: element references beyond the first only add their names to the prompt (the hint says so).
+   - Grok Imagine is text-to-video in Filming and Create Video; a start frame is never sent to it.
+   - Create Video picks are session state (lost when the workspace unmounts); the Runway estimate can count the same image twice when it is both the library start frame and an uploaded reference.
+   - URL rules are lexical: a symlink/junction inside a recent project's folder can point outside it.
+   - Security leftovers (older, app-wide): `getBase64FromUrl`, `resolveAssetUrl` and `fetchAsset` accept any URL from project.json; the Start/End frame file inputs have no size/type check; MCP `referenceUrl`/`endFrameUrl` setters accept any URL; recent projects are mixed into Create Video pickers (grouped "Recent · …").
 6. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace

@@ -26,7 +26,9 @@ import { shownRunwayAspectRatio, shownRunwayResolution } from '../../services/ru
 import { groupVideoModels, type VideoHostEnv } from '../../utils/videoModelHosts';
 import { useModelTogglesVersion } from '../useModelTogglesVersion';
 
-export type LibraryImage = { url: string; label: string; group: string };
+export type { LibraryImage } from '../../utils/libraryImages';
+import type { LibraryImage } from '../../utils/libraryImages';
+import { LibraryImagePicker } from '../LibraryImagePicker';
 
 type Props = {
   shot: ShotPrompt;
@@ -78,34 +80,10 @@ const LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
 const INPUT = 'w-full bg-gray-950 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500';
 const LINK = 'text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 disabled:text-gray-600';
 
-/** Grid of library images; picking one calls onPick. */
-const LibraryPicker: React.FC<{ images: LibraryImage[]; onPick: (image: LibraryImage) => void; onClose: () => void }> = ({ images, onPick, onClose }) => {
-  const groups = Array.from(new Set(images.map((image) => image.group)));
-  return (
-    <div className="rounded-lg border border-indigo-500/30 bg-gray-950 p-2 space-y-2" data-testid="filming-library-picker">
-      <div className="flex items-center justify-between">
-        <span className={LABEL}>Pick from library</span>
-        <button type="button" className="text-[10px] text-gray-400 hover:text-white" onClick={onClose}>Close</button>
-      </div>
-      {images.length === 0 && <div className="text-[10px] text-gray-500">No images in Concept or the media library yet.</div>}
-      <div className="max-h-56 overflow-y-auto space-y-2">
-        {groups.map((group) => (
-          <div key={group}>
-            <div className="text-[10px] text-gray-400 mb-1">{group}</div>
-            <div className="grid grid-cols-6 gap-1">
-              {images.filter((image) => image.group === group).map((image, index) => (
-                <button key={`${image.url}-${index}`} type="button" title={image.label} onClick={() => onPick(image)} className="rounded border border-gray-700 hover:border-indigo-400 overflow-hidden">
-                  <img src={image.url} alt={image.label} className="h-12 w-full object-cover" />
-                  <div className="truncate px-1 text-[9px] text-gray-300">{image.label}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-};
+/** Grid of library images (the shared picker, with search); picking one calls onPick. */
+const LibraryPicker: React.FC<{ images: LibraryImage[]; onPick: (image: LibraryImage) => void; onClose: () => void }> = ({ images, onPick, onClose }) => (
+  <LibraryImagePicker images={images} onPick={onPick} onClose={onClose} emptyText="No images in Concept or the media library yet." testId="filming-library-picker" />
+);
 
 /** One image slot (start frame, end frame): preview, upload, library, clear. */
 const FrameSlot: React.FC<{

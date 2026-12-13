@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
+import { addReferenceImages, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
 import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
@@ -759,10 +761,20 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const runwayPickedImages = {
     hasStart: Boolean(referenceFile || referenceUrl),
     hasEnd: Boolean(endFrameFile || endFrameUrl),
-    referenceCount: storyboardReferenceAssets.filter((item) => item.url && item.url !== (referencePreviewUrl || referenceUrl)).length,
+    // Not referencePreviewUrl: it is declared further down, and reading it here crashed the page as
+    // soon as a storyboard reference was added. An uploaded start frame's object URL never equals a
+    // reference, so only a picked start frame URL is left out (as generate's dedupe does).
+    referenceCount: storyboardReferenceAssets.filter((item) => item.url && item.url !== (referenceFile ? null : referenceUrl)).length,
   };
   // At most 9 storyboard references; Runway models allow fewer for some modes and frames.
-  const storyboardReferenceCap = Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
+  // What each path really sends: PixVerse 4 images with the start frame, the Seedance collage 9 tiles
+  // with the start frame; Runway models allow fewer for some modes and frames.
+  const startFrameTakesSlot = Boolean(referenceFile || referenceUrl);
+  const storyboardReferenceCap = modelId === 'pixverse-c1-ref-fal'
+    ? 4 - (startFrameTakesSlot ? 1 : 0)
+    : (modelId === 'seedance' || isSeedanceI2V(modelId))
+      ? 9 - (startFrameTakesSlot ? 1 : 0)
+      : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
@@ -1156,6 +1168,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'} here${hasStartFrame ? ' next to the start frame' : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
       return;
     }
+    // The other reference models cut the list to what they send; say so instead (the cap drops when
+    // a start frame is set or the model changes after the list was filled).
+    if (supportsStoryboardRefs && !runwayImages.usesReferences && runwayPickedImages.referenceCount > storyboardReferenceCap) {
+      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ' next to the start frame' : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
+      return;
+    }
     if (isSeedanceI2V(modelId) && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
       setStatus('Seedance 2.0 I2V requires a start frame or storyboard references.');
       return;
@@ -1267,7 +1285,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         ? `Include elements: ${elements.join(', ')}.`
         : '';
       const elementReferenceHint = supportsVeoElements && elementReferenceAssets.length > 0
-        ? `Element reference anchors: ${elementReferenceAssets.slice(0, 3).map((item, index) => `${index + 1}) ${item.name}`).join('; ')}.`
+        ? `Element reference anchors: ${elementReferenceAssets.slice(0, 3).map((item, index) => `${index + 1}) ${safeReferenceName(item.name) || `Reference ${index + 1}`}`).join('; ')}.`
         : '';
       const klingMultiPrompt = parseKlingMultiPrompt(klingMultiPromptText);
       const klingVoiceIds = parseCsvIds(klingVoiceIdsText);
@@ -1702,9 +1720,18 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     return unique.slice(0, 12);
   }, [generated, mediaItems]);
 
+  // "From library" under the Start/End frame slots: images and Concept references, this project first.
+  const [framePickerFor, setFramePickerFor] = useState<'start' | 'end' | null>(null);
+  // A frame set or cleared any other way (upload, Library assets, MCP) closes a picker left open,
+  // so it does not pop up again when the frame is cleared later.
+  useEffect(() => { setFramePickerFor(null); }, [referenceFile, referenceUrl, endFrameFile, endFrameUrl]);
+  const libraryImages = useMemo(() => libraryImagesFromAssets(libraryAssets), [libraryAssets]);
+
   const filteredLibraryAssets = useMemo(() => {
     const term = librarySearch.trim().toLowerCase();
     return libraryAssets.filter((asset) => {
+      // Same URL rules as the pickers: a recent project's files only from inside its own folder.
+      if (asset.url && !isOfferableLibraryUrl(asset.url, asset.origin, asset.projectPath)) return false;
       if (term && !asset.name.toLowerCase().includes(term) && !asset.projectName.toLowerCase().includes(term)) {
         return false;
       }
@@ -1776,8 +1803,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       costEstimate: generationCostEstimate,
       readiness: generationReadinessItems,
       audioTrack: audioFile ? audioFile.name : null,
-      elementReferences: elementReferenceAssets,
-      storyboardReferences: storyboardReferenceAssets,
+      elementReferences: elementReferenceAssets.map((item) => ({ ...item, url: urlForState(item.url) })),
+      storyboardReferences: storyboardReferenceAssets.map((item) => ({ ...item, url: urlForState(item.url) })),
       latestResults: latestResults.map(({ id, name, url, generatedBy }) => ({ id, name, url, generatedBy })),
       library: filteredLibraryAssets.slice(0, 40).map(({ id, name, url, kind, projectName }) => ({ id, name, url, kind, projectName })),
       catalogs: {
@@ -2089,8 +2116,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       <span className="text-[10px] text-gray-500">{elementReferenceAssets.length}/3</span>
                     </div>
                     <div className="text-[11px] text-gray-500">
-                      Add up to 3 image references from the library using “Add as Element Ref”.
+                      Up to 3 images (library, upload, or “Add as Element Ref” in Library assets). Veo takes one image: without a start frame the first one becomes the start frame; the others only add their names to the prompt.
                     </div>
+                    <ReferenceImageAdder
+                      images={libraryImages}
+                      remaining={3 - elementReferenceAssets.length}
+                      testIdPrefix="video-gen.element-refs"
+                      onAdd={(items) => setElementReferenceAssets((prev) => [...addReferenceImages(prev, items.map((item, index) => ({ id: `picked-element-${Date.now()}-${index}`, name: item.name, url: item.url })), 3)])}
+                    />
                     {elementReferenceAssets.length > 0 && (
                       <div className="flex flex-wrap gap-2">
                         {elementReferenceAssets.map((item) => (
@@ -2191,7 +2224,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   {usesStoryboardCollageFallback
                     ? 'Add multiple library frames to auto-build a storyboard collage for Seedance multi-shot prompting.'
                     : isRunwayVideoModel(modelId)
-                      ? 'Sent to Runway as reference images (cast, location, props). Add them from the library below.'
+                      ? 'Sent to Runway as reference images (cast, location, props).'
                       : isSeedanceOmni(modelId)
                       ? 'Start frame, storyboard frames, optional reference video, and optional audio are sent as native Seedance Omni references.'
                       : 'The first image becomes the PixVerse subject; additional frames are sent as background anchors.'}
@@ -2211,9 +2244,15 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </div>
                 ) : (
                   <div className="rounded-lg border border-dashed border-gray-700 p-3 text-[11px] text-gray-500">
-                    Add image or reference assets from the library to build the storyboard stack.
+                    Add images from the library or upload them to build the reference stack.
                   </div>
                 )}
+                <ReferenceImageAdder
+                  images={libraryImages}
+                  remaining={storyboardReferenceCap - storyboardReferenceAssets.length}
+                  testIdPrefix="video-gen.storyboard-refs"
+                  onAdd={(items) => setStoryboardReferenceAssets((prev) => [...addReferenceImages(prev, items.map((item, index) => ({ id: `picked-storyboard-${Date.now()}-${index}`, name: item.name, url: item.url })), storyboardReferenceCap)])}
+                />
               </div>
             )}
 
@@ -2454,21 +2493,46 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       </button>
                     </>
                   ) : (
-                    <label className="app-button app-secondary text-xs cursor-pointer inline-flex items-center gap-2">
-                      <UploadIcon className="w-4 h-4" />
-                      Upload start frame
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0] || null;
-                          setReferenceFile(file);
-                          setReferenceUrl(null);
-                          event.currentTarget.value = '';
-                        }}
-                      />
-                    </label>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="app-button app-secondary text-xs cursor-pointer inline-flex items-center gap-2">
+                          <UploadIcon className="w-4 h-4" />
+                          Upload start frame
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0] || null;
+                              setReferenceFile(file);
+                              setReferenceUrl(null);
+                              event.currentTarget.value = '';
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={`app-button text-xs ${framePickerFor === 'start' ? 'app-primary' : 'app-secondary'}`}
+                          onClick={() => setFramePickerFor(framePickerFor === 'start' ? null : 'start')}
+                          data-testid="video-gen.start-frame.library"
+                        >
+                          From library
+                        </button>
+                      </div>
+                      {framePickerFor === 'start' && (
+                        <LibraryImagePicker
+                          images={libraryImages}
+                          testId="video-gen.start-frame.library-picker"
+                          title="Pick the start frame"
+                          onClose={() => setFramePickerFor(null)}
+                          onPick={(image) => {
+                            setReferenceUrl(image.url);
+                            setReferenceFile(null);
+                            setFramePickerFor(null);
+                          }}
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
                 {modelOption?.supportsImage === false ? (
@@ -2504,21 +2568,46 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       </button>
                     </>
                   ) : (
-                    <label className="app-button app-secondary text-xs cursor-pointer inline-flex items-center gap-2">
-                      <UploadIcon className="w-4 h-4" />
-                      Upload end frame
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(event) => {
-                          const file = event.target.files?.[0] || null;
-                          setEndFrameFile(file);
-                          setEndFrameUrl(null);
-                          event.currentTarget.value = '';
-                        }}
-                      />
-                    </label>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label className="app-button app-secondary text-xs cursor-pointer inline-flex items-center gap-2">
+                          <UploadIcon className="w-4 h-4" />
+                          Upload end frame
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0] || null;
+                              setEndFrameFile(file);
+                              setEndFrameUrl(null);
+                              event.currentTarget.value = '';
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className={`app-button text-xs ${framePickerFor === 'end' ? 'app-primary' : 'app-secondary'}`}
+                          onClick={() => setFramePickerFor(framePickerFor === 'end' ? null : 'end')}
+                          data-testid="video-gen.end-frame.library"
+                        >
+                          From library
+                        </button>
+                      </div>
+                      {framePickerFor === 'end' && (
+                        <LibraryImagePicker
+                          images={libraryImages}
+                          testId="video-gen.end-frame.library-picker"
+                          title="Pick the end frame"
+                          onClose={() => setFramePickerFor(null)}
+                          onPick={(image) => {
+                            setEndFrameUrl(image.url);
+                            setEndFrameFile(null);
+                            setFramePickerFor(null);
+                          }}
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
                 <p className="text-xs text-gray-500 mt-2">Used when supported by the model.</p>
