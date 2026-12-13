@@ -55,6 +55,9 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models; "Save frame" (all three in the release notes; leftovers in items 5 and 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
    Done too: Settings → Models (provider and model switches; leftovers in item 8); reference images from the Library when generating video (leftovers in item 9).
+   **Improvement tasks the user added (2026-12-13), not started:**
+   - **Project management (needs brainstorming first, with the user):** the project UI is confusing (Project Hub "Switch project", the Project menu, autosave, recent projects). The user wants a traditional menu: Open project / Save project / Close project (probably also New, Save as, Recent). Replaces the old "no Ctrl+S" item (item 7). Brainstorm the best shape before coding.
+   - **German → English:** find every German UI text/message and translate it to English. Heuristic count on 2026-12-13: ~189 source files with German-looking strings (umlauts or common words; includes comments), most in PhotoWorkspace, fusion-shared/nk/exercises, shotdesigner/commands, sound-pro/commands, MediaImportPage, set-pro, sceneMapTools. There IS an i18n module (`src/i18n`: de/en/fr, `setLanguage`/`getLanguage`, key `aivideo_lang`) but only the landing page uses it (3 files); the app UI is hard-coded. So this task = hard-coded English everywhere; a later separate task = real multi-language support for the app UI (extend `src/i18n`).
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -80,7 +83,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - A proxied ProRes/DNxHD clip falls back to the proxy (≤1280 px); a native-size frame needs an ffmpeg frame-extraction IPC (none exists).
    - Security leftovers (older): symlink/junction containment for project paths, `project:readFile` with arbitrary paths, no allowlist of project roots, `ensureUniqueProjectPath` cap/TOCTOU, `webSecurity: false`.
    - Not tested on Windows (only Linux).
-   - There is no Ctrl+S shortcut to save the project, although the project menu shows "⌘S" (`Header.tsx`; older; only autosave and the menu save).
+   - There is no Ctrl+S shortcut to save the project, although the project menu shows "⌘S" (`Header.tsx`; older; only autosave and the menu save). Folded into the project-management task (item 1).
 8. Settings → Models, kept or pending:
    - Model-level switches are not checked in fixed-model tools (editor AI effects in App.tsx, Burst, node pipelines, Photo inpaint, Compositing, Avatar, Previs, Set Design, Project Hub inpaint/relight/OpenPose/3D/upscale, agent edit/relight, MCP setModels); only the provider switch is (service guard).
    - Gemini's `withModelFallback` (404) and the Nano Banana 2 fallback can switch to a model that is off (same provider).
