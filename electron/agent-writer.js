@@ -59,6 +59,13 @@ const activeWrites = new Map();
 const activeFolders = new Map();
 
 /** `limits` is for tests; the IPC handler passes only the payload. */
+/** ACP stop reasons that end a turn before the reply is complete. */
+const INCOMPLETE_STOP_REASONS = {
+  max_tokens: 'stopped at its output limit (max_tokens), so the reply is cut off; try a shorter request or split it',
+  max_turn_requests: 'stopped at its request limit (max_turn_requests) before finishing the reply',
+  refusal: 'refused to write this reply',
+};
+
 const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIMEOUT_MS, idleMs = WRITER_IDLE_TIMEOUT_MS } = {}) => {
   const agent = AGENTS[id];
   if (!agent) throw new Error(`Unknown agent: ${id}`);
@@ -128,6 +135,10 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
     const result = await Promise.race([turn, timeout]);
     if (connection.cancelled) throw new Error('cancelled');
     if (result && result.stopReason === 'cancelled') throw new Error('stopped the turn after a blocked tool request; script writing is text-only');
+    // ACP stop reasons other than end_turn mean the reply is not finished. A script cut off at the
+    // token limit used to come back as if it were complete (review 6, L16).
+    const incomplete = INCOMPLETE_STOP_REASONS[result && result.stopReason];
+    if (incomplete) throw new Error(incomplete);
     const finalText = output.trim();
     if (!finalText) throw new Error('returned no text');
     return { ok: true, text: finalText, stopReason: result && result.stopReason };

@@ -1871,9 +1871,9 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - [x] L12: merge does not repoint review annotations, shot tasks or Scene Map links of the removed shots.
   - [x] L13: the SDK embed does not persist the high-water mark (the journal says it does).
 - Voices and agents:
-  - [ ] L14: a failed POST /v1/voices re-enables Create without reloading the list.
-  - [ ] L15: one busy value in the voice picker lets a second sample be paid again.
-  - [ ] L16: a writer turn cut off by the model is returned as complete.
+  - [x] L14: a failed POST /v1/voices re-enables Create without reloading the list.
+  - [x] L15: one busy value in the voice picker lets a second sample be paid again.
+  - [x] L16: a writer turn cut off by the model is returned as complete.
 - Compatibility note: an upstream build saving a fork project rewrites `shot_NN_video.mp4` in place with the shown take, which can lose an older take. This is not a fork defect.
 
 ## R6-M1: results delivered after the last save survive a close or crash
@@ -1998,3 +1998,29 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - Then SET_SHOT_PROMPTS with 9 shots sends the event 9.
   - The test shots need `characters`, `products`, `visualTriggers` and `contextReferences`, or Project Hub throws.
 - **Tests overall:** npm test: 1571 pass, 81 known failures, 1 skipped. tsc: 0 errors.
+
+## R6-L14–L16 (done): voices and agents
+
+### L14: a voice Create with no answer from Runway no longer invites a second, paid voice
+- **Verified:** `createRunwayVoice` passed a timeout, network error or 5xx straight through. Runway may have created (and charged for) the voice by then. The Voice workspace showed the error, enabled Create again, and reloaded the list only for `RunwayVoiceUnconfirmedError` (thrown after the POST had returned an id).
+- **Fix:**
+  - New `RunwayVoiceOutcomeUnknownError` for transient POST failures ("may exist anyway; check the voice list before you press Create again"). A refusal (4xx) stays a plain error.
+  - Any failed Create now reloads the library of that provider. Listing voices is free.
+- **Test:** `runwayVoiceWait.test.ts` +1 (a 502 gives the new error; a 400 does not).
+
+### L15: the voice picker tracks each paid job on its own
+- **Verified:** one `busy` string covered both preset samples and the test line. Starting the test line while a sample was generating re-enabled that sample's button, so a second confirm paid for it again. When either job ended, it cleared the other's flag.
+- **Fix:**
+  - New `utils/paidTaskGuard.ts` (`createPaidTaskGuard`: claim, release, has, list), held in a ref. A job is claimed synchronously, so a double click before the next render cannot start it twice.
+  - The rendered busy list mirrors the guard. `makeSample` and `runTest` claim and release their own key.
+- **Test:** `paidTaskGuard.test.ts` (1).
+
+### L16: a writer turn cut off by the model is an error
+- **Verified:** `electron/agent-writer.js` rejected only `stopReason: 'cancelled'`. `max_tokens`, `max_turn_requests` and `refusal` returned the partial text as `ok`, so a script cut off mid-scene was used as a finished one.
+- **Fix:** `INCOMPLETE_STOP_REASONS` maps those three to clear errors (for `max_tokens`: "cut off; try a shorter request or split it"). `describeAgentError` keeps the text.
+- **Test:** `agent-writer.test.js` +1 (all three reasons are rejected).
+
+### Checks
+- npm test: 1574 pass, 81 known failures, 1 skipped.
+- tsc: 0 errors.
+- No real agent turns or paid voice calls were made.

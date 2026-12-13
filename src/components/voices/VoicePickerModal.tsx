@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPaidTaskGuard } from '../../utils/paidTaskGuard';
 import {
   DEFAULT_RUNWAY_TTS_MODEL,
   RUNWAY_TTS_MODELS,
@@ -47,7 +48,19 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
   const [search, setSearch] = useState('');
   const [draft, setDraft] = useState<CharacterVoice | undefined>(value);
   const [playing, setPlaying] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
+  // Every paid job in flight (a sample per voice, the test line), not one shared value (review 6, L15).
+  const guardRef = useRef(createPaidTaskGuard<string>());
+  const [busyJobs, setBusyJobs] = useState<string[]>([]);
+  const isBusy = (key: string) => busyJobs.includes(key);
+  const startJob = (key: string) => {
+    if (!guardRef.current.claim(key)) return false;
+    setBusyJobs(guardRef.current.list());
+    return true;
+  };
+  const endJob = (key: string) => {
+    guardRef.current.release(key);
+    setBusyJobs(guardRef.current.list());
+  };
   const [message, setMessage] = useState<string | null>(null);
   const [confirmSample, setConfirmSample] = useState<string | null>(null);
   const [samples, setSamples] = useState<Record<string, string>>({});
@@ -131,7 +144,8 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
 
   const makeSample = async (name: string) => {
     setConfirmSample(null);
-    setBusy(`sample:${name}`);
+    const job = `sample:${name}`;
+    if (!startJob(job)) return;
     setMessage(null);
     try {
       const url = await generatePresetSample(name);
@@ -140,7 +154,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
-      setBusy(null);
+      endJob(job);
     }
   };
 
@@ -167,7 +181,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
 
   const runTest = async () => {
     if (!draft) return;
-    setBusy('test');
+    if (!startJob('test')) return;
     setMessage(null);
     try {
       const key = voiceTestKey(testLine, draft);
@@ -186,7 +200,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
     } catch (error) {
       setMessage(error instanceof Error ? error.message : String(error));
     } finally {
-      setBusy(null);
+      endJob('test');
     }
   };
 
@@ -282,11 +296,11 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
                                 type="button"
                                 title={hasSample ? 'Play' : option.kind === 'preset' ? 'Generate a sample (1 Runway credit)' : 'No sample'}
                                 data-testid="voice-play"
-                                disabled={busy === `sample:${option.id}`}
+                                disabled={isBusy(`sample:${option.id}`)}
                                 onClick={(event) => { event.stopPropagation(); onPlay(option); }}
                                 className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-gray-600 text-[11px] text-gray-200 hover:border-indigo-400 disabled:opacity-50"
                               >
-                                {busy === `sample:${option.id}` ? '…' : playing === key ? '■' : '▶'}
+                                {isBusy(`sample:${option.id}`) ? '…' : playing === key ? '■' : '▶'}
                               </button>
                               <div className="min-w-0 flex-1">
                                 <div className="truncate text-xs font-semibold text-gray-100">
@@ -392,11 +406,11 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
                   <button
                     type="button"
                     data-testid="voice-test"
-                    disabled={!testLine.trim() || busy === 'test' || !hasVoiceProviderKey(draft.provider)}
+                    disabled={!testLine.trim() || isBusy('test') || !hasVoiceProviderKey(draft.provider)}
                     onClick={() => { void runTest(); }}
                     className="rounded bg-gray-700 px-3 py-1 text-xs text-white hover:bg-gray-600 disabled:opacity-50"
                   >
-                    {busy === 'test' ? 'Generating…' : 'Play test line'}
+                    {isBusy('test') ? 'Generating…' : 'Play test line'}
                   </button>
                   <span className="text-[10px] text-gray-400">
                     {draft.provider === 'runway' ? `About ${estimateRunwaySpeechCredits(testLine, draft.modelId)} Runway credit${estimateRunwaySpeechCredits(testLine, draft.modelId) === 1 ? '' : 's'}` : 'Uses your ElevenLabs characters'}

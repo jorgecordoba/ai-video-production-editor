@@ -176,8 +176,10 @@ const VoiceWorkspace: React.FC<Props> = ({ references, setReferences, storyBible
       await task();
     } catch (taskError) {
       setError(taskError instanceof Error ? taskError.message : String(taskError));
-      // The voice exists on Runway: show it in the list instead of inviting a second Create.
-      if (taskError instanceof RunwayVoiceUnconfirmedError) void loadLibrary('runway');
+      // A failed Create may still have made the voice (it exists but is unconfirmed, or the request
+      // got no answer): reload the list so it shows instead of inviting a second, paid Create
+      // (review 6, L14). Listing voices costs nothing.
+      if (label === 'create') void loadLibrary(taskError instanceof RunwayVoiceUnconfirmedError ? 'runway' : provider);
     } finally {
       if (label === 'create') creatingRef.current = false;
       setBusy((prev) => {

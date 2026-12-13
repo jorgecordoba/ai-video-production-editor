@@ -577,10 +577,25 @@ export const previewRunwayVoice = async (prompt: string, model: string): Promise
 
 /** Create a custom voice (POST /v1/voices, body from buildRunwayVoiceFromText/Audio); it starts PROCESSING. */
 export const createRunwayVoice = async (body: Record<string, unknown>): Promise<string> => {
-  const created = await runwayFetch('/voices', { method: 'POST', body: JSON.stringify(body) }) as { id?: string };
+  let created: { id?: string };
+  try {
+    created = await runwayFetch('/voices', { method: 'POST', body: JSON.stringify(body) }) as { id?: string };
+  } catch (error) {
+    // A timeout, network error or 5xx may come after Runway created (and charged for) the voice.
+    if (isTransientRunwayError(error)) throw new RunwayVoiceOutcomeUnknownError(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
   if (!created?.id) throw new Error('Runway did not return a voice id.');
   return created.id;
 };
+
+/** The create request failed in a way that does not say whether Runway made the voice (review 6, L14). */
+export class RunwayVoiceOutcomeUnknownError extends Error {
+  constructor(reason: string) {
+    super(`Runway did not answer the create request (${reason}), so the voice may exist anyway. Check the voice list before you press Create again.`);
+    this.name = 'RunwayVoiceOutcomeUnknownError';
+  }
+}
 
 /** A voice that exists on Runway but whose status could not be confirmed: never create it again. */
 export class RunwayVoiceUnconfirmedError extends Error {

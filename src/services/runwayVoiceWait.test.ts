@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createRunwayVoice, RunwayVoiceUnconfirmedError, waitForRunwayVoice } from './runwayService.ts';
+import { createRunwayVoice, RunwayVoiceOutcomeUnknownError, RunwayVoiceUnconfirmedError, waitForRunwayVoice } from './runwayService.ts';
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const realFetch = globalThis.fetch;
@@ -54,4 +54,15 @@ test('a voice that cannot be confirmed says it exists on Runway (review 4, #14)'
     assert.match(error.message, /created on Runway \(id voice-9\).*do not create it again/);
     return true;
   });
+});
+
+test('a create request with no answer says the voice may exist; a refusal does not (review 6, L14)', async () => {
+  globalThis.fetch = (async () => json(502, { error: 'Bad Gateway' })) as typeof fetch;
+  await assert.rejects(createRunwayVoice({ name: 'Mara' }), (error: Error) => {
+    assert.ok(error instanceof RunwayVoiceOutcomeUnknownError);
+    assert.match(error.message, /may exist anyway.*Check the voice list/);
+    return true;
+  });
+  globalThis.fetch = (async () => json(400, { error: 'name too long' })) as typeof fetch;
+  await assert.rejects(createRunwayVoice({ name: 'Mara' }), (error: Error) => !(error instanceof RunwayVoiceOutcomeUnknownError) && /name too long/.test(error.message));
 });

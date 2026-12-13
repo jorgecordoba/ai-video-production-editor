@@ -32,6 +32,7 @@ class FakeConnection {
       return { stopReason: 'end_turn' };
     }
     this.opts.emit({ type: 'update', sessionId: 's1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Hello script' } } });
+    if (promptBehaviour.startsWith('stop:')) return { stopReason: promptBehaviour.slice(5) };
     return { stopReason: 'end_turn' };
   }
   cancel() {}
@@ -130,4 +131,12 @@ test('a turn streams its activity to the renderer, batched, and flushes it befor
   } finally {
     writer.setActivityBroadcast(null);
   }
+});
+
+test('a reply cut off at the output limit, or refused, is an error, not a finished script (review 6, L16)', async () => {
+  for (const [reason, pattern] of [['max_tokens', /output limit \(max_tokens\).*cut off/], ['max_turn_requests', /request limit/], ['refusal', /refused/]]) {
+    promptBehaviour = 'stop:' + reason;
+    await assert.rejects(writer.writeText({ agent: 'fake', text: 'Write a scene', requestId: 'r-' + reason }), pattern);
+  }
+  promptBehaviour = 'answer';
 });
