@@ -2053,14 +2053,6 @@ body[data-theme="light"] .app-toggle {
   white-space: nowrap;
 }
 
-.generation-action-bar {
-  border-top: 1px solid rgb(var(--app-muted-rgb) / 0.1);
-  background:
-    linear-gradient(180deg, rgb(var(--app-bg-rgb) / 0.72), rgb(var(--app-bg-rgb) / 0.94)),
-    rgb(var(--app-bg-rgb) / 0.92);
-  backdrop-filter: blur(18px);
-}
-
 .generation-readiness {
   padding: 0.85rem;
   border: 1px solid rgb(var(--app-muted-rgb) / 0.12);

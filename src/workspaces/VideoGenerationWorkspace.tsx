@@ -2713,7 +2713,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             </details>
 
-            <div className="generation-action-bar sticky bottom-0 z-10 -mx-6 px-6 py-4">
+          </section>
+
+          <aside className="space-y-4">
+            <section className="app-panel p-5" data-testid="video-gen.action-panel">
               <div className="flex flex-col gap-3">
                 <div className="generation-readiness">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2789,10 +2792,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </div>
                 )}
               </div>
-            </div>
-          </section>
-
-          <aside className="space-y-4">
+            </section>
             <section className="app-panel p-5 space-y-3">
               <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Latest results</div>
               {latestResults.length === 0 ? (

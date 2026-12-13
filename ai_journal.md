@@ -2316,3 +2316,12 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Sol: MEDIUM ratio came from the lens/format, not the Filming output ratio (fixed); MINOR box lost its ratio at the height cap (fixed with the width rule). Neon: no high; minors fixed (empty placeholders compact, minimum height); hoisting the style kept inline. Security Claude: nothing found. Security Alt: no high; non-finite numbers (fixed).
 - **Tests:** new `src/utils/frameGuides.test.ts` (2). npm test: 1726, 1722 pass, 0 fail, 4 skipped. tsc: 0 errors. `git diff --check` clean.
 - **E2E (own run, Electron under xvfb, scratch project with one shot, restored afterwards, nothing generated):** start frame from the Library picker shows 332×187 (16:9, whole image, width rule applied) in an 845 px window; empty end frame placeholder stays compact; no page errors. 9:16 needs a Runway model (no Runway key in the profile): covered by the unit test.
+
+## 2026-12-13: Create Video "Generation readiness" in the right column (#3)
+
+- **Pushed before:** `8c2c445` (`bb5332e..8c2c445`); #2 closed.
+- **Request (#3):** "Generation readiness" looked floating: it was a `sticky bottom-0` bar inside the left column.
+- **Done:** the whole action block (readiness, Generate button, estimated cost, Runway pending tasks, status) is now a static `app-panel` (`data-testid="video-gen.action-panel"`) at the top of the right column, above "Latest results"; the unused `.generation-action-bar` CSS rule was removed. JSX moved unchanged (handlers and conditions intact).
+- **Reviews:** Neon: no high; MINOR undefined class name (removed); MINOR the button scrolls away when the form is long (accepted: the user asked for it not to float). Sol, Security Claude, Security Alt: no findings.
+- **Tests:** layout only, no new unit test. npm test: 1726, 1722 pass, 0 fail, 4 skipped. tsc: 0 errors. `git diff --check` clean.
+- **E2E (own run, Electron under xvfb, 1500 px window, nothing generated):** panel at the top of the right column (y 72, 471 px wide, `position: static`), "Latest results" below it (y 521); readiness grid in two columns; no page errors. Light theme of the profile: the "Needs input" pill and the cost header have low contrast (older).

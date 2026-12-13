@@ -218,6 +218,8 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   counting the start frame); a repeated image is not added twice; uploads take images up to 20 MB.
 - Images of recent projects are offered only when they are files inside that project's folder.
 - Fixed: Create Video crashed as soon as a storyboard reference was added.
+- Create Video: Generation readiness, the Generate button and the cost are now at the top of the
+  right column, above Latest results, instead of a bar pinned to the bottom of the form.
 - Filming: a shot's start and end frames are shown whole and large (up to 360 px tall) in the
   aspect ratio the shot is filmed in, instead of a thin cropped strip.
 
