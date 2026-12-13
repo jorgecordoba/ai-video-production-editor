@@ -16,11 +16,7 @@ export const RUNWAY_USD_PER_CREDIT = 0.01;
  */
 export const RUNWAY_CREDITS_USAGE_MODEL = 'credits';
 
-/**
- * Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. The credits
- * are what Runway charged; their price carries the billing margin like every other rate, and the
- * label says so (review 6, L10: it read as Runway's own price).
- */
+/** Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. */
 export const runwayCreditCostRates = (withMargin: (usd: number) => number): CostRate[] =>
   (['video', 'audio', 'edit'] as const).map((kind) => ({
     id: `runway-credits-${kind}`,
@@ -29,7 +25,7 @@ export const runwayCreditCostRates = (withMargin: (usd: number) => number): Cost
     kind,
     unitCost: withMargin(RUNWAY_USD_PER_CREDIT),
     unitLabel: 'credit' as const,
-    label: `Runway credits charged (${kind}): $0.01 each plus the billing margin`,
+    label: `Runway credits charged (${kind})`,
   }));
 
 export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<RunwayResolution, number>>> = {
@@ -107,7 +103,7 @@ export const runwayVideoCostDetail = (
 
 /**
  * Usage-dashboard rates, one per model and resolution, keyed like the usage records written by
- * runwayService. `withMargin` is the app's billing margin.
+ * runwayService. `withMargin` is the app's rate function (provider price; no margin in this fork).
  */
 export const runwayVideoCostRates = (withMargin: (usd: number) => number): CostRate[] =>
   (Object.keys(RUNWAY_CREDITS_PER_SECOND) as RunwayVideoModel[]).flatMap((model) =>

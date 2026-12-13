@@ -156,7 +156,7 @@ import {
     summarizeStudioAgentTask,
 } from './services/studioAgentTaskService';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, matchesShortcut } from './utils/shortcuts';
-import { estimateGenerationCost, formatUnitSummary } from './utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, withoutUpstreamMargin } from './utils/generationPricing';
 import {
     generateVideoWithVeo,
     generateSpeechWithTTS,
@@ -492,8 +492,13 @@ const buildSmartFillPrompt = (opts: {
     return promptParts.filter(Boolean).join(' ');
 };
 
+/**
+ * Default cost rates are the providers' own prices. Upstream adds a 2% margin here, meant for its
+ * hosted version with managed keys; with your own keys nobody charges it, so this fork does not
+ * (review 6, L10). The name is kept to ease merges with upstream.
+ */
 const withMargin = (providerCost: number) =>
-    Number((providerCost * 1.02).toFixed(6));
+    Number(providerCost.toFixed(6));
 
 const DEFAULT_COST_RATES: CostRate[] = [
     { id: 'gemini-image', provider: 'gemini', kind: 'image', unitCost: withMargin(0.065), unitLabel: 'image', label: 'Gemini Image (avg)' },
@@ -727,7 +732,7 @@ const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
     },
     rates: value?.rates && value.rates.length > 0
         // Saved rates win; rates added later (Runway's charged credits) are appended so their usage isn't priced at 0.
-        ? [...value.rates, ...runwayCreditCostRates(withMargin).filter((rate) => !value.rates!.some((saved) => saved.id === rate.id))]
+        ? [...withoutUpstreamMargin(value.rates, DEFAULT_COST_SETTINGS.rates), ...runwayCreditCostRates(withMargin).filter((rate) => !value.rates!.some((saved) => saved.id === rate.id))]
         : DEFAULT_COST_SETTINGS.rates,
     extraLineItems: value?.extraLineItems ?? [],
     invoiceNotes: value?.invoiceNotes ?? '',

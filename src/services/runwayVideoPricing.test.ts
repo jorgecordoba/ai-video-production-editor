@@ -61,9 +61,3 @@ test('charged credits are priced at $0.01 each, for every kind of Runway task', 
   ]);
   assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /draft price is an estimate/);
 });
-
-test('the charged-credit rate says it carries the billing margin (review 6, L10)', () => {
-  const rates = runwayCreditCostRates((usd) => usd * 1.02);
-  assert.match(rates[0].label, /\$0\.01 each plus the billing margin/);
-  assert.equal(rates[0].unitCost, 0.0102);
-});

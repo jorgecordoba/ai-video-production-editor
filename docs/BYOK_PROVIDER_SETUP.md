@@ -78,7 +78,7 @@ The application core is open-source (GPL-3.0) and designed to preserve your priv
 > **Provider usage is billed directly by each provider for BYOK.**
 > - When using your own keys (BYOK), the open-source editor does **not** charge any usage fees, markups, or subscription fees.
 > - Every generation (generating a script, rendering an image, synthesizing audio, or rendering a video clip) consumes credits or incurs charges directly on your account with that specific provider.
-> - (Note: The hosted web version with managed team keys applies a 2% margin on raw usage as documented in [`docs/model-pricing-reference.md`](model-pricing-reference.md)).
+> - (Note: upstream's hosted web version with managed team keys applies a 2% margin on raw usage. This fork applies no margin anywhere: cost rates and estimates are the providers' own prices.)
 > - Check each provider's dashboard to monitor your spend and establish usage limits or alerts:
 >   - [Google Cloud / AI Studio Billing](https://console.cloud.google.com/billing)
 >   - [fal.ai Usage & Billing](https://fal.ai/dashboard/billing)

@@ -25,7 +25,8 @@ const resolveAuthUser = async (supabase, req) => {
   return data.user;
 };
 
-const PROFIT_MARGIN_MULTIPLIER = 1.02;
+// Upstream: 1.02 (2% on managed-key usage of its hosted version). This fork adds no margin (review 6, L10).
+const PROFIT_MARGIN_MULTIPLIER = 1;
 
 // Providers the app only calls with the user's own key, also in the hosted build (api/runway/proxy
 // forwards the user's key; MachGen is called from the browser with the user's key): the platform pays nothing, so they are never charged to the hosted

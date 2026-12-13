@@ -13225,10 +13225,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             throw new Error(message);
         }
         if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences) return false;
-        // Runway from references with nothing to send would be paid as text-to-video (review 6, L7).
-        if (!needsStoryboardFrame && isRunwayVideoModel(videoModel) && !referenceImageUrl && !burstFromReferences && selectShotFilmingImages(shot, filming).length === 0) {
-            throw new Error(`Shot ${formatShotLabel(shot)} has no storyboard frame and no reference images for ${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel}: add a frame or Concept references first.`);
-        }
 
         // Claimed in the same synchronous step as the check above (nothing is awaited in between).
         if (!shotFilmingGuard.claim(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
@@ -14288,7 +14284,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             hasMotionReference: Boolean(shot.motionReferenceUrl),
             canAutoResolveMotionReference: canAutoResolveFilmingMotionReference(shot),
             veoUnavailable: !isReplicateGoogleProvider(),
-            referenceImageCount: selectShotFilmingImages(shot, filming).length,
         });
     };
 

@@ -1,6 +1,27 @@
-import { CostRate, UsageKind, UsageProvider, UsageUnit } from '../types';
+import type { CostRate, UsageKind, UsageProvider, UsageUnit } from '../types';
 
-export const BILLING_MARGIN_MULTIPLIER = 1.02;
+/**
+ * Upstream: 1.02, a 2% margin of its hosted version with managed keys. This fork charges nothing on
+ * top of provider prices, so rates are provider prices and the multiplier is 1 (review 6, L10).
+ */
+export const BILLING_MARGIN_MULTIPLIER = 1;
+
+/** Upstream's default rates were provider price × this. */
+export const UPSTREAM_MARGIN_MULTIPLIER = 1.02;
+
+/**
+ * Saved cost settings keep their rates. A saved rate still at upstream's default (provider price
+ * + 2%) goes to the provider price; a rate the user changed stays as it is (review 6, L10).
+ */
+export const withoutUpstreamMargin = (rates: CostRate[], defaults: CostRate[]): CostRate[] => {
+  const byId = new Map(defaults.map((rate) => [rate.id, rate]));
+  return rates.map((rate) => {
+    const fallback = byId.get(rate.id);
+    if (!fallback || rate.unitCost === fallback.unitCost) return rate;
+    const upstreamDefault = Number((fallback.unitCost * UPSTREAM_MARGIN_MULTIPLIER).toFixed(6));
+    return Math.abs(rate.unitCost - upstreamDefault) < 1e-9 ? { ...rate, unitCost: fallback.unitCost } : rate;
+  });
+};
 
 const roundUsd = (value: number): number => {
   if (!Number.isFinite(value)) return 0;

@@ -1,4 +1,5 @@
-const PROFIT_MARGIN_MULTIPLIER = 1.02;
+// Upstream: 1.02 (2% on managed-key usage of its hosted version). This fork adds no margin (review 6, L10).
+const PROFIT_MARGIN_MULTIPLIER = 1;
 
 const roundUsd = (value) => Math.round(value * 100000) / 100000;
 

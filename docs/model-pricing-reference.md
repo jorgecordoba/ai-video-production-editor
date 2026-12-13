@@ -2,7 +2,7 @@
 
 This document mirrors `api/usage/record.js` billing rates.
 
-- Formula: `bill_rate = provider_rate * 1.02` (2% margin).
+- Formula: `bill_rate = provider_rate`. Upstream adds a 2% margin (`* 1.02`) for its hosted version with managed keys; this fork adds none, so the "Billed USD (2% margin)" column below is upstream's figure, not what this fork records.
 - Rounding: charged to cents per usage event (`ceil(total_usd * 100)`).
 - Units: image/edit jobs usually use whole units; video uses seconds; audio depends on model call semantics.
 

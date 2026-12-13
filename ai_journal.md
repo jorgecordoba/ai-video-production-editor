@@ -1944,3 +1944,15 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - L9 (confirmed): generated media were added with an undo step, so Undo could remove a paid video. `addGeneratedMedia` now adds it in every undo state (`setMediaItemsInWholeHistory`, skipped if the id is already there).
 - L10 (decision): every cost rate carries the 2% billing margin, so the charged-credit rate keeps it for consistency; its label now says "$0.01 each plus the billing margin".
 - Tests: filmingBlocker +1 (one old case adjusted), runwayTaskFlow +1, runwayVideoPricing +1, runwayPendingTasks +1 (whole-history add survives undo). npm test: 1566 pass, 81 known failures, 1 skipped; tsc 0 errors. No paid runs.
+
+## R6-L7 reverted, R6-L10 redone: no margin anywhere (user decision, 2026-12-13)
+
+- L7 reverted completely (user): Runway text-to-video without images is a valid choice when the user films; `filmingBlocker`, `handleGenerateShotVideo` and the test are back to 6bef67a.
+- L10 (user): the 2% is upstream's margin for its hosted version with managed keys (`api/usage/record.js`, Stripe/Supabase billing; docs/BYOK_PROVIDER_SETUP.md). With the user's own keys nobody charges it, yet every default cost rate showed provider price × 1.02. Removed everywhere:
+  - App `withMargin` returns the provider price (name kept for merges); `BILLING_MARGIN_MULTIPLIER` = 1 (estimates: providerUsd = hostedUsd = rate); `api/usage/record.js` and `server/byok/pricing.js` `PROFIT_MARGIN_MULTIPLIER` = 1, with comments naming upstream's value.
+  - Saved cost settings: `withoutUpstreamMargin` (generationPricing.ts) turns a saved rate still equal to upstream's default (default × 1.02) into the provider price; edited rates stay.
+  - Runway credit label back to "Runway credits charged (kind)".
+  - Docs: model-pricing-reference.md and BYOK_PROVIDER_SETUP.md say the fork adds no margin.
+  - generationPricing.ts imports its types with `import type` (node-loadable for the new test).
+- License check (for the user): GPL-3.0-or-later (LICENSE, package.json, NOTICE). TRADEMARK.md asks forks to use a distinct name and not present themselves as the official release; the fork still ships as "AI Video Production Editor" with upstream's appId (R4-L6 decision) — raised with the user.
+- Tests: new generationPricing.test.ts (2), runwayVideoPricing L10 label test removed, filmingBlocker L7 test removed. npm test: 1566 pass, 81 known failures, 1 skipped; tsc 0 errors; api/server files pass `node --check`.
