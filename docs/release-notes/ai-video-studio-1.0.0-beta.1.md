@@ -181,8 +181,19 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   - paths with a trailing slash;
   - drive-letter case;
   - `#` and `?` in file names.
+- Project file reads, writes and deletes are refused outside the project folder.
 - Upstream projects keep their shown take when you re-film, upscale, step through takes, or
   choose or remove a take.
+
+### Save frame
+- **Save the current video frame as a project image.** Use the "Save frame" button or
+  Ctrl/Cmd+Shift+E in the Edit page source monitor. The frame is saved as a full-size PNG named
+  `<clip>_frame_<timecode>.png` in the project's `media/images` folder, and a notice confirms it.
+  The video is not copied.
+- The image is in the Library like any other, ready as a start frame, end frame or reference.
+- For a clip with a playback proxy, the frame is taken from the original file when the app can
+  read it.
+- Agents can do the same with the MCP tool `media_save_frame`.
 
 ### Library
 - "Import media" button and drag and drop into the Library. They use the same import as the Edit
@@ -231,6 +242,8 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - Voice creation is not available in the browser build.
 - The ElevenLabs/Runway voice choice exists only in Project Hub and the Voices workspace. The
   other voice pickers (Avatar, Sound, Music, text-to-speech, MCP tools) still use ElevenLabs.
+- Save frame on a clip whose original file the app cannot play (for example ProRes) uses the
+  playback proxy, at most 1280 px wide. The notice says so.
 - Gemini Omni Flash, the replacement for Veo in the Gemini API, is not supported yet.
 
 ## For developers

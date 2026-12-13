@@ -47,7 +47,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models (both in the release notes; Runway leftovers in item 5); "Save frame" (not yet in the release notes; leftovers in item 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
+1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models; "Save frame" (all three in the release notes; leftovers in items 5 and 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -68,7 +68,6 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - **B, video-to-video:** Aleph 2 and the edit/extend/reference-video modes (`/video_to_video` and the models' video inputs).
    - **C, other Runway endpoints:** image models (text/image to image), upscale, HDR beyond Ruby, Act-Two (character performance), avatars, audio (sound effects, voice isolation/dubbing beyond today's TTS and voices) and 3D.
 7. Save frame, pending or untested:
-   - Add it to the release notes.
    - Library quick look (`AssetLibraryWorkspace.tsx`) has no "Save frame" yet (optional in the request).
    - The tainted-canvas message was never seen in the app: Electron runs with `webSecurity: false`, so frames never taint; it applies to the web build.
    - A proxied ProRes/DNxHD clip falls back to the proxy (≤1280 px); a native-size frame needs an ffmpeg frame-extraction IPC (none exists).
