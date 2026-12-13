@@ -19977,6 +19977,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     images={filmingLibraryImages}
                                                                                     emptyText="No images in Concept, the storyboard or the media library yet."
                                                                                     testId={`storyboard.shot-${shot.shot}.context-refs.library-picker`}
+                                                                                    title={`Add context references · Shot ${formatShotLabel(shot)}`}
+                                                                                    multi
+                                                                                    selectedUrls={contextReferences.map((ctx) => ctx.imageUrl).filter((url): url is string => Boolean(url))}
                                                                                     onClose={() => setContextRefPicker(null)}
                                                                                     onPick={(image) => {
                                                                                         setShotPrompts(prev => prev.map(s => s.shot === shot.shot && !(s.contextReferences || []).some(ctx => ctx.imageUrl === image.url) ? {

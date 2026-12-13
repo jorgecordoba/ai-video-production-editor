@@ -2121,6 +2121,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <ReferenceImageAdder
                       images={libraryImages}
                       remaining={3 - elementReferenceAssets.length}
+                      selectedUrls={elementReferenceAssets.map((item) => item.url)}
+                      pickerTitle="Add Veo element references"
                       testIdPrefix="video-gen.element-refs"
                       onAdd={(items) => setElementReferenceAssets((prev) => [...addReferenceImages(prev, items.map((item, index) => ({ id: `picked-element-${Date.now()}-${index}`, name: item.name, url: item.url })), 3)])}
                     />
@@ -2250,6 +2252,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <ReferenceImageAdder
                   images={libraryImages}
                   remaining={storyboardReferenceCap - storyboardReferenceAssets.length}
+                  selectedUrls={storyboardReferenceAssets.map((item) => item.url)}
+                  pickerTitle="Add storyboard references"
                   testIdPrefix="video-gen.storyboard-refs"
                   onAdd={(items) => setStoryboardReferenceAssets((prev) => [...addReferenceImages(prev, items.map((item, index) => ({ id: `picked-storyboard-${Date.now()}-${index}`, name: item.name, url: item.url })), storyboardReferenceCap)])}
                 />

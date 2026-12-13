@@ -210,9 +210,10 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **Pick reference images from the Library, not only from a file.** Create Video: "From library"
   under Start Frame and End Frame, and "From library" / "Upload" (several files at once) for
   Storyboard References and Veo Element References. Project: "Library" for a Filming shot's Start
-  and End Frame and "+ From library" for a Storyboard shot's context references. The picker groups
-  images (this project first, then recent projects in Create Video), has a search box and closes
-  with Escape.
+  and End Frame and "+ From library" for a Storyboard shot's context references. The picker is a
+  large floating window with big thumbnails, grouped (this project first, then recent projects in
+  Create Video), with search; for reference lists several images can be added in one go (added ones
+  are marked, the list limit is respected). Escape, a click outside or Done closes it.
 - Lists stop at what the model really sends (PixVerse 4 images and the Seedance collage 9,
   counting the start frame); a repeated image is not added twice; uploads take images up to 20 MB.
 - Images of recent projects are offered only when they are files inside that project's folder.
