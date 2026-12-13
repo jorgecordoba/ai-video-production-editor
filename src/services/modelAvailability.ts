@@ -16,6 +16,7 @@ import { resolveCatalogProvider } from './videoCatalogRouter';
 import type { KeyedHost, ModelEnv } from '../utils/modelHosts';
 import type { ImageHostEnv } from '../utils/imageModelHosts';
 import { isMidjourneyAgentAvailable } from './midjourneyAgentService';
+import { loadModelToggles } from './modelToggles';
 
 /** Own key, or the hosted BYOK proxy (browser build only) for the providers it serves. */
 const keyOrProxy = (provider: 'replicate' | 'fal' | 'xai' | 'gemini' | 'ltx') => hasLocalProviderKey(provider) || shouldUseByokProxy(provider);
@@ -56,6 +57,7 @@ export const liveModelEnv = (): ModelEnv => ({
     magi2Preference: safely(getMagi2HostPreference, 'auto'),
     isRunwayModel: isRunwayVideoModel,
     isCatalogModel: isFalCatalogVideoModel,
+    toggles: loadModelToggles(),
 });
 
 /** Same env; the name the Filming code uses. */

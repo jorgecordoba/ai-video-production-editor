@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithVeo } from '../services/geminiService';
@@ -267,6 +268,7 @@ const MODEL_OPTIONS: ModelOption[] = [
   { id: 'ltx-audio', label: 'LTX Audio-to-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true, requiresAudio: true },
   { id: 'p-video', label: 'P-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true },
 ];
+registerModelList('Video workspace', 'video', MODEL_OPTIONS); // Settings → Models lists it
 
 const VIDEO_ENGINE_OPTIONS: ModelPickerOption[] = [
   { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', badge: '✨ Auto' },

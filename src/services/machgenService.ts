@@ -1,4 +1,5 @@
 import type { MediaItem, RunwayPendingTask } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
@@ -84,6 +85,7 @@ const readMachgenTask = async (taskId: string): Promise<MachgenTaskStatus> => {
  * answer throws TaskStillRunningError with the task id (review 4, #15).
  */
 export const runMachgenTask = async (input: Record<string, unknown>, label: string, kind: 'image' | 'video', onAccepted?: (taskId: string) => void): Promise<MachgenTaskStatus> => {
+  assertProviderOn('machgen'); // Settings → Models
   const task = startTask({ label: `MachGen · ${label}`, kind, provider: 'machgen', estimatedMs: kind === 'video' ? 90 * 1000 : 15 * 1000, message: 'Queued…' });
   try {
     const submit = await fetch(`${BASE_URL}/api/v0/generate`, {

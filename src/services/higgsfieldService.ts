@@ -1,4 +1,5 @@
 import { MediaItem } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
@@ -59,6 +60,7 @@ type HiggsfieldStatus = {
 
 /** Upload one file and return the public URL to pass into image_url / video_url / audio_url. */
 export const uploadToHiggsfield = async (file: { base64: string; mimeType: string }): Promise<string> => {
+  assertProviderOn('higgsfield'); // Settings → Models: nothing is uploaded to a provider that is off
   const contentType = file.mimeType || 'image/png';
   const ticket = await fetch(`${HIGGSFIELD_BASE_URL}/files/generate-upload-url`, {
     method: 'POST',
@@ -79,6 +81,7 @@ export const runHiggsfieldQueue = async (
   input: Record<string, unknown>,
   opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number },
 ): Promise<HiggsfieldStatus> => {
+  assertProviderOn('higgsfield'); // Settings → Models
   const kind = /image|soul/.test(model) && !/video/.test(model) ? 'image' : 'video';
   const task = startTask({ label: opts?.label || `Higgsfield · ${model}`, kind, provider: 'higgsfield', estimatedMs: opts?.estimatedMs || 3 * 60 * 1000, message: 'Queued…' });
   // A paid video job is listed as soon as Higgsfield accepts it, so one the app stops waiting for

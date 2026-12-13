@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { GroupedModels, ModelHost } from '../utils/modelHosts';
+import { useModelTogglesVersion } from './useModelTogglesVersion';
 
 export type ModelPickerOption = { id: string; label: string; provider: string; icon?: string; goodFor?: string; badge?: string };
 
@@ -38,6 +39,7 @@ const ModelIcon: React.FC<{ option: ModelPickerOption; size: 'sm' | 'lg' }> = ({
  */
 export function ModelPicker<T extends ModelPickerOption>({ options, value, onChange, group, testId = 'model-picker', minWidthClass = 'min-w-[260px]' }: Props<T>) {
     const [open, setOpen] = useState(false);
+    useModelTogglesVersion(); // re-render when Settings → Models changes
     const [filter, setFilter] = useState<ModelHost | 'all'>('all');
     const rootRef = useRef<HTMLDivElement>(null);
     const triggerRef = useRef<HTMLDivElement>(null);
@@ -110,7 +112,7 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                 <div className="flex items-center gap-2 min-w-0">
                     {current && <ModelIcon option={current} size="sm" />}
                     <span className="text-gray-200 text-xs font-bold truncate">{current?.label || value}</span>
-                    {grouped.selectedUnavailable && <span className="text-[9px] font-bold text-amber-300 whitespace-nowrap" title={grouped.selectedUnavailable.reason}>{grouped.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : '⚠ no key'}</span>}
+                    {grouped.selectedUnavailable && <span className="text-[9px] font-bold text-amber-300 whitespace-nowrap" title={grouped.selectedUnavailable.reason}>{grouped.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : grouped.selectedUnavailable.blockedBy === 'off' ? '⚠ off' : '⚠ no key'}</span>}
                 </div>
                 <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
             </div>
@@ -146,10 +148,11 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                             </div>
                         ))}
                     </div>
-                    {(hiddenCount > 0 || grouped.routeBlocked > 0) && (
+                    {(hiddenCount > 0 || grouped.routeBlocked > 0 || grouped.turnedOff > 0) && (
                         <div className="px-2 py-1.5 text-[10px] text-gray-500 border-t border-gray-800 space-y-0.5" data-testid={`${testId}-hidden`}>
                             {hiddenCount > 0 && <div>{hiddenCount} model{hiddenCount === 1 ? '' : 's'} hidden: no API key for {grouped.hidden.map((entry) => entry.label).join(', ')}. Add keys in Settings → API keys.</div>}
                             {grouped.routeReasons.map((reason) => <div key={reason}>Hidden: {reason}.</div>)}
+                            {grouped.turnedOff > 0 && <div>{grouped.turnedOff} model{grouped.turnedOff === 1 ? '' : 's'} turned off in Settings → Models.</div>}
                         </div>
                     )}
                 </div>

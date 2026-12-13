@@ -24,6 +24,7 @@ import {
 } from '../../utils/filmingShotReferences';
 import { shownRunwayAspectRatio, shownRunwayResolution } from '../../services/runwayVideoOptions';
 import { groupVideoModels, type VideoHostEnv } from '../../utils/videoModelHosts';
+import { useModelTogglesVersion } from '../useModelTogglesVersion';
 
 export type LibraryImage = { url: string; label: string; group: string };
 
@@ -190,6 +191,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   const duration = props.durationConfig(settings.videoModel);
   const references = shot.filmingReferences ?? props.autoReferences;
   const customReferences = Boolean(shot.filmingReferences);
+  useModelTogglesVersion(); // the model list follows Settings → Models while the window is open
   const [position, setPosition] = useState(() => ({ x: Math.max(16, window.innerWidth - 760), y: 64 }));
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);

@@ -1,4 +1,5 @@
 import { TaskStillRunningError } from './providerTasks.ts';
+import { assertProviderOn } from './modelToggles.ts';
 import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
 import { recordUsage } from '../utils/usageTracker.ts';
 import { trackTask } from './taskCenter.ts';
@@ -144,6 +145,8 @@ export const checkRunwayProxyBodySize = (bodyBytes: number, { hostedProxy }: { h
 };
 
 const runwayFetch = async (path: string, init: RequestInit) => {
+  // New work is a POST; reading or collecting tasks already paid for (GET) stays allowed.
+  if ((init.method || 'GET').toUpperCase() === 'POST') assertProviderOn('runway'); // Settings → Models
   const apiKey = getRunwayApiKeyOptional();
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway.');

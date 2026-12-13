@@ -95,7 +95,7 @@ test('Auto leaves out excluded models, e.g. Motion Control without a motion refe
 test('Auto is shown as unable to run when no other model can (review: Neon HIGH 1)', () => {
     const none = groupVideoModels(OPTIONS, 'auto', env([]));
     assert.equal(none.groups.length, 0);
-    assert.equal(none.selectedUnavailable?.reason, 'No video model has an API key');
+    assert.match(none.selectedUnavailable?.reason || '', /^Auto has no video model it can pick/);
     assert.equal(groupVideoModels(OPTIONS, 'auto', env(['runway'])).selectedUnavailable, null);
 });
 

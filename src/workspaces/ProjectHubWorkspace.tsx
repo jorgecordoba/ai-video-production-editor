@@ -1,4 +1,5 @@
 
+import { registerModelList } from '../services/modelToggles';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../components/BurstFrameShotModal';
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
@@ -306,11 +307,13 @@ const SHEET_MODEL_OPTIONS = [
     { id: 'gpt-image-2-fal', label: 'GPT Image 2 Edit (keeps the base image)' },
     { id: 'project', label: 'Project reference model' },
 ];
+registerModelList('Character sheet', 'image', SHEET_MODEL_OPTIONS); // Settings → Models lists it
 const CLAY_MODEL_OPTIONS = [
     { id: 'seedream-v55-fal', label: 'Seedream 5.5 (anatomy, giants)' },
     { id: 'soul-2-hf', label: 'Soul 2 (when the face matters)' },
     { id: 'project', label: 'Project reference model' },
 ];
+registerModelList('Clay figures', 'image', CLAY_MODEL_OPTIONS); // Settings → Models lists it
 const seedreamVersionOf = (model: string | null | undefined) => (model || '').startsWith('seedream-v55') ? '5.5' as const : '5.0-pro' as const;
 
 const ASPECT_RATIO_VALUES: AspectRatioOption[] = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '2.39:1', '235:100', '239:100'];
@@ -375,6 +378,7 @@ const OUTFIT_MODEL_OPTIONS: Array<{ id: OutfitImageModel; label: string; group: 
     { id: 'flux-2-klein-4b-local', label: 'FLUX.2 Klein 4B (Local)', group: 'Local' },
     { id: 'draw-things', label: 'Draw Things (Local, img2img)', group: 'Local' },
 ];
+registerModelList('Outfits', 'image', OUTFIT_MODEL_OPTIONS); // Settings → Models lists it
 
 const OUTFIT_MODEL_STORAGE_KEY = 'outfit_image_model_v1';
 /** Text-to-image models whose edit sibling can dress a character from references. */
@@ -406,6 +410,7 @@ const ANGLE_MODEL_OPTIONS: Array<{ id: AngleImageModel; label: string; group: 'C
     { id: 'qwen-multiangle', label: 'Qwen Multi-Angle (Replicate) · camera-aware', group: 'Cloud' },
     ...OUTFIT_MODEL_OPTIONS.filter((option) => option.id !== 'same'),
 ];
+registerModelList('Angles', 'image', ANGLE_MODEL_OPTIONS); // Settings → Models lists it
 const ANGLE_MODEL_STORAGE_KEY = 'angle_image_model_v1';
 const angleModelForImageModel = (imageModel: string): Exclude<AngleImageModel, 'same'> =>
     imageModel === 'qwen-multiangle' ? 'qwen-multiangle' : editModelForImageModel(imageModel) || 'qwen-multiangle';
@@ -967,6 +972,7 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'machgen-flux2-dev', label: 'FLUX.2 dev (MachGen)', provider: 'MachGen', goodFor: 'Open-weights FLUX.2 on your MachGen key; edits from up to 4 concept refs' },
     { id: 'machgen-hidream-o1', label: 'HiDream O1 (MachGen)', provider: 'MachGen', goodFor: 'Open-weights HiDream O1 on your MachGen key; text-to-image only' },
 ];
+registerModelList('Concept & Storyboard', 'image', REFERENCE_MODEL_OPTIONS); // Settings → Models lists it
 
 /**
  * Steps are the production order shown in the navigation. Tools open from a step
@@ -1085,6 +1091,7 @@ const MARKETING_PICKER_OPTIONS = ([
     'seedream-v5-lite-fal',
     'seedream',
 ] as MarketingImageModel[]).map((id) => ({ id, label: MARKETING_MODEL_LABELS[id], provider: '' }));
+registerModelList('Marketing', 'image', MARKETING_PICKER_OPTIONS); // Settings → Models lists it
 
 const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string; provider: string; icon?: string; goodFor?: string; badge?: string }> = [
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue (when Google models run through Replicate), Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
@@ -1119,6 +1126,7 @@ const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string;
     { id: 'magi-2', label: 'MAGI-2 1080p · $0.08/s (Sand AI / WaveSpeed)', provider: 'Sand AI', goodFor: 'Start frame (+ end frame) or the shot\'s motion reference (e.g. a Set Design clay/previs render); 4–30 s with audio; $0.08 per second' },
     ...RUNWAY_MODEL_OPTIONS.map((option) => ({ id: option.id as FilmingVideoModel, label: option.label, provider: 'Runway', goodFor: `Your Runway key; ${option.hint}` })),
 ];
+registerModelList('Filming', 'video', FILMING_VIDEO_MODEL_OPTIONS); // Settings → Models lists it
 
 /** Filming models with their own branch in renderVideoAttempt (checked before the FAL catalog). */
 const FILMING_MODELS_WITH_OWN_REQUEST = new Set<string>([
@@ -10245,6 +10253,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         refs: Array<{ base64: string; mimeType: string }>,
         modelAspectRatio: ModelAspectRatio,
     ): Promise<MediaItem> => {
+        assertImageModelCanRun(model, OUTFIT_MODEL_OPTIONS.find((option) => option.id === model)?.label || ANGLE_MODEL_OPTIONS.find((option) => option.id === model)?.label || model);
         const firstEdit = (items: MediaItem[], label: string) => {
             if (!items.length) throw new Error(`${label} returned no images.`);
             return items[0];
@@ -10367,6 +10376,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const refs = (Array.isArray(images) ? images : [images]).filter((item) => !!item?.base64);
         if (refs.length === 0) throw new Error('Angle generation needs at least one reference image.');
         const model = resolveAngleModel();
+        assertImageModelCanRun(model, ANGLE_MODEL_OPTIONS.find((option) => option.id === model)?.label || model);
         if (model === 'qwen-multiangle') return editImageWithQwenMultiAngle(prompt, refs[0], opts);
         if (model === 'qwen-multiangle-fal') return editImageWithFalQwenMultiAngle(prompt, refs, opts);
         const modelAspectRatio = resolveModelAspectRatio(referenceAspectRatio);
@@ -10744,6 +10754,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             extraParts: creature.extraParts,
             photoStyle: creature.photoStyle,
         });
+        assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
         const [image] = await editImageWithFalSeedreamV5Pro(prompt, refs, { version: '5.5', aspectRatio: creature.claySheetUrl ? '16:9' : '3:4', numOutputs: 1, outputFormat: 'png' });
         if (!image) throw new Error('Seedream 5.5 returned no image.');
         return { finalUrl: await stabilizeReferenceImageUrl(reference, image.url) };
@@ -12632,6 +12643,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 preservationHint
             ].filter(Boolean).join('. ');
 
+            assertImageModelCanRun('qwen-multiangle-fal', 'Qwen Image Max Edit (multi-angle)');
             const images = await editImageWithFalQwenMultiAngle(anglePrompt, baseImage, { numOutputs: 1 });
             const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
@@ -13278,7 +13290,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (videoModel === 'auto') {
                 autoVideoModelPool(withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()), modelEnv, AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[]);
             } else {
-                const host = resolveVideoModelHost(videoModel, modelEnv);
+                // Seedance 2.5 Omni with video/audio references always runs on fal (BytePlus takes those only as
+                // hosted URLs); the references are known only later, so the fal route also passes here and
+                // the provider guard in the service refuses the host actually used if it is off.
+                const host = videoModel === 'seedance-2.5-omni-fal' && !resolveVideoModelHost(videoModel, modelEnv).available
+                    ? resolveVideoModelHost(videoModel, { ...modelEnv, byteDanceOnBytePlus: () => false })
+                    : resolveVideoModelHost(videoModel, modelEnv);
                 if (!host.available) throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel} cannot run: ${host.reason}. Nothing was sent.`);
             }
         }

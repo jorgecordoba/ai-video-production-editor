@@ -1,4 +1,5 @@
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
+import { assertProviderOn } from './modelToggles.ts';
 import { SHOT_VIDEO_PROMPT_GUIDE, buildShotVideoPromptRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
@@ -538,6 +539,7 @@ const generateVideoWithVeoInner = async (
         }
     }
 
+    assertProviderOn('gemini'); // Settings → Models
     let operation: Operation<any> = await withRetry(() => ai.models.generateVideos(requestPayload));
 
     onProgress("Video generation started. This may take a few minutes...");
@@ -634,6 +636,7 @@ export const generateImageWithNano = async (
     }
     const ai = getAiClient();
     const model = config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL;
+    assertProviderOn('gemini'); // Settings → Models
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
         model,
         contents: {
@@ -682,6 +685,7 @@ export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: s
     if (shouldUseReplicateForGoogleModels()) {
         return generateImageWithGemini3ProReplicate(prompt, aspectRatio, imageSize);
     }
+    assertProviderOn('gemini'); // Settings → Models
     const ai = getAiClient();
     const model = GEMINI_3_PRO_IMAGE_MODEL;
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
@@ -732,6 +736,7 @@ export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1'
         throw new Error('Imagen is only available via Gemini. Switch Google models to Gemini in settings.');
     }
     const ai = getAiClient();
+    assertProviderOn('gemini'); // Settings → Models
     const response: GenerateImagesResponse = await withRetry(() => ai.models.generateImages({
         model: 'imagen-4.0-generate-001',
         prompt: prompt,
@@ -1273,6 +1278,7 @@ export const editImage = async (prompt: string, image: { base64: string; mimeTyp
         parts.push({ inlineData: { data: referenceImage.base64, mimeType: referenceImage.mimeType } });
     }
 
+    assertProviderOn('gemini'); // Settings → Models
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
         model,
         contents: {
@@ -3667,6 +3673,7 @@ export const generateImageWithReferences = async (
         };
     }
 
+    assertProviderOn('gemini'); // Settings → Models
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
         model: model,
         contents,
@@ -4240,6 +4247,7 @@ export const generateMoviePoster = async (bible: StoryBible, references: Referen
 
     // 3. Generate Image with high quality model
     // Using Gemini 3 Pro Image for best text rendering capabilities
+    assertProviderOn('gemini'); // Settings → Models
     const ai = getAiClient();
     const imageResponse: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
         model: 'gemini-3-pro-image-preview',

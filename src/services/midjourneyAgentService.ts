@@ -1,4 +1,5 @@
 import { MediaItem } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { getBase64FromUrl } from '../utils/helpers';
 import { isModerationError, softenPromptForModeration } from './promptModeration';
 
@@ -186,6 +187,7 @@ export const generateImagesWithMidjourney = async (
     defaultParams?: string;
   } = {},
 ): Promise<MediaItem[]> => {
+  assertProviderOn('midjourney'); // Settings → Models
   const bridge = api();
   if (!bridge) throw new Error('Midjourney (Jeff) is only available in the desktop app.');
   const refs = await Promise.all(

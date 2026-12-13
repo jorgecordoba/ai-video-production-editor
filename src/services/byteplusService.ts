@@ -1,4 +1,5 @@
 import { MediaItem, type RunwayPendingTask } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
@@ -119,6 +120,7 @@ export const generateImageWithBytePlusSeedream = async (
   if (refs.length > 0) body.image = refs.length === 1 ? toDataUri(refs[0]) : refs.map(toDataUri);
   if (opts?.background) body.background = opts.background;
 
+  assertProviderOn('byteplus'); // Settings → Models
   const task = startTask({ label: `${label} · BytePlus`, kind: 'image', provider: 'byteplus', estimatedMs: 45_000, message: 'Rendering…' });
   try {
     const response = await fetch(`${BYTEPLUS_BASE_URL}/images/generations`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
@@ -202,6 +204,7 @@ export const generateVideoWithBytePlusSeedance25 = async (
   };
 
   const label = `Seedance 2.5 ${firstFrame ? 'image-to-video' : references.length ? 'reference-to-video' : 'text-to-video'}`;
+  assertProviderOn('byteplus'); // Settings → Models
   const task = startTask({ label: `${label} · BytePlus`, kind: 'video', provider: 'byteplus', estimatedMs: opts?.resolution === '4k' ? 8 * 60_000 : 3 * 60_000, message: 'Queued…' });
   // Listed as soon as BytePlus accepts the task, so one the app stops waiting for can be collected
   // later from the Video tasks list (review 4, #15).

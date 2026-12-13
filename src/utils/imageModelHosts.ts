@@ -6,7 +6,7 @@
  * ProjectHubWorkspace.generateReferenceImage / renderStoryboardAttempt / renderWithEditModel and
  * ImageGenerationWorkspace's generate switch, and the services they call.
  */
-import { groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
+import { applyModelToggles, groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type ImageHostEnv = ModelEnv & {
     /** The desktop Midjourney agent bridge exists (midjourneyAgentService.isMidjourneyAgentAvailable). */
@@ -39,7 +39,8 @@ const REPLICATE_MODELS = new Set([
 
 const LOCAL_MODELS = new Set(['draw-things', 'comfyui']);
 
-export const resolveImageModelHost = (modelId: string, env: ImageHostEnv): HostResolution => {
+/** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
+export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostResolution => {
     if (modelId === 'auto') return { host: 'studio', available: true };
     if (modelId === 'imagen') {
         if (env.googleProvider === 'replicate') {
@@ -70,6 +71,10 @@ export const resolveImageModelHost = (modelId: string, env: ImageHostEnv): HostR
     return needsKey('gemini', env);
 };
 
+/** The route above, then the user's provider and model switches (Settings → Models). */
+export const resolveImageModelHost = (modelId: string, env: ImageHostEnv): HostResolution =>
+    applyModelToggles(modelId, routeImageModelHost(modelId, env), env.toggles);
+
 /**
  * Groups image models by host. `alwaysIds` are pseudo-options that run whatever another setting
  * says ('same', 'project'); they stay in the Studio group.
@@ -84,7 +89,7 @@ export const groupImageModelsByHost = <T extends PickerOption>(options: readonly
 export const autoImageModelPool = <T extends string>(ids: readonly T[], env: ImageHostEnv, preferred: readonly T[]): { pool: T[]; fallback: T } => {
     const pool = runnableModels(ids, (id) => resolveImageModelHost(id, env));
     if (pool.length === 0) {
-        throw new Error('Auto found no image model it can use: add an image provider API key in Settings → API keys, or pick a model.');
+        throw new Error('Auto found no image model it can use: add an image provider API key in Settings → API keys, turn one on in Settings → Models, or pick a model.');
     }
     return { pool, fallback: preferred.find((id) => pool.includes(id)) || pool[0] };
 };
@@ -110,7 +115,7 @@ export const imageModelBlockReason = (modelId: string, env: ImageHostEnv, autoId
     if (modelId === 'auto') {
         return runnableModels(autoIds.filter(isAutoImageCandidate), (id) => resolveImageModelHost(id, env)).length > 0
             ? null
-            : 'Auto found no image model it can use: add an image provider API key in Settings → API keys, or pick a model';
+            : 'Auto found no image model it can use: add an image provider API key in Settings → API keys, turn one on in Settings → Models, or pick a model';
     }
     const host = resolveImageModelHost(modelId, env);
     return host.available ? null : host.reason || 'Needs an API key';

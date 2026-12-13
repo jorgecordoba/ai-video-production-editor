@@ -7,7 +7,7 @@
  * Grouping and the shared types live in modelHosts.ts; live lookups in services/modelAvailability.ts.
  */
 
-import { groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
+import { applyModelToggles, groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type { KeyedHost, PickerOption } from './modelHosts.ts';
 export type VideoHostEnv = ModelEnv;
@@ -43,7 +43,8 @@ const FAL_MODELS = new Set([
     'flux-3-t2v-fal', 'flux-3-i2v-fal', 'happy-horse-t2v-fal', 'happy-horse-i2v-fal', 'pixverse-c1-ref-fal',
 ]);
 
-export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost => {
+/** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
+export const routeVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost => {
     if (modelId === 'auto') return { host: 'studio', available: true };
     if (env.isRunwayModel(modelId)) return needsKey('runway', env);
     if (/^veo-\d/.test(modelId) || modelId === 'veo' || modelId === 'veo-fast') {
@@ -70,6 +71,10 @@ export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): Video
 };
 
 
+/** The route above, then the user's provider and model switches (Settings → Models). */
+export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost =>
+    applyModelToggles(modelId, routeVideoModelHost(modelId, env), env.toggles);
+
 /** `isAutoCandidate`: the ids Auto may pick here, so Auto shows as runnable only when one of them is. */
 export const groupVideoModels = <T extends PickerOption>(options: readonly T[], selectedId: string | null | undefined, env: VideoHostEnv, isAutoCandidate?: (id: string) => boolean): GroupedModels<T> =>
     groupModels(options, selectedId, (id) => resolveVideoModelHost(id, env), { noun: 'video', isAutoCandidate });
@@ -86,7 +91,7 @@ export const runnableVideoModels = <T extends string>(ids: readonly T[], env: Vi
 export const autoVideoModelPool = <T extends string>(ids: readonly T[], env: VideoHostEnv, preferred: T | readonly T[], exclude: readonly string[] = []): { pool: T[]; fallback: T } => {
     const pool = runnableVideoModels(ids, env).filter((id) => !exclude.includes(id));
     if (pool.length === 0) {
-        throw new Error('Auto found no video model it can use: add a video provider API key in Settings → API keys, or pick a model.');
+        throw new Error('Auto found no video model it can use: add a video provider API key in Settings → API keys, turn one on in Settings → Models, or pick a model.');
     }
     const preferences = (Array.isArray(preferred) ? preferred : [preferred]) as readonly T[];
     return { pool, fallback: preferences.find((id) => pool.includes(id)) || pool[0] };

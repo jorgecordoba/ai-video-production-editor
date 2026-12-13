@@ -1,4 +1,5 @@
 import { MediaItem } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
@@ -35,6 +36,8 @@ const xaiFetch = async (
   options: RequestInit = {},
   usage?: { kind?: string; model?: string; units?: number; billable?: boolean; note?: string },
 ) => {
+  // New work is a POST; polling a submitted job (GET) stays allowed.
+  if ((options.method || 'GET').toUpperCase() === 'POST') assertProviderOn('xai'); // Settings → Models
   const key = getXaiKeyOptional();
   if (!key && shouldUseByokProxy('xai')) {
     const method = (options.method || 'GET').toUpperCase();

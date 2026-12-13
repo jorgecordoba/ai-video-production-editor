@@ -1,4 +1,5 @@
 import { generateImageWithHiggsfield } from '../services/higgsfieldService';
+import { registerModelList } from '../services/modelToggles';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
 import type { UIMode } from '../config/uiModes';
@@ -100,8 +101,9 @@ import logoGrok from '../assets/logos/logo_grok_1772276108537.png';
 import logoSeedream from '../assets/logos/logo_seedream_1772276120681.png';
 import logoBytedance from '../assets/logos/logo_bytedance_1772276133419.png';
 import logoQwen from '../assets/logos/logo_qwen_1772276147335.png';
-import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate } from '../utils/imageModelHosts';
+import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate, resolveImageModelHost } from '../utils/imageModelHosts';
 import { liveImageModelEnv } from '../services/modelAvailability';
+import { useModelTogglesVersion } from '../components/useModelTogglesVersion';
 
 interface ImageGenerationWorkspaceProps {
   onAddGeneratedMedia: (item: MediaItem) => void;
@@ -252,6 +254,7 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
   { id: 'flux-2-klein-4b-local', label: 'FLUX.2 Klein 4B (Local)', provider: 'Local', goodFor: 'Small 4-step FLUX.2 for drafts and single-reference edits on 8 GB GPUs; Apache 2.0' },
   { id: 'draw-things', label: 'Draw Things (Local, Mac)', provider: 'Local', goodFor: 'Whatever model is loaded in Draw Things on Apple silicon; optional start image' },
 ];
+registerModelList('Images workspace', 'image', MODEL_OPTIONS); // Settings → Models lists it
 
 const LOCAL_IMAGE_MODEL_IDS = new Set<ImageModelId>(['flux-3-klein-local', 'qwen-image-21-local', 'qwen-image-21-turbo-local', 'z-image-turbo-local', 'flux-2-klein-4b-local', 'draw-things']);
 
@@ -952,6 +955,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     return preferred && isImageModelId(preferred) ? preferred : 'gemini-pro';
   });
   const [smartRouterGoal, setSmartRouterGoal] = useState('');
+  const modelTogglesVersion = useModelTogglesVersion();
   const [appliedSmartRoute, setAppliedSmartRoute] = useState<SmartModelRoute<ImageModelId> | null>(null);
   const [cameraPresetId, setCameraPresetId] = useState('auto');
   const [lensPresetId, setLensPresetId] = useState('auto');
@@ -1159,10 +1163,17 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (window.localStorage.getItem('xai_api_key')) providers.push('xai');
     return providers.length > 0 ? providers : undefined;
   };
+  // The router never picks a model (or provider) turned off in Settings → Models; if every
+  // candidate is off it keeps the full list and the pre-flight check explains the block.
+  const smartRouterCandidates = () => {
+    const env = liveImageModelEnv({ geminiReplicateFallback: true });
+    const on = SMART_ROUTER_MODEL_CANDIDATES.filter((candidate) => resolveImageModelHost(candidate.id, env).blockedBy !== 'off');
+    return on.length > 0 ? on : SMART_ROUTER_MODEL_CANDIDATES;
+  };
   const resolveSmartRoute = (goalText: string) =>
     routeSmartModel<ImageModelId>({
       goal: goalText,
-      candidates: SMART_ROUTER_MODEL_CANDIDATES,
+      candidates: smartRouterCandidates(),
       availableProviders: readSmartRouterAvailableProviders(),
       hasReferences: activeReferenceSource.length > 0,
     });
@@ -1170,7 +1181,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     const goalText = smartRouterGoal.trim();
     if (!goalText) return null;
     return resolveSmartRoute(goalText);
-  }, [activeReferenceSource.length, apiKeyReady, billingMode, smartRouterGoal]);
+  }, [activeReferenceSource.length, apiKeyReady, billingMode, smartRouterGoal, modelTogglesVersion]);
   const currentSmartModelCandidate = useMemo(
     () => SMART_ROUTER_MODEL_CANDIDATES.find((candidate) => candidate.id === modelId) || null,
     [modelId]

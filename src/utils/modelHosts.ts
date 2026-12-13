@@ -51,8 +51,18 @@ export type HostResolution = {
     available: boolean;
     /** Why it cannot run, when `available` is false. */
     reason?: string;
-    /** 'route': a key may exist, but a setting sends the model where it cannot run. */
-    blockedBy?: 'key' | 'route';
+    /**
+     * 'route': a key may exist, but a setting sends the model where it cannot run.
+     * 'off': the user turned the provider or the model off (Settings → Models).
+     */
+    blockedBy?: 'key' | 'route' | 'off';
+};
+
+/** Providers and models the user turned off in Settings → Models (services/modelToggles.ts stores them). */
+export type ModelToggles = {
+    offHosts: readonly ModelHost[];
+    /** Model ids, as the pickers name them. */
+    offModels: readonly string[];
 };
 
 /** Live lookups shared by the resolvers. */
@@ -69,6 +79,24 @@ export type ModelEnv = {
     magi2Preference: 'auto' | 'sandai' | 'wavespeed';
     isRunwayModel: (modelId: string) => boolean;
     isCatalogModel: (modelId: string) => boolean;
+    /** Providers and models turned off by the user; none when absent. */
+    toggles?: ModelToggles;
+};
+
+/**
+ * The user's switches on top of the real routing: a model whose provider (as routed now) or whose
+ * id is turned off cannot run. Applied after routing, never instead of it: a turned-off provider is
+ * not replaced by another one, because the request would still go where the routing sends it.
+ */
+export const applyModelToggles = (modelId: string, resolution: HostResolution, toggles: ModelToggles | undefined): HostResolution => {
+    if (!toggles || resolution.host === 'studio') return resolution;
+    if (toggles.offHosts.includes(resolution.host)) {
+        return { host: resolution.host, available: false, reason: `${MODEL_HOST_LABELS[resolution.host]} is turned off (Settings → Models)`, blockedBy: 'off' };
+    }
+    if (toggles.offModels.includes(modelId)) {
+        return { host: resolution.host, available: false, reason: 'Turned off (Settings → Models)', blockedBy: 'off' };
+    }
+    return resolution;
 };
 
 export const needsKey = (host: KeyedHost, env: Pick<ModelEnv, 'hasKey'>): HostResolution => (env.hasKey(host)
@@ -83,19 +111,21 @@ export type GroupedModels<T extends PickerOption> = {
     /** Groups of runnable models, in MODEL_HOST_ORDER, empty groups left out. */
     groups: ModelGroup<T>[];
     /** The selected model when it cannot run (kept visible so the user sees why). */
-    selectedUnavailable: { option: T; reason: string; blockedBy: 'key' | 'route' } | null;
+    selectedUnavailable: { option: T; reason: string; blockedBy: 'key' | 'route' | 'off' } | null;
     /** How many models are hidden for lack of a key, per host. */
     hidden: { host: ModelHost; label: string; count: number }[];
     /** Models hidden by a setting rather than a missing key. */
     routeBlocked: number;
     /** The distinct reasons for those, to show in the footer. */
     routeReasons: string[];
+    /** Models the user turned off in Settings → Models (their own or their provider's switch). */
+    turnedOff: number;
 };
 
 /**
  * Groups `options` by `resolve(id).host`. Ids in `autoIds` (Auto) are runnable only when some
  * option Auto may pick (`isAutoCandidate`, default: any other option) is; `noun` words the message
- * ("No video model has an API key").
+ * ("Auto has no video model it can pick: …").
  */
 export const groupModels = <T extends PickerOption>(
     options: readonly T[],
@@ -109,16 +139,20 @@ export const groupModels = <T extends PickerOption>(
     const routeReasons: string[] = [];
     let selectedUnavailable: GroupedModels<T>['selectedUnavailable'] = null;
     let routeBlocked = 0;
+    let turnedOff = 0;
     const resolved = new Map(options.map((option) => [option.id, autoIds.includes(option.id) ? null : resolve(option.id)]));
     const isAutoCandidate = opts.isAutoCandidate || (() => true);
     const autoRunnable = [...resolved.entries()].some(([id, entry]) => entry?.available && isAutoCandidate(id));
+    const autoCandidateOff = [...resolved.entries()].some(([id, entry]) => entry?.blockedBy === 'off' && isAutoCandidate(id));
     for (const option of options) {
         const entry: HostResolution = resolved.get(option.id)
             || (autoRunnable
                 ? { host: 'studio', available: true }
-                : { host: 'studio', available: false, reason: `No ${opts.noun ? `${opts.noun} ` : ''}model has an API key`, blockedBy: 'key' });
+                : { host: 'studio', available: false, reason: `Auto has no ${opts.noun ? `${opts.noun} ` : ''}model it can pick: add an API key (Settings → API keys) or turn one on (Settings → Models)`, blockedBy: autoCandidateOff ? 'off' : 'key' });
         if (!entry.available) {
-            if (entry.blockedBy === 'route') {
+            if (entry.blockedBy === 'off') {
+                turnedOff += 1;
+            } else if (entry.blockedBy === 'route') {
                 routeBlocked += 1;
                 if (entry.reason && !routeReasons.includes(entry.reason)) routeReasons.push(entry.reason);
             } else if (entry.host !== 'studio') {
@@ -138,6 +172,7 @@ export const groupModels = <T extends PickerOption>(
         hidden: ordered(hiddenByHost).map((host) => ({ host, label: MODEL_HOST_LABELS[host], count: hiddenByHost.get(host) || 0 })),
         routeBlocked,
         routeReasons,
+        turnedOff,
     };
 };
 

@@ -38,6 +38,11 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
   - When adding a model id to a workspace, add it to the host sets in `videoModelHosts.ts` / `imageModelHosts.ts`; an unknown id falls back to Replicate (video) or the Gemini route (image).
 - **Runway video models:** 24 text/image-to-video models (all of Runway's with a published price, except Kling 4.0 4K). One spec per API model in `src/services/runwayVideoRequest.ts` (`RUNWAY_VIDEO_SPECS`), prices in `runwayVideoPricing.ts`, app ids, hints, aspects and durations in the single table `RUNWAY_MODEL_TABLE` of `runwayVideoOptions.ts`. Filming (`filmingShotSettings.ts`) and the Video workspace derive everything from those; adding a model = spec + price + one table row, and `runwayContract.test.ts` validates every UI combination against the vendored OpenAPI spec.
 - **Save frame:** the Edit page source monitor and the Library quick look (videos of the current project) save the current video frame as a native-size PNG image asset ("Save frame" button, Ctrl/Cmd+Shift+E; MCP `media_save_frame`). Pure logic in `src/utils/videoFrameStill.ts`, capture/save in `src/services/videoFrameStill.ts`; written to `media/images` through `writeMediaIntoProject` (projectService) when the project has a folder; the video is never copied. Proxied clips are captured from the original file when it is a local file (`localOriginalUrl`: no remote/UNC URLs) and Chromium decodes it. Notices and guards are pure helpers in the same utils file.
+- **Settings → Models (provider and model switches):** stored in localStorage `model_toggles_v1` (`src/services/modelToggles.ts`; pure parse/catalog in `src/utils/modelToggles.ts`; UI `src/components/ModelTogglesSettingsSection.tsx`; re-render hook `useModelTogglesVersion`).
+  - The switches apply after the real routing (`applyModelToggles` in `modelHosts.ts`, `blockedBy: 'off'`): `resolveVideoModelHost`/`resolveImageModelHost` wrap `routeVideoModelHost`/`routeImageModelHost`. A provider that is off is never replaced by a fallback.
+  - Provider level is also enforced in the services: `assertProviderOn(host)` right before each new paid submission (fal, Replicate, Runway, xAI, Higgsfield, BytePlus, MachGen, MAGI-2, Gemini image/video, LTX). Polls/collects stay allowed; Gemini text is not blocked.
+  - Model level is enforced by the resolvers (pickers, Auto, pre-flight, Smart router) and `assertImageModelCanRun` in Project Hub's direct paths. Fixed-model tools (editor AI effects, Burst, node pipelines, inpaint, relight, MCP setters) follow only the provider switch.
+  - Every workspace list registers itself (`registerModelList`) at module load; Settings groups them into model families (`modelFamilyKey`) under the real host. A new model list must be registered to appear in Settings.
 - **Project file IPC containment:** `electron/project-paths.js` (`resolveProjectTarget`) keeps the `project:*` file handlers and `project:save` assets inside the project folder (lexical check only).
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
@@ -48,7 +53,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 ## Next steps
 
 1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models; "Save frame" (all three in the release notes; leftovers in items 5 and 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
-   **Next, asked by the user (2026-12-13):** in Settings, (a) enable/disable whole providers (e.g. turn fal off even with a key; its models disappear from every picker) and (b) enable/disable single models per provider (e.g. only Seedance on Runway, only Kling on fal). Builds on the provider grouping (`modelAvailability.ts`, `videoModelHosts.ts`/`imageModelHosts.ts`).
+   Done too: Settings → Models (provider and model switches; leftovers in item 8).
    Known and kept (older bugs, reported to the user):
    - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
    - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
@@ -75,6 +80,12 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
    - Security leftovers (older): symlink/junction containment for project paths, `project:readFile` with arbitrary paths, no allowlist of project roots, `ensureUniqueProjectPath` cap/TOCTOU, `webSecurity: false`.
    - Not tested on Windows (only Linux).
    - There is no Ctrl+S shortcut to save the project, although the project menu shows "⌘S" (`Header.tsx`; older; only autosave and the menu save).
+8. Settings → Models, kept or pending:
+   - Model-level switches are not checked in fixed-model tools (editor AI effects in App.tsx, Burst, node pipelines, Photo inpaint, Compositing, Avatar, Previs, Set Design, Project Hub inpaint/relight/OpenPose/3D/upscale, agent edit/relight, MCP setModels); only the provider switch is (service guard).
+   - Gemini's `withModelFallback` (404) and the Nano Banana 2 fallback can switch to a model that is off (same provider).
+   - `generateReferenceImage` sends unknown ids to Gemini Nano; Filming Seedance 2.5 Omni with refs stays on fal while the pre-flight assumed BytePlus (blocked by the fal guard when fal is off).
+   - A corrupt stored value turns everything on silently (fail-open, no warning). The Filming retry loop does not re-check a fixed model turned off mid-run.
+   - One id shared by different models (`qwen`, `gpt-image-2-fal`) is switched off everywhere together.
 6. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace

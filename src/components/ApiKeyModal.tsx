@@ -10,6 +10,9 @@ import { connectMidjourney, disconnectMidjourney, getMidjourneyConcurrency, getM
 import { isLocalAgentsAvailable, listLocalAgents, openLocalAgentLogin, stopLocalAgent, type LocalAgentInfo } from '../services/localAgentsService';
 import StudioConnectPanel from './StudioConnectPanel';
 import SplashSettingsSection from '../splash/SplashSettingsSection';
+import ModelTogglesSettingsSection from './ModelTogglesSettingsSection';
+import { useModelTogglesVersion } from './useModelTogglesVersion';
+import { loadModelToggles } from '../services/modelToggles';
 import Library3dSettingsSection from '../setdesign/libraries/Library3dSettingsSection';
 import { MACHGEN_API_KEY_STORAGE_KEY } from '../services/machgenService';
 import { SANDAI_API_KEY_STORAGE_KEY, WAVESPEED_API_KEY_STORAGE_KEY } from '../services/magi2Service';
@@ -41,6 +44,13 @@ interface ApiKeyModalProps {
     onUpdateStartupPreferences?: (settings: StartupPreferences) => void;
     onRestartOnboarding?: () => void;
 }
+
+/** Settings nav hint for Models: what is turned off, if anything. */
+const modelTogglesHint = () => {
+    const { offHosts, offModels } = loadModelToggles();
+    if (offHosts.length === 0 && offModels.length === 0) return 'all providers on';
+    return [offHosts.length ? `${offHosts.length} provider${offHosts.length === 1 ? '' : 's'} off` : '', offModels.length ? `${offModels.length} model${offModels.length === 1 ? '' : 's'} off` : ''].filter(Boolean).join(', ');
+};
 
 const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     onKeySelected,
@@ -403,7 +413,8 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         onKeySelected();
     };
 
-    type SettingsSection = 'providers' | 'libraries3d' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
+    useModelTogglesVersion(); // the Models nav hint follows the switches
+    type SettingsSection = 'providers' | 'models' | 'libraries3d' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
     const [section, setSection] = useState<SettingsSection>('providers');
     const [showAllProviders, setShowAllProviders] = useState(false);
     const [mjStatus, setMjStatus] = useState<MidjourneyStatus>({ available: isMidjourneyAgentAvailable(), connected: false });
@@ -559,6 +570,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
 
     const nav: Array<{ id: SettingsSection; label: string; hint: string; icon: React.FC<{ className?: string }> }> = [
         { id: 'providers', label: 'AI providers', hint: `${connectedCount} of ${providers.length} connected`, icon: SparklesIcon },
+        { id: 'models', label: 'Models', hint: modelTogglesHint(), icon: SettingsIcon },
         { id: 'libraries3d', label: '3D libraries', hint: 'Poly Haven, ambientCG, Sketchfab …', icon: FolderIcon },
         { id: 'agents', label: 'Local agents', hint: localAgents.some((a) => a.installed) ? localAgents.filter((a) => a.installed).map((a) => a.label).join(', ') : 'Claude Code, Codex', icon: KeyboardIcon },
         { id: 'connect', label: 'Claude & Codex', hint: 'control this project from outside', icon: SparklesIcon },
@@ -770,6 +782,8 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                 <SplashSettingsSection />
                             </div>
                         )}
+
+                        {section === 'models' && <ModelTogglesSettingsSection />}
 
                         {section === 'autosave' && (
                             <div className="pk-stack">

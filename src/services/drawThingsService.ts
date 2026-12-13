@@ -1,4 +1,5 @@
 import type { MediaItem } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { localHttp } from './localLlmService';
 
 /**
@@ -89,6 +90,7 @@ export type DrawThingsOptions = {
 };
 
 export const generateImageWithDrawThings = async (options: DrawThingsOptions): Promise<MediaItem> => {
+  assertProviderOn('local'); // Settings → Models
   const baseUrl = getDrawThingsUrl();
   const width = Math.max(64, Math.round(options.width / 64) * 64);
   const height = Math.max(64, Math.round(options.height / 64) * 64);

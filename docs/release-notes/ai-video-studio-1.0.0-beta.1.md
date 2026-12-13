@@ -195,6 +195,17 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   read it.
 - Agents can do the same with the MCP tool `media_save_frame`.
 
+### Settings → Models
+- **Turn providers off.** Each provider (fal, Runway, Replicate, Google, Higgsfield, xAI, MachGen,
+  BytePlus, LTX, Sand AI, WaveSpeedAI, Midjourney, Local) has a switch. A provider that is off gets
+  no new request at all, even with an API key, and its models leave every model picker and Auto.
+  Work already sent is still collected. With Google off, script and assistant text keep working.
+- **Turn single models off.** Models are listed under the provider that really runs them, one row
+  per model (its T2V/I2V/edit variants and other names together), with search, "All on/All off"
+  and "Turn everything on". Example: only Seedance on Runway and only Kling on fal.
+- Pickers show "N models turned off in Settings → Models"; a selected model that is off shows
+  "⚠ off" and generation stops before anything is sent. The Smart router skips models that are off.
+
 ### Library
 - "Import media" button and drag and drop into the Library. They use the same import as the Edit
   media bin.
@@ -244,6 +255,9 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   other voice pickers (Avatar, Sound, Music, text-to-speech, MCP tools) still use ElevenLabs.
 - Save frame on a clip whose original file the app cannot play (for example ProRes) uses the
   playback proxy, at most 1280 px wide. The notice says so.
+- Settings → Models: tools that always use one fixed model (editor AI effects, Storyboard Burst,
+  node pipelines, inpaint, relight) follow only the provider switch, not the single-model switches.
+  If the stored switches are unreadable, everything is on.
 - Gemini Omni Flash, the replacement for Veo in the Gemini API, is not supported yet.
 
 ## For developers

@@ -1,4 +1,5 @@
 import type { MediaItem } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry, type LocalWorkflowKind } from '../data/localModelCatalog';
 import { uploadComfyImage } from './comfyUiService';
 import { fillWorkflow, type LocalRunOptions } from './localWorkflowFill';
@@ -243,6 +244,7 @@ export const runLocalModel = async (
   options: LocalRunOptions,
   onStatus?: (status: string) => void,
 ): Promise<MediaItem> => {
+  assertProviderOn('local'); // Settings → Models
   const model = getLocalModel(modelId);
   if (!model) throw new Error(`Unknown local model: ${modelId}`);
   const template = model.workflows[kind];

@@ -1,4 +1,5 @@
 import type { MediaItem, RunwayPendingTask, UsageEntry } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
 
 export const LTX_API_BASE_URL = 'https://api.ltx.video/v2';
@@ -226,6 +227,7 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
   };
 
   const submitVideoToHdr = async (videoUri: string) => {
+    assertProviderOn('ltx'); // Settings → Models
     const payload = { video_uri: assertSupportedVideoUri(videoUri) };
     const response = await requestJson<LtxSubmitResponse>({
       method: 'POST',

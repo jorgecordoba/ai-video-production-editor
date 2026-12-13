@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { groupImageModels, matchesImageModelQuery, type ImageModelOptionLike } from './imageGenModelUtils.ts';
 import type { GroupedModels, ModelHost } from '../../utils/modelHosts';
+import { useModelTogglesVersion } from '../../components/useModelTogglesVersion';
 
 export type ImageModelPickerOption = ImageModelOptionLike & { icon?: string };
 
@@ -34,6 +35,7 @@ const ModelIcon: React.FC<{ option: ImageModelPickerOption; size: 'sm' | 'md' }>
 /** Searchable, grouped model picker for the Images page. */
 export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, hostGroup }: Props<T>) {
   const [open, setOpen] = useState(false);
+  useModelTogglesVersion(); // re-render when Settings → Models changes
   const [query, setQuery] = useState('');
   const [highlight, setHighlight] = useState(0);
   const [hostFilter, setHostFilter] = useState<ModelHost | 'all'>('all');
@@ -107,7 +109,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
           {selected && <ModelIcon option={selected} size="sm" />}
           <span className="text-gray-100 text-sm font-medium truncate">{selected?.label ?? value}</span>
           {selected && <span className="text-[10px] text-gray-500 truncate">{selected.provider}</span>}
-          {byHost?.selectedUnavailable && <span className="text-[10px] font-bold text-amber-300 whitespace-nowrap" title={byHost.selectedUnavailable.reason}>{byHost.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : '⚠ no key'}</span>}
+          {byHost?.selectedUnavailable && <span className="text-[10px] font-bold text-amber-300 whitespace-nowrap" title={byHost.selectedUnavailable.reason}>{byHost.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : byHost.selectedUnavailable.blockedBy === 'off' ? '⚠ off' : '⚠ no key'}</span>}
         </span>
         <span className="flex items-center gap-2 flex-shrink-0">
           {referenceBadge(value)}
@@ -160,7 +162,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
                 </div>
               </div>
             )}
-            {groups.length === 0 && <div className="p-4 text-sm text-gray-500">{query.trim() ? <>No model matches “{query}”.</> : 'No model can run: add an API key in Settings → API keys.'}</div>}
+            {groups.length === 0 && <div className="p-4 text-sm text-gray-500">{query.trim() ? <>No model matches “{query}”.</> : 'No model can run: add an API key in Settings → API keys or turn one on in Settings → Models.'}</div>}
             {groups.map((group) => (
               <div key={group.id} data-host={group.id}>
                 <div className="px-3 pt-3 pb-1 text-[10px] uppercase tracking-[0.18em] text-gray-500">{group.label}</div>
@@ -194,10 +196,11 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
               </div>
             ))}
           </div>
-          {byHost && (hiddenCount > 0 || byHost.routeReasons.length > 0) && (
+          {byHost && (hiddenCount > 0 || byHost.routeReasons.length > 0 || byHost.turnedOff > 0) && (
             <div className="px-3 py-2 text-[10px] text-gray-500 border-t border-white/5 space-y-0.5" data-automation-id="image-gen.model-picker.hidden">
               {hiddenCount > 0 && <div>{hiddenCount} model{hiddenCount === 1 ? '' : 's'} hidden: no API key for {byHost.hidden.map((entry) => entry.label).join(', ')}. Add keys in Settings → API keys.</div>}
               {byHost.routeReasons.map((reason) => <div key={reason}>Hidden: {reason}.</div>)}
+              {byHost.turnedOff > 0 && <div>{byHost.turnedOff} model{byHost.turnedOff === 1 ? '' : 's'} turned off in Settings → Models.</div>}
             </div>
           )}
         </div>

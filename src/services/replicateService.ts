@@ -1,5 +1,6 @@
 
 import { MediaItem, type RunwayPendingTask } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
@@ -443,6 +444,7 @@ const waitForPrediction = async (prediction: any, token: string | null, model: s
 
 /** Create a prediction (once through the proxy; direct submits retry rate limits and server errors). */
 const createPrediction = async (model: string, input: any, token: string | null): Promise<any> => {
+    assertProviderOn('replicate'); // Settings → Models
     const modelParts = model.split('/');
     const owner = modelParts[0];
     const nameWithVersion = modelParts.slice(1).join('/');
@@ -3380,6 +3382,7 @@ const requestReplicateTraining = async (
     method: 'GET' | 'POST',
     body?: Record<string, any>
 ) => {
+    if (method === 'POST') assertProviderOn('replicate'); // Settings → Models
     const token = getReplicateKeyOptional();
     if (!token && shouldUseByokProxy('replicate')) {
         return byokProxyJson<any>({

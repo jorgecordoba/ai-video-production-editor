@@ -23,6 +23,7 @@
  */
 
 import type { RunwayPendingTask } from '../types';
+import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
 
 export const SANDAI_API_KEY_STORAGE_KEY = 'sandai_api_key';
@@ -256,6 +257,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
 
   if (host === 'sandai') {
     const key = getSandAiApiKey();
+    assertProviderOn('sandai'); // Settings → Models
     status('MAGI-2 (Sand AI): uploading references…');
     const uploaded = await uploadAll(opts, (media, name) => uploadSandAi(media, name, key, f));
     status(`MAGI-2 (Sand AI): submitting (${describeMagi2Cost(duration)})…`);
@@ -266,6 +268,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   }
 
   const key = getWaveSpeedApiKey();
+  assertProviderOn('wavespeed'); // Settings → Models
   status('MAGI-2 (WaveSpeed): uploading references…');
   const uploaded = await uploadAll(opts, (media, name) => uploadWaveSpeed(media, name, key, f));
   const request = buildWaveSpeedRequest(prompt, opts, uploaded);

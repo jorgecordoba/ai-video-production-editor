@@ -16,6 +16,7 @@
 import type { MediaItem } from '../types';
 import { recordUsage } from '../utils/usageTracker';
 import { runFalQueue, toDataUri } from './falAiService';
+import { assertProviderOn } from './modelToggles.ts';
 import { shouldUseByokProxy } from './byokProxyClient';
 import { encodeWav } from '../workspaces/sound-pro/engine/wav';
 import {
@@ -86,6 +87,7 @@ const extFromMime = (mime: string) => {
 
 /** Uploads a file to fal storage (CDN) and returns its public URL. Needs a fal key. */
 export const uploadToFalStorage = async (blob: Blob, fileName?: string): Promise<string> => {
+  assertProviderOn('fal'); // Settings → Models: nothing is uploaded to a provider that is off
   const token = getFalKey();
   if (!token) throw new Error('Für den Upload zu fal fehlt der FAL API-Key (Einstellungen).');
   const contentType = blob.type || 'application/octet-stream';
