@@ -2082,3 +2082,88 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - Version advice (user decides): 1.0.0-beta.1. The fork is now its own app (name, appId, data folder), so continuing upstream's numbers would make "3.5.0" mean two different things once upstream ships its own 3.5.0. Nothing in the app compares versions (only `app.getVersion()` for the MCP server info and the 3D library download); the About dialog only links to the releases page. The notes name the upstream base (3.4.0). package.json keeps 3.4.0 so upstream merges don't conflict; the release workflow stamps the version.
 - Found: GitHub's `/releases/latest` (the About dialog's link) ignores pre-releases, so with only a beta published as a pre-release that link has nothing to show. Also, `fork-release.yml` writes fixed notes plus `--generate-notes` and does not read this file. Both reported to the user, nothing changed.
 - No code changed; no tests run.
+
+## Filming model picker grouped by provider, only providers with a key (2026-12-13)
+
+- **Request (user, with a screenshot of the Filming "Video Model" list):** group the models by provider (filter or submenus) instead of one mixed list, and show only providers with an API key, because the others cannot be used.
+- **Verified first:** the list's `provider` field is a display label, not the routing. Examples:
+  - Kling 2.6 and Wan 2.2, labelled "Bytedance", run on Replicate.
+  - Seedance 2.5 "(FAL)" may run on BytePlus.
+  - Catalog "(FAL)" models may run on Higgsfield.
+  - MAGI-2 runs on Sand AI or WaveSpeed.
+  - Veo runs only through Replicate (the Gemini API route is shut down).
+
+  Auto also ranked models without checking keys, and fell back to Seedance 2.5 on fal even with no fal key.
+- **New `src/utils/videoModelHosts.ts`** (pure; the live lookups are injected as `VideoHostEnv`):
+  - `resolveVideoModelHost(id, env)` → `{host, available, reason, blockedBy: key|route}`. It follows `renderVideoAttempt` and the services:
+    - Runway → `runway`.
+    - Veo → `replicate`, and only with "Run Google models via: Replicate".
+    - `grok-imagine-video` → `xai`.
+    - The 9 replicateService ids → `replicate`.
+    - Seedance 2.5 i2v/t2v/omni → `byteplus` when `shouldUseBytePlus()`, else `fal`.
+    - 11 fal-only ids → `fal`.
+    - Catalog models and DoP Lite → `resolveCatalogProvider`.
+    - MAGI-2 → Sand AI or WaveSpeed, following its preference.
+    - An unknown id → `replicate`, like the LTX fallthrough.
+  - `groupVideoModels(options, selected, env)`:
+    - groups the runnable models by host, in a fixed order;
+    - keeps a selected model that cannot run visible, with its reason and `blockedBy`;
+    - counts hidden models per host and separately for the Veo route;
+    - marks Auto unavailable when no other model can run.
+  - `autoVideoModelPool(ids, env, preferred, exclude)`: Auto's pool is the runnable models only. Its fallback is `preferred` if runnable, else the first one. It throws when nothing can run.
+- **New `src/services/videoModelAvailability.ts`:** `liveVideoHostEnv()` reads key presence only.
+  - fal, Replicate and xAI also count the hosted BYOK proxy (`shouldUseByokProxy`).
+  - Sand AI and WaveSpeed are checked by storage key, so the value never leaves the check.
+  - Every read is wrapped: storage that throws counts as no key.
+- **New `src/components/filming/VideoModelPicker.tsx`**, which replaces the inline Filming toolbar dropdown in `ProjectHubWorkspace` (54 lines out, 1 in):
+  - provider chips (All, then one per provider with its count) and sticky group headings;
+  - a "Selected, cannot run" block, and "⚠ no key" or "⚠ cannot run" on the trigger;
+  - a footer naming the hidden providers and the Veo route;
+  - it closes on outside pointerdown or Esc, and Esc returns focus to the trigger; rows can be focused and chosen with Enter or Space;
+  - it is not memoised, so key changes show on the next render.
+  - Group headings use `bg-gray-800`, which the theme maps to the panel colour; `bg-gray-950/95` was nearly black in the light theme.
+- **Advanced window:** the per-shot model `<select>` is grouped by the real host and hides providers without a key (`getModelEnv` prop). A selected override that cannot run is kept in a "Selected, cannot run" group. "Project model (X)" shows why X cannot run.
+- **Filming:**
+  - `handleGenerateShotVideo` fails before any paid step (motion prompt, context suggestions) when the model cannot run. For Auto, that means when no model can run. The message says nothing was sent.
+  - In `renderVideoAttempt`, Auto picks from `autoVideoModelPool`. It leaves out Kling 2.6 Motion Control when the shot has no motion reference video.
+- **Reviews** (paseo agents; all read-only):
+  - **Sol (Codex):** 3 high findings fixed:
+    - the Auto fallback ignored keys;
+    - Auto could pick Motion Control without a reference;
+    - the Auto test never exercised the fallback.
+
+    Known and kept:
+    - Seedance 2.5 Omni with only a BytePlus key works per shot. It goes to fal when the shot sends a reference video or audio.
+    - The hosted proxy counts as a key whenever a team id is stored. This matches request-time routing.
+  - **Neon (Antigravity):** checked all 45 ids against the routing. 4 high findings fixed:
+    - Auto was shown as runnable with nothing runnable;
+    - the memo kept the trigger stale;
+    - "no key" was shown for the Veo route;
+    - Auto failed only after paid Gemini steps.
+
+    Minor findings fixed: unknown-id host, keyboard and pointer handling, and a double env read in the Advanced window.
+  - **Security (Claude and Alt):** nothing critical or high. Key values are never rendered, logged or sent, and there is no XSS sink. Their minor findings are fixed: storage reads that can throw, and raw Sand AI/WaveSpeed key getters.
+- **Tests:**
+  - New `src/utils/videoModelHosts.test.ts` (12 tests). It covers grouping, display label versus real host, BytePlus and Higgsfield routing, the Veo route, MAGI-2, a selected model without a key, Auto's pool, fallback, exclusion and empty case, and an unknown id.
+  - npm test on Linux: 1669 pass, 0 fail, 4 skipped. tsc: 0 errors. `git diff --check` is clean.
+- **E2E** (Electron under xvfb, throwaway profile, fake keys only, no generation):
+  - with only a Runway key, the picker shows Studio (1) and Runway (6), and the footer lists 34 hidden models plus the Veo line;
+  - with fal and Replicate keys added, the chips show fal (22) and Replicate (9), and the fal chip filters to fal;
+  - after picking Kling v3 Pro and removing the fal key, the trigger shows "⚠ no key" and the "Selected, cannot run" block appears;
+  - an outside click closes the list.
+- **Sol re-check:** confirmed every fix above. One new high finding is fixed:
+  - **Problem:** with only a Runway key, Auto fell back to the first runnable id, Gen-4.5, which refuses prompts over 1,000 characters.
+  - **Fix:** `autoVideoModelPool` takes an ordered preference list, `AUTO_VIDEO_FALLBACKS` = Seedance 2.5 on fal, then Runway Seedance 2.5. Runway models are not in Auto's ranking.
+
+  Also fixed: "Project model (Auto)" in the Advanced window now says when Auto has nothing to pick from, and choosing a row returns focus to the trigger. Kept: the Advanced window stays a native grouped `<select>` without chips. Tests: 13 in `videoModelHosts.test.ts`.
+- **QA (paseo "Personal - QA", Electron under xvfb, fake keys only, no Film or Generate): PASS.**
+  - no keys: Auto shows "⚠ no key" and "No video model has an API key", and the footer lists 40 hidden models;
+  - only a Runway key: Studio (1) and Runway (6);
+  - fal and Replicate keys added without a reload: fal (22) and Replicate (9), and the fal chip filters;
+  - the fal key removed after picking Kling v3 Pro: "⚠ no key" and "Selected, cannot run";
+  - Veo route line present;
+  - keyboard: Tab and Enter pick a row, Esc returns focus to the trigger, an outside click closes the list;
+  - no React warnings or page errors.
+
+  QA ran before the last Sol fixes (fallback list, focus after picking). Those are covered by unit tests and tsc.
+- **Final checks:** npm test 1670 pass, 0 fail, 4 skipped (Linux). tsc: 0 errors.

@@ -31,6 +31,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
 - **Upstream base:** merge base `d18345d` (upstream 3.4.0); the fork adds 139 commits.
+- **Filming model picker:** grouped by the provider that really runs each model, with filter chips; providers without an API key are hidden (`src/utils/videoModelHosts.ts`, `src/components/filming/VideoModelPicker.tsx`). Auto picks only runnable models, and filming fails before any paid step when the model cannot run.
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
@@ -39,18 +40,19 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. The user picks the version (1.0.0-beta.1 advised, or 3.5.0-beta.1). Then, if they want:
+1. Before releasing, the user is asking for things the app still misses, one at a time. Done: the Filming model picker (already in the release notes). Candidates for the same picker treatment, if the user wants: the Video workspace model select, the Project Hub image model dropdowns (reference, storyboard), the Advanced window's chips.
+2. The user picks the version (1.0.0-beta.1 advised, or 3.5.0-beta.1). Then, if they want:
    - rename the notes file to the chosen version;
    - make `fork-release.yml` use the notes file (`--notes-file`);
    - for a pre-release, note that the About dialog links to `/releases/latest`, which skips pre-releases.
-2. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
+3. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
    - It installs next to upstream.
    - Settings and keys are copied on the first start (close the old app first).
    - The About dialog shows the name, the attribution and the GPL.
    - After pressing "Connect" again, the agents work.
    - A Codex script turn leaves nothing new in `~/.codex/sessions`.
-3. Publish the release: on GitHub, open Actions → "Fork Release" → Run workflow with the chosen version (tick pre-release for a beta). The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
-4. Later or optional, when the user asks:
+4. Publish the release: on GitHub, open Actions → "Fork Release" → Run workflow with the chosen version (tick pre-release for a beta). The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
+5. Later or optional, when the user asks:
    - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
      - AvatarWorkspace
      - SoundBrowser
@@ -73,7 +75,9 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
   - `origin` and `upstream` = LudwigKienle/ai-video-production-editor.
 
   A fresh clone of the fork names it `origin`; add `upstream` in that case.
-- **Setup:** run `npm ci` after a pull. Node 22, as in CI.
+- **Setup:** run `npm ci` after a pull. Node 22, as in CI. On a fresh Linux clone the Electron binary may be missing: `node node_modules/electron/install.js`.
+- **Linux E2E:** `xvfb-run -a -s "-screen 0 1920x1080x24" node_modules/electron/dist/electron . --user-data-dir=/tmp/avpe-e2e-profile --remote-debugging-port=9333 --no-sandbox`, and drive it with playwright-core `connectOverCDP`.
+- **Reviews:** paseo profiles "Personal - Reviewer (Neon)", "(Sol)", "Personal - Security (Claude)", "(Alt)" and "Personal - QA" (list them with paseo `list_profiles`). They are read-only; answer their permission requests for read-only commands.
 - **Checks:**
   - Tests: `npm test`. On Windows there are 81 known upstream failures and 1 skipped test, which are platform-specific. On Linux (CI) everything passes. Compare the failing set, not only the count. An OFX sidecar test sometimes adds one more failure.
   - Typecheck: `npx tsc -p tsconfig.build.json --noEmit`.

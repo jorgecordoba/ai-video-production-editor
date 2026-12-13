@@ -60,6 +60,12 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   (Runway allows this for 7 days). A draft that was already upscaled, even in an earlier session,
   is not offered again.
 - Seedance Omni, MiniMax H3 and PixVerse now receive the shot's labelled concept references.
+- **Video model picker grouped by provider.** Models are grouped by the provider that actually
+  runs them, with a filter chip for each provider. Providers without an API key are hidden, and
+  the footer says which. A chosen model whose key is missing stays visible with the reason. The
+  per-shot Advanced window uses the same grouping.
+- Auto only picks models that can run with your keys. Filming stops before any paid step when the
+  chosen model cannot run.
 - **Use a video from the Library as a take:** "Use video from Library…" lists the Library videos
   with hover previews. It warns when the aspect ratio does not match.
 - New layout in three bands: Principal Photography, a full-width shot grid (at most 4 rows,

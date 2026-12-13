@@ -19,6 +19,9 @@ import { filmingResultHolder } from '../utils/shotActivityFlags';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
+import { VideoModelPicker } from '../components/filming/VideoModelPicker';
+import { liveVideoHostEnv } from '../services/videoModelAvailability';
+import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
@@ -4433,7 +4436,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const environmentWorldModelOptions = useMemo(() => getWorldModelOptionsForProvider('worldlabs'), []);
     const [isReferenceModelDropdownOpen, setIsReferenceModelDropdownOpen] = useState(false);
     const [isStoryboardModelDropdownOpen, setIsStoryboardModelDropdownOpen] = useState(false);
-    const [isFilmingModelDropdownOpen, setIsFilmingModelDropdownOpen] = useState(false);
     const [marketingImageModel, setMarketingImageModel] = useState<MarketingImageModel>(() => storedUiPrefs.marketingImageModel || 'nano-banana-pro');
     const [videoModel, setVideoModel] = useState<FilmingVideoModel>(() => storedUiPrefs.videoModel || 'auto');
     const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
@@ -13208,6 +13210,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // The shot's own model and settings from its Advanced window, else the toolbar's.
         const filming = resolveShotFilmingSettings(shot);
         const videoModel = filming.videoModel as FilmingVideoModel;
+        // Fail before any paid step (motion prompt, context suggestions) when the model cannot run.
+        {
+            const modelEnv = liveVideoHostEnv();
+            if (videoModel === 'auto') {
+                autoVideoModelPool(withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()), modelEnv, AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[]);
+            } else {
+                const host = resolveVideoModelHost(videoModel, modelEnv);
+                if (!host.available) throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel} cannot run: ${host.reason}. Nothing was sent.`);
+            }
+        }
         const {
             durationSeconds: videoDurationSeconds,
             ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
@@ -13367,7 +13379,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             const renderVideoAttempt = async (modelPrompt: string) => {
                 const candidateMotionPrompt = decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages });
-                const activeVideoModel = videoModel === 'auto'
+                // Auto picks only models with a key, and Motion Control only with a motion reference video.
+                const autoPool = videoModel === 'auto'
+                    ? autoVideoModelPool(
+                        withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()),
+                        liveVideoHostEnv(),
+                        AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[],
+                        resolvedMotionReferenceUrl ? [] : ['kling-v2.6-motion-control'],
+                    )
+                    : null;
+                const activeVideoModel = autoPool
                     ? pickVideoModel({
                         prompt: candidateMotionPrompt,
                         description: shot.description,
@@ -13377,7 +13398,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         hasStartFrame: Boolean(referencePayload),
                         referenceCount: seedanceOmniImagePayloads.length,
                         durationSeconds: normalizedDurationSeconds,
-                    }, withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()), 'seedance-2.5-i2v-fal').model
+                    }, autoPool.pool, autoPool.fallback).model
                     : videoModel;
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
                 if (isRunwayVideoModel(activeVideoModel)) {
@@ -20393,60 +20414,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="phase-bar__tools">
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                                             <span className="text-xs font-bold text-gray-400 px-2">Video Model:</span>
-                                            <div className="relative z-10 w-full min-w-[260px]">
-                                                <div
-                                                    className="app-input cursor-pointer flex items-center justify-between bg-gray-900 border-gray-700 hover:border-indigo-500/50 py-1.5 px-2 rounded"
-                                                    onClick={() => setIsFilmingModelDropdownOpen(!isFilmingModelDropdownOpen)}
-                                                >
-                                                    <div className="flex items-center gap-2">
-                                                        {FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.icon ? (
-                                                            <img src={FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.icon} className="w-4 h-4 rounded object-contain bg-black/40" alt="" />
-                                                        ) : (
-                                                            <div className="w-4 h-4 rounded bg-gray-800 flex items-center justify-center border border-gray-700">
-                                                                <span className="text-[9px] uppercase font-bold text-gray-400">{FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.provider[0]}</span>
-                                                            </div>
-                                                        )}
-                                                        <span className="text-gray-200 text-xs font-bold">{FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.label}</span>
-                                                    </div>
-                                                    <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
-                                                </div>
-                                                {isFilmingModelDropdownOpen && (
-                                                    <div className="absolute top-full left-0 mt-1 w-[340px] max-h-[340px] overflow-y-auto bg-gray-900 border border-indigo-500/30 rounded shadow-2xl shadow-indigo-900/10">
-                                                        {FILMING_VIDEO_MODEL_OPTIONS.map((option) => (
-                                                            <div
-                                                                key={option.id}
-                                                                className={`p-2 cursor-pointer hover:bg-indigo-900/40 border-b border-gray-800/80 last:border-0 flex items-start gap-2 transition-colors ${videoModel === option.id ? 'bg-indigo-950/40' : ''}`}
-                                                                onClick={() => {
-                                                                    setVideoModel(option.id);
-                                                                    setIsFilmingModelDropdownOpen(false);
-                                                                }}
-                                                            >
-                                                                {option.icon ? (
-                                                                    <img src={option.icon} className="w-8 h-8 rounded mt-0.5 object-cover bg-black/40 shadow-sm border border-gray-800" alt="" />
-                                                                ) : (
-                                                                    <div className="w-8 h-8 rounded mt-0.5 bg-gray-800 flex items-center justify-center flex-shrink-0 shadow-sm border border-gray-700">
-                                                                        <span className="text-xs text-gray-400 font-bold uppercase">{option.provider[0]}</span>
-                                                                    </div>
-                                                                )}
-                                                                <div className="flex flex-col flex-1">
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <span className={`text-[11px] font-bold ${videoModel === option.id ? 'text-indigo-300' : 'text-gray-200'}`}>{option.label}</span>
-                                                                        <div className="flex items-center gap-1">
-                                                                            {option.badge && (
-                                                                                <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded-full ${option.badge.includes('Recommended') ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : option.badge.includes('Cheapest') ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-sky-500/20 text-sky-300 border border-sky-500/30'}`}>{option.badge}</span>
-                                                                            )}
-                                                                            <span className="text-[8px] uppercase tracking-wider text-gray-400 px-1 py-0.5 bg-gray-950/80 rounded border border-gray-800">{option.provider}</span>
-                                                                        </div>
-                                                                    </div>
-                                                                    {option.goodFor && (
-                                                                        <span className="text-[10px] text-indigo-200/60 mt-0.5 leading-snug break-words pr-1">{option.goodFor}</span>
-                                                                    )}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                )}
-                                            </div>
+                                            <VideoModelPicker options={FILMING_VIDEO_MODEL_OPTIONS} value={videoModel} onChange={setVideoModel} getEnv={liveVideoHostEnv} />
                                             {videoModel === 'kling-v2.6-motion-control' && (
                                                 <span className="text-[10px] text-amber-300 font-semibold px-2">Motion ref required</span>
                                             )}
@@ -21505,6 +21473,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         shotLabel={formatShotLabel(advancedShot)}
                                                         globalSettings={globalFilmingSettings}
                                                         modelOptions={FILMING_VIDEO_MODEL_OPTIONS}
+                                                        getModelEnv={liveVideoHostEnv}
                                                         durationConfig={(model) => getVideoDurationConfig(model as FilmingVideoModel)}
                                                         runwayResolutions={(model) => (isRunwayVideoModel(model) ? runwayResolutionOptions(model) : [])}
                                                         autoReferences={autoReferences}

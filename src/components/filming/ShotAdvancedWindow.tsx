@@ -23,6 +23,7 @@ import {
   type ShotFilmingReference,
 } from '../../utils/filmingShotReferences';
 import { shownRunwayResolution } from '../../services/runwayVideoOptions';
+import { groupVideoModels, type VideoHostEnv } from '../../utils/videoModelHosts';
 
 export type LibraryImage = { url: string; label: string; group: string };
 
@@ -31,6 +32,8 @@ type Props = {
   shotLabel: string;
   globalSettings: FilmingModelSettings;
   modelOptions: Array<{ id: string; label: string; provider: string }>;
+  /** Groups the models by the provider that runs them and hides providers without a key. */
+  getModelEnv?: () => VideoHostEnv;
   durationConfig: (model: string) => { supported: boolean; options: number[]; fallback: number };
   runwayResolutions: (model: string) => string[];
   /** The automatic reference list (Concept, Context and Burst references) for this shot. */
@@ -225,6 +228,20 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
 
   const sentUrls = new Set(props.preview.images.map((image) => image.url));
   const modelLabel = props.modelOptions.find((option) => option.id === settings.videoModel)?.label || settings.videoModel;
+  const modelEnv = props.getModelEnv ? props.getModelEnv() : null;
+  // groupVideoModels also knows when Auto has nothing to pick from.
+  const projectModelProblem = modelEnv ? groupVideoModels(props.modelOptions, globalSettings.videoModel, modelEnv).selectedUnavailable?.reason || null : null;
+  // Without an env (tests, other hosts) every model is listed, grouped by its display provider.
+  const modelGroups = modelEnv
+    ? groupVideoModels(props.modelOptions, shot.filmingOverride?.videoModel, modelEnv)
+    : {
+      selectedUnavailable: null,
+      groups: Array.from(new Set(props.modelOptions.map((option) => option.provider))).map((provider) => ({
+        host: provider,
+        label: provider,
+        options: props.modelOptions.filter((option) => option.provider === provider),
+      })),
+    };
   const projectModelLabel = props.modelOptions.find((option) => option.id === globalSettings.videoModel)?.label || globalSettings.videoModel;
   const usesMotionReference = settings.videoModel === 'kling-v2.6-motion-control' || settings.videoModel === 'kling-o3-pro-fal'
     || settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal' || settings.videoModel === 'magi-2';
@@ -260,10 +277,15 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
             <label className="block space-y-1">
               <span className={LABEL}>Video model</span>
               <select className={INPUT} data-testid="advanced-model" value={shot.filmingOverride?.videoModel || ''} onChange={(event) => setOverride({ videoModel: event.target.value || undefined })}>
-                <option value="">Project model ({projectModelLabel})</option>
-                {Array.from(new Set(props.modelOptions.map((option) => option.provider))).map((provider) => (
-                  <optgroup key={provider} label={provider}>
-                    {props.modelOptions.filter((option) => option.provider === provider).map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
+                <option value="">Project model ({projectModelLabel}){projectModelProblem ? ` · ${projectModelProblem}` : ''}</option>
+                {modelGroups.selectedUnavailable && (
+                  <optgroup label="Selected, cannot run">
+                    <option value={modelGroups.selectedUnavailable.option.id}>{modelGroups.selectedUnavailable.option.label} ({modelGroups.selectedUnavailable.reason})</option>
+                  </optgroup>
+                )}
+                {modelGroups.groups.map((group) => (
+                  <optgroup key={group.host} label={group.label}>
+                    {group.options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
                   </optgroup>
                 ))}
               </select>
