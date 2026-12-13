@@ -26,6 +26,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 - **Screenshots:** never of the full desktop. Page screenshots through CDP are fine.
 - **Processes:** stop only the ones you started yourself. E2E Electron is the `electron.exe` whose command line contains `avpe-e2e-profile`.
 - **Privacy:** the user's email is private.
+- **Tasks live in GitHub issues** (decided 2026-12-13): pending work is tracked as issues on `jorgecordoba/ai-video-production-editor` (labels: bug, enhancement, ui, i18n, models, runway, release, security). The journal stays as the detailed history; each entry cites its issue (#N) and commits that finish one say "Fixes #N". New pending items become issues, not handover lists. The repo is public: nothing private in issues.
 
 ## State
 
@@ -53,65 +54,16 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 ## Next steps
 
-1. Before releasing, the user is asking for things the app still misses, one at a time. Done: model pickers grouped by provider everywhere; the 18 extra Runway video models; "Save frame" (all three in the release notes; leftovers in items 5 and 7). Pickers not converted yet, if the user wants them: Photo inpaint (two selects), Project Hub inpaint, NodeWorkspace (uses labels, not ids), Avatar, SetDesign world models, BurstScenePanel, Upscale.
-   Done too: Settings → Models (provider and model switches; leftovers in item 8); reference images from the Library when generating video (leftovers in item 9).
-   **Improvement tasks the user added (2026-12-13), not started:**
-   - **Project management (needs brainstorming first, with the user):** the project UI is confusing (Project Hub "Switch project", the Project menu, autosave, recent projects). The user wants a traditional menu: Open project / Save project / Close project (probably also New, Save as, Recent). Replaces the old "no Ctrl+S" item (item 7). Brainstorm the best shape before coding.
-   - **German → English:** find every German UI text/message and translate it to English. Heuristic count on 2026-12-13: ~189 source files with German-looking strings (umlauts or common words; includes comments), most in PhotoWorkspace, fusion-shared/nk/exercises, shotdesigner/commands, sound-pro/commands, MediaImportPage, set-pro, sceneMapTools. There IS an i18n module (`src/i18n`: de/en/fr, `setLanguage`/`getLanguage`, key `aivideo_lang`) but only the landing page uses it (3 files); the app UI is hard-coded. So this task = hard-coded English everywhere; a later separate task = real multi-language support for the app UI (extend `src/i18n`).
-   Known and kept (older bugs, reported to the user):
-   - Creature workshop swaps Soul (Higgsfield) to Seedream 5.5 when there is no Higgsfield key.
-   - ComfyUI URL: the Images workspace saves `url`, localModelService reads `baseUrl`.
-   - Outfits: "same" falls back to Replicate Seedream 4.5 for many models.
-2. The user picks the version (1.0.0-beta.1 advised, or 3.5.0-beta.1). Then, if they want:
-   - rename the notes file to the chosen version;
-   - make `fork-release.yml` use the notes file (`--notes-file`);
-   - for a pre-release, note that the About dialog links to `/releases/latest`, which skips pre-releases.
-3. The user tests the installer from the "Fork Release" workflow on their machine. Things to check:
-   - It installs next to upstream.
-   - Settings and keys are copied on the first start (close the old app first).
-   - The About dialog shows the name, the attribution and the GPL.
-   - After pressing "Connect" again, the agents work.
-   - A Codex script turn leaves nothing new in `~/.codex/sessions`.
-4. Publish the release: on GitHub, open Actions → "Fork Release" → Run workflow with the chosen version (tick pre-release for a beta). The user starts it; `gh` is not installed on their Windows machine. The workflow stamps the version itself.
-5. Runway, pending (the user chose to leave them for later, 2026-12-13):
-   - **Not offered until Runway publishes a price:** MiniMax H3 High-speed (`hailuo3_highspeed`), MiniMax H3 Lite (`hailuo3_lite`), Kling 4.0 at 4K.
-   - **B, video-to-video:** Aleph 2 and the edit/extend/reference-video modes (`/video_to_video` and the models' video inputs).
-   - **C, other Runway endpoints:** image models (text/image to image), upscale, HDR beyond Ruby, Act-Two (character performance), avatars, audio (sound effects, voice isolation/dubbing beyond today's TTS and voices) and 3D.
-7. Save frame, pending or untested:
-   - Library quick look: the notice is lost if another project is opened during a capture (App unmounts the Library); the frame is still not added to the new project.
-   - The tainted-canvas message was never seen in the app: Electron runs with `webSecurity: false`, so frames never taint; it applies to the web build.
-   - A proxied ProRes/DNxHD clip falls back to the proxy (≤1280 px); a native-size frame needs an ffmpeg frame-extraction IPC (none exists).
-   - Security leftovers (older): symlink/junction containment for project paths, `project:readFile` with arbitrary paths, no allowlist of project roots, `ensureUniqueProjectPath` cap/TOCTOU, `webSecurity: false`.
-   - Not tested on Windows (only Linux).
-   - There is no Ctrl+S shortcut to save the project, although the project menu shows "⌘S" (`Header.tsx`; older; only autosave and the menu save). Folded into the project-management task (item 1).
-8. Settings → Models, kept or pending:
-   - Model-level switches are not checked in fixed-model tools (editor AI effects in App.tsx, Burst, node pipelines, Photo inpaint, Compositing, Avatar, Previs, Set Design, Project Hub inpaint/relight/OpenPose/3D/upscale, agent edit/relight, MCP setModels); only the provider switch is (service guard).
-   - Gemini's `withModelFallback` (404) and the Nano Banana 2 fallback can switch to a model that is off (same provider).
-   - `generateReferenceImage` sends unknown ids to Gemini Nano; Filming Seedance 2.5 Omni with refs stays on fal while the pre-flight assumed BytePlus (blocked by the fal guard when fal is off).
-   - A corrupt stored value turns everything on silently (fail-open, no warning). The Filming retry loop does not re-check a fixed model turned off mid-run.
-   - One id shared by different models (`qwen`, `gpt-image-2-fal`) is switched off everywhere together.
-9. Library image pickers, kept or pending:
-   - Still upload-only: Avatar (start image, avatar image), Concept character sheet/outfit uploads, Burst references, Create Video audio. Avatar and Burst need `mediaItems`/`references`/`recentProjects` passed from App.tsx.
-   - Veo takes one image: element references beyond the first only add their names to the prompt (the hint says so).
-   - Grok Imagine is text-to-video in Filming and Create Video; a start frame is never sent to it.
-   - Create Video picks are session state (lost when the workspace unmounts); the Runway estimate can count the same image twice when it is both the library start frame and an uploaded reference.
-   - URL rules are lexical: a symlink/junction inside a recent project's folder can point outside it.
-   - Security leftovers (older, app-wide): `getBase64FromUrl`, `resolveAssetUrl` and `fetchAsset` accept any URL from project.json; the Start/End frame file inputs have no size/type check; MCP `referenceUrl`/`endFrameUrl` setters accept any URL; recent projects are mixed into Create Video pickers (grouped "Recent · …").
-6. Later or optional, when the user asks:
-   - Offer the provider choice (ElevenLabs or Runway) in the other voice pickers:
-     - AvatarWorkspace
-     - SoundBrowser
-     - MusicAssistantPanel
-     - App.tsx's text-to-speech effect
-     - the MCP avatar and edit tools
+Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba/ai-video-production-editor`). As of 2026-12-13:
 
-     Today only Project Hub and the Voices workspace use the shared character-voice service.
-   - Gemini Omni Flash through the Interactions API (journal: R4 Veo retirement).
-   - Test Antigravity live (not installed on the user's Windows machine).
-   - Give the agent process a minimal environment; today it inherits the app's.
-   - Upstream code still uses corsproxy.io in the browser build: falAiService, xaiService, replicateService, falAudioService and moodboardResearchService.
-   - Small PR branches off `upstream/main` for upstream, if the user wants them.
-   - Client-server architecture (server in Docker): analysed on 2026-12-13, the user said "not for now".
+- **UI, asked by the user:** #1 Library picker as a large floating modal (asked first), #2 Filming start frame too small, #3 Create Video "Generation readiness" to the right column, #4 project menu Open/Save/Close (brainstorm first).
+- **Language:** #5 German → English everywhere (hard-coded), then #6 multi-language app UI.
+- **Models and pickers:** #7 pickers not grouped by provider, #8 Library picker for the remaining upload-only slots, #18 Settings → Models leftovers, #19 Library picker leftovers, #22 Gemini Omni Flash.
+- **Bugs (older):** #9 Creature Soul → Seedream swap, #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback.
+- **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
+- **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
+- **Other:** #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
+- Not an issue: client-server architecture (server in Docker) was analysed on 2026-12-13; the user said "not for now".
 
 ## Environment
 

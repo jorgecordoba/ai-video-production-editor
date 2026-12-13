@@ -2293,3 +2293,8 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - Pushed `3edbd18` (`aed267e..3edbd18`) after the user said "sube".
 - The user added two tasks (handover, item 1): a traditional project menu (Open/Save/Close; brainstorm first; replaces the Ctrl+S item) and German → English for all UI text. Checked: `src/i18n` (de/en/fr) exists but only the landing page uses it; ~189 files have German-looking strings. Multi-language for the app UI would be a later, separate task.
 - The user enabled GitHub issues on the fork and asked whether to replace or complement the journal with issues (opinion given; nothing created).
+
+## 2026-12-13: Pending tasks moved to GitHub issues
+
+- Pushed `e78b671` (`3edbd18..e78b671`) after the user said "si, subelo".
+- The user chose GitHub issues to complement the journal (journal = detailed history, issues = pending work). `gh` was already signed in. Created labels ui, i18n, runway, release, security, models (plus GitHub's bug/enhancement) and issues #1–#22 from the handover's Next steps, plus three new UI tasks from the user: #1 the Library picker should be a large floating modal (the inline grid is too small in narrow slots), #2 the Filming start frame preview is too small, #3 Create Video "Generation readiness" belongs in the right column above "Latest results". The handover's Next steps now lists the issues; the new rule is in its Rules section.
