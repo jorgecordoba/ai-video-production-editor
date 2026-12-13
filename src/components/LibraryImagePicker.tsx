@@ -77,7 +77,7 @@ export const LibraryImagePicker: React.FC<{
       aria-modal="true"
       aria-label={title}
     >
-      <div className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl w-full max-w-[1100px] h-[85vh] flex flex-col overflow-hidden">
+      <div className="bg-gray-900 border border-gray-700 rounded-2xl shadow-2xl w-[min(90vw,1600px)] max-w-full h-[85vh] flex flex-col overflow-hidden">
         <div className="p-4 border-b border-gray-800 flex items-center justify-between gap-3">
           <div className="min-w-0">
             <div className="text-sm font-bold text-white truncate">{title}</div>
