@@ -1862,10 +1862,10 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - [x] L5: a `file:` take on an unplugged drive is classed "permanent", so the dialog defaults to "Remove these takes and save".
   - [x] L6: upstream projects: the first fork save downloads upstream's raw take URL again as a second identical take, or lists it as unreadable.
 - Runway:
-  - [ ] L7: shots with no frame and no references count as ready on Kling 4.0 and on Seedance/H3/WAN in references mode, so Film all pays text-to-video for them.
-  - [ ] L8: Ruby HDR and Runway speech tasks are not tracked, yet their timeout says "use Collect".
-  - [ ] L9: Undo in the Video workspace can remove a just-generated paid video.
-  - [ ] L10: Runway credits priced with the 2% margin although the note says "charged by Runway".
+  - [x] L7: shots with no frame and no references count as ready on Kling 4.0 and on Seedance/H3/WAN in references mode, so Film all pays text-to-video for them.
+  - [x] L8: Ruby HDR and Runway speech tasks are not tracked, yet their timeout says "use Collect".
+  - [x] L9: Undo in the Video workspace can remove a just-generated paid video.
+  - [x] L10: Runway credits priced with the 2% margin although the note says "charged by Runway".
 - Shot numbers:
   - [ ] L11: the R5-6 scan misses Scene Map `storyboardShot`, `storyBible.extraAssets[].linkedShotNumbers` and Scene Wall `linkedShotNumber`.
   - [ ] L12: merge does not repoint review annotations, shot tasks or Scene Map links of the removed shots.
@@ -1936,3 +1936,11 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - L6: `loadShotTakes`: an upstream record (videoPath, raw `videoVersions`, no `videoVersionPaths`) gets its shown raw entry (`selectedVideoIndex`, else the last) replaced by the saved file, so the first fork save neither downloads it again nor lists it as unreadable.
 - Tests: projectServiceTakes +2 (L1; L2/L3/L5/L6), shotTakes +2 (L4, L5). All new tests fail with the change stashed. npm test: 1562 pass, 81 known failures, 1 skipped; tsc 0 errors.
 - E2E (Electron + CDP): two saves ("first", "second"), project.json corrupted from the shell; load opened "first" with recoveredFromBackup and the JSON error as reason, project.unreadable.json held the broken text, project.json parsed again. Test folder removed.
+
+## R6-L7..L10: Runway
+
+- L7 (confirmed): `filmingBlocker` let Runway models that film from references (Kling 4.0 always; Seedance 2.5, Hailuo 3, WAN in references mode) through with no frame, so a shot with no frame and no reference image was paid as text-to-video. New input `referenceImageCount` (ProjectHub passes `selectShotFilmingImages(shot, filming).length`) and reason "no storyboard frame and no reference images". `handleGenerateShotVideo` refuses the same case with a clear error. The old test that expected references mode to pass with no count now gives 3 references.
+- L8 (confirmed): Ruby HDR and Runway speech tasks are not kept as pending tasks, yet their timeout and key/check errors said "use Collect". `waitForRunwayTask` takes `collectable: false` (Ruby, speech): the messages say the app does not keep the task and to check it in the Runway dashboard before running it again.
+- L9 (confirmed): generated media were added with an undo step, so Undo could remove a paid video. `addGeneratedMedia` now adds it in every undo state (`setMediaItemsInWholeHistory`, skipped if the id is already there).
+- L10 (decision): every cost rate carries the 2% billing margin, so the charged-credit rate keeps it for consistency; its label now says "$0.01 each plus the billing margin".
+- Tests: filmingBlocker +1 (one old case adjusted), runwayTaskFlow +1, runwayVideoPricing +1, runwayPendingTasks +1 (whole-history add survives undo). npm test: 1566 pass, 81 known failures, 1 skipped; tsc 0 errors. No paid runs.

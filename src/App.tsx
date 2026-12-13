@@ -980,6 +980,9 @@ function App() {
         canUndoMediaItems,
         canRedoMediaItems,
         resetMediaItems,
+        ,
+        ,
+        setMediaItemsInWholeHistory,
     ] = useHistoryState<MediaItem[]>([]);
     const [
         timelineClips,
@@ -3535,14 +3538,15 @@ function App() {
             }) as React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>,
             addGeneratedMedia: (item: MediaItem) => {
                 if (isCurrent()) {
-                    setMediaItems((prev) => [...prev, item]);
+                    // In every undo state: Undo right after a paid generation must not remove it (review 6, L9).
+                    setMediaItemsInWholeHistory((prev) => (prev.some((entry) => entry.id === item.id) ? prev : [...prev, item]));
                     // Paid, and only in memory until the next save (review 6, M1).
                     unsavedDeliveries.recordMedia(item);
                 }
                 else console.warn(`[project] "${item.name}" was made for a project that is no longer open, so it was not added here`);
             },
         };
-    }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems]);
+    }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems, setMediaItemsInWholeHistory]);
     const saveState = {
         storyBible,
         sync: projectSync,

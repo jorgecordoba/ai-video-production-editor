@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, generateSpeechWithRunway, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
@@ -371,4 +371,14 @@ test('runwaySubmitMayHaveStarted: refused and never-sent requests are certainly 
   assert.equal(runwaySubmitMayHaveStarted(new RunwayHttpError('timeout', 408)), true);
   assert.equal(runwaySubmitMayHaveStarted(new Error('Runway API key missing. Add it in Settings to use Runway.')), false);
   assert.equal(runwaySubmitMayHaveStarted(Object.assign(new Error('aborted'), { name: 'AbortError' })), true);
+});
+
+test('a speech task the app does not keep does not send the user to Collect (review 6, L8)', async () => {
+  const runway = fakeRunway({ states: [{ status: 'RUNNING' }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  await assert.rejects(drive(generateSpeechWithRunway({ model: 'eleven_v4', promptText: 'Hello', voice: { type: 'runway-preset', presetId: 'x' } })), (error: Error) => {
+    assert.match(error.message, /did not finish within .*check task task-0001 in your Runway dashboard before running it again/);
+    assert.doesNotMatch(error.message, /Collect/);
+    return true;
+  });
 });

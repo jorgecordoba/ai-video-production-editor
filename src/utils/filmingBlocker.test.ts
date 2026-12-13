@@ -26,7 +26,7 @@ test('an audio-driven override needs a voiceover; other shots of the batch are n
 test('frames: image models need one, text-only models and Runway reference mode do not', () => {
   assert.match(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal', hasStartFrame: false }) || '', /start frame/);
   assert.equal(filmingBlocker({ ...base, model: 'grok-imagine-video', hasStartFrame: false }), null);
-  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', hasStartFrame: false, settings: { ...base.settings, runwayImageMode: 'references' } }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', hasStartFrame: false, settings: { ...base.settings, runwayImageMode: 'references' }, referenceImageCount: 3 }), null);
   assert.match(filmingBlocker({ ...base, model: 'runway-seedance25', hasStartFrame: false }) || '', /start frame/, 'keyframe mode needs a frame');
 });
 
@@ -47,4 +47,13 @@ test('Veo is skipped with its reason when Google models do not run through Repli
   assert.match(filmingBlocker({ ...base, model: 'veo-3.1-fast-generate-preview', veoUnavailable: true }) || '', /Replicate/);
   assert.equal(filmingBlocker({ ...base, model: 'veo-3.1-fast-generate-preview', veoUnavailable: false }), null);
   assert.equal(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal', veoUnavailable: true }), null);
+});
+
+test('a Runway model filming from references needs a frame or a reference image (review 6, L7)', () => {
+  const refs = { ...base, settings: { ...base.settings, runwayImageMode: 'references' as const }, hasStartFrame: false };
+  assert.equal(filmingBlocker({ ...refs, model: 'runway-kling4', referenceImageCount: 0 }), 'no storyboard frame and no reference images');
+  assert.equal(filmingBlocker({ ...refs, model: 'runway-seedance25', referenceImageCount: 0 }), 'no storyboard frame and no reference images');
+  assert.equal(filmingBlocker({ ...refs, model: 'runway-hailuo3', referenceImageCount: 2 }), null);
+  assert.equal(filmingBlocker({ ...refs, model: 'runway-kling4', hasStartFrame: true, referenceImageCount: 0 }), null);
+  assert.equal(filmingBlocker({ ...refs, model: 'seedance-2.5-t2v-fal', referenceImageCount: 0 }), null, 'a text-to-video model is not blocked');
 });

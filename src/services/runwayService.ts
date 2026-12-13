@@ -232,9 +232,17 @@ const formatWait = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} m
  */
 export const waitForRunwayTask = async (
   taskId: string,
-  opts?: { label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind },
+  opts?: {
+    label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind;
+    /** false: the app does not keep this task (Ruby, speech), so errors must not send the user to Collect (review 6, L8). */
+    collectable?: boolean;
+  },
 ): Promise<RunwayTask> => {
   const label = opts?.label || 'Runway task';
+  const collectable = opts?.collectable !== false;
+  const later = (taskId: string) => (collectable
+    ? 'collect it later (Collect, on the shot or in Video) instead of generating it again'
+    : `the app does not keep this task, so check task ${taskId} in your Runway dashboard before running it again`);
   const interval = opts?.pollIntervalMs ?? 5000;
   const maxChecks = opts?.maxChecks ?? 240;
   // How long to wait in total. A failed check does not end the wait: the task keeps running (and
@@ -245,7 +253,9 @@ export const waitForRunwayTask = async (
   let lastStatus = 'not checked yet';
   // Without a key every check fails at once: say so and keep the task to collect later.
   if (!hasRunwayApiKey()) {
-    throw new RunwayTaskStillRunningError(`${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings, then use Collect (on the shot or in Video); the task is kept.`, taskId);
+    throw new RunwayTaskStillRunningError(collectable
+      ? `${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings, then use Collect (on the shot or in Video); the task is kept.`
+      : `${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings; ${later(taskId)}.`, taskId);
   }
   while (waited < budget) {
     let task: RunwayTask;
@@ -258,7 +268,7 @@ export const waitForRunwayTask = async (
         throw new Error(`${label}: Runway has no task ${taskId} (${reason}).`);
       }
       if (!isTransientRunwayError(error)) {
-        throw new RunwayTaskStillRunningError(`${label}: could not check task ${taskId} on Runway (${reason}). It may still be running there; collect it later (Collect, on the shot or in Video) instead of generating it again.`, taskId);
+        throw new RunwayTaskStillRunningError(`${label}: could not check task ${taskId} on Runway (${reason}). It may still be running there; ${later(taskId)}.`, taskId);
       }
       failures += 1;
       const delay = Math.min(interval * 2 ** Math.min(failures, 4), 60_000);
@@ -283,7 +293,7 @@ export const waitForRunwayTask = async (
     await sleep(interval);
     waited += interval;
   }
-  throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: collect it later (Collect, on the shot or in Video) instead of generating it again, so you don't pay twice.`, taskId);
+  throw new RunwayTaskStillRunningError(`${label} did not finish within ${formatWait(budget)} (last status: ${failures ? 'Runway not reachable' : lastStatus}, task ${taskId}). It may still finish on Runway: ${later(taskId)}, so you don't pay twice.`, taskId);
 };
 
 /**
@@ -323,6 +333,7 @@ const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Pro
   input.onStatus?.('Submitting to Runway Ruby…');
   const taskId = await submitRunwayRubyJob(input);
   const task = await waitForRunwayTask(taskId, {
+    collectable: false,
     label: runwayRubyTaskLabel(input),
     usageKind: 'edit',
     pollIntervalMs: input.pollIntervalMs,
@@ -530,6 +541,7 @@ export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: {
     const taskLabel = `${opts?.label || 'Runway speech'} (Runway text-to-speech, ${model}, ${text.length} characters)`;
     const taskId = await submitRunwayTask(taskLabel, '/text_to_speech', body);
     const task = await waitForRunwayTask(taskId, {
+      collectable: false,
       label: taskLabel,
       pollIntervalMs: 2000,
       usageKind: 'audio',

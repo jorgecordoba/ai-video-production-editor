@@ -209,6 +209,8 @@ export const filmingBlocker = (input: {
   canAutoResolveMotionReference: boolean;
   /** Google models do not run through Replicate, so Veo cannot run (review 4, L9). */
   veoUnavailable?: boolean;
+  /** Reference images the shot would send (cast, location, props, its filming references). */
+  referenceImageCount?: number;
 }): string | null => {
   const { model, modelLabel, settings } = input;
   if (input.veoUnavailable && isGeminiVeoModel(model)) return `${modelLabel} needs Google models set to run through Replicate (Google shut Veo down in the Gemini API)`;
@@ -220,6 +222,11 @@ export const filmingBlocker = (input: {
   }
   const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.referenceImageLimit > 0));
   if (needsFrame && !input.hasStartFrame && !burstFromReferences) return 'no storyboard or start frame';
+  // A Runway model that films from references (Kling 4.0, or references mode) with no frame and no
+  // reference image would be paid as text-to-video (review 6, L7).
+  if (!needsFrame && flags.isRunway && !input.hasStartFrame && !burstFromReferences && !(input.referenceImageCount ?? 0)) {
+    return 'no storyboard frame and no reference images';
+  }
   const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);
   if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;
   return null;

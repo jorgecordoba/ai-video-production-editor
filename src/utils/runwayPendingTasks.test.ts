@@ -341,3 +341,11 @@ test('undo past a shot creation keeps the shot while it holds an uncollected pai
   plain = pushHistoryState(plain, () => [base(1), base(2)]);
   assert.deepEqual(undoHistoryState(plain, carryRunwayPendingTasks).present.map((shot) => shot.shot), [1]);
 });
+
+test('a generated video added in every undo state survives Undo (review 6, L9)', () => {
+  let history = createHistoryState<string[]>(['upload']);
+  history = pushHistoryState(history, () => ['upload', 'renamed']);
+  history = applyToWholeHistory(history, (items) => [...items, 'paid-video']);
+  history = undoHistoryState(history);
+  assert.deepEqual(history.present, ['upload', 'paid-video'], 'Undo reverts the edit, not the paid video');
+});

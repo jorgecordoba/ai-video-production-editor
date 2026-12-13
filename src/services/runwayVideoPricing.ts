@@ -16,7 +16,11 @@ export const RUNWAY_USD_PER_CREDIT = 0.01;
  */
 export const RUNWAY_CREDITS_USAGE_MODEL = 'credits';
 
-/** Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. */
+/**
+ * Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. The credits
+ * are what Runway charged; their price carries the billing margin like every other rate, and the
+ * label says so (review 6, L10: it read as Runway's own price).
+ */
 export const runwayCreditCostRates = (withMargin: (usd: number) => number): CostRate[] =>
   (['video', 'audio', 'edit'] as const).map((kind) => ({
     id: `runway-credits-${kind}`,
@@ -25,7 +29,7 @@ export const runwayCreditCostRates = (withMargin: (usd: number) => number): Cost
     kind,
     unitCost: withMargin(RUNWAY_USD_PER_CREDIT),
     unitLabel: 'credit' as const,
-    label: `Runway credits charged (${kind})`,
+    label: `Runway credits charged (${kind}): $0.01 each plus the billing margin`,
   }));
 
 export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<RunwayResolution, number>>> = {
