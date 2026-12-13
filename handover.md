@@ -56,7 +56,7 @@ Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
 
 Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba/ai-video-production-editor`). As of 2026-12-13:
 
-- **UI, asked by the user:** #2 Filming start frame too small, #3 Create Video "Generation readiness" to the right column, #4 project menu Open/Save/Close (brainstorm first).
+- **UI, asked by the user:** #3 Create Video "Generation readiness" to the right column, #4 project menu Open/Save/Close (brainstorm first).
 - **Language:** #5 German → English everywhere (hard-coded), then #6 multi-language app UI.
 - **Models and pickers:** #7 pickers not grouped by provider, #8 Library picker for the remaining upload-only slots, #18 Settings → Models leftovers, #19 Library picker leftovers, #22 Gemini Omni Flash.
 - **Bugs (older):** #9 Creature Soul → Seedream swap, #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback.

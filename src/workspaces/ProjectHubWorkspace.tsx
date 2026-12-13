@@ -1,6 +1,7 @@
 
 import { LibraryImagePicker } from '../components/LibraryImagePicker';
 import { isOfferableLibraryUrl } from '../utils/libraryImages';
+import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../components/BurstFrameShotModal';
@@ -21056,7 +21057,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     {shot.startFrameUrl ? (
                                                                                         <img
                                                                                             src={shot.startFrameUrl}
-                                                                                            className="h-16 w-full rounded border border-gray-700 object-cover"
+                                                                                            className="min-h-16 rounded border border-gray-700 bg-black object-contain cursor-zoom-in"
+                                                                                            style={frameGuideStyle(resolveFilmingDeliveryAspectRatio(resolveShotFilmingSettings(shot)) || resolveShotEffectiveAspectRatio(shot))}
+                                                                                            title="Double-click to view full size"
                                                                                             alt={`Shot ${formatShotLabel(shot)} start frame`}
                                                                                             onDoubleClick={() => setFullResView({ url: shot.startFrameUrl!, title: `Shot ${formatShotLabel(shot)} Start Frame` })}
                                                                                         />
@@ -21110,7 +21113,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     {shot.endFrameUrl ? (
                                                                                         <img
                                                                                             src={shot.endFrameUrl}
-                                                                                            className="h-16 w-full rounded border border-gray-700 object-cover"
+                                                                                            className="min-h-16 rounded border border-gray-700 bg-black object-contain cursor-zoom-in"
+                                                                                            style={frameGuideStyle(resolveFilmingDeliveryAspectRatio(resolveShotFilmingSettings(shot)) || resolveShotEffectiveAspectRatio(shot))}
+                                                                                            title="Double-click to view full size"
                                                                                             alt={`Shot ${formatShotLabel(shot)} end frame`}
                                                                                             onDoubleClick={() => setFullResView({ url: shot.endFrameUrl!, title: `Shot ${formatShotLabel(shot)} End Frame` })}
                                                                                         />
