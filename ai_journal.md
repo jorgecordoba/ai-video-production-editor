@@ -1825,3 +1825,62 @@ The user pasted another independent review (line numbers from a snapshot before 
   - `collaborativeProjectService.test.ts` +1 (only raised, a peer's value arrives).
   - npm test: 1551 pass / 81 known failures / 1 skipped. tsc: 0 errors.
 - **Review 5 status:** R5-1..R5-6 done. Left open: Codex persistent sessions (needs an adapter change); Antigravity flags and login command (unverified, `agy` not installed here).
+
+## Review 6 (independent, read-only) of main at fdd0e19 (2026-12-13)
+
+Nothing in the repository was changed by this review. It ran on this Windows machine in a fresh clone (`C:\Users\jorge\.cache\scratch\review-avpe`); `origin/fix/take-files` no longer exists (merged at `4bf1129`), so only `main` was reviewed.
+- **Report:** `C:\Users\jorge\.cache\scratch\review-notes\r6\REPORT.md`. Repros are next to it (`save-load/`, `runway/`, `numbering/`, `agents/`); run each with `node --test <file>` from the clone. Tests named DEFECT pass while the bug exists.
+- **Checks on main:** tsc 0 errors; web build OK; npm test 1551 pass / 81 known failures / 1 skipped (all 81 in files identical to upstream).
+- **No high-severity defect. Medium, none fixed yet:**
+  - M1: a take that arrived but is not saved yet is in neither `project.json` nor `pending-tasks.json` (the journal drops the task at delivery).
+  - M2: Re-Film can start a second paid render (`handleGenerateShotVideo` never checks `isFilming`).
+  - M3: "Film all" counts failed renders as filmed and a cancel does not stop the batch (the handler's catch swallows the error; R4-17 is not effective for render errors).
+  - M4: `isFilming` is set through the undoable setter: Undo during filming re-enables merge and Film, and the take can land on no shot.
+  - M5: undoing the step that created a shot drops its paid, uncollected task (`carryRunwayPendingTasks`).
+  - M6: Codex text steps still start the MCP servers of the user's Codex config (`mcp_servers: {}` removes nothing; per-server `enabled=false` works).
+- **Low:** L1–L16 in the report (duplicate files after a failed project.json write, silent recovery from the backup, plain disk paths kept as relative paths, and others).
+- **Not verified:** anything that needs Electron, macOS/Linux, real providers or a collaboration server.
+
+## Current request and investigation: review 6 backlog (Fable review, 2026-12-13)
+
+The user pasted a new independent review of `main` at `fdd0e19`. Its repro files (`save-load/deliveredUnsaved.probe.test.ts`, `runway/undo-during-filming.repro.test.ts`, `numbering/undo-creation-pending-task.test.ts`, `agents/codex-appserver-mcp.repro.mjs`, `save-load/realDisk.probe.test.ts`, `save-load/crossVersion.probe.test.ts`) are not on this machine. High: none.
+
+**Medium** (each confirmed by reading here; M6 not run, since Codex is not started here):
+- [x] R6-M1: a delivered take not saved yet is in neither file. Delivery drops the task from `pending-tasks.json` at once (the journal is built from shots); the take lives only in memory until the next save. A close or crash in between loses the paid take.
+- [ ] R6-M2: Re-Film can start a second paid render. `handleGenerateShotVideo` never checks `isFilming`, and the button is disabled only by `!isReadyToFilm`.
+- [ ] R6-M3: Film all counts failed renders as filmed, and Cancel does not stop the batch. `handleGenerateShotVideo` catches render errors itself, so `filmShotsInTurn` (R4-17) never sees them and its "Cancelled." branch is unreachable.
+- [ ] R6-M4: `isFilming` is set through the undoable setter: Undo clears it (re-enabling Film), or leaves "Filming in progress" stuck after one Ctrl+Z. Filming's delivery attaches to `shotNumber` without checking that the shot still exists (merged meanwhile): the task is removed and the take lands nowhere.
+- [ ] R6-M5: undoing past a shot's creation drops its uncollected paid task. `carryRunwayPendingTasks` maps only over the restored shots.
+- [ ] R6-M6: Codex merges override tables, so `CODEX_CONFIG` `mcp_servers: {}` disables nothing. The reviewer ran it: the user's MCP servers start; `mcp_servers.<name>.enabled=false` works. `web_search` was also still "live". The label says "no MCP servers".
+
+**Low** (reviewer's findings, to verify one by one):
+- Save/load:
+  - [ ] L1: a failed project.json write duplicates new media files at each retry (registry updated only after success).
+  - [ ] L2: an unreadable project.json is replaced by the previous save silently (`recoveredFromBackup` dropped by the renderer).
+  - [ ] L3: an unreadable asset with a plain disk path is saved as a relative path.
+  - [ ] L4: the same folder in another letter case copies every file again (beyond the drive letter).
+  - [ ] L5: a `file:` take on an unplugged drive is classed "permanent", so the dialog defaults to "Remove these takes and save".
+  - [ ] L6: upstream projects: the first fork save downloads upstream's raw take URL again as a second identical take, or lists it as unreadable.
+- Runway:
+  - [ ] L7: shots with no frame and no references count as ready on Kling 4.0 and on Seedance/H3/WAN in references mode, so Film all pays text-to-video for them.
+  - [ ] L8: Ruby HDR and Runway speech tasks are not tracked, yet their timeout says "use Collect".
+  - [ ] L9: Undo in the Video workspace can remove a just-generated paid video.
+  - [ ] L10: Runway credits priced with the 2% margin although the note says "charged by Runway".
+- Shot numbers:
+  - [ ] L11: the R5-6 scan misses Scene Map `storyboardShot`, `storyBible.extraAssets[].linkedShotNumbers` and Scene Wall `linkedShotNumber`.
+  - [ ] L12: merge does not repoint review annotations, shot tasks or Scene Map links of the removed shots.
+  - [ ] L13: the SDK embed does not persist the high-water mark (the journal says it does).
+- Voices and agents:
+  - [ ] L14: a failed POST /v1/voices re-enables Create without reloading the list.
+  - [ ] L15: one busy value in the voice picker lets a second sample be paid again.
+  - [ ] L16: a writer turn cut off by the model is returned as complete.
+- Compatibility note: an upstream build saving a fork project rewrites `shot_NN_video.mp4` in place with the shown take, which can lose an older take. This is not a fork defect.
+
+## R6-M1: results delivered after the last save survive a close or crash
+
+- `runwayTaskJournal.ts`: the journal gets optional `delivered` (shot, take URLs, task) and `media` (Library items) lists; parsed tolerantly, written only when non-empty. An in-memory registry `unsavedDeliveries` (recordTake, recordMedia, adopt, mark, clearThrough, clear, subscribe). `restoreDeliveredResults` on load: a take goes back on its shot (with draft/upscale data via `applyCollectedRunwayTask`) unless the shot already has it; a shot not in the project sends it to the Library as "Shot N take (recovered)"; a take only in a blob: comes back as its task, to collect; Library items come back when missing. No file is downloaded or copied again.
+- ProjectHub records deliveries at filming, tracked-task finish and Collect. App records Library items added through `addGeneratedMedia` (blob:/data: skipped), puts the registry in the journal signature (`useSyncExternalStore`), clears what a save wrote (mark taken at save start, so results delivered during the save stay), clears it when another project session starts, and adopts what a load restored (project marked changed, with a status message), so a second crash before saving still keeps it.
+- `loadProjectFromFolder` returns `journalRestoredCount` and `journalUnsaved`.
+- Tests: runwayTaskJournal +1 (journal, restore cases, registry mark/clear), projectServiceTakes +1 (load). npm test: 1553 pass, 81 known failures, 1 skipped; tsc 0 errors.
+- E2E (Electron + CDP, real project IPC): saved a project with shot 1 and no takes, wrote pending-tasks.json with a delivered take of a file in media/; the load put it on shot 1 as the shown take, no pending task, restored 1, and the file played (3 bytes fetched). Test folder removed.
+- Not checked end to end: the App-side journal write after a live delivery (needs a real paid render); it uses the same signature effect as pending tasks.

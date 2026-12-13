@@ -3,7 +3,7 @@ import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
 import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
 import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import {
     Workspace,
     MediaItem,
@@ -67,7 +67,7 @@ import {
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
 import { carryRunwayPendingTasks, runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
-import { buildRunwayTaskJournal, type RunwayTaskJournal } from './utils/runwayTaskJournal';
+import { buildRunwayTaskJournal, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
@@ -3167,7 +3167,10 @@ function App() {
             setIsProjectLoading(true);
             const project = await loadProjectFromFolder(folderPath);
             startProjectSession();
-            setChangesAfterSave(false);
+            // Results delivered after the last save came back from the task journal: they stay in it
+            // until a save writes them into project.json (review 6, M1).
+            unsavedDeliveries.adopt(project.journalUnsaved);
+            setChangesAfterSave(project.journalRestoredCount > 0);
             setSaveIssue(null);
             setStoryBible(project.storyBible || INITIAL_BIBLE);
             const loadedCollaboration = project.collaboration || DEFAULT_PROJECT_COLLABORATION;
@@ -3180,7 +3183,9 @@ function App() {
                 storageLinks: loadedCollaboration.storageLinks || [],
             });
             setProjectSync({ ...DEFAULT_PROJECT_SYNC, ...project.sync });
-            setProjectSyncStatus({ state: 'idle' });
+            setProjectSyncStatus(project.journalRestoredCount > 0
+                ? { state: 'idle', message: `${project.journalRestoredCount} result${project.journalRestoredCount === 1 ? '' : 's'} delivered after the last save came back from pending-tasks.json. Save the project to keep ${project.journalRestoredCount === 1 ? 'it' : 'them'}.` }
+                : { state: 'idle' });
             resetReferences(project.references || []);
             setAvatars(project.avatars || []);
             // Numbers still named by reviews, Scene Wall, Scene Map, Set Design or media provenance
@@ -3478,6 +3483,8 @@ function App() {
         replacedProjectsRef.current.set(projectSessionRef.current, replacedProject(latest.path, latest.shots, latest.videoTasks));
         projectSessionRef.current += 1;
         setProjectSession(projectSessionRef.current);
+        // What was delivered and not saved belongs to the project left (its journal keeps it).
+        unsavedDeliveries.clear();
     };
     /**
      * Paid work still running (provider jobs the app waits for). Opening, creating or closing a
@@ -3519,7 +3526,11 @@ function App() {
                 if (project) keepTasks(lateVideoTaskUpdate(project, asUpdate(value)));
             }) as React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>,
             addGeneratedMedia: (item: MediaItem) => {
-                if (isCurrent()) setMediaItems((prev) => [...prev, item]);
+                if (isCurrent()) {
+                    setMediaItems((prev) => [...prev, item]);
+                    // Paid, and only in memory until the next save (review 6, M1).
+                    unsavedDeliveries.recordMedia(item);
+                }
                 else console.warn(`[project] "${item.name}" was made for a project that is no longer open, so it was not added here`);
             },
         };
@@ -3559,7 +3570,9 @@ function App() {
     // (pending-tasks.json, merged on load), not at the next save, which may never come when autosave
     // is off or the app closes first (review 4, #10). Nothing is written for a project until its
     // tasks change after it was opened.
-    const runwayJournalSignature = JSON.stringify(buildRunwayTaskJournal(shotPrompts, videoRunwayPendingTasks));
+    // Results delivered since the last save stay in it until a save writes them (review 6, M1).
+    const unsavedResults = useSyncExternalStore(unsavedDeliveries.subscribe, unsavedDeliveries.current);
+    const runwayJournalSignature = JSON.stringify(buildRunwayTaskJournal(shotPrompts, videoRunwayPendingTasks, unsavedResults));
     const runwayJournalWrittenRef = useRef<{ path: string | null; signature: string }>({ path: null, signature: '' });
     useEffect(() => {
         if (!projectPath || isProjectLoading) return;
@@ -3637,6 +3650,7 @@ function App() {
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
             // The latest state, not this render's: the save may have waited for another one.
             const stateAtStart = latestSaveStateRef.current;
+            const deliveredMark = unsavedDeliveries.mark();
             const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets } = await saveProjectToFolder(
                 folderPath,
                 toSaveSnapshot(stateAtStart, collaborationForSave),
@@ -3652,6 +3666,8 @@ function App() {
             // Only now does the project live in the new folder (Save As / first save): a failed or
             // cancelled save leaves the app on its previous folder.
             if (isNewFolder) setProjectPath(folderPath);
+            // Delivered results recorded before the save started are in project.json now.
+            unsavedDeliveries.clearThrough(deliveredMark);
             setChangesAfterSave(false);
             setSaveIssue(unreadableIssue(unreadableAssets));
             if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));

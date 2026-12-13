@@ -1,6 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
-import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
+import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -1862,23 +1862,30 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   const legacyFile = await readJournal(LEGACY_RUNWAY_TASK_JOURNAL_FILE);
   if (legacyFile) foldersWithLegacyJournal.add(resolvedFolderPath);
   const legacyJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], project.videoRunwayPendingTasks, legacyFile);
-  const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, await readJournal(PENDING_TASK_JOURNAL_FILE));
-  const withJournal = { ...currentJournal, added: legacyJournal.added + currentJournal.added };
+  const pendingJournal = await readJournal(PENDING_TASK_JOURNAL_FILE);
+  const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, pendingJournal);
+  // Takes and Library items delivered after the last save (review 6, M1).
+  const delivered = restoreDeliveredResults(currentJournal.shots as ShotPrompt[], currentJournal.videoTasks, mediaItems, pendingJournal);
+  const withJournal = { shots: delivered.shots, videoTasks: delivered.videoTasks, added: legacyJournal.added + currentJournal.added };
 
   return {
     ...project,
     videoRunwayPendingTasks: withJournal.videoTasks,
     /** Runway tasks found only in the task journal (accepted after the last save). */
     journalTaskCount: withJournal.added,
+    /** Takes, Library items and tasks put back from results delivered after the last save. */
+    journalRestoredCount: delivered.restored,
+    /** What of it is still unsaved: the app keeps it in the journal until the next save. */
+    journalUnsaved: delivered.unsaved,
     /** Takes saved by URL because they could not be read (offline…); shown in the header. */
     pendingTakeCount: (project.projectHub?.shotPrompts || []).reduce((sum, shot) => sum + ((shot as ProjectShotRecord).pendingVideoVersions?.length || 0), 0),
     storyBible,
     collaboration: project.collaboration,
     sync: project.sync,
-    mediaItems,
+    mediaItems: delivered.mediaItems,
     references,
     avatars,
-    projectHub: projectHub && withJournal.added ? { ...projectHub, shotPrompts: withJournal.shots } : projectHub,
+    projectHub: projectHub && (withJournal.added || delivered.restored) ? { ...projectHub, shotPrompts: withJournal.shots } : projectHub,
     reviewData,
     namingTemplates: project.namingTemplates,
     designCanvas,

@@ -12,6 +12,7 @@ import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferen
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
+import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
@@ -13783,6 +13784,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const taskId = runwayDraftTaskId(video);
                 return taskId ? [{ videoUrl: video.url, taskId, duration: video.duration || normalizedDurationSeconds, createdAt }] : [];
             });
+            // Until the next save the takes live only in memory: the task journal keeps them (review 6, M1).
+            const filmingTasks = latestShotsRef.current.flatMap((entry) => (entry.runwayPendingTasks || []).filter((task) => filmingTaskIds.includes(task.taskId)));
+            attemptResults.forEach(({ video }) => {
+                const draftTaskId = runwayDraftTaskId(video);
+                unsavedDeliveries.recordTake(shotNumber, [video.url], filmingTasks.find((task) => task.taskId === draftTaskId));
+            });
             deliverToShots((prev) => {
                 const withoutTasks = filmingTaskIds.reduce((list, taskId) => removeRunwayPendingTask(list, taskId), prev);
                 return withoutTasks.map((entry) => {
@@ -13889,7 +13896,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const url = (result as { url?: string } | null)?.url;
                     throw new Error(`its shot no longer exists, so the result was not attached to any shot${url ? ` (the video is at ${url})` : ''}`);
                 }
+                const task = latestShotsRef.current.flatMap((shot) => shot.runwayPendingTasks || []).find((entry) => entry.taskId === taskId);
+                const delivered = deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (shot) => shot).deliveredTo ?? shotNumber;
                 deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (shot) => deliver(shot, result)).shots);
+                const url = (result as { url?: string } | null)?.url;
+                if (url) unsavedDeliveries.recordTake(delivered, [url], task);
             }
             : keepPending,
     });
@@ -13908,7 +13919,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (entry) => entry).deliveredTo === null) {
                 throw new Error(`its shot no longer exists, so the result was not attached to any shot (the video is at ${item.url})`);
             }
+            const deliveredTo = deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (entry) => entry).deliveredTo ?? shotNumber;
             deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (entry) => applyCollectedRunwayTask(entry, pending, item)).shots);
+            unsavedDeliveries.recordTake(deliveredTo, [item.url], pending);
             pushUiStatus(`Shot ${formatShotLabel(shot)}: Runway result collected as the newest take.`);
         } catch (collectError) {
             const message = collectError instanceof Error ? collectError.message : String(collectError);

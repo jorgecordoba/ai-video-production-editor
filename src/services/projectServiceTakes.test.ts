@@ -582,3 +582,15 @@ test('a take file deleted outside the app is written again at the next save, not
   const written = saved['/pR54'].projectHub.shotPrompts[0].videoPath;
   assert.equal(disk.get(`/pR54/${written}`)?.[0], 6, 'project.json names a file that exists');
 });
+
+test('loading puts back a take delivered after the last save from pending-tasks.json (review 6, M1)', async () => {
+  await saveProjectToFolder('/m1', snapshot([shot({ shot: 5 })]));
+  const journal = { version: 1, shots: [], video: [], delivered: [{ shot: 5, urls: ['file:///m1/media/runway-t9.mp4'], task: { taskId: 't-9', kind: 'video', label: 'Gen-4', startedAt: '2026-12-13T10:00:00Z', duration: 5 } }] };
+  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+    folderPath === '/m1' && relativePath === 'pending-tasks.json' ? new TextEncoder().encode(JSON.stringify(journal)) : null);
+  const project = await loadProjectFromFolder('/m1');
+  assert.ok(project.projectHub!.shotPrompts[0].videoVersions?.includes('file:///m1/media/runway-t9.mp4'));
+  assert.equal(project.projectHub!.shotPrompts[0].runwayPendingTasks, undefined, 'the take is back, so its task is not listed again');
+  assert.equal(project.journalRestoredCount, 1);
+  assert.equal(project.journalUnsaved.takes.length, 1);
+});
