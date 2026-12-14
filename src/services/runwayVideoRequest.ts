@@ -35,9 +35,10 @@ export type RunwayVideoSpec = {
   defaultResolution: RunwayResolution;
   endFrame: boolean;
   /**
-   * An end frame without a start frame (`promptImage: [{ position: "last" }]`). The spec's text
-   * allows it for Seedance 2.x/2.5, MiniMax H3, WAN 3.0 and HappyWan ("use position first/last for
-   * keyframe mode"); Kling 3.0/O3/2.5/4.0, H3 Max and Gemini Omni ask for a first frame.
+   * An end frame without a start frame (`promptImage: [{ position: "last" }]`). Set only after a
+   * successful live call: the schema and the spec's text allow it for Seedance 2.x/2.5, MiniMax H3,
+   * WAN 3.0 and HappyWan, but Runway refused Seedance 2.5 live ("You must specify a frame in
+   * position `first`", 2026-12-14, #28), so no model has it.
    */
   endOnly?: boolean;
   /** Reference images (cast, location, props). 0 = not supported. */
@@ -66,7 +67,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   seedance2_5: {
     label: 'Runway Seedance 2.5', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle', draft: true,
+    endFrame: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle', draft: true,
   },
   kling_4: {
     label: 'Runway Kling 4.0', promptMax: 26000, promptOptionalWithImage: true,
@@ -77,17 +78,17 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   hailuo3: {
     label: 'Runway MiniMax H3', promptMax: 6000, promptOptionalWithImage: false,
     duration: { min: 5, max: 15 }, resolutions: ['768p', '2k'], defaultResolution: '768p',
-    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'always',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'always',
   },
   wan3: {
     label: 'Runway WAN 3.0', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   wan3_prime: {
     label: 'Runway WAN 3.0 Prime', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   'gemini_omni_flash_1.2': {
     label: 'Runway Gemini Omni Flash 1.2', promptMax: 4000, promptOptionalWithImage: false,
@@ -139,22 +140,22 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   seedance2: {
     label: 'Runway Seedance 2.0', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_fast: {
     label: 'Runway Seedance 2.0 Fast', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_mini: {
     label: 'Runway Seedance 2.0 Mini', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_5_flash: {
     label: 'Runway Seedance 2.5 Flash', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   h3_max: {
     label: 'Runway MiniMax H3 Max', promptMax: 6000, promptOptionalWithImage: false,
@@ -164,12 +165,12 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   happywan: {
     label: 'Runway HappyWan', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
   },
   happywan_prime: {
     label: 'Runway HappyWan Prime', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, endOnly: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
   },
   grok_imagine_1_5: {
     label: 'Runway Grok Imagine 1.5', promptMax: 2500, promptOptionalWithImage: true,

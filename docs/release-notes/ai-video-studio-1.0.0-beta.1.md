@@ -121,13 +121,11 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **What was sent.** Each filmed take keeps the text, model and images it was filmed with; the shot
   card shows it under the video prompt, with "Copy sent text" and "Reuse this prompt". It is saved
   with the project.
-- **End frame alone on Runway.** Seedance 2.0 (Fast, Mini), Seedance 2.5 (Flash), MiniMax H3, WAN 3.0
-  (Prime) and HappyWan (Prime) can film toward an end frame with no start frame. In Filming, tick
-  "No start frame: film from the end frame alone" in the shot's Advanced window (the start frame and
-  storyboard image stay on the shot). In the Video workspace an end frame without a start frame is
-  now sent to these models (before, it was dropped and the video was made from text); models that
-  need a first frame (Kling, H3 Max, Gemini Omni), Gen-4.5 and references mode refuse such a request
-  before anything is sent.
+- **An end frame needs a start frame on Runway.** In the Video workspace an end frame without a
+  start frame used to be dropped silently (the video was made from text while the frame showed as
+  attached); now such a request is refused before anything is sent. Filming from an end frame alone
+  is not offered: Runway refused it for Seedance 2.5 ("You must specify a frame in position
+  `first`"), although its published schema allows it.
 
 ### Voices
 - **Character voices from ElevenLabs or Runway.** The new voice picker:

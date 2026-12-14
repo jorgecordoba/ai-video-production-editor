@@ -347,25 +347,7 @@ test('the validator really rejects bodies Runway would refuse (sanity check)', (
   }
 });
 
-test('every model marked endOnly really sends an end frame alone (R14 the other way round)', () => {
-  // The models whose spec text allows a lone "last" frame: a flag removed by mistake fails here.
-  const expected = ['seedance2', 'seedance2_fast', 'seedance2_mini', 'seedance2_5', 'seedance2_5_flash', 'hailuo3', 'wan3', 'wan3_prime', 'happywan', 'happywan_prime'];
-  assert.deepEqual(Object.entries(RUNWAY_VIDEO_SPECS).filter(([, spec]) => spec.endOnly).map(([model]) => model).sort(), [...expected].sort());
-  for (const [model, spec] of Object.entries(RUNWAY_VIDEO_SPECS)) {
-    if (!spec.endOnly) continue;
-    const modelId = (Object.keys(RUNWAY_API_MODEL) as Array<keyof typeof RUNWAY_API_MODEL>).find((id) => RUNWAY_API_MODEL[id] === model)!;
-    const request = buildRunwayVideoRequestFromInput(buildRunwayGenerateInput(modelId, {
-      prompt: 'A lighthouse keeper climbs the stairs at dusk.',
-      endImage: END,
-      imageMode: 'keyframes',
-      aspectRatio: RUNWAY_ASPECT_RATIOS[modelId][0],
-      duration: RUNWAY_DURATION_OPTIONS[modelId].options[0],
-      settings: { resolution: runwayResolutionOptions(modelId)[0] as never, draft: false, audio: true },
-      onStatus: () => undefined,
-    }));
-    assert.equal(request.endpoint, '/image_to_video', model);
-    assert.deepEqual((request.body.promptImage as Array<{ position: string }>).map((image) => image.position), ['last'], model);
-    const result = validate(request.endpoint, request.body);
-    assert.ok(result.ok, `${model}: ${result.ok ? '' : result.errors.join('; ')}`);
-  }
+test('no Runway model is marked endOnly until a live call accepts a lone end frame (#28)', () => {
+  // Seedance 2.5 was refused live ("You must specify a frame in position `first`"); the schema is not enough.
+  assert.deepEqual(Object.entries(RUNWAY_VIDEO_SPECS).filter(([, spec]) => spec.endOnly).map(([model]) => model), []);
 });

@@ -101,17 +101,15 @@ test('Kling extra references: ticked non-Concept entries only', () => {
   assert.deepEqual(enabledExtraReferences(list).map((ref) => ref.id), ['x', 'z']);
 });
 
-test('end frame alone: Seedance and HappyWan on Runway in keyframes mode; not Kling 3.0 or references mode', () => {
-  assert.equal(filmingModelFlags('runway-seedance25', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, true);
-  assert.equal(filmingModelFlags('runway-happywan', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, true);
-  assert.equal(filmingModelFlags('runway-seedance25', { runwayImageMode: 'references' }).filmsFromEndFrameAlone, false);
-  assert.equal(filmingModelFlags('runway-kling3-pro', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, false);
-  assert.equal(filmingModelFlags('seedance-2.5-i2v-fal').filmsFromEndFrameAlone, false);
+test('end frame alone: no model offers it (#28: Runway refused Seedance 2.5 live)', () => {
+  for (const model of ['runway-seedance25', 'runway-happywan', 'runway-wan3', 'runway-hailuo3', 'runway-kling3-pro', 'seedance-2.5-i2v-fal']) {
+    assert.equal(filmingModelFlags(model, { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, false, model);
+  }
   const base = { modelLabel: 'M', hasVoiceover: false, hasStartFrame: false, burstReferenceCount: 0, burstReferenceModels: [], hasMotionReference: false, canAutoResolveMotionReference: false };
   const keyframes = { runwayImageMode: 'keyframes' as const, klingUseReferenceVideoForO3: false };
-  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes, endFrameOnly: true }), null);
-  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes }), 'no storyboard or start frame');
-  assert.equal(filmingBlocker({ ...base, model: 'runway-kling3-pro', settings: keyframes, endFrameOnly: true }), 'no storyboard or start frame');
+  // A shot saved with "No start frame" ticked needs a start frame again.
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes, endFrameOnly: true }), 'no storyboard or start frame');
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes, hasStartFrame: true, endFrameOnly: true }), null);
 });
 
 test('filmingBlockerAdvice says what to do about a disabled Film (#27)', () => {
