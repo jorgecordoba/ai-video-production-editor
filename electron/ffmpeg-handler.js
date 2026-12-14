@@ -1090,12 +1090,59 @@ const CLASSIC_FIT_FILTER = (width, height) => `scale=${width}:${height}:force_or
  * With it (Export page), clips use the chosen scale mode, only clips touching the range are
  * decoded, and finishDeliveryCommand() adds range trim, burn-ins, LUT, audio and output options.
  */
+/**
+ * A clip's place in whole output frames. Frame `endFrame` belongs to the next clip, so two clips
+ * that touch share the boundary with no gap and no overlap, whatever the rounding of their times.
+ */
+const clipFrameWindow = (start, end, fps) => {
+    const rawStartFrame = Math.round(Number(start) * fps);
+    const startFrame = Math.max(0, rawStartFrame);
+    const endFrame = Math.max(startFrame + 1, Math.round(Number(end) * fps));
+    // A clip that starts before 0 s: its frames before frame 0 are skipped (its picture stays in place).
+    return { startFrame, endFrame, frameCount: endFrame - startFrame, skipFrames: startFrame - rawStartFrame };
+};
+
+/**
+ * Visual entries on at least one frame of the range ([start frame, end frame)), or overlapping it
+ * in seconds (their embedded audio can be in the range without a picture frame there).
+ */
+const visualEntriesInRange = (entries, range, fps) => {
+    const { startFrame, endFrame } = delivery.rangeFrameWindow(range, fps);
+    const inSeconds = new Set(delivery.filterEntriesForRange(entries, range));
+    return (Array.isArray(entries) ? entries : []).filter((entry) => {
+        if (!entry) return false;
+        if (inSeconds.has(entry)) return true;
+        if (Number(entry.end) <= 0) return false;
+        const window = clipFrameWindow(entry.start, entry.end, fps);
+        return window.endFrame > startFrame && window.startFrame < endFrame;
+    });
+};
+
+/**
+ * A range that reaches the end of the timeline ends on the last clip's end frame, as the classic
+ * export does (a last clip shorter than a frame past the rounded end is not cut off).
+ */
+const rangeToTimelineEnd = (range, totalDuration, visualEntries, fps) => {
+    if (!range || range.end < totalDuration - 1e-9) return range;
+    const lastEndFrame = (visualEntries || []).reduce((max, entry) => Math.max(max, clipFrameWindow(entry.start, entry.end, fps).endFrame), 0);
+    if (lastEndFrame <= Math.round(range.end * fps)) return range;
+    const end = lastEndFrame / fps;
+    return { ...range, end, duration: end - range.start };
+};
+
+/** Seconds with enough decimals for frame-exact filter arguments. */
+const formatSeconds = (value) => formatNumber(value, 9);
+
 const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, encoderConfig, outputSettings, bitrateKbps, deliveryJob = null }) => {
     const cmd = ffmpeg();
-    const canvasDuration = deliveryJob ? deliveryJob.canvasDuration : renderPlan.totalDuration;
+    const entries = deliveryJob ? deliveryJob.visualEntries : renderPlan.visualEntries;
+    // The canvas is a whole number of output frames: the last clip's end frame (delivery: the
+    // range's end frame, at least), so the final frame is never left uncovered.
+    const lastEndFrame = entries.reduce((max, entry) => Math.max(max, clipFrameWindow(entry.start, entry.end, fps).endFrame), 0);
+    const canvasFrames = deliveryJob ? Math.max(1, deliveryJob.canvasFrames || 0, lastEndFrame) : Math.max(1, lastEndFrame);
     const fitFilter = deliveryJob ? delivery.buildClipFitFilter(deliveryJob.options.scaleMode, width, height) : CLASSIC_FIT_FILTER(width, height);
     const complexFilter = [
-        `color=c=black:s=${width}x${height}:r=${fps}:d=${formatNumber(canvasDuration, 5)}[canvas0]`,
+        `color=c=black:s=${width}x${height}:r=${fps},trim=end_frame=${canvasFrames}[canvas0]`,
     ];
     let inputIndex = 0;
     let canvasLabel = 'canvas0';
@@ -1118,24 +1165,37 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
         return outLabel;
     };
 
-    (deliveryJob ? deliveryJob.visualEntries : renderPlan.visualEntries).forEach((entry, clipIndex) => {
-        const { clip, mediaItem, sourcePath, start, end, visibleDuration, sourceIn, sourceOut, sourceRange, speed, playbackDuration, rampClip } = entry;
+    entries.forEach((entry, clipIndex) => {
+        const { clip, mediaItem, sourcePath, sourceIn, sourceOut, sourceRange, speed, rampClip } = entry;
+        // Whole output frames: the clip covers frames [startFrame, endFrame) of the canvas.
+        const { startFrame, endFrame, frameCount, skipFrames } = clipFrameWindow(entry.start, entry.end, fps);
+        // Where the clip's own time 0 is on the timeline (keyframes, Ken Burns): its first frame,
+        // which is before 0 s for a clip that starts there.
+        const start = (startFrame - skipFrames) / fps;
         const clipTag = `c${clipIndex}`;
         let currentLabel = `${clipTag}_fit`;
         let stepCounter = 0;
+        // Exactly frameCount frames: the last picture is held when the file has less picture than
+        // the clip (its audio can be longer, its stated length rounded), and the rest is cut.
+        // `stop` counts frames (`stop_duration` adds nothing on a link without a known frame rate).
+        const holdAndCut = `tpad=stop_mode=clone:stop=${frameCount + skipFrames},`
+            + `${skipFrames > 0 ? `trim=start_frame=${skipFrames},` : ''}trim=end_frame=${frameCount}`;
+
+        // A clip that ends at or before 0 s is never on screen. Its input stays (the audio graph
+        // counts inputs by clip), but nothing of it is drawn.
+        if (Number(entry.end) <= 0) {
+            cmd.input(sourcePath);
+            inputIndex += 1;
+            return;
+        }
 
         if (mediaItem.type === 'image') {
-            cmd.input(sourcePath).inputOptions(['-loop 1', `-t ${formatNumber(visibleDuration, 5)}`]);
-            complexFilter.push(`[${inputIndex}:v]fps=${fps},${fitFilter}[${currentLabel}]`);
+            cmd.input(sourcePath).inputOptions(['-loop 1', `-t ${formatSeconds((frameCount + skipFrames) / fps + 1)}`]);
+            complexFilter.push(`[${inputIndex}:v]fps=${fps},${holdAndCut},${fitFilter}[${currentLabel}]`);
         } else {
             cmd.input(sourcePath);
             if (entry.decodeAlphaWithLibvpx) cmd.inputOptions(['-c:v libvpx-vp9']);
-            const durationFilters = [];
-            if (visibleDuration < playbackDuration - 0.001) {
-                durationFilters.push(`trim=duration=${formatNumber(visibleDuration, 5)}`);
-            } else if (visibleDuration > playbackDuration + 0.001) {
-                durationFilters.push(`tpad=stop_mode=clone:stop_duration=${formatNumber(visibleDuration - playbackDuration, 5)}`);
-            }
+            const durationFilters = [holdAndCut];
             // Speed ramp: source-local T → timeline-local seconds, one knot per output frame.
             const ptsFilter = rampClip
                 ? `setpts=PTS-STARTPTS,setpts='(${speedRamp.rampSetptsExpression(rampClip, fps, 400)})/TB',`
@@ -1145,7 +1205,9 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
                 + ptsFilter
                 // Ramps: round=up keeps, per output frame, the last source frame at or before
                 // the mapped time — the frame a player shows at that moment (preview parity).
-                + (rampClip ? `fps=${fps}:round=up,` : `fps=${fps},`)
+                // eof_action=pass: a last source frame shorter than an output frame is kept, so a
+                // clip with one frame left still has a picture to hold.
+                + (rampClip ? `fps=${fps}:round=up:eof_action=pass,` : `fps=${fps}:eof_action=pass,`)
                 + `${durationFilters.length > 0 ? `${durationFilters.join(',')},` : ''}`
                 + `${fitFilter}[${currentLabel}]`,
             );
@@ -1177,13 +1239,13 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
                 endValue: clip.kenBurns.end?.x ?? transform.position?.x ?? 50,
                 speed,
                 sourceRange,
-                timeVar: `(t-${formatNumber(start, 5)})`,
+                timeVar: `(t-${formatSeconds(start)})`,
             })
             : buildAnimatedValueExpression({
                 baseValue: transform.position?.x ?? 50,
                 keyframes: xKeyframes,
                 speed,
-                timeVar: `(t-${formatNumber(start, 5)})`,
+                timeVar: `(t-${formatSeconds(start)})`,
             });
         const yExpr = clip.kenBurns?.enabled
             ? buildKenBurnsExpression({
@@ -1191,13 +1253,13 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
                 endValue: clip.kenBurns.end?.y ?? transform.position?.y ?? 50,
                 speed,
                 sourceRange,
-                timeVar: `(t-${formatNumber(start, 5)})`,
+                timeVar: `(t-${formatSeconds(start)})`,
             })
             : buildAnimatedValueExpression({
                 baseValue: transform.position?.y ?? 50,
                 keyframes: yKeyframes,
                 speed,
-                timeVar: `(t-${formatNumber(start, 5)})`,
+                timeVar: `(t-${formatSeconds(start)})`,
             });
 
         // Rotation (degrees, clockwise like the preview) about the clip centre. Rotating before the
@@ -1256,15 +1318,18 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
             currentLabel = addBlendEffectStep(currentLabel, effectFilter, intensityExpr, clipTag, effectIndex);
         });
 
-        currentLabel = addSimpleStep(currentLabel, `setpts=PTS-STARTPTS+${formatNumber(start, 5)}/TB`, clipTag, stepCounter);
+        // Frame-exact placement: time base 1/fps (the canvas's) and the clip's frames numbered from
+        // its start frame, so its first frame lands on the canvas frame with no rounding.
+        currentLabel = addSimpleStep(currentLabel, `settb=1/${fps},setpts=N+${startFrame}`, clipTag, stepCounter);
         stepCounter += 1;
 
+        // The window starts and ends half a frame before a frame: no output frame falls on its edges.
         const nextCanvas = `canvas${clipIndex + 1}`;
         complexFilter.push(
             `[${canvasLabel}][${currentLabel}]overlay=`
             + `x='(main_w*(${xExpr})/100)-overlay_w/2':`
             + `y='(main_h*(${yExpr})/100)-overlay_h/2':`
-            + `enable='between(t,${formatNumber(start, 5)},${formatNumber(end, 5)})':`
+            + `enable='between(t,${formatSeconds((startFrame - 0.5) / fps)},${formatSeconds((endFrame - 0.5) / fps)})':`
             + `eof_action=pass[${nextCanvas}]`,
         );
         canvasLabel = nextCanvas;
@@ -1576,7 +1641,12 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         throw new Error('No active video/image clips to render.');
     }
 
-    const range = delivery.resolveRenderRange(options.range, renderPlan.totalDuration, fps, options.outputKind);
+    const range = rangeToTimelineEnd(
+        delivery.resolveRenderRange(options.range, renderPlan.totalDuration, fps, options.outputKind),
+        renderPlan.totalDuration,
+        renderPlan.visualEntries,
+        fps,
+    );
     const withAudioInfo = async (entries) => Promise.all(entries.map(async (entry) => {
         if (entry.mediaItem?.type !== 'video') return { ...entry, hasAudio: false };
         const info = await inspectVideoStream(entry.sourcePath);
@@ -1585,8 +1655,10 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
     const deliveryJob = {
         options,
         range,
-        canvasDuration: Math.min(renderPlan.totalDuration, range.end) + 1 / fps,
-        visualEntries: await withAudioInfo(delivery.filterEntriesForRange(renderPlan.visualEntries, range)),
+        // The program trim keeps frames [start frame, end frame) of the canvas (export-settings).
+        canvasFrames: delivery.rangeFrameWindow(range, fps).endFrame,
+        // By whole frames, like the program trim: a clip on a frame of the range is kept.
+        visualEntries: await withAudioInfo(visualEntriesInRange(renderPlan.visualEntries, range, fps)),
         audioEntries: delivery.filterEntriesForRange(renderPlan.audioEntries, range),
         styleFilter: buildStyleFilter(String(settings?.styleTransferPreset || 'none'), Number(settings?.styleTransferStrength) || 0),
         fontFile: options.overlays.timecode.enabled || options.overlays.name.enabled ? resolveOverlayFontFile() : null,
@@ -1870,4 +1942,5 @@ module.exports = {
     setSoundMixdownForTests,
     getSoundMixdownForTests: getSoundMixdown,
     buildAnimatedValueExpression,
+    clipFrameWindow,
 };

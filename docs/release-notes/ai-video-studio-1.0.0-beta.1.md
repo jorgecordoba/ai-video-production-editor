@@ -213,6 +213,12 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - A take that was delivered but not saved yet survives a close or crash.
 - Work started in a project that was then replaced no longer lands in the open project.
 
+### Export
+- **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a
+  clip whose file has less picture than its length on the timeline (audio longer than the
+  picture, a rounded length) holds its last picture instead of showing black. Both the classic
+  export and the Export page.
+
 ### Saving and projects
 - **You always work inside a project on disk.** The app reopens your last project at start-up.
   When there is none, a dialog asks you to open a project or create one (a name and a folder; the

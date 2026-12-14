@@ -74,7 +74,7 @@ test('buildFinalVideoChain orders trim, LUT, style and burn-ins', () => {
         overlays: ds.normalizeDeliveryOptions({ overlays: { timecode: { enabled: true }, name: { enabled: true, text: 'Opener' } } }).overlays,
         fontFile: null,
     });
-    assert.deepEqual(chain.slice(0, 4), ['trim=start=1:end=3', 'setpts=PTS-STARTPTS', "lut3d=file='/luts/show.cube'", 'hue=s=0']);
+    assert.deepEqual(chain.slice(0, 4), ['trim=start_frame=25:end_frame=75', 'setpts=PTS-STARTPTS', "lut3d=file='/luts/show.cube'", 'hue=s=0']);
     assert.match(chain[4], /^drawtext=timecode='00\\:00\\:01\\:00':rate=25:fontsize=43:/);
     assert.match(chain[5], /^drawtext=text='Opener':.*x=w\*0\.03:y=h\*0\.03$/);
 });
@@ -143,4 +143,9 @@ test('metadata args and output paths', () => {
     assert.equal(seq.resultPath, path.join(root, 'out', 'shot'));
     assert.equal(ds.parseTimemark('00:01:02.50'), 62.5);
     assert.equal(ds.cancelSentinelName('job-1'), '.cancel-job-1');
+});
+
+test('rangeFrameWindow keeps whole frames, at least one', () => {
+    assert.deepEqual(ds.rangeFrameWindow({ start: 80 / 30, end: 5 }, 30), { startFrame: 80, endFrame: 150 });
+    assert.deepEqual(ds.rangeFrameWindow({ start: 1, end: 1 }, 24), { startFrame: 24, endFrame: 25 });
 });

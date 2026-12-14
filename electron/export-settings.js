@@ -133,6 +133,14 @@ const resolveRenderRange = (range, totalDuration, fps, outputKind = 'video') => 
     return { start, end, duration: Math.max(frame, end - start) };
 };
 
+/** The render range in whole output frames: [startFrame, endFrame), at least one frame. */
+const rangeFrameWindow = (range, fps) => {
+    const rate = Math.max(1, Number(fps) || 30);
+    const startFrame = Math.max(0, Math.round((Number(range?.start) || 0) * rate));
+    const endFrame = Math.max(startFrame + 1, Math.round((Number(range?.end) || 0) * rate));
+    return { startFrame, endFrame };
+};
+
 /** Escape a value for use inside a single-quoted filtergraph option. */
 const escapeFilterValue = (value) => String(value ?? '')
     .replace(/\\/g, '/')
@@ -188,7 +196,9 @@ const drawtextBase = ({ position, sizePercent, opacity, height, fontFile }) => {
 const buildFinalVideoChain = ({ range, fps, height, outputLut, overlays, styleFilter, fontFile }) => {
     const chain = [];
     if (range) {
-        chain.push(`trim=start=${fmt(range.start)}:end=${fmt(range.end)}`, 'setpts=PTS-STARTPTS');
+        // Whole frames of the canvas (a constant-rate stream from 0): no rounding at the edges.
+        const { startFrame, endFrame } = rangeFrameWindow(range, fps);
+        chain.push(`trim=start_frame=${startFrame}:end_frame=${endFrame}`, 'setpts=PTS-STARTPTS');
     }
     if (outputLut?.enabled && outputLut.path) {
         chain.push(`lut3d=file='${escapeFilterValue(outputLut.path)}'`);
@@ -443,6 +453,7 @@ module.exports = {
     normalizeDeliveryOptions,
     buildClipFitFilter,
     resolveRenderRange,
+    rangeFrameWindow,
     escapeFilterValue,
     escapeDrawtext,
     formatTimecode,
