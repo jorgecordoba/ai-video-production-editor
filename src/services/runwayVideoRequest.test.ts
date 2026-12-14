@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunwayVideoRequest, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+import { buildRunwayVideoRequest, runwayDropsLoneEndFrame, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
 import { estimateRunwayCost } from './runwayVideoModels.ts';
 
 const PNG = { base64: 'iVBORw0KGgo=', mimeType: 'image/png' };
@@ -74,7 +74,8 @@ test('wan3 and wan3_prime: auto ratio for keyframes, pixel ratio otherwise, audi
 });
 
 test('end frame needs a start frame', () => {
-  assert.throws(() => buildRunwayVideoRequest({ model: 'wan3', prompt: 'x', duration: 5, aspect: '16:9', endImage: URL_A }), /needs a start frame/);
+  // Models whose spec asks for a first frame (WAN 3.0 now takes an end frame alone, see below).
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling3.0_pro', prompt: 'xx', duration: 5, aspect: '16:9', endImage: URL_A }), /needs a start frame/);
 });
 
 test('image inputs: https, data URI, base64; reject others', () => {
@@ -113,8 +114,11 @@ test('pickRunwayImages: keyframes, references, both; every pick builds a valid r
   assert.deepEqual(pickRunwayImages('hailuo3', 'references', { referenceImages: [refA] }), { referenceImages: [refA] });
   assert.deepEqual(pickRunwayImages('kling_4', 'keyframes', images), { startImage: start, endImage: end, referenceImages: [refA] });
   assert.deepEqual(pickRunwayImages('gen4.5', 'references', images), { startImage: start });
-  // An end frame without a start frame is dropped instead of failing.
-  assert.deepEqual(pickRunwayImages('seedance2_5', 'keyframes', { endImage: end }), { startImage: undefined, endImage: undefined });
+  // An end frame without a start frame: kept where the model allows it (Seedance 2.5), dropped instead of failing elsewhere.
+  assert.deepEqual(pickRunwayImages('seedance2_5', 'keyframes', { endImage: end }), { startImage: undefined, endImage: end });
+  assert.deepEqual(pickRunwayImages('wan3', 'keyframes', { endImage: end }), { startImage: undefined, endImage: end });
+  assert.deepEqual(pickRunwayImages('kling_4', 'keyframes', { endImage: end }), { startImage: undefined, endImage: undefined, referenceImages: [] });
+  assert.deepEqual(pickRunwayImages('kling3.0_pro', 'keyframes', { endImage: end }), { startImage: undefined });
   for (const model of ['gen4.5', 'seedance2_5', 'kling_4', 'hailuo3', 'wan3', 'wan3_prime'] as const) {
     for (const mode of ['keyframes', 'references'] as const) {
       const picked = pickRunwayImages(model, mode, images);
@@ -130,7 +134,8 @@ test('runwayInputImageCount counts the images each mode sends (review #17)', () 
   // MiniMax H3 'choose': keyframes send start + end; references send start + the references.
   assert.equal(runwayInputImageCount('hailuo3', 'keyframes', { hasStart: true, hasEnd: true, referenceCount: 3 }), 2);
   assert.equal(runwayInputImageCount('hailuo3', 'references', { hasStart: true, hasEnd: true, referenceCount: 3 }), 4);
-  assert.equal(runwayInputImageCount('hailuo3', 'keyframes', { hasEnd: true }), 0, 'no end frame without a start frame');
+  assert.equal(runwayInputImageCount('hailuo3', 'keyframes', { hasEnd: true }), 1, 'MiniMax H3 takes an end frame alone');
+  assert.equal(runwayInputImageCount('h3_max', 'keyframes', { hasEnd: true }), 0, 'H3 Max: no end frame without a start frame');
   assert.equal(runwayInputImageCount('hailuo3', 'keyframes', {}), 0);
 });
 
@@ -190,4 +195,36 @@ test('review fixes: Kling prompt minimum, Grok 1.5 references up to 720p', () =>
   assert.throws(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p', referenceImages: [URL_A] }), /reference images up to 720p/);
   assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '720p', referenceImages: [URL_A] }));
   assert.doesNotThrow(() => buildRunwayVideoRequest({ model: 'grok_imagine_1_5', prompt: 'x', duration: 5, aspect: '16:9', resolution: '1080p', startImage: URL_A }));
+});
+
+test('an end frame alone: one "last" keyframe on image_to_video where the spec allows it, refused elsewhere', () => {
+  const seedance = buildRunwayVideoRequest({ model: 'seedance2_5', prompt: '', duration: 5, aspect: '16:9', endImage: PNG });
+  assert.equal(seedance.endpoint, '/image_to_video');
+  assert.deepEqual(seedance.body.promptImage, [{ uri: PNG_URI, position: 'last' }]);
+  // HappyWan's auto_* ratio follows the keyframe, also when it is the last one.
+  const happy = buildRunwayVideoRequest({ model: 'happywan', prompt: 'walk', duration: 5, aspect: '16:9', endImage: PNG });
+  assert.equal(happy.body.ratio, 'auto_720p');
+  // Kling 3.0, H3 Max and Gemini Omni need "a first frame and optionally a last frame".
+  for (const model of ['kling3.0_pro', 'h3_max', 'gemini_omni_flash_1.2'] as const) {
+    assert.throws(() => buildRunwayVideoRequest({ model, prompt: 'walk', duration: 5, aspect: '16:9', endImage: PNG }), /needs a start frame to use an end frame/);
+  }
+  assert.throws(() => buildRunwayVideoRequest({ model: 'seedance2_5', prompt: 'walk', duration: 5, aspect: '16:9', endImage: PNG, referenceImages: [URL_A] }), /can't combine an end frame with reference images/);
+  // Billed images count the end frame alone.
+  assert.equal(runwayInputImageCount('seedance2_5', 'keyframes', { hasEnd: true }), 1);
+});
+
+test('MiniMax H3 and WAN 3.0 take an end frame alone; a lone end frame the model would drop is reported', () => {
+  const h3 = buildRunwayVideoRequest({ model: 'hailuo3', prompt: 'walk', duration: 5, aspect: '16:9', endImage: PNG });
+  assert.equal(h3.endpoint, '/image_to_video');
+  assert.equal(h3.body.ratio, 'adaptive');
+  const wan = buildRunwayVideoRequest({ model: 'wan3', prompt: 'walk', duration: 5, aspect: '16:9', endImage: PNG });
+  assert.equal(wan.body.ratio, 'auto_720p');
+  assert.equal(runwayDropsLoneEndFrame('h3_max', 'keyframes', { hasEnd: true }), true);
+  assert.equal(runwayDropsLoneEndFrame('kling_4', 'keyframes', { hasEnd: true }), true);
+  assert.equal(runwayDropsLoneEndFrame('hailuo3', 'keyframes', { hasEnd: true }), false);
+  assert.equal(runwayDropsLoneEndFrame('h3_max', 'keyframes', { hasEnd: true, hasStart: true }), false);
+  // Gen-4.5 takes no end frame, and references mode uses none: a lone end frame would be dropped.
+  assert.equal(runwayDropsLoneEndFrame('gen4.5', 'keyframes', { hasEnd: true }), true);
+  assert.equal(runwayDropsLoneEndFrame('seedance2_5', 'references', { hasEnd: true }), true);
+  assert.equal(runwayDropsLoneEndFrame('seedance2_5', 'keyframes', { hasEnd: true }), false);
 });

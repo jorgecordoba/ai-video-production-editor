@@ -1799,6 +1799,8 @@ export type ShotPrompt = {
   filmingReferences?: import('./utils/filmingShotReferences').ShotFilmingReference[];
   /** What each filmed take sent (model, exact text, images by label), keyed by the take's video URL. */
   takeRecords?: Record<string, import('./utils/filmingReview').FilmingTakeRecord>;
+  /** Film from the end frame alone: no start frame is sent (models that allow it; else ignored). */
+  filmingEndFrameOnly?: boolean;
   /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];

@@ -117,14 +117,15 @@ const uiCombinations = (): Combo[] => {
               for (const mode of modes) {
                 const limit = filmingModelFlags(modelId, { runwayImageMode: mode }).referenceImageLimit;
                 for (const start of [false, true]) {
-                  for (const end of start ? [false, true] : [false]) {
+                  // An end frame alone too: models that allow it build a "last"-only body, the others refuse.
+                  for (const end of [false, true]) {
                     const frames = (start ? 1 : 0) + (end ? 1 : 0);
                     // Filming caps: Kling 4.0 counts frames against 10 (ProjectHub selectShotFilmingImages);
                     // in references mode the start frame is one of the `limit` images.
                     const besideFrames = runwayReferencesBesideFrames(modelId, frames, start);
                     const cap = besideFrames !== null ? Math.min(limit, besideFrames) : mode === 'references' && start ? limit - 1 : limit;
                     for (const refs of [...new Set([0, Math.min(1, cap), cap])].filter((n) => n >= 0)) {
-                      for (const prompt of start ? ['text', 'empty', 'max'] as const : ['text', 'max'] as const) {
+                      for (const prompt of start || end ? ['text', 'empty', 'max'] as const : ['text', 'max'] as const) {
                         combos.push({ modelId, aspect, duration, resolution, draft, audio, mode, start, end, refs, prompt });
                       }
                     }
@@ -228,6 +229,11 @@ test('cross-field rules from the spec descriptions hold for every UI request', (
     }
     if (body.model === 'grok_imagine_1_5' && references.length > 0) check(body.resolution !== '1080p', 'R12 Grok Imagine 1.5 references above 720p', combo);
     if (String(body.model).startsWith('kling') && body.promptText !== undefined) check(String(body.promptText).length >= 2, 'R13 Kling prompt shorter than 2 characters', combo);
+    if (promptImages.some((image) => image.position === 'last') && !promptImages.some((image) => image.position === 'first')) {
+      // The spec's text: Kling 3.0/O3/2.5, H3 Max and Gemini Omni take "a first frame and optionally a last frame".
+      check(Boolean(RUNWAY_VIDEO_SPECS[body.model as RunwayVideoModel].endOnly), 'R14 last frame without a first frame on a model that needs one', combo);
+      check(references.length === 0, 'R14 end frame alone mixed with references', combo);
+    }
     check(body.referenceAudio === undefined, 'R7 reference audio sent', combo);
     check(Number.isInteger(body.duration), 'R8 duration is not a whole number of seconds', combo);
   }
@@ -338,5 +344,28 @@ test('the validator really rejects bodies Runway would refuse (sanity check)', (
     const result = validate(endpoint, body);
     assert.equal(result.ok, false, `${endpoint} ${JSON.stringify(body).slice(0, 80)} should be rejected`);
     assert.match(result.errors.join(' '), field);
+  }
+});
+
+test('every model marked endOnly really sends an end frame alone (R14 the other way round)', () => {
+  // The models whose spec text allows a lone "last" frame: a flag removed by mistake fails here.
+  const expected = ['seedance2', 'seedance2_fast', 'seedance2_mini', 'seedance2_5', 'seedance2_5_flash', 'hailuo3', 'wan3', 'wan3_prime', 'happywan', 'happywan_prime'];
+  assert.deepEqual(Object.entries(RUNWAY_VIDEO_SPECS).filter(([, spec]) => spec.endOnly).map(([model]) => model).sort(), [...expected].sort());
+  for (const [model, spec] of Object.entries(RUNWAY_VIDEO_SPECS)) {
+    if (!spec.endOnly) continue;
+    const modelId = (Object.keys(RUNWAY_API_MODEL) as Array<keyof typeof RUNWAY_API_MODEL>).find((id) => RUNWAY_API_MODEL[id] === model)!;
+    const request = buildRunwayVideoRequestFromInput(buildRunwayGenerateInput(modelId, {
+      prompt: 'A lighthouse keeper climbs the stairs at dusk.',
+      endImage: END,
+      imageMode: 'keyframes',
+      aspectRatio: RUNWAY_ASPECT_RATIOS[modelId][0],
+      duration: RUNWAY_DURATION_OPTIONS[modelId].options[0],
+      settings: { resolution: runwayResolutionOptions(modelId)[0] as never, draft: false, audio: true },
+      onStatus: () => undefined,
+    }));
+    assert.equal(request.endpoint, '/image_to_video', model);
+    assert.deepEqual((request.body.promptImage as Array<{ position: string }>).map((image) => image.position), ['last'], model);
+    const result = validate(request.endpoint, request.body);
+    assert.ok(result.ok, `${model}: ${result.ok ? '' : result.errors.join('; ')}`);
   }
 });

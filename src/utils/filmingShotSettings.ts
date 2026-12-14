@@ -113,6 +113,8 @@ export type FilmingModelFlags = {
   runwayChoosesImageMode: boolean;
   /** Can film from reference images with no start frame (Kling O3 needs a start frame for them). */
   filmsFromReferencesAlone: boolean;
+  /** Can film from an end frame alone, with no start frame (Runway Seedance 2.x/2.5, HappyWan; keyframes mode). */
+  filmsFromEndFrameAlone: boolean;
 };
 
 export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSettings, 'runwayImageMode'>): FilmingModelFlags => {
@@ -135,6 +137,7 @@ export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSet
     usesStartFrame: !isTextOnlyVideoModel && !runwayReferences,
     runwayChoosesImageMode,
     filmsFromReferencesAlone: referenceImageLimit > 0 && !(isRunway && runwaySpec(model).referencesNeedStart),
+    filmsFromEndFrameAlone: isRunway && Boolean(runwaySpec(model).endOnly) && !runwayReferences,
   };
 };
 
@@ -211,6 +214,8 @@ export const filmingBlocker = (input: {
   settings: Pick<FilmingModelSettings, 'runwayImageMode' | 'klingUseReferenceVideoForO3'>;
   hasVoiceover: boolean;
   hasStartFrame: boolean;
+  /** The shot asks for its end frame alone (no start frame) and has one. */
+  endFrameOnly?: boolean;
   burstReferenceCount: number;
   burstReferenceModels: readonly string[];
   hasMotionReference: boolean;
@@ -227,7 +232,8 @@ export const filmingBlocker = (input: {
     return `its Burst Frame has no start frame and ${modelLabel} cannot film from references`;
   }
   const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.filmsFromReferencesAlone));
-  if (needsFrame && !input.hasStartFrame && !burstFromReferences) return 'no storyboard or start frame';
+  const fromEndFrame = Boolean(input.endFrameOnly) && flags.filmsFromEndFrameAlone;
+  if (needsFrame && !input.hasStartFrame && !burstFromReferences && !fromEndFrame) return 'no storyboard or start frame';
   const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);
   if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;
   return null;

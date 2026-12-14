@@ -4,7 +4,7 @@ import { type RunwayResolution } from '../services/runwayService';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
 import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
-import { runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
+import { RUNWAY_VIDEO_SPECS, runwayDropsLoneEndFrame, runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
   effectiveRunwayResolution,
@@ -103,12 +103,17 @@ export const useRunwayVideo = ({
   );
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 
-  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'aspectRatio' | 'duration'>) =>
-    trackRunwayTask(
+  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'aspectRatio' | 'duration'>) => {
+    // Refused before paying: the end frame would be dropped and the video filmed from text alone.
+    if (runwayDropsLoneEndFrame(RUNWAY_API_MODEL[id], images.mode, { hasStart: Boolean(request.image), hasEnd: Boolean(request.endImage) })) {
+      return Promise.reject(new Error(`${RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[id]].label} does not use an end frame without a start frame${images.mode === 'references' ? ' in references mode' : ''}. Add a start frame, remove the end frame, or use Seedance, MiniMax H3, WAN 3.0 or HappyWan in keyframes mode. Nothing was sent.`));
+    }
+    return trackRunwayTask(
       { kind: 'video', duration: request.duration, model: RUNWAY_API_MODEL[id], draft: runwayHasDraft(id) && settings.draft },
       (onTaskStarted) => generateRunwayVideo(id, { ...request, imageMode: images.mode, settings, projectPath, onStatus: setStatus, onTaskStarted }),
       taskStore,
     );
+  };
 
   // Drafts being enhanced (a ref too, so a double click cannot start two paid tasks) and drafts
   // enhanced this session: the button only lists this session's results.

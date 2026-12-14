@@ -231,6 +231,10 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   const projectModelLabel = props.modelOptions.find((option) => option.id === globalSettings.videoModel)?.label || globalSettings.videoModel;
   const usesMotionReference = settings.videoModel === 'kling-v2.6-motion-control' || settings.videoModel === 'kling-o3-pro-fal'
     || settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal' || settings.videoModel === 'magi-2';
+  // End frame alone (Runway Seedance 2.x/2.5, HappyWan): the start frame stays on the shot but is not sent.
+  // A Burst Frame prompt sends its own frames, so the option does not apply then (as in Filming).
+  const hasBurstPrompt = Boolean(shot.burstFrame?.prompt?.trim());
+  const endFrameOnly = Boolean(shot.filmingEndFrameOnly === true && shot.endFrameUrl && flags.filmsFromEndFrameAlone && !hasBurstPrompt);
   const startFrameUrl = shot.startFrameUrl || shot.imageUrl;
 
   // Rendered on <body>: inside the shot card it sat under the sticky Principal Photography bar.
@@ -351,12 +355,24 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <FrameSlot title="Start frame" url={startFrameUrl} clearable={Boolean(shot.startFrameUrl)} libraryImages={props.libraryImages}
-              note={!flags.isTextOnlyVideoModel && !flags.usesStartFrame && startFrameUrl ? 'References mode: sent as Image 1, not as a keyframe.' : shot.startFrameUrl ? undefined : shot.imageUrl ? 'Storyboard frame' : undefined}
+              note={endFrameOnly ? 'Not sent: this shot films from its end frame alone.' : !flags.isTextOnlyVideoModel && !flags.usesStartFrame && startFrameUrl ? 'References mode: sent as Image 1, not as a keyframe.' : shot.startFrameUrl ? undefined : shot.imageUrl ? 'Storyboard frame' : undefined}
               onSet={(url) => props.onChange({ startFrameUrl: url })} />
             <FrameSlot title="End frame" url={shot.endFrameUrl} libraryImages={props.libraryImages}
               note={shot.endFrameUrl && !flags.usesEndFrame ? 'This model or mode does not send an end frame.' : undefined}
               onSet={(url) => props.onChange({ endFrameUrl: url })} />
           </div>
+          {flags.filmsFromEndFrameAlone && (
+            <label className="flex items-start gap-2 text-[11px] text-gray-300" data-testid="advanced.end-frame-only"
+              title="The video ends on the end frame and starts wherever the model chooses. Your start frame and storyboard image stay on the shot.">
+              <input type="checkbox" className="mt-0.5" checked={shot.filmingEndFrameOnly === true} disabled={!shot.endFrameUrl || hasBurstPrompt}
+                onChange={(event) => props.onChange({ filmingEndFrameOnly: event.target.checked || undefined })} />
+              <span>
+                No start frame: film from the end frame alone
+                {!shot.endFrameUrl && <span className="block text-[10px] text-gray-500">Set an end frame first.</span>}
+                {shot.endFrameUrl && hasBurstPrompt && <span className="block text-[10px] text-gray-500">Not used while the shot has a Burst Frame prompt (Burst sends its own frames).</span>}
+              </span>
+            </label>
+          )}
           {usesMotionReference && (
             <div className="space-y-1">
               <div className="flex items-center justify-between">

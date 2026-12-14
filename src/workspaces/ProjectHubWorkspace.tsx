@@ -13272,8 +13272,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return catalogOnly || filmingModelFlags(model, settings).usesEndFrame;
     };
     /** The start frame Filming sends (none for a references-only Burst Frame). */
+    /** The shot films from its end frame alone (Advanced: "No start frame"), on a model that allows it. */
+    const shotFilmsFromEndFrameOnly = (shot: ShotPrompt, settings: FilmingModelSettings = resolveShotFilmingSettings(shot)) => Boolean(
+        // Exactly true: a hand-edited project file with "no" or 1 does not drop the start frame.
+        shot.filmingEndFrameOnly === true && shot.endFrameUrl && !shot.burstFrame?.prompt?.trim()
+        && filmingModelFlags(settings.videoModel, settings).filmsFromEndFrameAlone,
+    );
     const resolveShotStartFrameUrl = (shot: ShotPrompt) => {
         const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
+        if (shotFilmsFromEndFrameOnly(shot)) return undefined;
         return shot.burstFrame?.source === 'references' && burstReferences.length ? undefined : (shot.startFrameUrl || shot.imageUrl);
     };
     const renderLibraryVideoButton = (shot: ShotPrompt, variant: 'overlay' | 'empty') => (
@@ -13460,7 +13467,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, analysisNotes: [...(s.analysisNotes || []).filter((note) => !note.startsWith('Burst Frame')), message] } : s));
             throw new Error(message);
         }
-        if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences) return false;
+        if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences && !shotFilmsFromEndFrameOnly(shot, filming)) return false;
         // Before the claim and any paid step (the motion prompt is written with Gemini first).
         const runwayProblem = runwaySettingsProblem(videoModel, filming.runwayImageMode, filming.runwayResolution as Parameters<typeof runwaySettingsProblem>[2]);
         if (runwayProblem) throw new Error(`Shot ${shot.shot}: ${runwayProblem} Nothing was sent.`);
@@ -14673,6 +14680,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             settings: filming,
             hasVoiceover: Boolean(shot.voiceoverUrl),
             hasStartFrame: Boolean(resolveShotStartFrameUrl(shot)),
+            endFrameOnly: shotFilmsFromEndFrameOnly(shot, filming),
             burstReferenceCount: burstReferences.length,
             burstReferenceModels: BURST_REFERENCE_VIDEO_MODELS,
             hasMotionReference: Boolean(shot.motionReferenceUrl),
@@ -20751,16 +20759,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         {canGenerateFilming && (
                                             <button
                                                 onClick={() => handleGenerateAllVideos(filmingVisibleShots, { review: true })}
-                                                disabled={filmingVisibleShots.filter(s => {
-                                                    const hasAudio = !requiresShotAudio || Boolean(s.voiceoverUrl);
-                                                    const hasMotionRef = videoModel !== 'kling-v2.6-motion-control'
-                                                        && !(videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
-                                                        ? true
-                                                        : Boolean(s.motionReferenceUrl) || canAutoResolveFilmingMotionReference(s);
-                                                    return isTextOnlyVideoModel
-                                                        ? !s.videoUrl && hasAudio && hasMotionRef
-                                                        : (s.imageUrl || s.startFrameUrl) && !s.videoUrl && hasAudio && hasMotionRef;
-                                                }).length === 0}
+                                                // Each shot with its own model and settings (the same check Film all applies).
+                                                disabled={!filmingVisibleShots.some((s) => !s.videoUrl && !shotFilmingBlocker(s))}
                                                 className="app-button app-primary"
                                             >
                                                 <CameraIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Film scene ${effectiveSceneNumber}` : 'Film All Remaining'}
@@ -21205,7 +21205,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     || (videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
                                                 ) && !shot.motionReferenceUrl && !hasImplicitMotionRef;
                                                 const supportsFrameGuides = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
-                                                const baseFrameReady = supportsFrameGuides && !filmsFromReferences ? Boolean(storyboardReference) : true;
+                                                const baseFrameReady = supportsFrameGuides && !filmsFromReferences ? Boolean(storyboardReference) || shotFilmsFromEndFrameOnly(shot, shotFilming) : true;
                                                 const audioReady = !requiresShotAudio || Boolean(shot.voiceoverUrl);
                                                 const isReadyToFilm = baseFrameReady && !needsMotionRef && audioReady;
                                                 const supportsStoryboardMultiFramePanel = (videoModel === 'kling-o3-pro-fal' || videoModel === 'kling-v3-pro-i2v-fal' || isSeedanceStoryboardPanelModel) && supportsFrameGuides;
@@ -21895,7 +21895,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 ];
                                                 const startFrame = resolveShotStartFrameUrl(advancedShot);
                                                 const canFilmAdvanced = canGenerateFilming
-                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
                                                     && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl));
                                                 return (
                                                     <ShotAdvancedWindow

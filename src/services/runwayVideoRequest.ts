@@ -34,6 +34,12 @@ export type RunwayVideoSpec = {
   resolutions: RunwayResolution[];
   defaultResolution: RunwayResolution;
   endFrame: boolean;
+  /**
+   * An end frame without a start frame (`promptImage: [{ position: "last" }]`). The spec's text
+   * allows it for Seedance 2.x/2.5, MiniMax H3, WAN 3.0 and HappyWan ("use position first/last for
+   * keyframe mode"); Kling 3.0/O3/2.5/4.0, H3 Max and Gemini Omni ask for a first frame.
+   */
+  endOnly?: boolean;
   /** Reference images (cast, location, props). 0 = not supported. */
   maxReferences: number;
   /** Kling 4.0 counts frames and references together against maxReferences. */
@@ -60,7 +66,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   seedance2_5: {
     label: 'Runway Seedance 2.5', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle', draft: true,
+    endFrame: true, endOnly: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle', draft: true,
   },
   kling_4: {
     label: 'Runway Kling 4.0', promptMax: 26000, promptOptionalWithImage: true,
@@ -71,17 +77,17 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   hailuo3: {
     label: 'Runway MiniMax H3', promptMax: 6000, promptOptionalWithImage: false,
     duration: { min: 5, max: 15 }, resolutions: ['768p', '2k'], defaultResolution: '768p',
-    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'always',
+    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'always',
   },
   wan3: {
     label: 'Runway WAN 3.0', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   wan3_prime: {
     label: 'Runway WAN 3.0 Prime', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   'gemini_omni_flash_1.2': {
     label: 'Runway Gemini Omni Flash 1.2', promptMax: 4000, promptOptionalWithImage: false,
@@ -133,22 +139,22 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   seedance2: {
     label: 'Runway Seedance 2.0', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_fast: {
     label: 'Runway Seedance 2.0 Fast', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_mini: {
     label: 'Runway Seedance 2.0 Mini', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
   },
   seedance2_5_flash: {
     label: 'Runway Seedance 2.5 Flash', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
   },
   h3_max: {
     label: 'Runway MiniMax H3 Max', promptMax: 6000, promptOptionalWithImage: false,
@@ -158,12 +164,12 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
   happywan: {
     label: 'Runway HappyWan', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
   },
   happywan_prime: {
     label: 'Runway HappyWan Prime', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
-    endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    endFrame: true, endOnly: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
   },
   grok_imagine_1_5: {
     label: 'Runway Grok Imagine 1.5', promptMax: 2500, promptOptionalWithImage: true,
@@ -280,8 +286,10 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 
   const prompt = input.prompt.trim();
   const hasStart = Boolean(input.startImage);
+  // An end frame alone is a keyframe request too (image_to_video) on models that allow it.
+  const endOnly = Boolean(input.endImage) && !hasStart;
   if (prompt.length > spec.promptMax) throw new Error(`${label} prompts are limited to ${spec.promptMax} characters.`);
-  if (!prompt && !(hasStart && spec.promptOptionalWithImage)) throw new Error(`${label} needs a prompt.`);
+  if (!prompt && !((hasStart || (endOnly && spec.endOnly)) && spec.promptOptionalWithImage)) throw new Error(`${label} needs a prompt.`);
   if (prompt && spec.promptMin && prompt.length < spec.promptMin) throw new Error(`${label} prompts need at least ${spec.promptMin} characters.`);
 
   if (!Number.isInteger(input.duration) || input.duration < spec.duration.min || input.duration > spec.duration.max) {
@@ -296,8 +304,8 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   // Seedance drafts render at 480p whatever size was asked for; the ratio keeps the requested size.
   const resolution: RunwayResolution = input.draft && spec.draft ? '480p' : requested;
 
-  if (input.endImage && !hasStart) throw new Error(`${label} needs a start frame to use an end frame.`);
   if (input.endImage && !spec.endFrame) throw new Error(`${label} does not take an end frame.`);
+  if (endOnly && !spec.endOnly) throw new Error(`${label} needs a start frame to use an end frame.`);
 
   const references = (input.referenceImages || []).map((image, index) => ({ uri: toRunwayImageUri(image, `reference image ${index + 1}`) }));
   if (references.length > 0 && spec.maxReferences === 0) throw new Error(`${label} does not take reference images.`);
@@ -308,6 +316,7 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   if (references.length > 0 && maxWithReferences && spec.resolutions.indexOf(resolution) > spec.resolutions.indexOf(maxWithReferences)) {
     throw new Error(`${label} takes reference images up to ${maxWithReferences}. Pick 720p or lower, or switch to keyframes.`);
   }
+  if (references.length > 0 && endOnly) throw new Error(`${label} can't combine an end frame with reference images. Send one or the other.`);
   if (references.length > 0 && hasStart && !spec.framesWithReferences) {
     throw new Error(`${label} can't combine a start frame with reference images. Send one or the other.`);
   }
@@ -323,9 +332,12 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 
   const start = hasStart ? toRunwayImageUri(input.startImage!, 'start frame') : undefined;
   const end = input.endImage ? toRunwayImageUri(input.endImage, 'end frame') : undefined;
-  // A single start frame goes as a plain string; with an end frame, as positioned keyframes.
-  const promptImage = start ? (end ? [{ uri: start, position: 'first' }, { uri: end, position: 'last' }] : start) : undefined;
-  const endpoint: RunwayVideoRequest['endpoint'] = start ? '/image_to_video' : '/text_to_video';
+  // A single start frame goes as a plain string; with an end frame, as positioned keyframes; an
+  // end frame alone as one "last" keyframe.
+  const promptImage = start
+    ? (end ? [{ uri: start, position: 'first' }, { uri: end, position: 'last' }] : start)
+    : end ? [{ uri: end, position: 'last' }] : undefined;
+  const endpoint: RunwayVideoRequest['endpoint'] = promptImage ? '/image_to_video' : '/text_to_video';
 
   const body: Record<string, unknown> = { model: input.model };
   if (prompt) body.promptText = prompt;
@@ -348,17 +360,17 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
     case 'hailuo3':
       body.resolution = resolution;
       // 'adaptive' is only valid when image or video inputs are given.
-      body.ratio = start || references.length > 0 ? 'adaptive' : input.aspect;
+      body.ratio = promptImage || references.length > 0 ? 'adaptive' : input.aspect;
       break;
     case 'wan3':
     case 'wan3_prime':
       // Keyframe requests must use auto_*; the aspect ratio follows the first frame.
-      body.ratio = start ? `auto_${resolution}` : pixelRatio(WAN_PIXELS, resolution, input.aspect);
+      body.ratio = promptImage ? `auto_${resolution}` : pixelRatio(WAN_PIXELS, resolution, input.aspect);
       break;
     case 'happywan':
     case 'happywan_prime':
-      // auto_* follows the framing of the keyframes, like WAN 3.0.
-      body.ratio = start ? `auto_${resolution}` : pixelRatio(SEEDANCE_PIXELS, resolution, input.aspect);
+      // auto_* follows the framing of the keyframes, like WAN 3.0 (also an end frame alone).
+      body.ratio = promptImage ? `auto_${resolution}` : pixelRatio(SEEDANCE_PIXELS, resolution, input.aspect);
       break;
     case 'gemini_omni_flash_1.2':
       body.ratio = pixelRatio(GEMINI_OMNI_PIXELS, resolution, input.aspect);
@@ -458,8 +470,10 @@ export const pickRunwayImages = (
   const endImage = runwayUsesEndFrame(model, mode) ? images.endImage : undefined;
   const modes = runwayImageModes(model);
   if (modes === 'start-only') return start && endImage ? { startImage: start, endImage } : { startImage: start };
-  if (modes === 'both') return { startImage: start, endImage: start ? endImage : undefined, referenceImages: references };
-  if (mode === 'keyframes') return { startImage: start, endImage: start ? endImage : undefined };
+  // An end frame without a start frame only where the model allows it (RunwayVideoSpec.endOnly).
+  const endAlone = RUNWAY_VIDEO_SPECS[model].endOnly;
+  if (modes === 'both') return { startImage: start, endImage: start || endAlone ? endImage : undefined, referenceImages: references };
+  if (mode === 'keyframes') return { startImage: start, endImage: start || endAlone ? endImage : undefined };
   return { referenceImages: start ? [start, ...references] : references };
 };
 
@@ -480,3 +494,13 @@ export const runwayInputImageCount = (
   });
   return (images.startImage ? 1 : 0) + (images.endImage ? 1 : 0) + (images.referenceImages?.length || 0);
 };
+
+/**
+ * An end frame given without a start frame that this model and mode would leave out (models that
+ * need a first frame, models without end frames such as Gen-4.5, references mode). The Video
+ * workspace refuses such a request before paying instead of filming from text while the end frame
+ * shows as attached.
+ */
+export const runwayDropsLoneEndFrame = (model: RunwayVideoModel, mode: RunwayImageMode, picked: { hasStart?: boolean; hasEnd?: boolean }) =>
+  Boolean(picked.hasEnd) && !picked.hasStart
+  && !pickRunwayImages(model, mode, { endImage: { base64: 'end', mimeType: 'image/png' } }).endImage;

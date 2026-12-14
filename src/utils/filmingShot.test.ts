@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, pruneFilmingOverride, type FilmingModelSettings } from './filmingShotSettings.ts';
+import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, pruneFilmingOverride, type FilmingModelSettings } from './filmingShotSettings.ts';
 import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, selectFilmingReferenceImages, type ShotFilmingReference } from './filmingShotReferences.ts';
 
 const BASE: FilmingModelSettings = {
@@ -99,4 +99,17 @@ test('Kling extra references: ticked non-Concept entries only', () => {
     { id: 'z', url: 'u4', label: 'Upload', role: 'other', source: 'upload' },
   ];
   assert.deepEqual(enabledExtraReferences(list).map((ref) => ref.id), ['x', 'z']);
+});
+
+test('end frame alone: Seedance and HappyWan on Runway in keyframes mode; not Kling 3.0 or references mode', () => {
+  assert.equal(filmingModelFlags('runway-seedance25', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, true);
+  assert.equal(filmingModelFlags('runway-happywan', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, true);
+  assert.equal(filmingModelFlags('runway-seedance25', { runwayImageMode: 'references' }).filmsFromEndFrameAlone, false);
+  assert.equal(filmingModelFlags('runway-kling3-pro', { runwayImageMode: 'keyframes' }).filmsFromEndFrameAlone, false);
+  assert.equal(filmingModelFlags('seedance-2.5-i2v-fal').filmsFromEndFrameAlone, false);
+  const base = { modelLabel: 'M', hasVoiceover: false, hasStartFrame: false, burstReferenceCount: 0, burstReferenceModels: [], hasMotionReference: false, canAutoResolveMotionReference: false };
+  const keyframes = { runwayImageMode: 'keyframes' as const, klingUseReferenceVideoForO3: false };
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes, endFrameOnly: true }), null);
+  assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes }), 'no storyboard or start frame');
+  assert.equal(filmingBlocker({ ...base, model: 'runway-kling3-pro', settings: keyframes, endFrameOnly: true }), 'no storyboard or start frame');
 });
