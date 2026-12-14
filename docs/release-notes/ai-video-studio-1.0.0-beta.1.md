@@ -320,6 +320,10 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   support is a later step.
 
 ## Behaviour changes
+- Creature workshop: Soul 2 picked for the clay without a Higgsfield key is refused ("Soul 2
+  needs a Higgsfield key…") instead of running Seedream 5.5 on fal.ai without saying so. The face
+  step shows "Add a Higgsfield key for Soul 2." when that key is missing. Agents get the refusal
+  before any paid step.
 - The desktop app no longer starts with an empty in-memory project: it reopens the last project
   or shows the open/create dialog, and the editor is not usable until a project is open.
 - **Veo through the Gemini API** stops before sending anything. Google shut down the Veo 3.1

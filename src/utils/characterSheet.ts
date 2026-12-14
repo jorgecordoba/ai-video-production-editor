@@ -154,3 +154,17 @@ export const buildCreatureCombinePrompt = (input: CreatureCombineInput): string 
 /** Locations skip clay and go straight to a cinematic still model. */
 export const buildCreatureLocationNote = () =>
   'Locations skip the clay step: a sculpted room comes out too clean and centred. Generate them directly with a film-still model (Soul Cinema).';
+
+/**
+ * The model the clay step runs (#9 of the fork): the one picked, or the project's reference
+ * model for "project". Soul 2 picked without a Higgsfield key is refused, not swapped for
+ * another (paid) model the user did not choose.
+ */
+export const creatureClayModel = (choice: string, projectModel: string, hasHiggsfield: boolean): string => {
+  const model = choice === 'project' ? projectModel : choice;
+  // Also when "project" resolves to Soul 2 (#9 review).
+  if (model === 'soul-2-hf' && !hasHiggsfield) {
+    throw new Error('Soul 2 needs a Higgsfield key. Add it in Settings, or choose another model for the clay. Nothing was sent.');
+  }
+  return model;
+};

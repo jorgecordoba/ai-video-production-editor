@@ -193,6 +193,7 @@ export const CreatureWorkshopTab: React.FC<{
         />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={primary} disabled={anyBusy} onClick={() => onRunStep('face')}>{isBusy('face') ? 'Shooting…' : `Photograph face (${hasHiggsfield ? 'Soul 2' : 'Seedream 5.5'})`}</button>
+          {!hasHiggsfield && <span className="text-[10px] text-gray-500">Add a Higgsfield key for Soul 2.</span>}
           <UploadButton title="Upload a real photo" onImage={(url) => onUpdateCreature({ faceUrl: url })} />
           {creature.faceUrl && <button type="button" className={secondary} onClick={() => onUpdateCreature({ faceUrl: undefined })}>No face reference</button>}
         </div>

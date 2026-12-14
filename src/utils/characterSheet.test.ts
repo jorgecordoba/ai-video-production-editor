@@ -67,3 +67,12 @@ test('combine prompt without a face starts materials at image 2', () => {
   assert.doesNotMatch(prompt, /is the face/);
   assert.match(prompt, /phone snapshot/);
 });
+
+test('the clay step never swaps a picked Soul 2 for another model (#9)', async () => {
+  const { creatureClayModel } = await import('./characterSheet.ts');
+  assert.equal(creatureClayModel('soul-2-hf', 'x', true), 'soul-2-hf');
+  assert.throws(() => creatureClayModel('soul-2-hf', 'x', false), /Soul 2 needs a Higgsfield key/);
+  assert.equal(creatureClayModel('project', 'flux-pro', false), 'flux-pro');
+  assert.throws(() => creatureClayModel('project', 'soul-2-hf', false), /Soul 2 needs a Higgsfield key/);
+  assert.equal(creatureClayModel('seedream-v55-fal', 'x', false), 'seedream-v55-fal');
+});

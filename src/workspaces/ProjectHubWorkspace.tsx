@@ -97,7 +97,7 @@ import { startTask } from '../services/taskCenter';
 import { DOP_ENTRY, HIGGSFIELD_IMAGE_MODELS, generateImageWithHiggsfield, hasHiggsfieldApiKey, higgsfieldHostsVideoModel, isHiggsfieldImageModel } from '../services/higgsfieldService';
 import { CreatureWorkshopTab, ReferenceSheetTab, type CreatureStep } from '../components/CharacterSheetTabs';
 import { isStructuredShotPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
-import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt, buildCreatureCombinePrompt, buildCreatureFacePrompt, buildMaterialSwatchPrompt, isCreatureReference } from '../utils/characterSheet';
+import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt, buildCreatureCombinePrompt, buildCreatureFacePrompt, buildMaterialSwatchPrompt, isCreatureReference, creatureClayModel } from '../utils/characterSheet';
 import { pickImageModel, pickVideoModel } from '../utils/modelAutoSelect';
 import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFromText, getWorldAssetUrls, hasWorldLabsApiKey, MarbleModel } from '../services/worldLabsService';
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
@@ -236,6 +236,8 @@ export type ProjectHubStudioAutomationBindings = {
     generateCharacterSheet: (payload: { referenceId: string; model?: string }) => Promise<{ url: string }>;
     getShotVideoPromptContext: (payload: { shot: number }) => ShotVideoPromptRequest | null;
     runCreatureStep: (payload: { referenceId: string; creature: CreatureWorkshop; step: 'clay' | 'claySheet' | 'face' | 'material' | 'combine'; materialId?: string }) => Promise<Partial<CreatureWorkshop>>;
+    /** The image model of each creature step; throws when the clay model cannot run (#9 of the fork). */
+    creatureStepModels?: () => { clay: string; photo: string; combine: string };
 };
 
 export type ProjectHubModelOption = { id: string; label: string; provider: string; goodFor?: string };
@@ -10770,6 +10772,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * One creature-workshop step on an explicit creature state (so an agent can chain
      * steps without waiting for React state). Returns the fields that changed.
      */
+    const creaturePhotoModel = () => (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
+    /** The model of each creature step, for agents; throws when the clay model cannot run (#9 of the fork). */
+    const creatureStepModels = () => {
+        const clay = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey());
+        // Provider and model switches (Settings → Models) too, before anything is paid.
+        assertImageModelCanRun(clay, clay);
+        return { clay, photo: creaturePhotoModel(), combine: 'seedream-v55-edit-fal' };
+    };
     const runCreatureStep = async (
         reference: ReferenceItem,
         creature: NonNullable<ReferenceItem['creature']>,
@@ -10777,12 +10787,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         opts?: { materialId?: string },
     ): Promise<Partial<NonNullable<ReferenceItem['creature']>>> => {
         const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
-        // Soul 2 is the real-photo model; without a Higgsfield key Seedream 5.5 stands in.
-        const photoModel = (hasHiggsfieldApiKey() ? 'soul-2-hf' : 'seedream-v55-fal') as ReferenceImageModel;
-        const clayModel = (clayImageModel === 'project'
-            ? referenceImageModel
-            : clayImageModel === 'soul-2-hf' && !hasHiggsfieldApiKey() ? 'seedream-v55-fal' : clayImageModel) as ReferenceImageModel;
+        // Soul 2 is the real-photo model; without a Higgsfield key Seedream 5.5 stands in (the buttons say so).
+        const photoModel = creaturePhotoModel();
         if (step === 'clay' || step === 'claySheet') {
+            // The picked model or an error, never a silent swap (#9 of the fork).
+            const clayModel = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()) as ReferenceImageModel;
             const prompt = step === 'clay' ? buildClaySculptPrompt(concept, creature.shapeDetails) : buildClaySheetPrompt(concept, creature.shapeDetails);
             const image = await generateReferenceImage(prompt, step === 'clay' ? '3:4' : '16:9', undefined, clayModel);
             const url = await stabilizeReferenceImageUrl(reference, image.url);
@@ -14958,8 +14967,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     }, [shotPrompts]);
     const storyboardOptionsRef = useRef({ autoRefine: useStoryboardContinuityAutoRefine });
     storyboardOptionsRef.current = { autoRefine: useStoryboardContinuityAutoRefine };
-    const continuityAgentRef = useRef({ reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, buildShotVideoPromptContext, shotPrompts });
-    continuityAgentRef.current = { reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, buildShotVideoPromptContext, shotPrompts };
+    const continuityAgentRef = useRef({ reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, creatureStepModels, buildShotVideoPromptContext, shotPrompts });
+    continuityAgentRef.current = { reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, creatureStepModels, buildShotVideoPromptContext, shotPrompts };
     const agentHandlersRef = useRef({ handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, buildOutfitRenderPrompt, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline });
     agentHandlersRef.current = { handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, buildOutfitRenderPrompt, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline };
     const videoReviewAgentRef = useRef({ reviewShotVideoTakes });
@@ -15063,6 +15072,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (!reference) throw new Error('Unknown reference.');
                 return continuityAgentRef.current.runCreatureStep(reference, creature, step, { materialId });
             },
+            creatureStepModels: () => continuityAgentRef.current.creatureStepModels(),
             getStoryboardOptions: () => ({ ...storyboardOptionsRef.current }),
             setStoryboardOptions: ({ autoRefine }) => {
                 if (typeof autoRefine === 'boolean') setUseStoryboardContinuityAutoRefine(autoRefine);

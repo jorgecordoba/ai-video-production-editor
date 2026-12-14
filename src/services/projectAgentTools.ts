@@ -833,6 +833,11 @@ export type ProjectAgentAutomation = {
   generateReferenceAngle: (payload: { referenceId: string; yaw: number; note?: string }) => Promise<{ url: string }>;
   generateCharacterSheet: (payload: { referenceId: string; model?: string }) => Promise<{ url: string }>;
   runCreatureStep: (payload: { referenceId: string; creature: CreatureWorkshop; step: 'clay' | 'claySheet' | 'face' | 'material' | 'combine'; materialId?: string }) => Promise<Partial<CreatureWorkshop>>;
+  /**
+   * The image model each creature step will run (#9 of the fork). Throws, before anything is paid,
+   * when a picked model cannot run (Soul 2 for the clay without a Higgsfield key).
+   */
+  creatureStepModels?: () => { clay: string; photo: string; combine: string };
   getShotVideoPromptContext: (payload: { shot: number }) => ShotVideoPromptRequest | null;
   reviewVideos: (payload: { shots: number[]; compareVersions?: boolean; selectBest?: boolean; force?: boolean; isCancelled?: () => boolean }) => Promise<Array<{ shot: number; error?: string; takes?: string[]; reviews?: ShotVideoReview[]; comparison?: ShotVideoTakeComparison | null; selectedVideoUrl?: string }>>;
 };
@@ -1401,6 +1406,15 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       save();
       const steps = Array.isArray(args.steps) && args.steps.length ? (args.steps as string[]) : ['claySheet', 'face', 'materials', 'combine'];
       const automation = await ctx.automation('concept');
+      // Every step's model is checked before the first paid step: a refused clay model must not
+      // come after paid face and material photos (#9 review). The result names the models used.
+      let models: { clay: string; photo: string; combine: string } | undefined;
+      try {
+        models = automation.creatureStepModels?.();
+      } catch (error) {
+        // Only a requested clay step is refused; face, materials and combine can still run.
+        if (steps.some((step) => step === 'clay' || step === 'claySheet')) throw error;
+      }
       const done: string[] = [];
       for (const step of steps) {
         if (step === 'materials') {
@@ -1434,6 +1448,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         materials: (creature.materials || []).map((m) => ({ part: m.part, material: m.material, url: describeMediaUrl(m.url) })),
         result: describeMediaUrl(creature.finalUrl),
         usedAs: creature.finalUrl ? useAs : undefined,
+        ...(models ? { models } : {}),
       };
     },
 

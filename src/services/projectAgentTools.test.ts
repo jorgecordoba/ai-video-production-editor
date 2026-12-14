@@ -422,3 +422,39 @@ test('upsertShots refuses fractional, zero and far-ahead new shot numbers; a sma
   // replace: the agent's numbers only group its entries and are renumbered, so they are not checked.
   assert.deepEqual(upsertShots(base, [{ shot: 1.5, prompt: 'r' }], true, 2).touched, [3]);
 });
+
+test('project_creature_workshop checks the clay model before any paid step (#9 of the fork)', async () => {
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+    references: [{ id: 'c1', name: 'Grak', type: 'character', description: 'Troll' } as any],
+    shotPrompts: [],
+    projectPath: null, projectName: 'Test', activePhase: 'concept', activeWorkspace: 'PROJECT',
+  };
+  const runs: string[] = [];
+  const makeExecutor = (clayRefused: boolean) => createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined, setReferences: () => undefined, setShotPrompts: () => undefined,
+    openPhase: async () => undefined,
+    automation: async () => ({
+      runCreatureStep: async ({ step }: { step: string }) => { runs.push(step); return {}; },
+      creatureStepModels: () => {
+        if (clayRefused) throw new Error('Soul 2 needs a Higgsfield key.');
+        return { clay: 'seedream-v55-fal', photo: 'seedream-v55-fal', combine: 'seedream-v55-edit-fal' };
+      },
+    }) as any,
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined, openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  // Clay last in the agent's order: refused before the paid face photo.
+  await assert.rejects(makeExecutor(true).project_creature_workshop({ referenceId: 'c1', steps: ['face', 'claySheet'], wait: true }), /Soul 2 needs a Higgsfield key/);
+  assert.deepEqual(runs, []);
+  // Without a clay step the face still runs.
+  await makeExecutor(true).project_creature_workshop({ referenceId: 'c1', steps: ['face'], wait: true });
+  assert.deepEqual(runs, ['face']);
+  // The result names the models used.
+  const result = await makeExecutor(false).project_creature_workshop({ referenceId: 'c1', steps: ['face'], wait: true }) as any;
+  assert.equal(result.models.photo, 'seedream-v55-fal');
+});
