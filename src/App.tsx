@@ -9107,6 +9107,7 @@ function App() {
         const renderProjectHub = (teamMode: boolean) => (
             <ProjectHubWorkspace
                         onShotsMerged={handleShotsMerged}
+                        projectSession={projectSession}
                         teamMode={teamMode}
                         storyBible={storyBible}
                         setStoryBible={setStoryBible}

@@ -248,12 +248,15 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         runwayPendingTasks: runwayPendingTasks.length ? runwayPendingTasks : undefined,
         filmingReferences: filmingReferences.length ? filmingReferences : undefined,
         videoReviews: parts.flatMap((shot) => shot.videoReviews || []),
+        // What each take sent follows the take (base shot wins on a shared URL).
+        takeRecords: Object.assign({}, ...[...parts].reverse().map((shot) => shot.takeRecords || {})),
         voiceoverText: joinText((shot) => shot.voiceoverText) || undefined,
         motionPrompt: joinText((shot) => shot.motionPrompt) || undefined,
         analysisNotes: [...parts.flatMap((shot) => shot.analysisNotes || []), `Merged from shots ${labels.join(', ')}.`],
     };
     if (!merged.runwayDrafts?.length) delete merged.runwayDrafts;
     if (!merged.videoReviews?.length) delete merged.videoReviews;
+    if (!Object.keys(merged.takeRecords || {}).length) delete merged.takeRecords;
     if (!merged.runwayPendingTasks) delete merged.runwayPendingTasks;
     if (!merged.filmingReferences) delete merged.filmingReferences;
 

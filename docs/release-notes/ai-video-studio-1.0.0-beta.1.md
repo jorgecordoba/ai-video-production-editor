@@ -110,6 +110,17 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **Prompt hints** under the video prompt list the prompt guide's checks (final frame, mood words,
   camera brands, timing).
 - A continuity-rewritten prompt is now sent exactly as the Final prompt preview shows it.
+- **Review before filming.** Film Shot, Re-Film and the Advanced window's Film open a review first:
+  the model (also the one Auto picked), the exact text the model reads, the frames, every reference
+  image with a checkbox, the duration, the paid takes and the Runway cost. You can edit the text for
+  this take (sent exactly as written), untick references (they leave the request and the text's
+  REFERENCE IMAGES line), or cancel. "Film all" shows one summary of all shots. "Don't ask again for
+  this project" and the toolbar switch "Review before filming" turn it off and on.
+- **Continuity self-refine is off by default.** When on, the review shows the extra paid takes it
+  may film.
+- **What was sent.** Each filmed take keeps the text, model and images it was filmed with; the shot
+  card shows it under the video prompt, with "Copy sent text" and "Reuse this prompt". It is saved
+  with the project.
 
 ### Voices
 - **Character voices from ElevenLabs or Runway.** The new voice picker:

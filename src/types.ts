@@ -1797,6 +1797,8 @@ export type ShotPrompt = {
   filmingOverride?: import('./utils/filmingShotSettings').ShotFilmingOverride;
   /** Reference images edited in the Advanced window; unset = built from Concept and Context References. */
   filmingReferences?: import('./utils/filmingShotReferences').ShotFilmingReference[];
+  /** What each filmed take sent (model, exact text, images by label), keyed by the take's video URL. */
+  takeRecords?: Record<string, import('./utils/filmingReview').FilmingTakeRecord>;
   /** Runway Seedance 2.5 draft takes (480p), by take URL, so they can be upscaled to 1080p within 7 days. */
   /** videoPath: the project file the draft's take was saved as (takes are renamed on save). */
   runwayDrafts?: RunwayDraftTake[];

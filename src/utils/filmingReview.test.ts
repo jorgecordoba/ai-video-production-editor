@@ -1,0 +1,169 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createReviewQueue,
+  sanitizeTakeRecord,
+  shotsStillReady,
+  takeRecordFor,
+  excludableUrls,
+  filmingBatchSummary,
+  filmingTakeRecord,
+  reviewPromptOverride,
+  takeRecordsForSave,
+  takeRecordsFromSave,
+  withTakeRecords,
+  withoutExcluded,
+  type FilmingReviewRequest,
+} from './filmingReview.ts';
+
+const request: FilmingReviewRequest = {
+  shotLabel: '1.1',
+  requestedModel: 'auto',
+  model: 'runway-seedance-2.5',
+  modelLabel: 'Runway Seedance 2.5',
+  durationSeconds: 5,
+  prompt: 'Slow push over wet boards.',
+  images: [
+    { url: 'start', label: 'start frame', purpose: 'composition', kind: 'start' },
+    { url: 'mara', label: 'Mara', purpose: 'identity', kind: 'reference', source: 'concept' },
+    { url: 'pier', label: 'Harbour Pier', purpose: 'location', kind: 'reference', source: 'context' },
+    { url: 'end', label: 'end frame', purpose: 'final frame', kind: 'end' },
+  ],
+  motionReferences: [],
+  boundElements: [],
+  extraPasses: 0,
+  costPerTake: null,
+  notes: [],
+};
+
+test('an edited final text is sent exactly; an unchanged one is not an override', () => {
+  assert.equal(reviewPromptOverride(request, { approved: true, prompt: ' Slow push over wet boards. ', excludedUrls: [], dontAskAgain: false }), null);
+  assert.equal(reviewPromptOverride(request, { approved: true, prompt: 'Static wide of the pier.', excludedUrls: [], dontAskAgain: false }), 'Static wide of the pier.');
+  assert.equal(reviewPromptOverride(request, { approved: true, prompt: '   ', excludedUrls: [], dontAskAgain: false }), null, 'an emptied text keeps the composed one');
+  assert.equal(reviewPromptOverride(request, { approved: false }), null);
+});
+
+test('unticked references leave the images and their payloads together; frames cannot be unticked', () => {
+  const images = request.images.filter((image) => image.kind !== 'end');
+  const payloads = ['p-start', 'p-mara', 'p-pier'];
+  const kept = withoutExcluded(images, payloads, excludableUrls(request, ['mara', 'start', 'end']));
+  assert.deepEqual(kept.items.map((image) => image.url), ['start', 'pier']);
+  assert.deepEqual(kept.payloads, ['p-start', 'p-pier']);
+});
+
+test('the take record keeps labels and roles, not image data', () => {
+  const record = filmingTakeRecord({ at: 't', model: 'm', modelLabel: 'M', durationSeconds: 5, prompt: 'P', basePrompt: 'B', pass: 1, images: request.images });
+  assert.deepEqual(record.images[1], { label: 'Mara', purpose: 'identity', kind: 'reference' });
+  assert.ok(!JSON.stringify(record).includes('"url"'));
+});
+
+test('records follow the takes that still exist', () => {
+  const rec = filmingTakeRecord({ at: 't', model: 'm', modelLabel: 'M', durationSeconds: 5, prompt: 'P', basePrompt: 'B', pass: 1, images: [] });
+  const next = withTakeRecords({ old: rec, gone: rec }, [['new', rec]], ['old', 'new']);
+  assert.deepEqual(Object.keys(next), ['old', 'new']);
+  const many = withTakeRecords(undefined, Array.from({ length: 40 }, (_, i) => [`v${i}`, rec] as [string, typeof rec]), Array.from({ length: 40 }, (_, i) => `v${i}`));
+  // Every take still on the shot keeps its record (a merge can bring many).
+  assert.equal(Object.keys(many).length, 40);
+  const capped = withTakeRecords(undefined, Array.from({ length: 40 }, (_, i) => [`v${i}`, rec] as [string, typeof rec]), Array.from({ length: 40 }, (_, i) => `v${i}`), 30);
+  assert.equal(Object.keys(capped)[29], 'v39');
+});
+
+test('Film all summary counts shots, extra passes and known credits', () => {
+  const summary = filmingBatchSummary([
+    { shotLabel: '1.1', modelLabel: 'Runway Gen-4.5', durationSeconds: 5, credits: 60 },
+    { shotLabel: '1.2', modelLabel: 'Kling', durationSeconds: 5, credits: null },
+  ], 2);
+  assert.match(summary.headline, /2 shots will be filmed.*up to 2 extra paid takes per shot/);
+  assert.match(summary.cost, /60 Runway credits for 1 shot per pass; 1 shot on models without a price/);
+  assert.equal(summary.lines[0], '1.1 · Runway Gen-4.5 · 5 s · 60 credits');
+  assert.match(filmingBatchSummary([{ shotLabel: '1', modelLabel: 'Veo', durationSeconds: 8 }], 0).cost, /no price/);
+});
+
+test('records survive save and load: keyed by the take file, back to its URL on load', () => {
+  const record = filmingTakeRecord({ at: 't', model: 'm', modelLabel: 'M', durationSeconds: 5, prompt: 'p', basePrompt: 'b', pass: 1, images: [] });
+  const saved = takeRecordsForSave(
+    { 'blob:take-1': record, 'https://pending/take-2.mp4': record, 'data:video/mp4;base64,AAAA': record },
+    new Map([['blob:take-1', 'videos/shot_1_v1.mp4']]),
+  );
+  assert.deepEqual(Object.keys(saved || {}).sort(), ['https://pending/take-2.mp4', 'project-file:videos/shot_1_v1.mp4']);
+  const loaded = takeRecordsFromSave(saved, (path) => (path === 'videos/shot_1_v1.mp4' ? 'file:///proj/videos/shot_1_v1.mp4' : null));
+  assert.deepEqual(Object.keys(loaded || {}).sort(), ['file:///proj/videos/shot_1_v1.mp4', 'https://pending/take-2.mp4']);
+  assert.equal(takeRecordsFromSave({ 'project-file:gone.mp4': record }, () => null), undefined);
+});
+
+test('the panel decides whether the text was edited (its baseline follows unticked references)', () => {
+  const base = { approved: true as const, excludedUrls: [], dontAskAgain: false };
+  // The ticks rewrote the REFERENCE IMAGES line, but the user typed nothing: no override.
+  assert.equal(reviewPromptOverride(request, { ...base, prompt: 'Slow push.\n\nREFERENCE IMAGES: Image 1 = start frame', edited: false }), null);
+  assert.equal(reviewPromptOverride(request, { ...base, prompt: 'My own text', edited: true }), 'My own text');
+  // An emptied text is never sent as an override.
+  assert.equal(reviewPromptOverride(request, { ...base, prompt: '   ', edited: true }), null);
+});
+
+test('reviews open one at a time; closing the workspace cancels the open and the waiting ones', async () => {
+  const queue = createReviewQueue();
+  const opened: string[] = [];
+  const settles: Record<string, (value: string) => void> = {};
+  const closed: string[] = [];
+  const ask = (name: string) => queue.ask<string>((settle) => { opened.push(name); settles[name] = settle; }, 'cancelled', () => closed.push(name));
+  const first = ask('A');
+  const second = ask('B');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(opened, ['A']);
+  settles.A('film A');
+  assert.equal(await first, 'film A');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(opened, ['A', 'B']);
+  const third = ask('C');
+  queue.cancelAll();
+  assert.equal(await second, 'cancelled');
+  // The open panel is closed too (a project switch keeps the workspace mounted).
+  assert.ok(closed.includes('B'));
+  assert.equal(await third, 'cancelled');
+  assert.deepEqual(opened, ['A', 'B']);
+  // A request after the workspace closed never opens a panel.
+  assert.equal(await ask('D'), 'cancelled');
+  assert.deepEqual(opened, ['A', 'B']);
+});
+
+test('records from a project file are checked: bad shapes, unsafe keys and paths are dropped', () => {
+  const good = { at: 't', model: 'm', modelLabel: 'M', durationSeconds: 5, prompt: 'p', basePrompt: 'b', pass: 1, images: [{ label: 'start frame', purpose: 'x', kind: 'start' }, { label: 1, purpose: 'x', kind: 'start' }] };
+  assert.equal(sanitizeTakeRecord({ ...good, basePrompt: 1 }), null);
+  assert.equal(sanitizeTakeRecord({ ...good, images: null }), null);
+  assert.equal(sanitizeTakeRecord(null), null);
+  assert.equal(sanitizeTakeRecord(good)?.images.length, 1);
+  const resolve = (path: string) => `file:///proj/${path}`;
+  const loaded = takeRecordsFromSave({
+    'project-file:videos/a.mp4': good,
+    'project-file:../../etc/x.mp4': good,
+    'project-file:/etc/x.mp4': good,
+    'project-file:file:///etc/x.mp4': good,
+    'https://host/b.mp4': { ...good, prompt: { evil: true } },
+    'DATA:video/mp4;base64,AA': good,
+  } as never, resolve);
+  assert.deepEqual(Object.keys(loaded || {}), ['file:///proj/videos/a.mp4']);
+  assert.equal(takeRecordsFromSave([] as never, resolve), undefined);
+  assert.equal(takeRecordsForSave({ 'BLOB:x': good as never }, new Map()), undefined);
+  // Lookups read own keys only.
+  assert.equal(takeRecordFor({}, 'constructor'), undefined);
+  assert.equal(takeRecordFor(loaded, 'file:///proj/videos/a.mp4')?.prompt, 'p');
+});
+
+test('a batch approved late skips shots filmed or started while its summary was open', () => {
+  const ready = [{ shot: 1 }, { shot: 2 }, { shot: 3, videoUrl: 'old' }, { shot: 4 }];
+  const latest = [{ shot: 1 }, { shot: 2, videoUrl: 'new take' }, { shot: 3, videoUrl: 'old' }];
+  assert.deepEqual(shotsStillReady(ready, latest, (shot) => shot === 3).map((shot) => shot.shot), [1]);
+});
+
+test('a request whose turn came just before cancelAll does not open after reopen', async () => {
+  const queue = createReviewQueue();
+  const opened: string[] = [];
+  const first = queue.ask<string>((settle) => { opened.push('A'); settle('done'); }, 'cancelled', () => undefined);
+  const second = queue.ask<string>((settle) => { opened.push('B'); settle('film B'); }, 'cancelled', () => undefined);
+  await first;
+  // B's turn has come (A settled) but it has not opened yet: the project changes now.
+  queue.cancelAll();
+  queue.reopen();
+  assert.equal(await second, 'cancelled');
+  assert.deepEqual(opened, ['A']);
+});

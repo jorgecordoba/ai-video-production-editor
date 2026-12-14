@@ -265,3 +265,16 @@ test('uniqueShotNumbers: a load with a duplicate keeps every other number; only 
     const clean = [{ shot: 1 }, { shot: 4 }];
     assert.equal(uniqueShotNumbers(clean, 0), clean, 'an already unique list comes back unchanged');
 });
+
+test('merge keeps what each take sent, from every merged shot', () => {
+  const record = (prompt: string) => ({ at: 't', model: 'm', modelLabel: 'M', durationSeconds: 5, prompt, basePrompt: prompt, pass: 1, images: [] });
+  const shots = [
+    { shot: 1, description: 'a', prompt: '', videoUrl: 'v1', videoVersions: ['v1'], takeRecords: { v1: record('one') } },
+    { shot: 2, description: 'b', prompt: '', videoUrl: 'v2', videoVersions: ['v2'], takeRecords: { v2: record('two') } },
+    { shot: 3, description: 'c', prompt: '' },
+  ] as never[];
+  const merged = mergeShots(shots, [1, 2]) as Array<{ shot: number; takeRecords?: Record<string, { prompt: string }> }>;
+  const kept = merged.find((shot) => shot.takeRecords);
+  assert.deepEqual(Object.keys(kept?.takeRecords || {}).sort(), ['v1', 'v2']);
+  assert.equal(merged.find((shot) => shot.shot === 3)?.takeRecords, undefined);
+});

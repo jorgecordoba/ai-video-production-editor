@@ -13,7 +13,7 @@ import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionForma
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, purposeForReference, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
-import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, estimateRunwayCost, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { runwayReferencesBesideFrames, runwaySettingsProblem, shownRunwayAspectRatio, shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
@@ -163,6 +163,9 @@ import BurstScenePanel from '../components/BurstScenePanel';
 import ShotFrameActions from '../components/storyboard/ShotFrameActions';
 import RowLimitedGrid from '../components/filming/RowLimitedGrid';
 import { runFilmingAttempts } from '../utils/filmingAttempts';
+import { runwayInputImageCount, type RunwayImageMode } from '../services/runwayVideoRequest';
+import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary, filmingTakeRecord, reviewPromptOverride, takeRecordFor, withTakeRecords, withoutExcluded, type FilmingReviewDecision, type FilmingReviewImage, type FilmingReviewRequest, type FilmingTakeRecord } from '../utils/filmingReview';
+import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
@@ -259,6 +262,8 @@ interface ProjectHubWorkspaceProps {
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Shots were merged: review notes, shot tasks and Shot Designer links of the removed ones follow the kept shot. */
     onShotsMerged?: (keep: number, removed: number[]) => void;
+    /** Changes on every project open, reload or close (App's project session). */
+    projectSession?: number;
     /** Shot changes that must not be an undo step (pending Runway tasks). Falls back to setShotPrompts. */
     updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Change every undo state too (a Runway result that arrived: undo must not take it back). */
@@ -1163,7 +1168,13 @@ type ProjectHubUiPrefs = {
     directorSceneListInput?: string;
     useGeminiContextMemory?: boolean;
     useStoryboardContinuityAutoRefine?: boolean;
-    useFilmingContinuityAutoRefine?: boolean;
+    /**
+     * Continuity self-refine of filmed takes (extra paid renders). A new key since #25: the old
+     * `useFilmingContinuityAutoRefine` was saved as on for everyone; it is off until switched on.
+     */
+    filmingSelfRefineExtraTakes?: boolean;
+    /** "Don't ask again for this project" in the review before filming. */
+    skipFilmingReview?: boolean;
     selectedSceneNumber?: number | null;
 };
 
@@ -1251,8 +1262,11 @@ const readProjectHubUiPrefs = (scope: string): ProjectHubUiPrefs => {
         if (typeof scoped.useStoryboardContinuityAutoRefine === 'boolean') {
             safe.useStoryboardContinuityAutoRefine = scoped.useStoryboardContinuityAutoRefine;
         }
-        if (typeof scoped.useFilmingContinuityAutoRefine === 'boolean') {
-            safe.useFilmingContinuityAutoRefine = scoped.useFilmingContinuityAutoRefine;
+        if (typeof scoped.filmingSelfRefineExtraTakes === 'boolean') {
+            safe.filmingSelfRefineExtraTakes = scoped.filmingSelfRefineExtraTakes;
+        }
+        if (typeof scoped.skipFilmingReview === 'boolean') {
+            safe.skipFilmingReview = scoped.skipFilmingReview;
         }
         if (scoped.selectedSceneNumber === null || (typeof scoped.selectedSceneNumber === 'number' && Number.isFinite(scoped.selectedSceneNumber))) {
             safe.selectedSceneNumber = scoped.selectedSceneNumber;
@@ -4324,6 +4338,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     shotPrompts,
     setShotPrompts,
     onShotsMerged,
+    projectSession,
     updateShotsWithoutHistory,
     updateShotsInWholeHistory,
     getHighestShotNumber,
@@ -4547,7 +4562,56 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const seedreamSize = imageSize === '4K' ? '4K' : '2K';
     const [useGeminiContextMemory, setUseGeminiContextMemory] = useState<boolean>(() => storedUiPrefs.useGeminiContextMemory ?? true);
     const [useStoryboardContinuityAutoRefine, setUseStoryboardContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.useStoryboardContinuityAutoRefine ?? true);
-    const [useFilmingContinuityAutoRefine, setUseFilmingContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.useFilmingContinuityAutoRefine ?? true);
+    const [useFilmingContinuityAutoRefine, setUseFilmingContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.filmingSelfRefineExtraTakes ?? false);
+    const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
+    // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
+    const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: ReturnType<typeof filmingBatchSummary>; resolve: (approved: boolean) => void } | null>(null);
+    // Reviews open one at a time (a second Film click waits for the first panel), each with its own
+    // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
+    // also before the panel opened, cancels it so the shot is not left locked.
+    const filmingReviewQueue = useRef(createReviewQueue()).current;
+    const filmingReviewSeq = useRef(0);
+    useEffect(() => {
+        filmingReviewQueue.reopen();
+        return () => filmingReviewQueue.cancelAll();
+    }, [filmingReviewQueue]);
+    // Another project opened: its reviews are not the old project's. Open and waiting ones are
+    // cancelled, and a film started in the old project does not open one (see handleGenerateShotVideo).
+    // A reload of the same folder is a new session too (projectSession from App).
+    const reviewScopeKey = `${uiPrefsScope}#${projectSession ?? 0}`;
+    const filmingReviewScope = useRef(reviewScopeKey);
+    useEffect(() => {
+        if (filmingReviewScope.current === reviewScopeKey) return;
+        filmingReviewScope.current = reviewScopeKey;
+        filmingReviewQueue.cancelAll();
+        filmingReviewQueue.reopen();
+    }, [reviewScopeKey, filmingReviewQueue]);
+    const queueFilmingReview = filmingReviewQueue.ask;
+    const askFilmingReview = (request: FilmingReviewRequest) => queueFilmingReview<FilmingReviewDecision>(
+        (settle) => setFilmingReview({ key: ++filmingReviewSeq.current, request, resolve: settle }),
+        { approved: false },
+        () => setFilmingReview(null),
+    );
+    const askFilmingBatchReview = (summary: ReturnType<typeof filmingBatchSummary>) => queueFilmingReview<boolean>(
+        (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle }),
+        false,
+        () => setFilmingBatchReview(null),
+    );
+    /** Credits per take for Runway models (the only ones with a price table in Filming). */
+    const filmingTakeCredits = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): number | null => {
+        if (!isRunwayVideoModel(model)) return null;
+        const estimate = estimateRunwayCost(model as RunwayVideoModelId, {
+            resolution: filming.runwayResolution,
+            draft: filming.runwayDraft,
+            audio: !burst && filming.runwayAudio !== false,
+        } as Parameters<typeof estimateRunwayCost>[1], seconds, imageCount);
+        return estimate?.credits ?? null;
+    };
+    const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): string | null => {
+        const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
+        return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
+    };
     const [geminiContextShotId, setGeminiContextShotId] = useState<number | null>(null);
     const [geminiFilmingContextShotId, setGeminiFilmingContextShotId] = useState<number | null>(null);
     const [geminiContinuityReviewRunning, setGeminiContinuityReviewRunning] = useState(false);
@@ -4648,9 +4712,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (typeof prefs.useStoryboardContinuityAutoRefine === 'boolean') {
             setUseStoryboardContinuityAutoRefine(prefs.useStoryboardContinuityAutoRefine);
         }
-        if (typeof prefs.useFilmingContinuityAutoRefine === 'boolean') {
-            setUseFilmingContinuityAutoRefine(prefs.useFilmingContinuityAutoRefine);
-        }
+        setUseFilmingContinuityAutoRefine(prefs.filmingSelfRefineExtraTakes ?? false);
+        setSkipFilmingReview(prefs.skipFilmingReview ?? false);
     }, [allowedPhaseIds, uiPrefsScope]);
 
     useEffect(() => {
@@ -4671,7 +4734,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             directorSceneListInput,
             useGeminiContextMemory,
             useStoryboardContinuityAutoRefine,
-            useFilmingContinuityAutoRefine,
+            filmingSelfRefineExtraTakes: useFilmingContinuityAutoRefine,
+            skipFilmingReview,
             selectedSceneNumber: hubSceneNumber,
         });
     }, [
@@ -4693,6 +4757,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         useGeminiContextMemory,
         useStoryboardContinuityAutoRefine,
         useFilmingContinuityAutoRefine,
+        skipFilmingReview,
     ]);
     const [activeRelight, setActiveRelight] = useState<{ target: RelightTarget; imageUrl: string; title: string } | null>(null);
     const [relightModel, setRelightModel] = useState<RelightModel>('gemini');
@@ -12771,9 +12836,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         continuityRefinementPasses: undefined,
         continuityReview: undefined,
     } : entry)));
-    /** The latest shot list, for async handlers that must see edits made while they waited. */
-    const latestShotPromptsRef = useRef(shotPrompts);
-    latestShotPromptsRef.current = shotPrompts;
     const handleGenerateMotionPrompt = async (shotNumber: number) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return;
@@ -12790,7 +12852,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // Saved as written: the camera move and framing are added at film time (see Final prompt).
             const finalPrompt = motionPrompt.trim();
             // Typed or accepted something while Gemini was writing: that text wins.
-            const editedMeanwhile = (latestShotPromptsRef.current.find((s) => s.shot === shotNumber)?.motionPrompt || '') !== (shot.motionPrompt || '');
+            const editedMeanwhile = (latestShotsRef.current.find((s) => s.shot === shotNumber)?.motionPrompt || '') !== (shot.motionPrompt || '');
             setShotPrompts(prev => prev.map(s => {
                 if (s.shot !== shotNumber) return s;
                 if ((s.motionPrompt || '') !== (shot.motionPrompt || '')) {
@@ -13164,6 +13226,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         const payloads = await Promise.all(matched.map((ref) => getBase64FromUrl(ref.url)));
         return {
+            // Which image each binding is (the review before filming lists and can untick them).
+            sources: matched,
             referenceImages: payloads,
             elements: payloads.map((payload, index) => ({
                 type: 'image' as const,
@@ -13202,7 +13266,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const shotSendsEndFrame = (shot: ShotPrompt, settings: FilmingModelSettings) => {
         if (!shot.endFrameUrl) return false;
         const model = settings.videoModel;
-        const catalogOnly = (isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model)) && !FILMING_MODELS_WITH_OWN_REQUEST.has(model) && !model.startsWith('veo-');
+        // Catalog models take an end frame only when they have an end-image field (not Hailuo 2.3).
+        const catalogOnly = (isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model)) && !FILMING_MODELS_WITH_OWN_REQUEST.has(model) && !model.startsWith('veo-')
+            && Boolean((getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null))?.endField);
         return catalogOnly || filmingModelFlags(model, settings).usesEndFrame;
     };
     /** The start frame Filming sends (none for a references-only Burst Frame). */
@@ -13339,12 +13405,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * declined). A failed or cancelled render rejects, so Film all counts it as failed and stops on
      * Cancel, and agents get the error (review 6, M3); clicks show it with reportFilmError.
      */
-    const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean } = {}): Promise<boolean> => {
+    /**
+     * confirmUncollected: a user click (asks before re-paying an uncollected Runway take).
+     * review: a user click on Film/Re-Film: the review panel opens before the paid render unless
+     * "don't ask again" is set for the project. Batches and agents do not open it.
+     */
+    const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean } = {}): Promise<boolean> => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return false;
         // Re-Film, a double click or an agent while the shot is filmed would pay a second render (review 6, M2).
         if (shotFilmingGuard.has(shotNumber)) throw new Error(shotAlreadyFilmingMessage(formatShotLabel(shot)));
-        if (hasUncollectedRunwayTake(shot)) {
+        const reviewScope = filmingReviewScope.current;
+        // The latest copy: a take accepted by Runway since this click's render (e.g. during a batch summary) counts.
+        if (hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shotNumber) ?? shot)) {
             const question = `Shot ${formatShotLabel(shot)} already has a Runway take that is paid for but not collected yet (use Collect on the shot). Film it again anyway? Runway charges again.`;
             if (!opts.confirmUncollected) throw new Error(`Shot ${formatShotLabel(shot)} has a Runway take that is paid for but not collected yet. Collect it on the shot first; filming again would be charged again.`);
             if (!window.confirm(question)) return false;
@@ -13459,6 +13532,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ...filmingContextImageSuggestions.map((ref) => ref.name).filter(Boolean),
                 ...filmingContextVideoSuggestions.map((ref) => ref.name).filter(Boolean),
             ])).slice(0, 4);
+            // The video prompt this take is composed from ("Reuse this prompt" on the take puts it back).
+            const userBasePrompt = motionPrompt;
             if (!burstPrompt) motionPrompt = composeShotFilmingPrompt(shot, filming, motionPrompt, filmingContinuityAnchors).prompt;
             if (burstPrompt) motionPrompt = burstPrompt; // no persona, aspect, continuity or per-model reshaping
             // The composed prompt is not saved back: the shot's video prompt stays what the user wrote.
@@ -13474,24 +13549,33 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         .map((ref) => [`${ref.imageUrl}|${ref.name}`, ref])
                 ).values()
             );
-            let resolvedKlingBindings = klingBindings;
+            // Kling element bindings, each with its image URL (the review can untick them): Concept
+            // bindings first, then up to two film-time context references; four at most.
+            type KlingBound = { name: string; url: string; payload: Awaited<ReturnType<typeof getBase64FromUrl>>; prompt: string };
+            let klingBound: KlingBound[] = ('sources' in klingBindings && klingBindings.sources ? klingBindings.sources : []).map((source, index) => ({
+                name: source.name,
+                url: source.url,
+                payload: klingBindings.referenceImages![index],
+                prompt: klingBindings.elements![index].prompt,
+            }));
             if (isKlingFalVideoModel && runtimeContextReferences.length > 0) {
                 const runtimeKlingRefs = runtimeContextReferences.slice(0, 2);
                 const runtimeKlingPayloads = await Promise.all(
                     runtimeKlingRefs.map((ref) => getBase64FromUrl(ref.imageUrl!))
                 );
-                resolvedKlingBindings = {
-                    referenceImages: [...(klingBindings.referenceImages || []), ...runtimeKlingPayloads].slice(0, 4),
-                    elements: [
-                        ...(klingBindings.elements || []),
-                        ...runtimeKlingRefs.slice(0, runtimeKlingPayloads.length).map((ref) => ({
-                            type: 'image' as const,
-                            prompt: `Maintain continuity with ${ref.name || 'reference'}`,
-                            image: runtimeKlingPayloads[runtimeKlingRefs.indexOf(ref)],
-                        })),
-                    ].slice(0, 4),
-                };
+                klingBound = [...klingBound, ...runtimeKlingRefs.map((ref, index) => ({
+                    name: ref.name || 'reference',
+                    url: ref.imageUrl!,
+                    payload: runtimeKlingPayloads[index],
+                    prompt: `Maintain continuity with ${ref.name || 'reference'}`,
+                }))];
             }
+            // One binding per image (a Concept image can also be a context pick).
+            klingBound = klingBound.filter((item, index) => klingBound.findIndex((other) => other.url === item.url) === index).slice(0, 4);
+            const klingBindingsOf = (items: KlingBound[]) => (items.length
+                ? { referenceImages: items.map((item) => item.payload), elements: items.map((item) => ({ type: 'image' as const, prompt: item.prompt, image: item.payload })) }
+                : { referenceImages: undefined, elements: undefined });
+            let resolvedKlingBindings = klingBindingsOf(klingBound);
             const resolvedMotionReferenceUrl = shot.motionReferenceUrl || filmingContextVideoSuggestions[0]?.videoUrl;
             const resolvedMotionReferenceCandidates = Array.from(
                 new Map(
@@ -13512,13 +13596,128 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const geminiReferences: ShotFilmingReference[] = filmingContextImageSuggestions
                 .filter((ref) => ref.imageUrl)
                 .map((ref) => ({ id: `gemini-${ref.id}`, url: ref.imageUrl!, label: ref.name || 'Continuity reference', role: 'other', purpose: ref.purpose || 'continuity', source: 'context' }));
-            const labelledImages = selectShotFilmingImages(shot, filming, geminiReferences);
-            const labelledPayloads = await Promise.all(labelledImages.map((image) => (
+            let labelledImages = selectShotFilmingImages(shot, filming, geminiReferences);
+            let labelledPayloads = await Promise.all(labelledImages.map((image) => (
                 referencePayload && image.url === referenceImageUrl ? referencePayload : getBase64FromUrl(image.url)
             )));
-            const seedanceOmniImagePayloads = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal' || videoModel === 'minimax-h3-reference-fal')
-                ? labelledPayloads
-                : [];
+            const isOmniReferenceModel = (model: string) => model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal' || model === 'minimax-h3-reference-fal';
+            // Auto picks only models with a key, and Motion Control only with a motion reference video.
+            const resolveActiveVideoModel = (candidatePrompt: string): FilmingVideoModel => {
+                if (videoModel !== 'auto') return videoModel;
+                const autoPool = autoVideoModelPool(
+                    withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()),
+                    liveVideoHostEnv(),
+                    AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[],
+                    resolvedMotionReferenceUrl ? [] : ['kling-v2.6-motion-control'],
+                );
+                return pickVideoModel({
+                    prompt: candidatePrompt,
+                    description: shot.description,
+                    characters: shot.characters,
+                    environment: shot.environment,
+                    products: (shot.products || []) as string[],
+                    hasStartFrame: Boolean(referencePayload),
+                    referenceCount: isOmniReferenceModel(videoModel) ? labelledImages.length : 0,
+                    durationSeconds: normalizedDurationSeconds,
+                }, autoPool.pool, autoPool.fallback).model as FilmingVideoModel;
+            };
+            // The text a model reads: Veo and Grok get the element hint, the others the REFERENCE IMAGES map.
+            const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages) => (activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
+                ? decorateShotPromptForModel(activeModel, modelPrompt, { veoElementsHint, images: [] })
+                : decorateShotPromptForModel(videoModel, modelPrompt, { images }));
+            // What a model's branch below actually sends besides the text: the review and the take
+            // record both read this, so neither can list an image that is not sent (or miss one).
+            const KLING_BINDING_BRANCHES = new Set<string>(['kling-v3-pro-t2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal']);
+            const sentImagesFor = (model: FilmingVideoModel): FilmingReviewImage[] => {
+                const flags = filmingModelFlags(model, filming);
+                const startInLabels = labelledImages.some((image) => image.isStartFrame);
+                // P-Video is listed as text-only but takes the start frame when there is one.
+                // Grok (text) takes it only as a web URL.
+                const takesStart = model === 'p-video' || (model === 'grok-imagine-video' ? /^https?:\/\//.test(referenceImageUrl || '') : !flags.isTextOnlyVideoModel);
+                const sendsStart = Boolean(referenceImageUrl) && takesStart && !startInLabels;
+                const sendsEnd = Boolean(shot.endFrameUrl) && (isRunwayVideoModel(model)
+                    ? shotSendsEndFrame(shot, filming)
+                    : model === 'magi-2'
+                        ? Boolean(referencePayload) && !shot.motionReferenceUrl
+                        : shotSendsEndFrame(shot, { ...filming, videoModel: model }) && (FILMING_MODELS_WITH_OWN_REQUEST.has(model) || !(isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model))
+                            // Catalog models take it only when they have an end-image field, with a start frame.
+                            || Boolean((getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null))?.endField && referencePayload)));
+                return [
+                    ...(sendsStart ? [{ url: referenceImageUrl!, label: 'start frame', purpose: 'composition, pose and the opening moment', kind: 'start' as const }] : []),
+                    ...labelledImages.map((image) => ({ url: image.url, label: image.label, purpose: image.purpose, kind: image.isStartFrame ? 'start' as const : 'reference' as const })),
+                    // Kling element bindings travel apart from the labelled images (fal Kling branches only).
+                    ...(isKlingFalVideoModel && KLING_BINDING_BRANCHES.has(model)
+                        ? klingBound.filter((item) => !labelledImages.some((image) => image.url === item.url))
+                            .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element binding', kind: 'reference' as const }))
+                        : []),
+                    ...(sendsEnd ? [{ url: shot.endFrameUrl!, label: 'end frame', purpose: 'the final frame', kind: 'end' as const }] : []),
+                ];
+            };
+            const sentMotionReferencesFor = (model: FilmingVideoModel): string[] => {
+                if ((model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal') && videoModel === model) return resolvedMotionReferenceCandidates.slice(0, 3).map((entry) => entry.name);
+                if (model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)) return resolvedMotionReferenceCandidates.slice(0, 1).map((entry) => entry.name);
+                if (model === 'magi-2' && shot.motionReferenceUrl) return ['Manual motion reference'];
+                return [];
+            };
+            const preparePassPrompt = (prompt: string) => applyFilmingAspectRatioToPrompt(prompt, shot, filming);
+            const firstPassPrompt = preparePassPrompt(originalMotionPrompt);
+
+            // Review before paying: built from the values the render below uses. An approved review
+            // fixes the model: Auto does not pick again from an edited text or fewer references.
+            let exactPromptOverride: string | null = null;
+            let approvedModel: FilmingVideoModel | null = null;
+            const reviewRequested = Boolean(opts.review) && !skipFilmingReview;
+            if (reviewRequested) {
+                const activeForReview = resolveActiveVideoModel(decorateShotPromptForModel(videoModel, firstPassPrompt, { images: labelledImages }));
+                const reviewImages = sentImagesFor(activeForReview);
+                const hasReferences = reviewImages.some((image) => image.kind === 'reference');
+                const runwayImageCount = (images: FilmingReviewImage[]) => (isRunwayVideoModel(activeForReview)
+                    ? runwayInputImageCount(RUNWAY_API_MODEL[activeForReview as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
+                        hasStart: images.some((image) => image.kind === 'start'),
+                        hasEnd: images.some((image) => image.kind === 'end'),
+                        referenceCount: images.filter((image) => image.kind === 'reference').length,
+                    })
+                    : 0);
+                const request: FilmingReviewRequest = {
+                    shotLabel: formatShotLabel(shot),
+                    requestedModel: videoModel,
+                    model: activeForReview,
+                    modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === activeForReview)?.label || activeForReview,
+                    durationSeconds: normalizedDurationSeconds,
+                    prompt: finalTextFor(activeForReview, firstPassPrompt),
+                    // Unticking a reference rewrites the REFERENCE IMAGES line the same way the render does.
+                    promptFor: (excludedUrls) => finalTextFor(activeForReview, firstPassPrompt, labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url))),
+                    images: reviewImages,
+                    motionReferences: sentMotionReferencesFor(activeForReview),
+                    boundElements: [],
+                    extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
+                    costPerTake: filmingCostLabel(activeForReview, filming, normalizedDurationSeconds, runwayImageCount(reviewImages), Boolean(burstPrompt)),
+                    costFor: (excludedUrls) => filmingCostLabel(activeForReview, filming, normalizedDurationSeconds, runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt)),
+                    notes: [
+                        ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
+                        ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
+                        ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling multi-shot segments from the Advanced settings are sent as well; editing this text does not change them.'] : []),
+                        ...(hasReferences ? ['Unticking a reference also updates the REFERENCE IMAGES line of the text (unless you edited the text).'] : []),
+                    ],
+                };
+                // The project changed while this shot was prepared: nothing is filmed for the old one.
+                const decision = filmingReviewScope.current === reviewScope ? await askFilmingReview(request) : { approved: false as const };
+                if (!decision.approved) {
+                    updatePendingTasks(prev => prev.map(s => s.shot === shotNumber ? { ...s, isFilming: false } : s));
+                    pushUiStatus(`Shot ${formatShotLabel(shot)}: filming cancelled, no video was rendered.`);
+                    return false;
+                }
+                if (decision.dontAskAgain) setSkipFilmingReview(true);
+                approvedModel = activeForReview;
+                exactPromptOverride = reviewPromptOverride(request, decision);
+                const excluded = excludableUrls(request, decision.excludedUrls);
+                const kept = withoutExcluded(labelledImages, labelledPayloads, excluded);
+                labelledImages = kept.items;
+                labelledPayloads = kept.payloads;
+                klingBound = klingBound.filter((item) => !excluded.includes(item.url));
+                resolvedKlingBindings = klingBindingsOf(klingBound);
+            }
+            const seedanceOmniImagePayloads = isOmniReferenceModel(videoModel) ? labelledPayloads : [];
             const seedanceOmniVideoPayloads = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')
                 ? await Promise.all(
                     resolvedMotionReferenceCandidates
@@ -13534,29 +13733,30 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }))
                 : [];
 
-            const renderVideoAttempt = async (modelPrompt: string) => {
-                const candidateMotionPrompt = decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages });
-                // Auto picks only models with a key, and Motion Control only with a motion reference video.
-                const autoPool = videoModel === 'auto'
-                    ? autoVideoModelPool(
-                        withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()),
-                        liveVideoHostEnv(),
-                        AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[],
-                        resolvedMotionReferenceUrl ? [] : ['kling-v2.6-motion-control'],
-                    )
-                    : null;
-                const activeVideoModel = autoPool
-                    ? pickVideoModel({
-                        prompt: candidateMotionPrompt,
-                        description: shot.description,
-                        characters: shot.characters,
-                        environment: shot.environment,
-                        products: (shot.products || []) as string[],
-                        hasStartFrame: Boolean(referencePayload),
-                        referenceCount: seedanceOmniImagePayloads.length,
-                        durationSeconds: normalizedDurationSeconds,
-                    }, autoPool.pool, autoPool.fallback).model
-                    : videoModel;
+            // What each rendered take sent, keyed by its video URL (saved on the shot as takeRecords).
+            const sentByVideoUrl = new Map<string, FilmingTakeRecord>();
+            let passNumber = 0;
+            const renderVideoAttemptAndRecord = async (modelPrompt: string) => {
+                passNumber += 1;
+                const pass = passNumber;
+                const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages });
+                const activeVideoModel = approvedModel ?? resolveActiveVideoModel(decorated);
+                const sentText = exactPromptOverride ?? finalTextFor(activeVideoModel, modelPrompt);
+                const video = await renderVideoAttempt(modelPrompt, decorated, activeVideoModel, sentText);
+                sentByVideoUrl.set(video.url, filmingTakeRecord({
+                    at: new Date().toISOString(),
+                    model: activeVideoModel,
+                    modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === activeVideoModel)?.label || activeVideoModel,
+                    durationSeconds: normalizedDurationSeconds,
+                    prompt: sentText,
+                    basePrompt: burstPrompt ? '' : pass === 1 ? userBasePrompt : stripContinuityAnchorClauses(modelPrompt),
+                    pass,
+                    exactText: Boolean(exactPromptOverride) || undefined,
+                    images: sentImagesFor(activeVideoModel),
+                }));
+                return video;
+            };
+            const renderVideoAttempt = async (modelPrompt: string, candidateMotionPrompt: string, activeVideoModel: FilmingVideoModel, sentText: string) => {
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
                 if (isRunwayVideoModel(activeVideoModel)) {
                     const startFrameAsReference = labelledImages[0]?.isStartFrame;
@@ -13583,7 +13783,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (activeVideoModel === 'grok-imagine-video') {
                     const publicImageUrl = referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined;
                     return generateVideoWithGrok({
-                        prompt: decorateShotPromptForModel(activeVideoModel, modelPrompt, { veoElementsHint, images: [] }),
+                        prompt: sentText,
                         duration: normalizedDurationSeconds,
                         aspectRatio: '16:9',
                         resolution: '720p',
@@ -13626,7 +13826,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 if (activeVideoModel.startsWith('veo-')) {
                     return generateVideoWithVeo(
-                        decorateShotPromptForModel(activeVideoModel, modelPrompt, { veoElementsHint, images: [] }),
+                        sentText,
                         (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                         '16:9',
                         referencePayload,
@@ -13851,7 +14051,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     }
                     return generateCatalogVideo(activeVideoModel, candidateMotionPrompt, {
                         image: referencePayload,
-                        endImage: endFramePayload,
+                        // Not uploaded at all when the model has no end-image field.
+                        endImage: catalogEntry.endField ? endFramePayload : undefined,
                         duration: normalizedDurationSeconds,
                         aspectRatio: pickCatalogAspect(catalogEntry, resolveFilmingDeliveryAspectRatio(filming) || resolveShotEffectiveAspectRatio(shot)),
                         audio: !burstPrompt,
@@ -13929,9 +14130,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const attemptsRun = await runFilmingAttempts<MediaItem, ShotContinuityReview>({
                 // The same text the Final prompt preview shows: base (refined or yours) after composition.
                 initialPrompt: originalMotionPrompt,
-                totalAttempts: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1,
-                preparePrompt: (prompt) => applyFilmingAspectRatioToPrompt(prompt, shot, filming),
-                render: renderVideoAttempt,
+                // A text edited in the review is sent exactly once: no continuity rewrite of it.
+                totalAttempts: shouldAutoRefineFilmingContinuity && !exactPromptOverride ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1,
+                preparePrompt: preparePassPrompt,
+                render: renderVideoAttemptAndRecord,
                 review: (video, prompt) => reviewVideoAttempt(video.url, prompt),
                 refine: (currentPrompt, review) => {
                     return refineFilmingPromptForContinuity({
@@ -14019,7 +14221,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 return withoutTasks.map((entry) => {
                     if (entry.shot !== holder) return entry;
                     // takesOf-based: keeps a shown take that is missing from videoVersions (upstream projects).
-                    const withTakes = withVideoVersions(entry, attemptedUrls, bestAttempt.video.url);
+                    const withVersions = withVideoVersions(entry, attemptedUrls, bestAttempt.video.url);
+                    // What each take sent stays with the take ("What was sent" under the video prompt).
+                    const withTakes = { ...withVersions, takeRecords: withTakeRecords(entry.takeRecords, [...sentByVideoUrl.entries()], takesOf(withVersions)) };
                     const drafts = newDrafts.filter((draft) => !(entry.runwayDrafts || []).some((known) => known.taskId === draft.taskId));
                     return drafts.length > 0 ? { ...withTakes, runwayDrafts: [...(entry.runwayDrafts || []), ...drafts] } : withTakes;
                 });
@@ -14482,11 +14686,28 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * out with their reason, a shot that fails does not stop the others, and the outcome is shown
      * (review 4, #17: the batch used the toolbar model for every check and stopped silently).
      */
-    const filmShotsInTurn = async (candidates: ShotPrompt[], loadingMessage: string, nothingReady: string) => {
+    /** review: a user click on Film all / Re-film: one summary to confirm first (agents skip it). */
+    const filmBatchRunning = useRef(false);
+    const filmShotsInTurn = async (candidates: ShotPrompt[], loadingMessage: string, nothingReady: string, opts: { review?: boolean } = {}) => {
+        // One batch at a time (a second Film all while one runs or waits for its review would pay twice).
+        if (filmBatchRunning.current) {
+            const message = 'Another batch is being filmed; wait for it to finish.';
+            setError(message);
+            return { generatedCount: 0, error: message };
+        }
+        filmBatchRunning.current = true;
+        try {
+            return await filmShotsInTurnNow(candidates, loadingMessage, nothingReady, opts);
+        } finally {
+            filmBatchRunning.current = false;
+        }
+    };
+    const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessage: string, nothingReady: string, opts: { review?: boolean }) => {
         const blocked = candidates.map((shot) => ({ shot, reason: shotFilmingBlocker(shot) })).filter((entry) => entry.reason);
         const filmable = candidates.filter((shot) => !blocked.some((entry) => entry.shot === shot));
         // A shot whose Runway take is paid but not collected is not filmed (and paid) again.
-        const { ready: readyShots, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(filmable);
+        const { ready: initiallyReady, waiting: uncollectedShots } = splitShotsWithUncollectedTakes(filmable);
+        let readyShots = initiallyReady;
         const notes = [
             ...blocked.map((entry) => `Shot ${formatShotLabel(entry.shot)}: ${entry.reason}.`),
             ...uncollectedShots.map((entry) => `Shot ${formatShotLabel(entry)}: a Runway take is paid for but not collected yet (use Collect on the shot).`),
@@ -14498,12 +14719,55 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return { generatedCount: 0, error: message };
         }
         if (skippedNote) pushUiStatus(skippedNote.trim());
+        if (opts.review && !skipFilmingReview) {
+            const lines = readyShots.map((shot) => {
+                const filming = resolveShotFilmingSettings(shot);
+                const model = filming.videoModel as FilmingVideoModel;
+                // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
+                const burst = Boolean(shot.burstFrame?.prompt?.trim());
+                const seconds = resolveVideoDurationSeconds(model, burst ? 5 : Number(filming.durationSeconds) || 5);
+                // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
+                const imageCount = isRunwayVideoModel(model)
+                    ? runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
+                        hasStart: Boolean(resolveShotStartFrameUrl(shot)),
+                        hasEnd: shotSendsEndFrame(shot, filming),
+                        referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
+                    })
+                    : 0;
+                return {
+                    shotLabel: `Shot ${formatShotLabel(shot)}`,
+                    modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
+                    durationSeconds: seconds,
+                    credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
+                };
+            });
+            const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
+            const summary = filmingBatchSummary(lines, extraPasses);
+            if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Context memory may add reference images at film time (Runway models that bill per image cost more then).';
+            if (!await askFilmingBatchReview(summary)) {
+                pushUiStatus('Filming cancelled, no video was rendered.');
+                return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };
+            }
+            // While the summary was open a shot may have been filmed or started: it is not filmed again.
+            const stillReady = shotsStillReady(readyShots, latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber))
+                .filter((shot) => !hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shot.shot) ?? shot));
+            if (stillReady.length < readyShots.length) {
+                pushUiStatus(`${readyShots.length - stillReady.length} shot${readyShots.length - stillReady.length === 1 ? ' was' : 's were'} filmed or started while the summary was open; not filmed again.`);
+            }
+            readyShots = stillReady;
+            if (readyShots.length === 0) return { generatedCount: 0 };
+        }
 
         setIsLoading(loadingMessage);
         let generatedCount = 0;
         let failures: string[] = [];
         try {
-            ({ generatedCount, failures } = await runFilmBatch(readyShots, (shot) => handleGenerateShotVideo(shot.shot), formatShotLabel,
+            // Checked again right before each shot: one filmed meanwhile (by an agent or a click) is not paid twice.
+            ({ generatedCount, failures } = await runFilmBatch(readyShots, async (shot) => {
+                const [stillReady] = shotsStillReady([shot], latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber));
+                if (!stillReady) throw new Error('filmed or being filmed elsewhere while the batch ran; not filmed again.');
+                return handleGenerateShotVideo(shot.shot);
+            }, formatShotLabel,
                 (shot, e) => console.error(`Filming shot ${shot.shot} failed`, e)));
         } finally {
             setIsLoading(false);
@@ -14516,7 +14780,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return { generatedCount };
     };
 
-    const handleGenerateAllVideos = async (shots?: ShotPrompt[]) => {
+    const handleGenerateAllVideos = async (shots?: ShotPrompt[], opts: { review?: boolean } = {}) => {
         const sourceShots = shots ?? shotPrompts;
         if (sourceShots.length === 0) {
             const message = 'No shots match the selected director persona.';
@@ -14529,10 +14793,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setError(message);
             return { generatedCount: 0, error: message };
         }
-        return filmShotsInTurn(unfilmedShots, 'Production in progress... Filming scenes sequentially.', 'Nothing to film.');
+        return filmShotsInTurn(unfilmedShots, 'Production in progress... Filming scenes sequentially.', 'Nothing to film.', opts);
     };
 
-    const handleRefilmContinuityPriorityShots = async (shots?: ShotPrompt[]) => {
+    const handleRefilmContinuityPriorityShots = async (shots?: ShotPrompt[], opts: { review?: boolean } = {}) => {
         const sourceShots = shots ?? continuityPriorityQueue;
         const candidates = sourceShots.filter((shot) => shot.continuityReview && shot.continuityReview.status !== 'aligned');
         if (candidates.length === 0) {
@@ -14540,7 +14804,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setError(message);
             return { generatedCount: 0, error: message };
         }
-        return filmShotsInTurn(candidates, `Re-filming ${candidates.length} continuity-priority shots...`, 'No continuity-priority shots are ready for re-filming.');
+        return filmShotsInTurn(candidates, `Re-filming ${candidates.length} continuity-priority shots...`, 'No continuity-priority shots are ready for re-filming.', opts);
     };
 
     const handleExportRoughCut = () => {
@@ -18942,7 +19206,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         analysisReady={apiKeyReady}
                                         canFilm={canGenerateFilming}
                                         onSave={saveShotBurstFrame}
-                                        onFilm={(shotNumber) => { void handleGenerateShotVideo(shotNumber, { confirmUncollected: true }).catch((filmError) => reportFilmError(shotNumber, filmError)); }}
+                                        onFilm={(shotNumber) => { void handleGenerateShotVideo(shotNumber, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shotNumber, filmError)); }}
                                         onPickImageModel={() => setVideoModel('seedance-2.5-i2v-fal')}
                                         onClose={() => setBurstShotNumber(null)}
                                     />
@@ -20486,7 +20750,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <div className="phase-bar__actions">
                                         {canGenerateFilming && (
                                             <button
-                                                onClick={() => handleGenerateAllVideos(filmingVisibleShots)}
+                                                onClick={() => handleGenerateAllVideos(filmingVisibleShots, { review: true })}
                                                 disabled={filmingVisibleShots.filter(s => {
                                                     const hasAudio = !requiresShotAudio || Boolean(s.voiceoverUrl);
                                                     const hasMotionRef = videoModel !== 'kling-v2.6-motion-control'
@@ -20844,9 +21108,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 />
                                                 Self-refine filmed continuity
                                             </label>
+                                            <label className="inline-flex items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-100" title="Before a paid render, show the model, the final text, every image and the cost, and let you edit or cancel.">
+                                                <input
+                                                    type="checkbox"
+                                                    data-testid="filming-review-toggle"
+                                                    checked={!skipFilmingReview}
+                                                    onChange={(e) => setSkipFilmingReview(!e.target.checked)}
+                                                    className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
+                                                />
+                                                Review before filming
+                                            </label>
                                             <span className="text-[10px] text-gray-400">
                                                 {isGeminiEmbedding2Configured()
-                                                    ? 'Ranks start frame, prior shots, motion refs, research and moodboard before render. Optional self-refine retries drifted renders up to two extra passes and keeps the best take.'
+                                                    ? 'Ranks start frame, prior shots, motion refs, research and moodboard before render. Self-refine (off by default) films up to two extra paid takes when a take drifts, and keeps the best one.'
                                                     : 'Add a Gemini API key in Settings to enable multimodal filming context.'}
                                             </span>
                                         </div>
@@ -20870,6 +21144,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             <button
                                                 onClick={() => handleRefilmContinuityPriorityShots(
                                                     filmingVisibleShots.filter((shot) => continuityPriorityRankMap.has(shot.shot)),
+                                                    { review: true },
                                                 )}
                                                 disabled={!filmingVisibleShots.some((shot) => continuityPriorityRankMap.has(shot.shot))}
                                                 className="app-button app-secondary"
@@ -21069,6 +21344,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 <PromptPreview modelId={videoModel} modelLabel={FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label} prompt={shot.filmingContinuityRefinedPrompt || shot.motionPrompt || ''} kind="video" aspectRatio={referenceAspectRatio} hasReferences={Boolean(shot.imageUrl || shot.startFrameUrl)} durationSeconds={resolveShotFilmingSettings(shot).durationSeconds} emptyHint="The video prompt is written automatically when you film this shot; Generate above writes it now." />
                                                                             <VideoPromptHints prompt={shot.motionPrompt || ''} testId={`filming.shot-${shot.shot}.video-hints`}
                                                                                 context={{ hasDialogue: Boolean(shot.voiceoverText?.trim()), characters: alignShotToConcept(shot, references).characters.length, durationSeconds: Number(resolveShotFilmingSettings(shot).durationSeconds) || undefined }} />
+                                                                            <TakeSentDetails record={takeRecordFor(shot.takeRecords, shot.videoUrl)} currentPrompt={shot.motionPrompt || ''}
+                                                                                testId={`filming.shot-${shot.shot}.sent`}
+                                                                                onReuse={(text) => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
+                                                                                    ...s,
+                                                                                    motionPrompt: text,
+                                                                                    filmingContinuityRefinedPrompt: undefined,
+                                                                                    filmingContinuityRefinementSummary: undefined,
+                                                                                    filmingContinuityRefinementPasses: undefined,
+                                                                                    continuityReview: undefined,
+                                                                                } : s))} />
                                                                             {shot.motionPromptIsGenerating && (
                                                                                 <div className="text-[10px] text-amber-300">Generating video prompt...</div>
                                                                             )}
@@ -21536,7 +21821,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         )}
                                                                         {canGenerateFilming && (
                                                                             <button
-                                                                                onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
+                                                                                onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
                                                                                 disabled={!isReadyToFilm || shot.isFilming}
                                                                                 className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                                                             >
@@ -21564,7 +21849,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         ) : (
                                                                             canGenerateFilming ? (
                                                                                 <button
-                                                                                    onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
+                                                                                    onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
                                                                                     disabled={!isReadyToFilm}
                                                                                     className="group flex flex-col items-center gap-2 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                                                                 >
@@ -21633,7 +21918,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
                                                         onRefinePrompt={canGenerateFilming ? (kind, instruction) => handleRefineShotPrompt(advancedShot.shot, kind, instruction) : undefined}
                                                         promptHintContext={{ hasDialogue: Boolean(advancedShot.voiceoverText?.trim()), characters: alignShotToConcept(advancedShot, references).characters.length, durationSeconds: Number(resolveShotFilmingSettings(advancedShot).durationSeconds) || undefined }}
-                                                        onFilm={() => { void handleGenerateShotVideo(advancedShot.shot, { confirmUncollected: true }).catch((filmError) => reportFilmError(advancedShot.shot, filmError)); }}
+                                                        onFilm={() => { void handleGenerateShotVideo(advancedShot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(advancedShot.shot, filmError)); }}
                                                         voiceLabel={resolveShotVoiceoverVoice(advancedShot) ? describeVoice(resolveShotVoiceoverVoice(advancedShot)) : 'ElevenLabs default voice'}
                                                         draft={(() => { const take = shotDraftTake(advancedShot); return take ? { state: take.state, onUpscale: () => { void handleUpscaleShotDraft(advancedShot.shot); } } : undefined; })()}
                                                         onClose={() => setAdvancedShotNumber(null)}
@@ -21751,7 +22036,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </button>
                                         {canGenerateFilming && (
                                             <button
-                                                onClick={() => handleRefilmContinuityPriorityShots()}
+                                                onClick={() => handleRefilmContinuityPriorityShots(undefined, { review: true })}
                                                 disabled={continuityPriorityQueue.length === 0}
                                                 className="app-button app-secondary"
                                             >
@@ -22167,6 +22452,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     systemInstruction={directorLiveSystemInstruction}
                 />
             )}
+            {filmingReview && <FilmingReviewPanel key={filmingReview.key} request={filmingReview.request} onDecide={filmingReview.resolve} />}
+            {filmingBatchReview && <FilmingBatchReviewPanel key={filmingBatchReview.key} summary={filmingBatchReview.summary} onDecide={filmingBatchReview.resolve} />}
         </div>
     );
 };

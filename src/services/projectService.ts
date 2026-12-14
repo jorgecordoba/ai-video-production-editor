@@ -31,6 +31,7 @@ import type {
   SceneWallState,
 } from '../types';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
+import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
 import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 
 type ProjectSnapshot = {
@@ -1414,6 +1415,12 @@ export const saveProjectToFolder = async (
         delete record.selectedPendingVideoUrl;
       }
       if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
+      // What each take sent: keyed by the take's file once it is saved (filmingReview.ts).
+      if (record.takeRecords) {
+        const takeRecords = takeRecordsForSave(record.takeRecords, savedTakePathByUrl);
+        if (takeRecords) record.takeRecords = takeRecords;
+        else delete record.takeRecords;
+      }
 
       if (voiceoverUrl) {
         const path = await storeFile(voiceoverUrl, (mime) => {
@@ -1823,6 +1830,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           startFrameUrl: resolveAssetUrl(shot.startFramePath || null) || undefined,
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
           runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => resolveAssetUrl(path)),
+          takeRecords: takeRecordsFromSave(shot.takeRecords, (path) => resolveAssetUrl(path)),
           // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
           // Pending takes (unreadable at save time) go back to their places and are retried on save.
           ...loadShotTakes(shot, resolveAssetUrl),
