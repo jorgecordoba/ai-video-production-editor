@@ -23,6 +23,7 @@ import { filmingResultHolder } from '../utils/shotActivityFlags';
 import { addRunwayPendingTask, applyCollectedRunwayTask, deliverRunwayResult, draftEnhancePending, hasUncollectedRunwayTake, removeRunwayPendingTask, replacedShotRisks, replacedShotsBusyMessage, replacedShotsPendingWarning, runwayTasksInFlight, splitShotsWithUncollectedTakes, trackRunwayTask } from '../utils/runwayPendingTasks';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { ShotAdvancedWindow } from '../components/filming/ShotAdvancedWindow';
+import { PromptRefiner, VideoPromptHints } from '../components/filming/PromptRefiner';
 import { VideoModelPicker } from '../components/filming/VideoModelPicker';
 import { ModelPicker } from '../components/ModelPicker';
 import { HostGroupedSelect } from '../components/HostGroupedSelect';
@@ -46,6 +47,7 @@ import {
     generateShotImagePrompts,
     generateExtraShotPrompt,
     generateMotionPromptForShot,
+    refineShotPrompt,
     generateVideoWithVeo,
     analyzeScriptForReferences,
     generateImageWithImagen,
@@ -7004,8 +7006,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const buildShotVideoPromptContext = (shot: ShotPrompt, settings: FilmingModelSettings = resolveShotFilmingSettings(shot)): ShotVideoPromptRequest => {
         const videoModel = settings.videoModel as FilmingVideoModel;
         const videoDurationSeconds = settings.durationSeconds;
-        const castRefs = (shot.characters || [])
-            .map((name) => references.find((ref) => ref.type === 'character' && matchesRefName(ref.name, name)))
+        // The shot's cast as Filming sends it (cast list, or names in the shot's own text).
+        const castRefs = alignShotToConcept(shot, references).characters
+            .map((name) => findRefByName(references, name, (ref) => ref.type === 'character'))
             .filter((ref): ref is ReferenceItem => Boolean(ref));
         const speaker = shot.voiceCharacterId ? references.find((ref) => ref.id === shot.voiceCharacterId)?.name : undefined;
         const describeShot = (entry: ShotPrompt) => {
@@ -7023,6 +7026,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return {
             shotNumber: shot.shot,
             description: [shot.description, shot.continuityRefinedPrompt].filter(Boolean).join('\n'),
+            framePrompt: shot.prompt?.trim() || undefined,
             modelLabel: videoModel,
             durationSeconds: resolveVideoDurationSeconds(videoModel, Number(videoDurationSeconds) || 5),
             aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
@@ -12725,6 +12729,51 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     // --- Filming Phase Logic ---
 
+    /**
+     * "Refine with AI" on a shot's video or frame prompt: a proposal from Gemini built from the
+     * current text, the user's instruction and the shot's facts. Nothing is saved here.
+     */
+    const handleRefineShotPrompt = async (shotNumber: number, kind: 'video' | 'frame', instruction: string): Promise<string> => {
+        const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
+        if (!shot) throw new Error(`Shot ${shotNumber} was not found.`);
+        const aligned = alignShotToConcept(shot, references);
+        const settings = resolveShotFilmingSettings(shot);
+        const camera = getCameraMovementPreset(shot.cameraMovementPreset);
+        const facts = [
+            shot.description?.trim() ? `Description: ${shot.description.trim()}` : '',
+            kind === 'video' && shot.prompt?.trim() ? `Frame prompt (the first frame): ${shot.prompt.trim()}` : '',
+            `Cast: ${aligned.characters.length ? aligned.characters.join(', ') : 'nobody (no people in this shot)'}`,
+            aligned.environment ? `Location: ${aligned.environment}` : '',
+            (aligned.products || []).length ? `Props: ${(aligned.products || []).join(', ')}` : '',
+            camera?.prompt && kind === 'video' ? `Camera move chosen: ${camera.prompt}` : '',
+            shot.voiceoverText?.trim() ? `Dialogue: "${shot.voiceoverText.trim()}"` : '',
+            kind === 'video' ? `Video model: ${settings.videoModel}, ${resolveVideoDurationSeconds(settings.videoModel as FilmingVideoModel, Number(settings.durationSeconds) || 5)} s` : '',
+            kind === 'frame' ? `Visual style: ${buildShotStylePrompt(shot) || 'project style'}` : '',
+        ].filter(Boolean).join('\n');
+        const current = kind === 'video' ? stripContinuityAnchorClauses(shot.motionPrompt || '') : shot.prompt || '';
+        return refineShotPrompt({ kind, current, instruction, shot: facts });
+    };
+    /** Accepting a refined video prompt replaces the user's text and drops the continuity rewrite. */
+    const acceptShotVideoPrompt = (shotNumber: number, text: string) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? {
+        ...entry,
+        motionPrompt: text,
+        filmingContinuityRefinedPrompt: undefined,
+        filmingContinuityRefinementSummary: undefined,
+        filmingContinuityRefinementPasses: undefined,
+        continuityReview: undefined,
+    } : entry)));
+    /** Accepting a refined frame prompt is the same as typing it into the field. */
+    const acceptShotFramePrompt = (shotNumber: number, text: string) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? {
+        ...entry,
+        prompt: text,
+        continuityRefinedPrompt: undefined,
+        continuityRefinementSummary: undefined,
+        continuityRefinementPasses: undefined,
+        continuityReview: undefined,
+    } : entry)));
+    /** The latest shot list, for async handlers that must see edits made while they waited. */
+    const latestShotPromptsRef = useRef(shotPrompts);
+    latestShotPromptsRef.current = shotPrompts;
     const handleGenerateMotionPrompt = async (shotNumber: number) => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return;
@@ -12738,14 +12787,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 buildFilmingAspectRatioGuidance(shot),
                 buildShotVideoPromptContext(shot),
             );
-            const movementPreset = getCameraMovementPreset(shot.cameraMovementPreset);
-            // A block-structured prompt already carries camera and framing.
-            let finalPrompt = motionPrompt.trim();
-            if (!isStructuredShotPrompt(finalPrompt)) {
-                finalPrompt = applyCameraMovementToPrompt(finalPrompt, movementPreset?.prompt || '');
-                finalPrompt = applyFilmingAspectRatioToPrompt(finalPrompt, shot);
-            }
-            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
+            // Saved as written: the camera move and framing are added at film time (see Final prompt).
+            const finalPrompt = motionPrompt.trim();
+            // Typed or accepted something while Gemini was writing: that text wins.
+            const editedMeanwhile = (latestShotPromptsRef.current.find((s) => s.shot === shotNumber)?.motionPrompt || '') !== (shot.motionPrompt || '');
+            setShotPrompts(prev => prev.map(s => {
+                if (s.shot !== shotNumber) return s;
+                if ((s.motionPrompt || '') !== (shot.motionPrompt || '')) {
+                    return { ...s, motionPromptIsGenerating: false };
+                }
+                return {
                 ...s,
                 motionPrompt: finalPrompt,
                 motionPromptIsGenerating: false,
@@ -12753,7 +12804,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 filmingContinuityRefinementSummary: undefined,
                 filmingContinuityRefinementPasses: undefined,
                 continuityReview: undefined,
-            } : s));
+                };
+            }));
+            if (editedMeanwhile) pushUiStatus(`Shot ${formatShotLabel(shot)}: you changed the video prompt while it was being generated, so your text was kept.`);
         } catch (e) {
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, motionPromptIsGenerating: false } : s));
             handleError(e);
@@ -13194,7 +13247,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         let prompt = basePrompt;
         const structuredPrompt = isStructuredShotPrompt(prompt);
         const movementPreset = getCameraMovementPreset(shot.cameraMovementPreset);
-        if (movementPreset?.prompt && !structuredPrompt) prompt = applyCameraMovementToPrompt(prompt, movementPreset.prompt);
+        // The chosen move is a trailing line, also on block-structured prompts (it is not saved into the user's text).
+        if (movementPreset?.prompt) prompt = applyCameraMovementToPrompt(prompt, movementPreset.prompt);
         if (shotSendsEndFrame(shot, settings)) {
             prompt = structuredPrompt
                 ? `${prompt}\nThe end frame reference image is the final frame; match its composition.`
@@ -13232,16 +13286,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     /** Pick a camera movement preset for a shot; its move is written into the motion prompt. */
     const applyShotCameraPreset = (shotNumber: number, presetId: string) => {
-        const preset = getCameraMovementPreset(presetId);
+        // The move is added to the prompt at film time (Final prompt); the user's text is not edited.
         setShotPrompts(prev => prev.map(s => {
             if (s.shot !== shotNumber) return s;
-            const nextPrompt = preset?.prompt
-                ? applyCameraMovementToPrompt(s.motionPrompt || '', preset.prompt)
-                : s.motionPrompt || '';
             return {
                 ...s,
                 cameraMovementPreset: presetId,
-                motionPrompt: nextPrompt,
                 filmingContinuityRefinedPrompt: undefined,
                 filmingContinuityRefinementSummary: undefined,
                 filmingContinuityRefinementPasses: undefined,
@@ -13359,6 +13409,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const previousShot = previousShotMap.get(shotNumber) || null;
 
             // Older versions saved the composed prompt back, so strip a stale "Continuity anchors" clause.
+            let autoGeneratedPrompt = '';
             let motionPrompt = burstPrompt || stripContinuityAnchorClauses(shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim() || '');
             if (!motionPrompt) {
                 motionPrompt = await generateMotionPromptForShot(
@@ -13371,7 +13422,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 );
                 motionPrompt = motionPrompt.trim();
                 const autoMotionPrompt = motionPrompt;
-                setShotPrompts((prev) => prev.map((s) => s.shot === shotNumber ? { ...s, motionPrompt: autoMotionPrompt } : s));
+                autoGeneratedPrompt = motionPrompt;
+                // Saved only into a field that is still empty (the user may have typed meanwhile).
+                setShotPrompts((prev) => prev.map((s) => s.shot === shotNumber && !s.motionPrompt?.trim() ? { ...s, motionPrompt: autoMotionPrompt } : s));
             }
             // Block-structured prompts (acting task, final frame) go out as written: no appended
             // clauses, no per-model reshuffling, and no write-back that would stack additions.
@@ -13874,7 +13927,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             // Every pass is paid: passes rendered before a later one fails still go to the shot.
             const attemptsRun = await runFilmingAttempts<MediaItem, ShotContinuityReview>({
-                initialPrompt: burstPrompt ? originalMotionPrompt : (stripContinuityAnchorClauses(shot.filmingContinuityRefinedPrompt?.trim() || '') || originalMotionPrompt),
+                // The same text the Final prompt preview shows: base (refined or yours) after composition.
+                initialPrompt: originalMotionPrompt,
                 totalAttempts: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1,
                 preparePrompt: (prompt) => applyFilmingAspectRatioToPrompt(prompt, shot, filming),
                 render: renderVideoAttempt,
@@ -13974,11 +14028,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const withVideo = prev.map((entry) => {
                     if (entry.shot !== shotNumber) return entry;
                     const cleanedNotes = (entry.analysisNotes || []).filter((item) => !item.startsWith('Filming Continuity Auto-Refine'));
+                    // The user changed the video prompt or the camera move while this take rendered: a
+                    // rewrite of the old text must not come back ahead of the new one.
+                    const promptChanged = (entry.motionPrompt || '') !== (shot.motionPrompt || '') && !(autoGeneratedPrompt && entry.motionPrompt === autoGeneratedPrompt);
+                    if (promptChanged || (entry.cameraMovementPreset || '') !== (shot.cameraMovementPreset || '')) {
+                        return { ...entry, isFilming: false };
+                    }
                     return {
                         // The shot's video prompt stays what the user wrote; only a continuity rewrite is kept, apart.
                         ...entry,
                         isFilming: false,
-                        filmingContinuityRefinedPrompt: bestAttempt.promptText !== originalMotionPrompt ? stripContinuityAnchorClauses(bestAttempt.promptText) : undefined,
+                        // Only a pass after a continuity rewrite saves a new rewrite; pass 1 keeps the one in use.
+                        filmingContinuityRefinedPrompt: bestAttemptIndex > 0 ? stripContinuityAnchorClauses(bestAttempt.promptText) : entry.filmingContinuityRefinedPrompt,
                         filmingContinuityRefinementSummary: refinementSummary || undefined,
                         filmingContinuityRefinementPasses: attemptResults.length,
                         analysisNotes: refinementSummary
@@ -20952,7 +21013,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     )}
                                                                     <div className="bg-gray-900/60 border border-gray-700/60 rounded-lg p-3 space-y-3">
                                                                         <div className="space-y-1">
-                                                                            <span className="text-[10px] uppercase tracking-wider text-gray-500">Prompt</span>
+                                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                <span className="text-[10px] uppercase tracking-wider text-gray-500" title="Used to generate the storyboard image. Filming does not send it; Generate reads it when writing the video prompt.">Frame prompt (storyboard image)</span>
+                                                                                <PromptRefiner testId={`filming.shot-${shot.shot}.frame-refine`} current={shot.prompt || ''} disabled={!canGenerateFilming}
+                                                                                    onRefine={(instruction) => handleRefineShotPrompt(shot.shot, 'frame', instruction)}
+                                                                                    onAccept={(text) => acceptShotFramePrompt(shot.shot, text)} />
+                                                                            </div>
                                                                             <textarea
                                                                                 value={shot.prompt}
                                                                                 onChange={(e) => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
@@ -20968,16 +21034,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             />
                                                                         </div>
                                                                         <div className="space-y-2">
-                                                                            <div className="flex items-center justify-between">
-                                                                                <span className="text-[10px] uppercase tracking-wider text-gray-500">Motion Prompt</span>
+                                                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                                                                <span className="text-[10px] uppercase tracking-wider text-gray-500" title="What the video model reads. Filming adds the camera move, style and framing shown in the Advanced window's Final prompt; your text is not changed.">Video prompt</span>
                                                                                 {canGenerateFilming && (
-                                                                                    <button
-                                                                                        onClick={() => handleGenerateMotionPrompt(shot.shot)}
-                                                                                        disabled={shot.motionPromptIsGenerating}
-                                                                                        className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold disabled:text-gray-500"
-                                                                                    >
-                                                                                        {shot.motionPrompt ? 'Regenerate' : 'Generate'}
-                                                                                    </button>
+                                                                                    <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+                                                                                        <PromptRefiner testId={`filming.shot-${shot.shot}.video-refine`} current={shot.motionPrompt || ''}
+                                                                                            onRefine={(instruction) => handleRefineShotPrompt(shot.shot, 'video', instruction)}
+                                                                                            onAccept={(text) => acceptShotVideoPrompt(shot.shot, text)} />
+                                                                                        <button
+                                                                                            onClick={() => handleGenerateMotionPrompt(shot.shot)}
+                                                                                            disabled={shot.motionPromptIsGenerating}
+                                                                                            title="Write a new video prompt with Gemini from the description, the frame prompt, the cast and the scene"
+                                                                                            className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold disabled:text-gray-500"
+                                                                                        >
+                                                                                            {shot.motionPrompt ? 'Regenerate' : 'Generate'}
+                                                                                        </button>
+                                                                                    </div>
                                                                                 )}
                                                                             </div>
                                                                             <textarea
@@ -20990,13 +21062,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     filmingContinuityRefinementPasses: undefined,
                                                                                     continuityReview: undefined,
                                                                                 } : s))}
-                                                                                placeholder="Edit or generate a motion prompt..."
-                                                                                rows={2}
+                                                                                placeholder="Describe the motion and action, or press Generate…"
+                                                                                rows={3}
                                                                                 className="w-full bg-gray-900 text-white text-xs p-2 rounded border border-gray-700 focus:border-indigo-500"
                                                                             />
-                                                                                <PromptPreview modelId={videoModel} modelLabel={FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label} prompt={shot.filmingContinuityRefinedPrompt || shot.motionPrompt || ''} kind="video" aspectRatio={referenceAspectRatio} hasReferences={Boolean(shot.imageUrl || shot.startFrameUrl)} durationSeconds={videoDurationSeconds} emptyHint="The motion prompt is written automatically when you film this shot; Generate above writes it now." />
+                                                                                <PromptPreview modelId={videoModel} modelLabel={FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label} prompt={shot.filmingContinuityRefinedPrompt || shot.motionPrompt || ''} kind="video" aspectRatio={referenceAspectRatio} hasReferences={Boolean(shot.imageUrl || shot.startFrameUrl)} durationSeconds={resolveShotFilmingSettings(shot).durationSeconds} emptyHint="The video prompt is written automatically when you film this shot; Generate above writes it now." />
+                                                                            <VideoPromptHints prompt={shot.motionPrompt || ''} testId={`filming.shot-${shot.shot}.video-hints`}
+                                                                                context={{ hasDialogue: Boolean(shot.voiceoverText?.trim()), characters: alignShotToConcept(shot, references).characters.length, durationSeconds: Number(resolveShotFilmingSettings(shot).durationSeconds) || undefined }} />
                                                                             {shot.motionPromptIsGenerating && (
-                                                                                <div className="text-[10px] text-amber-300">Generating motion prompt...</div>
+                                                                                <div className="text-[10px] text-amber-300">Generating video prompt...</div>
                                                                             )}
                                                                         </div>
                                                                         <div className="space-y-1">
@@ -21557,6 +21631,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
+                                                        onRefinePrompt={canGenerateFilming ? (kind, instruction) => handleRefineShotPrompt(advancedShot.shot, kind, instruction) : undefined}
+                                                        promptHintContext={{ hasDialogue: Boolean(advancedShot.voiceoverText?.trim()), characters: alignShotToConcept(advancedShot, references).characters.length, durationSeconds: Number(resolveShotFilmingSettings(advancedShot).durationSeconds) || undefined }}
                                                         onFilm={() => { void handleGenerateShotVideo(advancedShot.shot, { confirmUncollected: true }).catch((filmError) => reportFilmError(advancedShot.shot, filmError)); }}
                                                         voiceLabel={resolveShotVoiceoverVoice(advancedShot) ? describeVoice(resolveShotVoiceoverVoice(advancedShot)) : 'ElevenLabs default voice'}
                                                         draft={(() => { const take = shotDraftTake(advancedShot); return take ? { state: take.state, onUpscale: () => { void handleUpscaleShotDraft(advancedShot.shot); } } : undefined; })()}

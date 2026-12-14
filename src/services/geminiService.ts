@@ -1,6 +1,6 @@
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
-import { SHOT_VIDEO_PROMPT_GUIDE, buildShotVideoPromptRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
+import { FRAME_PROMPT_REFINE_GUIDE, SHOT_VIDEO_PROMPT_GUIDE, VIDEO_PROMPT_REFINE_GUIDE, buildPromptRefineRequest, buildShotVideoPromptRequest, cleanRefinedPrompt, type PromptRefineRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
 import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
@@ -3776,6 +3776,25 @@ export const generateMotionPromptForShot = async (
         contents: content,
     })));
     return response.text;
+};
+
+/**
+ * Rewrites a shot's video or frame prompt with the user's instruction. Returns a proposal only;
+ * the caller decides whether it replaces the prompt.
+ */
+export const refineShotPrompt = async (request: PromptRefineRequest): Promise<string> => {
+    const system = request.kind === 'video' ? VIDEO_PROMPT_REFINE_GUIDE : FRAME_PROMPT_REFINE_GUIDE;
+    const userText = buildPromptRefineRequest(request);
+    if (shouldUseReplicateForGoogleModels()) {
+        return cleanRefinedPrompt(await generateTextWithGemini3ProReplicate(`${system}\n\n---\n\n${userText}`));
+    }
+    const ai = getAiClient();
+    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Refine prompt', {
+        model: GEMINI_TEXT_MODEL_PRO,
+        contents: userText,
+        config: { systemInstruction: system },
+    })));
+    return cleanRefinedPrompt(response.text);
 };
 
 export const getAudioSuggestions = async (timelineClips: any[], mediaItems: MediaItem[]): Promise<string> => {

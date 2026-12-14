@@ -134,6 +134,8 @@ export type ShotVideoPromptCharacter = {
 export type ShotVideoPromptRequest = {
   shotNumber: number;
   description: string;
+  /** The shot's frame prompt (what the storyboard image shows): the opening picture of the clip. */
+  framePrompt?: string;
   modelLabel?: string;
   durationSeconds?: number;
   aspectRatio?: string;
@@ -165,6 +167,7 @@ export const buildShotVideoPromptRequest = (req: ShotVideoPromptRequest) => [
   ].filter(Boolean).join(', ')}.`,
   req.mode !== 'text-to-video' ? 'The storyboard frame of this shot is the first frame; describe motion from it, keep its composition and identities.' : '',
   block('Shot', req.description),
+  block('Storyboard frame prompt (what the first frame shows)', req.framePrompt),
   block('Reference images, in order', (req.references || []).map((name, index) => `Image ${index + 1}: ${name}`).join('\n')),
   block('Characters in this shot', (req.characters || []).map((c) => [
     `- ${c.name}${c.look ? `: ${c.look}` : ''}`,
@@ -184,3 +187,45 @@ export const buildShotVideoPromptRequest = (req: ShotVideoPromptRequest) => [
   req.script ? block('Script', req.script.length > 12000 ? `${req.script.slice(0, 12000)}…` : req.script) : '',
   'Return only the prompt text, with the block labels, nothing before or after it.',
 ].filter(Boolean).join('\n\n');
+
+/** Rules for rewriting an existing prompt with a short instruction from the user. */
+const REFINE_RULES = `You are refining a prompt the user wrote. Apply the user's instruction and keep everything else: same subject, people, place, action and block labels unless the instruction changes them. Do not add people, objects or places the shot does not have. Return only the new prompt text, nothing before or after it.`;
+
+export const FRAME_PROMPT_REFINE_GUIDE = `You write one still-image prompt for a film storyboard frame: who and what is in the frame, where, the pose and moment, the framing and the light. Concrete, visible facts in plain prose; no camera brands, no film stocks, no director names, no aspect-ratio wording.\n\n${REFINE_RULES}`;
+
+export const VIDEO_PROMPT_REFINE_GUIDE = `${SHOT_VIDEO_PROMPT_GUIDE}\n\n${REFINE_RULES}`;
+
+export type PromptRefineRequest = {
+  kind: 'video' | 'frame';
+  /** The prompt as it is now (may be empty: then a new one is written). */
+  current: string;
+  /** What the user wants changed ("slower, handheld, no dialogue"). */
+  instruction: string;
+  /** The shot: description, cast, location, camera move, model and duration. */
+  shot: string;
+};
+
+export const MAX_REFINE_INSTRUCTION = 1000;
+const MAX_REFINE_PROMPT = 8000;
+const MAX_REFINE_SHOT = 4000;
+const capText = (value: string, max: number) => (value.length > max ? `${value.slice(0, max)}…` : value);
+
+/** The user message for refining a shot's video or frame prompt (long texts are capped). */
+export const buildPromptRefineRequest = (req: PromptRefineRequest) => [
+  req.kind === 'video' ? 'Refine the VIDEO prompt of this shot (what the video model reads).' : 'Refine the FRAME prompt of this shot (the storyboard still image).',
+  block('Instruction from the user', capText(req.instruction, MAX_REFINE_INSTRUCTION)),
+  req.current.trim()
+    ? block('Current prompt', capText(req.current, MAX_REFINE_PROMPT))
+    : 'There is no prompt yet: write one for this shot that follows the instruction.',
+  block('The shot (facts to respect)', capText(req.shot, MAX_REFINE_SHOT)),
+  'Return only the prompt text.',
+].filter(Boolean).join('\n\n');
+
+/** Model output → prompt text: no code fences, no "Prompt:" label, no surrounding quotes. */
+export const cleanRefinedPrompt = (text: string | null | undefined) => {
+  let value = String(text || '').trim();
+  value = value.replace(/^```[a-z]*\s*\n?/i, '').replace(/\n?```\s*$/, '').trim();
+  value = value.replace(/^(?:(?:refined|new|improved|final|video|frame)\s+)*prompt\s*:\s*/i, '').trim();
+  if (/^".*"$/s.test(value) && !value.slice(1, -1).includes('"')) value = value.slice(1, -1).trim();
+  return value;
+};

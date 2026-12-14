@@ -75,3 +75,36 @@ test('request lists references as Image N and keeps settings out of prose', asyn
   assert.match(text, /Mara: "Take it\."/);
   assert.match(text, /wants: make him stay/);
 });
+
+test('the frame prompt reaches the video prompt request', async () => {
+  const { buildShotVideoPromptRequest } = await import('./shotVideoPrompt.ts');
+  const text = buildShotVideoPromptRequest({ shotNumber: 3, description: 'Mara waits.', framePrompt: 'Close-up of Mara under a red umbrella, rain on the pier.' });
+  assert.match(text, /Storyboard frame prompt \(what the first frame shows\):\nClose-up of Mara under a red umbrella/);
+  assert.doesNotMatch(buildShotVideoPromptRequest({ shotNumber: 3, description: 'Mara waits.' }), /Storyboard frame prompt/);
+});
+
+test('refine requests carry the instruction, the current prompt and the shot', async () => {
+  const { buildPromptRefineRequest, VIDEO_PROMPT_REFINE_GUIDE, FRAME_PROMPT_REFINE_GUIDE } = await import('./shotVideoPrompt.ts');
+  const video = buildPromptRefineRequest({ kind: 'video', current: 'Mara turns.', instruction: 'slower, handheld', shot: 'Cast: Mara Ellison' });
+  assert.match(video, /VIDEO prompt/);
+  assert.match(video, /Instruction from the user:\nslower, handheld/);
+  assert.match(video, /Current prompt:\nMara turns\./);
+  assert.match(video, /Cast: Mara Ellison/);
+  const empty = buildPromptRefineRequest({ kind: 'frame', current: '  ', instruction: 'wide shot', shot: 'Pier' });
+  assert.match(empty, /FRAME prompt/);
+  assert.match(empty, /There is no prompt yet/);
+  assert.match(VIDEO_PROMPT_REFINE_GUIDE, /Do not add people/);
+  assert.match(FRAME_PROMPT_REFINE_GUIDE, /Do not add people/);
+  const long = buildPromptRefineRequest({ kind: 'video', current: 'x'.repeat(20000), instruction: 'y'.repeat(5000), shot: 'z'.repeat(9000) });
+  assert.ok(long.length < 14000, 'long inputs are capped');
+});
+
+test('refined output is cleaned to the bare prompt', async () => {
+  const { cleanRefinedPrompt } = await import('./shotVideoPrompt.ts');
+  assert.equal(cleanRefinedPrompt('```text\nMara turns slowly.\n```'), 'Mara turns slowly.');
+  assert.equal(cleanRefinedPrompt('Prompt: Mara turns.'), 'Mara turns.');
+  assert.equal(cleanRefinedPrompt('Refined video prompt: Mara turns.'), 'Mara turns.');
+  assert.equal(cleanRefinedPrompt('"Mara turns."'), 'Mara turns.');
+  assert.equal(cleanRefinedPrompt('She says "go" and leaves.'), 'She says "go" and leaves.');
+  assert.equal(cleanRefinedPrompt(undefined), '');
+});

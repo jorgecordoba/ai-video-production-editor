@@ -6,6 +6,7 @@
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PromptRefiner, VideoPromptHints } from './PromptRefiner';
 import type { ShotPrompt } from '../../types';
 import {
   filmingModelFlags,
@@ -52,6 +53,10 @@ type Props = {
   onChange: (patch: Partial<ShotPrompt>) => void;
   onCameraPreset: (presetId: string) => void;
   onGenerateMotionPrompt?: () => void;
+  /** "Refine with AI": a proposal for the video or frame prompt (nothing is saved until Accept). */
+  onRefinePrompt?: (kind: 'video' | 'frame', instruction: string) => Promise<string>;
+  /** Cast size, dialogue and duration for the video prompt hints. */
+  promptHintContext?: { hasDialogue?: boolean; characters?: number; durationSeconds?: number };
   onFilm: () => void;
   /** The shown take is a Runway Seedance draft: its state and the upscale action. */
   draft?: { state: 'ready' | 'upscaling' | 'upscaled' | 'expired'; onUpscale: () => void };
@@ -190,7 +195,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   }, []);
 
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') props.onClose(); };
+    // An Escape already handled inside the window (the Refine with AI box) does not close it.
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) props.onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [props.onClose]);
@@ -295,23 +301,38 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
 
         {/* Prompts */}
         <section className={SECTION}>
-          <label className="block space-y-1">
-            <span className={LABEL}>Prompt</span>
-            <textarea className={`${INPUT} font-mono text-indigo-200`} rows={2} value={shot.prompt}
-              onChange={(event) => props.onChange({ prompt: event.target.value, continuityRefinedPrompt: undefined, continuityRefinementSummary: undefined, continuityRefinementPasses: undefined, continuityReview: undefined })} />
-          </label>
           <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className={LABEL}>Motion prompt</span>
-              {props.onGenerateMotionPrompt && (
-                <button type="button" className={LINK} disabled={shot.motionPromptIsGenerating} onClick={props.onGenerateMotionPrompt}>
-                  {shot.motionPromptIsGenerating ? 'Generating…' : shot.motionPrompt ? 'Regenerate' : 'Generate'}
-                </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={LABEL}>Frame prompt (storyboard image)</span>
+              {props.onRefinePrompt && (
+                <PromptRefiner testId="advanced-frame-refine" current={shot.prompt || ''} onRefine={(instruction) => props.onRefinePrompt!('frame', instruction)}
+                  onAccept={(text) => props.onChange({ prompt: text, continuityRefinedPrompt: undefined, continuityRefinementSummary: undefined, continuityRefinementPasses: undefined, continuityReview: undefined })} />
               )}
+            </div>
+            <textarea className={`${INPUT} font-mono text-indigo-200`} rows={2} data-testid="advanced-frame-prompt" value={shot.prompt}
+              onChange={(event) => props.onChange({ prompt: event.target.value, continuityRefinedPrompt: undefined, continuityRefinementSummary: undefined, continuityRefinementPasses: undefined, continuityReview: undefined })} />
+            <div className="text-[10px] text-gray-500">Generates the storyboard image. Not sent to the video model; Generate reads it when writing the video prompt.</div>
+          </div>
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className={LABEL}>Video prompt</span>
+              <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+                {props.onRefinePrompt && (
+                  <PromptRefiner testId="advanced-video-refine" current={shot.motionPrompt || ''} onRefine={(instruction) => props.onRefinePrompt!('video', instruction)}
+                    onAccept={(text) => props.onChange({ motionPrompt: text, filmingContinuityRefinedPrompt: undefined, filmingContinuityRefinementSummary: undefined, filmingContinuityRefinementPasses: undefined, continuityReview: undefined })} />
+                )}
+                {props.onGenerateMotionPrompt && (
+                  <button type="button" className={LINK} disabled={shot.motionPromptIsGenerating} onClick={props.onGenerateMotionPrompt}>
+                    {shot.motionPromptIsGenerating ? 'Generating…' : shot.motionPrompt ? 'Regenerate' : 'Generate'}
+                  </button>
+                )}
+              </div>
             </div>
             <textarea className={INPUT} rows={4} data-testid="advanced-motion-prompt" value={shot.motionPrompt || ''} placeholder="Written automatically when you film; Generate writes it now."
               onChange={(event) => props.onChange({ motionPrompt: event.target.value, filmingContinuityRefinedPrompt: undefined, filmingContinuityRefinementSummary: undefined, filmingContinuityRefinementPasses: undefined, continuityReview: undefined })} />
-            {shot.filmingContinuityRefinedPrompt && <div className="text-[10px] text-fuchsia-300">A continuity-refined prompt is in use; editing the motion prompt clears it.</div>}
+            <div className="text-[10px] text-gray-500">What the video model reads. Filming adds the camera move, style and framing (see Final prompt below); your text is not changed.</div>
+            <VideoPromptHints prompt={shot.motionPrompt || ''} context={props.promptHintContext} testId="advanced-video-hints" />
+            {shot.filmingContinuityRefinedPrompt && <div className="text-[10px] text-fuchsia-300">A continuity rewrite of this prompt is in use (see Final prompt); editing the video prompt clears it.</div>}
           </div>
           <label className="block space-y-1">
             <span className={LABEL}>Camera movement preset</span>
@@ -319,7 +340,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
               {props.cameraPresets.map((preset) => <option key={preset.id} value={preset.id}>{preset.label}</option>)}
             </select>
           </label>
-          {shot.burstFrame?.prompt?.trim() && <div className="text-[10px] text-amber-300">This shot has a Burst Frame prompt: Filming sends it verbatim instead of the motion prompt.</div>}
+          {shot.burstFrame?.prompt?.trim() && <div className="text-[10px] text-amber-300">This shot has a Burst Frame prompt: Filming sends it verbatim instead of the video prompt.</div>}
         </section>
 
         {/* Frames */}
@@ -415,7 +436,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
             <span className={LABEL}>Final prompt (read-only)</span>
             <button type="button" className={LINK} disabled={!props.preview.prompt} onClick={() => { void navigator.clipboard?.writeText(props.preview.prompt); setCopied(true); window.setTimeout(() => setCopied(false), 1200); }}>{copied ? 'Copied' : 'Copy'}</button>
           </div>
-          <textarea readOnly data-testid="advanced-final-prompt" className={`${INPUT} font-mono text-[11px] text-gray-200`} rows={8} value={props.preview.prompt || 'No motion prompt yet: Filming writes one when you film, or press Generate above.'} />
+          <textarea readOnly data-testid="advanced-final-prompt" className={`${INPUT} font-mono text-[11px] text-gray-200`} rows={8} value={props.preview.prompt || 'No video prompt yet: Filming writes one when you film, or press Generate above.'} />
           {props.previewNotes.map((note) => <div key={note} className="text-[10px] text-gray-500">{note}</div>)}
         </section>
       </div>

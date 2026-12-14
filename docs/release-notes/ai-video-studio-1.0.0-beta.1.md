@@ -98,7 +98,18 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
     "Hallway".
 - **Filming no longer rewrites the shot's video prompt.** The prompt the model gets (camera move,
   style, continuity anchors, per-model shaping) is built at film time. It is not saved over your
-  text. An old "Continuity anchors: …" sentence that earlier versions saved is ignored.
+  text: not by filming, not by Generate, not by the camera preset. An old "Continuity anchors: …"
+  sentence that earlier versions saved is ignored.
+- **Clear prompt fields.** "Frame prompt (storyboard image)" generates the storyboard still;
+  "Video prompt" is what the video model reads. Each has a line of help. Generate now also reads
+  the frame prompt and the shot's real cast when it writes the video prompt.
+- **Refine with AI** on both prompts (shot card and Advanced window): say what should change
+  ("slower, handheld, no dialogue") and Gemini proposes a new text. Nothing changes until you press
+  Accept; Discard drops it. If you edit the prompt while it is being refined or generated, your
+  text wins.
+- **Prompt hints** under the video prompt list the prompt guide's checks (final frame, mood words,
+  camera brands, timing).
+- A continuity-rewritten prompt is now sent exactly as the Final prompt preview shows it.
 
 ### Voices
 - **Character voices from ElevenLabs or Runway.** The new voice picker:
