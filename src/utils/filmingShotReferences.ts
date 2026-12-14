@@ -88,3 +88,10 @@ export const buildReferenceImagesLine = (images: Array<Pick<LabelledFilmingImage
   images.length === 0
     ? ''
     : `REFERENCE IMAGES: ${images.map((image, index) => `Image ${index + 1 + offset} = ${image.label} (${image.purpose})`).join('; ')}.`;
+
+/**
+ * The shot's ticked references that are not Concept images (Context, Burst, Library, uploads):
+ * what Kling binds as extra continuity elements. Unticked entries in the Advanced window stay out.
+ */
+export const enabledExtraReferences = (list: ShotFilmingReference[]): ShotFilmingReference[] =>
+  list.filter((ref) => ref.enabled !== false && ref.source !== 'concept' && Boolean(ref.url));

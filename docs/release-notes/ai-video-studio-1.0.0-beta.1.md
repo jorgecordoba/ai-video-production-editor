@@ -80,6 +80,25 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   on Cancel.
 - "Generate Angles" for a character works from the base image only. It no longer adds a style or
   description.
+- **Only the shot's cast is sent.** A shot sends a character's image, wardrobe or name only when
+  that character is in the shot's cast: the cast list, or the character's name in the shot's own
+  text ("Mara opens the door"). Description words and tags no longer pull a character in.
+  - Gemini context memory only suggests matches above its minimum score. It no longer keeps the
+    best two regardless of score. Its film-time and storyboard picks are used for that take or
+    frame only; only its button saves them to the shot.
+  - Earlier takes and the scene's establishing frame are used as continuity anchors only when
+    everyone in them is in this shot's cast.
+  - Saved context references naming a character outside the cast are skipped when filming, when
+    generating the storyboard frame and in the continuity review.
+  - Adding a character to a shot by hand (Storyboard "+ Character" or a Concept character image
+    from "+ From library") also adds them to the cast. Removing that reference takes them out again.
+  - The Advanced window's reference list decides: unticked references are not sent, also on Kling,
+    and Gemini adds no extra images to an edited list.
+  - Names match by whole words: "Anna" is not "Annabel" or "Anna Maria", and "Al" is not in
+    "Hallway".
+- **Filming no longer rewrites the shot's video prompt.** The prompt the model gets (camera move,
+  style, continuity anchors, per-model shaping) is built at film time. It is not saved over your
+  text. An old "Continuity anchors: …" sentence that earlier versions saved is ignored.
 
 ### Voices
 - **Character voices from ElevenLabs or Runway.** The new voice picker:

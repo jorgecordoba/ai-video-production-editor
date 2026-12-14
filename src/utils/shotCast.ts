@@ -1,0 +1,187 @@
+/**
+ * Which characters belong to a shot, and the rule that keeps other characters out of what a shot
+ * sends: a character image or name only goes with a shot whose cast lists that character.
+ *
+ * The cast is the shot's `characters` (resolved against Concept), plus characters whose NAME appears
+ * in the shot's own text. Loose matches on a character's description words or tags no longer add a
+ * character: they pulled people into shots that do not show them.
+ */
+
+type NamedReference = { name: string; type: string };
+
+export const normalizeCastName = (value?: string) => value?.trim().toLowerCase() || '';
+
+const nameWords = (value?: string) => normalizeCastName(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+/**
+ * Same person: equal names, or every word of the shorter name is a word of the longer one
+ * ("Mara" = "Mara Ellison"). Whole words only, so "Anna" is not "Annabel" and "Bar" is not "Barbara".
+ */
+export const castNamesMatch = (a?: string, b?: string) => {
+  const left = nameWords(a);
+  const right = nameWords(b);
+  if (left.length === 0 || right.length === 0) return false;
+  const [shorter, longer] = left.length <= right.length ? [left, right] : [right, left];
+  return shorter.every((word) => longer.includes(word));
+};
+
+const STOP_TOKENS = new Set([
+  'the', 'and', 'with', 'from', 'shot', 'scene', 'camera', 'light', 'lighting', 'wide',
+  'close', 'medium', 'angle', 'back', 'front', 'side', 'left', 'right', 'day', 'night',
+  'sun', 'sunset', 'sunrise', 'interior', 'exterior', 'room', 'street', 'city', 'man',
+  'woman', 'person', 'people', 'crowd', 'style', 'mood', 'tone', 'color', 'palette',
+  'background', 'foreground', 'closeup', 'close-up', 'over', 'under', 'low', 'high',
+]);
+
+const normalizeSearchText = (value?: string) =>
+  value?.toLowerCase().replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim() || '';
+
+export const tokenizeForMatching = (value?: string) =>
+  normalizeSearchText(value)
+    .split(' ')
+    .filter((token) => token.length >= 4 && !STOP_TOKENS.has(token));
+
+/** Words that open names but are not names ("The Stranger", "Old Man", "Dr Ruiz"). */
+const NOT_A_FIRST_NAME = new Set([
+  'the', 'a', 'an', 'old', 'young', 'little', 'big', 'tall', 'small', 'red', 'black', 'white', 'blue',
+  'green', 'grey', 'gray', 'dark', 'mr', 'mrs', 'ms', 'miss', 'mister', 'dr', 'doctor', 'sir', 'lady',
+  'lord', 'king', 'queen', 'prince', 'princess', 'captain', 'officer', 'agent', 'detective', 'uncle',
+  'aunt', 'father', 'mother', 'brother', 'sister', 'man', 'woman', 'boy', 'girl', 'first', 'second',
+]);
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * A character's name in the text: a multi-word name in any case ("the stranger"); a one-word name
+ * only as a capitalised proper noun, so "will" and "ray" in prose do not cast Will or Ray; or the
+ * first name of a longer name as a proper noun ("Mara opens…"), never "The", "Old", "Dr."…
+ */
+const characterNameMatch = (text: string, name: string): 'full' | 'first' | null => {
+  const full = name.trim().replace(/\s+/g, ' ');
+  const words = full.split(' ').filter(Boolean);
+  if (words.length === 0) return null;
+  const wholeWord = (value: string, flags: string) => new RegExp(`(^|[^\\p{L}])${escapeRegExp(value).replace(/ /g, '\\s+')}($|[^\\p{L}])`, flags).test(text);
+  if (words.length >= 2) {
+    if (wholeWord(full, 'iu')) return 'full';
+    const first = firstNameOf(full);
+    return first.length >= 3 && /^\p{Lu}/u.test(first) && !NOT_A_FIRST_NAME.has(first.toLowerCase()) && wholeWord(first, 'u') ? 'first' : null;
+  }
+  return full.length >= 3 && /^\p{Lu}/u.test(full) && wholeWord(full, 'u') ? 'full' : null;
+};
+
+const firstNameOf = (name: string) => (name.trim().split(/\s+/)[0] || '').replace(/[^\p{L}\p{N}]+/gu, '');
+
+const characterNameInText = (text: string, name: string) => characterNameMatch(text, name) !== null;
+
+/**
+ * The characters named in a text. A name only counts where it is not part of a longer character
+ * name that the text names in full: "Mara Ellison opens…" is neither "Mara" nor "Mara Chen".
+ */
+export const charactersNamedInText = <T extends { name: string }>(text: string, characters: T[]): T[] => {
+  const wordCount = (name: string) => name.trim().split(/\s+/).filter(Boolean).length;
+  const fullMatches = characters.filter((ref) => characterNameMatch(text, ref.name) === 'full');
+  return characters.filter((ref) => {
+    const kind = characterNameMatch(text, ref.name);
+    if (!kind) return false;
+    // A full name hides the shorter names inside it; a first-name match is hidden by any full name.
+    const reduced = fullMatches
+      .filter((other) => other !== ref && (kind === 'first' || wordCount(other.name) > wordCount(ref.name)))
+      .reduce((value, other) => value.replace(new RegExp(escapeRegExp(other.name.trim()).replace(/\s+/g, '\\s+'), 'giu'), ' '), text);
+    return characterNameMatch(reduced, ref.name) !== null;
+  });
+};
+
+/**
+ * The reference's name appears in the text. Characters: see characterNameInText. Others: 80 % of a
+ * multi-word name, or a single word of 6+ letters.
+ */
+export const referenceNameInText = (text: string, ref: { name: string; type?: string }) => {
+  if (ref.type === 'character') return characterNameInText(text, ref.name);
+  const textTokens = new Set(tokenizeForMatching(text));
+  const nameTokens = tokenizeForMatching(ref.name);
+  const nameMatches = nameTokens.filter((token) => textTokens.has(token)).length;
+  if (nameTokens.length >= 2 && nameMatches >= Math.max(2, Math.ceil(nameTokens.length * 0.8))) return true;
+  if (nameTokens.length === 1 && nameTokens[0].length >= 6 && nameMatches >= 1) return true;
+  return false;
+};
+
+/**
+ * Name, or (for props, products and locations only) 3 tag or 3 description words in the text.
+ * Characters match by name only.
+ */
+export const referenceMatchesText = (
+  text: string,
+  ref: { name: string; type: string; tags?: string[]; description?: string },
+) => {
+  if (referenceNameInText(text, ref)) return true;
+  if (ref.type === 'character') return false;
+  const textTokens = new Set(tokenizeForMatching(text));
+  if (textTokens.size === 0) return false;
+  const count = (tokens: string[]) => tokens.filter((token) => textTokens.has(token)).length;
+  const tagTokens = (ref.tags || []).flatMap((tag) => tokenizeForMatching(tag));
+  if (tagTokens.length >= 3 && count(tagTokens) >= 3) return true;
+  const descTokens = tokenizeForMatching(ref.description || '');
+  return descTokens.length >= 4 && count(descTokens) >= 3;
+};
+
+/** "Mara · Raincoat", "Mara (wardrobe)", "Mara - sheet" → "Mara": the part that names the person. */
+export const leadingName = (value?: string) => (value || '').split(/\s+[·|(\-–—]\s*|\s*\(/)[0].trim();
+
+/**
+ * The character references a name points at: the character with exactly that name (also for
+ * labels like "Mara · Raincoat"), else the characters whose name STARTS with it ("Mara" for
+ * "Mara Ellison"). "Anna" is not "Anna Maria" when both exist; "Rose Garden" is not Rose; a
+ * location or prop with exactly this name is not a person.
+ */
+export const findCharacterReferences = <T extends NamedReference>(references: T[], name?: string): T[] => {
+  if (!name?.trim()) return [];
+  if (references.some((ref) => ref.type !== 'character' && normalizeCastName(ref.name) === normalizeCastName(name))) return [];
+  const characters = references.filter((ref) => ref.type === 'character');
+  const lead = leadingName(name) || name.trim();
+  const exact = characters.filter((ref) => [name, lead].some((value) => normalizeCastName(value) === normalizeCastName(ref.name)));
+  if (exact.length > 0) return exact;
+  const leadWords = nameWords(lead);
+  if (leadWords.length === 0) return [];
+  return characters.filter((ref) => {
+    const refWords = nameWords(ref.name);
+    return leadWords.length < refWords.length && leadWords.every((word, index) => refWords[index] === word);
+  });
+};
+
+/** The character reference a name points at, if any. */
+export const findCharacterReference = <T extends NamedReference>(references: T[], name?: string): T | undefined =>
+  findCharacterReferences(references, name)[0];
+
+/**
+ * An earlier shot fits as a continuity anchor only when everyone in it is also in this shot's cast.
+ * With `references`, names resolve to Concept characters first, so "Anna" and "Anna Maria" differ.
+ */
+export const castFitsShot = (otherShotCharacters: string[] | undefined, cast: string[], references?: NamedReference[]) =>
+  (otherShotCharacters || []).every((name) => (references && findCharacterReferences(references, name).length > 0
+    ? !isOffCastCharacter(name, references, cast)
+    : cast.some((member) => castNamesMatch(member, name))));
+
+/**
+ * True when `name` is a Concept character that is NOT in `cast`. Names that are not characters
+ * (locations, props, moodboard, earlier shots) are never off-cast.
+ */
+export const isOffCastCharacter = (name: string | undefined, references: NamedReference[], cast: string[]) => {
+  const characters = findCharacterReferences(references, name);
+  if (characters.length === 0) return false;
+  const inCast = (character: NamedReference) => cast.some((member) => {
+    const resolved = findCharacterReferences(references, member);
+    return resolved.length > 0 ? resolved.includes(character) : castNamesMatch(member, character.name);
+  });
+  return !characters.some(inCast);
+};
+
+/** Drops references (Context References, context-memory picks) that name a character outside the cast. */
+export const withoutOffCastCharacters = <T extends { name?: string }>(items: T[] | undefined, references: NamedReference[], cast: string[]): T[] =>
+  (items || []).filter((item) => !isOffCastCharacter(item.name, references, cast));
+
+/**
+ * Removes the "Continuity anchors: preserve … across the shot." clause that earlier versions wrote
+ * into a shot's saved video prompt (it named context picks, sometimes characters not in the shot).
+ */
+export const stripContinuityAnchorClauses = (prompt: string) =>
+  prompt.replace(/\.*\s*Continuity anchors: preserve [^\n]*? across the shot\./g, '.').replace(/^\.\s*/, '').trim();

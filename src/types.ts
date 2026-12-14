@@ -1495,6 +1495,8 @@ export type ShotContextReference = {
   sourceKind?: 'reference' | 'moodboard' | 'research' | 'shot';
   similarityScore?: number;
   generatedBy?: string;
+  /** Adding this reference by hand also put this character (name) in the shot's cast; removing it undoes that. */
+  addedToCast?: string;
 };
 
 export type ShotContinuityIssue = {

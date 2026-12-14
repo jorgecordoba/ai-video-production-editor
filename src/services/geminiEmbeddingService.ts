@@ -9,6 +9,8 @@ import type {
 } from '../types';
 import { getBase64FromUrl } from '../utils/helpers';
 import { previousInScreenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
+import { pickContextSuggestions, pickContextVideoSuggestions } from '../utils/contextSuggestions';
+import { castFitsShot, isOffCastCharacter } from '../utils/shotCast';
 import { recordUsage } from '../utils/usageTracker';
 import { prepareVideoFileDataForGemini } from './geminiService';
 
@@ -19,7 +21,6 @@ const MAX_REFERENCE_CANDIDATES = 10;
 const MAX_MOODBOARD_CANDIDATES = 6;
 const MAX_RESEARCH_CANDIDATES = 6;
 const MAX_PREVIOUS_SHOT_CANDIDATES = 4;
-const MAX_SUGGESTIONS = 5;
 
 type SourceKind = 'reference' | 'moodboard' | 'research' | 'shot';
 type ContinuityKind = ShotContinuityIssue['kind'];
@@ -48,6 +49,10 @@ type SuggestShotContextOptions = {
   shotPrompts: ShotPrompt[];
   shot: ShotPrompt;
   previousShot?: ShotPrompt | null;
+  /** The shot's cast resolved against Concept; characters outside it are never suggested. Default: shot.characters. */
+  castNames?: string[];
+  /** Any shot's cast resolved the same way (earlier takes are anchors only when everyone in them is in this cast). */
+  castOfShot?: (shot: ShotPrompt) => string[];
 };
 
 type SuggestShotContextResult = {
@@ -85,6 +90,8 @@ type ReviewRenderedContinuityOptions = {
   shotPrompts: ShotPrompt[];
   targetShots?: number[];
   mode?: 'rendered' | 'storyboard';
+  /** A shot's cast as resolved against Concept (defaults to its `characters`). */
+  castNamesForShot?: (shot: ShotPrompt) => string[];
 };
 
 type ReviewRenderedContinuityResult = {
@@ -220,11 +227,16 @@ const inferTagFromText = (value: string, fallback: ShotContextReference['tag'] =
   return fallback;
 };
 
-const buildReferenceCandidates = (shot: ShotPrompt, references: ReferenceItem[]): ContextCandidate[] => {
+/**
+ * Project references to rank for a shot. Characters are candidates only when they are in the shot's
+ * cast (`castNames`, default `shot.characters`): a shot never gets another character's identity images.
+ */
+const buildReferenceCandidates = (shot: ShotPrompt, references: ReferenceItem[], castNames: string[] = shot.characters || []): ContextCandidate[] => {
+  const allowed = references.filter((ref) => !(ref.type === 'character' && isOffCastCharacter(ref.name, references, castNames)));
   const prioritized = uniqueBy(
     [
-      ...references.filter((ref) => matchesShotEntity(shot, ref)),
-      ...references,
+      ...allowed.filter((ref) => matchesShotEntity(shot, ref)),
+      ...allowed,
     ],
     (ref) => ref.id,
   ).slice(0, MAX_REFERENCE_CANDIDATES);
@@ -335,8 +347,10 @@ const buildResearchCandidates = (storyBible: StoryBible): ContextCandidate[] => 
     }));
 };
 
-const buildPreviousShotCandidates = (shotPrompts: ShotPrompt[], targetShot: ShotPrompt): ContextCandidate[] =>
+const buildPreviousShotCandidates = (shotPrompts: ShotPrompt[], targetShot: ShotPrompt, castNames?: string[], references?: ReferenceItem[], castOf?: (shot: ShotPrompt) => string[]): ContextCandidate[] =>
   shotsBeforeInScreenOrder(shotPrompts, targetShot.shot)
+    // An earlier take showing someone outside this shot's cast is not an anchor for it.
+    .filter((entry) => !castNames || castFitsShot(castOf ? castOf(entry) : entry.characters, castNames, references))
     .filter((entry) => Boolean(entry.imageUrl || entry.sketchUrl))
     .slice(0, MAX_PREVIOUS_SHOT_CANDIDATES)
     .map((entry) => ({
@@ -358,8 +372,10 @@ const buildPreviousShotCandidates = (shotPrompts: ShotPrompt[], targetShot: Shot
       imageUrl: entry.imageUrl || entry.sketchUrl || undefined,
     }));
 
-const buildPreviousShotVideoCandidates = (shotPrompts: ShotPrompt[], targetShot: ShotPrompt): ContextCandidate[] =>
+const buildPreviousShotVideoCandidates = (shotPrompts: ShotPrompt[], targetShot: ShotPrompt, castNames?: string[], references?: ReferenceItem[], castOf?: (shot: ShotPrompt) => string[]): ContextCandidate[] =>
   shotsBeforeInScreenOrder(shotPrompts, targetShot.shot)
+    // An earlier take showing someone outside this shot's cast is not an anchor for it.
+    .filter((entry) => !castNames || castFitsShot(castOf ? castOf(entry) : entry.characters, castNames, references))
     .filter((entry) => Boolean(entry.videoUrl || entry.motionReferenceUrl))
     .slice(0, MAX_PREVIOUS_SHOT_CANDIDATES)
     .map((entry) => ({
@@ -551,27 +567,7 @@ const buildTextOnlyContents = (
     ],
   }));
 
-const pickSuggestions = (
-  ranked: Array<{ candidate: ContextCandidate; similarity: number; score: number }>,
-) => {
-  const limits: Record<SourceKind, number> = {
-    reference: 3,
-    moodboard: 2,
-    research: 2,
-    shot: 1,
-  };
-
-  const selected: Array<{ candidate: ContextCandidate; similarity: number; score: number }> = [];
-  for (const entry of ranked) {
-    if (selected.length >= MAX_SUGGESTIONS) break;
-    if (selected.some((picked) => picked.candidate.key === entry.candidate.key)) continue;
-    const sameKindCount = selected.filter((picked) => picked.candidate.sourceKind === entry.candidate.sourceKind).length;
-    if (sameKindCount >= limits[entry.candidate.sourceKind]) continue;
-    if (entry.score < 54 && selected.length >= 2) continue;
-    selected.push(entry);
-  }
-  return selected;
-};
+const pickSuggestions = pickContextSuggestions;
 
 const mergeSummary = (selected: Array<{ candidate: ContextCandidate; score: number }>) =>
   selected.length === 0
@@ -872,10 +868,10 @@ export const suggestGeminiContextForShot = async (
   const ai = getAiClient();
   const candidates = uniqueBy(
     [
-      ...buildReferenceCandidates(options.shot, options.references),
+      ...buildReferenceCandidates(options.shot, options.references, options.castNames),
       ...buildMoodboardCandidates(options.storyBible),
       ...buildResearchCandidates(options.storyBible),
-      ...buildPreviousShotCandidates(options.shotPrompts, options.shot),
+      ...buildPreviousShotCandidates(options.shotPrompts, options.shot, options.castNames ?? options.shot.characters ?? [], options.references, options.castOfShot),
     ],
     (candidate) => candidate.key,
   );
@@ -992,11 +988,11 @@ export const suggestGeminiFilmingContextForShot = async (
   const ai = getAiClient();
   const candidates = uniqueBy(
     [
-      ...buildReferenceCandidates(options.shot, options.references),
+      ...buildReferenceCandidates(options.shot, options.references, options.castNames),
       ...buildMoodboardCandidates(options.storyBible),
       ...buildResearchCandidates(options.storyBible),
-      ...buildPreviousShotCandidates(options.shotPrompts, options.shot),
-      ...buildPreviousShotVideoCandidates(options.shotPrompts, options.shot),
+      ...buildPreviousShotCandidates(options.shotPrompts, options.shot, options.castNames ?? options.shot.characters ?? [], options.references, options.castOfShot),
+      ...buildPreviousShotVideoCandidates(options.shotPrompts, options.shot, options.castNames ?? options.shot.characters ?? [], options.references, options.castOfShot),
     ],
     (candidate) => candidate.key,
   );
@@ -1088,11 +1084,7 @@ export const suggestGeminiFilmingContextForShot = async (
     .sort((a, b) => b.similarity - a.similarity);
 
   const imageSelected = pickSuggestions(ranked.filter((entry) => !entry.candidate.videoUrl));
-  const videoSelected = ranked
-    .filter((entry) => entry.candidate.videoUrl)
-    .filter((entry, index, array) => index === array.findIndex((other) => other.candidate.videoUrl === entry.candidate.videoUrl))
-    .slice(0, 2)
-    .filter((entry, index) => entry.score >= 54 || index === 0);
+  const videoSelected = pickContextVideoSuggestions(ranked);
 
   return {
     ok: true,
@@ -1169,7 +1161,7 @@ export const reviewGeminiContinuityForRenderedShots = async (
               ...buildPreviousShotVideoCandidates([previousShot], shot),
             ]
           : []),
-        ...buildReferenceCandidates(shot, options.references).slice(0, 3),
+        ...buildReferenceCandidates(shot, options.references, options.castNamesForShot?.(shot)).slice(0, 3),
         ...buildMoodboardCandidates(options.storyBible).slice(0, 2),
         ...buildResearchCandidates(options.storyBible).slice(0, 2),
       ],

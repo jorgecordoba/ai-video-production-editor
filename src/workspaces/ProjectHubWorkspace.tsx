@@ -12,7 +12,7 @@ import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, Project
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
-import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
+import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, purposeForReference, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { runwayReferencesBesideFrames, runwaySettingsProblem, shownRunwayAspectRatio, shownRunwayResolution } from '../services/runwayVideoOptions';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
@@ -30,6 +30,7 @@ import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, image
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
+import { castFitsShot, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
 import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -140,7 +141,7 @@ import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpe
 import { mergeShotsIntoScenes, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
-import { appendConceptReferenceToShotContext } from '../utils/shotContextComposer';
+import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
 import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS, buildRelightPrompt } from '../utils/relight';
 import type { RelightSettings } from '../utils/relight';
 import { buildFcpxmlFromShotPrompts, downloadTextFile } from '../utils/fcpxmlExport';
@@ -5392,40 +5393,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         normalizeSearchText(value)
             .split(' ')
             .filter(token => token.length >= 4 && !STOP_TOKENS.has(token));
-    const matchesRefName = (a?: string, b?: string) => {
-        const left = normalizeRefName(a);
-        const right = normalizeRefName(b);
-        if (!left || !right) return false;
-        return left === right || left.includes(right) || right.includes(left);
-    };
-    const matchesReferenceInText = (text: string, ref: ReferenceItem) => {
-        const textTokens = new Set(tokenize(text));
-        if (textTokens.size === 0) return false;
-        const nameTokens = tokenize(ref.name);
-        const tagTokens = (ref.tags || []).flatMap(tag => tokenize(tag));
-        const descTokens = tokenize(ref.description || '');
-        const countMatches = (tokens: string[]) => tokens.filter(token => textTokens.has(token)).length;
-        const nameMatches = countMatches(nameTokens);
-        // Stricter matching: require 80% of name tokens to match (was 60%)
-        if (nameTokens.length >= 2 && nameMatches >= Math.max(2, Math.ceil(nameTokens.length * 0.8))) {
-            return true;
-        }
-        // Stricter: single-token names must be at least 6 chars (was 5)
-        if (nameTokens.length === 1 && nameTokens[0].length >= 6 && nameMatches >= 1) {
-            return true;
-        }
-        const tagMatches = countMatches(tagTokens);
-        // Stricter: require 3 tag matches (was 2)
-        if (tagTokens.length >= 3 && tagMatches >= 3) {
-            return true;
-        }
-        const descMatches = countMatches(descTokens);
-        // Stricter: require 3 description matches (was 2)
-        if (descTokens.length >= 4 && descMatches >= 3) {
-            return true;
-        }
-        return false;
-    };
+    /** Same name by whole words ("Pier" = "Harbour Pier"; "Anna" is not "Annabel"). */
+    const matchesRefName = (a?: string, b?: string) => castNamesMatch(a, b);
+    /** The reference with exactly this name, else the first whose name matches by whole words. */
+    const findRefByName = (refs: ReferenceItem[], name: string, accept: (ref: ReferenceItem) => boolean) =>
+        refs.find((r) => accept(r) && normalizeRefName(r.name) === normalizeRefName(name))
+        || refs.find((r) => accept(r) && matchesRefName(r.name, name));
+    /** Characters match by name only; props, products and locations also by 3 tag or description words. */
+    const matchesReferenceInText = (text: string, ref: ReferenceItem) => referenceMatchesText(text, ref);
     const alignShotToConcept = (shot: ShotPrompt, refs: ReferenceItem[]) => {
         const shotText = [
             shot.description,
@@ -5434,13 +5409,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             ...(shot.characters || []),
             ...(shot.products || []),
         ].filter(Boolean).join(' ');
-        const findTextMatches = (type: ReferenceItem['type'] | ReferenceItem['type'][]) =>
-            refs.filter(ref => (Array.isArray(type) ? type.includes(ref.type) : ref.type === type) && matchesReferenceInText(shotText, ref));
+        const findTextMatches = (type: ReferenceItem['type'] | ReferenceItem['type'][]) => (type === 'character'
+            // "Mara Ellison opens…" names Mara Ellison, not also Mara Chen.
+            ? charactersNamedInText(shotText, refs.filter(ref => ref.type === 'character'))
+            : refs.filter(ref => (Array.isArray(type) ? type.includes(ref.type) : ref.type === type) && matchesReferenceInText(shotText, ref)));
         const resolveMatches = (names: string[], type: ReferenceItem['type'] | ReferenceItem['type'][]) => {
             const matched: string[] = [];
             const seen = new Set<string>();
             for (const name of names) {
-                const ref = refs.find(r => (Array.isArray(type) ? type.includes(r.type) : r.type === type) && matchesRefName(r.name, name));
+                const ref = findRefByName(refs, name, (r) => (Array.isArray(type) ? type.includes(r.type) : r.type === type));
                 if (!ref?.name) continue;
                 const key = normalizeRefName(ref.name);
                 if (seen.has(key)) continue;
@@ -5478,7 +5455,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         ].filter(Boolean).join(' ');
         const inConcept = (ctx: { name: string }) =>
             refs.some(ref => matchesRefName(ref.name, ctx.name));
-        const existing = (shot.contextReferences || []).filter(inConcept);
+        const characterNames = shot.characters || [];
+        const characterMatches = [
+            ...characterNames
+                .map(name => findRefByName(refs, name, (ref) => ref.type === 'character'))
+                .filter((ref): ref is ReferenceItem => Boolean(ref)),
+            // Name in the shot's text only when no cast is listed (description words no longer add a character).
+            ...(characterNames.length === 0 ? charactersNamedInText(shotText, refs.filter(ref => ref.type === 'character')) : []),
+        ];
+        const castNames = characterMatches.map(ref => ref.name);
+        // Older entries for characters that are not in this shot (any more) are dropped too.
+        const existing = withoutOffCastCharacters((shot.contextReferences || []).filter(inConcept), refs, castNames);
         const merged = [...existing];
         const seen = new Set(existing.map(ref => `${normalizeRefName(ref.name)}|${ref.tag || 'other'}`));
         const addReference = (
@@ -5499,12 +5486,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
         };
 
-        const characterNames = shot.characters || [];
-        const characterMatches = [
-            ...refs.filter(ref => ref.type === 'character' && characterNames.some(name => matchesRefName(ref.name, name))),
-            // Only use text matching fallback if NO explicit characters are defined (trust the AI)
-            ...(characterNames.length === 0 ? refs.filter(ref => ref.type === 'character' && matchesReferenceInText(shotText, ref)) : []),
-        ];
         characterMatches.forEach(ref => addReference(ref, 'wardrobe', 'Match character identity/wardrobe.'));
 
         const environmentMatches = [
@@ -6787,7 +6768,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (url && !items.some((item) => item.url === url)) items.push({ url, label, kind });
         };
         (alignedShot.characters || []).forEach((name) => {
-            const ref = references.find((r) => r.type === 'character' && r.imageUrl && matchesRefName(r.name, name));
+            const ref = findRefByName(references, name, (r) => r.type === 'character' && Boolean(r.imageUrl));
             if (!ref) return;
             // A three-view sheet carries identity, outfit and proportions better than a single image.
             add(ref.characterSheetUrl || ref.imageUrl, ref.characterSheetUrl ? `${ref.name} · reference sheet` : ref.name, 'character');
@@ -6807,8 +6788,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** The shot's labelled reference list: its own edited list from the Advanced window, else the automatic one. */
     const resolveShotFilmingReferences = (shot: ShotPrompt): ShotFilmingReference[] =>
         shot.filmingReferences ?? buildAutoShotReferences({
-            concept: resolveShotReferenceImages(shot, shot, shot.outfitSelections),
-            context: shot.contextReferences,
+            concept: resolveShotReferenceImages(shot, alignShotToConcept(shot, references), shot.outfitSelections),
+            // Context References that name a character outside the shot's cast are not sent.
+            context: withoutOffCastCharacters(shot.contextReferences, references, alignShotToConcept(shot, references).characters),
             burst: shot.burstFrame?.prompt?.trim() ? shot.burstFrame.references : undefined,
         });
 
@@ -11527,7 +11509,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         });
     }, [upsertGeminiContinuityReviewNote]);
 
-    const handleSuggestGeminiContextForShot = useCallback(async (shotNumber: number) => {
+    const handleSuggestGeminiContextForShot = useCallback(async (shotNumber: number, options: { persist?: boolean } = {}) => {
+        const persist = options.persist ?? true;
         const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
         if (!shot) {
             throw new Error(`Shot ${shotNumber} was not found.`);
@@ -11547,6 +11530,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 shotPrompts,
                 shot,
                 previousShot,
+                castNames: alignShotToConcept(shot, references).characters,
+                castOfShot: (entry) => alignShotToConcept(entry, references).characters,
             });
 
             if (!result.ok) {
@@ -11557,11 +11542,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const addedCount = Math.max(0, mergedReferences.length - (shot.contextReferences || []).length);
             const analysisNote = `Gemini Context (${result.model}): ${result.summary}`;
 
+            // Automatic picks while generating are used for that image only; the button saves them.
             setShotPrompts((prev) => prev.map((entry) => {
                 if (entry.shot !== shotNumber) return entry;
                 return {
                     ...entry,
-                    contextReferences: mergeShotContextReferences(entry.contextReferences, result.suggestions),
+                    ...(persist ? { contextReferences: mergeShotContextReferences(entry.contextReferences, result.suggestions) } : {}),
                     analysisNotes: upsertGeminiContextNote(entry.analysisNotes, analysisNote),
                 };
             }));
@@ -11582,7 +11568,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return shotsBeforeInScreenOrder(shotPrompts, shot.shot).some((entry) => Boolean(entry.motionReferenceUrl || entry.videoUrl));
     }, [shotPrompts, useGeminiContextMemory]);
 
-    const handleSuggestGeminiFilmingContextForShot = useCallback(async (shotNumber: number) => {
+    /**
+     * Context memory for filming. `persist` (the manual button) saves the picks as the shot's Context
+     * References; at film time they are used for that take only, so they never pile up behind the user's back.
+     */
+    const handleSuggestGeminiFilmingContextForShot = useCallback(async (shotNumber: number, options: { persist?: boolean } = {}) => {
+        const persist = options.persist !== false;
         const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
         if (!shot) {
             throw new Error(`Shot ${shotNumber} was not found.`);
@@ -11601,6 +11592,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 shotPrompts,
                 shot,
                 previousShot,
+                castNames: alignShotToConcept(shot, references).characters,
+                castOfShot: (entry) => alignShotToConcept(entry, references).characters,
             });
 
             if (!result.ok) {
@@ -11615,7 +11608,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (entry.shot !== shotNumber) return entry;
                 return {
                     ...entry,
-                    contextReferences: mergeShotContextReferences(entry.contextReferences, result.imageSuggestions),
+                    ...(persist ? { contextReferences: mergeShotContextReferences(entry.contextReferences, result.imageSuggestions) } : {}),
                     analysisNotes: upsertGeminiFilmingContextNote(entry.analysisNotes, analysisNote),
                 };
             }));
@@ -11854,7 +11847,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             throw new Error('Add a Gemini API key in Settings to enable Gemini Continuity Review.');
         }
 
-        const sourceShots = options?.nextShots || shotPrompts;
+        // Saved Context References naming a character outside a shot's cast are not continuity
+        // targets: the review would flag them as missing and a refine would pull them into the shot.
+        const sourceShots = (options?.nextShots || shotPrompts).map((entry) => (entry.contextReferences?.length
+            ? { ...entry, contextReferences: withoutOffCastCharacters(entry.contextReferences, references, alignShotToConcept(entry, references).characters) }
+            : entry));
         const reviewableShots = sourceShots.filter((shot) =>
             (targetShots?.length ? targetShots.includes(shot.shot) : true) && Boolean(shot.videoUrl || shot.imageUrl || shot.startFrameUrl),
         );
@@ -11903,6 +11900,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     shotPrompts: sourceShots,
                     targetShots,
                     mode: options?.mode,
+                    castNamesForShot: (entry) => alignShotToConcept(entry, references).characters,
                 });
             }
 
@@ -11967,7 +11965,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             let geminiContextReferences: NonNullable<ShotPrompt['contextReferences']> = [];
             if (useGeminiContextMemory && isGeminiEmbedding2Configured()) {
                 try {
-                    const contextResult = await handleSuggestGeminiContextForShot(shotNumber);
+                    const contextResult = await handleSuggestGeminiContextForShot(shotNumber, { persist: false });
                     geminiContextReferences = contextResult.suggestions || [];
                 } catch (contextError) {
                     console.warn(`Gemini Context Memory failed for shot ${shotNumber}.`, contextError);
@@ -11993,7 +11991,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const autoContextReferences = buildContextReferencesFromConcept(alignedShot, references);
 
             // Merge manual and auto references unique by ID
-            const manualReferences = effectiveShot.contextReferences || [];
+            // Saved Context References that name a character outside the shot's cast are not sent.
+            const manualReferences = withoutOffCastCharacters(effectiveShot.contextReferences, references, alignedShot.characters);
             const mergedReferences = [...manualReferences];
             const seenIds = new Set(manualReferences.map(r => r.id));
 
@@ -12008,13 +12007,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             // We do NOT update setShotPrompts here to avoid populating the manual list automatically
             const activeRefs: ReferenceItem[] = [];
-            const findRefByName = (type: ReferenceItem['type'], name: string) =>
-                references.find(r => r.imageUrl && r.type === type && matchesRefName(r.name, name));
+            const findActiveRefByName = (type: ReferenceItem['type'], name: string) =>
+                findRefByName(references, name, (r) => Boolean(r.imageUrl) && r.type === type);
             const wardrobeLabels: string[] = [];
 
             // Match Characters
             alignedShot.characters.forEach(charName => {
-                const ref = findRefByName('character', charName);
+                const ref = findActiveRefByName('character', charName);
                 if (ref && !activeRefs.some(r => r.id === ref.id)) activeRefs.push(ref);
                 if (ref?.outfits?.length) {
                     const selectedOutfitId = outfitSelections?.[ref.id];
@@ -12028,14 +12027,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             // Match Environment
             if (alignedShot.environment) {
-                const envRef = findRefByName('environment', alignedShot.environment);
+                const envRef = findActiveRefByName('environment', alignedShot.environment);
                 if (envRef && !activeRefs.some(r => r.id === envRef.id)) activeRefs.push(envRef);
             }
 
             // Match Products and Props
             if (alignedShot.products) {
                 alignedShot.products.forEach(prodName => {
-                    const prodRef = findRefByName('product', prodName) || findRefByName('prop', prodName);
+                    const prodRef = findActiveRefByName('product', prodName) || findActiveRefByName('prop', prodName);
                     if (prodRef && !activeRefs.some(r => r.id === prodRef.id)) activeRefs.push(prodRef);
                 });
             }
@@ -12054,13 +12053,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 && yawDistance(shot.cameraYaw ?? 0, previousShot.cameraYaw ?? 0) >= 90);
             if (isReverseOfPrevious) {
                 contextPromptBits.push('Reverse angle: the camera faces the opposite way from the previous shot. Use the location image for this camera direction as the background, keep wardrobe, lighting and where everyone stands in the room, and follow this prompt for who is on the left and right of frame');
-            } else if (usePreviousShotContext && previousShot?.imageUrl) {
+            } else if (usePreviousShotContext && previousShot?.imageUrl && castFitsShot(alignShotToConcept(previousShot, references).characters, alignedShot.characters, references)) {
                 pushReferenceUrl(previousShot.imageUrl);
                 contextPromptBits.push('Maintain continuity with the previous shot: match lighting, time of day, and camera placement.');
             }
             // Close shots need the scene's geography: who kneels where, where the crowd stands.
             const establishingForRender = establishingShotOf(shotPrompts, shotNumber, (entry) => Boolean(entry.imageUrl));
-            if (establishingForRender?.imageUrl && establishingForRender.shot !== previousShot?.shot) {
+            // Only when everyone it shows is in this shot: a wide of the cast would put them in an empty shot.
+            if (establishingForRender?.imageUrl && establishingForRender.shot !== previousShot?.shot
+                && castFitsShot(alignShotToConcept(establishingForRender, references).characters, alignedShot.characters, references)) {
                 pushReferenceUrl(establishingForRender.imageUrl);
                 contextPromptBits.push('One reference image is the establishing wide shot of this scene: keep where everyone stands, sits or kneels, their postures, the crowd and the light consistent with it, but frame this shot as described');
             }
@@ -13081,22 +13082,34 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (!settings.klingBindConceptElements) {
             return { referenceImages: undefined, elements: undefined };
         }
+        const alignedShot = alignShotToConcept(shot, references);
         const targetNames = new Set(
             [
-                ...(shot.characters || []),
-                ...((shot.products || []) as string[]),
-                shot.environment || '',
+                ...(alignedShot.characters || []),
+                ...((alignedShot.products || []) as string[]),
+                alignedShot.environment || '',
             ]
                 .map((name) => (name || '').trim().toLowerCase())
                 .filter(Boolean)
         );
-        const matched = references
-            .filter((ref) => ref.imageUrl && targetNames.has(ref.name.trim().toLowerCase()))
+        // A reference list edited in the Advanced window decides: only its ticked Concept images are
+        // bound, each with the exact image chosen there (sheet, outfit or view), not the base image.
+        const editedList = shot.filmingReferences;
+        const matched: Array<{ name: string; url: string }> = (editedList
+            ? editedList
+                .filter((entry) => entry.enabled !== false && entry.source === 'concept' && entry.url)
+                // The image decides whose it is (labels can be renamed in Advanced).
+                .map((entry) => ({ owner: referenceForImageUrl(references, entry.url) || findRefByName(references, leadingName(entry.label) || entry.label, () => true), url: entry.url }))
+                .filter((entry): entry is { owner: ReferenceItem; url: string } => Boolean(entry.owner && targetNames.has(normalizeRefName(entry.owner.name))))
+                .map((entry) => ({ name: entry.owner.name, url: entry.url }))
+            : references
+                .filter((ref) => ref.imageUrl && targetNames.has(ref.name.trim().toLowerCase()))
+                .map((ref) => ({ name: ref.name, url: ref.imageUrl! })))
             .slice(0, 4);
         if (matched.length === 0) {
             return { referenceImages: undefined, elements: undefined };
         }
-        const payloads = await Promise.all(matched.map((ref) => getBase64FromUrl(ref.imageUrl!)));
+        const payloads = await Promise.all(matched.map((ref) => getBase64FromUrl(ref.url)));
         return {
             referenceImages: payloads,
             elements: payloads.map((payload, index) => ({
@@ -13112,14 +13125,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const conceptBound = settings.veoBindConceptElements
             ? references
                 .filter((ref) => ref.imageUrl)
-                .filter((ref) => {
-                    const refName = ref.name.trim().toLowerCase();
-                    return [
-                        ...(shot.characters || []).map((name) => name.toLowerCase()),
-                        ...((shot.products || []) as string[]).map((name) => name.toLowerCase()),
-                        (shot.environment || '').toLowerCase(),
-                    ].some((name) => name && (name.includes(refName) || refName.includes(name)));
-                })
+                // Characters only by the shot's cast, places and props only by its environment and
+                // products; whole-word names ("Al" is not in "Hallway").
+                .filter((ref) => (ref.type === 'character'
+                    ? !isOffCastCharacter(ref.name, references, alignShotToConcept(shot, references).characters)
+                    : [...((shot.products || []) as string[]), shot.environment || ''].some((name) => castNamesMatch(name, ref.name))))
                 .slice(0, 3)
                 .map((ref) => ref.name.trim())
             : [];
@@ -13212,7 +13222,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** Read-only preview of the prompt the model will get (continuity anchors and Gemini references are added at film time). */
     const previewShotFilmingPrompt = (shot: ShotPrompt, settings: FilmingModelSettings) => {
         const burstPrompt = shot.burstFrame?.prompt?.trim() || '';
-        const base = burstPrompt || shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim() || '';
+        const base = burstPrompt || stripContinuityAnchorClauses(shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim() || '');
         if (!base) return { prompt: '', images: [] as LabelledFilmingImage[] };
         const composed = burstPrompt ? burstPrompt : composeShotFilmingPrompt(shot, settings, base).prompt;
         const images = selectShotFilmingImages(shot, settings);
@@ -13348,7 +13358,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const shouldAutoRefineFilmingContinuity = shouldReviewFilmingContinuity && useFilmingContinuityAutoRefine;
             const previousShot = previousShotMap.get(shotNumber) || null;
 
-            let motionPrompt = burstPrompt || shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim();
+            // Older versions saved the composed prompt back, so strip a stale "Continuity anchors" clause.
+            let motionPrompt = burstPrompt || stripContinuityAnchorClauses(shot.filmingContinuityRefinedPrompt?.trim() || shot.motionPrompt?.trim() || '');
             if (!motionPrompt) {
                 motionPrompt = await generateMotionPromptForShot(
                     storyBible.script,
@@ -13379,8 +13390,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             let filmingContextVideoSuggestions: Array<{ videoUrl: string; name: string; similarityScore?: number }> = [];
             if (shouldReviewFilmingContinuity) {
                 try {
-                    const contextResult = await handleSuggestGeminiFilmingContextForShot(shotNumber);
-                    filmingContextImageSuggestions = contextResult.imageSuggestions || [];
+                    const contextResult = await handleSuggestGeminiFilmingContextForShot(shotNumber, { persist: false });
+                    // A reference list edited in the Advanced window is final: no extra image picks.
+                    filmingContextImageSuggestions = shot.filmingReferences ? [] : (contextResult.imageSuggestions || []);
                     filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).map((entry) => ({
                         videoUrl: entry.videoUrl,
                         name: entry.name,
@@ -13396,13 +13408,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             ])).slice(0, 4);
             if (!burstPrompt) motionPrompt = composeShotFilmingPrompt(shot, filming, motionPrompt, filmingContinuityAnchors).prompt;
             if (burstPrompt) motionPrompt = burstPrompt; // no persona, aspect, continuity or per-model reshaping
+            // The composed prompt is not saved back: the shot's video prompt stays what the user wrote.
             const originalMotionPrompt = motionPrompt;
-            if (!burstPrompt && !structuredPrompt) setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, motionPrompt } : s));
 
-            const burstContextReferences: NonNullable<ShotPrompt["contextReferences"]> = burstReferences.map((ref) => ({ id: ref.id, name: ref.kind ? `${ref.name} (${ref.kind})` : ref.name, purpose: 'Burst Frame reference', imageUrl: ref.imageUrl }));
+            // Ticked Context / Burst / Library references from the shot's list (Advanced edits respected).
+            const shotExtraReferences: NonNullable<ShotPrompt["contextReferences"]> = enabledExtraReferences(resolveShotFilmingReferences(shot))
+                .map((ref) => ({ id: ref.id, name: ref.label, purpose: purposeForReference(ref), imageUrl: ref.url }));
             const runtimeContextReferences = Array.from(
                 new Map(
-                    [...burstContextReferences, ...(shot.contextReferences || []), ...filmingContextImageSuggestions]
+                    [...shotExtraReferences, ...filmingContextImageSuggestions]
                         .filter((ref) => Boolean(ref.imageUrl))
                         .map((ref) => [`${ref.imageUrl}|${ref.name}`, ref])
                 ).values()
@@ -13860,7 +13874,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             // Every pass is paid: passes rendered before a later one fails still go to the shot.
             const attemptsRun = await runFilmingAttempts<MediaItem, ShotContinuityReview>({
-                initialPrompt: shot.filmingContinuityRefinedPrompt?.trim() || originalMotionPrompt,
+                initialPrompt: burstPrompt ? originalMotionPrompt : (stripContinuityAnchorClauses(shot.filmingContinuityRefinedPrompt?.trim() || '') || originalMotionPrompt),
                 totalAttempts: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1,
                 preparePrompt: (prompt) => applyFilmingAspectRatioToPrompt(prompt, shot, filming),
                 render: renderVideoAttempt,
@@ -13961,10 +13975,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     if (entry.shot !== shotNumber) return entry;
                     const cleanedNotes = (entry.analysisNotes || []).filter((item) => !item.startsWith('Filming Continuity Auto-Refine'));
                     return {
+                        // The shot's video prompt stays what the user wrote; only a continuity rewrite is kept, apart.
                         ...entry,
-                        motionPrompt: bestAttempt.promptText,
                         isFilming: false,
-                        filmingContinuityRefinedPrompt: bestAttempt.promptText !== originalMotionPrompt ? bestAttempt.promptText : undefined,
+                        filmingContinuityRefinedPrompt: bestAttempt.promptText !== originalMotionPrompt ? stripContinuityAnchorClauses(bestAttempt.promptText) : undefined,
                         filmingContinuityRefinementSummary: refinementSummary || undefined,
                         filmingContinuityRefinementPasses: attemptResults.length,
                         analysisNotes: refinementSummary
@@ -19983,13 +19997,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                     selectedUrls={contextReferences.map((ctx) => ctx.imageUrl).filter((url): url is string => Boolean(url))}
                                                                                     onClose={() => setContextRefPicker(null)}
                                                                                     onPick={(image) => {
-                                                                                        setShotPrompts(prev => prev.map(s => s.shot === shot.shot && !(s.contextReferences || []).some(ctx => ctx.imageUrl === image.url) ? {
-                                                                                            ...s,
-                                                                                            contextReferences: [
-                                                                                                ...(s.contextReferences || []),
-                                                                                                { id: `ctx-${Date.now()}`, name: image.label, purpose: '', tag: 'other', imageUrl: image.url }
-                                                                                            ]
-                                                                                        } : s));
+                                                                                        const id = `ctx-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+                                                                                        setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? appendPickedImageToShotContext(s, image, references, id) : s));
                                                                                     }}
                                                                                 />
                                                                             </div>
@@ -20076,10 +20085,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                                     </button>
                                                                                                 )}
                                                                                                 <button
-                                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
-                                                                                                        ...s,
-                                                                                                        contextReferences: (s.contextReferences || []).filter(ctx => ctx.id !== ref.id)
-                                                                                                    } : s))}
+                                                                                                    onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? removeShotContextReference(s, ref.id, references) : s))}
                                                                                                     className="text-[10px] px-2 py-1 rounded bg-red-900/60 text-red-200 hover:bg-red-700"
                                                                                                 >
                                                                                                     Remove

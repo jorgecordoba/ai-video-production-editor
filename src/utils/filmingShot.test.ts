@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { filmingModelFlags, filmingSettingControls, mergeFilmingSettings, pruneFilmingOverride, type FilmingModelSettings } from './filmingShotSettings.ts';
-import { buildAutoShotReferences, buildReferenceImagesLine, selectFilmingReferenceImages } from './filmingShotReferences.ts';
+import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, selectFilmingReferenceImages, type ShotFilmingReference } from './filmingShotReferences.ts';
 
 const BASE: FilmingModelSettings = {
   videoModel: 'veo-3.1-fast-generate-preview', durationSeconds: 5,
@@ -89,4 +89,14 @@ test('selected images and the REFERENCE IMAGES line', () => {
   assert.equal(selectFilmingReferenceImages({ references: refs, startFrameUrl: 'u-start', startFrameFirst: true, limit: 2 }).length, 2);
   assert.deepEqual(selectFilmingReferenceImages({ references: refs, startFrameFirst: false, limit: 9 }).map((image) => image.label), ['Mara', 'Harbor']);
   assert.equal(buildReferenceImagesLine([]), '');
+});
+
+test('Kling extra references: ticked non-Concept entries only', () => {
+  const list: ShotFilmingReference[] = [
+    { id: 'c', url: 'u1', label: 'Mara', role: 'character', source: 'concept' },
+    { id: 'x', url: 'u2', label: 'Pier at dusk', role: 'environment', source: 'context' },
+    { id: 'y', url: 'u3', label: 'Theodore', role: 'character', source: 'context', enabled: false },
+    { id: 'z', url: 'u4', label: 'Upload', role: 'other', source: 'upload' },
+  ];
+  assert.deepEqual(enabledExtraReferences(list).map((ref) => ref.id), ['x', 'z']);
 });
