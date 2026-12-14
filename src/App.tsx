@@ -188,6 +188,7 @@ import {
     ProjectSaveCancelledError,
 } from './services/projectService';
 import { describeSkippedTakes, removeShotTakes, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
+import { clipsAtTrackEnd, describeTimelineHandoff, libraryItemsForTakes, type ShotTakeForTimeline } from './utils/takesToTimeline';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
 import { changedSinceSnapshot, createSerialRunner } from './utils/saveCoordinator';
 import {
@@ -5052,6 +5053,33 @@ function App() {
         setSelectedClipId(mergedClip.id);
     }, [timelineClips]);
 
+    // The Edit state as of the last render, for Filming's send that awaits durations first (#29 review).
+    const latestEditStateRef = useRef({ mediaItems, timelineClips, timelineTracks });
+    latestEditStateRef.current = { mediaItems, timelineClips, timelineTracks };
+    /**
+     * Filming → Edit (#29): each take becomes a Library item (one already there is reused) and a clip
+     * at the end of the targeted video track, for its real length. Returns the line to show; throws
+     * when no video track can take it.
+     */
+    const handleSendTakesToTimeline = (takes: ShotTakeForTimeline[], opts: { openEdit?: boolean } = {}) => {
+        if (!takes.length) throw new Error('No filmed take to send.');
+        // Filming awaits the durations first: read the latest Edit state, not the one of the click.
+        const latest = latestEditStateRef.current;
+        const candidates = latest.timelineTracks.filter((track) => track.type === 'video' && !track.isLocked);
+        const track = candidates.find((entry) => entry.isTargeted) || candidates[0];
+        if (!track) throw new Error('No unlocked video track in Edit: add or unlock one first.');
+        const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+        const makeId = (take: ShotTakeForTimeline, index: number) => `filming-take-${take.shot}-${stamp}-${index}`;
+        const { items, mediaItems: nextMedia } = libraryItemsForTakes(takes, latest.mediaItems, makeId);
+        const clips = clipsAtTrackEnd(latest.timelineClips, track.id, items, (index) => `clip-${stamp}-${index}`);
+        latestEditStateRef.current = { ...latest, mediaItems: nextMedia, timelineClips: [...latest.timelineClips, ...clips] };
+        setMediaItems(nextMedia);
+        setTimelineClips((prev) => [...prev, ...clips]);
+        setActiveTrackId(track.id);
+        if (opts.openEdit) setActiveWorkspace('EDIT');
+        return describeTimelineHandoff(takes.length, takes[0].label, clips[0]?.start ?? 0);
+    };
+
     const handleAddToTimeline = (mediaId: string) => {
         const media = mediaItems.find(m => m.id === mediaId);
         if (!media) return;
@@ -9138,6 +9166,7 @@ function App() {
                             setMediaItems([...mediaItems, ...newMedia]);
                             setActiveWorkspace('EDIT');
                         }}
+                        onSendTakesToTimeline={handleSendTakesToTimeline}
                         apiKeyReady={apiKeyReady}
                         setApiKeyReady={setApiKeyReady}
                         mediaItems={mediaItems}

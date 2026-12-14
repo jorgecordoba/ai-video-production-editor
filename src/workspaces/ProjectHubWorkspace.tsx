@@ -140,6 +140,7 @@ import lensVintage58 from '../assets/lenses/vintage-58.png';
 import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingService';
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
+import type { ShotTakeForTimeline } from '../utils/takesToTimeline';
 import { mergeShotsIntoScenes, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
@@ -271,6 +272,8 @@ interface ProjectHubWorkspaceProps {
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
+    /** Filming → Edit timeline (#29): Library items (reused when already there) plus clips at the track end. Returns the line to show. */
+    onSendTakesToTimeline?: (takes: import('../utils/takesToTimeline').ShotTakeForTimeline[], opts?: { openEdit?: boolean }) => string;
     apiKeyReady: boolean;
     setApiKeyReady: (isReady: boolean) => void;
     setMediaItems: React.Dispatch<React.SetStateAction<MediaItem[]>>;
@@ -4343,6 +4346,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     updateShotsInWholeHistory,
     getHighestShotNumber,
     onRoughCutReady,
+    onSendTakesToTimeline,
     setMediaItems,
     mediaItems,
     references,
@@ -14844,7 +14848,49 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return filmShotsInTurn(candidates, `Re-filming ${candidates.length} continuity-priority shots...`, 'No continuity-priority shots are ready for re-filming.', opts);
     };
 
+    /** The line shown after takes went to the timeline (#29); clears itself. */
+    const [timelineNotice, setTimelineNotice] = useState<string | null>(null);
+    useEffect(() => {
+        if (!timelineNotice) return undefined;
+        const timer = window.setTimeout(() => setTimelineNotice(null), 8000);
+        return () => window.clearTimeout(timer);
+    }, [timelineNotice]);
+    /** A shot's shown take with its real length (the shot's duration setting when the video can't be read). */
+    const takeForTimeline = async (shot: ShotPrompt): Promise<ShotTakeForTimeline> => {
+        const url = shot.videoUrl!;
+        let duration: number | undefined;
+        try {
+            duration = await Promise.race([
+                getVideoDuration(url),
+                new Promise<number>((_, reject) => window.setTimeout(() => reject(new Error('timeout')), 8000)),
+            ]);
+        } catch { /* fall back below */ }
+        const read = Boolean(duration && Number.isFinite(duration) && duration > 0);
+        if (!read) duration = Number(resolveShotFilmingSettings(shot).durationSeconds) || undefined;
+        return { shot: shot.shot, label: formatShotLabel(shot), description: shot.description || '', url, duration, durationIsEstimate: !read };
+    };
+    /** Send the shown takes of `shots` (in screen order) to the Edit timeline (#29). */
+    // One send at a time: two sends of one take would each name a new Library item (review #29).
+    const timelineSendRunning = useRef(false);
+    const sendShotsToTimeline = async (shots: ShotPrompt[], openEdit: boolean) => {
+        const filmed = screenOrder(shots).filter((shot) => shot.videoUrl && !shot.isFilming);
+        if (!filmed.length) return setError('No filmed take to send to the timeline.');
+        if (!onSendTakesToTimeline || timelineSendRunning.current) return;
+        timelineSendRunning.current = true;
+        // A project opened while the durations are read must not receive this project's takes.
+        const scope = filmingReviewScope.current;
+        try {
+            const takes = await Promise.all(filmed.map(takeForTimeline));
+            if (filmingReviewScope.current !== scope) return;
+            setTimelineNotice(onSendTakesToTimeline(takes, { openEdit }));
+        } catch (sendError) {
+            setError(sendError instanceof Error ? sendError.message : String(sendError));
+        } finally {
+            timelineSendRunning.current = false;
+        }
+    };
     const handleExportRoughCut = () => {
+        if (onSendTakesToTimeline) { void sendShotsToTimeline(shotPrompts, true); return; }
         const videos = screenOrder(shotPrompts)
             .filter(s => s.videoUrl)
             .map(s => ({
@@ -20795,6 +20841,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <CameraIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Film scene ${effectiveSceneNumber}` : 'Film All Remaining'}
                                             </button>
                                         )}
+                                        {onSendTakesToTimeline && (
+                                            <button
+                                                onClick={() => { void sendShotsToTimeline(filmingVisibleShots, true); }}
+                                                disabled={!filmingVisibleShots.some((s) => s.videoUrl && !s.isFilming)}
+                                                title="Put the shown take of every filmed shot on the Edit timeline, in screen order, after what is already there. Takes already in the Library are reused."
+                                                data-testid="filming-send-cut-to-timeline"
+                                                className="app-button app-secondary"
+                                            >
+                                                <ListIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Scene ${effectiveSceneNumber} to timeline` : 'Send cut to timeline'}
+                                            </button>
+                                        )}
+                                        {timelineNotice && <span data-testid="filming-timeline-notice" className="text-xs text-emerald-300 self-center">{timelineNotice}</span>}
                                         <button
                                             onClick={() => setActivePhase('review')}
                                             className="app-button app-secondary phase-next"
@@ -21857,6 +21915,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                                                             >
                                                                                 Re-Film
+                                                                            </button>
+                                                                        )}
+                                                                        {!shot.isFilming && onSendTakesToTimeline && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => { void sendShotsToTimeline([shot], false); }}
+                                                                                title="Add the shown take to the end of the Edit timeline (you stay here)"
+                                                                                data-testid={`filming.shot-${shot.shot}.to-timeline`}
+                                                                                className="absolute top-2 right-36 bg-gray-800/80 hover:bg-indigo-700 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus:opacity-100 focus:pointer-events-auto transition-opacity z-10"
+                                                                            >
+                                                                                + Timeline
                                                                             </button>
                                                                         )}
                                                                         {!shot.isFilming && (

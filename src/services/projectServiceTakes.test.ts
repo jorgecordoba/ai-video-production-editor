@@ -658,3 +658,25 @@ test('save/load details (review 6, L2, L3, L5, L6)', async () => {
   await saveProjectToFolder('/l3', { ...snapshot([]), mediaItems: [{ id: 'm', name: 'x.png', type: 'image', url: 'C:\\Pictures\\x.png', source: 'upload' }] });
   assert.equal(saved['/l3'].mediaItems[0].path, 'file:///C:/Pictures/x.png');
 });
+
+test('a take that is also a Library item is read and written once in one save (#29)', async () => {
+  remote.set('https://cdn/lib.mp4', bytes(9));
+  const state = snapshot([shot({ videoUrl: 'https://cdn/lib.mp4' })]);
+  state.mediaItems = [{ id: 'm1', name: 'Shot 5 take v1', type: 'video', url: 'https://cdn/lib.mp4', source: 'generated', duration: 5 }];
+  await saveProjectToFolder('/pLib', state);
+  assert.equal(fetched.filter((url) => url === 'https://cdn/lib.mp4').length, 1, 'fetched once');
+  const written = assetWrites.filter((path) => path.endsWith('.mp4'));
+  assert.equal(written.length, 1, `one file: ${written.join(', ')}`);
+  const project = saved['/pLib'];
+  assert.equal(project.projectHub.shotPrompts[0].videoPath, project.mediaItems[0].path, 'the shot and the Library point at the same file');
+});
+
+test('a take that is also a Library item but cannot be read stays a pending take (#29 review)', async () => {
+  const GONE = 'https://cdn/expired.mp4';
+  const state = snapshot([shot({ videoUrl: GONE })]);
+  state.mediaItems = [{ id: 'm1', name: 'Shot 5 take v1', type: 'video', url: GONE, source: 'generated', duration: 5 }];
+  const result = await saveProjectToFolder('/pGone', state);
+  const record = saved['/pGone'].projectHub.shotPrompts[0];
+  assert.deepEqual(record.pendingVideoVersions, [{ url: GONE, index: 0 }], 'the take keeps the take-failure path');
+  assert.equal(result.pendingTakes.length, 1);
+});

@@ -752,6 +752,8 @@ export const saveProjectToFolder = async (
   // on the next save. The marker buffer stands in for its data until the assets are written.
   const unreadableMarkers = new Map<ArrayBuffer, string>();
   const unreadableAssets: UnreadableAsset[] = [];
+  // URLs that could not be read in this save: a take never borrows their placeholder file (#29).
+  const unreadableUrls = new Set<string>();
   const readAssetForSave = async (url: string, _api?: ElectronProjectApi) => {
     try {
       return await fetchAsset(url, api);
@@ -760,6 +762,7 @@ export const saveProjectToFolder = async (
       // Kept as a file:// URL: the loader reads a plain disk path as relative to the project
       // folder, so a missing C:\… or /Volumes/… file came back as a broken path (review 6, L3).
       unreadableMarkers.set(marker, asFileUrl(url));
+      unreadableUrls.add(url);
       unreadableAssets.push({ url, reason: error instanceof Error ? error.message : String(error) });
       return { buffer: marker, mime: '' };
     }
@@ -816,7 +819,10 @@ export const saveProjectToFolder = async (
     entries.forEach(([url], index) => { if (!present[index]) takeRegistry.delete(url); });
   }
   const newTakeFiles: Array<[string, string]> = [];
-  const keptTakePath = (url: string) => projectRelativePath(asFileUrl(url), takeFolderUrl) ?? takeRegistry.get(url) ?? null;
+  // A file written earlier in this same save counts too: a take that is also a Library item (#29:
+  // sent to the timeline, or discarded) is read and written once, not once per place it appears.
+  const keptTakePath = (url: string) => projectRelativePath(asFileUrl(url), takeFolderUrl) ?? takeRegistry.get(url)
+    ?? (unreadableUrls.has(url) ? undefined : newTakeFiles.find(([written]) => written === url)?.[1]) ?? null;
   const reservedTakePaths = new Set<string>();
   for (const entry of snapshot.projectHub?.shotPrompts || []) {
     // Storyboard images follow the same rule as takes (review #8).
