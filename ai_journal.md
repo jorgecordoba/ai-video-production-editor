@@ -2411,3 +2411,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Request:** record the current goal of the changes so future work is guided by it.
 - **Done:** new "Goal of the fork" section in `handover.md`: the AI moves from autopilot to assistant of a human producer/director who keeps full control; it suggests, brainstorms and adjusts, the person decides. Principles: propose don't impose, nothing paid without consent, nothing added behind the user's back, transparent and reversible, ask or leave it manual when in doubt; point out tasks or upstream features that go against it. The user's view: upstream already works this way in places (the timeline) but not in others.
 - **Tests:** none (documentation only).
+
+## 2026-12-14: Merge of upstream (HappyWan on fal and Higgsfield)
+
+- **Pushed before:** `fb5bd98` (goal of the fork).
+- **Request:** analyse the two new upstream commits (`dcb49cc` feat(video): add Alibaba HappyWan via fal.ai and Higgsfield; `6542dac` its merge) and merge them if they make sense.
+- **Analysis:** adds HappyWan (2–45 s, native audio, start/end frame, 480p–1080p, 21:9–9:16, $0.20/s) and HappyWan Prime ($0.30/s, fal only) to the fal video catalog, Higgsfield hosting for HappyWan with its own field names (`image_url`, `generate_audio`) through a per-host `fields` override, the Higgsfield video table moved to the browser-free `src/services/higgsfieldVideoModels.ts` with tests, a help entry. Fits the goal of the fork (more choice, declared cost, nothing automated); Filming lists catalog models by itself, so both pass through the #25 review.
+- **Merge (`git merge upstream/main`):** two conflicts. `higgsfieldService.ts`: kept the fork's job collection (#15: `collectHiggsfieldVideoJob`, providerTasks imports) and took upstream's module for the model table and request body. `VideoGenerationWorkspace.tsx`: kept the fork's provider-grouped `ModelPicker` (upstream added the models to its old `<select>`, with German "bis 45 s"); added "HappyWan · up to 45 s (FAL)" and "HappyWan Prime (FAL)" to `VIDEO_ENGINE_ENTRIES` so they show in the picker and in Settings → Models.
+- **Tests:** upstream's `happyWan.test.ts` (2). npm test: 1767, 1763 pass, 0 fail, 4 skipped. tsc: 0 errors. `git diff --check` clean.
+- **E2E (own run, Electron under xvfb, fake keys, external requests blocked, nothing generated):** the Video picker lists "HappyWan · up to 45 s (FAL)" and "HappyWan Prime (FAL)" under fal (next to Runway HappyWan/Prime); choosing it shows the help text "HappyWan renders 2–45 s … Runs on fal.ai or Higgsfield". No page errors.
+- **Not verified:** the fal endpoints (`alibaba/happy-wan/...`) live (paid). The #25 review panel shows a price only for Runway, so a 45 s fal take (~US$ 9) is not priced there (pre-existing for every fal model).
+- **No agent reviews:** upstream code plus a two-line picker change; Neon and Security Alt are out of quota.

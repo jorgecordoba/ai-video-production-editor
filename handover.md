@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-14, goal of the fork recorded (on top of `1b8b240`).
+Updated: 2026-12-14, merge of upstream `6542dac` (HappyWan on fal/Higgsfield).
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -47,7 +47,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
 ## State
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
-- **Upstream base:** merge base `d18345d` (upstream 3.4.0); the fork adds 139 commits.
+- **Upstream base:** last merge of `upstream/main` at `6542dac` (2026-12-14: HappyWan on fal/Higgsfield, `src/services/higgsfieldVideoModels.ts`). Upstream's Video workspace still has its old `<select>`; ours uses `VIDEO_ENGINE_ENTRIES` + `ModelPicker`, so a model upstream adds there must be added to `VIDEO_ENGINE_ENTRIES` by hand when merging.
 - **Model pickers grouped by provider, everywhere:** Filming, Concept, Storyboard, Marketing, the Images and Video workspaces, and the outfit/angle/sheet/clay selects group models by the provider that really runs them and hide providers without an API key.
   - Host logic: `src/utils/modelHosts.ts` (shared), `videoModelHosts.ts`, `imageModelHosts.ts`; live keys and routes: `src/services/modelAvailability.ts`.
   - UI: `src/components/ModelPicker.tsx` (dropdown with chips), `HostGroupedSelect.tsx` (native select), `filming/VideoModelPicker.tsx` (wrapper), and the `hostGroup` prop of `imageGen/ImageModelPicker.tsx`.
