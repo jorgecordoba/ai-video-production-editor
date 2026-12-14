@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { castFitsShot, charactersNamedInText, findCharacterReference, isOffCastCharacter, leadingName, referenceMatchesText, referenceNameInText, stripContinuityAnchorClauses, withoutOffCastCharacters } from './shotCast.ts';
+import { castFitsShot, charactersNamedInText, findCharacterReference, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, referenceNameInText, stripContinuityAnchorClauses, withoutOffCastCharacters } from './shotCast.ts';
 
 const references = [
   { name: 'Mara Ellison', type: 'character', tags: ['red coat', 'freckles', 'tall'], description: 'A tall courier with a red coat, freckles and a scarred left hand.' },
@@ -107,4 +107,12 @@ test('a full name in the text does not also cast another character with that fir
   const withShort = [{ name: 'Mara' }, { name: 'Mara Ellison' }];
   assert.deepEqual(charactersNamedInText('Mara Ellison opens the door.', withShort).map((ref) => ref.name), ['Mara Ellison']);
   assert.deepEqual(charactersNamedInText('Mara Ellison greets Mara.', withShort).map((ref) => ref.name), ['Mara', 'Mara Ellison']);
+});
+
+test('promptHasEndFrameNote sees the end-frame sentence in either form (#27)', () => {
+  assert.equal(promptHasEndFrameNote('LOCKS\nThe end frame reference image is the final frame; match its composition.'), true);
+  assert.equal(promptHasEndFrameNote('A dock at dusk. End frame reference provided; match the final frame composition.'), true);
+  assert.equal(promptHasEndFrameNote('A dock at dusk; the final frame shows the crane.'), false);
+  // A sentence that says the opposite is not the note.
+  assert.equal(promptHasEndFrameNote('A dock at dusk. No end frame reference provided; match the final frame composition.'), false);
 });

@@ -238,3 +238,13 @@ export const filmingBlocker = (input: {
   if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;
   return null;
 };
+
+/**
+ * What a disabled Film / Re-Film tells the user (#27): the blocker and what to do about it.
+ * `endFrameAlone`: the model can film from the end frame alone; `hasEndFrame`: the shot has one.
+ */
+export const filmingBlockerAdvice = (reason: string, opts: { hasEndFrame: boolean; endFrameAlone: boolean }): string => {
+  if (reason !== 'no storyboard or start frame') return `Can't film: ${reason}.`;
+  if (opts.endFrameAlone && opts.hasEndFrame) return 'Can\'t film: no storyboard or start frame. Add a start frame, or tick "No start frame: film from the end frame alone" under Frames.';
+  return 'Can\'t film: no storyboard or start frame. Add a start frame under Frames (or a storyboard image).';
+};

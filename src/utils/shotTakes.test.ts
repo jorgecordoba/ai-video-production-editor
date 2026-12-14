@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, selectTake, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, discardShotTake, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, selectTake, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -223,4 +223,33 @@ test('the drive or volume of a file URL, so a take on an unplugged drive is not 
   assert.equal(fileUrlVolumeRoot('file:///media/me/Disk/a.mp4'), '/media/me/Disk/');
   assert.equal(fileUrlVolumeRoot('file:///Users/me/a.mp4'), null);
   assert.equal(fileUrlVolumeRoot('https://x/a.mp4'), null);
+});
+
+test('discardShotTake removes the shown take with its draft and record (#27)', () => {
+  const shot = {
+    shot: 3,
+    videoUrl: 'b.mp4',
+    videoVersions: ['a.mp4', 'b.mp4'],
+    selectedVideoIndex: 1,
+    runwayDrafts: [
+      { videoUrl: 'b.mp4', taskId: 't2', duration: 5, createdAt: '2026-12-14T10:00:00Z' },
+      { videoUrl: 'a.mp4', taskId: 't1', duration: 5, createdAt: '2026-12-14T09:00:00Z', upscaledUrl: 'b.mp4' },
+    ],
+    takeRecords: { 'b.mp4': { model: 'm' }, 'a.mp4': { model: 'n' } } as never,
+  };
+  const next = discardShotTake(shot, 'b.mp4');
+  assert.equal(next.videoUrl, 'a.mp4');
+  assert.deepEqual(next.videoVersions, ['a.mp4']);
+  assert.equal(next.selectedVideoIndex, 0);
+  // The upscale was paid: the draft stays upscaled, not offered for a second paid upscale.
+  assert.deepEqual(next.runwayDrafts, [{ videoUrl: 'a.mp4', taskId: 't1', duration: 5, createdAt: '2026-12-14T09:00:00Z', upscaledUrl: 'b.mp4' }]);
+  assert.deepEqual(Object.keys(next.takeRecords as object), ['a.mp4']);
+  // The last take: the shot has no video left, nothing else stays behind.
+  const empty = discardShotTake(next, 'a.mp4');
+  assert.equal(empty.videoUrl, undefined);
+  assert.equal(empty.videoVersions, undefined);
+  assert.equal(empty.runwayDrafts, undefined);
+  assert.equal(empty.takeRecords, undefined);
+  // A URL that is not a take changes nothing.
+  assert.equal(discardShotTake(shot, 'x.mp4'), shot);
 });

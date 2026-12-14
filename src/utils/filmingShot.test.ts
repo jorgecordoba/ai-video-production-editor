@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, pruneFilmingOverride, type FilmingModelSettings } from './filmingShotSettings.ts';
+import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, pruneFilmingOverride, type FilmingModelSettings } from './filmingShotSettings.ts';
 import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, selectFilmingReferenceImages, type ShotFilmingReference } from './filmingShotReferences.ts';
 
 const BASE: FilmingModelSettings = {
@@ -112,4 +112,11 @@ test('end frame alone: Seedance and HappyWan on Runway in keyframes mode; not Kl
   assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes, endFrameOnly: true }), null);
   assert.equal(filmingBlocker({ ...base, model: 'runway-seedance25', settings: keyframes }), 'no storyboard or start frame');
   assert.equal(filmingBlocker({ ...base, model: 'runway-kling3-pro', settings: keyframes, endFrameOnly: true }), 'no storyboard or start frame');
+});
+
+test('filmingBlockerAdvice says what to do about a disabled Film (#27)', () => {
+  assert.match(filmingBlockerAdvice('no storyboard or start frame', { hasEndFrame: true, endFrameAlone: true }), /tick "No start frame/);
+  assert.doesNotMatch(filmingBlockerAdvice('no storyboard or start frame', { hasEndFrame: true, endFrameAlone: false }), /No start frame/);
+  assert.match(filmingBlockerAdvice('no storyboard or start frame', { hasEndFrame: false, endFrameAlone: true }), /Add a start frame/);
+  assert.equal(filmingBlockerAdvice('Seedance needs a voiceover audio track', { hasEndFrame: false, endFrameAlone: false }), "Can't film: Seedance needs a voiceover audio track.");
 });

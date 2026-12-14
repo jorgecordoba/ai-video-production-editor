@@ -11,7 +11,7 @@ import { registerLiveCommands } from '../mcp/liveCommands';
 import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
-import { filmingBlocker, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
+import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
 import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, purposeForReference, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, estimateRunwayCost, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { runwayReferencesBesideFrames, runwaySettingsProblem, shownRunwayAspectRatio, shownRunwayResolution } from '../services/runwayVideoOptions';
@@ -31,7 +31,7 @@ import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, image
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { castFitsShot, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
+import { castFitsShot, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
 import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -169,7 +169,7 @@ import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '..
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
-import { attachLibraryTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
+import { attachLibraryTake, discardShotTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 
@@ -13322,7 +13322,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const movementPreset = getCameraMovementPreset(shot.cameraMovementPreset);
         // The chosen move is a trailing line, also on block-structured prompts (it is not saved into the user's text).
         if (movementPreset?.prompt) prompt = applyCameraMovementToPrompt(prompt, movementPreset.prompt);
-        if (shotSendsEndFrame(shot, settings)) {
+        if (shotSendsEndFrame(shot, settings) && !promptHasEndFrameNote(prompt)) {
             prompt = structuredPrompt
                 ? `${prompt}\nThe end frame reference image is the final frame; match its composition.`
                 : `${prompt}. End frame reference provided; match the final frame composition.`;
@@ -14383,6 +14383,35 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     /** Runway re-renders a Seedance draft at 1080p; the result becomes the shot's newest take. */
+    /**
+     * Discard the shown take (#27). It moves to the Library: nothing is deleted, a paid take that was
+     * never saved is still written on the next save, it can be attached again ("Use video from
+     * Library"), and the delivery journal does not put it back on the shot after a restart.
+     */
+    const handleDiscardShotTake = (shotNumber: number) => {
+        const shot = latestShotsRef.current.find((entry) => entry.shot === shotNumber);
+        if (!shot?.videoUrl || shot.isFilming) return;
+        const takes = takesOf(shot);
+        const label = `take v${shownTakeIndex(shot) + 1}${takes.length > 1 ? ` of ${takes.length}` : ''}`;
+        if (!window.confirm(`Discard ${label} of shot ${formatShotLabel(shot)}?\n\nIt leaves the shot and moves to the Library, so you can attach it again later. Nothing is deleted.`)) return;
+        const url = shot.videoUrl;
+        setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber && entry.videoUrl === url ? discardShotTake(entry, url) : entry)));
+        setMediaItems((prev) => (prev.some((item) => item.url === url) ? prev : [...prev, {
+            id: `discarded-shot-${shotNumber}-${Date.now()}`,
+            name: `Shot ${formatShotLabel(shot)} ${label.replace(/ of \d+$/, '')} (discarded).mp4`,
+            type: 'video',
+            url,
+            source: 'generated',
+        }]));
+    };
+    /** Why Film / Re-Film is disabled for a shot, and what to do (#27). */
+    const filmBlockedAdvice = (shot: ShotPrompt) => {
+        if (!canGenerateFilming) return 'Filming is not available in this edition.';
+        const reason = shotFilmingBlocker(shot);
+        if (!reason) return undefined;
+        const settings = resolveShotFilmingSettings(shot);
+        return filmingBlockerAdvice(reason, { hasEndFrame: Boolean(shot.endFrameUrl), endFrameAlone: filmingModelFlags(settings.videoModel, settings).filmsFromEndFrameAlone });
+    };
     const handleUpscaleShotDraft = async (shotNumber: number) => {
         const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
         const take = shot ? shotDraftTake(shot) : null;
@@ -21793,7 +21822,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                         title="Runway re-renders this draft at 1080p (billed separately, within 7 days of the draft)"
                                                                                         className="bg-emerald-700/90 hover:bg-emerald-600 disabled:bg-gray-800/80 disabled:text-gray-400 text-white text-[10px] font-semibold px-2 py-1 rounded backdrop-blur"
                                                                                     >
-                                                                                        {take.state === 'upscaling' ? 'Upscaling…' : take.state === 'upscaled' ? 'Upscaled (see newest take)' : take.state === 'expired' ? 'Draft expired' : 'Upscale to 1080p'}
+                                                                                        {take.state === 'upscaling' ? 'Upscaling…' : take.state === 'upscaled' ? 'Upscaled to 1080p' : take.state === 'expired' ? 'Draft expired' : 'Upscale to 1080p'}
                                                                                     </button>
                                                                                 </div>
                                                                             );
@@ -21823,9 +21852,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             <button
                                                                                 onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
                                                                                 disabled={!isReadyToFilm || shot.isFilming}
+                                                                                title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
+                                                                                data-testid={`filming.shot-${shot.shot}.refilm`}
                                                                                 className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
                                                                             >
                                                                                 Re-Film
+                                                                            </button>
+                                                                        )}
+                                                                        {!shot.isFilming && (
+                                                                            <button
+                                                                                type="button"
+                                                                                onClick={() => handleDiscardShotTake(shot.shot)}
+                                                                                title="Discard the shown take (it moves to the Library; nothing is deleted)"
+                                                                                data-testid={`filming.shot-${shot.shot}.discard-take`}
+                                                                                className="absolute top-2 right-14 bg-gray-800/80 hover:bg-red-800 text-red-200 text-[10px] px-2 py-0.5 rounded backdrop-blur opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus:opacity-100 focus:pointer-events-auto transition-opacity z-10"
+                                                                            >
+                                                                                Discard take
                                                                             </button>
                                                                         )}
                                                                         <button
@@ -21851,6 +21893,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 <button
                                                                                     onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
                                                                                     disabled={!isReadyToFilm}
+                                                                                    title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
+                                                                                    data-testid={`filming.shot-${shot.shot}.film`}
                                                                                     className="group flex flex-col items-center gap-2 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                                                                 >
                                                                                     <div className="w-16 h-16 rounded-full border-2 border-gray-600 group-hover:border-indigo-500 flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-indigo-500/20">
@@ -21896,7 +21940,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 const startFrame = resolveShotStartFrameUrl(advancedShot);
                                                 const canFilmAdvanced = canGenerateFilming
                                                     && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
-                                                    && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl));
+                                                    && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl))
+                                                    // The same blockers as the card and Film all (a motion-control model without its reference video, #27).
+                                                    && !shotFilmingBlocker(advancedShot);
                                                 return (
                                                     <ShotAdvancedWindow
                                                         key={advancedShot.shot}
@@ -21913,6 +21959,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         preview={previewShotFilmingPrompt(advancedShot, advancedSettings)}
                                                         previewNotes={notes}
                                                         canFilm={canFilmAdvanced}
+                                                        filmBlockedReason={canFilmAdvanced ? undefined : (filmBlockedAdvice(advancedShot) || "Can't film this shot with its current settings.")}
+                                                        onDiscardTake={() => handleDiscardShotTake(advancedShot.shot)}
                                                         onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}

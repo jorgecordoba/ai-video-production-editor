@@ -270,3 +270,23 @@ export const takeFileNumber = (path: string) => {
   const match = /_video_v(\d+)(?:_\d+)?\.[a-z0-9]+$/i.exec(path);
   return match ? Number(match[1]) : 0;
 };
+
+/**
+ * Discard one take of a shot (#27): it leaves the take list (the shot shows its newest remaining
+ * take, or none), and its Runway draft and "What was sent" record go with it. A draft whose 1080p
+ * upscale is the discarded take stays "upscaled" (that upscale was paid; it is in the Library), so
+ * it is not offered for a second paid upscale. The file itself is not deleted.
+ */
+export const discardShotTake = <T extends VideoTakes & Pick<ShotPrompt, 'shot' | 'runwayDrafts' | 'takeRecords'>>(shot: T, url: string): T => {
+  if (!url || !takesOf(shot).includes(url)) return shot;
+  const [next] = removeShotTakes([shot], [{ shot: shot.shot, url }]);
+  const drafts = shot.runwayDrafts?.filter((draft) => draft.videoUrl !== url);
+  const records = shot.takeRecords && Object.prototype.hasOwnProperty.call(shot.takeRecords, url)
+    ? Object.fromEntries(Object.entries(shot.takeRecords).filter(([key]) => key !== url))
+    : shot.takeRecords;
+  return {
+    ...next,
+    runwayDrafts: drafts?.length ? drafts : undefined,
+    takeRecords: records && Object.keys(records).length ? records : undefined,
+  };
+};

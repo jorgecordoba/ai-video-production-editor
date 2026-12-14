@@ -50,6 +50,10 @@ type Props = {
   /** Notes about what is added only at film time (continuity anchors, Gemini references). */
   previewNotes: string[];
   canFilm: boolean;
+  /** Why Film / Re-Film is disabled and what to do (#27); shown next to the button. */
+  filmBlockedReason?: string;
+  /** Discard the shown take (#27); asks first. */
+  onDiscardTake?: () => void;
   onChange: (patch: Partial<ShotPrompt>) => void;
   onCameraPreset: (presetId: string) => void;
   onGenerateMotionPrompt?: () => void;
@@ -464,8 +468,18 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
             {props.draft.state === 'upscaling' ? 'Upscaling…' : props.draft.state === 'upscaled' ? 'Draft upscaled to 1080p' : props.draft.state === 'expired' ? 'Draft expired (7 days)' : 'Upscale draft to 1080p'}
           </button>
         )}
+        {shot.videoUrl && props.onDiscardTake && !shot.isFilming && (
+          <button type="button" data-testid="advanced-discard-take" className={`text-xs px-3 py-1.5 rounded bg-gray-800 text-red-300 hover:bg-red-900/60 ${props.draft ? '' : 'mr-auto'}`} onClick={props.onDiscardTake}
+            title="Remove the shown take from this shot (it moves to the Library; nothing is deleted)">
+            Discard take
+          </button>
+        )}
+        {!props.canFilm && !shot.isFilming && props.filmBlockedReason && (
+          <span data-testid="advanced-film-blocked" className="text-[10px] text-amber-300 max-w-[300px] text-right">{props.filmBlockedReason}</span>
+        )}
         <button type="button" className="text-xs px-3 py-1.5 rounded bg-gray-800 text-gray-200 hover:bg-gray-700" onClick={props.onClose}>Close</button>
-        <button type="button" data-testid="advanced-film" className="text-xs px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-gray-700 disabled:text-gray-400" disabled={!props.canFilm || shot.isFilming} onClick={props.onFilm}>
+        <button type="button" data-testid="advanced-film" className="text-xs px-3 py-1.5 rounded bg-indigo-600 text-white hover:bg-indigo-500 disabled:bg-gray-700 disabled:text-gray-400" disabled={!props.canFilm || shot.isFilming} onClick={props.onFilm}
+          title={!props.canFilm ? props.filmBlockedReason : undefined}>
           {shot.isFilming ? 'Filming…' : `${shot.videoUrl ? 'Re-Film' : 'Film'} ${settings.videoModel === 'runway-seedance25' && settings.runwayDraft ? 'draft (480p)' : 'shot'}`}
         </button>
       </div>

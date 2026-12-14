@@ -185,3 +185,10 @@ export const withoutOffCastCharacters = <T extends { name?: string }>(items: T[]
  */
 export const stripContinuityAnchorClauses = (prompt: string) =>
   prompt.replace(/\.*\s*Continuity anchors: preserve [^\n]*? across the shot\./g, '.').replace(/^\.\s*/, '').trim();
+
+/**
+ * The prompt already tells the model about the end frame (#27): the sentence Filming adds, in
+ * either form, or the user's own copy of it. Filming then does not add it a second time.
+ */
+export const promptHasEndFrameNote = (prompt: string) =>
+  /(^|[^a-z])the end frame reference image is the final frame; match its composition|(^|[.!?]\s*)end frame reference provided; match the final frame composition/im.test(prompt);
