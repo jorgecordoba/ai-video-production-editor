@@ -208,6 +208,13 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - Work started in a project that was then replaced no longer lands in the open project.
 
 ### Saving and projects
+- **You always work inside a project on disk.** The app reopens your last project at start-up.
+  When there is none, a dialog asks you to open a project or create one (a name and a folder; the
+  app makes a subfolder and saves at once), so nothing you make is left in an unsaved, untitled
+  project.
+- **Project menu:** New Project…, Open Project…, Open recent, Save (Ctrl/Cmd+S), Save Project As…
+  and Close. Switching or closing saves the open project first and asks if the save fails. A
+  "Save As" copy is not linked to the original's cloud sync.
 - One save runs at a time. "Save As" switches to the new folder only when it succeeds, and the
   project reopens from there.
 - **Project files are never rewritten in place.** A failed write leaves the previous file and a
@@ -307,6 +314,8 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   support is a later step.
 
 ## Behaviour changes
+- The desktop app no longer starts with an empty in-memory project: it reopens the last project
+  or shows the open/create dialog, and the editor is not usable until a project is open.
 - **Veo through the Gemini API** stops before sending anything. Google shut down the Veo 3.1
   preview models in the Gemini API on 2026-10-22. Auto no longer picks Veo there. Veo still works
   when "Run Google models via" is set to Replicate.

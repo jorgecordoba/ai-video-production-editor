@@ -680,3 +680,20 @@ test('a take that is also a Library item but cannot be read stays a pending take
   assert.deepEqual(record.pendingVideoVersions, [{ url: GONE, index: 0 }], 'the take keeps the take-failure path');
   assert.equal(result.pendingTakes.length, 1);
 });
+
+test('createProjectInFolder makes a subfolder with an empty project and refuses an existing one (#31)', async () => {
+  const { createProjectInFolder } = await import('./projectService.ts');
+  const writes: Array<{ folderPath: string; relativePath: string; data: string }> = [];
+  const inits: string[] = [];
+  const api = (globalThis as any).window.electron.project;
+  api.initFolder = async ({ folderPath }: { folderPath: string }) => { inits.push(folderPath); return { ok: true }; };
+  api.writeProjectFile = async (args: { folderPath: string; relativePath: string; data: string }) => { writes.push(args); return { ok: true }; };
+  api.probeFolder = async ({ folderPath }: { folderPath: string }) => ({ exists: folderPath.endsWith('Taken') });
+  const folder = await createProjectInFolder('/films', 'Puerto: noche', new Date('2026-12-14T00:00:00Z'));
+  assert.equal(folder, '/films/Puerto noche');
+  assert.deepEqual(inits, ['/films/Puerto noche']);
+  assert.equal(writes[0].relativePath, 'project.json');
+  assert.deepEqual(JSON.parse(writes[0].data), { version: 2, name: 'Puerto: noche', savedAt: '2026-12-14T00:00:00.000Z' });
+  await assert.rejects(createProjectInFolder('/films', 'Taken'), /already exists/);
+  await assert.rejects(createProjectInFolder('/films', ' ?? '), /Give the project a name/);
+});

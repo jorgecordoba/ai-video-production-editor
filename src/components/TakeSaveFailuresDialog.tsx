@@ -32,7 +32,7 @@ export const TakeSaveFailuresDialog: React.FC<TakeSaveFailuresDialogProps> = ({ 
     );
 
     return (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="take-save-failures-title">
+        <div className="fixed inset-0 z-[320] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="take-save-failures-title">
             <div className="bg-[#121212] w-full max-w-2xl max-h-[85vh] rounded-2xl border border-gray-800 flex flex-col shadow-2xl overflow-hidden">
                 <div className="p-6 border-b border-gray-800">
                     <h2 id="take-save-failures-title" className="text-lg font-semibold text-white">

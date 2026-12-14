@@ -277,8 +277,19 @@ ipcMain.handle('project:selectFile', async () => {
 });
 
 ipcMain.handle('project:probe', async (_event, { folderPath }) => {
-  const exists = fsSync.existsSync(projectFilePath(folderPath));
-  return { exists };
+  // A folder with only the backup holds a project too (Open recovers it from there).
+  const exists = fsSync.existsSync(projectFilePath(folderPath)) || fsSync.existsSync(projectBackupFilePath(folderPath));
+  // #31: a new project or a "Save as" never takes over a folder that already holds something.
+  let folderExists = false;
+  let empty = true;
+  try {
+    const entries = await fs.readdir(folderPath);
+    folderExists = true;
+    empty = entries.length === 0;
+  } catch (error) {
+    if (!error || error.code !== 'ENOENT') { folderExists = true; empty = false; }
+  }
+  return { exists, folderExists, empty };
 });
 
 ipcMain.handle('project:init', async (_event, { folderPath }) => {

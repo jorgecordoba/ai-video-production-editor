@@ -26,7 +26,7 @@ declare global {
             project: {
                 selectFolder: () => Promise<string | null>;
                 selectFile: () => Promise<string | null>;
-                probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean }>;
+                probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
                 initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
                 saveProject: (payload: { folderPath: string; project: any; assets?: any[] }) => Promise<{ ok: boolean }>;
                 loadProject: (payload: { folderPath: string }) => Promise<{ project: any }>;

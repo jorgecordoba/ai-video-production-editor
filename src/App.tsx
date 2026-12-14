@@ -147,6 +147,8 @@ import OptionsModal, { EstimateResult, OptionsModalConfig, PricingResult } from 
 import AuthScreen from './components/AuthScreen';
 import StudioLogin from './components/StudioLogin';
 import AboutModal from './components/AboutModal';
+import ProjectGate from './components/ProjectGate';
+import { joinProjectFolder, newProjectFolderProblem, parseRecentProjects, projectFolderName, startupProjectPath, syncForSaveAsCopy } from './utils/projectGate';
 import { useStudioAgentRuntime } from './hooks/useStudioAgentRuntime';
 import {
     buildStudioAgentProjectRunTask,
@@ -173,6 +175,7 @@ import {
     selectProjectFile,
     probeProjectFolder,
     initializeProjectFolder,
+    createProjectInFolder,
     saveProjectToFolder,
     loadProjectFromFolder,
     writeRunwayTaskJournal,
@@ -1450,6 +1453,8 @@ function App() {
     const projectHubActivePhaseRef = useRef<ProjectHubPhase | null>(null);
     const assistantExplicitAgentIntentRef = useRef(false);
 
+    /** The desktop file API: projects live in folders on disk and the start-up dialog applies (#31). */
+    const isDesktopProjectApi = typeof window !== 'undefined' && Boolean(window.electron?.project);
     const isElectron =
         typeof window !== 'undefined' &&
         (Boolean(window.electron?.project) ||
@@ -2838,6 +2843,7 @@ function App() {
         const wasActive = localStorage.getItem(SESSION_ACTIVE_KEY) === 'true';
         const autosaveRaw = localStorage.getItem(AUTOSAVE_META_KEY);
         const autosavePrefs = getInitialAutosaveSettings();
+        let crashRecoveryPath: string | null = null;
         if (autosavePrefs.recoverOnCrash && wasActive && autosaveRaw) {
             try {
                 const autosaveMeta = JSON.parse(autosaveRaw) as { projectPath?: string; savedAt?: string; name?: string };
@@ -2847,11 +2853,24 @@ function App() {
                     // Reopen the latest auto-save and say so instead.
                     const label = autosaveMeta.name ? `"${autosaveMeta.name}"` : 'your last project';
                     console.info(`Recovered ${label} after an unclean shutdown.`);
-                    handleLoadProject(autosaveMeta.projectPath);
+                    crashRecoveryPath = autosaveMeta.projectPath;
                 }
             } catch {
                 localStorage.removeItem(AUTOSAVE_META_KEY);
             }
+        }
+        // Desktop: work always happens inside a project on disk (#31). Reopen the crashed or the last
+        // project; when there is none, or it cannot be opened, the start-up dialog asks for one.
+        const startupPath = window.electron?.project
+            ? startupProjectPath({ crashRecoveryPath, recentProjects: parseRecentProjects(localStorage.getItem('recent_projects_v1')) })
+            : crashRecoveryPath;
+        if (startupPath) {
+            setProjectGateBusy('Opening your last project…');
+            void handleLoadProject(startupPath, true, {
+                onError: (message) => setProjectGateError(`${message}\nOpen another project or create a new one.`),
+            }).finally(() => { setProjectGateBusy(null); setStartupResolved(true); });
+        } else {
+            setStartupResolved(true);
         }
 
         localStorage.setItem(SESSION_ACTIVE_KEY, 'true');
@@ -3172,8 +3191,8 @@ function App() {
         }
     }, [activeWorkspace, references, shotPrompts, storyBible.script]);
 
-    const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false) => {
-        if (!leavingConfirmed && !confirmLeavingRunningWork()) return;
+    const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
+        if (!leavingConfirmed && !confirmLeavingRunningWork()) return false;
         try {
             isHydratingRef.current = true;
             suppressAutosaveRef.current = true;
@@ -3181,7 +3200,7 @@ function App() {
             if (!selectedPath) {
                 selectedPath = await selectProjectFolder();
             }
-            if (!selectedPath) return;
+            if (!selectedPath) return false;
             const folderPath = selectedPath.toLowerCase().endsWith('.json')
                 ? selectedPath.replace(/[/\\][^/\\]+$/, '')
                 : selectedPath;
@@ -3304,9 +3323,12 @@ function App() {
                 projectGroup: project.storyBible?.projectGroup,
                 projectSubgroup: project.storyBible?.projectSubgroup,
             });
+            return true;
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
-            alert(`Project load failed: ${msg}`);
+            if (opts.onError) opts.onError(`Project load failed: ${msg}`);
+            else alert(`Project load failed: ${msg}`);
+            return false;
         } finally {
             setIsProjectLoading(false);
             isHydratingRef.current = false;
@@ -3352,8 +3374,93 @@ function App() {
         }
     };
 
+    /**
+     * Leave the open project (#31): paid work still running is confirmed as before, then the project
+     * is saved (it always has a folder now). A failed save asks before anything is left behind.
+     */
+    const leaveCurrentProject = async (): Promise<boolean> => {
+        if (!confirmLeavingRunningWork()) return false;
+        if (!latestProjectStateRef.current.path) return true;
+        // The project being left: if another one is opened meanwhile (an agent), this leave is over.
+        const session = projectSessionRef.current;
+        try {
+            // Edits made while a save runs are not in it: save again (twice at most), then ask.
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                const before = latestSaveStateRef.current;
+                // The interactive save: takes that can't be read open the take-failure dialog (review #31).
+                const saved = await saveProjectAtRef.current(undefined);
+                if (session !== projectSessionRef.current) return false;
+                if (!saved) return window.confirm('The open project was not saved. Leave it without saving?');
+                if (changedSinceSnapshot(before, latestSaveStateRef.current).length === 0) return true;
+            }
+            return window.confirm('The project changed while it was being saved, and the last changes are not saved. Leave it anyway?');
+        } catch (error) {
+            if (session !== projectSessionRef.current) return false;
+            const message = error instanceof Error ? error.message : String(error);
+            return window.confirm(`The open project could not be saved (${message}). Leave it without saving?`);
+        }
+    };
+    /** "New project" / "Save as" / start-up dialog (#31); null when only the start-up gate may show. */
+    const [projectDialog, setProjectDialog] = useState<'new' | 'saveAs' | null>(null);
+    const [projectGateBusy, setProjectGateBusy] = useState<string | null>(null);
+    const [projectGateError, setProjectGateError] = useState<string | null>(null);
+    /** The start-up reopen has finished (or there was nothing to reopen). */
+    const [startupResolved, setStartupResolved] = useState(false);
+    /** Open a project (a recent one, or one picked from disk), saving the open one first. */
+    const openProjectSafely = async (path?: string) => {
+        if (!(await leaveCurrentProject())) return false;
+        setProjectGateError(null);
+        const recent = path ? recentProjects.find((entry) => entry.path === path) : undefined;
+        // The dialog covers the editor while the project is read: edits made then would be lost.
+        setProjectGateBusy(path ? `Opening ${recent?.name || path}…` : 'Opening project…');
+        try {
+            // From the Project menu with a project open the dialog is not showing: say it there instead.
+            const gateShowing = !latestProjectStateRef.current.path || projectDialog !== null;
+            const opened = await handleLoadProject(path, true, { onError: gateShowing ? setProjectGateError : (message) => alert(message) });
+            if (opened) setProjectDialog(null);
+            return opened;
+        } finally {
+            setProjectGateBusy(null);
+        }
+    };
     const handleOpenRecentProject = async (path: string) => {
-        await handleLoadProject(path);
+        await openProjectSafely(path);
+    };
+    /** Create a project in a new subfolder of `parentFolder` and open it, saving the open one first. */
+    const createProjectSafely = async (name: string, parentFolder: string) => {
+        if (!(await leaveCurrentProject())) return;
+        setProjectGateError(null);
+        setProjectGateBusy(`Creating ${name}…`);
+        try {
+            const folderPath = await createProjectInFolder(parentFolder, name);
+            const opened = await handleLoadProject(folderPath, true, { onError: setProjectGateError });
+            if (opened) setProjectDialog(null);
+        } catch (error) {
+            setProjectGateError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setProjectGateBusy(null);
+        }
+    };
+    /** Save as: the project is written into a new subfolder of `parentFolder` and work continues there. */
+    const saveProjectAsSafely = async (name: string, parentFolder: string) => {
+        const folderName = projectFolderName(name);
+        if (!folderName) { setProjectGateError('Give the project a name (letters or numbers).'); return; }
+        setProjectGateError(null);
+        setProjectGateBusy(`Saving ${name}…`);
+        // The project Save As was asked for: if another one is opened meanwhile, nothing is copied.
+        const session = projectSessionRef.current;
+        try {
+            const target = joinProjectFolder(parentFolder, folderName);
+            const problem = newProjectFolderProblem(target, await probeProjectFolder(target));
+            if (problem) throw new Error(problem);
+            if (session !== projectSessionRef.current) throw new Error('Another project was opened meanwhile. Nothing was copied.');
+            const result = await saveProjectAtRef.current(target, { name, asNew: true });
+            if (result) setProjectDialog(null);
+        } catch (error) {
+            setProjectGateError(error instanceof Error ? error.message : String(error));
+        } finally {
+            setProjectGateBusy(null);
+        }
     };
 
     const pushProjectToCloud = useCallback(async (folderPath: string) => {
@@ -3673,6 +3780,13 @@ function App() {
         }
         try {
             if (isNewFolder) await initializeProjectFolder(folderPath);
+            // Creating the folder waited: the state read below must still be this project's.
+            if (session !== projectSessionRef.current) {
+                const message = `Save of ${folderPath} skipped: another project was opened before it started.`;
+                if (opts?.throwOnError) throw new Error(message);
+                console.warn('[project]', message);
+                return null;
+            }
             setIsProjectSaving(true);
             const collaborationForSave = buildCollaborationForSave();
             const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
@@ -3681,7 +3795,8 @@ function App() {
             const deliveredMark = unsavedDeliveries.mark();
             const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets } = await saveProjectToFolder(
                 folderPath,
-                toSaveSnapshot(stateAtStart, collaborationForSave),
+                // Save As: the copy is not linked to the original's cloud file (it would publish over it).
+                opts?.asNew ? { ...toSaveSnapshot(stateAtStart, collaborationForSave), sync: syncForSaveAsCopy(stateAtStart.sync) } : toSaveSnapshot(stateAtStart, collaborationForSave),
                 savedName,
                 // Agents' saves (throwOnError) don't stop to ask; failed takes stay pending as in autosave.
                 opts?.throwOnError ? {} : {
@@ -3694,6 +3809,8 @@ function App() {
             // Only now does the project live in the new folder (Save As / first save): a failed or
             // cancelled save leaves the app on its previous folder.
             if (isNewFolder) setProjectPath(folderPath);
+            // The copy is not linked to the original's cloud files, also if it is not reopened below.
+            if (opts?.asNew) setProjectSync((prev) => syncForSaveAsCopy(prev));
             // Delivered results recorded before the save started are in project.json now.
             unsavedDeliveries.clearThrough(deliveredMark);
             setChangesAfterSave(false);
@@ -3711,7 +3828,7 @@ function App() {
                 message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Saved to disk.' : prev.message,
             }));
             refreshProjectFileMtime(folderPath);
-            if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
+            if (!opts?.asNew && projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
                 await pushProjectToCloud(folderPath);
             }
             upsertRecentProject({
@@ -3760,8 +3877,9 @@ function App() {
         }
     };
 
-    const handleCloseProject = () => {
-        if (!confirmLeavingRunningWork()) return;
+    /** Close the open project (saving it first); false when the user kept it open. */
+    const handleCloseProject = async (): Promise<boolean> => {
+        if (!(await leaveCurrentProject())) return false;
         startProjectSession();
         setChangesAfterSave(false);
         setSaveIssue(null);
@@ -3785,6 +3903,16 @@ function App() {
         setLatestAgentActivity(null);
         highestShotNumberRef.current = 0;
         resetShotPrompts([]);
+        // Nothing of the closed project stays in memory (a new project must not inherit it).
+        setStoryBible(INITIAL_BIBLE);
+        resetReferences([]);
+        resetMediaItems([]);
+        resetTimelineClips([]);
+        setTimelineTracks(INITIAL_TRACKS);
+        setActiveTrackId(INITIAL_TRACKS[0]?.id || null);
+        setSequenceMarkers([]);
+        setMcpExtras({});
+        setWaveformCache({});
         setAvatars([]);
         setReviewData(INITIAL_REVIEW_DATA);
         setNamingTemplates([]);
@@ -3801,6 +3929,7 @@ function App() {
         setVideoGenSeed(null);
         setPendingTakeCount(0);
         projectFileMtimeRef.current = null;
+        return true;
     };
 
     const runAutoSave = useCallback(async () => {
@@ -6390,6 +6519,25 @@ function App() {
         return () => window.removeEventListener('keydown', handleUndoRedoKeyDown);
     }, [canRedo, canUndo, redo, undo]);
 
+    // Ctrl/Cmd+S saves the open project, also while typing (#31: the menu promised it, nothing handled it).
+    // Ctrl/Cmd+S saves the open project. Not while a project dialog is up (a save dialog would open
+    // behind it); in the desktop app the key is always taken, in a browser only when it saves.
+    const saveShortcutRef = useRef<() => 'saved' | 'ignored'>(() => 'ignored');
+    saveShortcutRef.current = () => {
+        if (!projectPath || projectDialog || isProjectSaving || isProjectLoading) return 'ignored';
+        void handleSaveProject();
+        return 'saved';
+    };
+    useEffect(() => {
+        const handleSaveKeyDown = (event: KeyboardEvent) => {
+            if (event.altKey || event.shiftKey || !(event.metaKey || event.ctrlKey)) return;
+            if (event.key.toLowerCase() !== 's') return;
+            if (saveShortcutRef.current() === 'saved' || isDesktopProjectApi) event.preventDefault();
+        };
+        window.addEventListener('keydown', handleSaveKeyDown);
+        return () => window.removeEventListener('keydown', handleSaveKeyDown);
+    }, []);
+
     useEffect(() => {
         if (!EDITOR_PAGE_WORKSPACES.includes(activeWorkspace)) return;
 
@@ -7905,7 +8053,8 @@ function App() {
         newProject: async () => {
             // Save the open project first (closing cancels the autosave timer), then start empty.
             if (projectAgentStateRef.current?.projectPath) await saveProjectAtRef.current(undefined, { throwOnError: true });
-            closeProjectRef.current();
+            // The close may be cancelled (running paid work, a failed save): then nothing is cleared.
+            if (!(await closeProjectRef.current())) throw new Error('The open project was not closed (the user kept it open).');
             setStoryBible(INITIAL_BIBLE);
             resetReferencesRef.current([]);
             await nextPaint();
@@ -9175,7 +9324,7 @@ function App() {
                         setReferences={setReferences}
                         recentProjects={recentProjects}
                         onOpenRecentProject={handleOpenRecentProject}
-                        onOpenProjectPicker={() => handleLoadProject()}
+                        onOpenProjectPicker={() => { void openProjectSafely(); }}
                         onOpenSettings={() => setShowSettings(true)}
                         canUseSceneWall={sceneWallFeatureAvailable}
                         sceneWallEnabled={sceneWallEnabled}
@@ -9623,6 +9772,13 @@ function App() {
                 isProjectLoading={isProjectLoading}
                 onSelectProjectFolder={handleSelectProjectFolder}
                 onSaveProject={handleSaveProject}
+                {...(isDesktopProjectApi ? {
+                    onNewProject: () => { setProjectGateError(null); setProjectDialog('new'); },
+                    onOpenProject: () => { void openProjectSafely(); },
+                    onSaveProjectAs: () => { setProjectGateError(null); setProjectDialog('saveAs'); },
+                    recentProjects,
+                    onOpenRecentProject: (path: string) => { void openProjectSafely(path); },
+                } : {})}
                 pendingTakeCount={pendingTakeCount}
                 hasUnsavedChanges={changesAfterSave}
                 saveIssue={saveIssue}
@@ -9945,6 +10101,22 @@ function App() {
                 onSelectTheme={setTheme}
             />
 
+            {/* Stays up while a project is being opened from it (its busy label shows): the editor is not used without a project. */}
+            {(projectDialog || projectGateBusy || (isDesktopProjectApi && (!startupResolved || !projectPath))) && (
+                <ProjectGate
+                    key={projectDialog || 'start'}
+                    mode={projectDialog || 'start'}
+                    recentProjects={recentProjects}
+                    busyLabel={projectGateBusy || (isProjectLoading ? 'Opening the project…' : null)}
+                    error={projectGateError}
+                    defaultName={projectDialog === 'saveAs' ? `${projectName || storyBible.title || 'Untitled Project'} copy` : ''}
+                    onOpenRecent={(path) => { void openProjectSafely(path); }}
+                    onOpenFromDisk={() => { void openProjectSafely(); }}
+                    onPickParentFolder={() => selectProjectFolder()}
+                    onCreate={(name, parentFolder) => { void (projectDialog === 'saveAs' ? saveProjectAsSafely(name, parentFolder) : createProjectSafely(name, parentFolder)); }}
+                    onCancel={projectDialog ? () => { setProjectDialog(null); setProjectGateError(null); } : undefined}
+                />
+            )}
             {showAbout && user && (
                 <AboutModal
                     user={user}

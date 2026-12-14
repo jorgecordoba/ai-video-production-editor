@@ -24,6 +24,12 @@ interface HeaderProps {
     saveIssue?: { label: string; detail: string } | null;
     isProjectLoading?: boolean;
     onSelectProjectFolder?: () => void;
+    /** Project menu (#31): New, Open, Open recent, Save as. */
+    onNewProject?: () => void;
+    onOpenProject?: () => void;
+    onSaveProjectAs?: () => void;
+    recentProjects?: Array<{ path: string; name: string }>;
+    onOpenRecentProject?: (path: string) => void;
     onSaveProject?: () => void;
     onOpenProjectFolder?: () => void;
     onCloseProject?: () => void;
@@ -107,6 +113,11 @@ const Header: React.FC<HeaderProps> = ({
     saveIssue = null,
     isProjectLoading,
     onSelectProjectFolder,
+    onNewProject,
+    onOpenProject,
+    onSaveProjectAs,
+    recentProjects,
+    onOpenRecentProject,
     onSaveProject,
     onOpenProjectFolder,
     onCloseProject,
@@ -256,20 +267,42 @@ const Header: React.FC<HeaderProps> = ({
                                     )}
                                 </div>
                                 <div className="app-menu__section app-menu__section--list">
-                                    <button
-                                        onClick={() => { onSelectProjectFolder?.(); setShowProjectMenu(false); }}
-                                        className="app-menu-item"
-                                    >
-                                        Choose Project Folder…
-                                    </button>
+                                    {onNewProject ? (
+                                        <>
+                                            <button onClick={() => { onNewProject(); setShowProjectMenu(false); }} className="app-menu-item" data-testid="project-menu.new">
+                                                New Project…
+                                            </button>
+                                            <button onClick={() => { onOpenProject?.(); setShowProjectMenu(false); }} className="app-menu-item" data-testid="project-menu.open">
+                                                Open Project…
+                                            </button>
+                                        </>
+                                    ) : (
+                                        <button
+                                            onClick={() => { onSelectProjectFolder?.(); setShowProjectMenu(false); }}
+                                            className="app-menu-item"
+                                        >
+                                            Choose Project Folder…
+                                        </button>
+                                    )}
                                     <button
                                         onClick={() => { onSaveProject?.(); setShowProjectMenu(false); }}
                                         disabled={!projectPath || isProjectSaving}
                                         className="app-menu-item"
+                                        data-testid="project-menu.save"
                                     >
                                         <span>Save Project</span>
-                                        <kbd className="app-menu-item__kbd">⌘S</kbd>
+                                        <kbd className="app-menu-item__kbd">{typeof navigator !== 'undefined' && /mac/i.test(navigator.platform) ? '⌘S' : 'Ctrl+S'}</kbd>
                                     </button>
+                                    {onSaveProjectAs && (
+                                        <button
+                                            onClick={() => { onSaveProjectAs(); setShowProjectMenu(false); }}
+                                            disabled={!projectPath || isProjectSaving}
+                                            className="app-menu-item"
+                                            data-testid="project-menu.save-as"
+                                        >
+                                            Save Project As…
+                                        </button>
+                                    )}
                                     <button
                                         onClick={() => { onOpenProjectFolder?.(); setShowProjectMenu(false); }}
                                         disabled={!projectPath}
@@ -277,8 +310,19 @@ const Header: React.FC<HeaderProps> = ({
                                     >
                                         Reveal in Finder
                                     </button>
+                                    {onOpenRecentProject && (recentProjects || []).some((entry) => entry.path !== projectPath) && (
+                                        <>
+                                            <p className="app-menu-title mt-2">Open recent</p>
+                                            {(recentProjects || []).filter((entry) => entry.path !== projectPath).slice(0, 6).map((entry) => (
+                                                <button key={entry.path} onClick={() => { onOpenRecentProject(entry.path); setShowProjectMenu(false); }} className="app-menu-item" title={entry.path}>
+                                                    <span className="truncate">{entry.name || entry.path}</span>
+                                                </button>
+                                            ))}
+                                        </>
+                                    )}
                                     {projectPath && (
                                         <button
+                                            data-testid="project-menu.close"
                                             onClick={() => { onCloseProject?.(); setShowProjectMenu(false); }}
                                             className="app-menu-item app-menu-item--danger"
                                         >

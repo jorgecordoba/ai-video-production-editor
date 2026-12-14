@@ -33,6 +33,7 @@ import type {
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
 import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
 import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
+import { joinProjectFolder, newProjectFile, newProjectFolderProblem, projectFolderName } from '../utils/projectGate.ts';
 
 type ProjectSnapshot = {
   storyBible: StoryBible;
@@ -710,6 +711,23 @@ export const probeProjectFolder = async (folderPath: string) => {
 export const initializeProjectFolder = async (folderPath: string) => {
   const api = ensureProjectApi();
   return api.initFolder({ folderPath });
+};
+
+/**
+ * Create a new, empty project called `name` in a subfolder of `parentFolder` (#31) and return that
+ * folder. Refuses a folder that already holds a project; the caller then opens it like any other.
+ */
+export const createProjectInFolder = async (parentFolder: string, name: string, now = new Date()) => {
+  const folderName = projectFolderName(name);
+  if (!folderName) throw new Error('Give the project a name (letters or numbers).');
+  if (!parentFolder.trim()) throw new Error('Choose where to create the project.');
+  const folderPath = joinProjectFolder(parentFolder, folderName);
+  // No fallback on a failed check: a folder that can't be looked at is not taken over.
+  const problem = newProjectFolderProblem(folderPath, await probeProjectFolder(folderPath));
+  if (problem) throw new Error(problem);
+  await initializeProjectFolder(folderPath);
+  await writeProjectMetaFile(folderPath, 'project.json', JSON.stringify(newProjectFile(name, now.toISOString()), null, 2));
+  return folderPath;
 };
 
 /** Thrown when the user cancels a manual save from the unreadable-takes dialog. */
