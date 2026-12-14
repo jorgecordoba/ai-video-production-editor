@@ -4,7 +4,23 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-13, release notes for the fork (on top of `19dd89f`).
+Updated: 2026-12-14, goal of the fork recorded (on top of `1b8b240`).
+
+## Goal of the fork (decided by the user, 2026-12-14)
+
+Turn the AI from an autopilot into an assistant for a human producer or director who keeps full
+control. The AI helps the person decide: it suggests, brainstorms, proposes adjustments and
+estimates cost, but the person approves every decision that changes their work or spends money.
+Upstream already does this in places (the timeline, for example) and not in others; the fork's
+changes close that gap. Use it to judge every task:
+
+- **Propose, don't impose:** AI output arrives as a suggestion (Accept / Discard, edit before use), never as a silent rewrite of the user's text, cast, frames or settings.
+- **Nothing paid without consent:** show what will be sent and its cost before paying; extra paid passes (self-refine, retries) are off by default or asked for.
+- **Nothing added behind the user's back:** send only what the shot or project asks for, and show it so it can be unticked.
+- **Transparent and reversible:** record what was sent and why; keep the user's original; allow undo.
+- **When in doubt, ask or leave it manual:** prefer a visible option over an automatic behaviour.
+
+When a task or an upstream feature runs against this goal, point it out to the user.
 
 ## Rules from the user (always apply)
 
