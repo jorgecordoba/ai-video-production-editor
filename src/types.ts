@@ -144,6 +144,8 @@ export type MediaItem = {
   analysisNotes?: string[];
   /** Where a generated item came from (e.g. a still cut out of a Burst Frame video). */
   provenance?: MediaProvenance;
+  /** The Filming shot this video was a take of (sent to the timeline or discarded): #30 finds its clips by it. */
+  fromShot?: number;
 };
 
 export type MediaProvenance = {

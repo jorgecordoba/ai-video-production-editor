@@ -190,8 +190,8 @@ import {
     collectMediaIntoProject,
     ProjectSaveCancelledError,
 } from './services/projectService';
-import { describeSkippedTakes, removeShotTakes, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
-import { clipsAtTrackEnd, describeTimelineHandoff, libraryItemsForTakes, type ShotTakeForTimeline } from './utils/takesToTimeline';
+import { describeSkippedTakes, removeShotTakes, takesOf, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
+import { clipsAtTrackEnd, describeTimelineHandoff, describeTimelineReplace, earlierTakeMediaIds, libraryItemsForTakes, replaceClipsMedia, shotsWithEarlierTakesOnTimeline, withLibraryItems, type ShotTakeForTimeline, type ShotTakeUrls } from './utils/takesToTimeline';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
 import { changedSinceSnapshot, createSerialRunner } from './utils/saveCoordinator';
 import {
@@ -5202,11 +5202,45 @@ function App() {
         const { items, mediaItems: nextMedia } = libraryItemsForTakes(takes, latest.mediaItems, makeId);
         const clips = clipsAtTrackEnd(latest.timelineClips, track.id, items, (index) => `clip-${stamp}-${index}`);
         latestEditStateRef.current = { ...latest, mediaItems: nextMedia, timelineClips: [...latest.timelineClips, ...clips] };
-        setMediaItems(nextMedia);
+        // In every Library undo state: undoing in the Library must not leave the new clips without their video (#30 review).
+        if (nextMedia !== latest.mediaItems) setMediaItemsInWholeHistory((prev) => withLibraryItems(prev, items));
         setTimelineClips((prev) => [...prev, ...clips]);
         setActiveTrackId(track.id);
         if (opts.openEdit) setActiveWorkspace('EDIT');
         return describeTimelineHandoff(takes.length, takes[0].label, clips[0]?.start ?? 0);
+    };
+
+    /** Every Filming shot's takes, for finding the clips of its earlier takes (#30). */
+    const shotTakeUrls = useMemo<ShotTakeUrls[]>(() => shotPrompts.map((shot) => ({ shot: shot.shot, urls: takesOf(shot), shownUrl: shot.videoUrl || null })), [shotPrompts]);
+    /** Shots whose earlier takes are on the timeline: their card offers "Replace on timeline" (#30). */
+    const timelineEarlierTakes = useMemo(
+        () => shotsWithEarlierTakesOnTimeline(shotTakeUrls, mediaItems, timelineClips, timelineTracks),
+        [shotTakeUrls, mediaItems, timelineClips, timelineTracks],
+    );
+    const latestShotTakeUrlsRef = useRef(shotTakeUrls);
+    latestShotTakeUrlsRef.current = shotTakeUrls;
+    /**
+     * Replace the clips of a shot's earlier takes with its shown take (#30), only on the user's click:
+     * same place and look, trim reset, later clips of the track rippled. Returns the line to show.
+     */
+    const handleReplaceShotOnTimeline = (take: ShotTakeForTimeline) => {
+        const latest = latestEditStateRef.current;
+        const shots = latestShotTakeUrlsRef.current;
+        const target = shots.find((entry) => entry.shot === take.shot);
+        // The shown take changed while its length was read: nothing is replaced.
+        if (!target || target.shownUrl !== take.url) throw new Error(`Shot ${take.label} changed meanwhile. Nothing was replaced.`);
+        const earlier = earlierTakeMediaIds(target, shots, latest.mediaItems);
+        if (!earlier.size) throw new Error(`No earlier take of shot ${take.label} is on the timeline.`);
+        const stamp = `${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
+        const { items, mediaItems: nextMedia } = libraryItemsForTakes([take], latest.mediaItems, () => `filming-take-${take.shot}-${stamp}-0`);
+        const locked = new Set(latest.timelineTracks.filter((track) => track.isLocked).map((track) => track.id));
+        const result = replaceClipsMedia(latest.timelineClips, earlier, items[0], locked);
+        if (!result.replaced.length) return describeTimelineReplace(take.label, [], result.lockedSkipped);
+        latestEditStateRef.current = { ...latest, mediaItems: nextMedia, timelineClips: result.clips };
+        // In every Library undo state: undoing in the Library must not leave the replaced clip without its video.
+        if (nextMedia !== latest.mediaItems) setMediaItemsInWholeHistory((prev) => withLibraryItems(prev, items));
+        setTimelineClips(result.clips);
+        return describeTimelineReplace(take.label, result.replaced.map((entry) => entry.start), result.lockedSkipped);
     };
 
     const handleAddToTimeline = (mediaId: string) => {
@@ -9316,6 +9350,8 @@ function App() {
                             setActiveWorkspace('EDIT');
                         }}
                         onSendTakesToTimeline={handleSendTakesToTimeline}
+                        timelineEarlierTakes={timelineEarlierTakes}
+                        onReplaceShotOnTimeline={handleReplaceShotOnTimeline}
                         apiKeyReady={apiKeyReady}
                         setApiKeyReady={setApiKeyReady}
                         mediaItems={mediaItems}

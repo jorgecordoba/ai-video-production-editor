@@ -274,6 +274,10 @@ interface ProjectHubWorkspaceProps {
     onRoughCutReady: (newMedia: MediaItem[]) => void;
     /** Filming → Edit timeline (#29): Library items (reused when already there) plus clips at the track end. Returns the line to show. */
     onSendTakesToTimeline?: (takes: import('../utils/takesToTimeline').ShotTakeForTimeline[], opts?: { openEdit?: boolean }) => string;
+    /** Shots whose earlier takes are on the Edit timeline, with how many clips (and how many on locked tracks) (#30). */
+    timelineEarlierTakes?: Map<number, { clips: number; locked: number }>;
+    /** Replace the clips of a shot's earlier takes with its shown take (#30). Returns the line to show. */
+    onReplaceShotOnTimeline?: (take: import('../utils/takesToTimeline').ShotTakeForTimeline) => string;
     apiKeyReady: boolean;
     setApiKeyReady: (isReady: boolean) => void;
     setMediaItems: React.Dispatch<React.SetStateAction<MediaItem[]>>;
@@ -4347,6 +4351,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     getHighestShotNumber,
     onRoughCutReady,
     onSendTakesToTimeline,
+    timelineEarlierTakes,
+    onReplaceShotOnTimeline,
     setMediaItems,
     mediaItems,
     references,
@@ -14400,13 +14406,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (!window.confirm(`Discard ${label} of shot ${formatShotLabel(shot)}?\n\nIt leaves the shot and moves to the Library, so you can attach it again later. Nothing is deleted.`)) return;
         const url = shot.videoUrl;
         setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber && entry.videoUrl === url ? discardShotTake(entry, url) : entry)));
-        setMediaItems((prev) => (prev.some((item) => item.url === url) ? prev : [...prev, {
-            id: `discarded-shot-${shotNumber}-${Date.now()}`,
-            name: `Shot ${formatShotLabel(shot)} ${label.replace(/ of \d+$/, '')} (discarded).mp4`,
-            type: 'video',
-            url,
-            source: 'generated',
-        }]));
+        // The Library item remembers its shot, so its clips on the timeline can be replaced later (#30).
+        setMediaItems((prev) => (prev.some((item) => item.url === url)
+            ? prev.map((item) => (item.url === url && item.type === 'video' && item.source === 'generated' && item.fromShot === undefined ? { ...item, fromShot: shotNumber } : item))
+            : [...prev, {
+                id: `discarded-shot-${shotNumber}-${Date.now()}`,
+                name: `Shot ${formatShotLabel(shot)} ${label.replace(/ of \d+$/, '')} (discarded).mp4`,
+                type: 'video',
+                url,
+                source: 'generated',
+                fromShot: shotNumber,
+            }]));
     };
     /** Why Film / Re-Film is disabled for a shot, and what to do (#27). */
     const filmBlockedAdvice = (shot: ShotPrompt) => {
@@ -14885,6 +14895,21 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setTimelineNotice(onSendTakesToTimeline(takes, { openEdit }));
         } catch (sendError) {
             setError(sendError instanceof Error ? sendError.message : String(sendError));
+        } finally {
+            timelineSendRunning.current = false;
+        }
+    };
+    /** Replace the shot's earlier takes on the timeline with its shown take (#30); only on the user's click. */
+    const replaceShotOnTimeline = async (shot: ShotPrompt) => {
+        if (!shot.videoUrl || shot.isFilming || !onReplaceShotOnTimeline || timelineSendRunning.current) return;
+        timelineSendRunning.current = true;
+        const scope = filmingReviewScope.current;
+        try {
+            const take = await takeForTimeline(shot);
+            if (filmingReviewScope.current !== scope) return;
+            setTimelineNotice(onReplaceShotOnTimeline(take));
+        } catch (replaceError) {
+            setError(replaceError instanceof Error ? replaceError.message : String(replaceError));
         } finally {
             timelineSendRunning.current = false;
         }
@@ -21928,6 +21953,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 + Timeline
                                                                             </button>
                                                                         )}
+                                                                        {!shot.isFilming && onReplaceShotOnTimeline && (() => {
+                                                                            // Shown while the timeline plays an earlier take of this shot (#30).
+                                                                            const onTimeline = timelineEarlierTakes?.get(shot.shot);
+                                                                            if (!onTimeline || onTimeline.clips <= onTimeline.locked) return null;
+                                                                            const count = onTimeline.clips - onTimeline.locked;
+                                                                            return (
+                                                                                <button
+                                                                                    type="button"
+                                                                                    onClick={() => { void replaceShotOnTimeline(shot); }}
+                                                                                    title={`The Edit timeline plays an earlier take of this shot (${count} clip${count === 1 ? '' : 's'}). Replace ${count === 1 ? 'it' : 'them'} with the shown take: same place, effects and transitions; the trim is reset and later clips on the track move to fit.${onTimeline.locked ? ` ${onTimeline.locked} on a locked track stay as they are.` : ''} Undo reverts it.`}
+                                                                                    data-testid={`filming.shot-${shot.shot}.replace-on-timeline`}
+                                                                                    className="absolute top-9 right-2 bg-amber-700/90 hover:bg-amber-600 text-white text-[10px] px-2 py-0.5 rounded backdrop-blur z-10"
+                                                                                >
+                                                                                    Replace on timeline{count > 1 ? ` (${count})` : ''}
+                                                                                </button>
+                                                                            );
+                                                                        })()}
                                                                         {!shot.isFilming && (
                                                                             <button
                                                                                 type="button"

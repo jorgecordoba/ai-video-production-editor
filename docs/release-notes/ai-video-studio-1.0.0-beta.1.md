@@ -49,6 +49,12 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - Runway error messages name the operation that failed.
 
 ### Filming
+- **Takes to the Edit timeline:** "+ Timeline" on a filmed shot and "Send cut to timeline" in
+  the toolbar put the shown takes on the timeline at their real length, reusing their Library
+  item. After a re-film, "Replace on timeline" swaps the shot's earlier take on the timeline for
+  the shown one: same place, effects and transitions, the trim reset, and the later clips of that
+  track moved to fit. Only when you click it; Undo reverts it. Your own uploaded footage is never
+  swapped.
 - **Advanced window** for each shot, opened from a button below "Film Shot". Everything is
   prefilled and can be changed for that shot only:
   - model, duration and model options;
