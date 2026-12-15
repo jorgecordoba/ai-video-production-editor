@@ -1741,7 +1741,8 @@ export type RunwayPendingTask = {
   /** Provider URLs for the job's status and result, when the provider gives them (fal, Higgsfield). */
   statusUrl?: string;
   responseUrl?: string;
-  kind: 'video' | 'draft-enhance';
+  /** image: a Runway image (text_to_image) kept in the project's task list; collected into the Library (#35). */
+  kind: 'video' | 'draft-enhance' | 'image';
   /** What the task makes, e.g. "Runway Seedance 2.5 image-to-video (720p, 5 s)". */
   label: string;
   startedAt: string;
@@ -1751,6 +1752,8 @@ export type RunwayPendingTask = {
   draft?: boolean;
   /** Draft enhancements: the draft task being re-rendered at 1080p. */
   draftTaskId?: string;
+  /** Image tasks: the credits estimated when it started, recorded if Runway reports no charge on Collect. */
+  estimatedCredits?: number;
 };
 
 export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: number; createdAt: string; upscaledUrl?: string; videoPath?: string };

@@ -1,7 +1,9 @@
 import { generateImageWithHiggsfield } from '../services/higgsfieldService';
+import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
+import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
 import { registerModelList } from '../services/modelToggles';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
+import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
 import type { UIMode } from '../config/uiModes';
 import { SparklesIcon, UploadIcon, TrashIcon, DownloadIcon } from '../components/icons';
 import {
@@ -73,6 +75,7 @@ import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
 import { estimateGenerationCost, formatUnitSummary, formatUsd } from '../utils/generationPricing';
 import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes, type RunwayImageModelId } from '../services/runwayImageRequest';
 import { generateImageWithRunway } from '../services/runwayService';
+import { providerJobs } from '../services/providerTasks';
 import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
@@ -130,6 +133,10 @@ interface ImageGenerationWorkspaceProps {
   }) => Promise<{ ok: boolean; message?: string }>;
   onAnimateImage?: (item: MediaItem) => void;
   productionFormatId?: ProductionFormatId | null;
+  /** The project's task list; Runway image tasks not collected are shown here (#35). */
+  runwayPendingTasks?: RunwayPendingTask[];
+  onRunwayPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
+  isProjectSessionCurrent?: () => boolean;
 }
 
 type ImageModelId =
@@ -936,6 +943,9 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   onValidateHostedGeneration,
   onAnimateImage,
   productionFormatId,
+  runwayPendingTasks,
+  onRunwayPendingTasksChange,
+  isProjectSessionCurrent,
 }) => {
   const isBeginnerMode = uiMode === 'beginner';
   const isProMode = uiMode === 'pro';
@@ -997,6 +1007,18 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const [relightStatus, setRelightStatus] = useState<string | null>(null);
   const [relightIsRunning, setRelightIsRunning] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  // Runway image tasks the app stopped waiting for: Collect puts the image in the Library (#35).
+  // Only Runway image tasks: a task edited in project.json cannot reach another provider's collector from here.
+  const imageTasks = useMemo(() => (runwayPendingTasks || []).filter((task) => task.kind === 'image' && (task.provider || 'runway') === 'runway'), [runwayPendingTasks]);
+  const imageTaskCollector = usePendingTaskCollector({
+    tasks: imageTasks,
+    onTasksChange: onRunwayPendingTasksChange,
+    projectPath: currentProjectPath,
+    onAdd: onAddGeneratedMedia,
+    setStatus,
+    destination: 'the Library',
+    isProjectCurrent: isProjectSessionCurrent,
+  });
   const [generated, setGenerated] = useState<MediaItem[]>([]);
   const [generationHistory, setGenerationHistory] = useState<GenerationHistoryEntry[]>([]);
   const [activeJobs, setActiveJobs] = useState<GenerationJob[]>([]);
@@ -2500,6 +2522,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleGenerate = async () => {
+    // The project open when Generate was pressed: a Runway task is kept there even if another opens while references load (#35 review).
+    const jobScope = providerJobs.scope();
     if (!finalPrompt.trim()) {
       setStatus('Add a prompt before generating.');
       return;
@@ -3078,7 +3102,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         }
         default:
           if (isRunwayImageModel(resolvedModelId)) {
-            item = await generateImageWithRunway({ model: resolvedModelId, prompt: shapedPrompt, aspectRatio: effectiveAspectRatio, size: imageSize, references: referenceImages });
+            item = await generateImageWithRunway({ model: resolvedModelId, prompt: shapedPrompt, aspectRatio: effectiveAspectRatio, size: imageSize, references: referenceImages, scope: jobScope });
             break;
           }
           throw new Error('Unsupported model selection.');
@@ -3794,6 +3818,18 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                       </div>
                       {status && (
                         <div className="mt-2 text-xs text-gray-300" data-automation-id="image-gen.status">{status}</div>
+                      )}
+                      {imageTasks.length > 0 && (
+                        <div className="mt-2" data-automation-id="image-gen.pending-tasks">
+                          <RunwayPendingTasksNotice
+                            tasks={imageTasks}
+                            collectingTaskIds={imageTaskCollector.collectingTaskIds}
+                            onCollect={(taskId) => { void imageTaskCollector.collectTask(taskId); }}
+                            onForget={imageTaskCollector.forgetTask}
+                            placement="inline"
+                            destination="the Library"
+                          />
+                        </div>
                       )}
                     </div>
 

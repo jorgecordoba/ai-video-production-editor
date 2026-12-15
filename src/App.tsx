@@ -68,8 +68,9 @@ import {
 import { useHistoryState } from './hooks/useHistoryState';
 import { carryLiveShotState } from './utils/shotActivityFlags';
 import { runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
-import { buildRunwayTaskJournal, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
-import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
+import { providerJobs } from './services/providerTasks';
+import { buildRunwayTaskJournal, loadedTaskList, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
+import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
@@ -1103,10 +1104,24 @@ function App() {
     const [videoRunwayPendingTasks, setVideoRunwayPendingTasks] = useState<RunwayPendingTask[]>([]);
     // fal video jobs, from any workspace, go to the Video tasks list while they run, and stay
     // there to be collected if the app stops waiting for them (review 4, #15).
-    useEffect(() => trackProviderJobs({
-        add: (task) => setVideoRunwayPendingTasks((prev) => withPendingTask(prev, task)),
-        remove: (taskId) => setVideoRunwayPendingTasks((prev) => withoutPendingTask(prev, taskId)),
-    }), []);
+    // Each job's events go to the project it was started in (its session's writers): one accepted or
+    // ended after another project opened is kept for that project, not put into the open one (#35 review).
+    const videoTaskWritersRef = useRef(new Map<number, React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>>());
+    useEffect(() => {
+        providerJobs.setScope(() => projectSessionRef.current);
+        const write = (scope: number | undefined, update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => {
+            // The project it was started in is open again (A → B → A): its list is the open one. Writing
+            // through the old session would replace the reopened project's journal with an older copy.
+            const target = jobEventTarget(scope, projectSessionRef.current, replacedProjectsRef.current, latestProjectStateRef.current.path);
+            const writer = target === 'left' && scope !== undefined ? videoTaskWritersRef.current.get(scope) : undefined;
+            if (writer) writer(update); else setVideoRunwayPendingTasks(update);
+        };
+        const stop = trackProviderJobs({
+            add: (task, scope) => write(scope, (prev) => withPendingTask(prev, task)),
+            remove: (taskId, scope) => write(scope, (prev) => withoutPendingTask(prev, taskId)),
+        });
+        return () => { stop(); providerJobs.setScope(() => undefined); };
+    }, []);
     const [waveformCache, setWaveformCache] = useState<WaveformCache>({});
     const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
     const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);
@@ -3252,7 +3267,7 @@ function App() {
             setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
             setUsageLedger(project.usageLedger ?? INITIAL_USAGE_LEDGER);
             setCostSettings(normalizeCostSettings(project.costSettings));
-            setVideoRunwayPendingTasks(Array.isArray(project.videoRunwayPendingTasks) ? project.videoRunwayPendingTasks : []);
+            setVideoRunwayPendingTasks(loadedTaskList(project.videoRunwayPendingTasks));
             resetMediaItems(project.mediaItems || []);
             const loadedClips = Array.isArray(project.timelineClips)
                 ? project.timelineClips.map((clip) => {
@@ -3679,6 +3694,7 @@ function App() {
             },
         };
     }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems, setMediaItemsInWholeHistory]);
+    videoTaskWritersRef.current.set(projectSession, sessionWriters.setVideoRunwayPendingTasks);
     const saveState = {
         storyBible,
         sync: projectSync,
@@ -9557,6 +9573,9 @@ function App() {
                     billingMode={isByokMode ? 'byok' : 'hosted'}
                     onValidateHostedGeneration={validateHostedGeneration}
                     onAnimateImage={handleAnimateImage}
+                    runwayPendingTasks={videoRunwayPendingTasks}
+                    onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
+                    isProjectSessionCurrent={sessionWriters.isCurrent}
                 />
             );
             case 'VIDEO_GEN': return (

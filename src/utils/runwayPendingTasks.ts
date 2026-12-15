@@ -48,15 +48,15 @@ export const runwayTasksInFlight = {
  * app stopped waiting for a job that may still finish (then Collect is offered). Returns the
  * unsubscribe function.
  */
-export const trackProviderJobs = (store: { add: (task: RunwayPendingTask) => void; remove: (taskId: string) => void }) =>
+export const trackProviderJobs = (store: { add: (task: RunwayPendingTask, scope?: number) => void; remove: (taskId: string, scope?: number) => void }) =>
   providerJobs.subscribe((event) => {
     if (event.type === 'started') {
       runwayTasksInFlight.add(event.task.taskId);
-      store.add(event.task);
+      store.add(event.task, event.scope);
       return;
     }
     runwayTasksInFlight.delete(event.taskId);
-    if (!event.kept) store.remove(event.taskId);
+    if (!event.kept) store.remove(event.taskId, event.scope);
   });
 
 /**

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunwayTaskJournal, mergeRunwayTaskJournal, parseRunwayTaskJournal } from './runwayTaskJournal.ts';
+import { buildRunwayTaskJournal, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, restoreDeliveredResults } from './runwayTaskJournal.ts';
 import type { RunwayPendingTask } from '../types';
 
 const task = (taskId: string, extra: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({ taskId, kind: 'video', label: 'Seedance', startedAt: '2026-12-12T10:00:00Z', duration: 5, ...extra });
@@ -12,7 +12,14 @@ test('the task journal round-trips and ignores junk (review 4, #10)', () => {
   assert.deepEqual(parseRunwayTaskJournal(JSON.stringify(journal)), journal);
   assert.equal(parseRunwayTaskJournal('not json'), null);
   assert.equal(parseRunwayTaskJournal(JSON.stringify({ version: 2 })), null);
-  assert.deepEqual(parseRunwayTaskJournal(JSON.stringify({ version: 1, shots: [{ shot: 1, tasks: [{ taskId: 'x', kind: 'image' }, task('ok')] }], video: 'no' }))?.shots[0].tasks, [task('ok')]);
+  assert.deepEqual(parseRunwayTaskJournal(JSON.stringify({ version: 1, shots: [{ shot: 1, tasks: [{ taskId: 'x', kind: 'bogus' }, task('ok')] }], video: 'no' }))?.shots[0].tasks, [task('ok')]);
+});
+
+test('a Runway image task survives the journal, to be collected in Images (#35)', () => {
+  const image = task('img-1', { kind: 'image', label: 'Runway Gen-4 Image image (1K, 1360:768)', duration: 0, model: 'gen4_image' });
+  const journal = buildRunwayTaskJournal([], [image]);
+  assert.deepEqual(parseRunwayTaskJournal(JSON.stringify(journal))?.video, [image]);
+  assert.deepEqual(mergeRunwayTaskJournal([], undefined, journal).videoTasks, [image]);
 });
 
 test('load: tasks accepted after the last save come back from the journal; known ones are not doubled (review 4, #10)', () => {
@@ -65,4 +72,22 @@ test('results delivered after the last save stay in the journal and come back on
   assert.deepEqual(unsavedDeliveries.current().media, []);
   unsavedDeliveries.clear();
   assert.deepEqual(unsavedDeliveries.current(), { takes: [], media: [] });
+});
+
+test('an image task whose image is already in the Library is not offered again on load; labels are cut (#35 review)', () => {
+  const image = task('img-7', { kind: 'image', label: 'Runway Gen-4 Image image', duration: 0, model: 'gen4_image' });
+  const other = task('img-8', { kind: 'image', label: 'x', duration: 0 });
+  const library = [{ id: 'runway-gen4image-img-7', name: 'a.png', type: 'image' as const, url: 'media/a.png', source: 'generated' as const }];
+  assert.deepEqual(restoreDeliveredResults([], [image, other], library, null).videoTasks, [other]);
+  const journal = { version: 1 as const, shots: [], video: [], media: [{ ...library[0], url: 'https://cdn.example.com/a.png' }] };
+  assert.deepEqual(restoreDeliveredResults([], [image, other], [], journal).videoTasks, [other], 'image restored from the journal: its task goes');
+  const loaded = loadedTaskList([{ ...image, label: 'L'.repeat(500) }, { taskId: 'no-kind' }, 'junk']);
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0].label.length, 200);
+});
+
+test('broken entries do not stop a project opening (#35 review)', () => {
+  const image = task('img-9', { kind: 'image', duration: 0 });
+  assert.doesNotThrow(() => restoreDeliveredResults([], [image], [{ id: 42 } as never, null as never], null));
+  assert.deepEqual(mergeRunwayTaskJournal([], loadedTaskList([null, image]), null).videoTasks, [image]);
 });

@@ -1,4 +1,4 @@
-import { TaskStillRunningError } from './providerTasks.ts';
+import { providerJobs, TaskStillRunningError } from './providerTasks.ts';
 import { assertProviderOn } from './modelToggles.ts';
 import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
 import { recordUsage } from '../utils/usageTracker.ts';
@@ -257,12 +257,15 @@ export const waitForRunwayTask = async (
     label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind;
     /** false: the app does not keep this task (Ruby, speech), so errors must not send the user to Collect (review 6, L8). */
     collectable?: boolean;
+    /** Where Collect is for this task (default: on the shot or in Video). */
+    collectWhere?: string;
   },
 ): Promise<RunwayTask> => {
   const label = opts?.label || 'Runway task';
   const collectable = opts?.collectable !== false;
+  const collectWhere = opts?.collectWhere || 'on the shot or in Video';
   const later = (taskId: string) => (collectable
-    ? 'collect it later (Collect, on the shot or in Video) instead of generating it again'
+    ? `collect it later (Collect, ${collectWhere}) instead of generating it again`
     : `the app does not keep this task, so check task ${taskId} in your Runway dashboard before running it again`);
   const interval = opts?.pollIntervalMs ?? 5000;
   const maxChecks = opts?.maxChecks ?? 240;
@@ -275,7 +278,7 @@ export const waitForRunwayTask = async (
   // Without a key every check fails at once: say so and keep the task to collect later.
   if (!hasRunwayApiKey()) {
     throw new RunwayTaskStillRunningError(collectable
-      ? `${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings, then use Collect (on the shot or in Video); the task is kept.`
+      ? `${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings, then use Collect (${collectWhere}); the task is kept.`
       : `${label}: no Runway API key, so task ${taskId} cannot be checked. Add the key in Settings; ${later(taskId)}.`, taskId);
   }
   while (waited < budget) {
@@ -483,40 +486,54 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
  * call (prompt length, reference count); the charge Runway reports on the task is recorded, else
  * the app's price.
  */
-export const generateImageWithRunway = (input: RunwayImageRequestInput & { onStatus?: (message: string) => void }): Promise<MediaItem> => {
+export const generateImageWithRunway = (input: RunwayImageRequestInput & { onStatus?: (message: string) => void; /** The project session when the user pressed Generate (`providerJobs.scope()` then). */ scope?: number }): Promise<MediaItem> => {
   const spec = RUNWAY_IMAGE_SPECS[input.model];
+  // The project the user started this in: its task list gets the task, even if another opens meanwhile (#35 review).
+  const scope = input.scope ?? providerJobs.scope();
   return trackTask({ label: spec.label, kind: 'image', provider: 'runway', estimatedMs: 60_000, message: 'Submitting…' }, async (tracked) => {
     const request = buildRunwayImageRequest(input);
     const taskLabel = `Runway ${spec.label.replace(/ \(Runway\)$/, '')} image (${request.size}, ${request.ratio})`;
     const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
-    const task = await waitForRunwayTask(taskId, {
-      label: taskLabel,
-      pollIntervalMs: 3000,
-      usageKind: 'image',
-      // The app keeps no image task to collect later: errors point to the Runway dashboard.
-      collectable: false,
-      onStatus: (status) => {
-        tracked.update({ message: status });
-        input.onStatus?.(status);
-      },
-    });
-    const outputUrl = runwayOutputUrl(task);
-    if (!outputUrl) throw new Error(`${taskLabel} finished without an image output (task ${taskId}).`);
-    recordRunwayTaskUsage(task, 'image', taskLabel, () => {
-      const estimate = estimateRunwayImageCost(input.model, input.size, input.aspectRatio, request.referenceCount);
-      recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: estimate.credits, unitLabel: 'credit', note: `${taskLabel} (${estimate.upTo ? 'estimated upper bound: Runway reported no charge' : 'estimated'})` });
-    });
-    const slug = spec.apiModel.replace(/[^a-z0-9]/gi, '').toLowerCase();
-    return {
-      id: `runway-${slug}-${taskId}`,
-      name: `runway_${slug}_${Date.now()}.png`,
-      type: 'image',
-      url: outputUrl,
-      source: 'generated',
-      generatedBy: spec.label,
-      prompt: String(request.body.promptText || ''),
-    };
+    // Paid from here on: the task joins the project's task list (saved with the project and in the
+    // task journal), so it can be collected in Images if the wait below ends without the image (#35).
+    const estimate = estimateRunwayImageCost(input.model, input.size, input.aspectRatio, request.referenceCount);
+    providerJobs.emit({ scope, type: 'started', task: { taskId, provider: 'runway', kind: 'image', label: taskLabel, startedAt: new Date().toISOString(), duration: 0, model: spec.apiModel, estimatedCredits: estimate.credits } });
+    let kept = false;
+    try {
+      const task = await waitForRunwayTask(taskId, {
+        label: taskLabel,
+        pollIntervalMs: 3000,
+        usageKind: 'image',
+        collectWhere: RUNWAY_IMAGE_COLLECT_WHERE,
+        onStatus: (status) => {
+          tracked.update({ message: status });
+          input.onStatus?.(status);
+        },
+      });
+      const outputUrl = runwayOutputUrl(task);
+      if (!outputUrl) throw new Error(`${taskLabel} finished without an image output (task ${taskId}).`);
+      recordRunwayTaskUsage(task, 'image', taskLabel, () => {
+        recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: estimate.credits, unitLabel: 'credit', note: `${taskLabel} (${estimate.upTo ? 'estimated upper bound: Runway reported no charge' : 'estimated'})` });
+      });
+      return { ...runwayImageItem(spec.apiModel, taskId, outputUrl, spec.label), prompt: String(request.body.promptText || '') };
+    } catch (error) {
+      kept = error instanceof TaskStillRunningError;
+      throw error;
+    } finally {
+      providerJobs.emit({ scope, type: 'ended', taskId, kept });
+    }
   });
+};
+
+/** Image tasks whose cost was recorded on Collect in this app run. */
+const imageUsageRecorded = new Set<string>();
+
+/** Where a Runway image task the app stopped waiting for is collected (#35). */
+export const RUNWAY_IMAGE_COLLECT_WHERE = 'in Images; the image goes to the Library';
+
+const runwayImageItem = (apiModel: string | undefined, taskId: string, url: string, generatedBy: string): MediaItem => {
+  const slug = (apiModel || 'image').replace(/[^a-z0-9]/gi, '').toLowerCase();
+  return { id: `runway-${slug}-${taskId}`, name: `runway_${slug}_${Date.now()}.png`, type: 'image', url, source: 'generated', generatedBy };
 };
 
 /** Used in media ids and file names. Seedance draft ids are parsed by runwayVideoModels.ts. */
@@ -569,12 +586,29 @@ export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (messag
     : trackTask({ label: `Collecting ${pending.label}`, kind: 'video', provider: 'runway', estimatedMs: 60_000, message: 'Checking…' }, async (tracked) => {
     const task = await waitForRunwayTask(pending.taskId, {
       label: pending.label,
+      ...(pending.kind === 'image' ? { pollIntervalMs: 3000, usageKind: 'image' as const, collectWhere: RUNWAY_IMAGE_COLLECT_WHERE } : {}),
       onStatus: (status) => {
         tracked.update({ message: status });
         onStatus?.(status);
       },
     });
     const outputUrl = runwayOutputUrl(task);
+    if (pending.kind === 'image') {
+      if (!outputUrl) throw new Error(`${pending.label} finished without an image output (task ${pending.taskId}).`);
+      // Once per task in this app run: a Collect whose result was dropped (another project opened
+      // meanwhile) and collected again does not count the cost twice (#35 review). No charge
+      // reported: the estimate kept on the task when it started.
+      if (!imageUsageRecorded.has(pending.taskId)) {
+        imageUsageRecorded.add(pending.taskId);
+        recordRunwayTaskUsage(task, 'image', `${pending.label} (collected later)`, () => {
+          if (pending.estimatedCredits && Number.isFinite(pending.estimatedCredits)) {
+            recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: pending.estimatedCredits, unitLabel: 'credit', note: `${pending.label} (collected later; estimated)` });
+          }
+        });
+      }
+      const spec = Object.values(RUNWAY_IMAGE_SPECS).find((entry) => entry.apiModel === pending.model);
+      return runwayImageItem(pending.model, pending.taskId, outputUrl, spec?.label || 'Runway image');
+    }
     if (!outputUrl) throw new Error(`${pending.label} finished without a video output (task ${pending.taskId}).`);
     // No estimate fallback: the original resolution isn't stored, and Runway reports the cost.
     recordRunwayTaskUsage(task, 'video', `${pending.label} (collected later)`, () => undefined);

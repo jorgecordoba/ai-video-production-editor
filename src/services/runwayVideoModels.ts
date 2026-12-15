@@ -84,6 +84,8 @@ export const enhanceRunwayDraftTask = async (
  * asked from fal, Higgsfield, BytePlus, MachGen, xAI, MAGI-2, Replicate and LTX jobs from their providers (review 4, #15); their services load only then.
  */
 export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
+  // Image tasks are Runway's only (#35); another provider on one comes from an edited file.
+  if (pending.kind === 'image' && (pending.provider || 'runway') !== 'runway') throw new Error(`Image task ${pending.taskId} names ${pending.provider}, which has no image collect; nothing was asked.`);
   if (pending.provider === 'fal') {
     const { collectFalVideoJob } = await import('./falAiService');
     return keepRunwayVideo(await collectFalVideoJob(pending, onStatus), projectPath, onStatus, 'fal');

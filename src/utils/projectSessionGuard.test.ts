@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, unionTaskJournals } from './projectSessionGuard.ts';
+import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, unionTaskJournals, jobEventTarget } from './projectSessionGuard.ts';
 import { addRunwayPendingTask, deliverRunwayResult, removeRunwayPendingTask, withPendingTask, withoutPendingTask } from './runwayPendingTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 
@@ -39,4 +39,13 @@ test('union keeps each task once and adds shots that had none', () => {
   );
   assert.deepEqual(merged.shots.map((entry) => [entry.shot, entry.tasks.map((t) => t.taskId)]), [[1, ['a', 'b']], [4, ['c']]]);
   assert.deepEqual(merged.video.map((t) => t.taskId), ['v']);
+});
+
+test('a provider job event goes to the project it was started in, or the open one when that is the same project again (#35 review)', () => {
+  const left = new Map([[0, { folderPath: '/p/A' }], [1, { folderPath: '/p/B' }], [3, { folderPath: null }]]);
+  assert.equal(jobEventTarget(undefined, 2, left, '/p/A'), 'open', 'no scope: the open project');
+  assert.equal(jobEventTarget(2, 2, left, '/p/A'), 'open');
+  assert.equal(jobEventTarget(1, 2, left, '/p/A'), 'left', 'started in B, A open now: B keeps it');
+  assert.equal(jobEventTarget(0, 2, left, '/p/A'), 'open', 'A → B → A: the reopened A');
+  assert.equal(jobEventTarget(3, 4, left, null), 'left', 'a never-saved project is never the open one');
 });

@@ -787,7 +787,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     : (modelId === 'seedance' || isSeedanceI2V(modelId))
       ? 9 - (startFrameTakesSlot ? 1 : 0)
       : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
-  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: runwayPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
+  // Runway image tasks share the project's task list but are collected in Images, into the Library (#35).
+  const videoPendingTasks = useMemo(() => runwayPendingTasks?.filter((task) => task.kind !== 'image'), [runwayPendingTasks]);
+  const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: videoPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
     const pricing = VIDEO_MODEL_PRICING[modelId];

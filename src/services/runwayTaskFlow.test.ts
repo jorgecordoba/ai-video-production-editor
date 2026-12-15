@@ -7,10 +7,11 @@ import { estimateRunwayVideoCost } from './runwayVideoPricing.ts';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, generateSpeechWithRunway, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
+import { buildRunwayVideoRequestFromInput, checkRunwayProxyBodySize, collectRunwayTask, generateImageWithRunway, generateSpeechWithRunway, RunwayHttpError, runwaySubmitMayHaveStarted, RunwayTaskStillRunningError, enhanceRunwaySeedanceDraft, generateVideoWithRunway, RUNWAY_HOSTED_PROXY_BODY_MAX, type RunwayVideoInput } from './runwayService.ts';
 import { runwayDraftTaskId } from './runwayVideoOptions.ts';
 import { subscribeUsage } from '../utils/usageTracker.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
+import { providerJobs, type ProviderJobEvent } from './providerTasks.ts';
 
 type Call = { url: string; method: string; headers: Record<string, string>; body?: unknown };
 type TaskState = { status?: string; output?: string[]; failure?: string; failureCode?: string; progress?: number; cost?: { credits: number }; network?: boolean; httpStatus?: number };
@@ -400,5 +401,93 @@ test('the browser proxy lets through every Runway generation endpoint the app po
     }
   } finally {
     globalThis.fetch = realFetch;
+  }
+});
+
+test('a Runway image task is kept in the task list until it delivers, and kept to collect when the wait ends (#35)', async () => {
+  const events: ProviderJobEvent[] = [];
+  const unsubscribe = providerJobs.subscribe((event) => events.push(event));
+  try {
+    const delivered = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.png'], cost: { credits: 5 } }] });
+    mock.method(globalThis, 'fetch', delivered.fetchMock);
+    const item = await drive(generateImageWithRunway({ model: 'gen4-image-runway', prompt: 'A pier at night.', aspectRatio: '16:9', size: '1K' }));
+    assert.equal(item.type, 'image');
+    assert.equal(events[0].type, 'started');
+    const started = (events[0] as Extract<ProviderJobEvent, { type: 'started' }>).task;
+    assert.deepEqual({ taskId: started.taskId, kind: started.kind, provider: started.provider, model: started.model }, { taskId: 'task-0001', kind: 'image', provider: 'runway', model: 'gen4_image' });
+    assert.deepEqual({ ...events[1], scope: undefined }, { type: 'ended', taskId: 'task-0001', kept: false, scope: undefined }, 'delivered: dropped from the list');
+
+    mock.restoreAll();
+    events.length = 0;
+    const lost = fakeRunway({ states: [{ network: true }] });
+    mock.method(globalThis, 'fetch', lost.fetchMock);
+    await assert.rejects(drive(generateImageWithRunway({ model: 'gen4-image-runway', prompt: 'A pier at night.', aspectRatio: '16:9', size: '1K' })), (error: Error) => {
+      assert.ok(error instanceof RunwayTaskStillRunningError);
+      assert.match(error.message, /collect it later \(Collect, in Images; the image goes to the Library\)/);
+      return true;
+    });
+    assert.deepEqual({ ...events.at(-1), scope: undefined }, { type: 'ended', taskId: 'task-0001', kept: true, scope: undefined }, 'the wait ran out: kept to collect');
+
+    mock.restoreAll();
+    const failed = fakeRunway({ states: [{ status: 'FAILED', failure: 'bad prompt' }] });
+    mock.method(globalThis, 'fetch', failed.fetchMock);
+    await assert.rejects(drive(generateImageWithRunway({ model: 'gen4-image-runway', prompt: 'A pier at night.', aspectRatio: '16:9', size: '1K' })), /failed on Runway/);
+    assert.deepEqual({ ...events.at(-1), scope: undefined }, { type: 'ended', taskId: 'task-0001', kept: false, scope: undefined }, 'a failed task has nothing to collect');
+  } finally {
+    unsubscribe();
+  }
+});
+
+test('Collect on a Runway image task returns the image (#35)', async () => {
+  const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/late.png'], cost: { credits: 8 } }] });
+  mock.method(globalThis, 'fetch', runway.fetchMock);
+  const item = await drive(collectRunwayTask({ taskId: 'img-9', kind: 'image', label: 'Runway Gen-4 Image image (1080p, 1920:1080)', startedAt: '2026-12-15T10:00:00Z', duration: 0, model: 'gen4_image' }));
+  assert.deepEqual({ id: item.id, type: item.type, url: item.url, source: item.source }, { id: 'runway-gen4image-img-9', type: 'image', url: 'https://cdn.example.com/late.png', source: 'generated' });
+  assert.match(item.name, /\.png$/);
+});
+
+test('image task events carry the project the job was started in; Collect records the estimate when Runway reports no charge (#35 review)', async () => {
+  const events: ProviderJobEvent[] = [];
+  const unsubscribe = providerJobs.subscribe((event) => events.push(event));
+  let session = 3;
+  providerJobs.setScope(() => session);
+  const records: Array<{ units: number; note?: string }> = [];
+  const stopUsage = subscribeUsage((entry) => records.push(entry));
+  try {
+    const runway = fakeRunway({ states: [{ status: 'RUNNING' }, { status: 'SUCCEEDED', output: ['https://cdn.example.com/out.png'] }] });
+    mock.method(globalThis, 'fetch', runway.fetchMock);
+    const pending = generateImageWithRunway({ model: 'gen4-image-runway', prompt: 'A pier at night.', aspectRatio: '16:9', size: '1K' });
+    session = 4; // another project opened while it ran
+    await drive(pending);
+    assert.deepEqual(events.map((event) => event.scope), [3, 3], 'both events belong to the project it was started in');
+    const started = (events[0] as Extract<ProviderJobEvent, { type: 'started' }>).task;
+    assert.equal(started.estimatedCredits, 5, 'Gen-4 Image 720p: 5 credits');
+
+    mock.restoreAll();
+    records.length = 0;
+    const late = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/late.png'] }] });
+    mock.method(globalThis, 'fetch', late.fetchMock);
+    const item = await drive(collectRunwayTask({ ...started, taskId: 'img-2' }));
+    assert.equal(item.generatedBy, 'Gen-4 Image (Runway)', 'the label of the model, not the text in the file');
+    assert.deepEqual(records.map((entry) => entry.units), [5]);
+  } finally {
+    providerJobs.setScope(() => undefined);
+    stopUsage();
+    unsubscribe();
+  }
+});
+
+test('collecting the same image task again in one run does not record its cost twice (#35 review)', async () => {
+  const records: number[] = [];
+  const stop = subscribeUsage((entry) => records.push(entry.units));
+  try {
+    const pending = { taskId: 'img-twice', kind: 'image' as const, label: 'Runway Gen-4 Image image', startedAt: '2026-12-15T10:00:00Z', duration: 0, model: 'gen4_image', estimatedCredits: 5 };
+    const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/x.png'], cost: { credits: 5 } }] });
+    mock.method(globalThis, 'fetch', runway.fetchMock);
+    await drive(collectRunwayTask(pending));
+    await drive(collectRunwayTask(pending));
+    assert.deepEqual(records, [5]);
+  } finally {
+    stop();
   }
 });

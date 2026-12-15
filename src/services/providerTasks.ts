@@ -75,14 +75,22 @@ export const waitRanOut = (provider: TaskProvider, label: string, taskId: string
  * them on (fal, review 4, #15).
  */
 export type ProviderJobEvent =
-  | { type: 'started'; task: RunwayPendingTask }
-  | { type: 'ended'; taskId: string; kept: boolean };
+  | { type: 'started'; task: RunwayPendingTask; scope?: number }
+  | { type: 'ended'; taskId: string; kept: boolean; scope?: number };
 
 const jobListeners = new Set<(event: ProviderJobEvent) => void>();
+let currentScope: () => number | undefined = () => undefined;
 
 export const providerJobs = {
   emit: (event: ProviderJobEvent) => { jobListeners.forEach((listener) => listener(event)); },
   subscribe: (listener: (event: ProviderJobEvent) => void) => { jobListeners.add(listener); return () => { jobListeners.delete(listener); }; },
+  /**
+   * The open project's session (App sets the getter). A service reads it when the user starts the
+   * job and puts it on its events, so a job accepted or ended after another project was opened is
+   * recorded in the project it was started for, not the open one (#35 review). Absent: the open one.
+   */
+  setScope: (getter: () => number | undefined) => { currentScope = getter; },
+  scope: () => currentScope(),
 };
 
 /** HTTP status read from an error's `status` or a "(NNN)" in its message. */

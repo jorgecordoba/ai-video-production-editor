@@ -107,8 +107,27 @@ export const unsavedDeliveries = createUnsavedDeliveries();
 const isTask = (value: unknown): value is RunwayPendingTask => Boolean(
   value && typeof value === 'object'
     && typeof (value as RunwayPendingTask).taskId === 'string' && (value as RunwayPendingTask).taskId
-    && ((value as RunwayPendingTask).kind === 'video' || (value as RunwayPendingTask).kind === 'draft-enhance'),
+    && ['video', 'draft-enhance', 'image'].includes((value as RunwayPendingTask).kind),
 );
+
+/** A task read from a file: its label shown as plain text, at most 200 characters (#35 review). */
+const cleanTask = (task: RunwayPendingTask): RunwayPendingTask => {
+  const label = typeof task.label === 'string' ? task.label : 'Task';
+  return label.length > 200 ? { ...task, label: `${label.slice(0, 199)}…` } : label === task.label ? task : { ...task, label };
+};
+
+/** The project's task list as read from project.json: valid tasks only, labels cleaned. */
+export const loadedTaskList = (value: unknown): RunwayPendingTask[] => (Array.isArray(value) ? value.filter(isTask).map(cleanTask) : []);
+
+/**
+ * Image tasks whose image is already in the Library (its item id ends with the task id): the task
+ * was delivered after the last save, so Collect must not be offered again (#35 review).
+ */
+const withoutCollectedImageTasks = (tasks: RunwayPendingTask[] | undefined, media: MediaItem[]) => {
+  if (!tasks?.some((task) => task?.kind === 'image')) return tasks;
+  const kept = tasks.filter((task) => !(task?.kind === 'image' && media.some((item) => typeof item?.id === 'string' && item.id.endsWith(`-${task.taskId}`))));
+  return kept.length === tasks.length ? tasks : kept;
+};
 
 /** The journal in a file's text, or null when it is missing or not a journal. */
 export const parseRunwayTaskJournal = (text: string | null | undefined): RunwayTaskJournal | null => {
@@ -120,8 +139,8 @@ export const parseRunwayTaskJournal = (text: string | null | undefined): RunwayT
       version: 1,
       shots: (Array.isArray(value.shots) ? value.shots : [])
         .filter((entry) => entry && Number.isFinite(entry.shot) && Array.isArray(entry.tasks))
-        .map((entry) => ({ shot: Number(entry.shot), tasks: entry.tasks.filter(isTask) })),
-      video: (Array.isArray(value.video) ? value.video : []).filter(isTask),
+        .map((entry) => ({ shot: Number(entry.shot), tasks: entry.tasks.filter(isTask).map(cleanTask) })),
+      video: loadedTaskList(value.video),
       ...(Array.isArray(value.delivered) ? {
         delivered: value.delivered
           .filter((entry) => entry && Number.isFinite(entry.shot) && Array.isArray(entry.urls))
@@ -193,7 +212,7 @@ export const restoreDeliveredResults = <S extends ShotPrompt>(
   journal: RunwayTaskJournal | null,
 ): { shots: S[]; videoTasks: RunwayPendingTask[] | undefined; mediaItems: MediaItem[]; restored: number; unsaved: { takes: DeliveredTake[]; media: DeliveredMedia[] } } => {
   const unsaved: { takes: DeliveredTake[]; media: DeliveredMedia[] } = { takes: [], media: [] };
-  if (!journal || (!journal.delivered?.length && !journal.media?.length)) return { shots, videoTasks, mediaItems, restored: 0, unsaved };
+  if (!journal || (!journal.delivered?.length && !journal.media?.length)) return { shots, videoTasks: withoutCollectedImageTasks(videoTasks, mediaItems), mediaItems, restored: 0, unsaved };
   let nextShots = shots;
   let nextTasks = videoTasks;
   let nextMedia = mediaItems;
@@ -242,6 +261,6 @@ export const restoreDeliveredResults = <S extends ShotPrompt>(
     restored += 1;
     unsaved.media.push(item);
   }
-  return { shots: nextShots, videoTasks: nextTasks, mediaItems: nextMedia, restored, unsaved };
+  return { shots: nextShots, videoTasks: withoutCollectedImageTasks(nextTasks, nextMedia), mediaItems: nextMedia, restored, unsaved };
 };
 

@@ -1,6 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
-import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
+import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   ElectronProjectApi,
   AngleMetadata,
@@ -1977,7 +1977,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   };
   const legacyFile = await readJournal(LEGACY_RUNWAY_TASK_JOURNAL_FILE);
   if (legacyFile) foldersWithLegacyJournal.add(resolvedFolderPath);
-  const legacyJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], project.videoRunwayPendingTasks, legacyFile);
+  // Only valid tasks reach the journal merge (a null or broken entry must not stop the project opening; #35 review).
+  const legacyJournal = mergeRunwayTaskJournal(projectHub?.shotPrompts || [], loadedTaskList(project.videoRunwayPendingTasks), legacyFile);
   const pendingJournal = await readJournal(PENDING_TASK_JOURNAL_FILE);
   const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, pendingJournal);
   // Takes and Library items delivered after the last save (review 6, M1).

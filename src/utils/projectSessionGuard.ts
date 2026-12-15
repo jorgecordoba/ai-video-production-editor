@@ -56,3 +56,15 @@ export const lateVideoTaskUpdate = (project: ReplacedProject, update: (prev: Run
   const next = unionTaskJournals(project.journal, buildRunwayTaskJournal([], update(project.videoTasks)));
   return taskCount(next) > taskCount(project.journal) ? next : null;
 };
+
+/**
+ * Where a provider job event goes (#35 review): the open project's list, or the project it was
+ * started in when that one was left. A project left and opened again (A → B → A) is the open one:
+ * writing through its old session would replace the reopened project's journal with an older copy.
+ */
+export const jobEventTarget = (scope: number | undefined, openSession: number, left: Map<number, Pick<ReplacedProject, 'folderPath'>>, openPath: string | null | undefined): 'open' | 'left' => {
+  if (scope === undefined || scope === openSession) return 'open';
+  const project = left.get(scope);
+  if (!project) return 'open';
+  return project.folderPath && project.folderPath === openPath ? 'open' : 'left';
+};

@@ -199,6 +199,9 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **Collect later:** when the app stops waiting for a paid job (time out, closed app, failed
   status check), the job is kept and can be collected later. This works for Runway, fal,
   Higgsfield, BytePlus Seedance, MachGen, xAI Grok, MAGI-2, Replicate and LTX HDR.
+  - **Runway images** too: a Runway image the app stopped waiting for is listed in the Images
+    workspace with Collect, which puts it in the Library (also after reopening the project). A
+    self-refine pass in Storyboard that does not finish keeps the images already made.
   - Pending tasks are written to the project folder (`pending-tasks.json`) as soon as the
     provider accepts them, even with autosave off, so they survive a crash. A project that was
     never saved has no folder yet, so this starts with its first save.

@@ -15,7 +15,7 @@ import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSetting
 import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferences, purposeForReference, selectFilmingReferenceImages, type LabelledFilmingImage, type ShotFilmingReference } from '../utils/filmingShotReferences';
 import { RUNWAY_API_MODEL, RUNWAY_DRAFT_TTL_MS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, collectRunwayTaskResult, enhanceRunwayDraftTask, estimateRunwayCost, generateRunwayVideo, isRunwayVideoModel, runwayDraftTaskId, runwayHasDraft, runwayResolutionOptions, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { runwayReferencesBesideFrames, runwaySettingsProblem, shownRunwayAspectRatio, shownRunwayResolution } from '../services/runwayVideoOptions';
-import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
+import { providerJobs, providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { createShotFilmingGuard, shotAlreadyFilmingMessage } from '../utils/shotFilmingGuard';
 import { runFilmBatch } from '../utils/filmBatch';
@@ -7384,6 +7384,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         modelOverride?: ReferenceImageModel,
         opts?: { keepBaseAsIdentity?: boolean },
     ): Promise<MediaItem> => {
+        // The project open when this started (before references load): a Runway task is kept there (#35 review).
+        const jobScope = providerJobs.scope();
         const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
         const requestedReferenceModel = modelOverride || referenceImageModel;
         assertImageModelCanRun(requestedReferenceModel, REFERENCE_MODEL_LABELS[requestedReferenceModel]);
@@ -7417,7 +7419,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const maxRefs = RUNWAY_IMAGE_SPECS[selectedReferenceModel].maxReferences;
             if (refUrls.length > maxRefs) pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${maxRefs} reference images: the first ${maxRefs} of ${refUrls.length} (base image, then moodboard) are sent.`);
             const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => getBase64FromUrl(url)));
-            image = await generateImageWithRunway({ model: selectedReferenceModel, prompt, aspectRatio: modelAspectRatio, size: imageSize, references: refs });
+            image = await generateImageWithRunway({ model: selectedReferenceModel, prompt, aspectRatio: modelAspectRatio, size: imageSize, references: refs, scope: jobScope });
         } else if (selectedReferenceModel === 'imagen') {
             image = await generateImageWithImagen(prompt, modelAspectRatio);
         } else if (selectedReferenceModel === 'gemini-pro') {
@@ -9431,6 +9433,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, isGenerating: false } : r));
                 const msg = e instanceof Error ? e.message : String(e);
                 blockedError = blockedError || msg;
+                // A paid task still running (Runway: collect it in Images) must be said even when other concepts worked (#35 review).
+                if (e instanceof TaskStillRunningError) setError(msg);
                 if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
                     handleError(e);
                     break;
@@ -12140,6 +12144,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: true, isEditing: false } : s));
         // The project this render belongs to: a review is not opened or approved after a switch.
         const reviewScopeAtStart = filmingReviewScope.current;
+        // The project session now, for paid tasks this render starts (#35 review).
+        const jobScope = providerJobs.scope();
         // The ref alone misses a switch made after leaving Project Hub; App's session check does not.
         const sameProject = () => filmingReviewScope.current === reviewScopeAtStart && (isProjectSessionCurrent?.() ?? true);
         // After a project switch the shot number belongs to another project: it is not touched (#33).
@@ -12568,7 +12574,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     imageMedia = images[0];
                 } else if (isRunwayImageModel(activeReferenceModel)) {
                     // Runway text_to_image (#34): composition first, then the references, as the plan shows.
-                    imageMedia = await generateImageWithRunway({ model: activeReferenceModel, prompt: withSuffix(gptInputs.length ? 'gpt' : 'none'), aspectRatio: effectiveAspectRatio, size: imageSize, references: gptInputs });
+                    imageMedia = await generateImageWithRunway({ model: activeReferenceModel, prompt: withSuffix(gptInputs.length ? 'gpt' : 'none'), aspectRatio: effectiveAspectRatio, size: imageSize, references: gptInputs, scope: jobScope });
                 } else if (activeReferenceModel === 'qwen-2512') {
                     const baseImage = qwenInputs[0];
                     imageMedia = await generateImageWithQwenImage(qwen2512Prompt, modelAspectRatio, baseImage);
@@ -12818,7 +12824,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
                 // No further paid pass once another project is open (#33).
                 if (attempt > 1 && !sameProject()) break;
-                const rendered = await renderStoryboardAttempt(promptText, attempt === 1 && exactText !== null);
+                let rendered: Awaited<ReturnType<typeof renderStoryboardAttempt>>;
+                try {
+                    rendered = await renderStoryboardAttempt(promptText, attempt === 1 && exactText !== null);
+                } catch (passError) {
+                    if (!attemptResults.length) throw passError;
+                    // A self-refine pass that failed or is still running (a Runway task to collect in
+                    // Images) must not throw away the images already paid for (#35 review).
+                    // As an error, so the success line that follows does not hide where to collect it.
+                    setError(`Shot ${shotNumber}: self-refine pass ${attempt} did not finish (${passError instanceof Error ? passError.message : String(passError)}). The earlier image is kept.`);
+                    break;
+                }
                 // No Gemini review or rewrite for a render that finished after a project switch (#33).
                 const review = sameProject() ? await reviewStoryboardAttempt(rendered.image.url, rendered.promptText) : null;
                 attemptResults.push({ ...rendered, rawPrompt: promptText, review });
