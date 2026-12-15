@@ -32,7 +32,11 @@ test('display labels do not decide the host: "(FAL)" Seedream 5 Pro on BytePlus,
 test('Google models follow "Run Google models via"; Imagen only on the Gemini route', () => {
     assert.equal(host('nano', env(['gemini'])), 'gemini');
     assert.equal(host('nano', env(['replicate'])), '-gemini', 'Project Hub nano has no Replicate fallback on the Gemini route');
-    assert.equal(host('gemini-flash', env(['replicate'], { geminiReplicateFallback: true })), 'replicate', 'Image workspace falls back to Replicate without a Gemini key');
+    // Replicate runs only Gemini 3 Pro: Flash / Nano Banana are refused there, not swapped for Pro (#32).
+    assert.equal(host('gemini-flash', env(['replicate'], { geminiReplicateFallback: true })), '-gemini');
+    assert.equal(resolveImageModelHost('nano-3', env(['replicate'], { googleProvider: 'replicate' })).blockedBy, 'route');
+    assert.equal(resolveImageModelHost('nano', env(['replicate'], { googleProvider: 'replicate' })).blockedBy, 'route');
+    assert.equal(host('nano-3', env(['gemini'])), 'gemini');
     assert.equal(host('gemini-pro', env(['replicate'], { googleProvider: 'replicate' })), 'replicate');
     assert.equal(resolveImageModelHost('imagen', env(['gemini'], { googleProvider: 'replicate' })).blockedBy, 'route');
     assert.equal(host('imagen', env(['gemini'])), 'gemini');
@@ -103,4 +107,12 @@ test('imageModelBlockReason: the check that runs before any paid step', () => {
     assert.match(imageModelBlockReason('auto', env([]), ['flux', 'qwen']) || '', /Auto found no image model/);
     assert.match(imageModelBlockReason('auto', env(['replicate']), ['qwen-multiangle']) || '', /Auto found no image model/, 'base-image models do not count for Auto');
     assert.equal(imageModelBlockReason('auto', env(['replicate']), ['flux']), null);
+});
+
+test('Gemini 3 Pro through Replicate is priced as Replicate Nano Banana Pro (#32)', async () => {
+  const { replicatePricingForGoogleImage } = await import('./imageModelHosts.ts');
+  assert.deepEqual(replicatePricingForGoogleImage('gemini-pro', 'replicate', '4K'), { provider: 'replicate', kind: 'image', model: 'google/nano-banana-pro', units: 2 });
+  assert.equal(replicatePricingForGoogleImage('gemini-pro', 'replicate', '2K')?.units, 1);
+  assert.equal(replicatePricingForGoogleImage('gemini-pro', 'gemini', '4K'), null);
+  assert.equal(replicatePricingForGoogleImage('gemini-nano-3', 'replicate', '1K'), null);
 });

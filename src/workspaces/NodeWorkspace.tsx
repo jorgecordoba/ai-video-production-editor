@@ -2570,7 +2570,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
             prompt,
             referenceIsSketch ? [] : [reference],
             referenceIsSketch ? reference : undefined,
-            'gemini-3-pro-image-preview',
+            'gemini-3-pro-image',
             { aspectRatio: ratio, imageSize: '2K' }
           );
         }
@@ -2582,7 +2582,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
             prompt,
             referenceIsSketch ? [] : [reference],
             referenceIsSketch ? reference : undefined,
-            'gemini-3.1-flash-image-preview',
+            'gemini-3.1-flash-image',
             { aspectRatio: ratio, imageSize: '1K' }
           );
         }

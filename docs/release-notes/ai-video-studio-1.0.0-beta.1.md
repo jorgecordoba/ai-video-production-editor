@@ -213,6 +213,15 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - A take that was delivered but not saved yet survives a close or crash.
 - Work started in a project that was then replaced no longer lands in the open project.
 
+### Images
+- **Nano Banana 3** (Google, paid Gemini key) in Concept, Storyboard, Marketing, outfits and the
+  Images workspace, with 1K/2K/4K output and its price per size.
+- **No more silent model swaps.** Google retired the preview ids of Nano Banana 2 and Gemini 3 Pro
+  Image; the app now uses their stable ids. When a Google image model is not available, returns no
+  image or cannot run on the chosen route, the app says why and sends nothing else. It used to
+  run another model, retry without your references, or run Nano Banana Pro on Replicate instead.
+- More than 14 reference images are refused with a message instead of being sent.
+
 ### Export
 - **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a
   clip whose file has less picture than its length on the timeline (audio longer than the

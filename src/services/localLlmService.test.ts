@@ -86,7 +86,7 @@ test('images are sent as data URLs; video and audio stay with Gemini', () => {
   assert.equal(isLocalServable({ model: 'gemini-3.1-flash-preview', contents: [{ role: 'user', parts: [image] }] }), true);
   assert.equal(isLocalServable({ model: 'gemini-3.1-flash-preview', contents: [{ role: 'user', parts: [{ inlineData: { mimeType: 'video/mp4', data: 'x' } }] }] }), false);
   assert.equal(isLocalServable({ model: 'gemini-3.1-flash-preview', contents: [{ role: 'user', parts: [{ fileData: { fileUri: 'files/1', mimeType: 'video/mp4' } }] }] }), false);
-  assert.equal(isLocalServable({ model: 'gemini-3-pro-image-preview', contents: 'a cat' }), false);
+  assert.equal(isLocalServable({ model: 'gemini-3-pro-image', contents: 'a cat' }), false);
   assert.equal(isLocalServable({ model: 'gemini-3.1-flash-preview', contents: 'hi', config: { responseModalities: ['IMAGE'] } }), false);
 });
 

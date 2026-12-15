@@ -1,22 +1,39 @@
+import { GeminiImageOutcomeError } from '../utils/geminiImageResponse.ts';
 import type { GoogleGenAI } from '@google/genai';
 
 /**
  * Model names in Google's API move (preview suffixes, new generations) and not
- * every key sees every model. When a call fails with "model not found", the
+ * every key sees every model. When a text call fails with "model not found", the
  * client asks the API which models the key can use, picks the closest one from
  * the same family and retries once; the substitution is remembered for the
  * session so later calls go straight to the working model.
+ *
+ * Image models are never swapped (#32): each one makes a different, paid picture.
+ * A missing image model stops with a message instead.
  */
 
-const CHAINS: Record<'flash' | 'pro' | 'image', string[]> = {
+const CHAINS: Record<'flash' | 'pro', string[]> = {
   flash: ['gemini-3.1-flash-preview', 'gemini-3-flash-preview', 'gemini-3-flash', 'gemini-2.5-flash', 'gemini-2.5-flash-preview-09-2025', 'gemini-2.0-flash'],
   pro: ['gemini-3.1-pro-preview', 'gemini-3-pro-preview', 'gemini-3-pro', 'gemini-2.5-pro', 'gemini-2.5-pro-preview-06-05'],
-  image: ['gemini-3-pro-image-preview', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image', 'gemini-2.5-flash-image-preview', 'gemini-2.0-flash-preview-image-generation'],
+};
+
+/** An image model (Gemini image, Nano Banana, Imagen): never replaced by another. */
+export const isImageModel = (model: string) => /image|banana|imagen/i.test(model);
+
+/** The message when an image model is not available for the key. */
+export const missingImageModelMessage = (model: string) =>
+  `${model} is not available for this Gemini key (Google may have retired it, or the key cannot use it). Nothing was generated: pick another image model.`;
+
+/** On the Replicate route only Gemini 3 Pro image exists; any other Google image model is refused, never swapped (#32). */
+export const replicateGoogleImageRefusal = (model: string | undefined): string | null => {
+  const id = (model || '').toLowerCase();
+  if (!id || id.startsWith('gemini-3-pro-image')) return null;
+  return `${model} runs only with "Run Google models via: Gemini" (Settings → API keys). On Replicate only Gemini 3 Pro image is available. Nothing was generated.`;
 };
 
 const familyOf = (model: string): keyof typeof CHAINS | null => {
   const id = model.toLowerCase();
-  if (id.includes('image') || id.includes('banana')) return 'image';
+  if (isImageModel(id)) return null;
   if (id.includes('flash')) return 'flash';
   if (id.includes('pro')) return 'pro';
   return null;
@@ -35,9 +52,9 @@ export const pickFallbackModel = (requested: string, available: Set<string> | nu
   if (!available) return chain[0] || null;
   const listed = chain.find((candidate) => available.has(candidate));
   if (listed) return listed;
-  const exclude = family === 'image' ? /embedding|tts|live|audio|native-audio|robotics|computer-use|veo|imagen/ : /image|embedding|tts|live|audio|native-audio|robotics|computer-use|veo|imagen/;
+  const exclude = /image|banana|embedding|tts|live|audio|native-audio|robotics|computer-use|veo|imagen/;
   const sameFamily = Array.from(available)
-    .filter((name) => name.includes(family === 'image' ? 'image' : family) && !exclude.test(name) && name !== requested)
+    .filter((name) => name.includes(family) && !exclude.test(name) && name !== requested)
     .sort()
     .reverse();
   return sameFamily[0] || null;
@@ -80,6 +97,7 @@ export const withModelFallback = (ai: GoogleGenAI): GoogleGenAI => {
       return await original(first);
     } catch (error) {
       if (!requested || !isModelNotFoundError(error)) throw error;
+      if (isImageModel(requested)) throw new GeminiImageOutcomeError(missingImageModelMessage(requested));
       const available = await listAvailableModels(ai);
       const fallback = pickFallbackModel(known || requested, available);
       if (!fallback || fallback === (known || requested)) throw error;

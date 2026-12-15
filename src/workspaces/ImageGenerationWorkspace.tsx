@@ -8,6 +8,7 @@ import {
   generateImageWithGemini3Pro,
   generateImageWithImagen,
   generateImageWithNano,
+  GEMINI_NANO_BANANA_3_IMAGE_MODEL,
   generateImageWithReferences,
   relightImageWithGemini3Pro,
   analyzeImage,
@@ -101,7 +102,7 @@ import logoGrok from '../assets/logos/logo_grok_1772276108537.png';
 import logoSeedream from '../assets/logos/logo_seedream_1772276120681.png';
 import logoBytedance from '../assets/logos/logo_bytedance_1772276133419.png';
 import logoQwen from '../assets/logos/logo_qwen_1772276147335.png';
-import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate, resolveImageModelHost } from '../utils/imageModelHosts';
+import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate, replicatePricingForGoogleImage, resolveImageModelHost } from '../utils/imageModelHosts';
 import { liveImageModelEnv } from '../services/modelAvailability';
 import { useModelTogglesVersion } from '../components/useModelTogglesVersion';
 
@@ -131,6 +132,7 @@ interface ImageGenerationWorkspaceProps {
 type ImageModelId =
   | 'auto'
   | 'gemini-flash'
+  | 'gemini-nano-3'
   | 'gemini-pro'
   | 'imagen'
   | 'grok-image'
@@ -193,6 +195,7 @@ type ImageModelId =
 
 const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; icon?: string; goodFor?: string }> = [
   { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'People → Nano Banana / GPT Image 2, creatures and stylised art → Krea 2, environments → Seedream 5 Pro, typography → Ideogram 4' },
+  { id: 'gemini-nano-3', label: 'Nano Banana 3', provider: 'Gemini API', icon: logoNanabanana, goodFor: 'Newest Nano Banana: up to 14 references, up to 4K; needs a paid Gemini key' },
   { id: 'gemini-flash', label: 'Nano Banana 2 (fast)', provider: 'Gemini API', icon: logoNanabanana, goodFor: 'Speed, realism and detailed context adherence' },
   { id: 'gemini-pro', label: 'Gemini 3 Pro', provider: 'Gemini', icon: logoGemini, goodFor: 'Prompt adherence, complex reasoning and text layout' },
   { id: 'imagen', label: 'Imagen 4', provider: 'Gemini', icon: logoGemini, goodFor: 'Cinematic quality and highly stylized artistic renders' },
@@ -269,6 +272,7 @@ export type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
 const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = {
   auto: ['16:9', '9:16', '1:1', '4:3', '3:4'],
   'gemini-flash': [...IMAGEN_ASPECT_RATIOS],
+  'gemini-nano-3': [...IMAGEN_ASPECT_RATIOS],
   // Gemini API image ratios: 1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 (+ extreme 1:4/4:1/1:8/8:1) — no 2:1 or 2.35/2.39.
   'gemini-pro': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   imagen: [...IMAGEN_ASPECT_RATIOS],
@@ -335,6 +339,7 @@ const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = {
 const MODEL_REFERENCE_LIMITS: Record<ImageModelId, number> = {
   auto: 10,
   'gemini-flash': 10,
+  'gemini-nano-3': 14,
   'gemini-pro': 8,
   imagen: 0,
   'grok-image': 0,
@@ -404,8 +409,9 @@ type ImageModelPricing = {
 
 const IMAGE_MODEL_PRICING: Partial<Record<ImageModelId, ImageModelPricing>> = {
   auto: { provider: 'fal', kind: 'image', model: 'bytedance/seedream/v5/pro/text-to-image' },
-  'gemini-flash': { provider: 'gemini', kind: 'image', model: 'gemini-3.1-flash-image-preview' },
-  'gemini-pro': { provider: 'gemini', kind: 'image', model: 'gemini-3-pro-image-preview' },
+  'gemini-flash': { provider: 'gemini', kind: 'image', model: 'gemini-3.1-flash-image' },
+  'gemini-nano-3': { provider: 'gemini', kind: 'image', model: 'gemini-nano-banana-3' },
+  'gemini-pro': { provider: 'gemini', kind: 'image', model: 'gemini-3-pro-image' },
   imagen: { provider: 'gemini', kind: 'image', model: 'imagen-4.0-generate-001' },
   'grok-image': { provider: 'xai', kind: 'image', model: 'grok-2-image' },
   'gen4-turbo': { provider: 'replicate', kind: 'image', model: 'runwayml/gen4-image-turbo' },
@@ -1131,6 +1137,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
 
   const supportsAspect = availableAspectRatios.length > 1;
   const supportsSize = modelId === 'gemini-flash'
+    || modelId === 'gemini-nano-3'
     || modelId === 'gemini-pro'
     || modelId === 'seedream'
     || modelId === 'wan-v27-image-pro-replicate'
@@ -1188,6 +1195,11 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   );
   const currentModelEta = formatSmartModelEta(currentSmartModelCandidate?.eta);
   const generationCostEstimate = useMemo(() => {
+    // The host that will really run it (Gemini 3 Pro may go through Replicate).
+    const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
+    if (onReplicate) {
+      return estimateGenerationCost({ rates: costRates, provider: onReplicate.provider, kind: onReplicate.kind, model: onReplicate.model, units: onReplicate.units });
+    }
     const pricing = IMAGE_MODEL_PRICING[modelId];
     if (!pricing) return null;
     let units = 1;
@@ -1195,6 +1207,9 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       units = imageSize === '4K' ? 16 : imageSize === '2K' ? 4 : 1;
     } else if (modelId === 'nano-banana-2-fal' || modelId === 'nano-banana-2-fal-edit') {
       units = imageSize === '4K' ? 2 : imageSize === '2K' ? 1.5 : 1;
+    } else if (modelId === 'gemini-nano-3') {
+      // Google list price: $0.0336 at 1K, $0.0504 at 2K, $0.113 at 4K.
+      units = imageSize === '4K' ? 3.36 : imageSize === '2K' ? 1.5 : 1;
     } else if (modelId === 'gemini-pro') {
       units = imageSize === '4K' ? 1.6 : imageSize === '2K' ? 1.3 : 1;
     } else if (modelId === 'seedream') {
@@ -2461,13 +2476,14 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       }
     }
     if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && onValidateHostedGeneration) {
-      const pricing = IMAGE_MODEL_PRICING[modelId];
+      const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
+      const pricing = onReplicate || IMAGE_MODEL_PRICING[modelId];
       if (pricing) {
         const validation = await onValidateHostedGeneration({
           provider: pricing.provider,
           kind: pricing.kind,
           model: pricing.model,
-          units: generationCostEstimate?.units || 1,
+          units: onReplicate ? onReplicate.units : generationCostEstimate?.units || 1,
           credits: generationCostEstimate?.credits,
         });
         if (!validation.ok) {
@@ -2542,26 +2558,22 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       const shapedPrompt = adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: referenceImages.length > 0, negatives: negativePrompt.trim() ? [negativePrompt.trim()] : undefined });
       switch (resolvedModelId) {
         case 'gemini-flash':
-          if (geminiFallsBackToReplicate) {
-            setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
-            item = await generateImageWithGemini3ProReplicate(
-              shapedPrompt,
-              effectiveAspectRatio,
+        case 'gemini-nano-3': {
+          // No Gemini key: say so; never swap to Nano Banana Pro on Replicate (#32).
+          if (geminiFallsBackToReplicate) throw new Error(`${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId} needs a Gemini key. Nothing was generated.`);
+          const nanoModel = resolvedModelId === 'gemini-nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : 'gemini-3.1-flash-image';
+          item = referenceImages.length
+            ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, nanoModel, {
+              aspectRatio: effectiveAspectRatio as any,
               imageSize,
-              referenceImages.length ? referenceImages : undefined
-            );
-          } else {
-            item = referenceImages.length
-              ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, 'gemini-3.1-flash-image-preview', {
-                aspectRatio: effectiveAspectRatio as any,
-                imageSize,
-              })
-              : await generateImageWithNano(shapedPrompt, {
-                aspectRatio: effectiveAspectRatio as any,
-                imageSize,
-              });
-          }
+            })
+            : await generateImageWithNano(shapedPrompt, {
+              aspectRatio: effectiveAspectRatio as any,
+              imageSize,
+              model: nanoModel,
+            });
           break;
+        }
         case 'gemini-pro':
           if (geminiFallsBackToReplicate) {
             setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
@@ -2573,7 +2585,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
             );
           } else {
             item = referenceImages.length
-              ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, 'gemini-3-pro-image-preview', {
+              ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, 'gemini-3-pro-image', {
                 aspectRatio: effectiveAspectRatio as any,
                 imageSize,
               })

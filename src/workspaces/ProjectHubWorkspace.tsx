@@ -44,6 +44,7 @@ import {
     generateReferenceDetails,
     generateImageWithNano,
     GEMINI_NANO_BANANA_21_IMAGE_MODEL,
+    GEMINI_NANO_BANANA_3_IMAGE_MODEL,
     generateShotImagePrompts,
     generateExtraShotPrompt,
     generateMotionPromptForShot,
@@ -173,6 +174,7 @@ import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
 import { attachLibraryTake, discardShotTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
+import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 
 // Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
 const shotFilmingGuard = createShotFilmingGuard();
@@ -347,6 +349,7 @@ type OutfitImageModel =
     | 'gemini-pro'
     | 'nano-banana-2-fal'
     | 'nano-21'
+    | 'nano-3'
     | 'nano-banana-21-fal'
     | 'seedream-v55-edit-fal'
     | 'seedream-v5-pro-edit-fal'
@@ -374,6 +377,7 @@ const OUTFIT_MODEL_OPTIONS: Array<{ id: OutfitImageModel; label: string; group: 
     { id: 'seedream', label: 'Seedream 4.5 (Replicate)', group: 'Cloud' },
     { id: 'seedream-v55-edit-fal', label: 'Seedream 5.5 Edit', group: 'Cloud' },
     { id: 'seedream-v5-pro-edit-fal', label: 'Seedream 5.0 Pro Edit (FAL)', group: 'Cloud' },
+    { id: 'nano-3', label: 'Nano Banana 3 (Gemini, paid key)', group: 'Cloud' },
     { id: 'nano-21', label: 'Nano Banana 2.1 (Gemini)', group: 'Cloud' },
     { id: 'nano-banana-21-fal', label: 'Nano Banana 2.1 Edit (FAL) · up to 14 refs', group: 'Cloud' },
     { id: 'nano', label: 'Nano Banana 2 (Gemini)', group: 'Cloud' },
@@ -524,6 +528,7 @@ type ReferenceImageModel =
     | 'wan-2.7-pro-fal'
     | 'nano-banana-2-fal'
     | 'nano-21'
+    | 'nano-3'
     | 'nano-banana-21-fal'
     | 'firered'
     | 'z-image'
@@ -893,6 +898,7 @@ const REFERENCE_MODEL_LABELS: Record<ReferenceImageModel, string> = {
     'wan-2.7-image-pro': 'WAN 2.7 Image Pro',
     'wan-2.7-pro-fal': 'WAN 2.7 Pro (FAL)',
     'nano-banana-2-fal': 'Nano Banana 2 (FAL)',
+    'nano-3': 'Nano Banana 3',
     'nano-21': 'Nano Banana 2.1',
     'nano-banana-21-fal': 'Nano Banana 2.1 (FAL)',
     'draw-things': 'Draw Things (Local)',
@@ -945,6 +951,7 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Picks Nano Banana / GPT Image 2 for people, Krea 2 for creatures and stylised art, Seedream 5 Pro for environments, Ideogram for typography', badge: '✨ Auto' },
     { id: 'imagen', label: 'Imagen 4', provider: 'Google', icon: logoGemini, goodFor: 'Cinematic quality and stylized artistic renders' },
     { id: 'gemini-pro', label: 'Gemini 3 Pro', provider: 'Google', icon: logoGemini, goodFor: 'Prompt adherence and complex reasoning' },
+    { id: 'nano-3', label: 'Nano Banana 3', provider: 'Google', icon: logoNanabanana, goodFor: 'Newest Nano Banana: up to 14 references, up to 4K; needs a paid Gemini key (from $0.034 per 1K image)', badge: '🆕 New' },
     { id: 'nano-21', label: 'Nano Banana 2.1', provider: 'Google', icon: logoNanabanana, goodFor: 'Newest Nano Banana: conversational editing, up to 14 references, up to 4K', badge: '🆕 New' },
     { id: 'nano', label: 'Nano Banana 2', provider: 'Banana', icon: logoNanabanana, goodFor: 'Speed, photorealism and detailed context', badge: '⭐ Recommended' },
     { id: 'wan-2.7-image-pro', label: 'WAN 2.7 Image Pro', provider: 'Replicate', icon: logoBytedance, goodFor: '4K-capable generation and multi-image editing in one model' },
@@ -1086,6 +1093,7 @@ const assertImageModelCanRun = (modelId: string, label?: string) => {
 /** Marketing image models, in the order the old chip list used; grouped by host in the picker. */
 const MARKETING_PICKER_OPTIONS = ([
     'nano-banana-pro',
+    'nano-3',
     'nano-21',
     'nano-banana-21-fal',
     'imagen',
@@ -7242,7 +7250,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const handleError = (e: unknown) => {
         const msg = e instanceof Error ? e.message : String(e);
         setError(msg);
-        if (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('permission')) {
+        // A "no image" outcome quotes the model's own text; it says nothing about the key (#32).
+        if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('permission'))) {
             setApiKeyReady(false);
         }
         setIsLoading(false);
@@ -7377,7 +7386,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     prompt,
                     refs,
                     undefined,
-                    'gemini-3-pro-image-preview',
+                    'gemini-3-pro-image',
                     { aspectRatio: modelAspectRatio, imageSize }
                 )
                 : await generateImageWithGemini3Pro(prompt, modelAspectRatio, imageSize);
@@ -7443,8 +7452,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (isLocalImageModel(selectedReferenceModel)) {
             const baseRef = baseImageUrl ? [await getBase64FromUrl(baseImageUrl)] : [];
             image = await generateWithLocalImageModel(selectedReferenceModel, prompt, modelAspectRatio, baseRef);
-        } else if (selectedReferenceModel === 'nano' || selectedReferenceModel === 'nano-21') {
-            const nanoModel = selectedReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image-preview';
+        } else if (selectedReferenceModel === 'nano' || selectedReferenceModel === 'nano-21' || selectedReferenceModel === 'nano-3') {
+            const nanoModel = selectedReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : selectedReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
             const refs = await buildMoodboardReferences(baseImageUrl);
             image = refs.length > 0
                 ? await generateImageWithReferences(
@@ -7561,7 +7570,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 image = await generateImageWithFalFlux3(prompt, toFlux3Options(aspectRatio, imageSize));
             }
         } else {
-            image = await generateImageWithNano(prompt, { aspectRatio: modelAspectRatio, imageSize });
+            // A stale or agent-supplied id: refuse instead of billing Nano Banana 2 (#32).
+            throw new Error(`Unknown image model "${String(selectedReferenceModel)}". Nothing was sent.`);
         }
         return await applyCinemascopeCrop(image, aspectRatio);
     };
@@ -7653,7 +7663,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     enrichedPrompt,
                     refs,
                     undefined,
-                    'gemini-3-pro-image-preview',
+                    'gemini-3-pro-image',
                     { aspectRatio: modelAspectRatio, imageSize }
                 );
             }
@@ -7739,8 +7749,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return generateWithLocalImageModel(marketingImageModel, enrichedPrompt, modelAspectRatio, baseRef);
         }
 
-        if (marketingImageModel === 'nano' || marketingImageModel === 'nano-21') {
-            const nanoModel = marketingImageModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image-preview';
+        if (marketingImageModel === 'nano' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-3') {
+            const nanoModel = marketingImageModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : marketingImageModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
             if (refs.length > 0) {
                 return generateImageWithReferences(
                     enrichedPrompt,
@@ -9345,7 +9355,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, isGenerating: false } : r));
                 const msg = e instanceof Error ? e.message : String(e);
                 blockedError = blockedError || msg;
-                if (msg.includes('403') || msg.includes('PERMISSION_DENIED')) {
+                if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
                     handleError(e);
                     break;
                 }
@@ -10374,15 +10384,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             }
             case 'nano':
             case 'nano-21':
+            case 'nano-3':
             case 'gemini-pro':
-            default:
                 return generateImageWithReferences(
                     prompt,
                     refs,
                     undefined,
-                    model === 'gemini-pro' ? 'gemini-3-pro-image-preview' : model === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image-preview',
+                    model === 'gemini-pro' ? 'gemini-3-pro-image' : model === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : model === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image',
                     { aspectRatio: modelAspectRatio, imageSize }
                 );
+            default:
+                // A stale or agent-supplied id: refuse instead of billing Gemini Flash (#32).
+                throw new Error(`Unknown image model "${String(model)}". Nothing was sent.`);
         }
     };
 
@@ -12282,7 +12295,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     : referenceImageModel;
                 if (referenceImageModel === 'auto') console.info(`Auto model: ${activeReferenceModel}`);
                 // Follows the model Auto picked, not the 'auto' setting.
-                const modelToUse = activeReferenceModel === 'gemini-pro' ? 'gemini-3-pro-image-preview' : 'gemini-3.1-flash-image-preview';
+                const modelToUse = activeReferenceModel === 'gemini-pro' ? 'gemini-3-pro-image' : 'gemini-3.1-flash-image';
                 const fullPrompt = adaptPromptForModel(activeReferenceModel, rawPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: supplementalReferences.length > 0 });
                 const seedreamInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
                 const seedreamPrompt = compositionData
@@ -12508,7 +12521,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         fullPrompt,
                         supplementalReferences,
                         compositionData,
-                        activeReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : modelToUse,
+                        activeReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : activeReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : modelToUse,
                         { aspectRatio: modelAspectRatio, imageSize: imageSize }
                     );
                 }
@@ -12695,7 +12708,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             console.error(e);
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: false } : s));
             const msg = e instanceof Error ? e.message : String(e);
-            if (msg.includes('403') || msg.includes('PERMISSION_DENIED')) {
+            if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
                 handleError(e);
             } else if (msg.includes('Qwen 2511') || msg.includes('Qwen Multi-Angle') || msg.includes('Qwen Image Max') || msg.includes('FireRed')) {
                 setError(msg);
@@ -17839,7 +17852,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 testId="concept-model-picker"
                                                 minWidthClass="min-w-[220px]"
                                             />
-                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
+                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
                                                 <select
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
@@ -19447,7 +19460,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700 mr-2">
-                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
+                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
                                                 <select
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
@@ -22124,7 +22137,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             <h3 className="text-lg font-semibold text-white">Marketing Image Models</h3>
                                             <p className="text-xs text-gray-400">Choose the generator for posters, thumbnails, and promo creatives.</p>
                                         </div>
-                                        {(marketingImageModel === 'gemini-pro' || marketingImageModel === 'seedream' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-banana-2-fal' || marketingImageModel === 'nano-banana-21-fal' || marketingImageModel === 'wan-2.7-image-pro' || marketingImageModel === 'qwen-image-21-fal' || marketingImageModel === 'machgen-flux2-dev' || marketingImageModel === 'machgen-hidream-o1') && (
+                                        {(marketingImageModel === 'gemini-pro' || marketingImageModel === 'seedream' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-3' || marketingImageModel === 'nano-banana-2-fal' || marketingImageModel === 'nano-banana-21-fal' || marketingImageModel === 'wan-2.7-image-pro' || marketingImageModel === 'qwen-image-21-fal' || marketingImageModel === 'machgen-flux2-dev' || marketingImageModel === 'machgen-hidream-o1') && (
                                             <div className="flex items-center gap-2">
                                                 <span className="text-[11px] text-gray-400">Output Size</span>
                                                 <select

@@ -19,10 +19,14 @@ export type ImageHostEnv = ModelEnv & {
 };
 
 /** Gemini-family ids: Gemini key, or Replicate (Nano Banana Pro) when Google models run through Replicate. */
-const GOOGLE_MODELS = new Set(['gemini-pro', 'nano', 'nano-21', 'gemini-flash']);
+const GOOGLE_MODELS = new Set(['gemini-pro', 'nano', 'nano-21', 'nano-3', 'gemini-flash', 'gemini-nano-3']);
 
-/** Image workspace ids that also fall back to Replicate when there is no Gemini key (env.geminiReplicateFallback). */
-const GOOGLE_WITH_REPLICATE_FALLBACK = new Set(['gemini-flash', 'gemini-pro']);
+/**
+ * The Google ids Replicate really runs (Nano Banana Pro = Gemini 3 Pro). The others run only
+ * through the Gemini API: on the Replicate route they are refused, not swapped for Pro (#32).
+ * The Image workspace also falls back to Replicate for these when there is no Gemini key.
+ */
+const GOOGLE_ON_REPLICATE = new Set(['gemini-pro']);
 
 /** Seedream 5.0 Pro and 5.5 (and their edits) go to BytePlus when shouldUseBytePlus(); v5 Lite stays on fal. */
 const BYTEDANCE_SWITCHABLE = new Set([
@@ -49,9 +53,13 @@ export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostRes
         return needsKey('gemini', env);
     }
     if (GOOGLE_MODELS.has(modelId)) {
-        if (env.googleProvider === 'replicate') return needsKey('replicate', env);
+        if (env.googleProvider === 'replicate') {
+            return GOOGLE_ON_REPLICATE.has(modelId)
+                ? needsKey('replicate', env)
+                : { host: 'gemini', available: false, reason: 'Runs only with "Run Google models via: Gemini" (Settings → API keys); on Replicate pick Gemini 3 Pro', blockedBy: 'route' };
+        }
         if (env.hasKey('gemini')) return { host: 'gemini', available: true };
-        if (env.geminiReplicateFallback && GOOGLE_WITH_REPLICATE_FALLBACK.has(modelId) && env.hasKey('replicate')) return { host: 'replicate', available: true };
+        if (env.geminiReplicateFallback && GOOGLE_ON_REPLICATE.has(modelId) && env.hasKey('replicate')) return { host: 'replicate', available: true };
         return needsKey('gemini', env);
     }
     if (BYTEDANCE_SWITCHABLE.has(modelId)) return needsKey(env.byteDanceOnBytePlus() ? 'byteplus' : 'fal', env);
@@ -120,3 +128,12 @@ export const imageModelBlockReason = (modelId: string, env: ImageHostEnv, autoId
     const host = resolveImageModelHost(modelId, env);
     return host.available ? null : host.reason || 'Needs an API key';
 };
+
+/**
+ * Gemini 3 Pro Image runs as google/nano-banana-pro when it goes through Replicate, which bills per
+ * image (4K = twice 1K/2K). Cost estimates and the hosted pre-check must price that host (#32).
+ */
+export const replicatePricingForGoogleImage = (modelId: string, host: string | undefined, imageSize: string) =>
+    host === 'replicate' && modelId === 'gemini-pro'
+        ? { provider: 'replicate' as const, kind: 'image' as const, model: 'google/nano-banana-pro', units: imageSize === '4K' ? 2 : 1 }
+        : null;

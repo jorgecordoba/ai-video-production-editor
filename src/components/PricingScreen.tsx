@@ -1,5 +1,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { normalizeModelForRateLookup } from '../utils/generationPricing';
 import { CostLineItem, CostRate, CostSettings, SubscriptionPlan, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
 import { LockIcon } from './icons';
 import { STRIPE_PLANS } from '../config/stripe';
@@ -82,14 +83,14 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
         const rateByProvider = new Map<string, CostRate>();
         settings.rates.forEach((rate) => {
             if (rate.model) {
-                rateByModel.set(`${rate.provider}:${rate.model}:${rate.kind}`, rate);
+                rateByModel.set(`${rate.provider}:${normalizeModelForRateLookup(rate.model)}:${rate.kind}`, rate);
             } else {
                 rateByProvider.set(`${rate.provider}:${rate.kind}`, rate);
             }
         });
         const bucket = new Map<string, { provider: UsageProvider; kind: UsageKind; units: number; unitLabel: string; rate?: CostRate; model?: string }>();
         entries.forEach((entry) => {
-            const modelKey = entry.model ? `${entry.provider}:${entry.model}:${entry.kind}` : null;
+            const modelKey = entry.model ? `${entry.provider}:${normalizeModelForRateLookup(entry.model)}:${entry.kind}` : null;
             const rate = (modelKey && rateByModel.get(modelKey)) || rateByProvider.get(`${entry.provider}:${entry.kind}`);
             const key = entry.model ? `model:${entry.model}:${entry.kind}` : `${entry.provider}:${entry.kind}`;
             const existing = bucket.get(key);

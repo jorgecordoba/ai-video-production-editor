@@ -23,13 +23,32 @@ export const withoutUpstreamMargin = (rates: CostRate[], defaults: CostRate[]): 
   });
 };
 
+
+/**
+ * Saved rates win, but rates added to the defaults later (a new model) are appended, so a new
+ * model is not priced at another model's rate, and retired model ids move to their stable id.
+ */
+export const mergeSavedCostRates = (saved: CostRate[], defaults: CostRate[]): CostRate[] => {
+  const kept = withoutUpstreamMargin(saved, defaults).map((rate) =>
+    rate.model && RETIRED_MODEL_IDS[rate.model] ? { ...rate, model: RETIRED_MODEL_IDS[rate.model] } : rate);
+  const savedIds = new Set(saved.map((rate) => rate.id));
+  return [...kept, ...defaults.filter((rate) => !savedIds.has(rate.id))];
+};
+
 const roundUsd = (value: number): number => {
   if (!Number.isFinite(value)) return 0;
   return Math.round(value * 100000) / 100000;
 };
 
+/** Google retired these image ids; saved rates are moved to the stable id they became (#32). */
+const RETIRED_MODEL_IDS: Record<string, string> = {
+  'gemini-3-pro-image-preview': 'gemini-3-pro-image',
+  'gemini-3.1-flash-image-preview': 'gemini-3.1-flash-image',
+};
+
 export const normalizeModelForRateLookup = (model?: string | null): string => {
   if (!model) return '';
+  if (RETIRED_MODEL_IDS[model]) return RETIRED_MODEL_IDS[model];
   if (model.startsWith('prunaai/z-image:')) return 'prunaai/z-image';
   if (model.startsWith('prunaai/firered-image-edit:')) return 'prunaai/firered-image-edit';
   return model;

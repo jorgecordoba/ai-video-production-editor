@@ -1,5 +1,6 @@
 
 import { MediaItem, type RunwayPendingTask } from '../types';
+import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
@@ -30,7 +31,7 @@ const MODELS = {
     GEMINI_2_5_FLASH_TEXT: "google/gemini-2.5-flash", // Gemini 2.5 Flash (text, fast)
     GEMINI_2_5_PRO_TEXT: "google/gemini-2.5-pro", // Gemini 2.5 Pro (text)
     GEMINI_3_1_PRO_TEXT: "google/gemini-3.1-pro-preview", // Gemini 3.1 Pro (text)
-    GEMINI_3_PRO_IMAGE: "google/gemini-3-pro", // Gemini 3 Pro Image
+    GEMINI_3_PRO_IMAGE: "google/gemini-3-pro", // Gemini 3 Pro: a TEXT model on Replicate; images go through NANO_BANANA_PRO
     SEEDANCE_1_5_PRO: "bytedance/seedance-1.5-pro", // Seedance 1.5 Pro (video)
     VEO_3_1_FAST: "google/veo-3.1-fast", // Veo 3.1 Fast
     VEO_3_1: "google/veo-3.1", // Veo 3.1
@@ -1576,165 +1577,15 @@ export const generateImageWithGptImage15 = async (
     return item;
 };
 
-export const generateImageWithGemini3ProReplicate = async (
-    prompt: string,
-    aspectRatio: string = "16:9",
-    imageSize: string = "1K",
-    referenceImages?: { base64: string; mimeType: string }[]
-): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const normalizedSize = imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K';
-    const imageInput = referenceImages && referenceImages.length > 0
-        ? referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`)
-        : null;
-    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-
-    const nanoPayloads: Array<Record<string, any>> = [];
-    nanoPayloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        resolution: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    nanoPayloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    if (imageInput && imageInput.length > 0) {
-        nanoPayloads.push({
-            prompt,
-            image_input: imageInput,
-        });
-        nanoPayloads.push({
-            prompt,
-            image: imageInput[0],
-        });
-    }
-    nanoPayloads.push({ prompt });
-
-    const geminiPayloads: Array<Record<string, any>> = [];
-    geminiPayloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        image_size: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    geminiPayloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        size: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    geminiPayloads.push({
-        prompt,
-        width,
-        height,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    if (imageInput && imageInput.length > 0) {
-        geminiPayloads.push({
-            prompt,
-            width,
-            height,
-            image: imageInput[0],
-        });
-    }
-    geminiPayloads.push({ prompt });
-
-    let output: any;
-    let lastError: any;
-    let usedModel = MODELS.NANO_BANANA_PRO;
-    for (const payload of nanoPayloads) {
-        try {
-            output = await runReplicate(MODELS.NANO_BANANA_PRO, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    if (!output) {
-        usedModel = MODELS.GEMINI_3_PRO_IMAGE;
-        for (const payload of geminiPayloads) {
-            try {
-                output = await runReplicate(MODELS.GEMINI_3_PRO_IMAGE, payload);
-                break;
-            } catch (error) {
-                lastError = error;
-            }
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Gemini 3 Pro (Replicate) generation failed.');
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
-
-    const item: MediaItem = {
-        id: `gemini-3-pro-${Date.now()}`,
-        name: `gemini_3_pro_${prompt.slice(0, 15)}.png`,
-        type: 'image',
-        url: imageUrl,
-        source: 'generated'
-    };
-    recordUsage({
-        provider: 'replicate',
-        model: usedModel,
-        kind: 'image',
-        units: 1,
-        unitLabel: 'image',
-        note: 'Gemini 3 Pro image generation (Replicate)',
-    });
-    return item;
-};
-
+/** Nano Banana Pro (Gemini 3 Pro Image) on Replicate: one call, exactly what was asked. */
 export const generateImageWithNanoBananaPro = async (
     prompt: string,
     aspectRatio: string = "16:9",
     imageSize: string = "1K",
     referenceImages?: { base64: string; mimeType: string }[]
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const normalizedSize = imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K';
-    const imageInput = referenceImages && referenceImages.length > 0
-        ? referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`)
-        : null;
-
-    const payloads: Array<Record<string, any>> = [];
-    payloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        resolution: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    payloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    if (imageInput && imageInput.length > 0) {
-        payloads.push({ prompt, image_input: imageInput });
-        payloads.push({ prompt, image: imageInput[0] });
-    }
-    payloads.push({ prompt });
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.NANO_BANANA_PRO, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    if (!output) {
-        throw lastError || new Error('Nano Banana Pro generation failed.');
-    }
-
+    const input = buildNanoBananaProReplicateInput(prompt, normalizeAspectRatio(aspectRatio), imageSize, referenceImages);
+    const output = await runReplicate(MODELS.NANO_BANANA_PRO, input);
     const rawUrl = pickBestImageUrl(output);
     const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
 
@@ -1749,90 +1600,17 @@ export const generateImageWithNanoBananaPro = async (
         provider: 'replicate',
         model: MODELS.NANO_BANANA_PRO,
         kind: 'image',
-        units: 1,
+        // Replicate bills 4K at twice the 1K/2K price.
+        units: input.resolution === '4K' ? 2 : 1,
         unitLabel: 'image',
-        note: 'Nano Banana Pro image generation',
+        note: `Nano Banana Pro image generation (Replicate, ${String(input.resolution)})`,
     });
     return item;
 };
 
-export const generateImageWithGemini3ProReplicateOnly = async (
-    prompt: string,
-    aspectRatio: string = "16:9",
-    imageSize: string = "1K",
-    referenceImages?: { base64: string; mimeType: string }[]
-): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const normalizedSize = imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K';
-    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-    const imageInput = referenceImages && referenceImages.length > 0
-        ? referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`)
-        : null;
-
-    const payloads: Array<Record<string, any>> = [];
-    payloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        image_size: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    payloads.push({
-        prompt,
-        aspect_ratio: normalizedRatio,
-        size: normalizedSize,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    payloads.push({
-        prompt,
-        width,
-        height,
-        ...(imageInput ? { image_input: imageInput } : {}),
-    });
-    if (imageInput && imageInput.length > 0) {
-        payloads.push({
-            prompt,
-            width,
-            height,
-            image: imageInput[0],
-        });
-    }
-    payloads.push({ prompt });
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.GEMINI_3_PRO_IMAGE, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    if (!output) {
-        throw lastError || new Error('Gemini 3 Pro (Replicate) generation failed.');
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
-
-    const item: MediaItem = {
-        id: `gemini-3-pro-${Date.now()}`,
-        name: `gemini_3_pro_${prompt.slice(0, 15)}.png`,
-        type: 'image',
-        url: imageUrl,
-        source: 'generated'
-    };
-    recordUsage({
-        provider: 'replicate',
-        model: MODELS.GEMINI_3_PRO_IMAGE,
-        kind: 'image',
-        units: 1,
-        unitLabel: 'image',
-        note: 'Gemini 3 Pro image generation (Replicate)',
-    });
-    return item;
-};
+/** Gemini 3 Pro Image through Replicate is Nano Banana Pro (google/gemini-3-pro there is a text model). */
+export const generateImageWithGemini3ProReplicate = generateImageWithNanoBananaPro;
+export const generateImageWithGemini3ProReplicateOnly = generateImageWithNanoBananaPro;
 
 export const generateImageWithQwenImage = async (
     prompt: string,

@@ -56,8 +56,13 @@ const normalizeModelForLookup = (model) => {
 const MODEL_PROVIDER_RATES = {
   // Gemini (Google AI)
   'gemini:gemini-2.5-flash-image:image': { unitCost: 0.039 },
-  'gemini:gemini-3.1-flash-image-preview:image': { unitCost: 0.039 }, // Nano Banana 2 (1K baseline estimate).
-  'gemini:gemini-3-pro-image-preview:image': { unitCost: 0.134 }, // token-based approx converted to per-image.
+  'gemini:gemini-3.1-flash-image:image': { unitCost: 0.039 }, // Nano Banana 2 (1K baseline estimate).
+  'gemini:gemini-3-pro-image:image': { unitCost: 0.134 }, // token-based approx converted to per-image.
+  'gemini:gemini-nano-banana-2.1:image': { unitCost: 0.059 },
+  'gemini:gemini-nano-banana-3:image': { unitCost: 0.0336 }, // per 1K image; 2K/4K are billed as more units.
+  // Retired preview ids (#32), kept so older usage records still price.
+  'gemini:gemini-3.1-flash-image-preview:image': { unitCost: 0.039 },
+  'gemini:gemini-3-pro-image-preview:image': { unitCost: 0.134 },
   'gemini:imagen-4.0-generate-001:image': { unitCost: 0.04 },
   'gemini:veo-3.1-fast-generate-preview:video': { unitCost: 0.15 },
   'gemini:veo-3.1-generate-preview:video': { unitCost: 0.4 },
@@ -218,7 +223,11 @@ module.exports = async (req, res) => {
   if (memberError) return res.status(500).json({ error: memberError.message });
   if (!member) return res.status(403).json({ error: 'No access to this team' });
 
-  const quantity = Math.max(1, Math.ceil(Number(entry.units) || 1));
+  // Units may be fractional (Nano Banana 3 2K = 1.5 images at the 1K rate): the cost uses them as
+  // sent (finite, above 0, capped); only the usage_events quantity is a whole number (#32).
+  const rawUnits = Number(entry.units);
+  const billedUnits = Number.isFinite(rawUnits) && rawUnits > 0 ? Math.min(rawUnits, 100000) : 1;
+  const quantity = Math.max(1, Math.ceil(billedUnits));
   const normalizedEntry = {
     provider: cleanText(entry.provider, 32) || 'local',
     kind: cleanText(entry.kind, 32) || 'other',
@@ -261,7 +270,7 @@ module.exports = async (req, res) => {
   const providerRate = resolveProviderRate(normalizedEntry);
   const unitCost = applyMargin(providerRate.unitCost || 0);
   const fixedCost = applyMargin(providerRate.fixedCost || 0);
-  const cost = (quantity * unitCost) + fixedCost;
+  const cost = (billedUnits * unitCost) + fixedCost;
   const deltaCents = -Math.max(1, Math.ceil(cost * 100));
   const current = billing.credit_balance_cents || 0;
   const nextBalance = current + deltaCents;

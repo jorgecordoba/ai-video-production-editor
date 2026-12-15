@@ -59,3 +59,16 @@ test('Runway usage on the user\'s own key is never charged to the hosted balance
   assert.equal(fal.payload.billed, true);
   assert.ok((fal.payload.balanceCents as number) < 1000);
 });
+
+test('Nano Banana 3 at 2K and 4K is charged its list price, not rounded-up units (#32)', async () => {
+  const cents = async (units: number) => {
+    const { payload, writes } = await record({ provider: 'gemini', model: 'gemini-nano-banana-3', kind: 'image', units });
+    assert.equal(payload.billed, true);
+    const usage = writes.find((row) => row.table === 'usage_events');
+    assert.equal(Number.isInteger(usage?.quantity), true, 'stored quantity stays a whole number');
+    return 1000 - (payload.balanceCents as number);
+  };
+  assert.equal(await cents(1), 4);
+  assert.equal(await cents(1.5), 6);
+  assert.equal(await cents(3.36), 12);
+});

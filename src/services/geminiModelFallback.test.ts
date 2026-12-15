@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { isModelNotFoundError, pickFallbackModel } from './geminiModelFallback.ts';
+import { isModelNotFoundError, missingImageModelMessage, pickFallbackModel, withModelFallback } from './geminiModelFallback.ts';
 
 test('recognises the API "model not found" error', () => {
   assert.equal(isModelNotFoundError(new Error('{"error":{"code":404,"message":"models/gemini-3.1-flash-preview is not found for API version v1beta, or is not supported for generateContent."}}')), true);
@@ -12,11 +12,41 @@ test('picks the next listed model of the same family', () => {
   const available = new Set(['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.5-flash-image']);
   assert.equal(pickFallbackModel('gemini-3.1-flash-preview', available), 'gemini-2.5-flash');
   assert.equal(pickFallbackModel('gemini-3.1-pro-preview', available), 'gemini-2.5-pro');
-  assert.equal(pickFallbackModel('gemini-3.1-flash-image-preview', available), 'gemini-2.5-flash-image');
+  // Image models are never swapped (#32): each one makes a different, paid picture.
+  assert.equal(pickFallbackModel('gemini-3.1-flash-image', available), null);
+  assert.equal(pickFallbackModel('gemini-nano-banana-3', available), null);
 });
 
 test('falls back to the chain when the list is unknown, and never to the same model', () => {
   assert.equal(pickFallbackModel('gemini-3.1-flash-preview', null), 'gemini-3-flash-preview');
   assert.equal(pickFallbackModel('unknown-model', null), null);
   assert.equal(pickFallbackModel('gemini-3.1-flash-preview', new Set(['gemini-3.1-flash-preview'])), null);
+});
+
+test('a missing image model stops with a message instead of running another one (#32)', async () => {
+  const calls: string[] = [];
+  const ai = {
+    models: {
+      generateContent: async ({ model }: { model: string }) => {
+        calls.push(model);
+        throw new Error(`{"error":{"code":404,"message":"models/${model} is not found for API version v1beta"}}`);
+      },
+      list: async () => [{ name: 'models/gemini-2.5-flash-image', supportedActions: ['generateContent'] }],
+    },
+  };
+  const wrapped = withModelFallback(ai as never) as unknown as typeof ai;
+  await assert.rejects(wrapped.models.generateContent({ model: 'gemini-3-pro-image-preview' }), (error: Error & { final?: boolean }) => {
+    assert.equal(error.message, missingImageModelMessage('gemini-3-pro-image-preview'));
+    assert.equal(error.final, true, 'final, so withRetry does not call it four more times');
+    return true;
+  });
+  assert.deepEqual(calls, ['gemini-3-pro-image-preview']);
+});
+
+test('Replicate route refuses Google image models other than Gemini 3 Pro instead of swapping (#32)', async () => {
+  const { replicateGoogleImageRefusal } = await import('./geminiModelFallback.ts');
+  assert.equal(replicateGoogleImageRefusal('gemini-3-pro-image'), null);
+  for (const model of ['gemini-nano-banana-3', 'gemini-3.1-flash-image', 'gemini-nano-banana-2.1']) {
+    assert.match(replicateGoogleImageRefusal(model) || '', /Nothing was generated/);
+  }
 });

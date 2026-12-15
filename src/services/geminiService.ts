@@ -1,7 +1,8 @@
+import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageResponse, geminiImageUsageUnits } from '../utils/geminiImageResponse';
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
 import { FRAME_PROMPT_REFINE_GUIDE, SHOT_VIDEO_PROMPT_GUIDE, VIDEO_PROMPT_REFINE_GUIDE, buildPromptRefineRequest, buildShotVideoPromptRequest, cleanRefinedPrompt, type PromptRefineRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
-import { withModelFallback } from './geminiModelFallback';
+import { replicateGoogleImageRefusal, withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
 import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
 import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, AudioScoreRequest, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, AudioPsychoacousticsResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
@@ -42,7 +43,7 @@ const withRetry = async <T>(
             const isPermissionError = errorMessage.includes('403') || errorMessage.includes('PERMISSION_DENIED') || errorMessage.includes('The caller does not have permission');
             const isQuotaError = errorMessage.includes('429') || errorMessage.includes('RESOURCE_EXHAUSTED') || errorMessage.includes('quota');
 
-            if (isPermissionError) {
+            if (isPermissionError || error?.final === true) {
                 throw error;
             }
 
@@ -146,10 +147,11 @@ const getAiClient = () => {
 };
 
 const shouldUseReplicateForGoogleModels = () => getGoogleModelProvider() === 'replicate';
-const GEMINI_NANO_BANANA_2_IMAGE_MODEL = 'gemini-3.1-flash-image-preview';
+const GEMINI_NANO_BANANA_2_IMAGE_MODEL = 'gemini-3.1-flash-image';
 export const GEMINI_NANO_BANANA_21_IMAGE_MODEL = 'gemini-nano-banana-2.1';
-export type GeminiReferenceImageModel = 'gemini-3.1-flash-image-preview' | 'gemini-3-pro-image-preview' | typeof GEMINI_NANO_BANANA_21_IMAGE_MODEL;
-const GEMINI_3_PRO_IMAGE_MODEL = 'gemini-3-pro-image-preview';
+export const GEMINI_NANO_BANANA_3_IMAGE_MODEL = 'gemini-nano-banana-3';
+export type GeminiReferenceImageModel = 'gemini-3.1-flash-image' | 'gemini-3-pro-image' | typeof GEMINI_NANO_BANANA_21_IMAGE_MODEL | typeof GEMINI_NANO_BANANA_3_IMAGE_MODEL;
+const GEMINI_3_PRO_IMAGE_MODEL = 'gemini-3-pro-image';
 const GEMINI_TEXT_MODEL_PRO = 'gemini-3.1-pro-preview';
 const GEMINI_TEXT_MODEL_FLASH = 'gemini-3.1-flash-preview';
 
@@ -625,14 +627,10 @@ export const generateVideoWithVeo = (
 
 export const generateImageWithNano = async (
     prompt: string,
-    config?: { aspectRatio?: string; imageSize?: string; model?: typeof GEMINI_NANO_BANANA_2_IMAGE_MODEL | typeof GEMINI_NANO_BANANA_21_IMAGE_MODEL }
+    config?: { aspectRatio?: string; imageSize?: string; model?: typeof GEMINI_NANO_BANANA_2_IMAGE_MODEL | typeof GEMINI_NANO_BANANA_21_IMAGE_MODEL | typeof GEMINI_NANO_BANANA_3_IMAGE_MODEL }
 ): Promise<MediaItem> => {
     if (shouldUseReplicateForGoogleModels()) {
-        return generateImageWithGemini3ProReplicate(
-            prompt,
-            config?.aspectRatio || '16:9',
-            config?.imageSize || '1K'
-        );
+        throw new Error(replicateGoogleImageRefusal(config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL) || 'Nothing was generated.');
     }
     const ai = getAiClient();
     const model = config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL;
@@ -668,17 +666,16 @@ export const generateImageWithNano = async (
                     provider: 'gemini',
                     model,
                     kind: 'image',
-                    units: 1,
+                    units: geminiImageUsageUnits(model, config?.imageSize || '1K'),
                     unitLabel: 'image',
-                    note: model === GEMINI_NANO_BANANA_21_IMAGE_MODEL ? 'Nano Banana 2.1 image generation' : 'Nano Banana 2 image generation',
+                    note: model === GEMINI_NANO_BANANA_3_IMAGE_MODEL ? 'Nano Banana 3 image generation' : model === GEMINI_NANO_BANANA_21_IMAGE_MODEL ? 'Nano Banana 2.1 image generation' : 'Nano Banana 2 image generation',
                 });
                 return item;
             }
         }
     }
 
-    console.error("Image generation (Nano) failed. Full API response:", JSON.stringify(response, null, 2));
-    throw new Error("Image generation failed.");
+    throw new GeminiImageOutcomeError(describeNoImageResponse(model, response as never));
 };
 
 export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: string, imageSize: string): Promise<MediaItem> => {
@@ -1316,7 +1313,7 @@ export const relightImageWithGemini3Pro = async (
         prompt,
         [],
         image,
-        'gemini-3-pro-image-preview',
+        'gemini-3-pro-image',
         { aspectRatio, imageSize }
     );
 };
@@ -3616,10 +3613,12 @@ export const generateImageWithReferences = async (
     prompt: string,
     referenceImages: { base64: string; mimeType: string }[],
     sketchImage?: { base64: string; mimeType: string },
-    model: GeminiReferenceImageModel = 'gemini-3.1-flash-image-preview',
+    model: GeminiReferenceImageModel = 'gemini-3.1-flash-image',
     config?: { aspectRatio?: string, imageSize?: string }
 ): Promise<MediaItem> => {
     if (shouldUseReplicateForGoogleModels()) {
+        const refusal = replicateGoogleImageRefusal(model);
+        if (refusal) throw new Error(refusal);
         const combinedReferences: { base64: string; mimeType: string }[] = [];
         if (sketchImage) {
             combinedReferences.push(sketchImage);
@@ -3634,6 +3633,7 @@ export const generateImageWithReferences = async (
             combinedReferences.length > 0 ? combinedReferences : undefined
         );
     }
+    assertGeminiReferenceCount(model, referenceImages.length + (sketchImage ? 1 : 0));
     const ai = getAiClient();
 
     // Construct prompt parts
@@ -3697,7 +3697,7 @@ export const generateImageWithReferences = async (
                     provider: 'gemini',
                     model,
                     kind: 'image',
-                    units: 1,
+                    units: geminiImageUsageUnits(model, config?.imageSize || '1K'),
                     unitLabel: 'image',
                     note: 'Reference-guided image generation',
                 });
@@ -3706,21 +3706,8 @@ export const generateImageWithReferences = async (
         }
     }
 
-    // Fallback logic if the first attempt fails
-    console.warn("Image generation with references failed. Retrying without references as a fallback.");
-    try {
-        const fallbackImage = await generateImageWithNano(prompt, {
-            aspectRatio: config?.aspectRatio || '16:9',
-            imageSize: config?.imageSize || '1K',
-            model: model === GEMINI_NANO_BANANA_21_IMAGE_MODEL ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : undefined,
-        });
-        // Prepend name to indicate it's a fallback
-        fallbackImage.name = `(fallback)_${fallbackImage.name}`;
-        return fallbackImage;
-    } catch (fallbackError) {
-        console.error("Fallback image generation also failed:", fallbackError);
-        throw new Error("Image generation failed.");
-    }
+    // No silent retry without the references or with another model (#32): say why, stop.
+    throw new GeminiImageOutcomeError(describeNoImageResponse(model, response as never));
 };
 
 export const generateMotionPromptForShot = async (
@@ -4269,7 +4256,7 @@ export const generateMoviePoster = async (bible: StoryBible, references: Referen
     assertProviderOn('gemini'); // Settings → Models
     const ai = getAiClient();
     const imageResponse: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
-        model: 'gemini-3-pro-image-preview',
+        model: 'gemini-3-pro-image',
         contents: { parts: [{ text: imagePrompt }] },
         config: {
             imageConfig: {

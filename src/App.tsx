@@ -158,7 +158,7 @@ import {
     summarizeStudioAgentTask,
 } from './services/studioAgentTaskService';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, matchesShortcut } from './utils/shortcuts';
-import { estimateGenerationCost, formatUnitSummary, withoutUpstreamMargin } from './utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, mergeSavedCostRates } from './utils/generationPricing';
 import { repointReviewShots, repointStageShots } from './utils/mergedShotReferences';
 import {
     generateVideoWithVeo,
@@ -263,6 +263,7 @@ import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from './servi
 import { env } from './config/env';
 import type { LibraryAsset } from './hooks/useLibraryAssets';
 import { useSetDesignAppBridge } from './setdesign/useSetDesignAppBridge';
+import { isGeminiImageOutcomeError } from './utils/geminiImageResponse';
 
 type ProjectSyncStatus = {
     state: 'idle' | 'checking' | 'up-to-date' | 'incoming' | 'error';
@@ -523,9 +524,10 @@ const DEFAULT_COST_RATES: CostRate[] = [
 
 const DEFAULT_MODEL_RATES: CostRate[] = [
     // Gemini
-    { id: 'gemini-flash-image', provider: 'gemini', model: 'gemini-3.1-flash-image-preview', kind: 'image', unitCost: withMargin(0.039), unitLabel: 'image', label: 'Nano Banana 2 (Gemini API)' },
+    { id: 'gemini-flash-image', provider: 'gemini', model: 'gemini-3.1-flash-image', kind: 'image', unitCost: withMargin(0.039), unitLabel: 'image', label: 'Nano Banana 2 (Gemini API)' },
     { id: 'gemini-nano-banana-21', provider: 'gemini', model: 'gemini-nano-banana-2.1', kind: 'image', unitCost: withMargin(0.059), unitLabel: 'image', label: 'Nano Banana 2.1 (Gemini API)' },
-    { id: 'gemini-pro-image', provider: 'gemini', model: 'gemini-3-pro-image-preview', kind: 'image', unitCost: withMargin(0.134), unitLabel: 'image', label: 'Gemini 3 Pro Image Preview' },
+    { id: 'gemini-nano-banana-3', provider: 'gemini', model: 'gemini-nano-banana-3', kind: 'image', unitCost: withMargin(0.0336), unitLabel: 'image', label: 'Nano Banana 3 (Gemini API, 1K)' },
+    { id: 'gemini-pro-image', provider: 'gemini', model: 'gemini-3-pro-image', kind: 'image', unitCost: withMargin(0.134), unitLabel: 'image', label: 'Gemini 3 Pro Image Preview' },
     { id: 'gemini-imagen', provider: 'gemini', model: 'imagen-4.0-generate-001', kind: 'image', unitCost: withMargin(0.04), unitLabel: 'image', label: 'Imagen 4' },
     { id: 'gemini-veo-fast', provider: 'gemini', model: 'veo-3.1-fast-generate-preview', kind: 'video', unitCost: withMargin(0.15), unitLabel: 'second', label: 'Veo 3.1 Fast' },
     { id: 'gemini-veo-hq', provider: 'gemini', model: 'veo-3.1-generate-preview', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ' },
@@ -736,8 +738,8 @@ const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
         ...(value?.visibility || {}),
     },
     rates: value?.rates && value.rates.length > 0
-        // Saved rates win; rates added later (Runway's charged credits) are appended so their usage isn't priced at 0.
-        ? [...withoutUpstreamMargin(value.rates, DEFAULT_COST_SETTINGS.rates), ...runwayCreditCostRates(withMargin).filter((rate) => !value.rates!.some((saved) => saved.id === rate.id))]
+        // Saved rates win; rates added later (new models, Runway's charged credits) are appended (#32).
+        ? mergeSavedCostRates(value.rates, DEFAULT_COST_SETTINGS.rates)
         : DEFAULT_COST_SETTINGS.rates,
     extraLineItems: value?.extraLineItems ?? [],
     invoiceNotes: value?.invoiceNotes ?? '',
@@ -4313,7 +4315,7 @@ function App() {
         const errorMessage = error instanceof Error ? error.message : String(error);
         console.error("AI Operation Failed:", errorMessage);
 
-        if (errorMessage.includes('403') || errorMessage.includes('PERMISSION_DENIED') || errorMessage.includes('permission')) {
+        if (!isGeminiImageOutcomeError(error) && (errorMessage.includes('403') || errorMessage.includes('PERMISSION_DENIED') || errorMessage.includes('permission'))) {
             // Check if it is a Replicate error specifically
             if (errorMessage.includes("Replicate")) {
                 alert("Replicate API Error: Please check your Replicate API Token in settings.");
@@ -8854,7 +8856,7 @@ function App() {
                                 return buildModalPricing({
                                     provider: 'gemini',
                                     kind: 'image',
-                                    model: 'gemini-3-pro-image-preview',
+                                    model: 'gemini-3-pro-image',
                                     units: sizeMultiplier,
                                     detail: values.imageSize === '1K' ? undefined : `${values.imageSize} render has higher compute cost.`,
                                 });
