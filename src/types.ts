@@ -1816,6 +1816,8 @@ export type ShotPrompt = {
   lastImageFileNumber?: number;
   /** A draft take is being upscaled. */
   isUpscalingDraft?: boolean;
+  /** How many paid image edits (Relight, Inpaint) run on the frame now (#42 review); a count, as both can run at once. */
+  retouching?: number;
   usePreviousShotContext?: boolean;
   previousShotContextReason?: string;
   motionPrompt?: string;

@@ -176,6 +176,13 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 ### Storyboard and shot editing
 - **Delete, move and merge shots.** Merging keeps the shown take and moves the notes and links of
   the merged shots to the one you keep.
+- **Deleting shots is easy to find:** a trash button on the selected shot in Storyboard and
+  Filming, "Delete shot" in the Filming Advanced window, and "Delete N shots…" for a selection
+  (Ctrl/⌘ or Shift + click). It asks first, says what goes with the shots and warns about paid
+  Runway tasks not collected; one Ctrl+Z brings them all back. Their frames and takes move to the
+  Library (also when an agent deletes), so nothing paid is lost. A shot that is rendering,
+  filming, retouching (Relight, Inpaint) or waiting for Runway cannot be deleted, and undo/redo
+  never removes a shot while work runs on it.
 - **Shot numbers are stable and never reused**, including by agents, the director, burst,
   regeneration, the SDK embed and collaboration. A number that is still referenced elsewhere is
   not given out again. Agents can no longer create numbers such as 2.5 or 5000.

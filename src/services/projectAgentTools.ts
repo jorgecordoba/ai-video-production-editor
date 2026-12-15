@@ -6,12 +6,13 @@
  *
  * The merge logic is pure (and unit-tested); `createProjectAgentTools` wires it to App state.
  */
-import type { CharacterOutfit, ReferenceItem, ScriptRevision, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, WorldbuildingEnvironment, WorldbuildingFaction, WorldbuildingState, CreatureWorkshop } from '../types';
+import type { CharacterOutfit, MediaItem, ReferenceItem, ScriptRevision, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, WorldbuildingEnvironment, WorldbuildingFaction, WorldbuildingState, CreatureWorkshop } from '../types';
 import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt.ts';
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
-import { deleteShots, relabelScenes } from '../utils/shotEditing.ts';
+import { deleteShots, libraryWithDeletedShotMedia, relabelScenes } from '../utils/shotEditing.ts';
+import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
@@ -210,7 +211,9 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
  * would land nowhere); shots with a Runway task still to collect only with force.
  */
 export const shotDeletionBlockers = (shots: ShotPrompt[], force = false): string | null => {
-  const busy = shots.filter((shot) => shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.isEditing || shot.isSketching);
+  // A Runway task the app still waits for counts as rendering: its result needs the shot (#42 review).
+  const busy = shots.filter((shot) => shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.isEditing || shot.isSketching || shot.retouching
+    || shot.runwayPendingTasks?.some((task) => runwayTasksInFlight.has(task.taskId)));
   if (busy.length) return `Shot ${busy.map((shot) => shot.shot).join(', ')} is still rendering; delete it when it has finished.`;
   const paid = shots.filter((shot) => shot.runwayPendingTasks?.length);
   if (paid.length && !force) {
@@ -847,6 +850,8 @@ export type ProjectAgentContext = {
   setStoryBible: (update: (prev: StoryBible) => StoryBible) => void;
   setReferences: (update: (prev: ReferenceItem[]) => ReferenceItem[]) => void;
   setShotPrompts: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => void;
+  /** The Library: frames and takes of shots an agent deletes go there (#42). */
+  setMediaItems?: (update: (prev: MediaItem[]) => MediaItem[]) => void;
   openPhase: (phase: ProjectAgentPhase) => Promise<void>;
   automation: (phase?: ProjectAgentPhase) => Promise<ProjectAgentAutomation>;
   /** Save to disk; a project without a folder is created in folderPath. Later edits autosave. */
@@ -1020,6 +1025,9 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const current = state().shotPrompts;
       const blocked = shotDeletionBlockers(current.filter((shot) => numbers.has(shot.shot)), args.force === true);
       if (blocked) throw new Error(blocked);
+      // Frames and takes stay reachable in the Library (paid results not saved yet included; #42).
+      const gone = current.filter((shot) => numbers.has(shot.shot));
+      ctx.setMediaItems?.((prev) => libraryWithDeletedShotMedia(prev, gone, (shot) => shot.shotLabel?.trim() || String(shot.shot)));
       // deleteShots also clears Kling slots that point at them and renumbers scene positions.
       const next = deleteShots(current, [...numbers]);
       pending.shotPrompts = next;

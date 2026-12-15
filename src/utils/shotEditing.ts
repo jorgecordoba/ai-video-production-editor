@@ -1,5 +1,6 @@
-import type { ShotPrompt } from '../types';
+import type { MediaItem, ShotPrompt } from '../types';
 import { screenOrder } from './shotOrder.ts';
+import { takesOf } from './shotTakes.ts';
 
 /**
  * Structural edits to the shot list (delete, move to another scene, move inside a scene,
@@ -334,4 +335,91 @@ export const uniqueShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(shots: T[]
         return { ...shot, shot: fresh };
     });
     return changed ? out : shots;
+};
+
+/** What a shot to delete holds, for the confirmation (#42). */
+export type ShotDeletionItem = { label: string; frames: number; takes: number; pendingTasks: number };
+
+type DeletedShot = Pick<ShotPrompt, 'shot' | 'shotLabel' | 'imageUrl' | 'imageVersions' | 'videoUrl' | 'videoVersions' | 'selectedVideoIndex' | 'runwayDrafts' | 'runwayPendingTasks'>;
+
+/** A shot's frames (storyboard image versions plus the shown one). */
+const framesOf = (shot: DeletedShot) => {
+    const versions = (shot.imageVersions || []).filter(Boolean);
+    return shot.imageUrl && !versions.includes(shot.imageUrl) ? [...versions, shot.imageUrl] : versions;
+};
+/** A shot's video takes, Runway drafts and upscaled drafts included. */
+const videosOf = (shot: DeletedShot) => {
+    const urls = [...takesOf(shot)];
+    for (const draft of shot.runwayDrafts || []) for (const url of [draft.videoUrl, draft.upscaledUrl]) if (url && !urls.includes(url)) urls.push(url);
+    return urls;
+};
+
+/** What the question counts for a shot about to be deleted. */
+export const shotDeletionItem = (shot: DeletedShot, label: string): ShotDeletionItem => ({
+    label,
+    frames: framesOf(shot).length,
+    takes: videosOf(shot).length,
+    pendingTasks: shot.runwayPendingTasks?.length || 0,
+});
+
+/**
+ * The frames and takes of deleted shots go to the Library (#42, security M1): paid results not saved
+ * yet would otherwise be lost once the undo history is gone. Items already there keep their entry
+ * and learn their shot; nothing is copied on disk (an item only points at the same file).
+ */
+export const libraryWithDeletedShotMedia = (items: MediaItem[], shots: DeletedShot[], label: (shot: DeletedShot) => string, stamp = Date.now()): MediaItem[] => {
+    const byUrl = new Map(items.map((item, index) => [item.url, index]));
+    const next = [...items];
+    let changed = false;
+    for (const shot of shots) {
+        const media: Array<{ url: string; type: 'image' | 'video'; name: string }> = [
+            ...framesOf(shot).map((url, index) => ({ url, type: 'image' as const, name: `Shot ${label(shot)} frame v${index + 1} (shot deleted).png` })),
+            ...videosOf(shot).map((url, index) => ({ url, type: 'video' as const, name: `Shot ${label(shot)} take v${index + 1} (shot deleted).mp4` })),
+        ];
+        media.forEach((entry, index) => {
+            const at = byUrl.get(entry.url);
+            if (at !== undefined) {
+                const item = next[at];
+                if (item.fromShot === undefined && item.source === 'generated') { next[at] = { ...item, fromShot: shot.shot }; changed = true; }
+                return;
+            }
+            byUrl.set(entry.url, next.length);
+            next.push({ id: `deleted-shot-${shot.shot}-${stamp}-${index}`, name: entry.name, type: entry.type, url: entry.url, source: 'generated', fromShot: shot.shot });
+            changed = true;
+        });
+    }
+    return changed ? next : items;
+};
+
+/** A label as one short line (labels can come from imported projects or agents). */
+const cleanLabel = (label: string) => {
+    const flat = label.replace(/\s+/g, ' ').trim();
+    return flat.length > 20 ? `${flat.slice(0, 19)}…` : flat;
+};
+const listLabels = (labels: string[], max = 12) => (labels.length > max ? `${labels.slice(0, max).join(', ')} and ${labels.length - max} more` : labels.join(', '));
+/**
+ * The question asked before deleting one or several shots (#42): which shots, the frames and takes
+ * that go with them, no renumbering, one undo step, and a warning for paid Runway tasks not collected.
+ */
+export const shotDeletionQuestion = (rawItems: ShotDeletionItem[]): string => {
+    const items = rawItems.map((item) => ({ ...item, label: cleanLabel(item.label) }));
+    const count = items.length;
+    const frames = items.reduce((sum, item) => sum + item.frames, 0);
+    const takes = items.reduce((sum, item) => sum + item.takes, 0);
+    const pending = items.filter((item) => item.pendingTasks > 0);
+    const pendingCount = pending.reduce((sum, item) => sum + item.pendingTasks, 0);
+    const media = [
+        frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
+        takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
+    ].filter(Boolean).join(' and ');
+    const what = count === 1 ? `shot ${items[0].label}` : `${count} shots (${listLabels(items.map((item) => item.label))})`;
+    const owner = count === 1 ? 'Its' : 'Their';
+    const lines = [
+        `Delete ${what}?${media ? ` ${owner} ${media} ${frames + takes === 1 ? 'moves' : 'move'} to the Library (nothing is deleted on disk).` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them all'} back.`,
+    ];
+    if (pendingCount) {
+        const where = count === 1 ? 'this shot' : `shot${pending.length === 1 ? '' : 's'} ${listLabels(pending.map((item) => item.label))}`;
+        lines.push(`WARNING: ${where} still ${pending.length === 1 ? 'has' : 'have'} ${pendingCount} Runway task${pendingCount === 1 ? '' : 's'} not collected (already paid). Deleting loses ${pendingCount === 1 ? 'it' : 'them'}: collect ${pendingCount === 1 ? 'it' : 'them'} first in Filming, or merge the shot into another one instead.`);
+    }
+    return lines.join('\n\n');
 };

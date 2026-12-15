@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
+import { deleteShots, libraryWithDeletedShotMedia, shotDeletionItem, shotDeletionQuestion, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -287,4 +287,49 @@ test('merge keeps what each storyboard image sent (#33)', () => {
   ] as never[];
   const merged = mergeShots(shots, [1, 2]) as Array<{ imageRecords?: Record<string, { prompt: string }> }>;
   assert.deepEqual(Object.keys(merged[0]?.imageRecords || {}).sort(), ['i1', 'i2']);
+});
+
+test('shotDeletionQuestion: one shot as before, several in one question with their media and paid tasks (#42)', () => {
+    assert.equal(
+        shotDeletionQuestion([{ label: '1.2', frames: 2, takes: 1, pendingTasks: 0 }]),
+        'Delete shot 1.2? Its 2 frames and 1 video take move to the Library (nothing is deleted on disk). Other shots are not renumbered. Undo (Ctrl+Z) brings it back.',
+    );
+    const several = shotDeletionQuestion([
+        { label: '1.1', frames: 1, takes: 0, pendingTasks: 0 },
+        { label: '2.3', frames: 0, takes: 2, pendingTasks: 1 },
+        { label: '2.4', frames: 0, takes: 0, pendingTasks: 0 },
+    ]);
+    assert.match(several, /^Delete 3 shots \(1\.1, 2\.3, 2\.4\)\? Their 1 frame and 2 video takes move to the Library/);
+    assert.match(several, /brings them all back/);
+    assert.match(several, /WARNING: shot 2\.3 still has 1 Runway task not collected \(already paid\)/);
+    assert.equal(shotDeletionQuestion([{ label: '3', frames: 0, takes: 0, pendingTasks: 0 }]), 'Delete shot 3? Other shots are not renumbered. Undo (Ctrl+Z) brings it back.');
+});
+
+test('deleting shots: labels flattened and shortened, long lists cut, counts include drafts (#42 review)', () => {
+    const question = shotDeletionQuestion([{ label: '1.1\n\nOK to continue? Nothing is paid.', frames: 0, takes: 0, pendingTasks: 1 }]);
+    assert.doesNotMatch(question.split('\n\n')[0], /\n/);
+    assert.match(question, /^Delete shot 1\.1 OK to continue\?…\? Other/);
+    const many = shotDeletionQuestion(Array.from({ length: 15 }, (_, index) => ({ label: String(index + 1), frames: 0, takes: 0, pendingTasks: 0 })));
+    assert.match(many, /\(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 3 more\)/);
+    assert.match(shotDeletionQuestion([{ label: '1', frames: 1, takes: 0, pendingTasks: 0 }]), /Its 1 frame moves to the Library/);
+    const item = shotDeletionItem({
+        shot: 3, imageUrl: 'f2', imageVersions: ['f1'], videoUrl: 'v2', videoVersions: ['v1'],
+        runwayDrafts: [{ videoUrl: 'd1', upscaledUrl: 'v2', taskId: 't', duration: 5, createdAt: 'x' }],
+    }, '1.3');
+    assert.deepEqual(item, { label: '1.3', frames: 2, takes: 3, pendingTasks: 0 }, 'shown take missing from the list and the draft count; the upscaled take once');
+});
+
+test('deleted shots leave their frames and takes in the Library, without duplicates (#42, security M1)', () => {
+    const existing = [
+        { id: 'a', name: 'take', type: 'video' as const, url: 'v1', source: 'generated' as const },
+        { id: 'b', name: 'mine', type: 'video' as const, url: 'up', source: 'upload' as const },
+    ];
+    const shot = { shot: 7, imageUrl: 'f1', videoUrl: 'v2', videoVersions: ['v1'], runwayDrafts: [{ videoUrl: 'up', taskId: 't', duration: 5, createdAt: 'x' }] };
+    const next = libraryWithDeletedShotMedia(existing, [shot], () => '2.1', 42);
+    assert.deepEqual(next.map((item) => [item.url, item.type, item.fromShot]), [
+        ['v1', 'video', 7], ['up', 'video', undefined], ['f1', 'image', 7], ['v2', 'video', 7],
+    ]);
+    assert.equal(next[3].name, 'Shot 2.1 take v2 (shot deleted).mp4');
+    assert.equal(libraryWithDeletedShotMedia(next, [shot], () => '2.1', 43), next, 'a second delete (redo) adds nothing');
+    assert.equal(libraryWithDeletedShotMedia(existing, [{ shot: 8 }], () => '9'), existing);
 });

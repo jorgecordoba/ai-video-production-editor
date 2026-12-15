@@ -3663,6 +3663,11 @@ function App() {
                 const project = replacedProjectsRef.current.get(session);
                 if (project) keepTasks(lateVideoTaskUpdate(project, asUpdate(value)));
             }) as React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>,
+            /** Library changes undo must not take back (frames and takes of deleted shots, #42); dropped after a project switch. */
+            setMediaItemsInWholeHistory: (update: (prev: MediaItem[]) => MediaItem[]) => {
+                if (isCurrent()) setMediaItemsInWholeHistory(update);
+                else console.warn('[project] media for a project that is no longer open was not added here');
+            },
             addGeneratedMedia: (item: MediaItem) => {
                 if (isCurrent()) {
                     // In every undo state: Undo right after a paid generation must not remove it (review 6, L9).
@@ -8064,6 +8069,8 @@ function App() {
         setStoryBible: (update) => setStoryBible(update),
         setReferences: (update) => setReferencesWithHistory(update),
         setShotPrompts: (update) => setShotPromptsWithHistory(update),
+        // In every Library undo state, like Project Hub's delete: undo must not take the archive back (#42 review).
+        setMediaItems: (update) => setMediaItemsInWholeHistory(update),
         highestShotNumber: getHighestShotNumber,
         openPhase: async (phase) => {
             setActiveWorkspace('PROJECT');
@@ -8099,7 +8106,7 @@ function App() {
             await nextPaint();
         },
         loadImage: loadImageAsJpeg,
-    }), [setReferencesWithHistory, setShotPromptsWithHistory]);
+    }), [setReferencesWithHistory, setShotPromptsWithHistory, setMediaItemsInWholeHistory]);
 
     // Show what an external agent is doing in the Activity center while it works ("Claude Code · Writing shots").
     useEffect(() => {
@@ -9349,6 +9356,7 @@ function App() {
                         setShotPrompts={sessionWriters.setShotPrompts}
                         updateShotsWithoutHistory={sessionWriters.setShotPromptsWithoutHistory}
                         updateShotsInWholeHistory={sessionWriters.setShotPromptsInWholeHistory}
+                        updateMediaInWholeHistory={sessionWriters.setMediaItemsInWholeHistory}
                         isProjectSessionCurrent={sessionWriters.isCurrent}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);

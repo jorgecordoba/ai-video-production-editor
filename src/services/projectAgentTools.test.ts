@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createProjectAgentExecutor, describeMediaUrl, mergeWorld, upsertOutfits, upsertReference, upsertShots, withImageVersion, type ProjectAgentState } from './projectAgentTools.ts';
-import type { ShotPrompt } from '../types';
+import type { MediaItem, ShotPrompt } from '../types';
+import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 
 const ids = () => { let n = 0; return () => `ref-${++n}`; };
 
@@ -350,9 +351,10 @@ test('project_delete_shots clears Kling slots, and refuses rendering or paid sho
     references: [],
     shotPrompts: [
       shot(1, { multiFrameShotNumbers: [2, null] }),
-      shot(2),
+      shot(2, { imageUrl: 'frame-2', videoUrl: 'take-2' }),
       shot(3, { isFilming: true }),
       shot(4, { runwayPendingTasks: [{ kind: 'video', taskId: 't', label: 'l', startedAt: '', duration: 5 }] }),
+      shot(5, { retouching: 1 }),
     ],
     projectPath: null, projectName: 'Test', activePhase: 'storyboard', activeWorkspace: 'PROJECT',
   };
@@ -361,6 +363,7 @@ test('project_delete_shots clears Kling slots, and refuses rendering or paid sho
     setStoryBible: () => undefined,
     setReferences: () => undefined,
     setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    setMediaItems: (update) => { library = update(library); },
     openPhase: async () => undefined,
     automation: async () => { throw new Error('not used'); },
     settle: async () => undefined,
@@ -370,15 +373,21 @@ test('project_delete_shots clears Kling slots, and refuses rendering or paid sho
     openProject: async () => undefined,
     loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
   });
+  let library: MediaItem[] = [];
   await assert.rejects(executor.project_delete_shots({ shots: [3] }), /still rendering/);
+  await assert.rejects(executor.project_delete_shots({ shots: [5] }), /still rendering/, 'a Relight/Inpaint running (#42 review)');
+  runwayTasksInFlight.add('t');
+  await assert.rejects(executor.project_delete_shots({ shots: [4], force: true }), /still rendering/, 'a task the app still waits for: not even with force (#42 review)');
+  runwayTasksInFlight.delete('t');
   await assert.rejects(executor.project_delete_shots({ shots: [4] }), /not collected/);
   await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'x' }] }), /replace would remove/);
-  assert.equal(state.shotPrompts.length, 4, 'nothing deleted');
+  assert.equal(state.shotPrompts.length, 5, 'nothing deleted');
   await executor.project_delete_shots({ shots: [2] });
-  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3, 4]);
+  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3, 4, 5]);
+  assert.deepEqual(library.map((item) => [item.url, item.type, item.fromShot]), [['frame-2', 'image', 2], ['take-2', 'video', 2]], 'its frame and take stay in the Library (#42, security)');
   assert.deepEqual(state.shotPrompts[0].multiFrameShotNumbers, [null, null], 'no Kling slot points at the deleted shot');
   await executor.project_delete_shots({ shots: [4], force: true });
-  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3]);
+  assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3, 5]);
 });
 
 test('project_director_write_scene refuses to replace rendering or paid shots (review 2, follow-up)', async () => {

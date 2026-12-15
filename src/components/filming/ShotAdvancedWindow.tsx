@@ -54,6 +54,8 @@ type Props = {
   filmBlockedReason?: string;
   /** Discard the shown take (#27); asks first. */
   onDiscardTake?: () => void;
+  /** Delete the whole shot (asks first; #42). */
+  onDeleteShot?: () => void;
   onChange: (patch: Partial<ShotPrompt>) => void;
   onCameraPreset: (presetId: string) => void;
   onGenerateMotionPrompt?: () => void;
@@ -462,6 +464,12 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-gray-700 px-4 py-2">
+        {props.onDeleteShot && !shot.isFilming && (
+          <button type="button" data-testid="advanced-delete-shot" className={`text-xs px-3 py-1.5 rounded bg-gray-800 text-red-300 hover:bg-red-900/60 ${props.draft || (shot.videoUrl && props.onDiscardTake) ? '' : 'mr-auto'}`} onClick={props.onDeleteShot}
+            title="Delete this shot with its frames and takes (asks first; Ctrl+Z brings it back)">
+            Delete shot
+          </button>
+        )}
         {props.draft && (
           <button type="button" data-testid="advanced-upscale-draft" className="text-xs px-3 py-1.5 rounded bg-emerald-700 text-white hover:bg-emerald-600 disabled:bg-gray-700 disabled:text-gray-400 mr-auto" disabled={props.draft.state !== 'ready'} onClick={props.draft.onUpscale}
             title="Runway re-renders this 480p draft at 1080p (billed separately, within 7 days of the draft)">

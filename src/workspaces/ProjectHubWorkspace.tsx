@@ -32,7 +32,7 @@ import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailabili
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { castFitsShot, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
-import { deleteShots, encodeInsertPosition, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
+import { deleteShots, encodeInsertPosition, libraryWithDeletedShotMedia, shotDeletionItem, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
 import {
@@ -278,6 +278,8 @@ interface ProjectHubWorkspaceProps {
     updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Change every undo state too (a Runway result that arrived: undo must not take it back). */
     updateShotsInWholeHistory?: (update: (shots: ShotPrompt[]) => ShotPrompt[]) => void;
+    /** Library changes undo keeps (deleted shots' media, #42); nothing is written after a project switch. */
+    updateMediaInWholeHistory?: (update: (items: MediaItem[]) => MediaItem[]) => void;
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
@@ -3595,7 +3597,9 @@ const ShotInpaintModal: React.FC<{
     shot: ShotPrompt | null;
     onClose: () => void;
     onApply: (url: string, shotId: number) => void;
-}> = ({ shot, onClose, onApply }) => {
+    /** Inpaint started or ended on this shot (the dialog can close while it runs). */
+    onRunning?: (shotId: number, running: boolean) => void;
+}> = ({ shot, onClose, onApply, onRunning }) => {
     const baseCanvasRef = useRef<HTMLCanvasElement>(null);
     const maskCanvasRef = useRef<HTMLCanvasElement>(null);
     const [maskMode, setMaskMode] = useState<'paint' | 'erase'>('paint');
@@ -3726,6 +3730,8 @@ const ShotInpaintModal: React.FC<{
         if (!maskedDataUrl) return;
         setIsInpainting(true);
         setStatus('Inpainting...');
+        const inpaintShot = shot.shot;
+        onRunning?.(inpaintShot, true);
         try {
             const prompt = inpaintPrompt || 'Reconstruct the masked area seamlessly.';
             const toInlineImage = (dataUrl: string) => {
@@ -3757,6 +3763,7 @@ const ShotInpaintModal: React.FC<{
             const msg = e instanceof Error ? e.message : String(e);
             setStatus(`Inpaint failed: ${msg}`);
         } finally {
+            onRunning?.(inpaintShot, false);
             setIsInpainting(false);
         }
     };
@@ -4377,6 +4384,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     isProjectSessionCurrent,
     updateShotsWithoutHistory,
     updateShotsInWholeHistory,
+    updateMediaInWholeHistory,
     getHighestShotNumber,
     onRoughCutReady,
     onSendTakesToTimeline,
@@ -8139,10 +8147,46 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setActiveRelight({ target: { kind: 'shot', shot: shotNumber }, imageUrl: shot.imageUrl, title: `Relight: Shot ${shotNumber}` });
     };
 
+    /**
+     * Paid image edits (Relight, Inpaint) mark their shot while they run (#42 review): the flag lives on
+     * the shot, so it survives leaving Project Hub, keeps Delete/Merge refused and keeps the shot through
+     * undo/redo. The result lands on its shot; if the shot is gone anyway, it goes to the Library. Both
+     * writers drop the result after a project switch instead of putting it into the project opened since.
+     */
+    const markRetouching = (shotNumber: number, running: boolean) => {
+        const write = updateShotsWithoutHistory || setShotPrompts;
+        write((prev) => prev.map((entry) => {
+            if (entry.shot !== shotNumber) return entry;
+            const count = Math.max(0, (entry.retouching || 0) + (running ? 1 : -1));
+            if (count) return { ...entry, retouching: count };
+            const { retouching: _done, ...rest } = entry;
+            return rest as ShotPrompt;
+        }));
+    };
+    const deliverShotImageEdit = (shotNumber: number, url: string, what: string, apply: (shot: ShotPrompt) => ShotPrompt) => {
+        if (latestShotsRef.current.some((entry) => entry.shot === shotNumber)) {
+            setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? apply(entry) : entry)));
+            return;
+        }
+        const item: MediaItem = {
+            id: `edit-deleted-shot-${shotNumber}-${Date.now()}`,
+            name: `Shot ${shotNumber} ${what} (shot deleted).png`,
+            type: 'image',
+            url,
+            source: 'generated',
+            fromShot: shotNumber,
+        };
+        const add = (prev: MediaItem[]) => (prev.some((entry) => entry.url === url) ? prev : [...prev, item]);
+        if (updateMediaInWholeHistory) updateMediaInWholeHistory(add); else setMediaItems(add);
+        pushUiStatus(`The ${what} of a deleted shot is in the Library.`);
+    };
+
     const handleRelightApply = async () => {
         if (!activeRelight) return;
         setRelightIsRunning(true);
         setRelightStatus('Relighting...');
+        const relightShot = activeRelight.target.kind === 'shot' ? (activeRelight.target as { shot: number }).shot : null;
+        if (relightShot !== null) markRetouching(relightShot, true);
         try {
             const baseImage = await getBase64FromUrl(activeRelight.imageUrl);
             const relightPrompt = buildRelightPrompt(buildRelightSettings());
@@ -8158,15 +8202,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             } else {
                 const targetShot = (activeRelight.target as { shot: number }).shot;
                 const nextSettings = buildRelightSettings();
-                setShotPrompts(prev => prev.map(shot => shot.shot === targetShot
-                    ? { ...shot, ...applyShotVersion(shot, item.url, `Relight (${modelLabel})`), relightSettings: nextSettings, relightModel }
-                    : shot));
+                deliverShotImageEdit(targetShot, item.url, 'relight', (shot) => ({ ...shot, ...applyShotVersion(shot, item.url, `Relight (${modelLabel})`), relightSettings: nextSettings, relightModel }));
             }
             setRelightStatus('Relight complete.');
         } catch (e) {
             handleError(e);
             setRelightStatus(e instanceof Error ? e.message : 'Relight failed.');
         } finally {
+            if (relightShot !== null) markRetouching(relightShot, false);
             setRelightIsRunning(false);
         }
     };
@@ -11154,7 +11197,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * A shot that is rendering a frame or a video, upscaling a draft or collecting a Runway result
      * must not be deleted, merged or moved under its own feet.
      */
-    const isShotBusy = (shot: ShotPrompt) => Boolean(shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft
+    const isShotBusy = (shot: ShotPrompt) => Boolean(shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.retouching
         || shot.runwayPendingTasks?.some((task) => collectingRunwayTaskIds.includes(task.taskId)));
     /** Busy, or a task the app is still waiting for: replacing it would strand the result (review 5, R5-1). */
     const isShotBusyForReplace = (shot: ShotPrompt) => isShotBusy(shot) || Boolean(shot.runwayPendingTasks?.some((task) => runwayTasksInFlight.has(task.taskId)));
@@ -11176,39 +11219,55 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return window.confirm([ask || `${action}?`, warning].filter(Boolean).join('\n\n'));
     };
 
-    const handleDeleteShot = (shot: ShotPrompt) => {
-        if (isShotBusy(shot)) return;
-        const label = formatShotLabel(shot);
-        const frames = (shot.imageVersions?.length || (shot.imageUrl ? 1 : 0));
-        const takes = (shot.videoVersions?.length || (shot.videoUrl ? 1 : 0));
-        const media = [
-            frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
-            takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
-        ].filter(Boolean).join(' and ');
-        // Runway tasks still waiting on this shot are paid; once the shot is gone they can no longer be collected.
-        const pendingRunway = shot.runwayPendingTasks?.length || 0;
-        const pendingWarning = pendingRunway
-            ? `\n\nWARNING: this shot still has ${pendingRunway} Runway task${pendingRunway === 1 ? '' : 's'} not collected (already paid). Deleting the shot loses ${pendingRunway === 1 ? 'it' : 'them'}: collect ${pendingRunway === 1 ? 'it' : 'them'} first in Filming, or merge this shot into another one instead.`
-            : '';
-        const confirmed = window.confirm(
-            `Delete shot ${label}?${media ? ` Its ${media} will be removed from the storyboard with it.` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings it back.${pendingWarning}`,
-        );
-        if (!confirmed) return;
-        const ordered = screenOrder(shotPrompts);
-        const index = ordered.findIndex((entry) => entry.shot === shot.shot);
-        const neighbour = ordered[index + 1] || ordered[index - 1] || null;
-        setShotPrompts(deleteShots(shotPrompts, [shot.shot]));
-        if (storyboardFocusShot === shot.shot) setStoryboardFocusShot(neighbour?.shot ?? null);
-        if (filmingFocusShot === shot.shot) setFilmingFocusShot(neighbour?.shot ?? null);
-        if (activeInpaintShotId === shot.shot) setActiveInpaintShotId(null);
-        if (activeAngleShotId === shot.shot) setActiveAngleShotId(null);
-        if (extraShotPosition === encodeInsertPosition({ kind: 'after', shot: shot.shot })) {
-            // Keep the same place: after the shot before it in its scene, or the scene's start.
-            const previous = previousInScreenOrder(shotPrompts, shot.shot, { sameScene: true });
-            const scene = Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : null;
+    /**
+     * Delete one or several shots in one undo step (#42): refused while one of them works, one
+     * question listing them with their frames, takes and paid Runway tasks not collected.
+     */
+    const handleDeleteShots = (targets: ShotPrompt[]) => {
+        const latest = targets
+            .map((target) => latestShotsRef.current.find((entry) => entry.shot === target.shot))
+            .filter((entry): entry is ShotPrompt => Boolean(entry));
+        if (latest.length === 0) return false;
+        const busy = latest.filter(isShotBusyForReplace);
+        if (busy.length) {
+            setError(`Wait until ${busy.map((entry) => `shot ${formatShotLabel(entry)}`).join(', ')} finish${busy.length === 1 ? 'es' : ''} before deleting.`);
+            return false;
+        }
+        const ordered = screenOrder(latestShotsRef.current);
+        const removed = new Set(latest.map((entry) => entry.shot));
+        const confirmed = window.confirm(shotDeletionQuestion(screenOrder(latest).map((entry) => shotDeletionItem(entry, formatShotLabel(entry)))));
+        if (!confirmed) return false;
+        // Frames and takes stay reachable in the Library (paid results not saved yet included).
+        // In every undo state: undoing something else must not take them back out while the shot stays deleted.
+        const deletionStamp = Date.now();
+        const archive = (prev: MediaItem[]) => libraryWithDeletedShotMedia(prev, latest, (entry) => formatShotLabel(entry as ShotPrompt), deletionStamp);
+        if (updateMediaInWholeHistory) updateMediaInWholeHistory(archive); else setMediaItems(archive);
+        // The nearest shot that stays, after the first one deleted (else before it), gets the focus.
+        const firstIndex = ordered.findIndex((entry) => removed.has(entry.shot));
+        const neighbour = ordered.slice(firstIndex + 1).find((entry) => !removed.has(entry.shot))
+            || ordered.slice(0, Math.max(0, firstIndex)).reverse().find((entry) => !removed.has(entry.shot))
+            || null;
+        setShotPrompts((prev) => deleteShots(prev, [...removed]));
+        setMergeSelection((prev) => prev.filter((shotNumber) => !removed.has(shotNumber)));
+        if (mergeAnchorRef.current !== null && removed.has(mergeAnchorRef.current)) mergeAnchorRef.current = neighbour?.shot ?? null;
+        if (storyboardFocusShot !== null && removed.has(storyboardFocusShot)) setStoryboardFocusShot(neighbour?.shot ?? null);
+        if (filmingFocusShot !== null && removed.has(filmingFocusShot)) setFilmingFocusShot(neighbour?.shot ?? null);
+        if (activeInpaintShotId !== null && removed.has(activeInpaintShotId)) setActiveInpaintShotId(null);
+        if (activeAngleShotId !== null && removed.has(activeAngleShotId)) setActiveAngleShotId(null);
+        if (advancedShotNumber !== null && removed.has(advancedShotNumber)) setAdvancedShotNumber(null);
+        const positionShot = parseInsertPosition(extraShotPosition);
+        if (positionShot?.kind === 'after' && removed.has(positionShot.shot)) {
+            // Keep the same place: after the nearest earlier shot that stays in its scene, or the scene's start.
+            const gone = latest.find((entry) => entry.shot === positionShot.shot)!;
+            const scene = Number.isFinite(gone.sceneNumber) ? Number(gone.sceneNumber) : null;
+            const goneIndex = ordered.findIndex((entry) => entry.shot === gone.shot);
+            const previous = ordered.slice(0, Math.max(0, goneIndex)).reverse()
+                .find((entry) => !removed.has(entry.shot) && (Number.isFinite(entry.sceneNumber) ? Number(entry.sceneNumber) : null) === scene);
             setExtraShotPosition(previous ? encodeInsertPosition({ kind: 'after', shot: previous.shot }) : scene !== null ? encodeInsertPosition({ kind: 'start', scene }) : '');
         }
+        return true;
     };
+    const handleDeleteShot = (shot: ShotPrompt) => handleDeleteShots([shot]);
 
     /** Storyboard tile click: plain = focus; Ctrl/⌘ = toggle in the merge selection; Shift = range from the anchor. */
     const handleStoryboardTileClick = (shot: ShotPrompt, event: React.MouseEvent<HTMLButtonElement>) => {
@@ -13356,15 +13415,26 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
 
             const panelUrl = canvas.toDataURL('image/jpeg', 0.92);
-            setShotPrompts((prev) => prev.map((entry) => (
-                entry.shot === shotNumber
-                    ? {
-                        ...entry,
-                        startFrameUrl: panelUrl,
-                        multiFrameShotNumbers: selectedShotNumbers,
-                    }
-                    : entry
-            )));
+            // A source shot deleted while the images loaded: its frame must not come back through the panel (#42 review).
+            const gone = filledShotNumbers.filter((value) => !latestShotsRef.current.some((entry) => entry.shot === value));
+            if (gone.length || !latestShotsRef.current.some((entry) => entry.shot === shotNumber)) {
+                setError(`Kling 2x2 panel for Shot ${formatShotLabel(shot)} not created: a shot it used was deleted meanwhile. Pick its shots again.`);
+                return;
+            }
+            // Checked again on the shot list itself: this view may be stale after leaving Project Hub.
+            setShotPrompts((prev) => {
+                const present = new Set(prev.map((entry) => entry.shot));
+                if (!present.has(shotNumber) || filledShotNumbers.some((value) => !present.has(value))) return prev;
+                return prev.map((entry) => (
+                    entry.shot === shotNumber
+                        ? {
+                            ...entry,
+                            startFrameUrl: panelUrl,
+                            multiFrameShotNumbers: selectedShotNumbers,
+                        }
+                        : entry
+                ));
+            });
             pushUiStatus(`Kling 2x2 panel created for Shot ${formatShotLabel(shot)}.`);
         } catch (e) {
             handleError(e);
@@ -19978,7 +20048,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     return (
                                         <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-gray-400" data-testid="shot-selection-bar">
                                             {selected.length === 0 ? (
-                                                <span>Tip: Ctrl/⌘ + click or Shift + click shots to select several and merge them.</span>
+                                                <span>Tip: Ctrl/⌘ + click or Shift + click shots to select several and merge or delete them.</span>
                                             ) : (
                                                 <>
                                                     <span className="font-semibold text-gray-200">{selected.length} shot{selected.length === 1 ? '' : 's'} selected</span>
@@ -19992,6 +20062,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         data-testid="merge-shots-button"
                                                     >
                                                         Merge {selected.length >= 2 ? selected.length : ''} shots…
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => { handleDeleteShots(selected); }}
+                                                        disabled={busy}
+                                                        title={busy ? 'Wait until the selected shots finish rendering' : 'Delete the selected shots (asks first; one Ctrl+Z brings them all back)'}
+                                                        className="inline-flex items-center gap-1 rounded-md bg-red-700 px-2.5 py-1 font-semibold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-50"
+                                                        data-testid="delete-shots-button"
+                                                    >
+                                                        <TrashIcon className="w-3.5 h-3.5" /> Delete {selected.length} shot{selected.length === 1 ? '' : 's'}…
                                                     </button>
                                                     <button type="button" onClick={() => setMergeSelection([])} className="rounded-md bg-gray-700 px-2.5 py-1 font-semibold text-gray-100 hover:bg-gray-600">Clear</button>
                                                 </>
@@ -20041,6 +20121,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <span className="pk-actions">
                                                     <button type="button" className="edit-icon-btn" aria-label="Previous shot" title="Previous shot" disabled={!focusedStoryboardShot || storyboardVisibleShots.findIndex((entry) => entry.shot === focusedStoryboardShot.shot) <= 0} onClick={() => { const index = storyboardVisibleShots.findIndex((entry) => entry.shot === focusedStoryboardShot?.shot); if (index > 0) setStoryboardFocusShot(storyboardVisibleShots[index - 1].shot); }}>‹</button>
                                                     <button type="button" className="edit-icon-btn" aria-label="Next shot" title="Next shot" disabled={!focusedStoryboardShot || storyboardVisibleShots.findIndex((entry) => entry.shot === focusedStoryboardShot.shot) >= storyboardVisibleShots.length - 1} onClick={() => { const index = storyboardVisibleShots.findIndex((entry) => entry.shot === focusedStoryboardShot?.shot); if (index >= 0 && index < storyboardVisibleShots.length - 1) setStoryboardFocusShot(storyboardVisibleShots[index + 1].shot); }}>›</button>
+                                                    {focusedStoryboardShot && (
+                                                        <button type="button" className="edit-icon-btn text-red-300 hover:text-red-200 disabled:opacity-40" aria-label={`Delete shot ${formatShotLabel(focusedStoryboardShot)}`}
+                                                            title={isShotBusyForReplace(focusedStoryboardShot) ? 'Wait until this shot finishes before deleting it' : `Delete shot ${formatShotLabel(focusedStoryboardShot)} (asks first; Ctrl+Z brings it back)`}
+                                                            data-testid="storyboard.delete-shot" disabled={isShotBusyForReplace(focusedStoryboardShot)} onClick={() => handleDeleteShot(focusedStoryboardShot)}>
+                                                            <TrashIcon className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
                                                 </span>
                                             </div>
                                             {focusedStoryboardShot ? ((shot: ShotPrompt) => {
@@ -21603,6 +21690,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <span className="pk-actions">
                                                     <button type="button" className="edit-icon-btn" aria-label="Previous shot" title="Previous shot" disabled={!focusedFilmingShot || filmingVisibleShots.findIndex((entry) => entry.shot === focusedFilmingShot.shot) <= 0} onClick={() => { const index = filmingVisibleShots.findIndex((entry) => entry.shot === focusedFilmingShot?.shot); if (index > 0) setFilmingFocusShot(filmingVisibleShots[index - 1].shot); }}>‹</button>
                                                     <button type="button" className="edit-icon-btn" aria-label="Next shot" title="Next shot" disabled={!focusedFilmingShot || filmingVisibleShots.findIndex((entry) => entry.shot === focusedFilmingShot.shot) >= filmingVisibleShots.length - 1} onClick={() => { const index = filmingVisibleShots.findIndex((entry) => entry.shot === focusedFilmingShot?.shot); if (index >= 0 && index < filmingVisibleShots.length - 1) setFilmingFocusShot(filmingVisibleShots[index + 1].shot); }}>›</button>
+                                                    {focusedFilmingShot && (
+                                                        <button type="button" className="edit-icon-btn text-red-300 hover:text-red-200 disabled:opacity-40" aria-label={`Delete shot ${formatShotLabel(focusedFilmingShot)}`}
+                                                            title={isShotBusyForReplace(focusedFilmingShot) ? 'Wait until this shot finishes before deleting it' : `Delete shot ${formatShotLabel(focusedFilmingShot)} (asks first; Ctrl+Z brings it back)`}
+                                                            data-testid="filming.delete-shot" disabled={isShotBusyForReplace(focusedFilmingShot)} onClick={() => handleDeleteShot(focusedFilmingShot)}>
+                                                            <TrashIcon className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    )}
                                                 </span>
                                             </div>
                                             {focusedFilmingShot ? ((shot: ShotPrompt) => {
@@ -22383,6 +22477,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         canFilm={canFilmAdvanced}
                                                         filmBlockedReason={canFilmAdvanced ? undefined : (filmBlockedAdvice(advancedShot) || "Can't film this shot with its current settings.")}
                                                         onDiscardTake={() => handleDiscardShotTake(advancedShot.shot)}
+                                                        onDeleteShot={isShotBusyForReplace(advancedShot) ? undefined : () => { handleDeleteShot(advancedShot); }}
                                                         onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
                                                         onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
@@ -22718,7 +22813,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             <ShotInpaintModal
                 shot={activeInpaintShot}
                 onClose={() => setActiveInpaintShotId(null)}
-                onApply={(url, shotId) => setShotPrompts(prev => prev.map(s => s.shot === shotId ? { ...s, imageUrl: url } : s))}
+                onApply={(url, shotId) => deliverShotImageEdit(shotId, url, 'inpaint', (s) => ({ ...s, imageUrl: url }))}
+                onRunning={markRetouching}
             />
             {activeRelight && (
                 <RelightModal

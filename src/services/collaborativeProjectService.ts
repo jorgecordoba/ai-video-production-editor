@@ -134,7 +134,8 @@ const buildDefaultReviewThreads = (
 export const fromProjectSnapshot = (
   snapshot: SnapshotInput,
 ): CollaborativeProjectDoc => ({
-  storyboard: snapshot.shotPrompts.map((shot) => ({
+  // A running Relight/Inpaint count belongs to this app session, not to collaborators (#42 review).
+  storyboard: snapshot.shotPrompts.map(({ retouching: _retouching, ...shot }) => ({
     ...shot,
     shotId: String(shot.shot),
     updatedAt: nowIso(),
