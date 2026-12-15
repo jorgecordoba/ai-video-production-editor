@@ -31,6 +31,8 @@ export type FilmingReviewRequest = {
   prompt: string;
   /** The same text with some references unticked (their REFERENCE IMAGES entries go). */
   promptFor?: (excludedUrls: string[]) => string;
+  /** A reason the request cannot be sent with these ticks and this text (Generate is disabled; #34). */
+  problemFor?: (excludedUrls: string[], text: string) => string | null;
   /** Image variant: the output line with some references unticked (a model may switch to text-to-image). */
   outputFor?: (excludedUrls: string[]) => string;
   /** The image URLs the model actually receives with these ticks (per-model limits; #33). */

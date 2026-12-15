@@ -4,6 +4,7 @@
  * establishing wide, a context reference) names that image's URL, so unticking the image in the
  * review also drops its sentence.
  */
+import { isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, type RunwayImageModelId } from '../services/runwayImageRequest.ts';
 
 /** A sentence of the prompt; `url` ties it to the reference image it describes. */
 export type StoryboardPromptBit =
@@ -40,17 +41,23 @@ export const keptReferenceUrls = (urls: readonly string[], excludedUrls: readonl
 export const previousShotChoice = (previousShotUrl: string | undefined, offered: boolean, excludedUrls: readonly string[]) =>
   (offered && previousShotUrl ? !excludedUrls.includes(previousShotUrl) : undefined);
 
-export type StoryboardBatchLine = { shotLabel: string; modelLabel: string };
+/** `price`: the model's list price per image when the app knows it (Runway, #34). */
+export type StoryboardBatchLine = { shotLabel: string; modelLabel: string; price?: string };
 
 /** "Generate all": one confirmation listing every shot and the paid images it may cost. */
 export const storyboardBatchSummary = (lines: StoryboardBatchLine[], extraPasses: number, geminiHelpers: boolean) => {
   const count = lines.length;
   const headline = `${count} shot${count === 1 ? '' : 's'} will get a new image, one paid image each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid image${extraPasses === 1 ? '' : 's'} per shot for continuity self-refine` : ''}.`;
+  const priced = lines.filter((line) => line.price).length;
   const cost = [
-    'The app has no image prices in Project Hub; the providers bill them.',
+    priced === 0
+      ? 'The app has no image prices in Project Hub; the providers bill them.'
+      : priced === lines.length
+        ? 'Prices are the provider\'s list price per image without references; references can add to it.'
+        : 'Prices are the provider\'s list price per image without references; models without a price are billed by their providers.',
     geminiHelpers ? 'Gemini also checks each shot first (previous-shot continuity, context memory): small text and embedding calls on your Gemini key.' : '',
   ].filter(Boolean).join(' ');
-  return { headline, cost, lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel}`) };
+  return { headline, cost, lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel}${line.price ? ` · from ${line.price}` : ''}`) };
 };
 
 /** A shot's image generation outcome: generated, cancelled in the review, or failed with a reason. */
@@ -121,6 +128,22 @@ export const storyboardSentInputs = <T>(
     case 'qwen-multiangle-fal': return { sent: first(4), suffix: 'qwen', limitNote: n > 4 ? 'This model takes up to 4 images: the first 4 are sent.' : undefined };
     case 'qwen-multiangle': return { sent: first(1), suffix: 'qwen', limitNote: n > 1 ? 'This model takes one image: the first one is sent.' : undefined };
     case 'qwen': return { sent: [...inputs], suffix: 'qwen' };
+    case 'seedream-v55-runway':
+    case 'nano-banana-21-runway':
+    case 'gemini-3-pro-runway':
+    case 'gemini-31-flash-runway':
+    case 'gen4-image-runway':
+    case 'gen4-image-turbo-runway':
+    case 'gpt-image-26-sunburst-runway':
+    case 'gpt-image-26-flare-runway': {
+      // Runway text_to_image: composition first, then references, up to the model's limit (#34).
+      const runway = RUNWAY_IMAGE_SPECS[model as RunwayImageModelId];
+      const max = runway.maxReferences;
+      const notes = [
+        n > max ? `This model takes up to ${max} images: the first ${max} are sent.` : '',
+      ].filter(Boolean);
+      return { sent: first(max), suffix: n ? 'gpt' : 'none', limitNote: notes.join(' ') || undefined };
+    }
     case 'nano-banana-21-fal': return { sent: first(14), suffix: 'none', limitNote: n > 14 ? 'This model takes up to 14 images: the first 14 are sent.' : undefined };
     case 'midjourney': {
       // One composition image (the pose map when there is one), then the references; 6 attachments at most.
@@ -157,7 +180,8 @@ export const storyboardSentInputs = <T>(
  * The size the request asks for, as shown in the review (#33): Seedream 5 text-to-image is sent at
  * 2K at most here, and Seedream 5 Edit with images sends no size (the model's default).
  */
-export const storyboardOutputSize = (model: string, imageSize: string, sendsImages: boolean): string => {
+export const storyboardOutputSize = (model: string, imageSize: string, sendsImages: boolean, aspectRatio = '16:9'): string => {
+  if (isRunwayImageModel(model)) return runwayImageOutputLabel(model, imageSize, aspectRatio);
   if (model === 'seedream-v5-pro-fal' || model === 'seedream-v55-fal'
     || ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && !sendsImages)) {
     return imageSize === '1K' ? '1K' : imageSize === '2K' ? '2K' : `2K (Seedream text-to-image goes up to 2K here; ${imageSize} is not sent)`;

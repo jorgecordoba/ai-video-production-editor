@@ -385,3 +385,20 @@ test('a speech task the app does not keep does not send the user to Collect (rev
     return true;
   });
 });
+
+test('the browser proxy lets through every Runway generation endpoint the app posts to (#34)', async () => {
+  const { createRequire } = await import('node:module');
+  const handler = createRequire(import.meta.url)('../../api/runway/proxy.js') as (req: unknown, res: unknown) => Promise<unknown>;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async () => new Response('{"id":"t"}', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+  try {
+    for (const path of ['/text_to_image', '/text_to_video', '/image_to_video', '/video_to_hdr', '/text_to_speech']) {
+      let status = 0;
+      const res = { status: (code: number) => { status = code; return res; }, setHeader: () => res, send: () => res, json: () => res };
+      await handler({ method: 'POST', headers: { 'x-runway-api-key': 'FAKE' }, body: { path, method: 'POST', body: {} } }, res);
+      assert.equal(status, 200, `${path} refused by the proxy`);
+    }
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});

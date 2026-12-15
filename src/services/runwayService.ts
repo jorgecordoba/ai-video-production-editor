@@ -15,6 +15,7 @@ import {
   type RunwayVideoModel,
 } from './runwayVideoRequest.ts';
 import { estimateRunwayVideoCost, RUNWAY_CREDITS_USAGE_MODEL } from './runwayVideoPricing.ts';
+import { buildRunwayImageRequest, estimateRunwayImageCost, RUNWAY_IMAGE_SPECS, type RunwayImageRequestInput } from './runwayImageRequest.ts';
 
 /**
  * Runway Dev API client: Ruby (SDR -> HDR) and video generation (Gen-4.5, Seedance 2.5,
@@ -473,6 +474,47 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
       generatedBy: label,
       prompt: String(request.body.promptText || ''),
       duration: input.duration,
+    };
+  });
+};
+
+/**
+ * One image on POST /v1/text_to_image (#34). The request is built and checked before any network
+ * call (prompt length, reference count); the charge Runway reports on the task is recorded, else
+ * the app's price.
+ */
+export const generateImageWithRunway = (input: RunwayImageRequestInput & { onStatus?: (message: string) => void }): Promise<MediaItem> => {
+  const spec = RUNWAY_IMAGE_SPECS[input.model];
+  return trackTask({ label: spec.label, kind: 'image', provider: 'runway', estimatedMs: 60_000, message: 'Submitting…' }, async (tracked) => {
+    const request = buildRunwayImageRequest(input);
+    const taskLabel = `Runway ${spec.label.replace(/ \(Runway\)$/, '')} image (${request.size}, ${request.ratio})`;
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const task = await waitForRunwayTask(taskId, {
+      label: taskLabel,
+      pollIntervalMs: 3000,
+      usageKind: 'image',
+      // The app keeps no image task to collect later: errors point to the Runway dashboard.
+      collectable: false,
+      onStatus: (status) => {
+        tracked.update({ message: status });
+        input.onStatus?.(status);
+      },
+    });
+    const outputUrl = runwayOutputUrl(task);
+    if (!outputUrl) throw new Error(`${taskLabel} finished without an image output (task ${taskId}).`);
+    recordRunwayTaskUsage(task, 'image', taskLabel, () => {
+      const estimate = estimateRunwayImageCost(input.model, input.size, input.aspectRatio, request.referenceCount);
+      recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: estimate.credits, unitLabel: 'credit', note: `${taskLabel} (${estimate.upTo ? 'estimated upper bound: Runway reported no charge' : 'estimated'})` });
+    });
+    const slug = spec.apiModel.replace(/[^a-z0-9]/gi, '').toLowerCase();
+    return {
+      id: `runway-${slug}-${taskId}`,
+      name: `runway_${slug}_${Date.now()}.png`,
+      type: 'image',
+      url: outputUrl,
+      source: 'generated',
+      generatedBy: spec.label,
+      prompt: String(request.body.promptText || ''),
     };
   });
 };

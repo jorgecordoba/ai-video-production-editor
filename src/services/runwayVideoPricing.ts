@@ -21,7 +21,7 @@ export const RUNWAY_CREDITS_USAGE_MODEL = 'credits';
 
 /** Usage-dashboard rates for charged credits, one per usage kind Runway tasks record. */
 export const runwayCreditCostRates = (withMargin: (usd: number) => number): CostRate[] =>
-  (['video', 'audio', 'edit'] as const).map((kind) => ({
+  (['video', 'audio', 'edit', 'image'] as const).map((kind) => ({
     id: `runway-credits-${kind}`,
     provider: 'runway' as const,
     model: RUNWAY_CREDITS_USAGE_MODEL,

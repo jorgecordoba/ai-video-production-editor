@@ -116,3 +116,9 @@ test('Gemini 3 Pro through Replicate is priced as Replicate Nano Banana Pro (#32
   assert.equal(replicatePricingForGoogleImage('gemini-pro', 'gemini', '4K'), null);
   assert.equal(replicatePricingForGoogleImage('gemini-nano-3', 'replicate', '1K'), null);
 });
+
+test('Runway image models need the Runway key (#34)', () => {
+    assert.equal(host('seedream-v55-runway', env(['runway'])), 'runway');
+    assert.equal(host('gpt-image-26-flare-runway', env(['fal'])), '-runway');
+    assert.equal(host('gemini-3-pro-runway', env(['gemini'], { googleProvider: 'replicate' })), '-runway', 'not the Google route');
+});

@@ -111,3 +111,20 @@ test('withoutExcludedCandidates drops unticked images from the continuity fallba
   assert.deepEqual(withoutExcludedCandidates(candidates, ['prev.png', 'prev.mp4']).map((c) => c.key), ['c', 'd']);
   assert.equal(withoutExcludedCandidates(candidates, undefined), candidates);
 });
+
+test('storyboardSentInputs: Runway models send up to their limit, Gen-4 Turbo sends nothing without references (#34)', () => {
+  const inputs = ['sketch', 'r1', 'r2', 'r3', 'r4'];
+  const gen4 = storyboardSentInputs('gen4-image-runway', inputs, 1);
+  assert.deepEqual(gen4.sent, ['sketch', 'r1', 'r2']);
+  assert.equal(gen4.suffix, 'gpt');
+  assert.match(gen4.limitNote || '', /up to 3/);
+  assert.deepEqual(storyboardSentInputs('gen4-image-turbo-runway', [], 0).sent, []);
+  assert.deepEqual(storyboardSentInputs('seedream-v55-runway', [], 0), { sent: [], suffix: 'none', limitNote: undefined });
+  assert.match(storyboardOutputSize('gen4-image-runway', '2K', true, '16:9'), /^1080p, ratio 1920:1080$/);
+});
+
+test('storyboardBatchSummary shows Runway list prices when every shot has one (#34)', () => {
+  const summary = storyboardBatchSummary([{ shotLabel: 'Shot 1', modelLabel: 'Gen-4 Image (Runway)', price: '8 Runway credits (≈ $0.08)' }], 0, false);
+  assert.deepEqual(summary.lines, ['Shot 1 · Gen-4 Image (Runway) · from 8 Runway credits (≈ $0.08)']);
+  assert.match(summary.cost, /list price per image without references/);
+});

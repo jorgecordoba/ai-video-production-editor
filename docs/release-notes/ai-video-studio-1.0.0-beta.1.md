@@ -221,6 +221,11 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   image or cannot run on the chosen route, the app says why and sends nothing else. It used to
   run another model, retry without your references, or run Nano Banana Pro on Replicate instead.
 - More than 14 reference images are refused with a message instead of being sent.
+- **Runway image models** on your Runway key: Seedream 5.5, Nano Banana 2.1, Nano Banana Pro,
+  Gemini 3.1 Flash Image, Gen-4 Image, Gen-4 Image Turbo and GPT Image 2.6 (Sunburst and Flare),
+  in Concept, Storyboard and the Images workspace. The review before a storyboard image shows
+  Runway's list price (with what references add), the size and ratio really requested, and stops
+  what Runway would refuse (text too long for Gen-4, Gen-4 Turbo without a reference).
 - **Review before a storyboard image.** Generate on a shot opens "What will be sent": the model
   (Auto's pick, kept for the whole render), the final text (editable, for this image only), every
   reference image with where it comes from and a tick to leave it out, the sketch or pose map, the

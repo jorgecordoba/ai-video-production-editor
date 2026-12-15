@@ -1,7 +1,7 @@
 // The Runway calls the browser build may make, by method. Anything else is refused.
 const VOICE_PATH = /^\/voices\/[0-9a-fA-F-]{36}$/;
 const ALLOWED = [
-  ['POST', /^\/(?:text_to_video|image_to_video|video_to_hdr|text_to_speech)$/],
+  ['POST', /^\/(?:text_to_video|image_to_video|text_to_image|video_to_hdr|text_to_speech)$/],
   ['GET', /^\/tasks\/[a-zA-Z0-9-]+$/],
   ['GET', /^\/voices(?:\?[a-zA-Z0-9=&%._~-]*)?$/],
   ['POST', /^\/voices(?:\/preview)?$/],

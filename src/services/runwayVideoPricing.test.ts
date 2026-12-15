@@ -58,6 +58,7 @@ test('charged credits are priced at $0.01 each, for every kind of Runway task', 
     ['credits', 'video', 'credit', 0.01],
     ['credits', 'audio', 'credit', 0.01],
     ['credits', 'edit', 'credit', 0.01],
+    ['credits', 'image', 'credit', 0.01],
   ]);
   assert.match(runwayVideoCostDetail('seedance2_5', '720p', '5 seconds', { draft: true }), /draft price is an estimate/);
 });

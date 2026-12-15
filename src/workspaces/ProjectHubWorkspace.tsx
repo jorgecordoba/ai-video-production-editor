@@ -112,6 +112,8 @@ import {
     FilmIcon, CameraIcon, ListIcon, GridIcon, EditIcon, PaletteIcon, BrushIcon, ClipboardCheckIcon, SparklesIcon, BrainIcon, ApertureIcon, BoxIcon, PlayIcon, FolderIcon, ChevronLeftIcon, ChevronRightIcon, UploadIcon, TrashIcon, DownloadIcon, ClapperboardIcon, AudioIcon, SettingsIcon
 } from '../components/icons';
 import logoGemini from '../assets/logos/logo_gemini_1772276093848.png';
+import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageRequestProblem, runwayImageSizeFor, runwayImageSizes, type RunwayImageModelId } from '../services/runwayImageRequest';
+import { generateImageWithRunway } from '../services/runwayService';
 import logoNanabanana from '../assets/logos/logo_nanabanana_1772276159682.png';
 import logoOpenai from '../assets/logos/logo_openai_1772276078244.png';
 import logoGrok from '../assets/logos/logo_grok_1772276108537.png';
@@ -573,7 +575,8 @@ type ReferenceImageModel =
     | 'flux-2-klein-4b-local'
     | 'soul-standard-hf'
     | 'soul-2-hf'
-    | 'soul-cinema-hf';
+    | 'soul-cinema-hf'
+    | RunwayImageModelId;
 type MarketingImageModel = ReferenceImageModel | 'nano-banana-pro';
 type FilmingVideoModel =
     | 'auto'
@@ -944,6 +947,7 @@ const REFERENCE_MODEL_LABELS: Record<ReferenceImageModel, string> = {
     'qwen-image-21-fal': 'Qwen Image 2.1 (FAL)',
     'machgen-flux2-dev': 'FLUX.2 dev (MachGen)',
     'machgen-hidream-o1': 'HiDream O1 (MachGen)',
+    ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, RUNWAY_IMAGE_SPECS[id].label])) as Record<RunwayImageModelId, string>),
 };
 const MARKETING_MODEL_LABELS: Record<MarketingImageModel, string> = {
     ...REFERENCE_MODEL_LABELS,
@@ -1001,6 +1005,8 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'qwen-image-21-fal', label: 'Qwen Image 2.1 (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'Generation and editing in one model: combines up to 10 concept refs, strong text, up to 2K', badge: '🆕 New' },
     { id: 'machgen-flux2-dev', label: 'FLUX.2 dev (MachGen)', provider: 'MachGen', goodFor: 'Open-weights FLUX.2 on your MachGen key; edits from up to 4 concept refs' },
     { id: 'machgen-hidream-o1', label: 'HiDream O1 (MachGen)', provider: 'MachGen', goodFor: 'Open-weights HiDream O1 on your MachGen key; text-to-image only' },
+    // Runway's text_to_image models on the Runway key (#34); prices from Runway's list.
+    ...RUNWAY_IMAGE_MODEL_IDS.map((id) => ({ id, label: RUNWAY_IMAGE_SPECS[id].label, provider: 'Runway', goodFor: `${RUNWAY_IMAGE_SPECS[id].goodFor} (${estimateRunwayImageCost(id, '1K', '16:9', 0).label.replace(/^up to /, 'up to ')} per 1K image)` })),
 ];
 registerModelList('Concept & Storyboard', 'image', REFERENCE_MODEL_OPTIONS); // Settings → Models lists it
 
@@ -7396,6 +7402,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             image = images[0];
         } else if (isHiggsfieldImageModel(selectedReferenceModel)) {
             image = await generateImageWithHiggsfield(selectedReferenceModel, prompt, { aspectRatio });
+        } else if (isRunwayImageModel(selectedReferenceModel)) {
+            // The base image and the moodboard as references (#34); over the model's limit they are not sent.
+            // Only the images that are sent are loaded: one left out cannot stop the render.
+            const refUrls = [baseImageUrl, ...moodboardItems.map((item) => item.url)].filter((url): url is string => Boolean(url));
+            const maxRefs = RUNWAY_IMAGE_SPECS[selectedReferenceModel].maxReferences;
+            if (refUrls.length > maxRefs) pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${maxRefs} reference images: the first ${maxRefs} of ${refUrls.length} (base image, then moodboard) are sent.`);
+            const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => getBase64FromUrl(url)));
+            image = await generateImageWithRunway({ model: selectedReferenceModel, prompt, aspectRatio: modelAspectRatio, size: imageSize, references: refs });
         } else if (selectedReferenceModel === 'imagen') {
             image = await generateImageWithImagen(prompt, modelAspectRatio);
         } else if (selectedReferenceModel === 'gemini-pro') {
@@ -12379,8 +12393,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const suggestedCount = reviewReferences.filter((image) => /suggested by Gemini/.test(image.source || '')).length;
                 const request: FilmingReviewRequest = {
                     variant: 'image',
-                    output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, plan.sent.length > 0)} · 1 image`,
-                    outputFor: (excluded) => `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, planFor(excluded).sent.length > 0)} · 1 image`,
+                    output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, plan.sent.length > 0, effectiveAspectRatio)} · 1 image`,
+                    outputFor: (excluded) => `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, planFor(excluded).sent.length > 0, effectiveAspectRatio)} · 1 image`,
                     shotLabel: formatShotLabel(shot),
                     requestedModel: referenceImageModel,
                     model: pinnedModel,
@@ -12393,7 +12407,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     motionReferences: [],
                     boundElements: [],
                     extraPasses: selfRefineAvailable ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
-                    costPerTake: null,
+                    // Runway's list price (#34): per image, plus what its references add.
+                    costPerTake: isRunwayImageModel(pinnedModel) ? estimateRunwayImageCost(pinnedModel, imageSize, effectiveAspectRatio, plan.sent.length).label : null,
+                    // What Runway would refuse (too long, no reference for Gen-4 Turbo) stops here (#34).
+                    problemFor: isRunwayImageModel(pinnedModel)
+                        ? (excluded, text) => runwayImageRequestProblem({ model: pinnedModel as RunwayImageModelId, prompt: text, referenceCount: planFor(excluded).sent.length })
+                        : undefined,
+                    costFor: isRunwayImageModel(pinnedModel) ? (excluded) => estimateRunwayImageCost(pinnedModel as RunwayImageModelId, imageSize, effectiveAspectRatio, planFor(excluded).sent.length).label : undefined,
                     notes: [
                         plan.limitNote || '',
                         // Fixed text the app adds between the images (generateImageWithReferences).
@@ -12487,6 +12507,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const images = await generateImagesWithMidjourney(fullPrompt, { aspectRatio: effectiveAspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: exact });
                     if (!images.length) throw new Error('Midjourney returned no images.');
                     imageMedia = images[0];
+                } else if (isRunwayImageModel(activeReferenceModel)) {
+                    // Runway text_to_image (#34): composition first, then the references, as the plan shows.
+                    imageMedia = await generateImageWithRunway({ model: activeReferenceModel, prompt: withSuffix(gptInputs.length ? 'gpt' : 'none'), aspectRatio: effectiveAspectRatio, size: imageSize, references: gptInputs });
                 } else if (activeReferenceModel === 'qwen-2512') {
                     const baseImage = qwenInputs[0];
                     imageMedia = await generateImageWithQwenImage(qwen2512Prompt, modelAspectRatio, baseImage);
@@ -12980,7 +13003,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const modelLabel = referenceImageModel === 'auto' ? 'Auto (picked per shot)' : (REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel);
             const selfRefine = useStoryboardContinuityAutoRefine && useGeminiContextMemory && isGeminiEmbedding2Configured();
             const approved = await askFilmingBatchReview(storyboardBatchSummary(
-                shotsToGenerate.map((shot) => ({ shotLabel: `Shot ${formatShotLabel(shot)}`, modelLabel })),
+                shotsToGenerate.map((shot) => ({
+                    shotLabel: `Shot ${formatShotLabel(shot)}`,
+                    modelLabel,
+                    price: isRunwayImageModel(referenceImageModel) ? estimateRunwayImageCost(referenceImageModel, imageSize, referenceAspectRatio, 0).label : undefined,
+                })),
                 selfRefine ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
                 useGeminiContextMemory && isGeminiEmbedding2Configured(),
             ), 'image');
@@ -18067,13 +18094,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 value={referenceImageModel}
                                                 onChange={(id) => {
                                                     if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                                                    // A size the Runway model has no price for becomes the largest it has (#34).
+                                                    if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
                                                     setReferenceImageModel(id);
                                                 }}
                                                 group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}
                                                 testId="concept-model-picker"
                                                 minWidthClass="min-w-[220px]"
                                             />
-                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
+                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                                                 <select
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
@@ -18084,6 +18113,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             <option value="2K">2K</option>
                                                             <option value="4K">4K</option>
                                                         </>
+                                                    ) : isRunwayImageModel(referenceImageModel) ? (
+                                                        // Only the sizes Runway prices for this model, with their list price (#34).
+                                                        runwayImageSizes(referenceImageModel).map((size) => (
+                                                            <option key={size} value={size}>{RUNWAY_IMAGE_SPECS[referenceImageModel].sizeLabel?.[size] || size} · from {estimateRunwayImageCost(referenceImageModel, size, referenceAspectRatio, 0).label}{RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 1, '1:1').credits > RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 0, '1:1').credits ? ' + references' : ''}</option>
+                                                        ))
                                                     ) : (
                                                         <>
                                                             <option value="1K">1K</option>
@@ -19681,7 +19715,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700 mr-2">
-                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1') && (
+                                            {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                                                 <select
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
@@ -19692,6 +19726,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             <option value="2K">2K</option>
                                                             <option value="4K">4K</option>
                                                         </>
+                                                    ) : isRunwayImageModel(referenceImageModel) ? (
+                                                        // Only the sizes Runway prices for this model, with their list price (#34).
+                                                        runwayImageSizes(referenceImageModel).map((size) => (
+                                                            <option key={size} value={size}>{RUNWAY_IMAGE_SPECS[referenceImageModel].sizeLabel?.[size] || size} · from {estimateRunwayImageCost(referenceImageModel, size, referenceAspectRatio, 0).label}{RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 1, '1:1').credits > RUNWAY_IMAGE_SPECS[referenceImageModel].credits(size, 0, '1:1').credits ? ' + references' : ''}</option>
+                                                        ))
                                                     ) : (
                                                         <>
                                                             <option value="1K">1K</option>
@@ -19708,6 +19747,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 value={referenceImageModel}
                                                 onChange={(id) => {
                                                     if (id === 'seedream' && imageSize === '1K') setImageSize('2K');
+                                                    // A size the Runway model has no price for becomes the largest it has (#34).
+                                                    if (isRunwayImageModel(id)) setImageSize(runwayImageSizeFor(id, imageSize));
                                                     setReferenceImageModel(id);
                                                 }}
                                                 group={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv())}

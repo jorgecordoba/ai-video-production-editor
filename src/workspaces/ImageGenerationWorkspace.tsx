@@ -71,6 +71,9 @@ import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTra
 import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio } from './imageGen/imageGenModelUtils';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
 import { estimateGenerationCost, formatUnitSummary, formatUsd } from '../utils/generationPricing';
+import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes, type RunwayImageModelId } from '../services/runwayImageRequest';
+import { generateImageWithRunway } from '../services/runwayService';
+import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickImageModel } from '../utils/modelAutoSelect';
@@ -191,7 +194,8 @@ type ImageModelId =
   | 'qwen-image-21-turbo-local'
   | 'z-image-turbo-local'
   | 'flux-2-klein-4b-local'
-  | 'draw-things';
+  | 'draw-things'
+  | RunwayImageModelId;
 
 const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; icon?: string; goodFor?: string }> = [
   { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'People → Nano Banana / GPT Image 2, creatures and stylised art → Krea 2, environments → Seedream 5 Pro, typography → Ideogram 4' },
@@ -256,6 +260,8 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
   { id: 'z-image-turbo-local', label: 'Z-Image Turbo (Local)', provider: 'Local', goodFor: 'Fast 8-step photoreal images on 8 GB GPUs; Apache 2.0' },
   { id: 'flux-2-klein-4b-local', label: 'FLUX.2 Klein 4B (Local)', provider: 'Local', goodFor: 'Small 4-step FLUX.2 for drafts and single-reference edits on 8 GB GPUs; Apache 2.0' },
   { id: 'draw-things', label: 'Draw Things (Local, Mac)', provider: 'Local', goodFor: 'Whatever model is loaded in Draw Things on Apple silicon; optional start image' },
+  // Runway's text_to_image models on the Runway key (#34).
+  ...RUNWAY_IMAGE_MODEL_IDS.map((id) => ({ id, label: RUNWAY_IMAGE_SPECS[id].label, provider: 'Runway', goodFor: RUNWAY_IMAGE_SPECS[id].goodFor })),
 ];
 registerModelList('Images workspace', 'image', MODEL_OPTIONS); // Settings → Models lists it
 
@@ -270,6 +276,8 @@ const IMAGE_SIZES = ['1K', '2K', '4K'] as const;
 const IMAGEN_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const;
 export type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
 const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = {
+  // Runway sends the closest of its ratios for the size (runwayImageRatio).
+  ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, [...ASPECT_RATIOS]])) as Record<RunwayImageModelId, AspectRatioOption[]>),
   auto: ['16:9', '9:16', '1:1', '4:3', '3:4'],
   'gemini-flash': [...IMAGEN_ASPECT_RATIOS],
   'gemini-nano-3': [...IMAGEN_ASPECT_RATIOS],
@@ -337,6 +345,7 @@ const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = {
 
 // Camera/Lens data moved to ../data/cameraData.ts
 const MODEL_REFERENCE_LIMITS: Record<ImageModelId, number> = {
+  ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, RUNWAY_IMAGE_SPECS[id].maxReferences])) as Record<RunwayImageModelId, number>),
   auto: 10,
   'gemini-flash': 10,
   'gemini-nano-3': 14,
@@ -1136,7 +1145,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const finalPrompt = structuredPrompt?.prompt || '';
 
   const supportsAspect = availableAspectRatios.length > 1;
-  const supportsSize = modelId === 'gemini-flash'
+  const supportsSize = isRunwayImageModel(modelId)
+    || modelId === 'gemini-flash'
     || modelId === 'gemini-nano-3'
     || modelId === 'gemini-pro'
     || modelId === 'seedream'
@@ -1194,11 +1204,35 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     [modelId]
   );
   const currentModelEta = formatSmartModelEta(currentSmartModelCandidate?.eta);
+  // Runway models offer only the sizes they are priced for: a size the model lacks becomes its largest (#34).
+  useEffect(() => {
+    if (!isRunwayImageModel(modelId)) return;
+    const size = runwayImageSizeFor(modelId, imageSize);
+    if (size !== imageSize) setImageSize(size);
+  }, [modelId, imageSize]);
+  // Runway: the size and ratio really requested ("1080p, ratio 1920:1080").
+  const shownImageSize = isRunwayImageModel(modelId) ? runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio) : imageSize;
+  // The references the send really attaches: the tray plus characters tagged with @Name, deduplicated
+  // and cut to the model's limit (as in the generate handler), so Runway's per-reference price counts them (#34).
+  const runwaySentReferenceCount = useMemo(() => {
+    if (!isRunwayImageModel(modelId)) return 0;
+    const tags = new Set((finalPrompt.match(/@[\w-]+/g) || []).map((tag) => tag.toLowerCase()));
+    const urls = new Set(activeReferences.map((ref) => ref.url));
+    characterReferences.forEach((char) => {
+      if (char.imageUrl && tags.has(`@${char.name.replace(/\s+/g, '').toLowerCase()}`)) urls.add(char.imageUrl);
+    });
+    return Math.min(urls.size, referenceLimit);
+  }, [modelId, finalPrompt, activeReferences, characterReferences, referenceLimit]);
   const generationCostEstimate = useMemo(() => {
     // The host that will really run it (Gemini 3 Pro may go through Replicate).
     const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
     if (onReplicate) {
       return estimateGenerationCost({ rates: costRates, provider: onReplicate.provider, kind: onReplicate.kind, model: onReplicate.model, units: onReplicate.units });
+    }
+    // Runway: its list price in credits (references can add to it; #34).
+    if (isRunwayImageModel(modelId)) {
+      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, runwaySentReferenceCount);
+      return estimateGenerationCost({ rates: costRates, provider: 'runway', kind: 'image', model: RUNWAY_CREDITS_USAGE_MODEL, units: runway.credits });
     }
     const pricing = IMAGE_MODEL_PRICING[modelId];
     if (!pricing) return null;
@@ -1232,9 +1266,13 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       model: pricing.model,
       units,
     });
-  }, [modelId, imageSize, costRates]);
+  }, [modelId, imageSize, costRates, effectiveAspectRatio, runwaySentReferenceCount]);
   const generationCostDetail = useMemo(() => {
     if (modelId === 'comfyui' || LOCAL_IMAGE_MODEL_IDS.has(modelId)) return 'Runs on your computer; not billed. Download the model in Local AI first.';
+    if (isRunwayImageModel(modelId)) {
+      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, runwaySentReferenceCount);
+      return `Runway list price: ${runway.label} for ${runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio)}${runwaySentReferenceCount ? `, ${runwaySentReferenceCount} reference${runwaySentReferenceCount === 1 ? '' : 's'}` : ''}. Runway reports the final charge.`;
+    }
     if (!generationCostEstimate) return 'No price mapping found for the selected model.';
     if (modelId === 'firered') return 'FireRed is a reference-first edit model and needs at least one context or moodboard image.';
     if (modelId === 'gemini-flash' && imageSize !== '1K') return `${imageSize} render applies a large output-token multiplier for Nano Banana 2.`;
@@ -2475,7 +2513,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         return;
       }
     }
-    if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && onValidateHostedGeneration) {
+    // Runway and MachGen run only on the user's own key, also in the hosted build.
+    if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && !isRunwayImageModel(modelId) && onValidateHostedGeneration) {
       const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
       const pricing = onReplicate || IMAGE_MODEL_PRICING[modelId];
       if (pricing) {
@@ -3038,6 +3077,10 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           break;
         }
         default:
+          if (isRunwayImageModel(resolvedModelId)) {
+            item = await generateImageWithRunway({ model: resolvedModelId, prompt: shapedPrompt, aspectRatio: effectiveAspectRatio, size: imageSize, references: referenceImages });
+            break;
+          }
           throw new Error('Unsupported model selection.');
       }
       const modelLabel = MODEL_OPTIONS.find((option) => option.id === modelId)?.label;
@@ -3703,7 +3746,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="mr-1 text-[10px] uppercase tracking-[0.14em] text-gray-500">Size</span>
-                          {IMAGE_SIZES.map((size) => (
+                          {(isRunwayImageModel(modelId) ? runwayImageSizes(modelId) : IMAGE_SIZES).map((size) => (
                             <button
                               key={size}
                               type="button"
@@ -3712,7 +3755,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                               className={`rounded-lg border px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${imageSize === size ? 'border-indigo-400 bg-indigo-500/15 text-indigo-100' : 'border-white/10 text-gray-300 hover:border-white/30'}`}
                               data-automation-id={`image-gen.size.${size}`}
                             >
-                              {size}
+                              {isRunwayImageModel(modelId) ? (RUNWAY_IMAGE_SPECS[modelId].sizeLabel?.[size] || size) : size}
                             </button>
                           ))}
                           {!supportsSize && <span className="text-[11px] text-gray-500">fixed by this model</span>}
@@ -3723,7 +3766,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         >
                           {aspectRatioFallback
                             ? `${selectedModelLabel} cannot render ${formatAspectRatio(requestedAspectRatio)} — it will use ${formatAspectRatio(effectiveAspectRatio)}. Crop afterwards or pick a model that supports it.`
-                            : `Output: ${formatAspectRatio(effectiveAspectRatio)}${supportsSize ? ` · ${imageSize}` : ''}`}
+                            : `Output: ${formatAspectRatio(effectiveAspectRatio)}${supportsSize ? ` · ${shownImageSize}` : ''}`}
                           {lensPreset?.aspectRatioOverride ? ` (framing preset sets ${formatAspectRatio(lensPreset.aspectRatioOverride)})` : ''}
                         </p>
                       </div>
@@ -3745,7 +3788,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           {billingMode === 'byok' && <span className="px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[10px]">BYOK</span>}
                         </div>
                         <span className="ml-auto text-[11px] text-gray-500" data-automation-id="image-gen.summary">
-                          {selectedModelLabel} · {formatAspectRatio(effectiveAspectRatio)}{supportsSize ? ` · ${imageSize}` : ''}
+                          {selectedModelLabel} · {formatAspectRatio(effectiveAspectRatio)}{supportsSize ? ` · ${shownImageSize}` : ''}
                           {supportsReferences ? ` · ${activeReferences.length} ref${activeReferences.length === 1 ? '' : 's'}` : ''}
                         </span>
                       </div>

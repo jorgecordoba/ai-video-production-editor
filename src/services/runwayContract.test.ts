@@ -53,6 +53,7 @@ import {
   buildRunwayVoicePreviewBody,
   RUNWAY_RUBY_OUTPUT_FORMATS,
 } from './runwayService.ts';
+import { buildRunwayImageRequest, estimateRunwayImageCost, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageSizes } from './runwayImageRequest.ts';
 import { filmingModelFlags } from '../utils/filmingShotSettings.ts';
 import { buildRunwaySpeechBody, RUNWAY_PRESET_VOICES, RUNWAY_TTS_MODELS } from '../utils/characterVoice.ts';
 import { buildRunwayVoiceFromAudio, buildRunwayVoiceFromText, VOICE_DESIGN_MODELS, voiceCloneProblem, voiceDesignProblem } from '../utils/voiceCreation.ts';
@@ -350,4 +351,57 @@ test('the validator really rejects bodies Runway would refuse (sanity check)', (
 test('no Runway model is marked endOnly until a live call accepts a lone end frame (#28)', () => {
   // Seedance 2.5 was refused live ("You must specify a frame in position `first`"); the schema is not enough.
   assert.deepEqual(Object.entries(RUNWAY_VIDEO_SPECS).filter(([, spec]) => spec.endOnly).map(([model]) => model), []);
+});
+
+// ---- Image models on /v1/text_to_image (#34) ----
+
+const IMAGE_ASPECTS = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9', '2.39:1', '235:100'];
+
+test('every Runway image model, size, aspect and reference count builds a body the spec accepts (#34)', () => {
+  let checked = 0;
+  for (const model of RUNWAY_IMAGE_MODEL_IDS) {
+    const spec = RUNWAY_IMAGE_SPECS[model];
+    for (const size of ['1K', '2K', '4K']) {
+      for (const aspect of IMAGE_ASPECTS) {
+        for (const refs of [...new Set([spec.minReferences, 1, spec.maxReferences, spec.maxReferences + 2])]) {
+          if (refs < spec.minReferences) continue;
+          const request = buildRunwayImageRequest({
+            model, prompt: 'A lighthouse keeper on a wet pier at night.', aspectRatio: aspect, size,
+            references: Array.from({ length: refs }, (_, index) => ref(index)),
+          });
+          const result = validate(request.endpoint, request.body);
+          assert.ok(result.ok, `${model} ${size} ${aspect} refs=${refs}: ${result.errors.join('; ')}`);
+          checked += 1;
+        }
+      }
+    }
+  }
+  assert.ok(checked > 300);
+});
+
+test('Runway image ratios are in the spec enum, each size is priced, and limits match the spec (#34)', () => {
+  for (const model of RUNWAY_IMAGE_MODEL_IDS) {
+    const spec = RUNWAY_IMAGE_SPECS[model];
+    const variant = variantFor('/text_to_image', spec.apiModel);
+    const ratioEnum = (variant.properties?.ratio?.enum || []) as string[];
+    for (const size of runwayImageSizes(model)) {
+      for (const ratio of spec.ratios[size]!) assert.ok(ratioEnum.includes(ratio), `${model} ${size}: ${ratio} not in the spec`);
+      assert.ok(estimateRunwayImageCost(model, size, '16:9', 0).credits > 0);
+    }
+    const refs = variant.properties?.referenceImages as Schema & { maxItems?: number; minItems?: number };
+    // R11 gemini_image3_pro / gemini_image3.1_flash referenceImages: "Up to five of those images can pass
+    // `subject: \"human\"` … and up to nine … `subject: \"object\"`"; subject defaults to object and the editor
+    // sends none, so nine is the limit.
+    const objectOnly = /up to nine of those images can pass `subject: "object"`/.test(String(refs.description || ''));
+    assert.equal(spec.maxReferences, objectOnly ? 9 : refs.maxItems, `${model} maxReferences`);
+    assert.equal(spec.minReferences, refs.minItems ?? 0, `${model} minReferences`);
+    const promptMax = (variant.properties?.promptText as Schema & { maxLength?: number }).maxLength;
+    assert.equal(spec.promptMax, promptMax, `${model} promptMax`);
+  }
+});
+
+test('Runway image requests refuse what Runway would refuse, before sending (#34)', () => {
+  assert.throws(() => buildRunwayImageRequest({ model: 'gen4-image-turbo-runway', prompt: 'x', aspectRatio: '16:9', size: '1K' }), /at least 1 reference.*Nothing was sent/);
+  assert.throws(() => buildRunwayImageRequest({ model: 'gen4-image-runway', prompt: 'x'.repeat(1001), aspectRatio: '16:9', size: '1K' }), /up to 1000 characters/);
+  assert.throws(() => buildRunwayImageRequest({ model: 'seedream-v55-runway', prompt: '  ', aspectRatio: '16:9', size: '1K' }), /needs a prompt/);
 });

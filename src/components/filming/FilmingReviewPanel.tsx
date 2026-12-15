@@ -58,6 +58,7 @@ export const FilmingReviewPanel: React.FC<{
   useEscape(() => onDecide({ approved: false }));
   const edited = typed !== null && typed.trim() !== baseline.trim();
   const empty = prompt.trim().length === 0;
+  const problem = !empty && request.problemFor ? request.problemFor(excluded, prompt) : null;
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
@@ -79,8 +80,8 @@ export const FilmingReviewPanel: React.FC<{
             Don't ask again for this project
           </label>
           <button type="button" className="app-button app-secondary" data-testid="filming-review.cancel" onClick={() => onDecide({ approved: false })}>Cancel</button>
-          <button ref={filmButton} type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty}
-            title={empty ? 'The text is empty: type a prompt or undo your edits' : undefined}
+          <button ref={filmButton} type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty || Boolean(problem)}
+            title={empty ? 'The text is empty: type a prompt or undo your edits' : problem || undefined}
             onClick={() => onDecide({ approved: true, prompt, excludedUrls: excluded, dontAskAgain, edited })}>
             {action}{cost ? ` · ${cost}` : ''}
           </button>
@@ -158,6 +159,7 @@ export const FilmingReviewPanel: React.FC<{
           {request.boundElements.length > 0 && <div><span className={LABEL}>Bound elements</span> {request.boundElements.join(', ')}</div>}
         </div>
       )}
+      {problem && <div className="text-[11px] font-semibold text-amber-300" data-testid="filming-review.problem">{problem}</div>}
       {request.notes.map((note) => <div key={note} className="text-[10px] text-amber-300">{note}</div>)}
     </Shell>
   );

@@ -46,6 +46,8 @@ const LOCAL_MODELS = new Set(['draw-things', 'comfyui']);
 /** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
 export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostResolution => {
     if (modelId === 'auto') return { host: 'studio', available: true };
+    // Runway's text_to_image models (#34), Project Hub and Image workspace ids alike.
+    if (modelId.endsWith('-runway')) return needsKey('runway', env);
     if (modelId === 'imagen') {
         if (env.googleProvider === 'replicate') {
             return { host: 'gemini', available: false, reason: 'Imagen runs only with "Run Google models via: Gemini" (Settings → API keys)', blockedBy: 'route' };
@@ -106,10 +108,10 @@ export const autoImageModelPool = <T extends string>(ids: readonly T[], env: Ima
 const NEEDS_BASE_IMAGE = new Set(['qwen', 'qwen-multiangle', 'qwen-multiangle-fal', 'firered', 'z-turbo-img2img']);
 
 /**
- * Auto never picks local models (they may not be downloaded), the Midjourney agent, or models that
- * need a base image.
+ * Auto never picks local models (they may not be downloaded), the Midjourney agent, models that
+ * need a base image, or Runway's image models (picked by hand only, like Nano Banana 3; #34).
  */
-export const isAutoImageCandidate = (id: string) => id !== 'auto' && id !== 'midjourney' && !LOCAL_MODELS.has(id) && !id.endsWith('-local') && !NEEDS_BASE_IMAGE.has(id);
+export const isAutoImageCandidate = (id: string) => id !== 'auto' && id !== 'midjourney' && !LOCAL_MODELS.has(id) && !id.endsWith('-local') && !NEEDS_BASE_IMAGE.has(id) && !id.endsWith('-runway');
 
 /** Auto's fallbacks, in order, when the ranking finds nothing runnable. */
 export const AUTO_IMAGE_FALLBACKS = ['seedream-v5-pro-fal'] as const;
