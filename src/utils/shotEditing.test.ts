@@ -278,3 +278,13 @@ test('merge keeps what each take sent, from every merged shot', () => {
   assert.deepEqual(Object.keys(kept?.takeRecords || {}).sort(), ['v1', 'v2']);
   assert.equal(merged.find((shot) => shot.shot === 3)?.takeRecords, undefined);
 });
+
+test('merge keeps what each storyboard image sent (#33)', () => {
+  const record = (prompt: string) => ({ variant: 'image', at: 't', model: 'm', modelLabel: 'M', durationSeconds: 0, prompt, basePrompt: prompt, pass: 1, images: [] });
+  const shots = [
+    { shot: 1, description: 'a', prompt: '', imageUrl: 'i1', imageVersions: ['i1'], imageRecords: { i1: record('one') } },
+    { shot: 2, description: 'b', prompt: '', imageUrl: 'i2', imageVersions: ['i2'], imageRecords: { i2: record('two') } },
+  ] as never[];
+  const merged = mergeShots(shots, [1, 2]) as Array<{ imageRecords?: Record<string, { prompt: string }> }>;
+  assert.deepEqual(Object.keys(merged[0]?.imageRecords || {}).sort(), ['i1', 'i2']);
+});

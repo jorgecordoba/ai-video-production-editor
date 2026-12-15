@@ -221,6 +221,23 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   image or cannot run on the chosen route, the app says why and sends nothing else. It used to
   run another model, retry without your references, or run Nano Banana Pro on Replicate instead.
 - More than 14 reference images are refused with a message instead of being sent.
+- **Review before a storyboard image.** Generate on a shot opens "What will be sent": the model
+  (Auto's pick, kept for the whole render), the final text (editable, for this image only), every
+  reference image with where it comes from and a tick to leave it out, the sketch or pose map, the
+  output and how many paid images it may cost. Gemini's helpers (use the previous shot, context
+  memory) appear there as suggestions; nothing they decide is saved unless you generate.
+  "Generate all" shows one summary. "Don't ask again" per project, and a "Review before
+  generating" switch to turn it back on.
+- Storyboard continuity self-refine (extra paid images) is off until you switch it on.
+- Each storyboard image keeps what was sent and the model that really ran ("What was sent for
+  the shown image", with "Reuse this prompt"). "Generate all" no longer counts failed shots.
+- A storyboard image no longer leaves a stored prompt behind that made later changes to the
+  style or presets ignored.
+- The review marks images a model will not receive (over its limit, or a text-only model), and
+  unticked images stay out of the continuity check and the automatic reverse view too. An edited
+  text is never rewritten (Midjourney reports a block instead of softening it).
+- Opening another project stops a storyboard render or "Generate all" before the next paid step;
+  an image that still finishes is not added to the project you opened (a status line says so).
 
 ### Export
 - **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a

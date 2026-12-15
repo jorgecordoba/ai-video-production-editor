@@ -3653,6 +3653,8 @@ function App() {
             if (project) keepTasks(lateShotUpdate(project, asUpdate(value)));
         };
         return {
+            /** Still the project these writers were made for (also seen after a workspace unmounted). */
+            isCurrent,
             setShotPrompts: ((value) => (isCurrent() ? setShotPrompts(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsWithoutHistory: ((value) => (isCurrent() ? setShotPromptsWithoutHistory(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
@@ -9347,6 +9349,7 @@ function App() {
                         setShotPrompts={sessionWriters.setShotPrompts}
                         updateShotsWithoutHistory={sessionWriters.setShotPromptsWithoutHistory}
                         updateShotsInWholeHistory={sessionWriters.setShotPromptsInWholeHistory}
+                        isProjectSessionCurrent={sessionWriters.isCurrent}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);
                             setActiveWorkspace('EDIT');

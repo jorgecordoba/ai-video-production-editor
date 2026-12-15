@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { withoutExcludedCandidates } from '../utils/storyboardImageReview';
 import type {
   ReferenceItem,
   ShotContextReference,
@@ -92,6 +93,8 @@ type ReviewRenderedContinuityOptions = {
   mode?: 'rendered' | 'storyboard';
   /** A shot's cast as resolved against Concept (defaults to its `characters`). */
   castNamesForShot?: (shot: ShotPrompt) => string[];
+  /** Images the user unticked in the storyboard review: not sent to the review either (#33). */
+  excludedUrls?: readonly string[];
 };
 
 type ReviewRenderedContinuityResult = {
@@ -1152,7 +1155,7 @@ export const reviewGeminiContinuityForRenderedShots = async (
     const previousShot = previousInScreenOrder(options.shotPrompts, shot.shot, { where: (entry) => Boolean(entry.videoUrl || entry.imageUrl || entry.startFrameUrl) });
 
     const includeStartFrameCandidate = reviewMode !== 'storyboard' || Boolean(shot.startFrameUrl || shot.sketchUrl || shot.videoUrl);
-    const candidates = uniqueBy(
+    const candidates = withoutExcludedCandidates(uniqueBy(
       [
         ...buildShotContinuityCandidates(shot, { includeStartFrame: includeStartFrameCandidate }),
         ...(previousShot
@@ -1166,7 +1169,7 @@ export const reviewGeminiContinuityForRenderedShots = async (
         ...buildResearchCandidates(options.storyBible).slice(0, 2),
       ],
       (candidate) => candidate.key,
-    );
+    ), options.excludedUrls);
 
     if (candidates.length === 0) {
       shotReviews.push({

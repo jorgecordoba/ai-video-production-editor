@@ -61,12 +61,17 @@ export const FilmingReviewPanel: React.FC<{
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
-  const sentRefs = refs.filter((image) => !excluded.includes(image.url)).length;
+  // Ticked is not always sent: a model may take fewer images, or none (#33).
+  const sentUrls = useMemo(() => (request.sentFor ? new Set(request.sentFor(excluded)) : null), [request, excluded]);
+  const isSent = (url: string) => !excluded.includes(url) && (!sentUrls || sentUrls.has(url));
+  const sentRefs = refs.filter((image) => isSent(image.url)).length;
+  const isImage = request.variant === 'image';
+  const action = isImage ? 'Generate' : 'Film';
 
   return (
     <Shell
-      title={`Review before filming · Shot ${request.shotLabel}`}
-      testId="filming-review"
+      title={`Review before ${isImage ? 'generating the image' : 'filming'} · Shot ${request.shotLabel}`}
+      testId={isImage ? 'image-review' : 'filming-review'}
       footer={(
         <>
           <label className="mr-auto inline-flex items-center gap-2 text-[11px] text-gray-400">
@@ -77,16 +82,18 @@ export const FilmingReviewPanel: React.FC<{
           <button ref={filmButton} type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty}
             title={empty ? 'The text is empty: type a prompt or undo your edits' : undefined}
             onClick={() => onDecide({ approved: true, prompt, excludedUrls: excluded, dontAskAgain, edited })}>
-            Film{cost ? ` · ${cost}` : ''}
+            {action}{cost ? ` · ${cost}` : ''}
           </button>
         </>
       )}
     >
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div><div className={LABEL}>Model</div><div data-testid="filming-review.model">{request.modelLabel}{request.requestedModel === 'auto' ? ' (picked by Auto)' : ''}</div></div>
-        <div><div className={LABEL}>Duration</div><div>{request.durationSeconds} s</div></div>
-        <div><div className={LABEL}>Cost per take</div><div data-testid="filming-review.cost">{cost || 'No price in the app; the provider bills it'}</div></div>
-        <div><div className={LABEL}>Paid takes</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} with continuity self-refine` : '1'}</div></div>
+        {isImage
+          ? <div><div className={LABEL}>Output</div><div data-testid="filming-review.output">{request.outputFor ? request.outputFor(excluded) : request.output}</div></div>
+          : <div><div className={LABEL}>Duration</div><div>{request.durationSeconds} s</div></div>}
+        <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost">{cost || 'No price in the app; the provider bills it'}</div></div>
+        <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} with continuity self-refine` : '1'}</div></div>
       </div>
 
       <div className="space-y-1">
@@ -100,19 +107,24 @@ export const FilmingReviewPanel: React.FC<{
           {empty
             ? 'The text is empty. Type a prompt or undo your edits.'
             : edited
-            ? 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check its REFERENCE IMAGES line.'
+            ? (isImage
+              ? 'Your edited text is sent as written, for this image only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the lines that mention it.'
+              : 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check its REFERENCE IMAGES line.')
+            : isImage
+            ? 'Edit it to send your text for this image. The shot\'s frame prompt is not changed.'
             : 'Edit it to send exactly your text for this take. The shot\'s video prompt is not changed.'}
         </div>
       </div>
 
       {frames.length > 0 && (
         <div className="space-y-1">
-          <div className={LABEL}>Frames</div>
+          <div className={LABEL}>{isImage ? 'Composition' : 'Frames'}</div>
           <div className="flex flex-wrap gap-2">
             {frames.map((image) => (
               <figure key={`${image.kind}-${image.url}`} className="w-36">
                 <img src={image.url} alt={image.label} className="h-20 w-36 rounded bg-black object-contain" />
-                <figcaption className="mt-0.5 text-[10px] text-gray-400">{image.kind === 'start' ? 'Start frame' : 'End frame'}</figcaption>
+                <figcaption className="mt-0.5 text-[10px] text-gray-400">{image.kind === 'start' ? 'Start frame' : image.kind === 'end' ? 'End frame' : image.label}
+                  {sentUrls && !sentUrls.has(image.url) && <span className="block text-amber-300" data-testid="filming-review.not-sent">Not sent: this model doesn't take it</span>}</figcaption>
               </figure>
             ))}
           </div>
@@ -130,7 +142,8 @@ export const FilmingReviewPanel: React.FC<{
                   <img src={image.url} alt={image.label} className="h-20 w-full rounded bg-black object-contain" />
                   <span className="mt-0.5 flex items-start gap-1 text-[10px]">
                     <input type="checkbox" checked={on} onChange={() => setExcluded((list) => (on ? [...list, image.url] : list.filter((url) => url !== image.url)))} />
-                    <span><span className="text-gray-100">{image.label}</span><br /><span className="text-gray-500">{image.purpose}{image.source ? ` · ${image.source}` : ''}</span></span>
+                    <span><span className="text-gray-100">{image.label}</span><br /><span className="text-gray-500">{image.purpose}{image.source ? ` · ${image.source}` : ''}</span>
+                      {on && !isSent(image.url) && <><br /><span className="text-amber-300" data-testid="filming-review.not-sent">Not sent: over this model's limit</span></>}</span>
                   </span>
                 </label>
               );
@@ -154,16 +167,19 @@ export const FilmingReviewPanel: React.FC<{
 export const FilmingBatchReviewPanel: React.FC<{
   summary: { headline: string; cost: string; lines: string[] };
   onDecide: (approved: boolean) => void;
-}> = ({ summary, onDecide }) => {
+  /** 'image': "Generate all" for storyboard images (#33). */
+  variant?: 'video' | 'image';
+}> = ({ summary, onDecide, variant }) => {
   useEscape(() => onDecide(false));
+  const isImage = variant === 'image';
   return (
     <Shell
-      title="Review before filming"
-      testId="filming-batch-review"
+      title={isImage ? 'Review before generating images' : 'Review before filming'}
+      testId={isImage ? 'image-batch-review' : 'filming-batch-review'}
       footer={(
         <>
           <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)}>Cancel</button>
-          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus>Film all</button>
+          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus>{isImage ? 'Generate all' : 'Film all'}</button>
         </>
       )}
     >
@@ -172,7 +188,9 @@ export const FilmingBatchReviewPanel: React.FC<{
       <ul className="space-y-0.5 font-mono text-[11px] text-gray-300">
         {summary.lines.map((line) => <li key={line}>{line}</li>)}
       </ul>
-      <div className="text-[10px] text-gray-500">Each shot is filmed with its own model and its composed prompt (see each shot's Advanced window, Final prompt).</div>
+      <div className="text-[10px] text-gray-500">{isImage
+        ? 'Each shot uses the storyboard model and its composed prompt, with the suggested references applied. Generate a single shot to review and change what it sends.'
+        : 'Each shot is filmed with its own model and its composed prompt (see each shot\'s Advanced window, Final prompt).'}</div>
     </Shell>
   );
 };
@@ -189,7 +207,7 @@ export const TakeSentDetails: React.FC<{
   return (
     <details className="rounded border border-gray-700 bg-gray-950/60 px-2 py-1 text-[11px] text-gray-300" data-testid={testId}>
       <summary className="cursor-pointer text-gray-400">
-        What was sent for the shown take · {record.modelLabel} · {record.durationSeconds} s{record.pass > 1 ? ` · self-refine pass ${record.pass}` : ''}
+        What was sent for the shown {record.variant === 'image' ? 'image' : 'take'} · {record.modelLabel}{record.variant === 'image' ? '' : ` · ${record.durationSeconds} s`}{record.pass > 1 ? ` · self-refine pass ${record.pass}` : ''}
       </summary>
       <div className="mt-1 space-y-1">
         <div className={LABEL}>Text the model read{record.exactText ? ' (edited in the review, sent as written)' : ''}</div>
@@ -197,11 +215,11 @@ export const TakeSentDetails: React.FC<{
         {record.images.length > 0 && (
           <div>
             <div className={LABEL}>Images</div>
-            <ul>{record.images.map((image, index) => <li key={`${image.label}-${index}`}>{image.kind === 'reference' ? 'Reference' : image.kind === 'start' ? 'Start frame' : 'End frame'}: {image.label} ({image.purpose})</li>)}</ul>
+            <ul>{record.images.map((image, index) => <li key={`${image.label}-${index}`}>{image.kind === 'reference' ? 'Reference' : image.kind === 'start' ? 'Start frame' : image.kind === 'end' ? 'End frame' : 'Composition'}: {image.label} ({image.purpose})</li>)}</ul>
           </div>
         )}
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-gray-500">Filmed {new Date(record.at).toLocaleString()}</span>
+          <span className="text-[10px] text-gray-500">{record.variant === 'image' ? 'Generated' : 'Filmed'} {new Date(record.at).toLocaleString()}</span>
           <button type="button" className="text-[10px] font-semibold text-gray-300 hover:text-white" data-testid={`${testId}.copy`}
             title="Copy the exact text the model read"
             onClick={() => { void navigator.clipboard?.writeText(record.prompt).catch(() => undefined); }}>
@@ -209,7 +227,9 @@ export const TakeSentDetails: React.FC<{
           </button>
           {reusable && (
             <button type="button" className="ml-auto text-[10px] font-semibold text-indigo-300 hover:text-indigo-200" data-testid={`${testId}.reuse`}
-              title={record.exactText ? 'Put the video prompt this take was composed from back (the text you edited in the review is under Copy sent text)' : 'Put the video prompt this take was made from back into the Video prompt field'}
+              title={record.variant === 'image'
+                ? 'Put the frame prompt this image was made from back into the Frame prompt field'
+                : record.exactText ? 'Put the video prompt this take was composed from back (the text you edited in the review is under Copy sent text)' : 'Put the video prompt this take was made from back into the Video prompt field'}
               onClick={() => onReuse(record.basePrompt)}>
               Reuse this prompt
             </button>

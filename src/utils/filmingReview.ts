@@ -10,12 +10,17 @@ export type FilmingReviewImage = {
   url: string;
   label: string;
   purpose: string;
-  kind: 'start' | 'end' | 'reference';
+  /** 'composition' = a storyboard sketch or pose map (#33): always sent, not removable. */
+  kind: 'start' | 'end' | 'reference' | 'composition';
   /** Where the reference comes from (Concept, Context, Burst, Library, upload, context memory). */
   source?: string;
 };
 
 export type FilmingReviewRequest = {
+  /** 'image': a storyboard image (#33): output instead of duration, "Generate" instead of "Film". */
+  variant?: 'video' | 'image';
+  /** Image variant: aspect, size and count ("16:9 · 2K · 1 image"). */
+  output?: string;
   shotLabel: string;
   /** The model the shot asks for ("auto" or an id) and the one that will run. */
   requestedModel: string;
@@ -26,6 +31,10 @@ export type FilmingReviewRequest = {
   prompt: string;
   /** The same text with some references unticked (their REFERENCE IMAGES entries go). */
   promptFor?: (excludedUrls: string[]) => string;
+  /** Image variant: the output line with some references unticked (a model may switch to text-to-image). */
+  outputFor?: (excludedUrls: string[]) => string;
+  /** The image URLs the model actually receives with these ticks (per-model limits; #33). */
+  sentFor?: (excludedUrls: string[]) => string[];
   images: FilmingReviewImage[];
   /** Motion reference videos and Kling element bindings, by name. */
   motionReferences: string[];
@@ -81,6 +90,8 @@ export type FilmingTakeRecord = {
   pass: number;
   /** True when the user edited the final text in the review and it was sent as written. */
   exactText?: boolean;
+  /** 'image' for a storyboard image (#33); absent for a video take. */
+  variant?: 'image';
   images: Array<{ label: string; purpose: string; kind: FilmingReviewImage['kind'] }>;
 };
 
@@ -134,7 +145,7 @@ export const sanitizeTakeRecord = (value: unknown): FilmingTakeRecord | null => 
   const images = record.images.flatMap((image): FilmingTakeRecord['images'] => {
     if (!image || typeof image !== 'object') return [];
     const { label, purpose, kind } = image as Record<string, unknown>;
-    return isString(label) && isString(purpose) && (kind === 'start' || kind === 'end' || kind === 'reference') ? [{ label, purpose, kind }] : [];
+    return isString(label) && isString(purpose) && (kind === 'start' || kind === 'end' || kind === 'reference' || kind === 'composition') ? [{ label, purpose, kind }] : [];
   });
   return {
     at: record.at,
@@ -145,6 +156,7 @@ export const sanitizeTakeRecord = (value: unknown): FilmingTakeRecord | null => 
     basePrompt: record.basePrompt,
     pass: record.pass,
     ...(record.exactText === true ? { exactText: true } : {}),
+    ...(record.variant === 'image' ? { variant: 'image' as const } : {}),
     images,
   };
 };

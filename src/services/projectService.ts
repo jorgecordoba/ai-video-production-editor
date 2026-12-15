@@ -1303,6 +1303,8 @@ export const saveProjectToFolder = async (
       if (imageUrl && !imageVersionList.includes(imageUrl)) {
         imageVersionList.push(imageUrl);
       }
+      // The file each image version was saved as, so what it sent (imageRecords) follows it (#33).
+      const savedImagePathByUrl = new Map<string, string>();
       if (imageVersionList.length > 0) {
         record.imageVersionPaths = [];
         // An image already in the project stays in its file (not read or written again); a new one
@@ -1313,6 +1315,7 @@ export const saveProjectToFolder = async (
           const kept = keptTakePath(versionUrl);
           if (kept) {
             record.imageVersionPaths.push(kept);
+            savedImagePathByUrl.set(versionUrl, kept);
             continue;
           }
           const { buffer, mime } = await readAssetForSave(versionUrl);
@@ -1329,6 +1332,7 @@ export const saveProjectToFolder = async (
           assets.push({ relativePath: picked.path, data: buffer });
           newTakeFiles.push([versionUrl, picked.path]);
           record.imageVersionPaths.push(picked.path);
+          savedImagePathByUrl.set(versionUrl, picked.path);
         }
         if (imageNumber > 0) record.lastImageFileNumber = imageNumber;
         // The frame on screen is imageUrl; the index can be stale (as for video takes).
@@ -1439,6 +1443,15 @@ export const saveProjectToFolder = async (
         delete record.selectedPendingVideoUrl;
       }
       if (record.runwayDrafts?.length) record.runwayDrafts = linkDraftsToSavedTakes(record.runwayDrafts, savedTakePathByUrl);
+      if (record.imageRecords) {
+        // Only images saved as project files keep their record (a remote URL may carry a token).
+        const imageRecords = takeRecordsForSave(
+          Object.fromEntries(Object.entries(record.imageRecords).filter(([url]) => savedImagePathByUrl.has(url))),
+          savedImagePathByUrl,
+        );
+        if (imageRecords) record.imageRecords = imageRecords;
+        else delete record.imageRecords;
+      }
       // What each take sent: keyed by the take's file once it is saved (filmingReview.ts).
       if (record.takeRecords) {
         const takeRecords = takeRecordsForSave(record.takeRecords, savedTakePathByUrl);
@@ -1855,6 +1868,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
           runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => resolveAssetUrl(path)),
           takeRecords: takeRecordsFromSave(shot.takeRecords, (path) => resolveAssetUrl(path)),
+          imageRecords: takeRecordsFromSave(shot.imageRecords, (path) => resolveAssetUrl(path)),
           // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
           // Pending takes (unreadable at save time) go back to their places and are retried on save.
           ...loadShotTakes(shot, resolveAssetUrl),

@@ -175,6 +175,7 @@ import { attachLibraryTake, discardShotTake, selectTake, shownTakeIndex, stepTak
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
+import { composeStoryboardPrompt, countGenerated, keptReferenceUrls, isGeminiStoryboardModel, previousShotChoice, storyboardBatchSummary, storyboardOutputSize, storyboardPromptSuffix, storyboardSentInputs, type StoryboardImageOutcome, type StoryboardPromptBit, type StoryboardSuffixKind } from '../utils/storyboardImageReview';
 
 // Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
 const shotFilmingGuard = createShotFilmingGuard();
@@ -269,6 +270,8 @@ interface ProjectHubWorkspaceProps {
     onShotsMerged?: (keep: number, removed: number[]) => void;
     /** Changes on every project open, reload or close (App's project session). */
     projectSession?: number;
+    /** True while the project this render was made for is still open (works after an unmount too). */
+    isProjectSessionCurrent?: () => boolean;
     /** Shot changes that must not be an undo step (pending Runway tasks). Falls back to setShotPrompts. */
     updateShotsWithoutHistory?: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Change every undo state too (a Runway result that arrived: undo must not take it back). */
@@ -1184,7 +1187,13 @@ type ProjectHubUiPrefs = {
     directorSceneRangeEnd?: string;
     directorSceneListInput?: string;
     useGeminiContextMemory?: boolean;
-    useStoryboardContinuityAutoRefine?: boolean;
+    /**
+     * Continuity self-refine of storyboard images (extra paid images). A new key since #33: the old
+     * `useStoryboardContinuityAutoRefine` was saved as on for everyone; it is off until switched on.
+     */
+    storyboardSelfRefineExtraImages?: boolean;
+    /** "Don't ask again for this project" in the review before a storyboard image (#33). */
+    skipImageReview?: boolean;
     /**
      * Continuity self-refine of filmed takes (extra paid renders). A new key since #25: the old
      * `useFilmingContinuityAutoRefine` was saved as on for everyone; it is off until switched on.
@@ -1276,8 +1285,11 @@ const readProjectHubUiPrefs = (scope: string): ProjectHubUiPrefs => {
         if (typeof scoped.useGeminiContextMemory === 'boolean') {
             safe.useGeminiContextMemory = scoped.useGeminiContextMemory;
         }
-        if (typeof scoped.useStoryboardContinuityAutoRefine === 'boolean') {
-            safe.useStoryboardContinuityAutoRefine = scoped.useStoryboardContinuityAutoRefine;
+        if (typeof scoped.storyboardSelfRefineExtraImages === 'boolean') {
+            safe.storyboardSelfRefineExtraImages = scoped.storyboardSelfRefineExtraImages;
+        }
+        if (typeof scoped.skipImageReview === 'boolean') {
+            safe.skipImageReview = scoped.skipImageReview;
         }
         if (typeof scoped.filmingSelfRefineExtraTakes === 'boolean') {
             safe.filmingSelfRefineExtraTakes = scoped.filmingSelfRefineExtraTakes;
@@ -4356,6 +4368,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     setShotPrompts,
     onShotsMerged,
     projectSession,
+    isProjectSessionCurrent,
     updateShotsWithoutHistory,
     updateShotsInWholeHistory,
     getHighestShotNumber,
@@ -4501,7 +4514,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [error, setErrorState] = useState<string | null>(null);
     // The latest error, readable right away: agent bindings report it instead of a silent "done".
     const lastErrorRef = useRef<string | null>(null);
-    const pendingReverseRendersRef = useRef<Set<number>>(new Set());
+    // Shot → what the user approved for its render (references left out, the model), carried into
+    // the one reverse-angle re-render that render may queue (#33).
+    const pendingReverseRendersRef = useRef<Map<number, { excludedUrls: string[]; model: ReferenceImageModel; scope: string }>>(new Map());
     const setError = useCallback((value: string | null) => {
         lastErrorRef.current = value;
         setErrorState(value);
@@ -4581,12 +4596,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [imageSize, setImageSize] = useState<'1K' | '2K' | '4K'>('1K');
     const seedreamSize = imageSize === '4K' ? '4K' : '2K';
     const [useGeminiContextMemory, setUseGeminiContextMemory] = useState<boolean>(() => storedUiPrefs.useGeminiContextMemory ?? true);
-    const [useStoryboardContinuityAutoRefine, setUseStoryboardContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.useStoryboardContinuityAutoRefine ?? true);
+    const [useStoryboardContinuityAutoRefine, setUseStoryboardContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.storyboardSelfRefineExtraImages ?? false);
+    const [skipImageReview, setSkipImageReview] = useState<boolean>(() => storedUiPrefs.skipImageReview ?? false);
     const [useFilmingContinuityAutoRefine, setUseFilmingContinuityAutoRefine] = useState<boolean>(() => storedUiPrefs.filmingSelfRefineExtraTakes ?? false);
     const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
     const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
-    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: ReturnType<typeof filmingBatchSummary>; resolve: (approved: boolean) => void } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: ReturnType<typeof filmingBatchSummary>; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
     // Reviews open one at a time (a second Film click waits for the first panel), each with its own
     // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
     // also before the panel opened, cancels it so the shot is not left locked.
@@ -4604,6 +4620,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     useEffect(() => {
         if (filmingReviewScope.current === reviewScopeKey) return;
         filmingReviewScope.current = reviewScopeKey;
+        // Reverse-angle re-renders queued for the previous project are dropped (#33).
+        pendingReverseRendersRef.current.clear();
         filmingReviewQueue.cancelAll();
         filmingReviewQueue.reopen();
     }, [reviewScopeKey, filmingReviewQueue]);
@@ -4613,8 +4631,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         { approved: false },
         () => setFilmingReview(null),
     );
-    const askFilmingBatchReview = (summary: ReturnType<typeof filmingBatchSummary>) => queueFilmingReview<boolean>(
-        (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle }),
+    const askFilmingBatchReview = (summary: ReturnType<typeof filmingBatchSummary>, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
+        (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle, variant }),
         false,
         () => setFilmingBatchReview(null),
     );
@@ -4729,9 +4747,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (typeof prefs.useGeminiContextMemory === 'boolean') {
             setUseGeminiContextMemory(prefs.useGeminiContextMemory);
         }
-        if (typeof prefs.useStoryboardContinuityAutoRefine === 'boolean') {
-            setUseStoryboardContinuityAutoRefine(prefs.useStoryboardContinuityAutoRefine);
-        }
+        setUseStoryboardContinuityAutoRefine(prefs.storyboardSelfRefineExtraImages ?? false);
+        setSkipImageReview(prefs.skipImageReview ?? false);
         setUseFilmingContinuityAutoRefine(prefs.filmingSelfRefineExtraTakes ?? false);
         setSkipFilmingReview(prefs.skipFilmingReview ?? false);
     }, [allowedPhaseIds, uiPrefsScope]);
@@ -4753,7 +4770,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             directorSceneRangeEnd,
             directorSceneListInput,
             useGeminiContextMemory,
-            useStoryboardContinuityAutoRefine,
+            storyboardSelfRefineExtraImages: useStoryboardContinuityAutoRefine,
+            skipImageReview,
             filmingSelfRefineExtraTakes: useFilmingContinuityAutoRefine,
             skipFilmingReview,
             selectedSceneNumber: hubSceneNumber,
@@ -4776,6 +4794,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         directorSceneListInput,
         useGeminiContextMemory,
         useStoryboardContinuityAutoRefine,
+        skipImageReview,
         useFilmingContinuityAutoRefine,
         skipFilmingReview,
     ]);
@@ -11643,15 +11662,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const addedCount = Math.max(0, mergedReferences.length - (shot.contextReferences || []).length);
             const analysisNote = `Gemini Context (${result.model}): ${result.summary}`;
 
-            // Automatic picks while generating are used for that image only; the button saves them.
-            setShotPrompts((prev) => prev.map((entry) => {
-                if (entry.shot !== shotNumber) return entry;
-                return {
-                    ...entry,
-                    ...(persist ? { contextReferences: mergeShotContextReferences(entry.contextReferences, result.suggestions) } : {}),
-                    analysisNotes: upsertGeminiContextNote(entry.analysisNotes, analysisNote),
-                };
-            }));
+            // Automatic picks while generating are used for that image only and leave nothing on the
+            // shot (#33: not even the note, so a cancelled review changes nothing); the button saves them.
+            if (persist) {
+                setShotPrompts((prev) => prev.map((entry) => {
+                    if (entry.shot !== shotNumber) return entry;
+                    return {
+                        ...entry,
+                        contextReferences: mergeShotContextReferences(entry.contextReferences, result.suggestions),
+                        analysisNotes: upsertGeminiContextNote(entry.analysisNotes, analysisNote),
+                    };
+                }));
+            }
 
             return {
                 addedCount,
@@ -11727,7 +11749,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * Visual continuity review of one frame (the shot's own or a candidate): Gemini looks at it next to
      * the frames before and after it ON SCREEN and the cast / outfit / location references.
      */
-    const reviewShotFrameVisually = async (shotNumber: number, options?: { candidateUrl?: string; shots?: ShotPrompt[] }): Promise<ShotContinuityReview> => {
+    const reviewShotFrameVisually = async (shotNumber: number, options?: { candidateUrl?: string; shots?: ShotPrompt[]; excludedUrls?: readonly string[] }): Promise<ShotContinuityReview> => {
         const list = options?.shots || shotPrompts;
         const shot = list.find((entry) => entry.shot === shotNumber);
         const frameUrl = options?.candidateUrl || shot?.imageUrl;
@@ -11747,7 +11769,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         resolveShotReferenceImages(shot, aligned, shot.outfitSelections).slice(0, 6).forEach((item) => {
             sources.push({ role: item.kind === 'environment' ? 'location' : item.kind, url: item.url, label: `${item.kind} reference — ${item.label}` });
         });
-        const loaded = (await Promise.all(sources.map(async (source) => {
+        // Images unticked in the storyboard review are not sent to the continuity review either (#33).
+        const excludedSources = new Set(options?.excludedUrls || []);
+        const loaded = (await Promise.all(sources.filter((source) => source.role === 'current' || !excludedSources.has(source.url)).map(async (source) => {
             try {
                 const image = await getBase64FromUrl(source.url);
                 return { ...source, base64: image.base64, mimeType: image.mimeType };
@@ -11756,6 +11780,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             }
         }))).filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
         if (!loaded.some((entry) => entry.role === 'current')) throw new Error('Could not load the frame for review.');
+
         const scene = splitScriptIntoSceneBlocks(storyBible.script || '').find((block) => block.sceneNumber === shot.sceneNumber);
         const prompt = buildVisualContinuityPrompt({
             shot: {
@@ -11901,7 +11926,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     }));
 
     /** One new view of a reference from a camera yaw (e.g. 180° = the reverse side of a room), stored with its angles. */
-    const generateReferenceAngleForYaw = async (reference: ReferenceItem, yaw: number, note?: string) => {
+    const generateReferenceAngleForYaw = async (reference: ReferenceItem, yaw: number, note?: string, options?: { stillCurrent?: () => boolean }) => {
         if (!reference.imageUrl) throw new Error(`${reference.name} has no base image yet.`);
         const baseImage = await getBase64FromUrl(reference.imageUrl);
         const reverse = Math.abs(yaw) >= 135;
@@ -11921,6 +11946,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const images = await editAngleImages(prompt, baseImage, { numOutputs: 1 });
         const url = images[0]?.url;
         if (!url) throw new Error(`No ${yaw}° view came back for ${reference.name}.`);
+        // Another project opened while the view was made: its references are not touched (#33).
+        if (options?.stillCurrent && !options.stillCurrent()) throw new Error(`The ${yaw}° view of ${reference.name} finished after another project was opened; it was not added.`);
         const meta: AngleMetadata = {
             id: `angle-${Date.now()}`, url, yaw, pitch: 0,
             label: reverse ? `Reverse (${yaw}°)` : `${yaw}°`,
@@ -11942,7 +11969,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     const handleRunGeminiContinuityReview = useCallback(async (
         targetShots?: number[],
-        options?: { silent?: boolean; nextShots?: ShotPrompt[]; mode?: 'rendered' | 'storyboard' },
+        options?: { silent?: boolean; nextShots?: ShotPrompt[]; mode?: 'rendered' | 'storyboard'; excludedUrls?: readonly string[] },
     ) => {
         if (!isGeminiEmbedding2Configured()) {
             throw new Error('Add a Gemini API key in Settings to enable Gemini Continuity Review.');
@@ -11979,7 +12006,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 for (const entry of reviewableShots) {
                     if (!entry.imageUrl) continue;
                     try {
-                        shotReviews.push({ shot: entry.shot, review: await reviewShotFrameVisually(entry.shot, { shots: sourceShots }) });
+                        shotReviews.push({ shot: entry.shot, review: await reviewShotFrameVisually(entry.shot, { shots: sourceShots, excludedUrls: options?.excludedUrls }) });
                     } catch (shotError) {
                         console.warn(`Visual continuity review failed for shot ${entry.shot}`, shotError);
                     }
@@ -12002,6 +12029,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     targetShots,
                     mode: options?.mode,
                     castNamesForShot: (entry) => alignShotToConcept(entry, references).characters,
+                    excludedUrls: options?.excludedUrls,
                 });
             }
 
@@ -12022,21 +12050,41 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     }, [applyGeminiContinuityReviewToShots, references, setShotPrompts, shotPrompts, storyBible]);
 
-    const handleGenerateShotImage = async (shotNumber: number) => {
-        const shot = shotPrompts.find(s => s.shot === shotNumber);
-        if (!shot) return;
+    /**
+     * One storyboard image. `review` (a user's click) opens "What will be sent" first (#33): model
+     * (Auto's pick pinned), final text, references with ticks, output and the paid images it may
+     * cost. Gemini's helpers (previous shot, context memory) are suggestions there; nothing they
+     * decide is saved unless the image is generated. Batches and agents never open a panel.
+     */
+    const handleGenerateShotImage = async (
+        shotNumber: number,
+        opts: { review?: boolean; carried?: { excludedUrls: string[]; model: ReferenceImageModel } } = {},
+    ): Promise<StoryboardImageOutcome> => {
+        // The shot as it is now (a batch may start it after its summary was approved).
+        const shot = latestShotsRef.current.find(s => s.shot === shotNumber);
+        if (!shot) return { status: 'failed', error: `Shot ${shotNumber} was not found.` };
 
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: true, isEditing: false } : s));
+        // The project this render belongs to: a review is not opened or approved after a switch.
+        const reviewScopeAtStart = filmingReviewScope.current;
+        // The ref alone misses a switch made after leaving Project Hub; App's session check does not.
+        const sameProject = () => filmingReviewScope.current === reviewScopeAtStart && (isProjectSessionCurrent?.() ?? true);
+        // After a project switch the shot number belongs to another project: it is not touched (#33).
+        const stopGenerating = () => {
+            if (sameProject()) setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: false } : s));
+        };
+        let geminiHelpersRan = false;
 
         try {
             // Before the paid context helpers below: stop when the storyboard model cannot run.
             assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
             // The shot before this one on screen (not the next-lower shot number).
-            const previousShot = previousInScreenOrder(shotPrompts, shotNumber) || undefined;
+            const previousShot = previousInScreenOrder(latestShotsRef.current, shotNumber) || undefined;
             let usePreviousShotContext = shot.usePreviousShotContext;
             let previousShotReason = shot.previousShotContextReason;
 
             if (previousShot?.imageUrl && usePreviousShotContext === undefined) {
+                geminiHelpersRan = true;
                 try {
                     const decision = await shouldUsePreviousShotContext({
                         script: storyBible.script,
@@ -12051,13 +12099,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             environment: shot.environment
                         }
                     });
+                    // A suggestion: saved on the shot only when the image is generated (#33).
                     usePreviousShotContext = decision.usePreviousShot;
                     previousShotReason = decision.reason;
-                    setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
-                        ...s,
-                        usePreviousShotContext,
-                        previousShotContextReason: previousShotReason
-                    } : s));
                 } catch (error) {
                     console.warn('Continuity check failed, skipping previous shot context.', error);
                 }
@@ -12065,6 +12109,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             let geminiContextReferences: NonNullable<ShotPrompt['contextReferences']> = [];
             if (useGeminiContextMemory && isGeminiEmbedding2Configured()) {
+                geminiHelpersRan = true;
                 try {
                     const contextResult = await handleSuggestGeminiContextForShot(shotNumber, { persist: false });
                     geminiContextReferences = contextResult.suggestions || [];
@@ -12083,12 +12128,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const alignedShot = alignShotToConcept(effectiveShot, references);
             const outfitSelectionResult = resolveOutfitSelectionsForShot(shot, alignedShot);
             const outfitSelections = outfitSelectionResult.selections;
-            if (outfitSelectionResult.changed) {
-                setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
-                    ...s,
-                    outfitSelections
-                } : s));
-            }
+            // The automatic outfit pick is saved with the generated image, not before the review (#33).
             const autoContextReferences = buildContextReferencesFromConcept(alignedShot, references);
 
             // Merge manual and auto references unique by ID
@@ -12141,46 +12181,69 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             }
 
             // Identity references go first so models that take only a few images keep the cast and the location.
-            const orderedReferenceUrls = resolveShotReferenceImages(shot, alignedShot, outfitSelections).map((item) => item.url);
-            const pushReferenceUrl = (url?: string | null) => {
-                if (url && !orderedReferenceUrls.includes(url)) orderedReferenceUrls.push(url);
+            // Every image keeps a label, purpose and source for the review (#33).
+            const referenceMeta = new Map<string, Omit<FilmingReviewImage, 'url' | 'kind'>>();
+            const conceptKindPurpose: Record<string, string> = { character: 'Identity', outfit: 'Wardrobe', environment: 'Location', prop: 'Prop' };
+            const orderedReferenceUrls: string[] = [];
+            const pushReferenceUrl = (url: string | null | undefined, meta: Omit<FilmingReviewImage, 'url' | 'kind'>) => {
+                if (!url || orderedReferenceUrls.includes(url)) return;
+                orderedReferenceUrls.push(url);
+                referenceMeta.set(url, meta);
             };
-            const contextPromptBits: string[] = [];
+            resolveShotReferenceImages(shot, alignedShot, outfitSelections).forEach((item) => pushReferenceUrl(item.url, {
+                label: item.label,
+                purpose: conceptKindPurpose[item.kind] || 'Reference',
+                source: 'Concept (shot cast, location, props)',
+            }));
+            // Prompt sentences that exist because of an image name its URL: unticking it drops them.
+            const contextPromptBits: StoryboardPromptBit[] = [];
 
             // A reverse angle (camera turned ≥90° from the previous shot) must not copy the previous
             // frame's camera placement or background — that is what flipped reverse shots across the line.
             const isReverseOfPrevious = Boolean(previousShot && alignedShot.environment
                 && previousShot.environment === alignedShot.environment
                 && yawDistance(shot.cameraYaw ?? 0, previousShot.cameraYaw ?? 0) >= 90);
+            let previousShotOffered = false;
             if (isReverseOfPrevious) {
-                contextPromptBits.push('Reverse angle: the camera faces the opposite way from the previous shot. Use the location image for this camera direction as the background, keep wardrobe, lighting and where everyone stands in the room, and follow this prompt for who is on the left and right of frame');
+                contextPromptBits.push({ text: 'Reverse angle: the camera faces the opposite way from the previous shot. Use the location image for this camera direction as the background, keep wardrobe, lighting and where everyone stands in the room, and follow this prompt for who is on the left and right of frame' });
             } else if (usePreviousShotContext && previousShot?.imageUrl && castFitsShot(alignShotToConcept(previousShot, references).characters, alignedShot.characters, references)) {
-                pushReferenceUrl(previousShot.imageUrl);
-                contextPromptBits.push('Maintain continuity with the previous shot: match lighting, time of day, and camera placement.');
+                previousShotOffered = true;
+                pushReferenceUrl(previousShot.imageUrl, {
+                    label: `Shot ${formatShotLabel(previousShot)} (previous shot)`,
+                    purpose: 'Continuity: lighting, time of day, camera placement',
+                    source: shot.usePreviousShotContext === undefined
+                        ? `suggested by Gemini${previousShotReason ? `: ${previousShotReason}` : ''}`
+                        : 'saved choice on the shot',
+                });
+                contextPromptBits.push({ text: 'Maintain continuity with the previous shot: match lighting, time of day, and camera placement.', url: previousShot.imageUrl });
             }
             // Close shots need the scene's geography: who kneels where, where the crowd stands.
             const establishingForRender = establishingShotOf(shotPrompts, shotNumber, (entry) => Boolean(entry.imageUrl));
             // Only when everyone it shows is in this shot: a wide of the cast would put them in an empty shot.
             if (establishingForRender?.imageUrl && establishingForRender.shot !== previousShot?.shot
                 && castFitsShot(alignShotToConcept(establishingForRender, references).characters, alignedShot.characters, references)) {
-                pushReferenceUrl(establishingForRender.imageUrl);
-                contextPromptBits.push('One reference image is the establishing wide shot of this scene: keep where everyone stands, sits or kneels, their postures, the crowd and the light consistent with it, but frame this shot as described');
+                pushReferenceUrl(establishingForRender.imageUrl, {
+                    label: `Shot ${formatShotLabel(establishingForRender)} (establishing wide)`,
+                    purpose: 'Scene geography: positions, postures, crowd, light',
+                    source: 'the scene\'s establishing shot',
+                });
+                contextPromptBits.push({ text: 'One reference image is the establishing wide shot of this scene: keep where everyone stands, sits or kneels, their postures, the crowd and the light consistent with it, but frame this shot as described', url: establishingForRender.imageUrl });
             }
             const shotEnvironmentRef = alignedShot.environment
                 ? references.find((r) => r.type === 'environment' && r.imageUrl && matchesRefName(r.name, alignedShot.environment || ''))
                 : undefined;
             // Image models follow the text over the image: say what the turned view shows.
             const locationViewText = shotEnvironmentRef ? describeLocationView(shotEnvironmentRef.name, pickReferenceAngleForYaw(shotEnvironmentRef, shot.cameraYaw)) : '';
-            if (locationViewText) contextPromptBits.push(locationViewText);
+            if (locationViewText) contextPromptBits.push({ text: locationViewText, url: pickReferenceImageForYaw(shotEnvironmentRef!, shot.cameraYaw) || undefined });
 
-            const tagBuckets: Record<string, string[]> = {
+            const tagBuckets: Record<string, Array<{ text: string; url?: string }>> = {
                 lighting: [],
                 wardrobe: [],
                 props: [],
                 other: [],
             };
             if (wardrobeLabels.length > 0) {
-                tagBuckets.wardrobe.push(...wardrobeLabels);
+                tagBuckets.wardrobe.push(...wardrobeLabels.map((text) => ({ text })));
             }
 
             const formatContextLabel = (ref: { name: string; purpose: string }) => {
@@ -12188,28 +12251,24 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const purpose = ref.purpose?.trim();
                 return purpose ? `${name} - ${purpose}` : name;
             };
+            const geminiSuggestedIds = new Set(geminiContextReferences.map((ref) => ref.id));
+            const ownContextIds = new Set((shot.contextReferences || []).map((ref) => ref.id));
 
             for (const ref of contextReferences) {
                 const tag = ref.tag || 'other';
-                if (!tagBuckets[tag]) tagBuckets.other = tagBuckets.other || [];
-                tagBuckets[tag]?.push(formatContextLabel(ref));
                 // The shot's own location always comes in as the view for its camera yaw, never its default view again.
                 const isShotEnvironment = shotEnvironmentRef && (matchesRefName(shotEnvironmentRef.name, ref.name || '') || ref.imageUrl === shotEnvironmentRef.imageUrl);
-                if (isShotEnvironment) {
-                    pushReferenceUrl(pickReferenceImageForYaw(shotEnvironmentRef, shot.cameraYaw));
-                } else if (ref.imageUrl) {
-                    pushReferenceUrl(ref.imageUrl);
-                } else if (ref.name) {
-                    pushReferenceUrl(references.find(r => r.imageUrl && matchesRefName(r.name, ref.name))?.imageUrl);
-                }
+                const url = isShotEnvironment
+                    ? pickReferenceImageForYaw(shotEnvironmentRef, shot.cameraYaw)
+                    : ref.imageUrl || (ref.name ? references.find(r => r.imageUrl && matchesRefName(r.name, ref.name))?.imageUrl : undefined);
+                const suggested = geminiSuggestedIds.has(ref.id) && !ownContextIds.has(ref.id);
+                pushReferenceUrl(url, {
+                    label: ref.name?.trim() || 'Reference',
+                    purpose: ref.purpose?.trim() || 'Context',
+                    source: suggested ? 'suggested by Gemini context memory' : ownContextIds.has(ref.id) ? 'the shot\'s Context References' : 'Concept match',
+                });
+                (tagBuckets[tag] || tagBuckets.other).push({ text: formatContextLabel(ref), url: url || undefined });
             }
-            const contextImages = (await Promise.all(orderedReferenceUrls.map(async (url) => {
-                try {
-                    return await getBase64FromUrl(url);
-                } catch {
-                    return null;
-                }
-            }))).filter(Boolean) as { base64: string; mimeType: string }[];
 
             const tagOrder: Array<'lighting' | 'wardrobe' | 'props' | 'other'> = ['lighting', 'wardrobe', 'props', 'other'];
             const tagLabels: Record<'lighting' | 'wardrobe' | 'props' | 'other', string> = {
@@ -12221,14 +12280,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             for (const tag of tagOrder) {
                 const items = tagBuckets[tag];
                 if (items && items.length > 0) {
-                    contextPromptBits.push(`${tagLabels[tag]}: ${items.join('; ')}.`);
+                    contextPromptBits.push({ label: tagLabels[tag], entries: items });
                 }
             }
 
             let poseData: { base64: string; mimeType: string } | undefined;
             if (shot.openPoseReferenceUrl) {
                 poseData = await getBase64FromUrl(shot.openPoseReferenceUrl);
-                contextPromptBits.push('Match the pose from the provided OpenPose map for body position and limb angles.');
+                contextPromptBits.push({ text: 'Match the pose from the provided OpenPose map for body position and limb angles.' });
             }
 
             let sketchData: { base64: string; mimeType: string } | undefined;
@@ -12259,6 +12318,123 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ? `visual triggers: ${shot.visualTriggers.join(', ')}`
                 : '';
             const basePrompt = shot.continuityRefinedPrompt?.trim() || shot.prompt || shot.description || '';
+            const buildStoryboardPrompt = (promptCore: string, excluded: readonly string[] = []) => composeStoryboardPrompt([
+                stylePrompt,
+                promptCore,
+                shotTypePrompt,
+                lightingPrompt,
+                directorAngleHint,
+                cameraLensPrompt,
+                aspectRatioHint,
+                angleHint,
+                visualTriggerHint,
+            ], contextPromptBits, excluded);
+            // A prompt saved by an earlier self-refine pass is sent as it was saved.
+            const firstPromptFor = (excluded: readonly string[]) => shot.continuityRefinedPrompt?.trim() || buildStoryboardPrompt(basePrompt, excluded);
+            // The models are told about references by count, as in the render below.
+            const referenceCountFor = (sentReferences: number) => sentReferences + (poseData && sketchData ? 1 : 0);
+            // Auto's pick is made once, shown in the review and used for every pass (#33).
+            const pinnedModel: ReferenceImageModel = opts.carried ? opts.carried.model : referenceImageModel === 'auto'
+                ? pickAutoReferenceModel({ prompt: firstPromptFor([]), hasReferences: orderedReferenceUrls.length > 0 || Boolean(poseData || sketchData) })
+                : referenceImageModel;
+            const pinnedModelLabel = REFERENCE_MODEL_LABELS[pinnedModel] || pinnedModel;
+            if (referenceImageModel === 'auto') console.info(`Auto model: ${pinnedModel}`);
+            const shapeFor = (rawPrompt: string, sentReferences: number) => adaptPromptForModel(pinnedModel, rawPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: referenceCountFor(sentReferences) > 0 });
+            const selfRefineAvailable = !opts.carried
+                && useStoryboardContinuityAutoRefine
+                && useGeminiContextMemory
+                && isGeminiEmbedding2Configured();
+
+            // The images in send order: pose map, sketch, then references (Midjourney: its own picks).
+            const compositionItems: FilmingReviewImage[] = [
+                ...(poseData && shot.openPoseReferenceUrl ? [{ url: shot.openPoseReferenceUrl, label: 'Pose map', purpose: 'Body position and limb angles', kind: 'composition' as const }] : []),
+                ...(sketchData && shot.sketchUrl ? [{ url: shot.sketchUrl, label: 'Sketch', purpose: 'Composition', kind: 'composition' as const }] : []),
+            ];
+            const midjourneyCandidates = pinnedModel === 'midjourney'
+                ? [
+                    ...activeRefs.filter((ref) => ref.imageUrl).map((ref) => ({ url: ref.imageUrl!, kind: 'reference' as const, label: ref.name, purpose: ref.type === 'character' ? 'Omni reference (character)' : 'Image prompt', source: 'Concept', role: (ref.type === 'character' ? 'character' : 'image') as MidjourneyReference['role'] })),
+                    ...midjourneyStyleRefs().map((ref) => ({ url: ref.url, kind: 'reference' as const, label: (ref.name || 'Style').replace(/\.png$/, ''), purpose: 'Style reference', source: 'Midjourney style references (moodboard)', role: ref.role })),
+                ].filter((item, index, list) => list.findIndex((other) => other.url === item.url) === index)
+                : null;
+            const reviewReferences: FilmingReviewImage[] = midjourneyCandidates
+                ? midjourneyCandidates.map(({ role: _role, ...item }) => item)
+                : orderedReferenceUrls.map((url) => ({ url, kind: 'reference' as const, ...(referenceMeta.get(url) || { label: 'Reference', purpose: 'Reference' }) }));
+            const suffixFor = (kind: StoryboardSuffixKind, referenceCount: number) => storyboardPromptSuffix(kind, { inputCount: compositionItems.length + referenceCount, hasComposition: compositionItems.length > 0, poseMap: Boolean(poseData) });
+            // Exactly what the model branch below sends: which images, and the text with its suffix.
+            // Draw Things: asked once, so the review, the render and the record agree on what it gets.
+            const drawThingsEdit = pinnedModel === 'draw-things' && !(poseData || sketchData)
+                ? isDrawThingsEditModel((await probeDrawThings()).model)
+                : false;
+            const planFor = (excluded: readonly string[]) => storyboardSentInputs(pinnedModel, [...compositionItems, ...reviewReferences.filter((image) => !excluded.includes(image.url))], compositionItems.length, { drawThingsEdit });
+            const textFor = (excluded: readonly string[]) => {
+                const kept = keptReferenceUrls(orderedReferenceUrls, excluded).length;
+                return shapeFor(firstPromptFor(excluded), kept) + suffixFor(planFor(excluded).suffix, kept);
+            };
+
+            let excludedUrls: string[] = opts.carried ? [...opts.carried.excludedUrls] : [];
+            let exactText: string | null = null;
+            if (opts.review && !opts.carried && !skipImageReview) {
+                const plan = planFor([]);
+                const images: FilmingReviewImage[] = [...compositionItems, ...reviewReferences];
+                const suggestedCount = reviewReferences.filter((image) => /suggested by Gemini/.test(image.source || '')).length;
+                const request: FilmingReviewRequest = {
+                    variant: 'image',
+                    output: `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, plan.sent.length > 0)} · 1 image`,
+                    outputFor: (excluded) => `${effectiveAspectRatio} · ${storyboardOutputSize(pinnedModel, imageSize, planFor(excluded).sent.length > 0)} · 1 image`,
+                    shotLabel: formatShotLabel(shot),
+                    requestedModel: referenceImageModel,
+                    model: pinnedModel,
+                    modelLabel: pinnedModelLabel,
+                    durationSeconds: 0,
+                    prompt: textFor([]),
+                    promptFor: textFor,
+                    sentFor: (excluded) => planFor(excluded).sent.map((image) => image.url),
+                    images,
+                    motionReferences: [],
+                    boundElements: [],
+                    extraPasses: selfRefineAvailable ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
+                    costPerTake: null,
+                    notes: [
+                        plan.limitNote || '',
+                        // Fixed text the app adds between the images (generateImageWithReferences).
+                        isGeminiStoryboardModel(pinnedModel) && plan.sent.length > 0 ? 'Gemini also reads two fixed labels before the images: "Use the following image as a strict Composition Reference (Sketch)…" (with a sketch or pose map) and "Use the following images as Style/Character/Environment/Product References:".' : '',
+                        pinnedModel === 'midjourney' ? 'If Midjourney blocks the text, Gemini softens it and it is sent again (up to 2 more times); an edited text is never changed, the block is reported instead. The record keeps the text Midjourney received.' : '',
+                        suggestedCount > 0 ? `${suggestedCount} reference${suggestedCount === 1 ? ' was' : 's were'} suggested by Gemini (marked "suggested"). Untick any you don't want; nothing is saved to the shot unless you generate.` : '',
+                        geminiHelpersRan ? 'Gemini already checked this shot to make these suggestions (small text and embedding calls on your Gemini key).' : '',
+                        shot.continuityRefinedPrompt?.trim() ? 'This shot has a prompt saved by an earlier continuity self-refine; it is used as saved, so unticking a reference does not change the text.' : '',
+                        selfRefineAvailable ? `Continuity self-refine is on: after this image, Gemini reviews it and may generate up to ${STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} more paid images, and a reverse view of the location plus one more image (with these choices, without self-refine) when it finds the camera on the wrong side (Storyboard → Self-refine storyboard continuity).` : '',
+                    ].filter(Boolean),
+                };
+                // Another project opened while Gemini prepared the suggestions: no panel, nothing sent.
+                if (!sameProject()) {
+                    return { status: 'cancelled' };
+                }
+                const decision = await askFilmingReview(request);
+                if (!decision.approved || !sameProject()) {
+                    stopGenerating();
+                    return { status: 'cancelled' };
+                }
+                if (decision.dontAskAgain) setSkipImageReview(true);
+                excludedUrls = excludableUrls(request, decision.excludedUrls);
+                exactText = reviewPromptOverride(request, decision);
+            }
+            const sentReferenceUrls = keptReferenceUrls(orderedReferenceUrls, excludedUrls);
+            const loadedReferences = (await Promise.all(sentReferenceUrls.map(async (url) => {
+                try {
+                    return { url, data: await getBase64FromUrl(url) };
+                } catch {
+                    return null;
+                }
+            }))).filter(Boolean) as Array<{ url: string; data: { base64: string; mimeType: string } }>;
+            // A reference the approved plan sends could not be loaded: stop rather than send a different
+            // set (another image would move up into the model's limit; #33).
+            const approvedSent = new Set(planFor(excludedUrls).sent.map((image) => image.url));
+            const failedUrls = sentReferenceUrls.filter((url) => !loadedReferences.some((entry) => entry.url === url) && approvedSent.has(url));
+            if (failedUrls.length > 0) {
+                const names = failedUrls.map((url) => referenceMeta.get(url)?.label || 'a reference').join(', ');
+                throw new Error(`Could not load ${names}. Nothing was sent; untick it in the review or fix the image, then generate again.`);
+            }
+            const contextImages = loadedReferences.map((entry) => entry.data);
             const referenceImages = contextImages;
             const compositionData = poseData || sketchData;
             const supplementalReferences = poseData && sketchData
@@ -12271,69 +12447,44 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 : undefined;
             const currentWardrobeLabels = getOutfitLabelsForShot({ ...alignedShot, outfitSelections });
             const previousWardrobeLabels = previousShot ? getOutfitLabelsForShot(previousShot) : [];
-            const shouldAutoRefineStoryboardContinuity = useStoryboardContinuityAutoRefine
-                && useGeminiContextMemory
-                && isGeminiEmbedding2Configured();
+            // An edited text is sent once as written, without self-refine (as in Filming).
+            const shouldAutoRefineStoryboardContinuity = selfRefineAvailable && !exactText;
+            // What this render sends (the per-model plan over the images that loaded), for the record.
+            const loadedUrls = new Set(loadedReferences.map((entry) => entry.url));
+            const renderPlan = storyboardSentInputs(
+                pinnedModel,
+                [...compositionItems, ...reviewReferences.filter((image) => !excludedUrls.includes(image.url) && (midjourneyCandidates ? true : loadedUrls.has(image.url)))],
+                compositionItems.length,
+                { drawThingsEdit },
+            );
+            const sentImagesForRecord: FilmingReviewImage[] = renderPlan.sent;
 
-            const buildStoryboardPrompt = (promptCore: string) => [
-                stylePrompt,
-                promptCore,
-                shotTypePrompt,
-                lightingPrompt,
-                directorAngleHint,
-                cameraLensPrompt,
-                aspectRatioHint,
-                angleHint,
-                visualTriggerHint,
-                ...contextPromptBits,
-            ].filter(Boolean).join('. ');
-            const originalStoryboardPrompt = buildStoryboardPrompt(shot.prompt || shot.description || '');
-
-            const renderStoryboardAttempt = async (rawPrompt: string) => {
-                const activeReferenceModel = referenceImageModel === 'auto'
-                    ? pickAutoReferenceModel({ prompt: rawPrompt, hasReferences: gptInputs.length > 0 })
-                    : referenceImageModel;
-                if (referenceImageModel === 'auto') console.info(`Auto model: ${activeReferenceModel}`);
+            const renderStoryboardAttempt = async (rawPrompt: string, exact = false) => {
+                const activeReferenceModel = pinnedModel;
                 // Follows the model Auto picked, not the 'auto' setting.
                 const modelToUse = activeReferenceModel === 'gemini-pro' ? 'gemini-3-pro-image' : 'gemini-3.1-flash-image';
-                const fullPrompt = adaptPromptForModel(activeReferenceModel, rawPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: supplementalReferences.length > 0 });
+                const fullPrompt = exact ? rawPrompt : shapeFor(rawPrompt, loadedReferences.length);
                 const seedreamInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
-                const seedreamPrompt = compositionData
-                    ? `${fullPrompt}\n\nUse the first input image as a strict composition reference${poseData ? ' (OpenPose pose map)' : ''}. Use remaining images as style/character/environment references.`
-                    : supplementalReferences.length
-                        ? `${fullPrompt}\n\nUse the input images as style/character/environment references.`
-                        : fullPrompt;
-                const qwenCompositionHint = compositionData
-                    ? `Use the first input image as a strict composition reference${poseData ? ' (OpenPose pose map)' : ''}. `
-                    : '';
+                // The suffix each edit model gets (storyboardPromptSuffix); an edited text is sent as written.
+                const withSuffix = (kind: StoryboardSuffixKind) => (exact ? rawPrompt : fullPrompt + suffixFor(kind, loadedReferences.length));
+                const seedreamPrompt = withSuffix('seedream');
                 const wanInputs = qwenInputs.slice(0, 4);
-                const wanPrompt = wanInputs.length
-                    ? `${fullPrompt}\n\n${qwenCompositionHint}Use the input images as references for composition, identity, wardrobe, and environment continuity.`
-                    : fullPrompt;
-                const qwenPrompt = qwenInputs.length
-                    ? `${fullPrompt}\n\n${qwenCompositionHint}Use the input images as context references.`
-                    : fullPrompt;
-                const fireRedPrompt = qwenInputs.length
-                    ? `${fullPrompt}\n\n${qwenCompositionHint}Use the input images as references and preserve character identity, wardrobe, environment, and scene continuity.`
-                    : fullPrompt;
-                const qwen2512Prompt = qwenInputs.length
-                    ? `${fullPrompt}\n\n${qwenCompositionHint}Use the input image as a reference.`
-                    : fullPrompt;
-                const gptImage2Prompt = qwenInputs.length
-                    ? `${fullPrompt}\n\n${qwenCompositionHint}Use the input images as references for composition, identity, wardrobe, environment, and scene continuity.`
-                    : fullPrompt;
+                const wanPrompt = withSuffix('wan');
+                const qwenPrompt = withSuffix('qwen');
+                const fireRedPrompt = withSuffix('fireRed');
+                const qwen2512Prompt = withSuffix('qwen2512');
+                const gptImage2Prompt = withSuffix('gpt');
 
                 let imageMedia: MediaItem;
                 if (activeReferenceModel === 'midjourney') {
                     // Characters become the omni reference, environments/products image prompts, the moodboard a style ref.
-                    const mjRefs: MidjourneyReference[] = [];
-                    activeRefs.forEach((ref) => {
-                        if (!ref.imageUrl) return;
-                        mjRefs.push({ url: ref.imageUrl, name: `${ref.name}.png`, role: ref.type === 'character' ? 'character' : 'image' });
-                    });
-                    mjRefs.push(...midjourneyStyleRefs());
+                    // The references shown in the review, without the unticked ones (#33).
+                    const mjRefs: MidjourneyReference[] = (midjourneyCandidates || [])
+                        .filter((item) => !excludedUrls.includes(item.url))
+                        .map((item) => ({ url: item.url, name: `${item.label}.png`, role: item.role }));
                     if (compositionData) mjRefs.unshift({ url: `data:${compositionData.mimeType};base64,${compositionData.base64}`, name: 'composition.png', role: 'image' });
-                    const images = await generateImagesWithMidjourney(fullPrompt, { aspectRatio: effectiveAspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams });
+                    // An approved edited text is never softened and re-sent after a moderation block (#33).
+                    const images = await generateImagesWithMidjourney(fullPrompt, { aspectRatio: effectiveAspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: exact });
                     if (!images.length) throw new Error('Midjourney returned no images.');
                     imageMedia = images[0];
                 } else if (activeReferenceModel === 'qwen-2512') {
@@ -12475,8 +12626,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     let localInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
                     let asReference = false;
                     if (activeReferenceModel === 'draw-things') {
-                        const loaded = compositionData ? undefined : (await probeDrawThings()).model;
-                        asReference = !compositionData && supplementalReferences.length > 0 && isDrawThingsEditModel(loaded);
+                        asReference = !compositionData && supplementalReferences.length > 0 && drawThingsEdit;
                         localInputs = compositionData ? [compositionData] : asReference ? supplementalReferences.slice(0, 1) : [];
                     }
                     imageMedia = await generateWithLocalImageModel(activeReferenceModel, asReference ? gptImage2Prompt : fullPrompt, modelAspectRatio, localInputs, { asReference });
@@ -12527,7 +12677,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
 
                 return {
-                    promptText: fullPrompt,
+                    // The text the model read: the shaped prompt with its suffix, or the edited text as written.
+                    promptText: withSuffix(renderPlan.suffix),
+                    // Midjourney reports its full text (parameters, and a softened text after a block).
+                    recordText: activeReferenceModel === 'midjourney' && imageMedia.prompt ? imageMedia.prompt : undefined,
                     image: await applyCinemascopeCrop(imageMedia, effectiveAspectRatio),
                 };
             };
@@ -12554,6 +12707,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         silent: true,
                         nextShots,
                         mode: 'storyboard',
+                        excludedUrls,
                     });
                     return result.shotReviews?.[0]?.review || null;
                 } catch (reviewError) {
@@ -12564,19 +12718,28 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             const attemptResults: Array<{
                 promptText: string;
+                /** What the provider reports it sent, when it differs from promptText. */
+                recordText?: string;
+                /** The text before per-model shaping (a self-refine pass writes this). */
+                rawPrompt: string;
                 image: MediaItem;
                 review: ShotContinuityReview | null;
                 refinementSummary?: string;
             }> = [];
 
-            let promptText = shot.continuityRefinedPrompt?.trim() || buildStoryboardPrompt(basePrompt);
+            // Another project opened while the references loaded (or before the agent's call): nothing is sent.
+            if (!sameProject()) return { status: 'cancelled' };
+            let promptText = exactText ?? firstPromptFor(excludedUrls);
             let bestAttemptIndex = -1;
             const totalAttempts = shouldAutoRefineStoryboardContinuity ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1;
 
             for (let attempt = 1; attempt <= totalAttempts; attempt += 1) {
-                const rendered = await renderStoryboardAttempt(promptText);
-                const review = await reviewStoryboardAttempt(rendered.image.url, rendered.promptText);
-                attemptResults.push({ ...rendered, review });
+                // No further paid pass once another project is open (#33).
+                if (attempt > 1 && !sameProject()) break;
+                const rendered = await renderStoryboardAttempt(promptText, attempt === 1 && exactText !== null);
+                // No Gemini review or rewrite for a render that finished after a project switch (#33).
+                const review = sameProject() ? await reviewStoryboardAttempt(rendered.image.url, rendered.promptText) : null;
+                attemptResults.push({ ...rendered, rawPrompt: promptText, review });
 
                 const currentIndex = attemptResults.length - 1;
                 const currentScore = review?.score ?? -1;
@@ -12593,13 +12756,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 // exists, point the shot at it and re-render once this render has finished.
                 if (review.reverseAngle && alignedShot.environment && shot.cameraYaw !== review.reverseAngle.yaw) {
                     const environmentRef = references.find((ref) => ref.type === 'environment' && matchesRefName(ref.name, alignedShot.environment || ''));
-                    if (environmentRef?.imageUrl) {
+                    // An unticked location is not used to make a reverse view (#33).
+                    const locationUnticked = Boolean(environmentRef) && [environmentRef!.imageUrl, ...(environmentRef!.multiAngleMeta || []).map((angle) => angle.url)]
+                        .some((url) => Boolean(url) && excludedUrls.includes(url!));
+                    // Another project is open: nothing is queued for it (#33).
+                    if (environmentRef?.imageUrl && !locationUnticked && filmingReviewScope.current === reviewScopeAtStart) {
                         const yaw = review.reverseAngle.yaw;
                         try {
                             const hasView = (environmentRef.multiAngleMeta || []).some((angle) => angle.url && typeof angle.yaw === 'number' && yawDistance(angle.yaw, yaw) <= 45);
-                            if (!hasView) await generateReferenceAngleForYaw(environmentRef, yaw, review.reverseAngle.reason);
+                            if (!hasView) await generateReferenceAngleForYaw(environmentRef, yaw, review.reverseAngle.reason, { stillCurrent: sameProject });
+                            // The view took a while: no shot of another project is turned (#33).
+                            if (!sameProject()) break;
                             setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? { ...entry, cameraYaw: yaw } : entry)));
-                            pendingReverseRendersRef.current.add(shotNumber);
+                            pendingReverseRendersRef.current.set(shotNumber, { excludedUrls, model: pinnedModel, scope: reviewScopeAtStart });
                             attemptResults[currentIndex].refinementSummary = `Reverse angle (${yaw}°) of ${environmentRef.name}${hasView ? '' : ' generated'}; re-rendering.`;
                             break;
                         } catch (angleError) {
@@ -12608,6 +12777,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     }
                 }
 
+                if (!sameProject()) break;
                 try {
                     const refinement = await refineStoryboardPromptForContinuity({
                         script: storyBible.script,
@@ -12662,6 +12832,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     ? `Continuity Auto-Refine: completed ${attemptResults.length} passes without a review score.`
                     : '';
 
+            // Finished after another project was opened: never written onto a shot or into the Library
+            // of the project now open (as App does for late paid work), only reported (#33).
+            if (!sameProject()) {
+                console.warn(`[storyboard] shot ${shotNumber}: ${attemptResults.length} image(s) finished after another project was opened; not added.`, attemptResults.map(({ image }) => image.url));
+                pushUiStatus(`A storyboard image of the project you left (shot ${formatShotLabel(shot)}) finished after the switch: it was not added to this project.`);
+                return { status: 'cancelled' };
+            }
+
             setShotPrompts(prev => prev.map(s => {
                 if (s.shot !== shotNumber) return s;
                 const nextVersions = buildVersionList(s.imageVersions, s.imageUrl);
@@ -12670,23 +12848,40 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         nextVersions.push(url);
                     }
                 });
-                const nextPrompt = bestAttempt.promptText !== originalStoryboardPrompt
-                    ? bestAttempt.promptText
-                    : undefined;
+                // Saved only when a self-refine pass wrote the image's prompt (#33): the shaped text of a
+                // plain render, a review edit or a render without some references must not stick.
+                const nextPrompt = bestAttemptIndex > 0 ? bestAttempt.rawPrompt : s.continuityRefinedPrompt;
                 const nextNotes = bestAttempt.review
                     ? upsertGeminiContinuityReviewNote(
                         s.analysisNotes,
                         `Gemini Continuity Review (${bestAttempt.review.model || 'gemini'}): ${bestAttempt.review.summary}`,
                     )
                     : (s.analysisNotes || []).filter((entry) => !entry.startsWith('Gemini Continuity Review'));
+                // What each image sent (#33); Gemini's suggestions are not saved into the shot's own
+                // Context References, and the previous-shot choice is saved only when it was offered.
+                const previousChoice = previousShotChoice(previousShot?.imageUrl, previousShotOffered, excludedUrls);
+                const records = attemptResults.map((entry, index): [string, FilmingTakeRecord] => [entry.image.url, filmingTakeRecord({
+                    variant: 'image',
+                    at: new Date().toISOString(),
+                    model: pinnedModel,
+                    modelLabel: pinnedModelLabel,
+                    durationSeconds: 0,
+                    prompt: entry.recordText || entry.promptText,
+                    basePrompt: shot.prompt || '',
+                    pass: index + 1,
+                    ...(index === 0 && exactText !== null ? { exactText: true } : {}),
+                    images: sentImagesForRecord,
+                })]);
                 return {
                     ...s,
                     imageUrl: bestAttempt.image.url,
                     imageVersions: nextVersions,
                     selectedVersionIndex: nextVersions.indexOf(bestAttempt.image.url),
-                    generatedBy: referenceModelLabel,
+                    generatedBy: pinnedModelLabel,
+                    imageRecords: withTakeRecords(s.imageRecords, records, nextVersions),
+                    ...(outfitSelectionResult.changed ? { outfitSelections } : {}),
                     isGenerating: false,
-                    contextReferences,
+                    ...(previousChoice !== undefined ? { usePreviousShotContext: previousChoice, previousShotContextReason: previousShotReason } : {}),
                     continuityRefinedPrompt: nextPrompt,
                     continuityRefinementSummary: refinementSummary || undefined,
                     continuityRefinementPasses: attemptResults.length,
@@ -12704,9 +12899,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     pushUiStatus(`Shot ${formatShotLabel(shot)} ran ${attemptResults.length} continuity refinement passes.`);
                 }
             }
+            return { status: 'generated' };
         } catch (e) {
             console.error(e);
-            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: false } : s));
+            stopGenerating();
             const msg = e instanceof Error ? e.message : String(e);
             if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
                 handleError(e);
@@ -12715,6 +12911,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             } else {
                 setError(`Failed to generate shot: ${msg}. Try removing complex references or sketching simpler composition.`);
             }
+            return { status: 'failed', error: msg };
         }
     };
 
@@ -12762,7 +12959,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
-    const handleGenerateAllShotImages = async (shots?: ShotPrompt[]) => {
+    const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { review?: boolean } = {}) => {
         const sourceShots = shots ?? shotPrompts;
         if (sourceShots.length === 0) {
             const message = 'No shots match the selected director persona.';
@@ -12776,25 +12973,47 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return { generatedCount: 0, error: message };
         }
 
+        // A user's click: one summary of every shot before anything is sent (#33), also after "Don't
+        // ask again" (that skips the single-image review only). Agents skip it.
+        const batchScope = filmingReviewScope.current;
+        if (opts.review) {
+            const modelLabel = referenceImageModel === 'auto' ? 'Auto (picked per shot)' : (REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel);
+            const selfRefine = useStoryboardContinuityAutoRefine && useGeminiContextMemory && isGeminiEmbedding2Configured();
+            const approved = await askFilmingBatchReview(storyboardBatchSummary(
+                shotsToGenerate.map((shot) => ({ shotLabel: `Shot ${formatShotLabel(shot)}`, modelLabel })),
+                selfRefine ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
+                useGeminiContextMemory && isGeminiEmbedding2Configured(),
+            ), 'image');
+            if (!approved || filmingReviewScope.current !== batchScope) return { generatedCount: 0, error: 'Cancelled in the review.' };
+        }
         // Cards show their own spinners; no hub-wide overlay, so the rest of the app stays usable.
         // Midjourney renders several jobs at once (Settings → Midjourney → parallel jobs); API models get two lanes.
         const parallel = referenceImageModel === 'midjourney' ? getMidjourneyConcurrency() : 2;
-        let generatedCount = 0;
+        const outcomes: StoryboardImageOutcome[] = [];
         const pending = [...shotsToGenerate];
         const worker = async () => {
             while (pending.length > 0) {
+                // Another project opened: the rest of the batch is not sent (#33).
+                if (filmingReviewScope.current !== batchScope || isProjectSessionCurrent?.() === false) return;
                 const shot = pending.shift();
                 if (!shot) return;
-                try {
-                    await handleGenerateShotImage(shot.shot);
-                    generatedCount += 1;
-                } catch (e) {
-                    console.error(`Failed to generate shot ${shot.shot}`, e);
-                }
+                // Checked right before each shot: one given an image or started meanwhile (an agent, a
+                // click while the summary was open) is not paid for twice (#33).
+                const latest = latestShotsRef.current.find((entry) => entry.shot === shot.shot);
+                if (!latest || latest.imageUrl || latest.isGenerating) continue;
+                outcomes.push(await handleGenerateShotImage(shot.shot));
             }
         };
         await Promise.all(Array.from({ length: Math.min(parallel, pending.length) }, () => worker()));
-        return { generatedCount };
+        // Failed shots are not counted as generated (#33).
+        const { generated, failed } = countGenerated(outcomes);
+        if (failed > 0) {
+            const firstError = outcomes.find((outcome) => outcome.status === 'failed');
+            const message = `${generated} of ${shotsToGenerate.length} images generated; ${failed} failed${firstError && firstError.status === 'failed' ? ` (first: ${firstError.error})` : ''}.`;
+            setError(message);
+            return { generatedCount: generated, error: message };
+        }
+        return { generatedCount: generated };
     };
 
     const applyCameraLensToAllShots = () => {
@@ -14970,12 +15189,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     // Shots whose review asked for a reverse angle re-render once their current render is done.
     useEffect(() => {
-        for (const shotNumber of [...pendingReverseRendersRef.current]) {
+        for (const [shotNumber, carried] of [...pendingReverseRendersRef.current]) {
             const entry = shotPrompts.find((item) => item.shot === shotNumber);
-            if (!entry) { pendingReverseRendersRef.current.delete(shotNumber); continue; }
+            // Queued in another project (or the shot is gone): dropped, never rendered here (#33).
+            if (!entry || carried.scope !== filmingReviewScope.current) { pendingReverseRendersRef.current.delete(shotNumber); continue; }
             if (entry.isGenerating) continue;
             pendingReverseRendersRef.current.delete(shotNumber);
-            void handleGenerateShotImage(shotNumber);
+            // One image with what was approved; no self-refine, so it never queues another.
+            void handleGenerateShotImage(shotNumber, { carried });
         }
     }, [shotPrompts]);
     const storyboardOptionsRef = useRef({ autoRefine: useStoryboardContinuityAutoRefine });
@@ -19386,7 +19607,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         )}
                                         {shotPrompts.length > 0 && canGenerateStoryboard && storyboardVisibleShots.length > 0 && (
                                             <button
-                                                onClick={() => handleGenerateAllShotImages(storyboardVisibleShots)}
+                                                onClick={() => handleGenerateAllShotImages(storyboardVisibleShots, { review: true })}
                                                 className="app-button app-primary"
                                             >
                                                 <MagicWandIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Generate scene ${effectiveSceneNumber}` : 'Generate All Shots'}
@@ -19607,7 +19828,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     disabled={!isGeminiEmbedding2Configured() || !useGeminiContextMemory}
                                                     className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
                                                 />
-                                                Self-refine storyboard continuity
+                                                Self-refine storyboard continuity (up to {STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} extra paid images)
+                                            </label>
+                                            <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before each Generate: the model, the final text, the references (untick any) and the paid images it may cost">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={!skipImageReview}
+                                                    onChange={(e) => setSkipImageReview(!e.target.checked)}
+                                                    data-testid="storyboard.review-before-generate"
+                                                    className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
+                                                />
+                                                Review before generating
                                             </label>
                                             <button
                                                 type="button"
@@ -20032,7 +20263,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                 shotLabel={formatShotLabel(shot)}
                                                                 hasImage={Boolean(shot.imageUrl)}
                                                                 busy={shot.isGenerating}
-                                                                onGenerate={canGenerateStoryboard ? () => handleGenerateShotImage(shot.shot) : undefined}
+                                                                onGenerate={canGenerateStoryboard ? () => { void handleGenerateShotImage(shot.shot, { review: true }); } : undefined}
                                                                 onUpload={() => document.getElementById(shotUploadId)?.click()}
                                                                 onLibrary={() => openLibraryPicker({ kind: 'shot', shot: shot.shot })}
                                                                 icons={{
@@ -20075,6 +20306,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         ];
                                                                     })(),
                                                                 ]}
+                                                            />
+                                                        )}
+                                                        {/* What the shown image sent (#33). */}
+                                                        {!shot.isSketching && (
+                                                            <TakeSentDetails
+                                                                record={takeRecordFor(shot.imageRecords, shot.imageUrl)}
+                                                                currentPrompt={shot.prompt || ''}
+                                                                testId={`shot-image-sent-${shot.shot}`}
+                                                                onReuse={(text) => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
+                                                                    ...s,
+                                                                    prompt: text,
+                                                                    continuityRefinedPrompt: undefined,
+                                                                    continuityRefinementSummary: undefined,
+                                                                    continuityRefinementPasses: undefined,
+                                                                    continuityReview: undefined,
+                                                                } : s))}
                                                             />
                                                         )}
 
@@ -22635,7 +22882,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 />
             )}
             {filmingReview && <FilmingReviewPanel key={filmingReview.key} request={filmingReview.request} onDecide={filmingReview.resolve} />}
-            {filmingBatchReview && <FilmingBatchReviewPanel key={filmingBatchReview.key} summary={filmingBatchReview.summary} onDecide={filmingBatchReview.resolve} />}
+            {filmingBatchReview && <FilmingBatchReviewPanel key={filmingBatchReview.key} summary={filmingBatchReview.summary} onDecide={filmingBatchReview.resolve} variant={filmingBatchReview.variant} />}
         </div>
     );
 };

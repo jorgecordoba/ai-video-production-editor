@@ -167,3 +167,29 @@ test('a request whose turn came just before cancelAll does not open after reopen
   assert.equal(await second, 'cancelled');
   assert.deepEqual(opened, ['A']);
 });
+
+test('a storyboard image record keeps its variant and composition images across save and load (#33)', () => {
+  const record = filmingTakeRecord({
+    variant: 'image',
+    at: '2026-12-15T10:00:00.000Z',
+    model: 'nano-3',
+    modelLabel: 'Nano Banana 3',
+    durationSeconds: 0,
+    prompt: 'noir. A woman at a window',
+    basePrompt: 'A woman at a window',
+    pass: 1,
+    images: [
+      { url: 'data:image/png;base64,AAA', label: 'Sketch', purpose: 'Composition', kind: 'composition' },
+      { url: 'file:///p/ana.png', label: 'Ana', purpose: 'Identity', kind: 'reference', source: 'Concept' },
+    ],
+  });
+  assert.deepEqual(record.images, [
+    { label: 'Sketch', purpose: 'Composition', kind: 'composition' },
+    { label: 'Ana', purpose: 'Identity', kind: 'reference' },
+  ]);
+  const saved = takeRecordsForSave({ 'blob:new-image': record }, new Map([['blob:new-image', 'media/storyboard/shot_1_v2.png']]));
+  assert.deepEqual(Object.keys(saved || {}), ['project-file:media/storyboard/shot_1_v2.png']);
+  const loaded = takeRecordsFromSave(JSON.parse(JSON.stringify(saved)), (path) => `file:///p/${path}`);
+  assert.deepEqual(loaded, { 'file:///p/media/storyboard/shot_1_v2.png': record });
+  assert.equal(sanitizeTakeRecord({ ...record, variant: 'other' })?.variant, undefined);
+});

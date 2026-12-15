@@ -185,6 +185,8 @@ export const generateImagesWithMidjourney = async (
     styleWeight?: number;
     /** Overrides the agent's built-in defaults ("--v 8.2 --style raw"). */
     defaultParams?: string;
+    /** Send the prompt as written: a moderation block is reported, not retried with a softened text. */
+    keepPrompt?: boolean;
   } = {},
 ): Promise<MediaItem[]> => {
   assertProviderOn('midjourney'); // Settings → Models
@@ -215,7 +217,7 @@ export const generateImagesWithMidjourney = async (
       });
       break;
     } catch (error) {
-      if (!isModerationError(error) || attempt === MODERATION_ATTEMPTS) throw error;
+      if (!isModerationError(error) || attempt === MODERATION_ATTEMPTS || options.keepPrompt) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       const softened = await nextPromptAfterModeration(currentPrompt, attempt, reason);
       if (softened.trim() === currentPrompt.trim()) throw error;
