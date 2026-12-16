@@ -1,0 +1,241 @@
+import type { ReferenceItem, ScriptPassage, ShotPrompt } from '../types';
+import { isSceneHeading } from './directorScenes.ts';
+
+/**
+ * Which part of its scene each shot covers (#45). A scene is read as units: a sentence of action or a
+ * spoken line. A shot keeps the text of its passages, not their position, so it survives edits around it.
+ */
+export type SceneUnit = ScriptPassage & {
+    kind: 'action' | 'dialogue';
+    /** Where it is in the scene's text. */
+    start: number;
+    end: number;
+};
+
+export const flatText = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+const CUE = /^[\p{Lu}][\p{Lu}\p{N} .'’&/-]{0,38}(?:\s*\([^)]*\))*\s*(?:\^)?$/u;
+const PARENTHETICAL = /^\(.*\)$/;
+const SENTENCE = /[^.!?…]+(?:[.!?…]+["'”’)\]]*|$)/gu;
+const LONG_SPEECH = 240;
+
+/** Sentences of a piece of text with their place; very short ones ("Mr.", "No.") stay with the next. */
+const sentences = (text: string, offset: number) => {
+    const out: Array<{ text: string; start: number; end: number }> = [];
+    let from = -1;
+    let letters = 0;
+    for (const match of text.matchAll(SENTENCE)) {
+        const end = match.index + match[0].length;
+        if (from < 0) { from = match.index; letters = 0; }
+        letters += flatText(match[0]).length;
+        if (letters < 8 && end < text.length) continue;
+        const raw = text.slice(from, end);
+        const lead = raw.length - raw.trimStart().length;
+        if (raw.trim()) out.push({ text: raw.trim().replace(/\s+/g, ' '), start: offset + from + lead, end: offset + from + raw.trimEnd().length });
+        from = -1;
+    }
+    return out;
+};
+
+/** The action sentences and spoken lines of a scene, in order, without its heading. */
+export const sceneUnits = (sceneText: string): SceneUnit[] => {
+    const units: SceneUnit[] = [];
+    let position = 0;
+    const lines = sceneText.split('\n').map((raw) => { const start = position; position += raw.length + 1; return { raw, text: raw.trim(), start: start + raw.length - raw.trimStart().length }; });
+    let index = 0;
+    while (index < lines.length) {
+        const line = lines[index];
+        if (!line.text || (index === 0 && isSceneHeading(line.text))) { index += 1; continue; }
+        let last = index;
+        while (last + 1 < lines.length && lines[last + 1].text) last += 1;
+        const speaks = last > index && CUE.test(line.text) && /\p{L}/u.test(line.text);
+        if (speaks) {
+            const speaker = line.text.replace(/\([^)]*\)|\^/g, '').trim();
+            const spoken = lines.slice(index + 1, last + 1).filter((entry) => !PARENTHETICAL.test(entry.text));
+            if (spoken.length) {
+                const start = spoken[0].start;
+                const end = spoken.at(-1)!.start + spoken.at(-1)!.text.length;
+                const text = spoken.map((entry) => entry.text).join(' ');
+                if (text.length > LONG_SPEECH && spoken.length === last - index) {
+                    for (const part of sentences(sceneText.slice(start, end), start)) units.push({ kind: 'dialogue', speaker, ...part });
+                } else units.push({ kind: 'dialogue', speaker, text, start, end });
+            }
+        } else {
+            const start = line.start;
+            for (const part of sentences(sceneText.slice(start, lines[last].start + lines[last].text.length), start)) units.push({ kind: 'action', ...part });
+        }
+        index = last + 1;
+    }
+    const seen = new Map<string, number>();
+    for (const unit of units) {
+        const key = `${unit.speaker || ''}|${flatText(unit.text)}`;
+        const nth = seen.get(key) || 0;
+        seen.set(key, nth + 1);
+        if (nth) unit.nth = nth;
+    }
+    return units;
+};
+
+export const passageOf = (unit: ScriptPassage): ScriptPassage => ({ text: unit.text, ...(unit.speaker ? { speaker: unit.speaker } : {}), ...(unit.nth ? { nth: unit.nth } : {}) });
+export const samePassage = (a: ScriptPassage, b: ScriptPassage) => a.text === b.text && a.speaker === b.speaker && (a.nth || 0) === (b.nth || 0);
+
+const MAX_PASSAGES = 60;
+const cleanPassage = (text: string, max: number) => text.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').slice(0, max).trim();
+/** Passages from outside (a project file, a collaborator, a saved treatment); undefined when nothing in it can be read. */
+export const readPassages = (value: unknown): ScriptPassage[] | undefined => {
+    if (!Array.isArray(value)) return undefined;
+    const passages = value.slice(0, MAX_PASSAGES).flatMap((entry) => {
+        if (!entry || typeof entry !== 'object' || typeof entry.text !== 'string' || (entry.speaker != null && typeof entry.speaker !== 'string')) return [];
+        const text = cleanPassage(entry.text, 4000);
+        if (!text) return [];
+        return [passageOf({ text, speaker: entry.speaker == null ? undefined : cleanPassage(entry.speaker, 80), nth: Number.isInteger(entry.nth) && entry.nth > 0 ? entry.nth : undefined })];
+    });
+    // Nothing readable in it is not the same as an insert.
+    return value.length && !passages.length ? undefined : passages;
+};
+
+/** The units of several pieces of script sent in one AI call, and each piece with its units numbered ("[7] …") to point at. */
+export const numberedScript = (pieces: Array<{ sceneNumber: number; text: string }>) => {
+    const units: Array<SceneUnit & { sceneNumber: number }> = [];
+    const texts = pieces.map((piece) => {
+        let text = '';
+        let from = 0;
+        for (const unit of sceneUnits(piece.text)) {
+            units.push({ ...unit, sceneNumber: piece.sceneNumber });
+            text += `${piece.text.slice(from, unit.start)}[${units.length}] `;
+            from = unit.start;
+        }
+        return text + piece.text.slice(from);
+    });
+    return { texts, units };
+};
+
+/** The passages the AI pointed at for a shot of this scene, in script order; numbers it made up or of another scene are ignored. */
+export const passagesFromLines = (lines: unknown, units: Array<SceneUnit & { sceneNumber: number }>, sceneNumber: number): ScriptPassage[] => {
+    const picked = new Set((Array.isArray(lines) ? lines : []).map((line) => (typeof line === 'number' || typeof line === 'string' ? Number(line) : 0)));
+    return units.filter((unit, index) => picked.has(index + 1) && unit.sceneNumber === sceneNumber).map(passageOf);
+};
+
+export const SCRIPT_LINES_RULE = '"scriptLines": the [n] numbers of the script lines this shot shows or in which its line is spoken; an empty list for an insert that is not in the script. Every [n] belongs to at least one shot.';
+
+/** What is said in the passages, when one person says it all (a voice-over has one voice). */
+export const spokenLine = (passages: ScriptPassage[] = []): { speaker: string; text: string } | null => {
+    const said = passages.filter((passage) => passage.speaker);
+    const speakers = new Set(said.map((passage) => passage.speaker));
+    return speakers.size === 1 ? { speaker: said[0].speaker!, text: said.map((passage) => passage.text).join(' ') } : null;
+};
+
+const wordsOf = (text: string) => new Set(flatText(text).split(' ').filter((word) => word.length > 2));
+export const similarity = (a: Set<string>, b: Set<string>) => {
+    if (!a.size || !b.size) return 0;
+    let shared = 0;
+    for (const word of a) if (b.has(word)) shared += 1;
+    return (2 * shared) / (a.size + b.size);
+};
+
+/** Where a passage is in the scene now: the units it covers, and whether its text is still the same. */
+export type PassageMatch = { units: number[]; exact: boolean };
+export const findPassage = (passage: ScriptPassage, units: SceneUnit[]): PassageMatch | null => {
+    const wanted = flatText(passage.text);
+    if (!wanted) return null;
+    const flats = units.map((unit) => flatText(unit.text));
+    const same = flats.flatMap((flat, index) => (flat === wanted && (!passage.speaker || units[index].speaker === passage.speaker) ? [index] : []));
+    if (same.length) return { units: [same[Math.min(passage.nth || 0, same.length - 1)]], exact: true };
+    const anyone = flats.indexOf(wanted);
+    if (anyone >= 0) return { units: [anyone], exact: true };
+    // Text the user selected: part of a unit, or several of them.
+    const starts: number[] = [];
+    let joined = ' ';
+    for (const flat of flats) { starts.push(joined.length); joined += `${flat} `; }
+    const at = joined.indexOf(` ${wanted} `);
+    if (at >= 0) {
+        const from = at + 1; const to = from + wanted.length;
+        return { units: units.flatMap((_unit, index) => (flats[index] && starts[index] < to && starts[index] + flats[index].length > from ? [index] : [])), exact: true };
+    }
+    const words = wordsOf(passage.text);
+    let best = -1; let score = 0;
+    units.forEach((unit, index) => {
+        const value = similarity(words, wordsOf(unit.text)) + (passage.speaker && unit.speaker === passage.speaker ? 0.1 : 0);
+        if (value > score) { score = value; best = index; }
+    });
+    return best >= 0 && score >= 0.5 ? { units: [best], exact: false } : null;
+};
+
+/** The cast member who says a line, when only one can be. */
+const voiceOf = (line: { speaker: string } | null, references: ReferenceItem[]) => {
+    if (!line) return undefined;
+    const name = flatText(line.speaker);
+    const cast = references.filter((ref) => ref.type === 'character');
+    const voices = cast.filter((ref) => flatText(ref.name) === name);
+    const partial = voices.length ? voices : cast.filter((ref) => flatText(ref.name).split(' ').includes(name));
+    return partial.length === 1 ? partial[0].id : undefined;
+};
+
+/**
+ * A shot with its passages. Its spoken line and voice follow them while the user has not written another
+ * text or picked another voice. A recording of the old line is taken off the shot; its file stays in the library.
+ */
+export const withPassages = <T extends Pick<ShotPrompt, 'voiceoverText' | 'voiceCharacterId' | 'voiceoverUrl' | 'scriptPassages'>>(shot: T, passages: ScriptPassage[], references: ReferenceItem[] = []): T => {
+    const line = spokenLine(passages);
+    const before = spokenLine(shot.scriptPassages);
+    const current = shot.voiceoverText?.trim() || '';
+    if (current && current !== before?.text) return { ...shot, scriptPassages: passages };
+    const text = line?.text || '';
+    if (text === current && (text || !before)) return { ...shot, scriptPassages: passages, ...(text && !shot.voiceCharacterId ? { voiceCharacterId: voiceOf(line, references) } : {}) };
+    const chosen = shot.voiceCharacterId && shot.voiceCharacterId !== voiceOf(before, references) ? shot.voiceCharacterId : undefined;
+    return { ...shot, scriptPassages: passages, voiceoverText: text, voiceCharacterId: chosen ?? voiceOf(line, references), ...(current && shot.voiceoverUrl ? { voiceoverUrl: undefined } : {}) };
+};
+
+/** The units of a scene no shot covers. */
+export const uncoveredUnits = (units: SceneUnit[], shots: Array<Pick<ShotPrompt, 'scriptPassages'>>): number[] => {
+    const covered = new Set(shots.flatMap((shot) => (shot.scriptPassages || []).flatMap((passage) => findPassage(passage, units)?.units || [])));
+    return units.flatMap((_unit, index) => (covered.has(index) ? [] : [index]));
+};
+
+export type PassageProposal = { shot: number; passages: ScriptPassage[]; confident: boolean };
+
+/**
+ * Which passages the unlinked shots of one scene probably cover, from their words; only a proposal.
+ * `shots` in screen order. A spoken line nobody mentions goes with the shot of the line before it when its speaker is in that shot.
+ */
+export const proposePassages = (shots: Array<Pick<ShotPrompt, 'shot' | 'description' | 'prompt' | 'characters' | 'voiceoverText' | 'scriptPassages'>>, units: SceneUnit[]): PassageProposal[] => {
+    const open = shots.filter((shot) => !shot.scriptPassages);
+    if (!open.length || !units.length) return [];
+    const texts = open.map((shot) => wordsOf([shot.description, shot.voiceoverText, shot.description ? '' : shot.prompt].filter(Boolean).join(' ')));
+    const unitWords = units.map((unit) => wordsOf(unit.text));
+    const spread = new Map<string, number>();
+    for (const words of unitWords) for (const word of words) spread.set(word, (spread.get(word) || 0) + 1);
+    const weight = (word: string) => 1 / (spread.get(word) || 1);
+    const score = (shot: number, unit: number) => {
+        let shared = 0; let total = 0;
+        for (const word of unitWords[unit]) { total += weight(word); if (texts[shot].has(word)) shared += weight(word); }
+        return total ? shared / total : 0;
+    };
+    // Lines another shot already has are not offered again.
+    const free = new Set(uncoveredUnits(units, shots));
+    const owner = units.map((unit, index) => {
+        if (!free.has(index)) return { shot: -1, sure: false };
+        // Equal scores go to the shot at the same point of the scene.
+        const place = units.length > 1 ? index / (units.length - 1) : 0;
+        let best = -1; let value = 0;
+        open.forEach((_shot, at) => {
+            const near = 0.05 * (1 - Math.abs(place - (open.length > 1 ? at / (open.length - 1) : 0)));
+            const points = score(at, index);
+            if (points >= 0.35 && points + near > value) { best = at; value = points + near; }
+        });
+        return { shot: best, sure: value >= 0.6 };
+    });
+    const nameParts = (name: string) => flatText(name).split(' ').filter((part) => part.length > 2 && !/^(the|mrs|miss|old|young|man|woman)$/.test(part));
+    const speaks = (shot: number, speaker: string) => (open[shot]?.characters || []).some((name) => flatText(name) === flatText(speaker) || nameParts(name).some((part) => nameParts(speaker).includes(part)));
+    units.forEach((unit, index) => {
+        if (unit.kind !== 'dialogue' || owner[index].shot >= 0 || !free.has(index)) return;
+        for (const near of [index - 1, index + 1]) {
+            const shot = owner[near]?.shot ?? -1;
+            if (shot >= 0 && speaks(shot, unit.speaker || '')) { owner[index] = { shot, sure: false }; return; }
+        }
+    });
+    return open.map((shot, at) => {
+        const mine = owner.flatMap((entry, index) => (entry.shot === at ? [index] : []));
+        return { shot: shot.shot, passages: mine.map((index) => passageOf(units[index])), confident: mine.length > 0 && mine.every((index) => owner[index].sure) };
+    });
+};

@@ -8,7 +8,7 @@ import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../componen
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
 import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS, burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
 import { registerLiveCommands } from '../mcp/liveCommands';
-import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
+import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ScriptPassage, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
@@ -144,7 +144,7 @@ import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingServ
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
 import type { ShotTakeForTimeline } from '../utils/takesToTimeline';
-import { mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
+import { readShotTexts, mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
@@ -171,6 +171,8 @@ import { runwayInputImageCount, type RunwayImageMode } from '../services/runwayV
 import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary, filmingTakeRecord, reviewPromptOverride, takeRecordFor, withTakeRecords, withoutExcluded, type FilmingReviewDecision, type FilmingReviewImage, type FilmingReviewRequest, type FilmingTakeRecord } from '../utils/filmingReview';
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
+import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
+import { proposePassages, sceneUnits, withPassages } from '../utils/scriptPassages';
 import { SceneRepairDialog } from '../components/storyboard/SceneRepairDialog';
 import { applySceneRepair, placeInCurrentScenes, planSceneRepair, scenesWithRepeatedLabels, stampScenes } from '../utils/sceneIdentity';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
@@ -4644,6 +4646,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         filmingReviewScope.current = reviewScopeKey;
         // Reverse-angle re-renders queued for the previous project are dropped (#33).
         pendingReverseRendersRef.current.clear();
+        // Proposals of the previous project (#44, #45).
+        setScriptLinkOpen(false);
+        setScriptLinkLater(false);
+        setSceneRepairOpen(false);
         filmingReviewQueue.cancelAll();
         filmingReviewQueue.reopen();
     }, [reviewScopeKey, filmingReviewQueue]);
@@ -5202,6 +5208,25 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return planSceneRepair(shotPrompts, scriptSceneBlocks, storyBible.scriptScenes).filter((item) => !reviewed.has(item.shot));
     }, [shotPrompts, scriptSceneBlocks, storyBible.sceneReviewedShots, storyBible.scriptScenes]);
     const repeatedLabelScenes = useMemo(() => scenesWithRepeatedLabels(shotPrompts).sort((a, b) => a - b), [shotPrompts]);
+    /** The lines of every scene, for what each shot covers (#45). */
+    const unitsByScene = useMemo(() => new Map(scriptSceneBlocks.map((block) => [block.sceneNumber, sceneUnits(block.text)])), [scriptSceneBlocks]);
+    /** Shots made before shots had script lines: proposed from their words, linked only when accepted. */
+    const [scriptLinkOpen, setScriptLinkOpen] = useState(false);
+    const [scriptLinkLater, setScriptLinkLater] = useState(false);
+    const scriptLinkRows = useMemo(() => {
+        if (!shotPrompts.some((shot) => !shot.scriptPassages && Number.isFinite(shot.sceneNumber))) return [];
+        return [...unitsByScene].flatMap(([sceneNumber, units]) => {
+            const sceneShots = screenOrder(shotPrompts.filter((shot) => Number(shot.sceneNumber) === sceneNumber));
+            return proposePassages(sceneShots, units).map((row) => {
+                const shot = sceneShots.find((entry) => entry.shot === row.shot)!;
+                return { ...row, label: shot.shotLabel || String(shot.shot), description: shot.description || shot.prompt };
+            });
+        });
+    }, [shotPrompts, unitsByScene]);
+    const handleLinkShots = (links: Map<number, ScriptPassage[]>) => {
+        setShotPrompts((prev) => prev.map((shot) => (links.has(shot.shot) ? withPassages(shot, links.get(shot.shot)!, references) : shot)));
+        setScriptLinkOpen(false);
+    };
     const handleApplySceneRepair = (choices: Map<number, number | null>) => {
         // Only the ones left without a scene: the rest get a scene now, and undo proposes them again.
         const reviewed = sceneRepairPlan.filter((item) => item.current === null && !choices.has(item.shot)).map((item) => item.shot);
@@ -7122,7 +7147,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 speechStyle: short(ref.speechStyle, 160),
             })),
             environment: shot.environment,
-            dialogue: shot.voiceoverText?.trim() ? [{ speaker, line: shot.voiceoverText.trim() }] : undefined,
+            // Several people talk: the voiceover text has one voice, so their lines come from the script (#45).
+            dialogue: shot.voiceoverText?.trim()
+                ? [{ speaker, line: shot.voiceoverText.trim() }]
+                : new Set(shot.scriptPassages?.flatMap((passage) => passage.speaker || [])).size > 1
+                    ? shot.scriptPassages!.filter((passage) => passage.speaker).slice(0, 12).map((passage) => ({ speaker: passage.speaker, line: passage.text.slice(0, 400) }))
+                    : undefined,
             cameraMovement: getCameraMovementPreset(shot.cameraMovementPreset)?.prompt,
             sceneShots: sameScene.length > 1 ? sameScene.map(describeShot) : undefined,
             previousShot: previous ? describeShot(previous) : undefined,
@@ -11084,6 +11114,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 : (Number.isFinite(selectedSceneNumber) ? Number(selectedSceneNumber) : undefined);
         }
 
+        const sceneIdAtStart = storyBible.scriptScenes?.find((record) => record.number === inferredSceneNumber)?.id;
         setIsGeneratingExtraShot(true);
         setIsLoading("Generating extra shot...");
         try {
@@ -11093,6 +11124,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 stylePrompt,
                 aspectRatio: referenceAspectRatio,
                 idea,
+                scene: scriptSceneBlocks.find((block) => block.sceneNumber === inferredSceneNumber),
                 afterShot: afterShot ? { shot: afterShot.shot, description: afterShot.description, prompt: afterShot.prompt } : undefined,
                 beforeShot: beforeShot ? { shot: beforeShot.shot, description: beforeShot.description, prompt: beforeShot.prompt } : undefined,
             });
@@ -11128,7 +11160,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 voiceoverUrl: undefined,
                 voiceoverIsGenerating: false,
             };
-            const alignedShot = alignShotToConcept(newShot, references);
+            const alignedShot = alignShotToConcept(result.shot.scriptPassages ? withPassages(newShot, result.shot.scriptPassages, references) : newShot, references);
             const finalShot = {
                 ...alignedShot,
                 contextReferences: buildContextReferencesFromConcept(alignedShot, references),
@@ -11137,7 +11169,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // The new shot gets the next number never used in this project, so the number we focus is
             // final; nobody else is renumbered (their numbers are referenced by saved frames,
             // reviews, Scene Wall links and Kling slots).
-            const target = position.kind === 'start' ? position : { kind: 'after' as const, shot: afterShot?.shot ?? position.shot };
+            // Its scene may have another number by now (#44).
+            const sceneNow = (getScriptScenes?.() ?? []).find((record) => record.id === sceneIdAtStart)?.number;
+            const target = position.kind === 'start' ? { ...position, scene: sceneNow ?? position.scene } : { kind: 'after' as const, shot: afterShot?.shot ?? position.shot };
             // The list as it is now, not when the request started: shots deleted or edited while the
             // model answered must not come back or be lost (review 4, #7).
             const inserted = insertShotAt(latestShotsRef.current, finalShot, target, getHighestShotNumber?.() ?? 0);
@@ -11408,6 +11442,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const resolvedEnvironment = aiMatch ? aiEnvironment : alignedShot.environment;
                 return {
                     ...normalizedShot,
+                    ...(p.scriptPassages ? (({ voiceoverText, voiceCharacterId }) => ({ voiceoverText, voiceCharacterId }))(withPassages(p, p.scriptPassages, references)) : {}),
                     characters: resolvedCharacters,
                     environment: resolvedEnvironment,
                     products: resolvedProducts,
@@ -11430,8 +11465,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     openPoseSourceUrl: undefined,
                     openPoseReferenceUrl: undefined,
                     openPoseIsGenerating: false,
-                    voiceoverText: p.voiceoverText || '',
-                    voiceCharacterId: undefined,
                     voiceChangerEnabled: true,
                     voiceoverUrl: undefined,
                     voiceoverIsGenerating: false,
@@ -14979,6 +15012,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ? `${shot.sceneNumber}.${shot.sceneShotNumber}`
                 : undefined),
             sceneId: shot.sceneId,
+            scriptPassages: shot.scriptPassages,
             sceneSlugline: shot.sceneSlugline,
             prompt: shot.prompt,
             description: shot.description,
@@ -14998,15 +15032,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }));
 
         // The script may have changed since the Director ran: each shot goes where its scene is now (#44).
-        const placed = placeInCurrentScenes(mappedShots, getScriptScenes?.() ?? (storyBible.scriptScenes || []));
+        const placed = placeInCurrentScenes(readShotTexts(mappedShots), getScriptScenes?.() ?? (storyBible.scriptScenes || []));
         if (mappedShots.length && !placed.shots.length) {
             setError('The scenes of this treatment are no longer in the script; nothing was changed. Run the Director again.');
             return { shotCount: 0 };
         }
         const alignedShots = placed.shots.map((shot) => {
             const aligned = alignShotToConcept(shot, references);
+            const linked = shot.scriptPassages ? withPassages(aligned, shot.scriptPassages, references) : aligned;
             return {
-                ...aligned,
+                ...linked,
                 contextReferences: buildContextReferencesFromConcept(aligned, references),
             };
         });
@@ -19989,6 +20024,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <button type="button" className="app-button app-secondary text-xs" onClick={() => setSceneRepairOpen(true)} data-testid="scene-repair-open">Review scenes</button>
                                     </div>
                                 )}
+                                {sceneRepairPlan.length === 0 && !scriptLinkLater && scriptLinkRows.some((row) => row.passages.length > 0) && (
+                                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-700 bg-gray-800/60 p-3 text-xs text-gray-200" role="status" data-testid="script-link-banner">
+                                        <span className="min-w-0 flex-1">{scriptLinkRows.length} shot{scriptLinkRows.length === 1 ? ' is' : 's are'} not linked to the script yet. The app can propose the lines each one shows.</span>
+                                        <button type="button" className="text-xs text-gray-400 hover:text-gray-200" onClick={() => setScriptLinkLater(true)}>Not now</button>
+                                        <button type="button" className="app-button app-secondary text-xs" onClick={() => setScriptLinkOpen(true)} data-testid="script-link-open">Review links</button>
+                                    </div>
+                                )}
+                                {scriptLinkOpen && <ScriptLinkDialog rows={scriptLinkRows} onApply={handleLinkShots} onCancel={() => setScriptLinkOpen(false)} />}
                                 {sceneRepairOpen && (
                                     <SceneRepairDialog
                                         items={sceneRepairPlan.flatMap((item) => {
@@ -20195,6 +20238,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
                                                 return (
                                                     <div key={shot.shot} className="bg-gray-800 rounded-xl overflow-hidden border border-gray-700 shadow-lg flex flex-col transition-all hover:border-indigo-500/30">
+                                                        <ShotScriptBlock shot={shot} units={unitsByScene.get(Number(shot.sceneNumber)) || []}
+                                                            onChange={(passages) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === shot.shot ? withPassages(entry, passages, references) : entry)))} />
                                                         <div className={`relative bg-black group shot-frame ${isPortraitAspect(resolveShotEffectiveAspectRatio(shot)) ? 'shot-frame--portrait' : ''}`} style={{ aspectRatio: aspectRatioToCss(resolveShotEffectiveAspectRatio(shot)) }}>
                                                             <input
                                                                 id={shotUploadId}

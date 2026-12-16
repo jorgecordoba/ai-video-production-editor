@@ -3,6 +3,7 @@
  * by external agents (Claude, Codex) that direct the storyboard scene by scene through the
  * project_director_* tools. Pure functions: no browser or React imports.
  */
+import { numberedScript, passagesFromLines, withPassages } from './scriptPassages.ts';
 import type { ReferenceItem, ShotPrompt } from '../types';
 import { isSceneHeading, splitScriptIntoScenes, targetShotCount, type ScriptSceneBlock } from './directorScenes.ts';
 
@@ -236,6 +237,7 @@ export const buildSceneShots = (scene: ScriptSceneBlock, inputs: Array<Record<st
   const warnings: string[] = [];
   const str = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : undefined);
   const list = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0) : []);
+  const { units } = numberedScript([scene]);
   const shots: ShotPrompt[] = inputs.map((input, index) => {
     const prompt = str(input.prompt) || str(input.description) || '';
     if (!prompt) warnings.push(`Shot ${index + 1} has no prompt.`);
@@ -261,7 +263,10 @@ export const buildSceneShots = (scene: ScriptSceneBlock, inputs: Array<Record<st
       }
     }
     const move = str(input.cameraMovement);
-    return {
+    const passages = Array.isArray(input.scriptLines) ? passagesFromLines(input.scriptLines, units, scene.sceneNumber) : undefined;
+    if (passages && passages.length < new Set((input.scriptLines as unknown[]).map(String)).size) warnings.push(`Shot ${index + 1}: some scriptLines are not lines of scene ${scene.sceneNumber}.`);
+    const linked = passages && (passages.length > 0 || (input.scriptLines as unknown[]).length === 0);
+    const shot = {
       shot: index + 1,
       sceneNumber: scene.sceneNumber,
       sceneShotNumber: index + 1,
@@ -280,6 +285,7 @@ export const buildSceneShots = (scene: ScriptSceneBlock, inputs: Array<Record<st
       ...(list(input.visualTriggers).length ? { visualTriggers: list(input.visualTriggers) } : {}),
       ...(str(input.rationale) ? { analysisNotes: [`Director: ${str(input.rationale)}`] } : {}),
     } as ShotPrompt;
+    return linked ? withPassages(shot, passages, references) : shot;
   });
   return { shots, warnings };
 };

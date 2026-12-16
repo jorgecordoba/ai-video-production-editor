@@ -6,7 +6,7 @@
  *
  * The merge logic is pure (and unit-tested); `createProjectAgentTools` wires it to App state.
  */
-import type { CharacterOutfit, MediaItem, ReferenceItem, ScriptRevision, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, WorldbuildingEnvironment, WorldbuildingFaction, WorldbuildingState, CreatureWorkshop } from '../types';
+import type { CharacterOutfit, MediaItem, ReferenceItem, ScriptRevision, ScriptPassage, ShotPrompt, ShotVideoReview, ShotVideoTakeComparison, StoryBible, WorldbuildingEnvironment, WorldbuildingFaction, WorldbuildingState, CreatureWorkshop } from '../types';
 import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt.ts';
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
@@ -14,6 +14,7 @@ import { withVideoVersion } from '../utils/shotTakes.ts';
 import { deleteShots, archiveShotMedia, referenceMediaUrls, relabelScenes, shotMediaUrls, shotsGone } from '../utils/shotEditing.ts';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
+import { flatText, numberedScript, readPassages, withPassages } from '../utils/scriptPassages.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
   DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE, reviewScene, reviewStoryboard, summarizeDirectorScenes,
@@ -120,6 +121,16 @@ const MAX_NEW_SHOT_NUMBER_GAP = 100;
 
 const SHOT_TEXT_FIELDS = ['prompt', 'description', 'shotLabel', 'sceneSlugline', 'cameraAngle', 'shotTypePresetId', 'lightingPresetId', 'cameraPresetId', 'lensPresetId', 'motionPrompt', 'voiceoverText'] as const;
 
+/** "MARA: He said…" or plain text, as an agent copies it from the script. */
+const passageFromText = (text: string): ScriptPassage => {
+  const line = text.trim().replace(/^\[\d+\]\s*/, '');
+  const cue = /^([\p{Lu}][\p{Lu}\p{N} .'’-]{1,38}):\s+(.+)$/su.exec(line);
+  return cue ? { speaker: cue[1].trim(), text: cue[2].trim() } : { text: line };
+};
+
+/** Changes when the scene's text does: line numbers read before that no longer name the same lines. */
+const sceneRevision = (text: string) => { let hash = 5381; for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0; return hash.toString(36); };
+
 /** Merge shot edits by shot number; new numbers become new shots. `replace` swaps the whole list. */
 /**
  * Shot numbers are never reused: they name the shot's files on disk and are referenced by reviews,
@@ -128,7 +139,7 @@ const SHOT_TEXT_FIELDS = ['prompt', 'description', 'shotLabel', 'sceneSlugline',
  * numbers returned in `touched` are final. Passing the number of a shot that was deleted or merged
  * is an error instead of silently creating a different shot under another number.
  */
-export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false, highestEver = 0) => {
+export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, unknown>>, replace = false, highestEver = 0, references: ReferenceItem[] = []) => {
   const base = replace ? [] : shots;
   const byNumber = new Map(base.map((shot) => [shot.shot, shot]));
   const existing = new Set(shots.map((shot) => shot.shot));
@@ -180,6 +191,11 @@ export const upsertShots = (shots: ShotPrompt[], inputs: Array<Record<string, un
     if (characters) next.characters = characters;
     const products = asStringArray(input.products);
     if (products) next.products = products;
+    const scriptText = asStringArray(input.scriptText);
+    if (scriptText) {
+      const passages = readPassages(scriptText.filter((text) => flatText(text)).map(passageFromText)) || [];
+      next = typeof input.voiceoverText === 'string' ? { ...next, scriptPassages: passages } : withPassages(next, passages, references);
+    }
     const visualTriggers = asStringArray(input.visualTriggers);
     if (visualTriggers) next.visualTriggers = visualTriggers;
     if (input.environment === null || typeof input.environment === 'string') next.environment = (input.environment as string | null) || null;
@@ -329,6 +345,8 @@ export const summarizeShot = (shot: ShotPrompt, full = false) => clean({
   cameraYaw: shot.cameraYaw || undefined,
   motionPrompt: shot.filmingContinuityRefinedPrompt || shot.motionPrompt ? (full ? shot.filmingContinuityRefinedPrompt || shot.motionPrompt : (shot.filmingContinuityRefinedPrompt || shot.motionPrompt || '').slice(0, 200)) : undefined,
   voiceoverText: shot.voiceoverText || undefined,
+  /** The script it covers; an empty list is an insert, missing means not linked yet. */
+  script: full ? shot.scriptPassages?.map((passage) => `${passage.speaker ? `${passage.speaker}: ` : ''}${passage.text}`) : undefined,
   /** The prompt actually rendered when a continuity pass rewrote it. */
   renderedPrompt: full && shot.continuityRefinedPrompt ? shot.continuityRefinedPrompt : undefined,
   imageUrl: describeMediaUrl(shot.imageUrl),
@@ -411,6 +429,7 @@ const SHOT_SCHEMA = {
     cameraPitch: num('Camera pitch in degrees (-60..60).'),
     motionPrompt: str('Video prompt for filming this shot. Write it with project_video_prompt_guide (blocks, ACTING TASK, Final frame); block-structured prompts are sent to the video model exactly as written.'),
     voiceoverText: str('The line spoken in this shot (dialogue or voice-over).'),
+    scriptText: strList('The script this shot covers: sentences or spoken lines copied exactly from its scene. An empty list marks an insert that is not in the script.'),
     resetContinuity: { type: 'boolean', description: 'Drop the continuity-refined prompt and review so the next render uses the prompt as written (prompt edits do this automatically).' },
     visualTriggers: strList('Visual cues that must appear.'),
     imageUrl: str('Storyboard frame to attach: https URL or data URL.'),
@@ -613,7 +632,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_director_scenes',
-    description: 'The script split into scenes exactly as the editor\'s Director splits it: scene number, slugline, target shot count, dialogue yes/no, cast, location and props detected in the scene, and how many shots/frames it already has. Pass sceneNumber to also get that scene\'s full text.',
+    description: 'The script split into scenes exactly as the editor\'s Director splits it: scene number, slugline, target shot count, dialogue yes/no, cast, location and props detected in the scene, and how many shots/frames it already has. Pass sceneNumber to also get that scene\'s full text (text), the same with its lines numbered for scriptLines (numberedText; the [n] are not part of the script) and its revision.',
     parameters: { type: 'object', properties: { sceneNumber: num('Scene to return with its full text.') } },
   },
   {
@@ -623,6 +642,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
       type: 'object',
       properties: {
         sceneNumber: num('Scene number from project_director_scenes.'),
+        revision: str('The revision project_director_scenes returned with the numbered lines; if the scene changed since, scriptLines are not used and a warning says so.'),
         shots: {
           type: 'array',
           description: 'Shots in screen order.',
@@ -641,6 +661,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
               outfits: { type: 'object', description: 'Wardrobe per character in frame, e.g. {"Nora Vale": "Boardroom black dress"} (outfit names from the character\'s wardrobe). The outfit image is sent as a reference when the frame is rendered.' },
               visualTriggers: strList('Visual cues that must appear.'),
               rationale: str('What the shot does for the story or the edit.'),
+              scriptLines: { type: 'array', items: { type: 'number' }, description: 'The [n] numbers of the script lines this shot covers (numberedText of project_director_scenes with sceneNumber); an empty list for an insert.' },
             },
           },
         },
@@ -1241,7 +1262,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (sceneNumber === undefined) return { sceneCount: scenes.length, scenes };
       const scene = splitScriptIntoScenes(s.storyBible.script).find((entry) => entry.sceneNumber === sceneNumber);
       if (!scene) throw new Error(`No scene ${sceneNumber}; the script has ${scenes.length}.`);
-      return { ...scenes.find((entry) => entry.sceneNumber === sceneNumber), text: scene.text };
+      return { ...scenes.find((entry) => entry.sceneNumber === sceneNumber), text: scene.text, numberedText: numberedScript([scene]).texts[0], revision: sceneRevision(scene.text) };
     },
 
     project_director_write_scene: async (args: Record<string, unknown>) => {
@@ -1259,7 +1280,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (withMedia.size && args.replaceFrames !== true) {
         throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.size} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
       }
-      const { shots, warnings } = buildSceneShots(scene, inputs, s.references);
+      // Numbers read from an older text would name other lines.
+      const stale = typeof args.revision === 'string' && args.revision !== sceneRevision(scene.text) && inputs.some((input) => input.scriptLines);
+      const { shots, warnings } = buildSceneShots(scene, stale ? inputs.map(({ scriptLines: _old, ...input }) => input) : inputs, s.references);
+      if (stale) warnings.unshift('The scene changed since you read its lines: the shots were written without scriptLines. Read it again and set scriptText.');
       const highestEver = ctx.highestShotNumber?.() ?? 0;
       const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber], { highestEver });
       const archivedItems = archiveGone(s.shotPrompts, merged, 'replaced');

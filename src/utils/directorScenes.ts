@@ -1,3 +1,4 @@
+import { readPassages } from './scriptPassages.ts';
 import type { DirectorShot, ShotPrompt } from '../types';
 
 export type ScriptSceneBlock = {
@@ -246,6 +247,10 @@ export const readShotTexts = (shots: ShotPrompt[]): ShotPrompt[] => shots.filter
     if (shot.environment != null && typeof shot.environment !== 'string') fix.environment = null;
     if (!Array.isArray(shot.characters) || shot.characters.some((name) => typeof name !== 'string')) fix.characters = textsOf(shot.characters);
     if (shot.products != null && (!Array.isArray(shot.products) || shot.products.some((name) => typeof name !== 'string'))) fix.products = textsOf(shot.products);
+    if (shot.scriptPassages != null) {
+        const passages = readPassages(shot.scriptPassages);
+        if (JSON.stringify(passages) !== JSON.stringify(shot.scriptPassages)) fix.scriptPassages = passages;
+    }
     return Object.keys(fix).length ? { ...shot, ...fix } as ShotPrompt : shot;
 });
 

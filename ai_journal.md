@@ -2621,3 +2621,15 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 1898: 1894 pass, 0 fail, 4 skipped; `tsc` clean; `git diff --check` clean. 150 scenes and 450 shots: opening 57 ms, a keystroke about 12 ms.
 - **QA (Personal - QA):** 10 of 12 checks PASS in the app. The 2 failures were fixed and re-checked in the app by the lead, not by QA: a translation that keeps the character names now offers the old scenes, and a damaged (`null`) shot in project.json no longer stops the project from opening (unit tests for both). QA also saw that the Scene Wall buttons "Sluglines from Story Bible" and "Sync Storyboard + Concept" matched cards by position; they now use the scene identity (checked in the app with Auto Sync off; `sceneRecords` is required by the type). Not tested: the PDF export dialog, live collaboration with two machines.
 - **Not done:** live collaboration does not share the script, so scene numbers of two copies can differ (#52).
+
+## 2026-12-16: Storyboard plan 3/9, each shot knows its script (#45)
+
+- **Done:**
+  - `src/utils/scriptPassages.ts`: a scene is read as lines (action sentences and spoken lines); `ShotPrompt.scriptPassages` keeps the text a shot covers, not its position. Missing = never linked, `[]` = an insert. `findPassage` finds the text again: exact, part of a line, or similar; `nth` tells repeated lines apart.
+  - The shot list, the Director, the extra shot and external agents get the scene with numbered lines and answer `scriptLines`; only those numbers count, never passages the model wrote. `project_director_scenes` returns `numberedText` and a `revision`; numbers read from an older text are not used.
+  - The spoken line and its voice follow the passages (`withPassages`) unless the user wrote another text or picked another voice. When the line changes, the old recording leaves the shot (the file stays in the Library). Several speakers go to the video prompt as dialogue.
+  - Old shots: the app proposes lines from their words (no AI) in `ScriptLinkDialog`; only the ticked ones are linked. The shot sheet shows "Script" with "Change lines" (`ShotScriptBlock`).
+  - Merge unites the passages; move and delete keep them.
+- **Reviews:** no CRITICAL. HIGH (Sol, Neon, Security Claude as MEDIUM): another line kept the old voice and recording; HIGH (Neon): a repeated line could not be ticked; HIGH (Security Alt): passages written by the AI were accepted; HIGH (Neon): the dialog survived a project change. All fixed, with the MEDIUM ones (extra shot going to another scene, stale line numbers, merge of an insert, slow splitting of punctuation, size limits). Passages are shared with collaborators on purpose: they are text, not positions.
+- **Tests:** `npm test` 1908: 1904 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA):** 11 of 11 PASS in the app, before the review fixes. The fixes have unit tests; QA checks them in the app with part 4.

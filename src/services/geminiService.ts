@@ -11,6 +11,7 @@ import { recordUsage } from '../utils/usageTracker';
 import { geminiVeoShutdownMessage, isGeminiVeoModel } from '../utils/geminiVeo';
 import { batchDirectorChunks, numberShotList, orderDirectorShots, placeBatchShots, readGeneratedShot, shotListBatches, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
 import type { DirectorSceneChunk, ScriptSceneBlock } from '../utils/directorScenes';
+import { numberedScript, passagesFromLines, SCRIPT_LINES_RULE } from '../utils/scriptPassages';
 import { DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING, DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE } from '../utils/directorAgent';
 import { trackTask } from './taskCenter';
 import { extractVerdictObject, parseVisualContinuityVerdict, VISUAL_CONTINUITY_SCHEMA, type VisualContinuityVerdict } from '../utils/visualContinuity';
@@ -2690,6 +2691,12 @@ Return JSON only with:
 };
 
 
+/** The passages for the [n] numbers of a reply; a reply without them leaves the shot unlinked, so a link can be proposed. */
+const scriptLinkOf = (scriptLines: unknown, units: ReturnType<typeof numberedScript>['units'], sceneNumber: number): Pick<ShotPrompt, 'scriptPassages'> => (Array.isArray(scriptLines)
+    && (scriptLines.length === 0 || passagesFromLines(scriptLines, units, sceneNumber).length > 0)
+    ? { scriptPassages: passagesFromLines(scriptLines, units, sceneNumber) }
+    : {});
+
 /** One call: the shots of a few scenes (see generateShotList). */
 const generateShotListBatch = async (
     batch: DirectorSceneChunk[],
@@ -2705,7 +2712,8 @@ const generateShotListBatch = async (
         - Do not mention photorealism unless it appears in the visual style.`
         : `**Visual Style:** Cinematic, photorealistic`;
     const aspectRatioBlock = buildStoryboardAspectRatioGuidance(aspectRatio);
-    const scenesText = batch.map((chunk) => `### SCENE ${chunk.sceneNumber} | ${describeDirectorChunk(chunk)}\n${chunk.text}`).join('\n\n');
+    const { texts } = numberedScript(batch);
+    const scenesText = batch.map((chunk, index) => `### SCENE ${chunk.sceneNumber} | ${describeDirectorChunk(chunk)}\n${texts[index]}`).join('\n\n');
     const guidelinesExcerpt = (productionGuidelines || '').substring(0, 6000);
     const content = `You are a world-class Director of Photography (DoP) and Storyboard Artist. Your task is to translate a film script into a series of highly technical, cinematic, and actionable visual prompts for an image generation AI.
 
@@ -2723,12 +2731,13 @@ const generateShotListBatch = async (
 
         For each distinct shot or action sequence in the scenes below, generate a single, detailed prompt consistent with the visual style. Cover every scene listed.
         "sceneNumber" MUST be the number from the scene's "### SCENE n" header, never a number written inside the script text.
+        ${SCRIPT_LINES_RULE}
         ${previousTail ? `The previous scenes ended with these shots; keep continuity with them:\n${previousTail}` : ''}
 
         Return the output as a single JSON object with a key "shots".
         Output must be valid JSON only (no markdown, no extra text).
         Example:
-        {"shots":[{"shot":1,"sceneNumber":${batch[0].sceneNumber},"description":"...","prompt":"...","characters":["Name"],"environment":"Location","products":[]}]}
+        {"shots":[{"shot":1,"sceneNumber":${batch[0].sceneNumber},"description":"...","prompt":"...","characters":["Name"],"environment":"Location","products":[],"scriptLines":[1]}]}
 
         **Production Guidelines:**
         ---
@@ -2810,9 +2819,10 @@ const generateShotListBatch = async (
                                 prompt: { type: Type.STRING, description: "The detailed, cinematic image generation prompt, explicitly including lighting, lens choice, and continuity details." },
                                 characters: { type: Type.ARRAY, description: "A list of character names in the shot.", items: { type: Type.STRING } },
                                 environment: { type: Type.STRING, description: "The name of the environment/location for this shot.", nullable: true },
-                                products: { type: Type.ARRAY, description: "List of products or logos appearing in this shot.", items: { type: Type.STRING } }
+                                products: { type: Type.ARRAY, description: "List of products or logos appearing in this shot.", items: { type: Type.STRING } },
+                                scriptLines: { type: Type.ARRAY, description: "The [n] numbers of the script lines in this shot; empty for an insert.", items: { type: Type.NUMBER } }
                             },
-                            required: ["shot", "sceneNumber", "description", "prompt", "characters", "environment"]
+                            required: ["shot", "sceneNumber", "description", "prompt", "characters", "environment", "scriptLines"]
                         }
                     }
                 },
@@ -2862,7 +2872,11 @@ export const generateShotList = async (
         const tail = shots.slice(-3).map((shot) => `- Scene ${shot.sceneNumber}: ${shot.description.slice(0, 300)}`).join('\n');
         try {
             const raw = await generateShotListBatch(batch, tail, productionGuidelines, stylePrompt, aspectRatio);
-            const placed = placeBatchShots(raw.map(readGeneratedShot).filter((shot): shot is ShotPrompt => shot !== null), batch);
+            const { units } = numberedScript(batch);
+            const placed = placeBatchShots(raw.flatMap((entry) => {
+                const shot = readGeneratedShot(entry);
+                return shot ? [{ ...shot, scriptLines: (entry as { scriptLines?: unknown }).scriptLines }] : [];
+            }), batch).map(({ scriptLines, ...shot }) => ({ ...shot, ...scriptLinkOf(scriptLines, units, shot.sceneNumber) }));
             shots.push(...placed);
             failures = 0;
             numbers.filter((number) => !placed.some((shot) => shot.sceneNumber === number)).forEach((number) => failed.add(number));
@@ -2886,6 +2900,8 @@ export const generateExtraShotPrompt = async (payload: {
     stylePrompt?: string;
     aspectRatio?: StoryboardAspectRatio;
     idea: string;
+    /** The scene it goes into, to say which of its lines the shot covers (#45). */
+    scene?: ScriptSceneBlock;
     afterShot?: { shot: number; description: string; prompt?: string };
     beforeShot?: { shot: number; description: string; prompt?: string };
 }): Promise<{
@@ -2895,6 +2911,7 @@ export const generateExtraShotPrompt = async (payload: {
         characters: string[];
         environment: string | null;
         products?: string[];
+        scriptPassages?: ShotPrompt['scriptPassages'];
     };
     references: Array<{
         type: 'character' | 'environment' | 'product' | 'prop';
@@ -2920,6 +2937,12 @@ export const generateExtraShotPrompt = async (payload: {
     const placementBlock = placementNotes.length
         ? `**Placement Context:**\n${placementNotes.join('\n')}`
         : '';
+    const scene = payload.scene ? numberedScript([payload.scene]) : null;
+    const linked = <T extends object>(shot: T): T => {
+        // Only the numbers count: passages the model wrote itself may not be in the script.
+        const { scriptLines, scriptPassages: _written, ...rest } = (shot && typeof shot === 'object' ? shot : {}) as T & { scriptLines?: unknown; scriptPassages?: unknown };
+        return { ...rest, ...(scene ? scriptLinkOf(scriptLines, scene.units, payload.scene!.sceneNumber) : {}) } as T;
+    };
     const content = `You are a world-class Director of Photography (DoP) and Storyboard Artist. Generate one additional shot based on the idea below and the script context.
 
         **Expert Cinematography Instructions:**
@@ -2948,8 +2971,11 @@ export const generateExtraShotPrompt = async (payload: {
         ${payload.script}
         ---
 
+        ${scene ? `**The scene it goes into, with its lines numbered:**\n        ---\n        ${scene.texts[0]}\n        ---` : ''}
+
         Return JSON with:
-        - "shot": { description, prompt, characters, environment, products }
+        - "shot": { description, prompt, characters, environment, products${scene ? ', scriptLines' : ''} }
+        ${scene ? '- "scriptLines": the [n] numbers of the script lines this shot shows; an empty list when it is an insert that is not in the script.' : ''}
         - "references": optional suggested visual references (character/environment/product/prop) with name and description.
         `;
 
@@ -2969,7 +2995,7 @@ export const generateExtraShotPrompt = async (payload: {
                 references?: Array<{ type: 'character' | 'environment' | 'product' | 'prop'; name: string; description: string }>;
             }>(text, 'ExtraShotPrompt');
             return {
-                shot: result.shot,
+                shot: linked(result.shot),
                 references: Array.isArray(result.references) ? result.references : []
             };
         } catch (e) {
@@ -2995,6 +3021,7 @@ export const generateExtraShotPrompt = async (payload: {
                             characters: { type: Type.ARRAY, items: { type: Type.STRING } },
                             environment: { type: Type.STRING, nullable: true },
                             products: { type: Type.ARRAY, items: { type: Type.STRING } },
+                            scriptLines: { type: Type.ARRAY, items: { type: Type.NUMBER } },
                         },
                         required: ["description", "prompt", "characters", "environment"]
                     },
@@ -3019,7 +3046,7 @@ export const generateExtraShotPrompt = async (payload: {
     try {
         const result = JSON.parse(response.text.trim());
         return {
-            shot: result.shot,
+            shot: linked(result.shot),
             references: Array.isArray(result.references) ? result.references : []
         };
     } catch (e) {
@@ -4428,8 +4455,9 @@ const DIRECTOR_SCENE_BY_SCENE_RESPONSE_SCHEMA = {
                     environment: { type: Type.STRING },
                     props: { type: Type.ARRAY, items: { type: Type.STRING } },
                     cameraMovement: { type: Type.STRING },
+                    scriptLines: { type: Type.ARRAY, items: { type: Type.NUMBER } },
                 },
-                required: ['sceneNumber', 'description', 'rationale', 'shotTypePresetId', 'lightingPresetId', 'prompt'],
+                required: ['sceneNumber', 'description', 'rationale', 'shotTypePresetId', 'lightingPresetId', 'prompt', 'scriptLines'],
             },
         },
     },
@@ -4602,7 +4630,8 @@ Rules:
 5. ${DIRECTOR_PROMPT_RULE}
 6. ${DIRECTOR_TEXT_RULE}
 7. ${DIRECTOR_MOVE_RULE}
-${(DIRECTOR_FORMAT_RULES[context?.productionFormat || ''] || []).map((rule, index) => `${8 + index}. ${rule}`).join('\n')}
+8. ${SCRIPT_LINES_RULE}
+${(DIRECTOR_FORMAT_RULES[context?.productionFormat || ''] || []).map((rule, index) => `${9 + index}. ${rule}`).join('\n')}
 
 Authorized presets:
 - ShotType: ${DIRECTOR_SHOT_TYPES.join(', ')}
@@ -4626,7 +4655,8 @@ Return JSON only:
       "visualTriggers": ["..."],
       "characters": ["..."],
       "environment": "...",
-      "props": ["..."]
+      "props": ["..."],
+      "scriptLines": [1]
     }
   ]
 }
@@ -4635,7 +4665,7 @@ Scenes in this batch:
 ${batch.map((chunk) => `- Scene ${chunk.sceneNumber}: ${describeDirectorChunk(chunk)}, about ${targetShotCount(chunk.text)} shots`).join('\n')}
 
 Script:
-${batch.map((chunk) => `\n### SCENE ${chunk.sceneNumber} | ${describeDirectorChunk(chunk)}\n${chunk.text}`).join('\n')}
+${numberedScript(batch).texts.map((text, index) => `\n### SCENE ${batch[index].sceneNumber} | ${describeDirectorChunk(batch[index])}\n${text}`).join('\n')}
 `;
 
     const mergedSymbols = new Set<string>();
@@ -4665,7 +4695,10 @@ ${batch.map((chunk) => `\n### SCENE ${chunk.sceneNumber} | ${describeDirectorChu
 
             const validSceneNumbers = new Set(sceneNumbers);
             const batchShots: DirectorShot[] = [];
-            (batchResult.shots || []).forEach((shot) => {
+            const { units } = numberedScript(batch);
+            (batchResult.shots || []).forEach((raw) => {
+                if (!raw || typeof raw !== 'object') return;
+                const { scriptLines, scriptPassages: _written, ...shot } = raw as DirectorShot & { scriptLines?: unknown };
                 const requested = Number(shot.sceneNumber);
                 const sceneNumber = validSceneNumbers.has(requested) ? requested : sceneNumbers[0];
                 const normalized: DirectorShot = {
@@ -4676,6 +4709,7 @@ ${batch.map((chunk) => `\n### SCENE ${chunk.sceneNumber} | ${describeDirectorChu
                     visualTriggers: shot.visualTriggers || [],
                     characters: shot.characters || [],
                     props: shot.props || [],
+                    ...scriptLinkOf(scriptLines, units, sceneNumber),
                 };
                 const key = normalizeDirectorShotKey(normalized);
                 if (seenShots.has(key)) return;

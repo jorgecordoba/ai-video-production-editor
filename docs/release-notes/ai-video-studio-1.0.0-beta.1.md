@@ -333,6 +333,8 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **Archived:** frames and videos of shots you delete, replace or discard are kept in Library ›
   Archived, with the shot and scene they come from. Regenerating the shot list, applying the Director
   or an agent rewriting a scene no longer loses them, and you are asked first.
+- **Every shot shows its script:** the action and the dialogue it covers are in the shot sheet, and the spoken line fills
+  its voiceover. For shots you already have, the app proposes the lines and you accept them.
 - **Shots follow their scene:** insert, delete, move or rename a scene in the script and every shot
   keeps its scene, frames and videos. Shots of a scene you delete wait without a number and return
   with it. The shot list is now written scene by scene from the whole script (long scripts ask

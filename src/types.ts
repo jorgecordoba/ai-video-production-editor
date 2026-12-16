@@ -1318,6 +1318,15 @@ export type WorldbuildingState = {
   templateId?: string;
 };
 
+/** A piece of the script a shot covers: a sentence of action, a spoken line, or text the user selected (#45). */
+export type ScriptPassage = {
+  text: string;
+  /** Who says it, as written in the script; only for dialogue. */
+  speaker?: string;
+  /** Which one, when the scene has the same text more than once: 1 = the second. */
+  nth?: number;
+};
+
 export type ScriptSceneRecord = {
   id: string;
   /** Position in the script, from 1; null when it is no longer in it. */
@@ -1795,6 +1804,8 @@ export type ShotPrompt = {
   shot: number;
   /** The scene it belongs to (StoryBible.scriptScenes); sceneNumber, label and slugline follow it (#44). */
   sceneId?: string;
+  /** The script this shot covers, in order; empty = an insert that is not in the script; missing = never linked (#45). */
+  scriptPassages?: ScriptPassage[];
   sceneNumber?: number;
   sceneShotNumber?: number;
   shotLabel?: string;
@@ -2265,6 +2276,7 @@ export interface ElectronProjectApi {
 export interface DirectorShot {
   /** The script scene it was made for (#44). */
   sceneId?: string;
+  scriptPassages?: ScriptPassage[];
   shotNumber: number;
   sceneNumber?: number;
   sceneShotNumber?: number;

@@ -1,3 +1,4 @@
+import { samePassage } from './scriptPassages.ts';
 import type { MediaArchiveOrigin, MediaItem, ReferenceItem, ShotPrompt } from '../types';
 import { screenOrder } from './shotOrder.ts';
 import { takesOf } from './shotTakes.ts';
@@ -252,10 +253,15 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         // What each take sent follows the take (base shot wins on a shared URL).
         takeRecords: Object.assign({}, ...[...parts].reverse().map((shot) => shot.takeRecords || {})),
         imageRecords: Object.assign({}, ...[...parts].reverse().map((shot) => shot.imageRecords || {})),
+        // Every script passage of the parts, each once; an insert only when all of them were (#45).
+        scriptPassages: parts.every((shot) => shot.scriptPassages) || parts.some((shot) => shot.scriptPassages?.length)
+            ? parts.flatMap((shot) => shot.scriptPassages || []).filter((passage, index, all) => all.findIndex((other) => samePassage(other, passage)) === index)
+            : undefined,
         voiceoverText: joinText((shot) => shot.voiceoverText) || undefined,
         motionPrompt: joinText((shot) => shot.motionPrompt) || undefined,
         analysisNotes: [...parts.flatMap((shot) => shot.analysisNotes || []), `Merged from shots ${labels.join(', ')}.`],
     };
+    if (!merged.scriptPassages) delete merged.scriptPassages;
     if (!merged.runwayDrafts?.length) delete merged.runwayDrafts;
     if (!merged.videoReviews?.length) delete merged.videoReviews;
     if (!Object.keys(merged.takeRecords || {}).length) delete merged.takeRecords;
