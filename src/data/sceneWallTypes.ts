@@ -1,9 +1,12 @@
+import { isSceneHeading, splitScriptIntoScenes } from '../utils/directorScenes.ts';
+import { sluglineKey } from '../utils/sceneIdentity.ts';
 import type {
   ReferenceItem,
   SceneWallReel,
   SceneWallSceneCard,
   SceneWallShotCard,
   SceneWallState,
+  ScriptSceneRecord,
   ShotPrompt,
 } from '../types';
 
@@ -232,6 +235,8 @@ export type SceneWallContextEntry = {
 
 type BuildFromContextOptions = {
   scriptText?: string;
+  /** The script's scenes with their identity (#44). */
+  sceneRecords?: ScriptSceneRecord[];
   shotPrompts?: ShotPrompt[];
   references?: ReferenceItem[];
   sceneEntries?: SceneWallContextEntry[];
@@ -301,7 +306,8 @@ const attachStoryboardLinks = (
   if (activeScenes.length === 0) return scenes;
 
   const byId = new Map<string, SceneWallSceneCard>(
-    scenes.map((scene) => [
+    // A parked card keeps its shot cards as they were (their notes come back with it).
+    scenes.filter((scene) => !scene.parked).map((scene) => [
       scene.id,
       {
         ...scene,
@@ -311,14 +317,12 @@ const attachStoryboardLinks = (
     ]),
   );
 
-  sortedShots.forEach((shot, index) => {
-    const targetIndex =
-      sortedShots.length <= activeScenes.length
-        ? index
-        : Math.floor((index / sortedShots.length) * activeScenes.length);
-    const boundedIndex = Math.min(activeScenes.length - 1, Math.max(0, targetIndex));
-    const targetScene = activeScenes[boundedIndex];
-    const editableScene = byId.get(targetScene.id);
+  // Each shot goes to the card of its own scene; one without a scene to none (#44: the place in the
+  // list used to decide, which put shots in scenes they do not belong to).
+  sortedShots.sort((a, b) => (a.sceneShotNumber ?? a.shot) - (b.sceneShotNumber ?? b.shot));
+  sortedShots.forEach((shot) => {
+    const targetScene = activeScenes.find((scene) => scene.sceneNumber === shot.sceneNumber);
+    const editableScene = targetScene && byId.get(targetScene.id);
     if (!editableScene) return;
 
     const nextShotOrdinal = (editableScene.shotCards?.length || 0) + 1;
@@ -349,6 +353,7 @@ const attachStoryboardLinks = (
 
 export const buildSceneWallFromProjectContext = ({
   scriptText = '',
+  sceneRecords = [],
   shotPrompts = [],
   references = [],
   sceneEntries = [],
@@ -370,34 +375,49 @@ export const buildSceneWallFromProjectContext = ({
       shotHints: dedupeStrings((entry.shotHints || []).map((value) => (value || '').trim())).slice(0, 10),
     }))
     .filter((entry) => entry.slugline.length > 0);
-  const sluglines = normalizedEntries.length > 0
-    ? normalizedEntries.map((entry) => entry.slugline)
-    : parseSluglinesFromScript(scriptText);
-  const existingActiveScenes = (existing?.scenes || []).filter((scene) => !scene.parked);
-  const inferredSceneCount = Math.max(normalizedEntries.length, sluglines.length);
-  const totalScenes = Math.max(
-    inferredSceneCount,
-    existingActiveScenes.length,
-    shotPrompts.length,
-    inferredSceneCount > 0 ? 0 : DEFAULT_TOTAL_SCENES,
-  );
+  const scriptScenes = splitScriptIntoScenes(scriptText);
+  const hasHeadings = scriptScenes.length > 1 || isSceneHeading(scriptScenes[0]?.text.split('\n')[0] || '');
+  // The script's own scenes give the numbers, the same ones shots use; a breakdown only adds notes.
+  const sluglines = hasHeadings ? scriptScenes.map((scene) => scene.slugline) : normalizedEntries.map((entry) => entry.slugline);
+  const entryFor = (sceneNumber: number) => {
+    if (!hasHeadings) return normalizedEntries[sceneNumber - 1];
+    const key = sluglineKey(sluglines[sceneNumber - 1]);
+    // The same heading can come back: the nth scene with it takes the nth entry.
+    const nth = sluglines.slice(0, sceneNumber - 1).filter((slugline) => sluglineKey(slugline) === key).length;
+    return normalizedEntries.filter((entry) => sluglineKey(entry.slugline) === key)[nth];
+  };
+  const sceneIdFor = (sceneNumber: number) => (hasHeadings ? sceneRecords.find((record) => record.number === sceneNumber)?.id : undefined);
+  const liveIds = new Set(sceneRecords.filter((record) => record.number !== null).map((record) => record.id));
+  // Cards nobody touched exist only to fill the board: they go when the script has fewer scenes.
+  const isBlank = (scene: SceneWallSceneCard) => scene.slugline === getDefaultSlugline(scene.sceneNumber)
+    && !scene.imageUrl && !scene.notes && !scene.vfxLabel && !(scene.shotCards || []).some((card) => !Number.isFinite(card.linkedShotNumber));
+  const allCards = existing?.scenes || [];
+  const orphaned = allCards.filter((scene) => scene.scriptSceneId && sceneRecords.length > 0 && !liveIds.has(scene.scriptSceneId) && !scene.parked);
+  const existingActiveScenes = allCards.filter((scene) => !scene.parked && !orphaned.includes(scene));
+  const inferredSceneCount = Math.max(hasHeadings ? 0 : normalizedEntries.length, sluglines.length);
+  const totalScenes = inferredSceneCount || Math.max(existingActiveScenes.length, 0) || DEFAULT_TOTAL_SCENES;
   const reels = normalizeManualReels(existing?.reels || [], totalScenes, scenesPerReel);
   const prefix = sanitizeVfxPrefix(vfxPrefix || existing?.vfxPrefix || DEFAULT_VFX_PREFIX);
   const shouldLinkStoryboard = autoLinkStoryboard ?? existing?.autoLinkStoryboard ?? true;
   const shouldLinkConcept = autoLinkConcept ?? existing?.autoLinkConcept ?? true;
   const shouldAutoSync = autoSyncFromScriptContext ?? existing?.autoSyncFromScriptContext ?? false;
 
-  const existingBySceneNumber = new Map<number, SceneWallSceneCard>();
-  existingActiveScenes.forEach((scene) => existingBySceneNumber.set(scene.sceneNumber, scene));
-  const parkedScenes = (existing?.scenes || []).filter((scene) => scene.parked);
+  // A card follows its scene; one made before scenes had an identity is found by its number.
+  const cardFor = (sceneNumber: number) => {
+    const id = sceneIdFor(sceneNumber);
+    const own = id ? allCards.find((scene) => scene.scriptSceneId === id && (!scene.parked || scene.removedFromScript)) : undefined;
+    return own || existingActiveScenes.find((scene) => scene.sceneNumber === sceneNumber && (!scene.scriptSceneId || !id));
+  };
+  const usedCards = new Set<string>();
 
   const nextActiveScenes: SceneWallSceneCard[] = [];
   for (let sceneNumber = 1; sceneNumber <= totalScenes; sceneNumber += 1) {
     const reel = getReelForSceneNumber(reels, sceneNumber) || reels[reels.length - 1];
-    const previous = existingBySceneNumber.get(sceneNumber);
+    const previous = cardFor(sceneNumber);
+    if (previous) usedCards.add(previous.id);
     const previousReelStillExists = previous?.reelId && reels.some((item) => item.id === previous.reelId);
     const assignedReelId = previousReelStillExists ? previous?.reelId : reel?.id;
-    const entry = normalizedEntries[sceneNumber - 1];
+    const entry = entryFor(sceneNumber);
     const generatedNotes = entry
       ? [
           entry.summary ? `Summary: ${entry.summary}` : '',
@@ -423,6 +443,7 @@ export const buildSceneWallFromProjectContext = ({
     nextActiveScenes.push(
       createSceneWallSceneCard(sceneNumber, assignedReelId, {
         id: previous?.id || `scene-wall-${sceneNumber}-${Math.random().toString(36).slice(2, 7)}`,
+        scriptSceneId: sceneIdFor(sceneNumber) || previous?.scriptSceneId,
         order: sceneNumber,
         slugline: sluglines[sceneNumber - 1] || previous?.slugline || getDefaultSlugline(sceneNumber),
         imageUrl: previous?.imageUrl,
@@ -436,7 +457,13 @@ export const buildSceneWallFromProjectContext = ({
   }
 
   const shotByNumber = new Map<number, ShotPrompt>(shotPrompts.map((shot) => [shot.shot, shot]));
-  let contextScenes = [...nextActiveScenes, ...parkedScenes];
+  const otherCards = allCards.filter((scene) => !usedCards.has(scene.id) && !(inferredSceneCount > 0 && !scene.parked && isBlank(scene)));
+  let contextScenes = [...nextActiveScenes, ...otherCards.map((scene) => {
+    if (scene.parked) return scene;
+    // Its scene left the script: parked with its notes, not deleted.
+    if (orphaned.includes(scene)) return { ...scene, parked: true, removedFromScript: true, parkedReason: 'Removed from the script', linkedShotNumbers: [] };
+    return scene.sceneNumber <= totalScenes ? { ...scene, parked: true, parkedReason: 'Its scene number is used by another scene' } : scene;
+  })];
 
   if (shouldLinkStoryboard) {
     contextScenes = attachStoryboardLinks(contextScenes, shotPrompts, prefix);
@@ -470,6 +497,8 @@ export const buildSceneWallFromProjectContext = ({
 
 type SyncContextOptions = {
   scriptText?: string;
+  /** Required: without it cards are matched by position and deleted scenes are not parked. */
+  sceneRecords: ScriptSceneRecord[] | undefined;
   shotPrompts?: ShotPrompt[];
   references?: ReferenceItem[];
   sceneEntries?: SceneWallContextEntry[];
@@ -484,6 +513,7 @@ export const syncSceneWallWithProjectContext = (
   state: SceneWallState,
   {
     scriptText = '',
+    sceneRecords = [],
     shotPrompts = [],
     references = [],
     sceneEntries = [],
@@ -496,6 +526,7 @@ export const syncSceneWallWithProjectContext = (
 ) =>
   buildSceneWallFromProjectContext({
     scriptText,
+    sceneRecords,
     shotPrompts,
     references,
     sceneEntries,

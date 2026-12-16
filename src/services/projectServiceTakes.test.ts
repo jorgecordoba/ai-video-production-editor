@@ -697,3 +697,11 @@ test('createProjectInFolder makes a subfolder with an empty project and refuses 
   await assert.rejects(createProjectInFolder('/films', 'Taken'), /already exists/);
   await assert.rejects(createProjectInFolder('/films', ' ?? '), /Give the project a name/);
 });
+
+test('a damaged entry in the shot or reference list does not stop the project from opening', async () => {
+  await saveProjectToFolder('/p', snapshot([shot({ shot: 5 })]) as any);
+  saved['/p'].projectHub.shotPrompts.unshift(null, 'x');
+  saved['/p'].references = [null];
+  const loaded = await loadProjectFromFolder('/p');
+  assert.deepEqual(loaded.projectHub?.shotPrompts.map((entry) => entry.shot), [5]);
+});

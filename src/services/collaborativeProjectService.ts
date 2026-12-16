@@ -1,3 +1,4 @@
+import { withoutSceneLink } from '../utils/sceneIdentity.ts';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import type {
@@ -136,7 +137,7 @@ export const fromProjectSnapshot = (
 ): CollaborativeProjectDoc => ({
   // A running Relight/Inpaint count belongs to this app session, not to collaborators (#42 review).
   storyboard: snapshot.shotPrompts.map(({ retouching: _retouching, ...shot }) => ({
-    ...shot,
+    ...withoutSceneLink(shot),
     shotId: String(shot.shot),
     updatedAt: nowIso(),
   })),

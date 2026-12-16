@@ -19,6 +19,7 @@ import {
     ProjectCollaborator,
     ProjectSyncConfig,
     ScriptLength,
+    ScriptSceneRecord,
     ShotPrompt,
     StudioAgentApprovalMode,
     StudioAgentApprovalBundle,
@@ -72,6 +73,8 @@ import { providerJobs } from './services/providerTasks';
 import { buildRunwayTaskJournal, loadedTaskList, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
+import { readShotTexts, splitScriptIntoScenes } from './utils/directorScenes';
+import { assignSceneIds, keepSceneLinks, recordsMatchScript, syncScenesWithScript, withoutSceneLink } from './utils/sceneIdentity';
 import { archiveShotMedia, referenceMediaUrls, shotMediaUrls, shotsGone, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
@@ -727,7 +730,7 @@ const normalizeReviewData = (value?: ReviewData | null): ReviewData => ({
 /** Loaded shots keep their numbers; only duplicates and missing numbers get new ones (review 4, L8). */
 const normalizeShotPromptList = (shots?: ShotPrompt[], highest = 0) => {
     if (!Array.isArray(shots)) return [];
-    return uniqueShotNumbers(shots, highest);
+    return uniqueShotNumbers(readShotTexts(shots), highest);
 };
 
 const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
@@ -1071,6 +1074,8 @@ function App() {
         setShotPromptsInWholeHistory,
     // Activity flags (filming, generating…) describe the present too: undo keeps them (review 6, M4).
     ] = useHistoryState<ShotPrompt[]>([], { carry: carryLiveShotState });
+    const scriptScenesRef = useRef<ScriptSceneRecord[]>([]);
+    scriptScenesRef.current = storyBible.scriptScenes || [];
     /** The shot list now, for work that outlives the workspace that started it (#43). */
     const liveShotsRef = useRef<ShotPrompt[]>(shotPrompts);
     liveShotsRef.current = shotPrompts;
@@ -1091,11 +1096,12 @@ function App() {
         // not see the first run's new numbers as retired.
         const highestBefore = highestShotNumberRef.current;
         setShotPromptsInHistory((prev) => {
-            const next = reissueRetiredShotNumbers(
+            // Every edit works with scene numbers; new and moved shots get the id of that scene here (#44).
+            const next = assignSceneIds(prev, reissueRetiredShotNumbers(
                 prev,
                 typeof update === 'function' ? update(prev) : update,
                 highestBefore,
-            );
+            ), scriptScenesRef.current);
             // Right away, not in an effect one render later (review #14).
             highestShotNumberRef.current = Math.max(highestShotNumberRef.current, ...next.map((shot) => shot.shot || 0));
             return next;
@@ -1375,7 +1381,8 @@ function App() {
         [storyBible],
     );
     const collaborativeSnapshot = useMemo(() => ({
-        shotPrompts,
+        // Linking shots to this copy's script is not a change to send: two copies would answer each other forever (#44).
+        shotPrompts: shotPrompts.map(withoutSceneLink),
         reviewData,
         timelineClips,
         timelineTracks,
@@ -2437,7 +2444,7 @@ function App() {
                 const now = Date.now();
                 setMediaItemsInWholeHistory((prev) => archiveShotMedia(prev, gone, { reason: 'deleted', inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
             }
-            resetShotPrompts(nextShots);
+            resetShotPrompts(keepSceneLinks(liveShotsRef.current, nextShots));
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);
             setTimelineTracks(next.timelineTracks.length > 0 ? next.timelineTracks : INITIAL_TRACKS);
@@ -3070,11 +3077,14 @@ function App() {
         if (!sceneWallEnabled) return;
         if (!sceneWallState || sceneWallState.autoSyncFromScriptContext === false) return;
         if (isHydratingRef.current) return;
+        // The scenes are matched one render after the script changes: before that, cards would take the wrong one.
+        if (!recordsMatchScript(storyBible.scriptScenes || [], splitScriptIntoScenes(storyBible.script || ''))) return;
 
         setSceneWallState((prev) => {
             if (!prev || prev.enabled === false || prev.autoSyncFromScriptContext === false) return prev;
             return buildSceneWallFromProjectContext({
                 scriptText: storyBible.script || '',
+                sceneRecords: storyBible.scriptScenes,
                 shotPrompts,
                 references,
                 existing: prev,
@@ -3095,7 +3105,20 @@ function App() {
         sceneWallState?.vfxPrefix,
         shotPrompts,
         storyBible.script,
+        storyBible.scriptScenes,
     ]);
+
+    // Scenes keep their identity when the script changes, and shots follow their scene: numbers, labels
+    // and sluglines are set from it. Also after undo, which can bring back the numbers of an older script.
+    useEffect(() => {
+        const script = storyBible.script || '';
+        const current = storyBible.scriptScenes || [];
+        const { records, follow } = syncScenesWithScript(current, splitScriptIntoScenes(script), shotPrompts, () => `scene-${crypto.randomUUID()}`);
+        if (records !== current) setStoryBible((prev) => (prev.script === storyBible.script && prev.scriptScenes === storyBible.scriptScenes ? { ...prev, scriptScenes: records } : prev));
+        if (!records.length) return;
+        const followed = follow(shotPrompts);
+        if (followed !== shotPrompts) setShotPromptsWithoutHistory((prev) => (prev === shotPrompts ? followed : follow(prev)));
+    }, [storyBible.script, storyBible.scriptScenes, shotPrompts, setShotPromptsWithoutHistory]);
 
     const handleCreateProfile = (name: string, role: UserProfile['role']) => {
         const newProfile: UserProfile = {
@@ -3172,6 +3195,7 @@ function App() {
         setSceneWallState((prev) =>
             buildSceneWallFromProjectContext({
                 scriptText: storyBible.script || '',
+                sceneRecords: storyBible.scriptScenes,
                 shotPrompts,
                 references,
                 existing: prev,
@@ -3183,7 +3207,7 @@ function App() {
                 scriptSourceName: sourceName,
             }),
         );
-    }, [references, shotPrompts, storyBible.script]);
+    }, [references, shotPrompts, storyBible.script, storyBible.scriptScenes]);
 
     const toggleSceneWallFeature = useCallback((enabled: boolean) => {
         if (enabled) {
@@ -3198,6 +3222,7 @@ function App() {
                 }
                 return buildSceneWallFromProjectContext({
                     scriptText: storyBible.script || '',
+                    sceneRecords: storyBible.scriptScenes,
                     shotPrompts,
                     references,
                     enabled: true,
@@ -3219,7 +3244,7 @@ function App() {
         if (activeWorkspace === 'SCENE_WALL') {
             setActiveWorkspace('PROJECT');
         }
-    }, [activeWorkspace, references, shotPrompts, storyBible.script]);
+    }, [activeWorkspace, references, shotPrompts, storyBible.script, storyBible.scriptScenes]);
 
     const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
         if (!leavingConfirmed && !confirmLeavingRunningWork()) return false;
@@ -3684,6 +3709,7 @@ function App() {
             /** Still the project these writers were made for (also seen after a workspace unmounted). */
             isCurrent,
             getLiveShots: () => (isCurrent() ? liveShotsRef.current : null),
+            getScriptScenes: () => (isCurrent() ? scriptScenesRef.current : []),
             setShotPrompts: ((value) => (isCurrent() ? setShotPrompts(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsWithoutHistory: ((value) => (isCurrent() ? setShotPromptsWithoutHistory(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
@@ -9388,6 +9414,7 @@ function App() {
                         updateShotsInWholeHistory={sessionWriters.setShotPromptsInWholeHistory}
                         updateMediaInWholeHistory={sessionWriters.setMediaItemsInWholeHistory}
                         getLiveShots={sessionWriters.getLiveShots}
+                        getScriptScenes={sessionWriters.getScriptScenes}
                         isProjectSessionCurrent={sessionWriters.isCurrent}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);

@@ -8,7 +8,7 @@ import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../componen
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
 import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS, burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
 import { registerLiveCommands } from '../mcp/liveCommands';
-import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
+import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
@@ -45,7 +45,7 @@ import {
     generateImageWithNano,
     GEMINI_NANO_BANANA_21_IMAGE_MODEL,
     GEMINI_NANO_BANANA_3_IMAGE_MODEL,
-    generateShotImagePrompts,
+    generateShotList,
     generateExtraShotPrompt,
     generateMotionPromptForShot,
     refineShotPrompt,
@@ -144,7 +144,7 @@ import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingServ
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
 import type { ShotTakeForTimeline } from '../utils/takesToTimeline';
-import { mergeShotsIntoScenes, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
+import { mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
@@ -162,7 +162,7 @@ import ExtraAssetsSection from '../components/ExtraAssetsSection';
 import ProjectWorldbuildingPanel from '../components/ProjectWorldbuildingPanel';
 import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
 import SceneWallWorkspace from './SceneWallWorkspace';
-import { buildSceneWallFromProjectContext, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
+import { buildSceneWallFromProjectContext, getDefaultSlugline, type SceneWallContextEntry, parseSluglinesFromScript } from '../data/sceneWallTypes';
 import BurstScenePanel from '../components/BurstScenePanel';
 import ShotFrameActions from '../components/storyboard/ShotFrameActions';
 import RowLimitedGrid from '../components/filming/RowLimitedGrid';
@@ -171,6 +171,8 @@ import { runwayInputImageCount, type RunwayImageMode } from '../services/runwayV
 import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary, filmingTakeRecord, reviewPromptOverride, takeRecordFor, withTakeRecords, withoutExcluded, type FilmingReviewDecision, type FilmingReviewImage, type FilmingReviewRequest, type FilmingTakeRecord } from '../utils/filmingReview';
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
+import { SceneRepairDialog } from '../components/storyboard/SceneRepairDialog';
+import { applySceneRepair, placeInCurrentScenes, planSceneRepair, scenesWithRepeatedLabels, stampScenes } from '../utils/sceneIdentity';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
 import AttachLibraryVideo from '../components/filming/AttachLibraryVideo';
 import { attachLibraryTake, discardShotTake, selectTake, shownTakeIndex, stepTake, takesOf, withVideoVersion, withVideoVersions } from '../utils/shotTakes';
@@ -282,6 +284,8 @@ interface ProjectHubWorkspaceProps {
     updateMediaInWholeHistory?: (update: (items: MediaItem[]) => MediaItem[]) => void;
     /** The project's shots now, also after this workspace unmounted; null once another project is open. */
     getLiveShots?: () => ShotPrompt[] | null;
+    /** The script's scenes now, also for a run that outlives this screen (#44). */
+    getScriptScenes?: () => ScriptSceneRecord[];
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
@@ -4388,6 +4392,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     updateShotsInWholeHistory,
     updateMediaInWholeHistory,
     getLiveShots,
+    getScriptScenes,
     getHighestShotNumber,
     onRoughCutReady,
     onSendTakesToTimeline,
@@ -5107,47 +5112,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (selected) return selected;
         return sceneWallState.scenes.find((scene) => !scene.parked) || sceneWallState.scenes[0] || null;
     }, [canUseSceneWall, sceneWallEnabled, sceneWallState]);
-    const sceneWallShotSceneMap = useMemo(() => {
-        const map = new Map<number, { sceneNumber: number; sceneShotNumber: number }>();
-        if (!canUseSceneWall || !sceneWallEnabled || !sceneWallState?.scenes?.length) return map;
-        const orderedScenes = [...sceneWallState.scenes]
-            .filter((scene) => !scene.parked)
-            .sort((a, b) => {
-                if (a.order !== b.order) return a.order - b.order;
-                return a.sceneNumber - b.sceneNumber;
-            });
-        orderedScenes.forEach((scene) => {
-            const linked = new Set<number>();
-            (scene.linkedShotNumbers || []).forEach((value) => {
-                if (Number.isFinite(value)) linked.add(Number(value));
-            });
-            (scene.shotCards || []).forEach((card) => {
-                if (Number.isFinite(card.linkedShotNumber)) linked.add(Number(card.linkedShotNumber));
-            });
-            const orderedLinked = Array.from(linked).sort((a, b) => a - b);
-            orderedLinked.forEach((shotNumber, index) => {
-                if (!map.has(shotNumber)) {
-                    map.set(shotNumber, {
-                        sceneNumber: scene.sceneNumber,
-                        sceneShotNumber: index + 1,
-                    });
-                }
-            });
-        });
-        return map;
-    }, [canUseSceneWall, sceneWallEnabled, sceneWallState]);
     const storyboardCoveredSceneNumbers = useMemo(() => {
         const covered = new Set<number>();
         shotPrompts.forEach((shot) => {
-            if (Number.isFinite(shot.sceneNumber)) {
-                covered.add(Number(shot.sceneNumber));
-                return;
-            }
-            const linked = sceneWallShotSceneMap.get(shot.shot);
-            if (linked?.sceneNumber) covered.add(Number(linked.sceneNumber));
+            if (Number.isFinite(shot.sceneNumber)) covered.add(Number(shot.sceneNumber));
         });
         return covered;
-    }, [sceneWallShotSceneMap, shotPrompts]);
+    }, [shotPrompts]);
     const missingStoryboardSceneNumbers = useMemo(() => {
         if (detectedScriptSceneCount <= 0) return [] as number[];
         const allSceneNumbers = scriptSceneBlocks.length > 0
@@ -5158,17 +5129,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const selectedSceneNumber = Number.isFinite(selectedSceneWallScene?.sceneNumber)
         ? Number(selectedSceneWallScene?.sceneNumber)
         : null;
-    const selectedSceneShotNumbers = useMemo(() => {
-        if (!selectedSceneWallScene) return [];
-        const linked = new Set<number>();
-        (selectedSceneWallScene.linkedShotNumbers || []).forEach((value) => {
-            if (Number.isFinite(value)) linked.add(value);
-        });
-        (selectedSceneWallScene.shotCards || []).forEach((card) => {
-            if (Number.isFinite(card.linkedShotNumber)) linked.add(Number(card.linkedShotNumber));
-        });
-        return Array.from(linked).sort((a, b) => a - b);
-    }, [selectedSceneWallScene]);
     const inferredSceneShotIndexByShotNumber = useMemo(() => {
         const map = new Map<number, { sceneNumber: number; sceneShotNumber: number }>();
         const byScene = new Map<number, ShotPrompt[]>();
@@ -5191,12 +5151,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
         });
 
-        sceneWallShotSceneMap.forEach((value, shotNumber) => {
-            if (!map.has(shotNumber)) map.set(shotNumber, value);
-        });
-
         return map;
-    }, [sceneWallShotSceneMap, shotPrompts]);
+    }, [shotPrompts]);
     const formatShotLabel = useCallback((shot: {
         shot: number;
         sceneNumber?: number;
@@ -5222,16 +5178,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (!map.has(sceneNumber)) map.set(sceneNumber, { sceneNumber, slugline, sceneId, shotCount: 0, frameCount: 0, videoCount: 0 });
         };
         const usingWall = Boolean(canUseSceneWall && sceneWallEnabled && sceneWallState?.scenes?.length);
-        if (usingWall) {
-            [...(sceneWallState?.scenes || [])]
-                .filter((scene) => !scene.parked)
-                .sort((a, b) => (a.order !== b.order ? a.order - b.order : a.sceneNumber - b.sceneNumber))
-                .forEach((scene) => add(scene.sceneNumber, scene.slugline || scene.sceneCode || `Scene ${scene.sceneNumber}`, scene.id));
-        } else {
-            scriptSceneBlocks.forEach((block) => add(block.sceneNumber, block.slugline));
-        }
+        const wallCards = usingWall ? (sceneWallState?.scenes || []).filter((scene) => !scene.parked) : [];
+        // The script decides the scenes (#44); the Scene Wall adds the ones planned only there.
+        scriptSceneBlocks.forEach((block) => add(block.sceneNumber, block.slugline, wallCards.find((card) => card.sceneNumber === block.sceneNumber)?.id));
+        wallCards
+            .filter((scene) => !scriptSceneBlocks.length || scene.slugline !== getDefaultSlugline(scene.sceneNumber))
+            .forEach((scene) => add(scene.sceneNumber, scene.slugline || scene.sceneCode || `Scene ${scene.sceneNumber}`, scene.id));
         shotPrompts.forEach((shot) => {
-            const sceneNumber = Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : sceneWallShotSceneMap.get(shot.shot)?.sceneNumber;
+            const sceneNumber = Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : undefined;
             if (!Number.isFinite(sceneNumber)) return;
             add(Number(sceneNumber), shot.sceneSlugline || `Scene ${sceneNumber}`);
             const entry = map.get(Number(sceneNumber))!;
@@ -5239,13 +5193,26 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (shot.imageUrl) entry.frameCount += 1;
             if (shot.videoUrl) entry.videoCount += 1;
         });
-        const list = Array.from(map.values());
-        return usingWall ? list : list.sort((a, b) => a.sceneNumber - b.sceneNumber);
-    }, [canUseSceneWall, sceneWallEnabled, sceneWallState, scriptSceneBlocks, shotPrompts, sceneWallShotSceneMap]);
+        return Array.from(map.values()).sort((a, b) => a.sceneNumber - b.sceneNumber);
+    }, [canUseSceneWall, sceneWallEnabled, sceneWallState, scriptSceneBlocks, shotPrompts]);
+    /** Old shots whose scene looks wrong (#44): proposed, and applied only when the user accepts. */
+    const [sceneRepairOpen, setSceneRepairOpen] = useState(false);
+    const sceneRepairPlan = useMemo(() => {
+        const reviewed = new Set(storyBible.sceneReviewedShots || []);
+        return planSceneRepair(shotPrompts, scriptSceneBlocks, storyBible.scriptScenes).filter((item) => !reviewed.has(item.shot));
+    }, [shotPrompts, scriptSceneBlocks, storyBible.sceneReviewedShots, storyBible.scriptScenes]);
+    const repeatedLabelScenes = useMemo(() => scenesWithRepeatedLabels(shotPrompts).sort((a, b) => a - b), [shotPrompts]);
+    const handleApplySceneRepair = (choices: Map<number, number | null>) => {
+        // Only the ones left without a scene: the rest get a scene now, and undo proposes them again.
+        const reviewed = sceneRepairPlan.filter((item) => item.current === null && !choices.has(item.shot)).map((item) => item.shot);
+        setShotPrompts((prev) => applySceneRepair(prev, choices, storyBible.scriptScenes || []));
+        setStoryBible((prev) => ({ ...prev, sceneReviewedShots: [...new Set([...(prev.sceneReviewedShots || []), ...reviewed])] }));
+        setSceneRepairOpen(false);
+    };
     const sceneNavigationAvailable = projectScenes.length > 1;
     const unassignedShotCount = useMemo(
-        () => shotPrompts.filter((shot) => !Number.isFinite(shot.sceneNumber) && !sceneWallShotSceneMap.has(shot.shot)).length,
-        [shotPrompts, sceneWallShotSceneMap],
+        () => shotPrompts.filter((shot) => !Number.isFinite(shot.sceneNumber)).length,
+        [shotPrompts],
     );
     /** null = whole script. Storyboard, Filming, Director and "Generate from Script" all follow this. */
     const effectiveSceneNumber: number | null = !sceneNavigationAvailable || storyboardSceneView === 'all'
@@ -5271,16 +5238,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     }, [onChangeSceneWallState, projectScenes, sceneWallState, scriptSceneBlocks]);
     const filterShotsToScene = useCallback((shots: ShotPrompt[]) => {
         if (effectiveSceneNumber === null) return shots;
-        const wallSelected = selectedSceneWallScene && selectedSceneWallScene.sceneNumber === effectiveSceneNumber && selectedSceneShotNumbers.length > 0;
-        if (wallSelected) {
-            const linkedSet = new Set<number>(selectedSceneShotNumbers);
-            return shots.filter((shot) => linkedSet.has(shot.shot) || (Number.isFinite(shot.sceneNumber) && Number(shot.sceneNumber) === effectiveSceneNumber));
-        }
-        return shots.filter((shot) => {
-            if (Number.isFinite(shot.sceneNumber)) return Number(shot.sceneNumber) === effectiveSceneNumber;
-            return sceneWallShotSceneMap.get(shot.shot)?.sceneNumber === effectiveSceneNumber;
-        });
-    }, [effectiveSceneNumber, selectedSceneWallScene, selectedSceneShotNumbers, sceneWallShotSceneMap]);
+        return shots.filter((shot) => Number.isFinite(shot.sceneNumber) && Number(shot.sceneNumber) === effectiveSceneNumber);
+    }, [effectiveSceneNumber]);
     const storyboardSceneFilteringAvailable = sceneNavigationAvailable;
     const storyboardVisibleShots = useMemo(() => filterShotsToScene(filteredPersonaShots), [filterShotsToScene, filteredPersonaShots]);
     const filmingVisibleShots = storyboardVisibleShots;
@@ -9291,6 +9250,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 : parserSluglines.map((slugline) => ({ slugline }));
             const nextSceneWall = buildSceneWallFromProjectContext({
                 scriptText,
+                sceneRecords: storyBible.scriptScenes,
                 shotPrompts,
                 references: mergedReferences,
                 sceneEntries: hasExtractedEntries ? coveredEntries : fallbackSluglines,
@@ -11368,30 +11328,44 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
 
         const storyboardScenes = scopedForFeature ? directorSceneScope.selectedSceneNumbers : null;
-        const shotsToReplace = (shots: ShotPrompt[]) => (storyboardScenes ? shotsReplacedByMerge(shots, storyboardScenes) : shots);
+        // The whole list: every scene of the script, and shots that never had a scene. Those of a scene
+        // removed from the script wait for it (#44 review).
+        const scenesReplacedBy = (shots: ShotPrompt[], sceneNumbers: number[], whole: boolean, failed: number[] = []) => (whole
+            ? [...new Set([...sceneNumbers, ...shots.filter((shot) => !shot.sceneId && Number.isFinite(shot.sceneNumber) && !failed.includes(Number(shot.sceneNumber))).map((shot) => Number(shot.sceneNumber))])]
+            : sceneNumbers);
+        const shotsToReplace = (shots: ShotPrompt[]) => (storyboardScenes
+            ? shotsReplacedByMerge(shots, storyboardScenes)
+            : shotsReplacedByMerge(shots, scenesReplacedBy(shots, scriptSceneBlocks.map((block) => block.sceneNumber), true), { replaceUnnumbered: true }));
         const regenerateLabel = scopedForFeature ? `Regenerating ${directorSceneScope.summary}` : 'Regenerating the shot list';
         const askBeforeStart = shotReplacementQuestion(
             scopedForFeature ? `Regenerate ${directorSceneScope.summary}` : 'Regenerate the whole shot list',
             shotsToReplace(shotPrompts),
             scopedForFeature ? 'Other scenes stay as they are.' : 'Select a scene in the strip first to redo only that scene.',
         );
+        const scenesToWrite = scopedForFeature
+            ? scriptSceneBlocks.filter((block) => directorSceneScope.selectedSceneNumbers.includes(block.sceneNumber))
+            : scriptSceneBlocks;
         if (!confirmReplacingShots(shotsToReplace(shotPrompts), regenerateLabel, askBeforeStart)) return;
+        const aiCalls = shotListBatches(scenesToWrite).length;
+        if (aiCalls > 5 && !window.confirm(`This script needs ${aiCalls} AI text calls, one after another (about five scenes each). Continue? Select a scene in the strip to do only that one.`)) return;
         const mediaAtStart = shotMediaUrls(shotsToReplace(shotPrompts));
         const pendingAtStart = new Set(shotsToReplace(shotPrompts).flatMap((shot) => (shot.runwayPendingTasks || []).map((task) => task.taskId)));
         setIsLoading(scopedForFeature
             ? `Generating Context-Aware Shot List for ${directorSceneScope.summary}...`
             : 'Generating Context-Aware Shot List...');
+        const scenesAtStart = storyBible.scriptScenes || [];
         try {
-            const prompts = await generateShotImagePrompts(
-                scriptForStoryboard,
+            const generated = await generateShotList(
+                scenesToWrite,
                 storyBible.productionGuidelines,
                 stylePrompt,
-                referenceAspectRatio
+                referenceAspectRatio,
+                setIsLoading,
+                () => isProjectSessionCurrent?.() !== false,
             );
-            const normalized = prompts.map((p, index) => ({
-                ...p,
-                shot: Number.isFinite(p.shot) ? p.shot : index + 1,
-            }));
+            if (isProjectSessionCurrent?.() === false) { setIsLoading(false); return; }
+            // Already numbered 1..n, each shot with its scene.
+            const normalized = generated.shots;
             let aiMatches: Map<number, { characterIds: string[]; environmentId: string | null; productIds: string[]; propIds: string[] }> | null = null;
             if (apiKeyReady && references.length > 0) {
                 try {
@@ -11416,35 +11390,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     .filter(Boolean);
                 return Array.from(new Set(names));
             };
-            const used = new Set<number>();
-            const hasDuplicates = normalized.some((p) => {
-                if (used.has(p.shot)) return true;
-                used.add(p.shot);
-                return false;
-            });
-            const finalized = hasDuplicates
-                ? normalized.map((p, index) => ({ ...p, shot: index + 1 }))
-                : normalized;
-            const nextShotPrompts: ShotPrompt[] = finalized.map((p): ShotPrompt => {
-                const mappedFromModel = mapDirectorScopedSceneNumber(
-                    Number.isFinite(p.sceneNumber) ? Number(p.sceneNumber) : undefined,
-                );
-                const mappedSceneNumber = Number.isFinite(mappedFromModel)
-                    ? mappedFromModel
-                    : (scopedForFeature ? directorSceneScope.selectedSceneNumbers[0] : undefined);
-                const mappedSceneShotNumber = Number.isFinite(p.sceneShotNumber)
-                    ? Number(p.sceneShotNumber)
-                    : undefined;
+            const generatedShots: ShotPrompt[] = normalized.map((p): ShotPrompt => {
                 const normalizedShot = {
                     ...p,
-                    sceneNumber: mappedSceneNumber,
-                    sceneShotNumber: mappedSceneShotNumber,
                     characters: p.characters || [],
                     environment: p.environment ?? null,
                     products: p.products || [],
                     description: p.description || p.prompt || '',
                 };
-                const inferredSceneMeta = sceneWallShotSceneMap.get(normalizedShot.shot);
                 const aiMatch = aiMatches?.get(normalizedShot.shot);
                 const aiCharacters = aiMatch ? uniqueNames(aiMatch.characterIds || []) : [];
                 const aiProducts = aiMatch ? uniqueNames([...(aiMatch.productIds || []), ...(aiMatch.propIds || [])]) : [];
@@ -11455,19 +11408,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const resolvedEnvironment = aiMatch ? aiEnvironment : alignedShot.environment;
                 return {
                     ...normalizedShot,
-                    sceneNumber: Number.isFinite(normalizedShot.sceneNumber)
-                        ? Number(normalizedShot.sceneNumber)
-                        : inferredSceneMeta?.sceneNumber,
-                    sceneShotNumber: Number.isFinite(normalizedShot.sceneShotNumber)
-                        ? Number(normalizedShot.sceneShotNumber)
-                        : inferredSceneMeta?.sceneShotNumber,
-                    shotLabel: normalizedShot.shotLabel || (
-                        Number.isFinite(normalizedShot.sceneNumber) && Number.isFinite(normalizedShot.sceneShotNumber)
-                            ? `${Number(normalizedShot.sceneNumber)}.${Number(normalizedShot.sceneShotNumber)}`
-                            : inferredSceneMeta
-                                ? `${inferredSceneMeta.sceneNumber}.${inferredSceneMeta.sceneShotNumber}`
-                                : undefined
-                    ),
                     characters: resolvedCharacters,
                     environment: resolvedEnvironment,
                     products: resolvedProducts,
@@ -11501,9 +11441,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // replace included); the Scene Wall is linked with those same numbers.
             const highestEver = getHighestShotNumber?.() ?? 0;
             // Another project was opened meanwhile: this list is not for it (#43 review).
-            if (isProjectSessionCurrent?.() === false) return;
+            if (isProjectSessionCurrent?.() === false) { setIsLoading(false); return; }
+            const placed = placeInCurrentScenes(stampScenes(generatedShots, scenesAtStart), getScriptScenes?.() ?? scenesAtStart);
+            const nextShotPrompts = placed.shots;
+            if (!nextShotPrompts.length) throw new Error('The scenes of this shot list are no longer in the script; nothing was changed.');
             // This ran for minutes: a replaced shot may have started filming, or got a paid task, since.
-            const replacedNow = shotsToReplace(latestShotsRef.current);
+            // Scenes the AI gave no shots for keep the ones they have.
+            const scenesToReplace = scenesReplacedBy(latestShotsRef.current, [...new Set(nextShotPrompts.map((shot) => Number(shot.sceneNumber)))], !scopedForFeature, generated.failed);
+            const replaceUnnumbered = !scopedForFeature && !generated.failed.length;
+            const replacedNow = shotsReplacedByMerge(latestShotsRef.current, scenesToReplace, { replaceUnnumbered });
             // Frames or takes made meanwhile were not in the first question (#43 review).
             const askAgain = [...shotMediaUrls(replacedNow)].some((url) => !mediaAtStart.has(url))
                 ? shotReplacementQuestion(`The new shot list is ready, and shots got frames or videos meanwhile. Replace them`, replacedNow)
@@ -11517,15 +11463,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // From the list as it is now (review 4, #7): this ran for minutes, and the shots captured
             // when it started would bring back deleted shots and drop edits made meanwhile.
             const withNewShots = (list: ShotPrompt[]) => shotsAfterStoryboardGeneration(list, nextShotPrompts, {
-                scopedSceneNumbers: scopedForFeature ? directorSceneScope.selectedSceneNumbers : null,
+                scopedSceneNumbers: scenesToReplace,
+                replaceUnnumbered,
                 highestEver,
             });
             const finalShotPrompts = withNewShots(latestShotsRef.current);
             archiveMediaOfShotsGone(latestShotsRef.current, finalShotPrompts, 'replaced');
             setShotPrompts(withNewShots);
-            if (canUseSceneWall && sceneWallEnabled && onChangeSceneWallState) {
+            // The script changed meanwhile: the Scene Wall follows the new one by itself, not this older copy.
+            if (canUseSceneWall && sceneWallEnabled && onChangeSceneWallState && (getScriptScenes?.() ?? scenesAtStart) === scenesAtStart) {
                 const nextSceneWall = buildSceneWallFromProjectContext({
                     scriptText: storyBible.script || '',
+                    sceneRecords: storyBible.scriptScenes,
                     shotPrompts: finalShotPrompts,
                     references,
                     existing: sceneWallState || null,
@@ -11542,6 +11491,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setStoryboardSceneView('selected');
             }
             setIsLoading(false);
+            if (generated.failed.length) {
+                setError(`No new shots for scene${generated.failed.length === 1 ? '' : 's'} ${formatSceneNumberRanges(generated.failed)}; the current ones stay.${generated.error ? ` ${generated.error}` : ''}`);
+            }
         } catch (e) { handleError(e); }
     };
 
@@ -14938,6 +14890,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 aspectRatio: referenceAspectRatio,
                 productionFormat: storyBible.productionFormat,
             };
+            const scenesAtStart = storyBible.scriptScenes || [];
             const treatment = await generateViMaxStoryboardSceneByScene(
                 scriptForDirector,
                 context,
@@ -14975,6 +14928,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     })(),
                 }
                 : treatment;
+            remappedTreatment.shots = stampScenes(remappedTreatment.shots || [], scenesAtStart);
             const coveredScenes = Array.from(new Set((remappedTreatment.shots || [])
                 .map((shot) => Number(shot.sceneNumber))
                 .filter((value) => Number.isFinite(value))));
@@ -15024,6 +14978,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             shotLabel: shot.shotLabel || (Number.isFinite(shot.sceneNumber) && Number.isFinite(shot.sceneShotNumber)
                 ? `${shot.sceneNumber}.${shot.sceneShotNumber}`
                 : undefined),
+            sceneId: shot.sceneId,
             sceneSlugline: shot.sceneSlugline,
             prompt: shot.prompt,
             description: shot.description,
@@ -15042,7 +14997,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             lensPresetId: undefined,
         }));
 
-        const alignedShots = mappedShots.map((shot) => {
+        // The script may have changed since the Director ran: each shot goes where its scene is now (#44).
+        const placed = placeInCurrentScenes(mappedShots, getScriptScenes?.() ?? (storyBible.scriptScenes || []));
+        if (mappedShots.length && !placed.shots.length) {
+            setError('The scenes of this treatment are no longer in the script; nothing was changed. Run the Director again.');
+            return { shotCount: 0 };
+        }
+        const alignedShots = placed.shots.map((shot) => {
             const aligned = alignShotToConcept(shot, references);
             return {
                 ...aligned,
@@ -15065,7 +15026,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const askReplace = shotReplacementQuestion(`Apply the director treatment to ${sceneLabel}`, replacedShots, treatmentScenes.length > 0 ? 'Other scenes stay as they are.' : '');
         if (!confirmReplacingShots(replacedShots, `Applying the director treatment to ${sceneLabel}`, askReplace)) return { shotCount: 0 };
         const highestEver = getHighestShotNumber?.() ?? 0;
-        archiveMediaOfShotsGone(currentShots, mergeShotsIntoScenes(currentShots, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }), 'replaced');
+        const shotsNow = latestShotsRef.current;
+        archiveMediaOfShotsGone(shotsNow, mergeShotsIntoScenes(shotsNow, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }), 'replaced');
         setShotPrompts((prev) => mergeShotsIntoScenes(prev, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }));
         if (treatmentToApply.coverage?.scope === 'scenes' && treatmentScenes.length > 0) {
             selectScene(treatmentScenes[0]);
@@ -20016,6 +19978,29 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                     </details>
                                 </div>
+
+                                {(sceneRepairPlan.length > 0 || repeatedLabelScenes.length > 0) && (
+                                    <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100" role="status" data-testid="scene-repair-banner">
+                                        <span className="min-w-0 flex-1">
+                                            {sceneRepairPlan.length > 0 && `${sceneRepairPlan.length} shot${sceneRepairPlan.length === 1 ? '' : 's'} may be in the wrong scene or in none. `}
+                                            {repeatedLabelScenes.length > 0 && `Some shots show the same number (scene ${repeatedLabelScenes.join(', ')}). `}
+                                            Nothing changes until you accept.
+                                        </span>
+                                        <button type="button" className="app-button app-secondary text-xs" onClick={() => setSceneRepairOpen(true)} data-testid="scene-repair-open">Review scenes</button>
+                                    </div>
+                                )}
+                                {sceneRepairOpen && (
+                                    <SceneRepairDialog
+                                        items={sceneRepairPlan.flatMap((item) => {
+                                            const shot = shotPrompts.find((entry) => entry.shot === item.shot);
+                                            return shot ? [{ ...item, label: formatShotLabel(shot), description: shot.description || shot.prompt }] : [];
+                                        })}
+                                        scenes={scriptSceneBlocks}
+                                        repeatedLabelScenes={repeatedLabelScenes}
+                                        onApply={handleApplySceneRepair}
+                                        onCancel={() => setSceneRepairOpen(false)}
+                                    />
+                                )}
 
                                 <SceneScriptPanel sceneNumber={effectiveSceneNumber} blocks={scriptSceneBlocks} />
 

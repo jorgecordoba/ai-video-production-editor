@@ -30,6 +30,7 @@ import type {
   SceneMapState,
   SceneWallState,
 } from '../types';
+import { readSceneRecords } from '../utils/sceneIdentity.ts';
 import { readArchiveOrigin } from '../utils/shotEditing.ts';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
 import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
@@ -1792,6 +1793,11 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     return toFileUrl(resolvedFolderPath, value);
   };
 
+  // One damaged entry must not stop the whole project from opening.
+  const entries = <T,>(list: T[] | undefined): T[] => (Array.isArray(list) ? list : []).filter((item) => Boolean(item) && typeof item === 'object');
+  project.references = entries(project.references);
+  if (project.projectHub) project.projectHub.shotPrompts = entries(project.projectHub.shotPrompts);
+
   const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({
     ...item,
     url: resolveAssetUrl(item.path || null) || '',
@@ -1906,6 +1912,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   const storyBible = project.storyBible
     ? {
       ...project.storyBible,
+      scriptScenes: readSceneRecords(project.storyBible.scriptScenes),
+      sceneReviewedShots: Array.isArray(project.storyBible.sceneReviewedShots) ? project.storyBible.sceneReviewedShots.filter(Number.isInteger) : undefined,
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? toFileUrl(resolvedFolderPath, project.storyBible.posterUrl)
         : project.storyBible.posterUrl,

@@ -1318,6 +1318,18 @@ export type WorldbuildingState = {
   templateId?: string;
 };
 
+export type ScriptSceneRecord = {
+  id: string;
+  /** Position in the script, from 1; null when it is no longer in it. */
+  number: number | null;
+  slugline: string;
+  text: string;
+  /** Its heading was deleted: its text is now part of this scene. */
+  mergedInto?: string;
+  /** The number it had when it left the script. */
+  lastNumber?: number;
+};
+
 export type StoryBible = {
   title?: string;
   logline: string;
@@ -1325,6 +1337,10 @@ export type StoryBible = {
   plotBeats: string;
   script: string;
   scriptRevisions?: ScriptRevision[];
+  /** Every scene of the script with an identity that survives renumbering and edits (#44). */
+  scriptScenes?: ScriptSceneRecord[];
+  /** Old shots whose scene the user reviewed and left as it is: not proposed again (#44). */
+  sceneReviewedShots?: number[];
   productionGuidelines: string;
   selectedStyle?: string;
   directorPersona?: string;
@@ -1777,6 +1793,8 @@ export type RunwayDraftTake = { videoUrl: string; taskId: string; duration: numb
 
 export type ShotPrompt = {
   shot: number;
+  /** The scene it belongs to (StoryBible.scriptScenes); sceneNumber, label and slugline follow it (#44). */
+  sceneId?: string;
   sceneNumber?: number;
   sceneShotNumber?: number;
   shotLabel?: string;
@@ -2245,6 +2263,8 @@ export interface ElectronProjectApi {
 }
 
 export interface DirectorShot {
+  /** The script scene it was made for (#44). */
+  sceneId?: string;
   shotNumber: number;
   sceneNumber?: number;
   sceneShotNumber?: number;
@@ -2365,6 +2385,10 @@ export type SceneWallShotCard = {
 
 export type SceneWallSceneCard = {
   id: string;
+  /** The script scene this card shows (StoryBible.scriptScenes, #44). */
+  scriptSceneId?: string;
+  /** Parked because its scene left the script; it returns with the scene. */
+  removedFromScript?: boolean;
   sceneNumber: number;
   sceneCode: string;
   reelId?: string;

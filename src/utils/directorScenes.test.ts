@@ -198,3 +198,20 @@ test('a Director run applied after a delete keeps the shot deleted when merged i
   assert.ok(!merged.some((shot) => shot.imageUrl === 'file:///p/shot_02.png'), 'the deleted shot does not come back');
   assert.deepEqual(merged[0].multiFrameShotNumbers, [null, null], 'and no Kling slot points at it');
 });
+
+test('replacing the whole list keeps the shots of a scene removed from the script (#44 review)', () => {
+  const shot = (n: number, extra: object) => ({ shot: n, prompt: '', description: '', characters: [], environment: null, ...extra });
+  const now = [shot(1, { sceneNumber: 1 }), shot(2, {}), shot(3, { sceneId: 'removed' })];
+  assert.deepEqual(shotsReplacedByMerge(now, [1], { replaceUnnumbered: true }).map((item) => item.shot), [1, 2]);
+  assert.deepEqual(mergeShotsIntoScenes(now, [shot(1, { sceneNumber: 1 })], [1], { replaceUnnumbered: true }).map((item) => item.shot), [4, 3]);
+});
+
+test('shots of a file or of the AI with fields of another type are put right (#44 review)', async () => {
+  const { readGeneratedShot, readShotTexts } = await import('./directorScenes.ts');
+  const good = { shot: 1, prompt: 'p', description: 'd', characters: ['A'], environment: null };
+  const [same, fixed] = readShotTexts([good, null, { shot: 2, prompt: 7, characters: 3, sceneSlugline: 5, environment: {} }] as never);
+  assert.equal(same, good);
+  assert.deepEqual(fixed, { shot: 2, prompt: '7', description: '', characters: [], sceneSlugline: '5', environment: null } as never);
+  assert.deepEqual(readGeneratedShot({ shot: 1, sceneNumber: '2', prompt: 'x', imageUrl: 'file:///etc/passwd', isFilming: true }), { shot: 1, sceneNumber: 2, description: '', prompt: 'x', characters: [], environment: null, products: [] });
+  assert.equal(readGeneratedShot({}), null);
+});

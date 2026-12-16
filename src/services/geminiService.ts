@@ -9,8 +9,8 @@ import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, R
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
 import { geminiVeoShutdownMessage, isGeminiVeoModel } from '../utils/geminiVeo';
-import { batchDirectorChunks, orderDirectorShots, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
-import type { DirectorSceneChunk } from '../utils/directorScenes';
+import { batchDirectorChunks, numberShotList, orderDirectorShots, placeBatchShots, readGeneratedShot, shotListBatches, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
+import type { DirectorSceneChunk, ScriptSceneBlock } from '../utils/directorScenes';
 import { DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING, DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE } from '../utils/directorAgent';
 import { trackTask } from './taskCenter';
 import { extractVerdictObject, parseVisualContinuityVerdict, VISUAL_CONTINUITY_SCHEMA, type VisualContinuityVerdict } from '../utils/visualContinuity';
@@ -2690,8 +2690,10 @@ Return JSON only with:
 };
 
 
-export const generateShotImagePrompts = async (
-    script: string,
+/** One call: the shots of a few scenes (see generateShotList). */
+const generateShotListBatch = async (
+    batch: DirectorSceneChunk[],
+    previousTail: string,
     productionGuidelines: string,
     stylePrompt?: string,
     aspectRatio: StoryboardAspectRatio = '16:9'
@@ -2703,8 +2705,8 @@ export const generateShotImagePrompts = async (
         - Do not mention photorealism unless it appears in the visual style.`
         : `**Visual Style:** Cinematic, photorealistic`;
     const aspectRatioBlock = buildStoryboardAspectRatioGuidance(aspectRatio);
-    const scriptExcerpt = script.substring(0, 14000);
-    const guidelinesExcerpt = productionGuidelines.substring(0, 6000);
+    const scenesText = batch.map((chunk) => `### SCENE ${chunk.sceneNumber} | ${describeDirectorChunk(chunk)}\n${chunk.text}`).join('\n\n');
+    const guidelinesExcerpt = (productionGuidelines || '').substring(0, 6000);
     const content = `You are a world-class Director of Photography (DoP) and Storyboard Artist. Your task is to translate a film script into a series of highly technical, cinematic, and actionable visual prompts for an image generation AI.
 
         **Expert Cinematography Instructions:**
@@ -2719,21 +2721,23 @@ export const generateShotImagePrompts = async (
         ${styleBlock}
         ${aspectRatioBlock}
 
-        For each distinct shot or action sequence in the script, generate a single, detailed prompt consistent with the visual style.
+        For each distinct shot or action sequence in the scenes below, generate a single, detailed prompt consistent with the visual style. Cover every scene listed.
+        "sceneNumber" MUST be the number from the scene's "### SCENE n" header, never a number written inside the script text.
+        ${previousTail ? `The previous scenes ended with these shots; keep continuity with them:\n${previousTail}` : ''}
 
         Return the output as a single JSON object with a key "shots".
         Output must be valid JSON only (no markdown, no extra text).
         Example:
-        {"shots":[{"shot":1,"description":"...","prompt":"...","characters":["Name"],"environment":"Location","products":[]}]}
+        {"shots":[{"shot":1,"sceneNumber":${batch[0].sceneNumber},"description":"...","prompt":"...","characters":["Name"],"environment":"Location","products":[]}]}
 
         **Production Guidelines:**
         ---
         ${guidelinesExcerpt}
         ---
 
-        **Script:**
+        **Scenes:**
         ---
-        ${scriptExcerpt}
+        ${scenesText}
         ---
         `;
 
@@ -2752,10 +2756,8 @@ export const generateShotImagePrompts = async (
             console.error("Storyboard raw response (replicate):", text);
         }
 
-        const retryScript = script.substring(0, 8000);
-        const retryGuidelines = productionGuidelines.substring(0, 3000);
+        const retryGuidelines = (productionGuidelines || '').substring(0, 3000);
         const retryContent = content
-            .replace(scriptExcerpt, retryScript)
             .replace(guidelinesExcerpt, retryGuidelines)
             .replace('Output must be valid JSON only (no markdown, no extra text).', 'Return minified JSON only. No markdown, no extra text.');
         const retryText = await generateTextWithGemini3ProReplicate(retryContent, {
@@ -2803,13 +2805,14 @@ export const generateShotImagePrompts = async (
                             type: Type.OBJECT,
                             properties: {
                                 shot: { type: Type.NUMBER, description: "The sequential shot number." },
+                                sceneNumber: { type: Type.NUMBER, description: "The number from the scene's ### SCENE n header." },
                                 description: { type: Type.STRING, description: "A brief description of the shot from the script." },
                                 prompt: { type: Type.STRING, description: "The detailed, cinematic image generation prompt, explicitly including lighting, lens choice, and continuity details." },
                                 characters: { type: Type.ARRAY, description: "A list of character names in the shot.", items: { type: Type.STRING } },
                                 environment: { type: Type.STRING, description: "The name of the environment/location for this shot.", nullable: true },
                                 products: { type: Type.ARRAY, description: "List of products or logos appearing in this shot.", items: { type: Type.STRING } }
                             },
-                            required: ["shot", "description", "prompt", "characters", "environment"]
+                            required: ["shot", "sceneNumber", "description", "prompt", "characters", "environment"]
                         }
                     }
                 },
@@ -2830,6 +2833,51 @@ export const generateShotImagePrompts = async (
         console.error("Raw AI response:", response.text);
         throw new Error("Could not understand the AI's storyboard analysis. Please try again.");
     }
+};
+
+/**
+ * The shot list of the given scenes, a few scenes per call, so the whole script is read and every
+ * shot knows its scene (#44; one call used to read only the first 14,000 characters). A batch that
+ * fails is reported in `failed` and the others are kept.
+ */
+export const generateShotList = async (
+    scenes: ScriptSceneBlock[],
+    productionGuidelines: string,
+    stylePrompt?: string,
+    aspectRatio: StoryboardAspectRatio = '16:9',
+    onProgress?: (message: string) => void,
+    /** False stops before the next call (another project was opened). */
+    shouldContinue: () => boolean = () => true,
+): Promise<{ shots: ShotPrompt[]; failed: number[]; error?: string }> => {
+    const batches = shotListBatches(scenes);
+    const shots: ShotPrompt[] = [];
+    const failed = new Set<number>();
+    let lastError: unknown = null;
+    let stopped = false;
+    let failures = 0;
+    for (const [index, batch] of batches.entries()) {
+        const numbers = [...new Set(batch.map((chunk) => chunk.sceneNumber))];
+        if (stopped || !shouldContinue()) { numbers.forEach((number) => failed.add(number)); continue; }
+        onProgress?.(`Shot list: scene${numbers.length > 1 ? `s ${numbers[0]}–${numbers.at(-1)}` : ` ${numbers[0]}`} (${index + 1} of ${batches.length})...`);
+        const tail = shots.slice(-3).map((shot) => `- Scene ${shot.sceneNumber}: ${shot.description.slice(0, 300)}`).join('\n');
+        try {
+            const raw = await generateShotListBatch(batch, tail, productionGuidelines, stylePrompt, aspectRatio);
+            const placed = placeBatchShots(raw.map(readGeneratedShot).filter((shot): shot is ShotPrompt => shot !== null), batch);
+            shots.push(...placed);
+            failures = 0;
+            numbers.filter((number) => !placed.some((shot) => shot.sceneNumber === number)).forEach((number) => failed.add(number));
+        } catch (error) {
+            lastError = error;
+            if (isDirectorPermissionError(error)) throw error;
+            numbers.forEach((number) => failed.add(number));
+            // No quota, a bad key, a provider that is off, or two failures in a row: the next calls would only fail too.
+            failures += 1;
+            if (failures > 1 || /401|429|RESOURCE_EXHAUSTED|quota|api key|switched off|turned off/i.test(String((error as Error)?.message || error))) stopped = true;
+        }
+    }
+    const kept = shots.filter((shot) => !failed.has(Number(shot.sceneNumber)));
+    if (!kept.length) throw lastError || new Error('The AI returned no shots.');
+    return { shots: numberShotList(kept), failed: [...failed].sort((a, b) => a - b), error: lastError instanceof Error ? lastError.message : undefined };
 };
 
 export const generateExtraShotPrompt = async (payload: {

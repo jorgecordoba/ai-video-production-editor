@@ -347,6 +347,7 @@ const SceneWallWorkspace: React.FC<SceneWallWorkspaceProps> = ({
   const handleApplyFromStoryBible = () => {
     const next = syncSceneWallWithProjectContext(state, {
       scriptText: storyBible.script || '',
+      sceneRecords: storyBible.scriptScenes,
       shotPrompts,
       references,
       vfxPrefix: state.vfxPrefix,
@@ -362,6 +363,7 @@ const SceneWallWorkspace: React.FC<SceneWallWorkspaceProps> = ({
   const handleSyncFromProjectContext = () => {
     const next = syncSceneWallWithProjectContext(state, {
       scriptText: storyBible.script || '',
+      sceneRecords: storyBible.scriptScenes,
       shotPrompts,
       references,
       vfxPrefix: state.vfxPrefix,

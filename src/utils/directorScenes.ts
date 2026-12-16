@@ -149,8 +149,9 @@ export const numberNewShots = <T extends Pick<ShotPrompt, 'shot'>>(incoming: T[]
 
 /**
  * A new shot list for some scenes replaces only those scenes; everything else keeps its
- * numbers, frames and videos. replaceUnnumbered also drops shots without a scene number
- * (used when the treatment covers the whole script). New shots get final numbers from
+ * numbers, frames and videos. replaceUnnumbered also drops shots that never had a scene
+ * (used when the treatment covers the whole script); the ones of a scene removed from the
+ * script stay, waiting for it (#44). New shots get final numbers from
  * numberNewShots, so they never take a number a replaced or deleted shot used.
  */
 export const mergeShotsIntoScenes = (
@@ -164,7 +165,7 @@ export const mergeShotsIntoScenes = (
     const replaced = new Set(sceneNumbers);
     const isReplaced = (shot: ShotPrompt) => (Number.isFinite(shot.sceneNumber)
         ? replaced.has(Number(shot.sceneNumber))
-        : Boolean(options.replaceUnnumbered));
+        : Boolean(options.replaceUnnumbered) && !shot.sceneId);
     const kept = existing.filter((shot) => !isReplaced(shot));
     const sceneKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : Number.POSITIVE_INFINITY);
     const orderKey = (shot: ShotPrompt) => (Number.isFinite(shot.sceneShotNumber) ? Number(shot.sceneShotNumber) : shot.shot);
@@ -179,9 +180,9 @@ export const mergeShotsIntoScenes = (
 export const shotsAfterStoryboardGeneration = (
     existing: ShotPrompt[],
     incoming: ShotPrompt[],
-    options: { scopedSceneNumbers?: number[] | null; highestEver?: number } = {},
+    options: { scopedSceneNumbers?: number[] | null; replaceUnnumbered?: boolean; highestEver?: number } = {},
 ): ShotPrompt[] => (options.scopedSceneNumbers
-    ? mergeShotsIntoScenes(existing, incoming, options.scopedSceneNumbers, { highestEver: options.highestEver })
+    ? mergeShotsIntoScenes(existing, incoming, options.scopedSceneNumbers, { replaceUnnumbered: options.replaceUnnumbered, highestEver: options.highestEver })
     : numberNewShots(incoming, existing, options.highestEver ?? 0));
 
 /** The existing shots an apply would replace. */
@@ -193,5 +194,60 @@ export const shotsReplacedByMerge = (
     const replaced = new Set(sceneNumbers);
     return existing.filter((shot) => (Number.isFinite(shot.sceneNumber)
         ? replaced.has(Number(shot.sceneNumber))
-        : Boolean(options.replaceUnnumbered)));
+        : Boolean(options.replaceUnnumbered) && !shot.sceneId));
 };
+
+/**
+ * Shots of one generator call, each in a scene of that call. A number the model made up goes to the
+ * scene of the shot before it (they come in script order), else to the first one.
+ */
+export const placeBatchShots = <T extends Pick<ShotPrompt, 'sceneNumber'>>(shots: T[], batch: ScriptSceneBlock[]): Array<T & { sceneNumber: number; sceneSlugline: string }> => {
+    let last = batch[0];
+    return shots.filter((shot) => Boolean(shot) && typeof shot === 'object').map((shot) => {
+        last = batch.find((scene) => scene.sceneNumber === Number(shot.sceneNumber)) || last;
+        return { ...shot, sceneNumber: last.sceneNumber, sceneSlugline: last.slugline };
+    });
+};
+
+/** Numbers a generated list 1..n in scene order, with position and label inside each scene. */
+export const numberShotList = <T extends Pick<ShotPrompt, 'shot' | 'sceneNumber'>>(shots: T[]): T[] => {
+    const perScene = new Map<number, number>();
+    return shots.map((shot, index) => ({ shot, index }))
+        .sort((a, b) => Number(a.shot.sceneNumber) - Number(b.shot.sceneNumber) || a.index - b.index)
+        .map(({ shot }, index) => {
+            const scene = Number(shot.sceneNumber);
+            const position = (perScene.get(scene) || 0) + 1;
+            perScene.set(scene, position);
+            return { ...shot, shot: index + 1, sceneShotNumber: position, shotLabel: `${scene}.${position}` };
+        });
+};
+
+const textOf = (value: unknown) => (typeof value === 'string' ? value : typeof value === 'number' ? String(value) : '');
+const textsOf = (value: unknown) => (Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string' && Boolean(entry.trim())) : []);
+
+/** A shot written by the AI: only the fields asked for, with the right types. */
+export const readGeneratedShot = (raw: unknown): ShotPrompt | null => {
+    if (!raw || typeof raw !== 'object') return null;
+    const shot = raw as Record<string, unknown>;
+    const description = textOf(shot.description).trim();
+    const prompt = textOf(shot.prompt).trim();
+    if (!description && !prompt) return null;
+    return { shot: Number(shot.shot) || 0, sceneNumber: Number(shot.sceneNumber) || undefined, description, prompt, characters: textsOf(shot.characters), environment: textOf(shot.environment).trim() || null, products: textsOf(shot.products) };
+};
+
+/**
+ * Shots from a file or a collaborator: text fields of another type break every screen that reads
+ * them (#44 review), so they are put right once, here. Returns the same objects when all is well.
+ */
+export const readShotTexts = (shots: ShotPrompt[]): ShotPrompt[] => shots.filter((shot) => Boolean(shot) && typeof shot === 'object').map((shot) => {
+    const fix: Partial<Record<keyof ShotPrompt, unknown>> = {};
+    for (const key of ['description', 'prompt'] as const) if (typeof shot[key] !== 'string') fix[key] = textOf(shot[key]);
+    for (const key of ['sceneSlugline', 'shotLabel', 'sceneId', 'motionPrompt', 'voiceoverText'] as const) if (shot[key] != null && typeof shot[key] !== 'string') fix[key] = textOf(shot[key]) || undefined;
+    if (shot.environment != null && typeof shot.environment !== 'string') fix.environment = null;
+    if (!Array.isArray(shot.characters) || shot.characters.some((name) => typeof name !== 'string')) fix.characters = textsOf(shot.characters);
+    if (shot.products != null && (!Array.isArray(shot.products) || shot.products.some((name) => typeof name !== 'string'))) fix.products = textsOf(shot.products);
+    return Object.keys(fix).length ? { ...shot, ...fix } as ShotPrompt : shot;
+});
+
+/** How many AI calls a shot list of these scenes takes. */
+export const shotListBatches = (scenes: ScriptSceneBlock[]) => batchDirectorChunks(splitScenesForDirector(scenes, 6000), 8600, 5);
