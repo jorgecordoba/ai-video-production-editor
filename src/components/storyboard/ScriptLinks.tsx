@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { ScriptPassage, ShotPrompt } from '../../types';
-import { findPassage, passageOf, type SceneUnit } from '../../utils/scriptPassages';
+import { addPassages, findPassage, passageOf, type SceneUnit } from '../../utils/scriptPassages';
 
 const Passage: React.FC<{ passage: ScriptPassage }> = ({ passage }) => (
     <span className="text-gray-200">{passage.speaker && <span className="mr-1 font-semibold text-amber-300">{passage.speaker}</span>}{passage.speaker ? `“${passage.text}”` : passage.text}</span>
@@ -24,7 +24,7 @@ export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange })
     /** Ticking a line changes only that line: passages not in the scene now, or of selected text, stay as they are. */
     const toggle = (index: number) => onChange(covered.has(index)
         ? found.flatMap(({ passage, match }) => (!match?.units.includes(index) ? [passage] : match.units.filter((unit) => unit !== index).map((unit) => passageOf(units[unit]))))
-        : [...found.map((entry) => ({ ...entry, at: entry.match?.units[0] ?? Number.MAX_SAFE_INTEGER })), { passage: passageOf(units[index]), at: index }].sort((a, b) => a.at - b.at).map((entry) => entry.passage));
+        : addPassages(passages || [], [passageOf(units[index])], units));
 
     return (
         <section className="border-b border-gray-700 p-3 text-xs" data-testid="shot-script" aria-label="Script of this shot">

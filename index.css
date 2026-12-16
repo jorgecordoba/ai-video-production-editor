@@ -7316,6 +7316,43 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 /* ─── Shot boards (Storyboard / Filming): tile grid on the left, one inspector on the right ─── */
 .shot-page { display: grid; grid-template-columns: minmax(0, 1fr) minmax(24rem, 28rem); gap: 1rem; align-items: start; padding-bottom: 4rem; }
 @media (max-width: 1250px) { .shot-page { grid-template-columns: minmax(0, 1fr); } .shot-page__inspector { position: static !important; max-height: none !important; } }
+/* Storyboard: script | shots | shot sheet (slides in when a shot is picked) */
+.shot-page--board { grid-template-columns: minmax(15rem, 30%) minmax(0, 1fr); padding-bottom: 1.5rem; }
+.shot-page--board.shot-page--script-hidden { grid-template-columns: 2.2rem minmax(0, 1fr); }
+.shot-page--board.shot-page--no-script { grid-template-columns: minmax(0, 1fr); }
+.shot-page--board.shot-page--sheet { grid-template-columns: minmax(14rem, 25%) minmax(0, 1fr) minmax(22rem, 27rem); }
+.shot-page--board.shot-page--sheet.shot-page--script-hidden { grid-template-columns: 2.2rem minmax(0, 1fr) minmax(22rem, 27rem); }
+.shot-page--board.shot-page--sheet.shot-page--no-script { grid-template-columns: minmax(0, 1fr) minmax(22rem, 27rem); }
+.shot-page--board > .shot-page__inspector { animation: shot-sheet-in 0.18s ease-out; }
+@keyframes shot-sheet-in { from { transform: translateX(1.5rem); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .shot-page--board > .shot-page__inspector { animation: none; } }
+.shot-page__main { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.shot-page--board .shot-tile__text strong { white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-weight: 550; line-height: 1.35; }
+/* Not enough room for three columns: the sheet covers part of the board instead. */
+@media (max-width: 1500px) {
+  .shot-page--board.shot-page--sheet { grid-template-columns: minmax(15rem, 30%) minmax(0, 1fr); }
+  .shot-page--board.shot-page--sheet.shot-page--script-hidden { grid-template-columns: 2.2rem minmax(0, 1fr); }
+  .shot-page--board.shot-page--sheet.shot-page--no-script { grid-template-columns: minmax(0, 1fr); }
+  .shot-page--board > .shot-page__inspector { position: fixed !important; top: 4rem; right: 1rem; bottom: 1rem; width: min(27rem, calc(100vw - 2rem)); max-height: none !important; z-index: 40; background: rgb(var(--app-panel-rgb)); box-shadow: 0 18px 48px rgb(0 0 0 / 0.45); }
+}
+@media (max-width: 900px) { .shot-page--board, .shot-page--board.shot-page--sheet { grid-template-columns: minmax(0, 1fr); } .scene-script { position: static !important; max-height: 45vh !important; } }
+.scene-script { position: sticky; top: 3.6rem; max-height: calc(100vh - 8rem); display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--edit-hairline, rgb(var(--app-muted-rgb) / 0.14)); border-radius: var(--radius-lg); background: rgb(var(--app-panel-rgb) / 0.55); color: var(--app-text); overflow: hidden; }
+.scene-script--collapsed { padding: 0.75rem 0; align-items: center; cursor: pointer; font-size: var(--fs-xs); font-weight: 600; color: var(--app-muted); }
+.scene-script--collapsed span { writing-mode: vertical-rl; }
+.scene-script--collapsed:hover { color: var(--app-text); background: var(--shell-hover); }
+.scene-script__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem; padding: 0.7rem 0.8rem 0.5rem; border-bottom: 1px solid var(--edit-hairline, rgb(var(--app-muted-rgb) / 0.14)); }
+.scene-script__action { padding: 0.15rem 0.45rem; border-radius: 0.4rem; color: var(--app-muted); font-size: var(--fs-2xs); font-weight: 600; white-space: nowrap; }
+.scene-script__action:hover { color: var(--app-text); background: var(--shell-hover); }
+.scene-script__text { flex: 1; min-height: 0; overflow-y: auto; margin: 0; padding: 0.8rem; white-space: pre-wrap; overflow-wrap: anywhere; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: var(--fs-xs); line-height: 1.7; user-select: text; }
+.scene-script__unit { border-radius: 0.25rem; cursor: pointer; -webkit-box-decoration-break: clone; box-decoration-break: clone; padding: 0.05rem 0.1rem; }
+.scene-script__unit:hover { background: var(--shell-hover); }
+.scene-script__unit:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+.scene-script__unit[data-state="missing"] { text-decoration: underline dotted var(--app-warm); text-underline-offset: 0.25em; }
+.scene-script__unit[data-state="active"] { background: rgb(var(--app-accent-rgb) / 0.28); box-shadow: 0 0 0 1px rgb(var(--app-accent-rgb) / 0.5); }
+.scene-script__pick { padding: 0.7rem 0.8rem; border-top: 1px solid var(--edit-hairline, rgb(var(--app-muted-rgb) / 0.2)); background: rgb(var(--app-panel-rgb)); font-size: var(--fs-xs); }
+.phase-next-bar { display: flex; justify-content: flex-end; padding: 0.75rem 0.25rem 0.5rem; }
+.phase-next-bar__button { padding: 0.35rem 0.75rem; border-radius: 0.5rem; color: var(--app-muted); font-size: var(--fs-xs); font-weight: 600; }
+.phase-next-bar__button:hover { color: var(--app-text); background: var(--shell-hover); }
 .shot-page__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr)); gap: 0.75rem 0.6rem; align-content: start; }
 .shot-page__inspector { position: sticky; top: 3.6rem; max-height: calc(100vh - 6.5rem); overflow-y: auto; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.5rem; border: 1px solid var(--edit-hairline, rgb(var(--app-muted-rgb) / 0.14)); border-radius: var(--radius-lg); background: rgb(var(--app-panel-rgb) / 0.55); }
 .shot-page__inspector-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.2rem 0.35rem; font-size: var(--fs-sm); font-weight: 650; color: var(--app-text); }

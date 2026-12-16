@@ -172,7 +172,7 @@ import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
-import { proposePassages, sceneUnits, withPassages } from '../utils/scriptPassages';
+import { addPassages, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, findPassage, withPassages } from '../utils/scriptPassages';
 import { SceneRepairDialog } from '../components/storyboard/SceneRepairDialog';
 import { applySceneRepair, placeInCurrentScenes, planSceneRepair, scenesWithRepeatedLabels, stampScenes } from '../utils/sceneIdentity';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
@@ -1218,6 +1218,9 @@ type ProjectHubUiPrefs = {
     /** "Don't ask again for this project" in the review before filming. */
     skipFilmingReview?: boolean;
     selectedSceneNumber?: number | null;
+    /** The scene last worked on, kept when the view goes to "All"; the Storyboard opens there (#46). */
+    lastScene?: { number: number; id?: string };
+    scriptPanelCollapsed?: boolean;
 };
 
 const isProductionPhase = (value: string): value is ProductionPhase =>
@@ -1316,6 +1319,8 @@ const readProjectHubUiPrefs = (scope: string): ProjectHubUiPrefs => {
         if (scoped.selectedSceneNumber === null || (typeof scoped.selectedSceneNumber === 'number' && Number.isFinite(scoped.selectedSceneNumber))) {
             safe.selectedSceneNumber = scoped.selectedSceneNumber;
         }
+        if (scoped.lastScene && Number.isFinite(scoped.lastScene.number)) safe.lastScene = { number: Number(scoped.lastScene.number), ...(typeof scoped.lastScene.id === 'string' ? { id: scoped.lastScene.id } : {}) };
+        if (typeof scoped.scriptPanelCollapsed === 'boolean') safe.scriptPanelCollapsed = scoped.scriptPanelCollapsed;
         return safe;
     } catch {
         return {};
@@ -4207,6 +4212,9 @@ const ShotTakeReviewPanel: React.FC<{
     );
 };
 
+/** What is said in a shot, for its card. */
+const spokenIn = (shot: ShotPrompt) => (shot.scriptPassages || []).filter((passage) => passage.speaker).map((passage) => `${passage.speaker}: “${passage.text}”`).join(' ') || (shot.voiceoverText ? `“${shot.voiceoverText}”` : '');
+
 const ShotTile: React.FC<{
     shot: ShotPrompt;
     label: string;
@@ -4252,8 +4260,8 @@ const ShotTile: React.FC<{
                 </span>
             </span>
             <span className="shot-tile__text">
-                <strong>{shot.sceneSlugline || shot.environment || 'Shot'}</strong>
-                <small>{shot.description || shot.prompt}</small>
+                <strong>{shot.description || shot.prompt || 'Shot'}</strong>
+                {spokenIn(shot) && <small>{spokenIn(shot)}</small>}
             </span>
         </button>
     );
@@ -4509,6 +4517,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     });
     const lastAppliedRequestedPhaseRef = useRef<ProductionPhase | null>(null);
     const [storyboardFocusShot, setStoryboardFocusShot] = useState<number | null>(null);
+    /** The shot sheet slides in when a shot is picked; closed, the shots have the whole width (#46). */
+    const [shotSheetOpen, setShotSheetOpen] = useState(false);
+    /** The step shown last, to know when the Storyboard is opened. */
+    const openedPhaseRef = useRef<ProductionPhase | null>(null);
+    const [scriptPanelCollapsed, setScriptPanelCollapsed] = useState<boolean>(() => storedUiPrefs.scriptPanelCollapsed ?? false);
+    const [lastScene, setLastScene] = useState<{ number: number; id?: string } | undefined>(() => storedUiPrefs.lastScene
+        ?? (typeof storedUiPrefs.selectedSceneNumber === 'number' ? { number: storedUiPrefs.selectedSceneNumber } : undefined));
     /** Storyboard multi-selection for merging (Ctrl/⌘ + click toggles, Shift + click selects a range). */
     const [mergeSelection, setMergeSelection] = useState<number[]>([]);
     const [mergeDialogOpen, setMergeDialogOpen] = useState(false);
@@ -4779,6 +4794,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setSkipImageReview(prefs.skipImageReview ?? false);
         setUseFilmingContinuityAutoRefine(prefs.filmingSelfRefineExtraTakes ?? false);
         setSkipFilmingReview(prefs.skipFilmingReview ?? false);
+        // The scene on screen belongs to this project, not to the one open before (#46).
+        const scene = typeof prefs.selectedSceneNumber === 'number' ? prefs.selectedSceneNumber : null;
+        setHubSceneNumber(scene);
+        setStoryboardSceneView(scene === null ? 'all' : 'selected');
+        setLastScene(prefs.lastScene ?? (scene !== null ? { number: scene } : undefined));
+        setScriptPanelCollapsed(prefs.scriptPanelCollapsed ?? false);
+        setShotSheetOpen(false);
+        setStoryboardFocusShot(null);
+        openedPhaseRef.current = null;
     }, [allowedPhaseIds, uiPrefsScope]);
 
     useEffect(() => {
@@ -4803,8 +4827,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             filmingSelfRefineExtraTakes: useFilmingContinuityAutoRefine,
             skipFilmingReview,
             selectedSceneNumber: hubSceneNumber,
+            lastScene,
+            scriptPanelCollapsed,
         });
     }, [
+        lastScene,
+        scriptPanelCollapsed,
         hubSceneNumber,
         activePhase,
         conceptBrandingSubtab,
@@ -5243,7 +5271,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const effectiveSceneNumber: number | null = !sceneNavigationAvailable || storyboardSceneView === 'all'
         ? null
         : (hubSceneNumber ?? selectedSceneNumber ?? null);
-    const selectScene = useCallback((sceneNumber: number | null) => {
+    const selectScene = useCallback((sceneNumber: number | null, keepSheet = false) => {
         if (sceneNumber === null) {
             setStoryboardSceneView('all');
             setHubSceneNumber(null);
@@ -5251,6 +5279,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return;
         }
         setHubSceneNumber(sceneNumber);
+        setLastScene({ number: sceneNumber, id: storyBible.scriptScenes?.find((record) => record.number === sceneNumber)?.id });
+        if (!keepSheet) setShotSheetOpen(false);
         setStoryboardSceneView('selected');
         const wallSceneId = projectScenes.find((scene) => scene.sceneNumber === sceneNumber)?.sceneId;
         if (wallSceneId && onChangeSceneWallState && sceneWallState && sceneWallState.selectedSceneId !== wallSceneId) {
@@ -5260,7 +5290,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setDirectorSceneTargetMode('list');
             setDirectorSceneListInput(String(sceneNumber));
         }
-    }, [onChangeSceneWallState, projectScenes, sceneWallState, scriptSceneBlocks]);
+    }, [onChangeSceneWallState, projectScenes, sceneWallState, scriptSceneBlocks, storyBible.scriptScenes]);
+    // The scene on screen stays the same scene when the script gives it another number (#44).
+    useEffect(() => {
+        if (!lastScene?.id) return;
+        const record = storyBible.scriptScenes?.find((entry) => entry.id === lastScene.id);
+        if (!record || record.number === null || record.number === lastScene.number) return;
+        if (hubSceneNumber === lastScene.number) selectScene(record.number, true);
+        else setLastScene({ number: record.number, id: record.id });
+    }, [storyBible.scriptScenes, lastScene, hubSceneNumber, selectScene]);
+    // The Storyboard opens on the scene last worked on; "All" stays while you are in it.
+    useEffect(() => {
+        const opened = activePhase === 'storyboard' && openedPhaseRef.current !== 'storyboard';
+        if (opened && !projectScenes.length) return;
+        openedPhaseRef.current = activePhase;
+        // Without a scene of its own, the one selected in the Scene Wall would show.
+        if (opened && (effectiveSceneNumber === null || hubSceneNumber === null) && lastScene && sceneNavigationAvailable && projectScenes.some((scene) => scene.sceneNumber === lastScene.number)) selectScene(lastScene.number);
+    }, [activePhase, effectiveSceneNumber, hubSceneNumber, lastScene, projectScenes, sceneNavigationAvailable, selectScene]);
     const filterShotsToScene = useCallback((shots: ShotPrompt[]) => {
         if (effectiveSceneNumber === null) return shots;
         return shots.filter((shot) => Number.isFinite(shot.sceneNumber) && Number(shot.sceneNumber) === effectiveSceneNumber);
@@ -5282,6 +5328,57 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const focused = focusedStoryboardShot ? encodeInsertPosition({ kind: 'after', shot: focusedStoryboardShot.shot }) : '';
         return values.includes(focused) ? focused : (values.at(-1) ?? '');
     }, [extraShotPositionGroups, extraShotPosition, focusedStoryboardShot]);
+    /** The scene whose script is beside the shots; a project with one scene has no strip to pick it. */
+    const scriptPanelScene = effectiveSceneNumber ?? (projectScenes.length === 1 ? projectScenes[0].sceneNumber : null);
+    const scriptPanelShots = useMemo(() => screenOrder(shotPrompts.filter((shot) => Number(shot.sceneNumber) === scriptPanelScene)), [shotPrompts, scriptPanelScene]);
+    const scriptPanelUnits = useMemo(() => (scriptPanelScene === null ? [] : unitsByScene.get(scriptPanelScene) || []), [unitsByScene, scriptPanelScene]);
+    const openShotSheet = (shot: number, inScene?: number) => {
+        setStoryboardFocusShot(shot);
+        setShotSheetOpen(true);
+        // A shot hidden by the persona filter would open another one.
+        if (!filteredPersonaShots.some((entry) => entry.shot === shot)) setShotPersonaFilter('all');
+        const scene = inScene ?? Number(shotPrompts.find((entry) => entry.shot === shot)?.sceneNumber);
+        if (Number.isFinite(scene) && scene !== lastScene?.number) setLastScene({ number: scene, id: storyBible.scriptScenes?.find((record) => record.number === scene)?.id });
+    };
+    const handleLinkPassages = (shot: number, passages: ScriptPassage[]) => {
+        setShotPrompts((prev) => prev.map((entry) => (entry.shot === shot ? withPassages(entry, addPassages(entry.scriptPassages || [], passages, scriptPanelUnits), references) : entry)));
+        openShotSheet(shot);
+    };
+    /** A shot for some lines of the script, written from them; no AI. The user edits it or generates its frame. */
+    const handleCreateShotFromScript = (passages: ScriptPassage[]) => {
+        if (scriptPanelScene === null || !passages.length) return;
+        const description = passages.map((passage) => (passage.speaker ? `${passage.speaker} says: “${passage.text}”` : passage.text)).join(' ');
+        const shots = latestShotsRef.current;
+        const sceneShots = screenOrder(shots.filter((shot) => Number(shot.sceneNumber) === scriptPanelScene));
+        const before = shotBeforeUnit(findPassage(passages[0], scriptPanelUnits)?.units[0] ?? scriptPanelUnits.length, scriptPanelUnits, sceneShots);
+        const base: ShotPrompt = { shot: 0, sceneNumber: scriptPanelScene, description, prompt: description, characters: [], environment: sceneShots.find((shot) => shot.environment)?.environment ?? null, products: [], contextReferences: [], voiceoverText: '', voiceChangerEnabled: true };
+        const aligned = withPassages(alignShotToConcept(base, references), passages, references);
+        const inserted = insertShotAt(shots, { ...aligned, contextReferences: buildContextReferencesFromConcept(aligned, references) },
+            before === null ? { kind: 'start', scene: scriptPanelScene } : { kind: 'after', shot: before }, getHighestShotNumber?.() ?? 0);
+        setShotPrompts(inserted.shots);
+        openShotSheet(inserted.shotNumber, scriptPanelScene);
+    };
+    /** The script is edited in its own step: opens it with the cursor at this scene. */
+    const handleEditSceneInScript = () => {
+        // The whole text of each scene, in order: a heading mentioned in a note is not the scene.
+        const script = storyBible.script.replace(/\r\n?/g, '\n');
+        let at = 0;
+        for (const block of scriptSceneBlocks) {
+            const found = script.indexOf(block.text, at);
+            if (found >= 0) at = found;
+            if (block.sceneNumber === scriptPanelScene) break;
+            if (found >= 0) at += block.text.length;
+        }
+        setActivePhase('script');
+        window.setTimeout(() => {
+            const area = scriptTextAreaRef.current;
+            if (!area || area.value !== script) return;
+            area.focus({ preventScroll: true });
+            area.setSelectionRange(at, at);
+            area.scrollTop = Math.max(0, (at / Math.max(1, area.value.length)) * area.scrollHeight - 60);
+            area.scrollIntoView({ block: 'nearest' });
+        }, 80);
+    };
     const storyboardSceneHasNoLinkedShots = storyboardSceneFilteringAvailable
         && storyboardSceneView === 'selected'
         && storyboardVisibleShots.length === 0;
@@ -11171,6 +11268,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // reviews, Scene Wall links and Kling slots).
             // Its scene may have another number by now (#44).
             const sceneNow = (getScriptScenes?.() ?? []).find((record) => record.id === sceneIdAtStart)?.number;
+            if (position.kind === 'start' && sceneIdAtStart && sceneNow == null) {
+                setError('The scene of this extra shot is no longer in the script, so it was not added. Your idea is still in the box.');
+                return;
+            }
             const target = position.kind === 'start' ? { ...position, scene: sceneNow ?? position.scene } : { kind: 'after' as const, shot: afterShot?.shot ?? position.shot };
             // The list as it is now, not when the request started: shots deleted or edited while the
             // model answered must not come back or be lost (review 4, #7).
@@ -11187,6 +11288,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             setExtraShotPosition(encodeInsertPosition({ kind: 'after', shot: inserted.shotNumber }));
             setStoryboardFocusShot(inserted.shotNumber);
+            setShotSheetOpen(true);
         } catch (e) {
             handleError(e);
         } finally {
@@ -11289,7 +11391,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (!toggle && !event.shiftKey) {
             setMergeSelection([]);
             mergeAnchorRef.current = shot.shot;
-            setStoryboardFocusShot(shot.shot);
+            openShotSheet(shot.shot);
             return;
         }
         event.preventDefault();
@@ -11348,20 +11450,26 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleGenerateStoryboard = async () => {
-        const scopedForFeature = directorSceneSelectionEnabled && directorSceneScope.isScoped;
-        if (directorSceneSelectionEnabled && directorSceneScope.parseError) {
-            setError(directorSceneScope.parseError);
+        // The scene on screen decides, so the button does what it says; under "All", the range set in Director.
+        const onScreen = scriptSceneBlocks.find((block) => block.sceneNumber === effectiveSceneNumber);
+        if (effectiveSceneNumber !== null && !onScreen) { setError(`Scene ${effectiveSceneNumber} is not in the script.`); return; }
+        const scope: { isScoped: boolean; scopedScript: string; selectedSceneNumbers: number[]; summary: string; parseError?: string } = onScreen
+            ? { isScoped: true, scopedScript: onScreen.text, selectedSceneNumbers: [onScreen.sceneNumber], summary: `scene ${onScreen.sceneNumber}` }
+            : directorSceneSelectionEnabled ? { ...directorSceneScope, parseError: directorSceneScope.parseError || undefined } : { ...directorSceneScope, isScoped: false };
+        const scopedForFeature = scope.isScoped;
+        if (scope.parseError) {
+            setError(scope.parseError);
             return;
         }
         const scriptForStoryboard = scopedForFeature
-            ? directorSceneScope.scopedScript
+            ? scope.scopedScript
             : (storyBible.script || '').trim();
         if (!scriptForStoryboard) {
             setError('Please write or generate a script first.');
             return;
         }
 
-        const storyboardScenes = scopedForFeature ? directorSceneScope.selectedSceneNumbers : null;
+        const storyboardScenes = scopedForFeature ? scope.selectedSceneNumbers : null;
         // The whole list: every scene of the script, and shots that never had a scene. Those of a scene
         // removed from the script wait for it (#44 review).
         const scenesReplacedBy = (shots: ShotPrompt[], sceneNumbers: number[], whole: boolean, failed: number[] = []) => (whole
@@ -11370,14 +11478,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const shotsToReplace = (shots: ShotPrompt[]) => (storyboardScenes
             ? shotsReplacedByMerge(shots, storyboardScenes)
             : shotsReplacedByMerge(shots, scenesReplacedBy(shots, scriptSceneBlocks.map((block) => block.sceneNumber), true), { replaceUnnumbered: true }));
-        const regenerateLabel = scopedForFeature ? `Regenerating ${directorSceneScope.summary}` : 'Regenerating the shot list';
+        const regenerateLabel = scopedForFeature ? `Regenerating ${scope.summary}` : 'Regenerating the shot list';
         const askBeforeStart = shotReplacementQuestion(
-            scopedForFeature ? `Regenerate ${directorSceneScope.summary}` : 'Regenerate the whole shot list',
+            scopedForFeature ? `Regenerate ${scope.summary}` : 'Regenerate the whole shot list',
             shotsToReplace(shotPrompts),
             scopedForFeature ? 'Other scenes stay as they are.' : 'Select a scene in the strip first to redo only that scene.',
         );
         const scenesToWrite = scopedForFeature
-            ? scriptSceneBlocks.filter((block) => directorSceneScope.selectedSceneNumbers.includes(block.sceneNumber))
+            ? scriptSceneBlocks.filter((block) => scope.selectedSceneNumbers.includes(block.sceneNumber))
             : scriptSceneBlocks;
         if (!confirmReplacingShots(shotsToReplace(shotPrompts), regenerateLabel, askBeforeStart)) return;
         const aiCalls = shotListBatches(scenesToWrite).length;
@@ -11385,7 +11493,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const mediaAtStart = shotMediaUrls(shotsToReplace(shotPrompts));
         const pendingAtStart = new Set(shotsToReplace(shotPrompts).flatMap((shot) => (shot.runwayPendingTasks || []).map((task) => task.taskId)));
         setIsLoading(scopedForFeature
-            ? `Generating Context-Aware Shot List for ${directorSceneScope.summary}...`
+            ? `Generating Context-Aware Shot List for ${scope.summary}...`
             : 'Generating Context-Aware Shot List...');
         const scenesAtStart = storyBible.scriptScenes || [];
         try {
@@ -18185,17 +18293,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 </button>
                                             </>
                                         )}
-                                        <button
-                                            onClick={() => {
-                                                if (canGenerateStoryboard) {
-                                                    handleGenerateStoryboard();
-                                                }
-                                                setActivePhase('storyboard');
-                                            }}
-                                            className="app-button app-secondary phase-next"
-                                        >
-                                            Next: Storyboard <span aria-hidden="true">→</span>
-                                        </button>
                                         </div>
                                     </div>
                                     <div className="phase-bar__tools">
@@ -19753,6 +19850,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 {effectiveSceneNumber !== null ? `Shot list for scene ${effectiveSceneNumber}` : 'Generate from Script'}
                                             </button>
                                         )}
+                                        {canGenerateStoryboard && storyboardVisibleShots.length > 0 && (
+                                            <button type="button" onClick={handleGenerateStoryboard} className="app-button app-tertiary" data-testid="redo-shot-list"
+                                                title="Writes a new shot list from the script in place of these shots (asks first; their frames and takes go to Library › Archived)">
+                                                {effectiveSceneNumber !== null ? `Redo shot list of scene ${effectiveSceneNumber}…` : 'Redo shot list…'}
+                                            </button>
+                                        )}
                                         {shotPrompts.length > 0 && canGenerateStoryboard && storyboardVisibleShots.length > 0 && (
                                             <button
                                                 onClick={() => handleGenerateAllShotImages(storyboardVisibleShots, { review: true })}
@@ -19812,15 +19915,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 className="app-button app-secondary"
                                             >
                                                 <PdfIcon className="w-5 h-5" /> Export PDF
-                                            </button>
-                                        )}
-
-                                        {canGenerateFilming && (
-                                            <button
-                                                onClick={() => setActivePhase('filming')}
-                                                className="app-button app-secondary phase-next"
-                                            >
-                                                Next: Filming <span aria-hidden="true">→</span>
                                             </button>
                                         )}
                                         </div>
@@ -20045,78 +20139,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     />
                                 )}
 
-                                <SceneScriptPanel sceneNumber={effectiveSceneNumber} blocks={scriptSceneBlocks} />
-
-                                {shotPrompts.length > 0 && canGenerateStoryboard && (
-                                    <div className="bg-gray-800/70 border border-gray-700 rounded-xl p-4">
-                                        <div className="flex flex-col gap-4">
-                                            <div className="flex flex-col lg:flex-row gap-3 items-start">
-                                                <div className="flex items-center gap-2">
-                                                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Insert</span>
-                                                    <select
-                                                        value={effectiveExtraShotPosition}
-                                                        onChange={(e) => setExtraShotPosition(e.target.value)}
-                                                        data-testid="extra-shot-position"
-                                                        title="Where the new shot goes"
-                                                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                                                    >
-                                                        {extraShotPositionGroups.length === 1
-                                                            ? extraShotPositionGroups[0].options.map((option) => (
-                                                                <option key={option.value} value={option.value}>{option.label}</option>
-                                                            ))
-                                                            : extraShotPositionGroups.map((group) => (
-                                                                <optgroup key={group.label} label={group.label}>
-                                                                    {group.options.map((option) => (
-                                                                        <option key={option.value} value={option.value}>{option.label}</option>
-                                                                    ))}
-                                                                </optgroup>
-                                                            ))}
-                                                    </select>
-                                                </div>
-                                                <textarea
-                                                    value={extraShotIdea}
-                                                    onChange={(e) => setExtraShotIdea(e.target.value)}
-                                                    placeholder="Extra shot idea or type (e.g., 'insert close-up of the pendant under rain')"
-                                                    className="flex-1 min-h-[60px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200"
-                                                />
-                                                <button
-                                                    onClick={handleGenerateExtraShot}
-                                                    disabled={isGeneratingExtraShot || !extraShotIdea.trim() || !effectiveExtraShotPosition}
-                                                    title={!extraShotIdea.trim() ? 'Describe the extra shot first' : undefined}
-                                                    data-testid="add-extra-shot"
-                                                    className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm"
-                                                >
-                                                    {isGeneratingExtraShot ? 'Generating...' : 'Add Extra Shot'}
-                                                </button>
-                                            </div>
-                                            {extraShotSuggestions.length > 0 && (
-                                                <div className="flex flex-col gap-2">
-                                                    <div className="flex flex-wrap items-center gap-3">
-                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Suggested references</span>
-                                                        <button
-                                                            onClick={() => addReferenceSuggestions(extraShotSuggestions)}
-                                                            className="text-xs font-semibold text-indigo-300 hover:text-indigo-200"
-                                                        >
-                                                            Add all
-                                                        </button>
-                                                    </div>
-                                                    <div className="flex flex-wrap gap-2">
-                                                        {extraShotSuggestions.map((ref) => (
-                                                            <button
-                                                                key={`${ref.type}-${ref.name}`}
-                                                                onClick={() => addReferenceSuggestions([ref])}
-                                                                className="text-xs font-semibold bg-gray-900 border border-gray-700 text-gray-200 px-3 py-1 rounded-full hover:border-indigo-500"
-                                                            >
-                                                                Add {ref.type}: {ref.name}
-                                                            </button>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            )}
-                                        </div>
-                                    </div>
-                                )}
-
+                                <div className={`shot-page shot-page--board ${shotSheetOpen && focusedStoryboardShot ? 'shot-page--sheet' : ''} ${scriptPanelScene === null || !scriptSceneBlocks.length ? 'shot-page--no-script' : scriptPanelCollapsed ? 'shot-page--script-hidden' : ''}`}>
+                                <SceneScriptPanel sceneNumber={scriptPanelScene} blocks={scriptSceneBlocks} units={scriptPanelUnits} shots={scriptPanelShots} labelOf={formatShotLabel}
+                                    activeShot={shotSheetOpen ? focusedStoryboardShot?.shot ?? null : null} collapsed={scriptPanelCollapsed} onCollapse={setScriptPanelCollapsed}
+                                    onPickShot={openShotSheet} onEditScript={handleEditSceneInScript}
+                                    onCreateShot={canGenerateStoryboard ? handleCreateShotFromScript : undefined} onLinkShot={canGenerateStoryboard ? handleLinkPassages : undefined} />
+                                <div className="shot-page__main">
                                 {shotPrompts.length > 0 && storyboardVisibleShots.length > 0 && (() => {
                                     const selected = screenOrder(shotPrompts.filter((entry) => mergeSelection.includes(entry.shot)));
                                     const busy = selected.some(isShotBusy);
@@ -20184,12 +20212,104 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
                                 {shotPrompts.length > 0 ? (
                                     storyboardVisibleShots.length > 0 ? (
-                                        <div className="shot-page">
                                             <div className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}>
                                                 {storyboardVisibleShots.map((shot) => (
-                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedStoryboardShot?.shot === shot.shot} selected={mergeSelection.includes(shot.shot)} mode="storyboard" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={(event) => handleStoryboardTileClick(shot, event)} />
+                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={shotSheetOpen && focusedStoryboardShot?.shot === shot.shot} selected={mergeSelection.includes(shot.shot)} mode="storyboard" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={(event) => handleStoryboardTileClick(shot, event)} />
                                                 ))}
                                             </div>
+                                    ) : (
+                                        <div className="flex flex-col items-center justify-center py-24 text-gray-600">
+                                            <GridIcon className="w-24 h-24 mb-4 opacity-20" />
+                                            <p className="text-lg">
+                                                {storyboardSceneHasNoLinkedShots
+                                                    ? 'This scene has no shots yet.'
+                                                    : 'No shots match this filter.'}
+                                            </p>
+                                            <p className="text-sm">
+                                                {storyboardSceneHasNoLinkedShots
+                                                    ? 'Pick a line of the script to make a shot of it, or generate the shot list of this scene.'
+                                                    : 'Switch persona or scene filter to widen the board.'}
+                                            </p>
+                                        </div>
+                                    )
+                                ) : (
+                                    <div className="flex flex-col items-center justify-center py-24 text-gray-600">
+                                        <FilmIcon className="w-24 h-24 mb-4 opacity-20" />
+                                        <p className="text-lg">No storyboard shots available.</p>
+                                        <p className="text-sm">Generate them from the script, or pick a scene and make them from its lines.</p>
+                                    </div>
+                                )}
+                                {shotPrompts.length > 0 && canGenerateStoryboard && (
+                                    <div className="bg-gray-800/70 border border-gray-700 rounded-xl p-4">
+                                        <div className="flex flex-col gap-4">
+                                            <div className="flex flex-wrap gap-3 items-start">
+                                                <div className="flex items-center gap-2">
+                                                    <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Insert</span>
+                                                    <select
+                                                        value={effectiveExtraShotPosition}
+                                                        onChange={(e) => setExtraShotPosition(e.target.value)}
+                                                        data-testid="extra-shot-position"
+                                                        title="Where the new shot goes"
+                                                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                                                    >
+                                                        {extraShotPositionGroups.length === 1
+                                                            ? extraShotPositionGroups[0].options.map((option) => (
+                                                                <option key={option.value} value={option.value}>{option.label}</option>
+                                                            ))
+                                                            : extraShotPositionGroups.map((group) => (
+                                                                <optgroup key={group.label} label={group.label}>
+                                                                    {group.options.map((option) => (
+                                                                        <option key={option.value} value={option.value}>{option.label}</option>
+                                                                    ))}
+                                                                </optgroup>
+                                                            ))}
+                                                    </select>
+                                                </div>
+                                                <textarea
+                                                    value={extraShotIdea}
+                                                    onChange={(e) => setExtraShotIdea(e.target.value)}
+                                                    placeholder="Extra shot idea or type (e.g., 'insert close-up of the pendant under rain')"
+                                                    className="min-w-0 flex-[1_1_16rem] min-h-[60px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-sm text-gray-200"
+                                                />
+                                                <button
+                                                    onClick={handleGenerateExtraShot}
+                                                    disabled={isGeneratingExtraShot || !extraShotIdea.trim() || !effectiveExtraShotPosition}
+                                                    title={!extraShotIdea.trim() ? 'Describe the extra shot first' : undefined}
+                                                    data-testid="add-extra-shot"
+                                                    className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 px-4 rounded-lg text-sm"
+                                                >
+                                                    {isGeneratingExtraShot ? 'Generating...' : 'Add Extra Shot'}
+                                                </button>
+                                            </div>
+                                            {extraShotSuggestions.length > 0 && (
+                                                <div className="flex flex-col gap-2">
+                                                    <div className="flex flex-wrap items-center gap-3">
+                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Suggested references</span>
+                                                        <button
+                                                            onClick={() => addReferenceSuggestions(extraShotSuggestions)}
+                                                            className="text-xs font-semibold text-indigo-300 hover:text-indigo-200"
+                                                        >
+                                                            Add all
+                                                        </button>
+                                                    </div>
+                                                    <div className="flex flex-wrap gap-2">
+                                                        {extraShotSuggestions.map((ref) => (
+                                                            <button
+                                                                key={`${ref.type}-${ref.name}`}
+                                                                onClick={() => addReferenceSuggestions([ref])}
+                                                                className="text-xs font-semibold bg-gray-900 border border-gray-700 text-gray-200 px-3 py-1 rounded-full hover:border-indigo-500"
+                                                            >
+                                                                Add {ref.type}: {ref.name}
+                                                            </button>
+                                                        ))}
+                                                    </div>
+                                                </div>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
+                                </div>
+                                {shotSheetOpen && storyboardVisibleShots.length > 0 && (
                                             <aside className="shot-page__inspector">
                                             <div className="shot-page__inspector-head">
                                                 <span>{focusedStoryboardShot ? `Shot ${formatShotLabel(focusedStoryboardShot)}` : 'Inspector'}</span>
@@ -20203,6 +20323,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                             <TrashIcon className="w-3.5 h-3.5" />
                                                         </button>
                                                     )}
+                                                    <button type="button" className="edit-icon-btn" aria-label="Close the shot sheet" title="Close" data-testid="shot-sheet-close" onClick={() => setShotSheetOpen(false)}>✕</button>
                                                 </span>
                                             </div>
                                             {focusedStoryboardShot ? ((shot: ShotPrompt) => {
@@ -21283,29 +21404,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 );
                                             })(focusedStoryboardShot) : null}
                                             </aside>
-                                        </div>
-                                    ) : (
-                                        <div className="flex flex-col items-center justify-center py-24 text-gray-600">
-                                            <GridIcon className="w-24 h-24 mb-4 opacity-20" />
-                                            <p className="text-lg">
-                                                {storyboardSceneHasNoLinkedShots
-                                                    ? 'No linked shots for this scene yet.'
-                                                    : 'No shots match this filter.'}
-                                            </p>
-                                            <p className="text-sm">
-                                                {storyboardSceneHasNoLinkedShots
-                                                    ? 'Link shots in Scene Wall Inspector or run Sync from Context.'
-                                                    : 'Switch persona or scene filter to widen the board.'}
-                                            </p>
-                                        </div>
-                                    )
-                                ) : (
-                                    <div className="flex flex-col items-center justify-center py-24 text-gray-600">
-                                        <FilmIcon className="w-24 h-24 mb-4 opacity-20" />
-                                        <p className="text-lg">No storyboard shots available.</p>
-                                        <p className="text-sm">Complete the storyboard phase first.</p>
-                                    </div>
                                 )}
+                                </div>
                             </div>
                         )}
 
@@ -21353,12 +21453,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             </button>
                                         )}
                                         {timelineNotice && <span data-testid="filming-timeline-notice" className="text-xs text-emerald-300 self-center">{timelineNotice}</span>}
-                                        <button
-                                            onClick={() => setActivePhase('review')}
-                                            className="app-button app-secondary phase-next"
-                                        >
-                                            Next: Review <span aria-hidden="true">→</span>
-                                        </button>
                                         </div>
                                     </div>
                                     <div className="phase-bar__tools">
@@ -22882,6 +22976,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         )}
                                     </div>
                                 )}
+                            </div>
+                        )}
+
+                        {!isToolPhase && nextPhase && activePhase !== 'library' && activePhase !== 'team' && (
+                            <div className="phase-next-bar">
+                                <button type="button" className="phase-next-bar__button" data-testid="phase-next" onClick={() => setActivePhase(nextPhase.id)}>Next: {nextPhase.label} <span aria-hidden="true">→</span></button>
                             </div>
                         )}
                     </div>

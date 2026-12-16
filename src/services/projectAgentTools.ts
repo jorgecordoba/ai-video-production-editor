@@ -642,7 +642,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
       type: 'object',
       properties: {
         sceneNumber: num('Scene number from project_director_scenes.'),
-        revision: str('The revision project_director_scenes returned with the numbered lines; if the scene changed since, scriptLines are not used and a warning says so.'),
+        revision: str('The revision project_director_scenes returned with the numbered lines; needed with scriptLines. If the script changed since you read the scene, nothing is written.'),
         shots: {
           type: 'array',
           description: 'Shots in screen order.',
@@ -1272,6 +1272,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (!scene) throw new Error('Unknown sceneNumber; see project_director_scenes.');
       const inputs = Array.isArray(args.shots) ? args.shots.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
       if (inputs.length === 0) throw new Error('Pass the scene\'s shots.');
+      // Read before the script changed: the number can name another scene now, and the [n] other lines.
+      if (typeof args.revision === 'string' ? args.revision !== sceneRevision(scene.text) : inputs.some((input) => Array.isArray(input.scriptLines) && input.scriptLines.length > 0)) {
+        throw new Error(`Nothing was changed: ${typeof args.revision === 'string' ? `scene ${scene.sceneNumber} is not the text you read (the script changed)` : 'scriptLines need the revision of the text they number'}. Read it again with project_director_scenes and pass its revision.`);
+      }
       const replaced = shotsReplacedByMerge(s.shotPrompts, [scene.sceneNumber]);
       const withMedia = new Set(withLive(replaced).filter((shot) => shotMediaUrls([shot]).size > 0).map((shot) => shot.shot));
       // Replacing a scene removes its shots: same rules as deleting them (rendering, paid tasks).
@@ -1280,10 +1284,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (withMedia.size && args.replaceFrames !== true) {
         throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.size} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
       }
-      // Numbers read from an older text would name other lines.
-      const stale = typeof args.revision === 'string' && args.revision !== sceneRevision(scene.text) && inputs.some((input) => input.scriptLines);
-      const { shots, warnings } = buildSceneShots(scene, stale ? inputs.map(({ scriptLines: _old, ...input }) => input) : inputs, s.references);
-      if (stale) warnings.unshift('The scene changed since you read its lines: the shots were written without scriptLines. Read it again and set scriptText.');
+      const { shots, warnings } = buildSceneShots(scene, inputs, s.references);
       const highestEver = ctx.highestShotNumber?.() ?? 0;
       const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber], { highestEver });
       const archivedItems = archiveGone(s.shotPrompts, merged, 'replaced');

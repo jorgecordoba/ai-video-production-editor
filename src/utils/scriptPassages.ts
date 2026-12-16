@@ -133,29 +133,47 @@ export const similarity = (a: Set<string>, b: Set<string>) => {
     return (2 * shared) / (a.size + b.size);
 };
 
+/** The same scene is searched for every passage of every shot: its words are worked out once. */
+const prepared = new WeakMap<SceneUnit[], { flats: string[]; words: Array<Set<string>>; starts: number[]; joined: string }>();
+const prepare = (units: SceneUnit[]) => {
+    let entry = prepared.get(units);
+    if (!entry) {
+        const flats = units.map((unit) => flatText(unit.text));
+        const starts: number[] = [];
+        let at = 1;
+        for (const flat of flats) { starts.push(at); at += flat.length + 1; }
+        entry = { flats, words: units.map((unit) => wordsOf(unit.text)), starts, joined: ` ${flats.join(' ')} ` };
+        prepared.set(units, entry);
+    }
+    return entry;
+};
+
 /** Where a passage is in the scene now: the units it covers, and whether its text is still the same. */
 export type PassageMatch = { units: number[]; exact: boolean };
 export const findPassage = (passage: ScriptPassage, units: SceneUnit[]): PassageMatch | null => {
     const wanted = flatText(passage.text);
     if (!wanted) return null;
-    const flats = units.map((unit) => flatText(unit.text));
+    const { flats, words: unitWords, starts, joined } = prepare(units);
     const same = flats.flatMap((flat, index) => (flat === wanted && (!passage.speaker || units[index].speaker === passage.speaker) ? [index] : []));
     if (same.length) return { units: [same[Math.min(passage.nth || 0, same.length - 1)]], exact: true };
     const anyone = flats.indexOf(wanted);
     if (anyone >= 0) return { units: [anyone], exact: true };
     // Text the user selected: part of a unit, or several of them.
-    const starts: number[] = [];
-    let joined = ' ';
-    for (const flat of flats) { starts.push(joined.length); joined += `${flat} `; }
-    const at = joined.indexOf(` ${wanted} `);
-    if (at >= 0) {
+    const places: number[][] = [];
+    for (let at = joined.indexOf(` ${wanted} `); at >= 0 && places.length < 50; at = joined.indexOf(` ${wanted} `, at + 1)) {
         const from = at + 1; const to = from + wanted.length;
-        return { units: units.flatMap((_unit, index) => (flats[index] && starts[index] < to && starts[index] + flats[index].length > from ? [index] : [])), exact: true };
+        places.push(units.flatMap((_unit, index) => (flats[index] && starts[index] < to && starts[index] + flats[index].length > from ? [index] : [])));
+    }
+    if (places.length) {
+        // The same words can be said by someone else, or twice.
+        const said = places.filter((list) => !passage.speaker || list.some((index) => units[index].speaker === passage.speaker));
+        const list = said.length ? said : places;
+        return { units: list[Math.min(passage.nth || 0, list.length - 1)], exact: true };
     }
     const words = wordsOf(passage.text);
     let best = -1; let score = 0;
     units.forEach((unit, index) => {
-        const value = similarity(words, wordsOf(unit.text)) + (passage.speaker && unit.speaker === passage.speaker ? 0.1 : 0);
+        const value = similarity(words, unitWords[index]) + (passage.speaker && unit.speaker === passage.speaker ? 0.1 : 0);
         if (value > score) { score = value; best = index; }
     });
     return best >= 0 && score >= 0.5 ? { units: [best], exact: false } : null;
@@ -179,11 +197,52 @@ export const withPassages = <T extends Pick<ShotPrompt, 'voiceoverText' | 'voice
     const line = spokenLine(passages);
     const before = spokenLine(shot.scriptPassages);
     const current = shot.voiceoverText?.trim() || '';
-    if (current && current !== before?.text) return { ...shot, scriptPassages: passages };
+    // Another text, or a line emptied on purpose, is the user's.
+    const emptied = shot.voiceoverText === '' && Boolean(before) && passages !== shot.scriptPassages;
+    if ((current && current !== before?.text) || (emptied && line)) return { ...shot, scriptPassages: passages };
     const text = line?.text || '';
-    if (text === current && (text || !before)) return { ...shot, scriptPassages: passages, ...(text && !shot.voiceCharacterId ? { voiceCharacterId: voiceOf(line, references) } : {}) };
+    if (text === current && (!text || !before || before.speaker === line?.speaker)) return { ...shot, scriptPassages: passages, ...(text && !shot.voiceCharacterId ? { voiceCharacterId: voiceOf(line, references) } : {}) };
     const chosen = shot.voiceCharacterId && shot.voiceCharacterId !== voiceOf(before, references) ? shot.voiceCharacterId : undefined;
-    return { ...shot, scriptPassages: passages, voiceoverText: text, voiceCharacterId: chosen ?? voiceOf(line, references), ...(current && shot.voiceoverUrl ? { voiceoverUrl: undefined } : {}) };
+    return { ...shot, scriptPassages: passages, voiceoverText: text, voiceCharacterId: chosen ?? voiceOf(line, references), ...(shot.voiceoverUrl && before ? { voiceoverUrl: undefined } : {}) };
+};
+
+/** The passages of a stretch of the scene's text (a selection): whole lines, or the part of a line selected. */
+export const passagesInRange = (units: SceneUnit[], sceneText: string, from: number, to: number): ScriptPassage[] => units.flatMap((unit) => {
+    const start = Math.max(from, unit.start); const end = Math.min(to, unit.end);
+    if (end <= start) return [];
+    const part = flatText(sceneText.slice(start, end));
+    if (!part) return [];
+    if (part.length >= flatText(unit.text).length * 0.8) return [passageOf(unit)];
+    // A direction between the spoken lines is not said.
+    const selected = sceneText.slice(start, end).split('\n').filter((row) => unit.kind !== 'dialogue' || !PARENTHETICAL.test(row.trim())).join('\n');
+    const partial: ScriptPassage = { text: selected.trim().replace(/\s+/g, ' '), ...(unit.speaker ? { speaker: unit.speaker } : {}) };
+    for (let nth = 0; nth < 50; nth += 1) {
+        const found = findPassage({ ...partial, ...(nth ? { nth } : {}) }, units)?.units;
+        if (found?.some((index) => units[index] === unit)) return [{ ...partial, ...(nth ? { nth } : {}) }];
+    }
+    return [passageOf(unit)];
+}).slice(0, MAX_PASSAGES);
+
+/** Adds passages to the ones a shot has, in script order, each once. Ones not in the scene now stay at the end. */
+export const addPassages = (current: ScriptPassage[], added: ScriptPassage[], units: SceneUnit[]): ScriptPassage[] => {
+    const all = [...current, ...added].filter((passage, index, list) => list.findIndex((entry) => samePassage(entry, passage)) === index).slice(0, MAX_PASSAGES);
+    return all.map((passage) => ({ passage, at: findPassage(passage, units)?.units[0] ?? Number.MAX_SAFE_INTEGER }))
+        .sort((a, b) => a.at - b.at).map((entry) => entry.passage);
+};
+
+/** The shots (by number) on each unit of the scene. */
+export const shotsByUnit = (units: SceneUnit[], shots: Array<Pick<ShotPrompt, 'shot' | 'scriptPassages'>>): number[][] => {
+    const result: number[][] = units.map(() => []);
+    for (const shot of shots) for (const passage of shot.scriptPassages || []) for (const unit of findPassage(passage, units)?.units || []) if (!result[unit].includes(shot.shot)) result[unit].push(shot.shot);
+    return result;
+};
+
+/** Where a new shot for this unit goes: after the last shot of the script up to it; null = first in the scene. `shots` in screen order. */
+export const shotBeforeUnit = (unit: number, units: SceneUnit[], shots: Array<Pick<ShotPrompt, 'shot' | 'scriptPassages'>>): number | null => {
+    const owners = shotsByUnit(units, shots);
+    if (owners.every((entry) => entry.length === 0)) return shots.at(-1)?.shot ?? null;
+    const before = new Set(owners.slice(0, unit + 1).flat());
+    return [...shots].reverse().find((shot) => before.has(shot.shot))?.shot ?? null;
 };
 
 /** The units of a scene no shot covers. */

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPassage, numberedScript, passagesFromLines, proposePassages, sceneUnits, spokenLine, uncoveredUnits, withPassages, readPassages } from './scriptPassages.ts';
+import { addPassages, findPassage, numberedScript, passageOf, passagesFromLines, passagesInRange, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, spokenLine, uncoveredUnits, withPassages, readPassages } from './scriptPassages.ts';
 
 const SCENE = `EXT. HARBOUR PIER - NIGHT
 
@@ -97,6 +97,27 @@ test('agents, merges and files keep the script of each shot (#45)', async () => 
     assert.deepEqual(read.map((s) => s.scriptPassages), [undefined, [{ text: 'ok' }]]);
 });
 
+test('#46: selected text becomes whole lines or the part selected, with who says it', () => {
+    const text = 'INT. ROOM - DAY\n\nMara opens the door slowly. She waits.\n\nMARA\nIs anybody home tonight?\n\nThe lamp goes out.';
+    const units = sceneUnits(text);
+    const range = (from: string, to: string) => passagesInRange(units, text, text.indexOf(from), text.indexOf(to) + to.length);
+    assert.deepEqual(range('opens the door', 'door'), [{ text: 'opens the door' }]);
+    assert.deepEqual(range('She waits', 'tonight?'), [{ text: 'She waits.' }, { text: 'Is anybody home tonight?', speaker: 'MARA' }]);
+    assert.deepEqual(range('MARA', 'MARA'), []);
+    for (const passage of range('opens the door', 'tonight?')) assert.ok(findPassage(passage, units)?.exact);
+});
+
+test('#46: lines are added in script order, once, and a new shot goes where its line is', () => {
+    const units = sceneUnits('INT. ROOM - DAY\n\nMara opens the door slowly. She waits there.\n\nMARA\nIs anybody home?\n\nThe lamp goes out.');
+    const at = (...list: number[]) => list.map((index) => passageOf(units[index]));
+    assert.deepEqual(addPassages(at(0, 3), at(2, 0), units), at(0, 2, 3));
+    const shots = [{ shot: 7, scriptPassages: at(1) }, { shot: 4, scriptPassages: at(3) }];
+    assert.deepEqual(shotsByUnit(units, shots), [[], [7], [], [4]]);
+    assert.equal(shotBeforeUnit(0, units, shots), null);
+    assert.equal(shotBeforeUnit(2, units, shots), 7);
+    assert.equal(shotBeforeUnit(1, units, [{ shot: 9 }, { shot: 2 }]), 2, 'nothing linked: last');
+});
+
 test('review #45: the same line twice in a scene is two lines', () => {
     const units = sceneUnits('INT. ROOM - DAY\n\nMARA\nWait here.\n\nShe leaves the room.\n\nMARA\nWait here.');
     const second = { text: 'Wait here.', speaker: 'MARA', nth: 1 };
@@ -134,4 +155,31 @@ test('review #45: a line another shot has is not proposed again', () => {
     const units = sceneUnits('INT. ROOM - DAY\n\nMara opens the old door.\n\nShe lights the lamp.');
     const shots = [{ shot: 1, description: 'x', prompt: '', characters: [], scriptPassages: [{ text: units[0].text }] }, { shot: 2, description: 'Mara opens the old door and lights the lamp', prompt: '', characters: [] }];
     assert.deepEqual(proposePassages(shots, units)[0].passages, [{ text: 'She lights the lamp.' }]);
+});
+
+test('review #46: repeated lines, the same words by two people, and a line emptied on purpose', () => {
+    const text = 'INT. ROOM - DAY\n\nMARA\nWait here please now.\n\nLUIS\nWait here please, I said.\n\nMARA\nWait here please now.';
+    const units = sceneUnits(text);
+    assert.equal(addPassages([passageOf(units[0])], [passageOf(units[2])], units).length, 2);
+    const at = text.indexOf('Wait here please, I');
+    const [part] = passagesInRange(units, text, at, at + 'Wait here'.length);
+    assert.deepEqual([part, findPassage(part, units)?.units], [{ text: 'Wait here', speaker: 'LUIS' }, [1]]);
+    const last = text.lastIndexOf('here please');
+    assert.deepEqual(findPassage(passagesInRange(units, text, last, last + 11)[0], units)?.units, [2]);
+    const line = (speaker: string) => [{ text: 'Wait.', speaker }];
+    const cast = [{ id: 'm', type: 'character', name: 'Mara' }, { id: 'l', type: 'character', name: 'Luis' }] as any;
+    const shot = { voiceoverText: 'Wait.', voiceCharacterId: 'm', voiceoverUrl: 'file:///a.mp3', scriptPassages: line('MARA') };
+    const other = withPassages(shot, line('LUIS'), cast);
+    assert.deepEqual([other.voiceoverText, other.voiceCharacterId, other.voiceoverUrl], ['Wait.', 'l', undefined], 'the same words said by another');
+    assert.equal(withPassages({ ...shot, voiceoverText: '' }, [{ text: 'Rain.' }, ...line('MARA')], cast).voiceoverText, '', 'emptied by the user: stays empty');
+    const fresh = { voiceoverText: '', scriptPassages: line('MARA') } as any;
+    assert.equal(withPassages(fresh, fresh.scriptPassages, cast).voiceoverText, 'Wait.', 'a new shot gets its line');
+});
+
+test('review #46: a direction inside a speech is never taken as what is said', () => {
+    const text = 'INT. ROOM - DAY\n\nMARA\nI waited for you all night.\n(turns away)\nNow it is too late for both of us.';
+    const units = sceneUnits(text);
+    const range = (from: string, to: string) => passagesInRange(units, text, text.indexOf(from), text.indexOf(to) + to.length);
+    assert.deepEqual(range('(turns', 'away)'), [passageOf(units[0])]);
+    assert.deepEqual(range('all night', 'Now it'), [{ text: 'all night. Now it', speaker: 'MARA' }]);
 });

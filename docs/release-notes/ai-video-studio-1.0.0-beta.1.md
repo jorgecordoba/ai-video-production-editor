@@ -188,7 +188,11 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   not given out again. Agents can no longer create numbers such as 2.5 or 5000.
 - Undo works for shot edits.
 - "Insert" for extra shots: at the start of a scene or after any shot of the open scene.
-- A **scene script panel** shows the selected scene's script above its shots.
+- **The scene's script beside its shots:** click a line to open its shot, or a shot to see its
+  lines. Lines without a shot are marked; click one, or select text, to make a shot of it or link
+  it to one. The script is edited only in Script ("Edit in Script" opens it at that scene).
+- The Storyboard opens on the scene you last worked on. Shot cards show the action and the spoken
+  line. "Next" only goes to the next step; "Redo shot list…" makes a new list and asks first.
 - Shot actions are now below the frame.
 - A storyboard run for some scenes keeps the Scene Wall links of the other scenes. Long runs
   write into the current shot list, so your edits made meanwhile are kept.

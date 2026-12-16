@@ -528,7 +528,7 @@ export const shotsGone = <T extends Pick<ShotPrompt, 'shot'>>(before: T[], after
 export const shotReplacementQuestion = (action: string, shots: DeletedShot[], note = ''): string | null => {
     const count = countMedia(shots);
     const what = describeMedia(count);
-    if (!what) return null;
+    if (!what) return shots.length ? `${action}? This replaces ${shots.length} shot${shots.length === 1 ? '' : 's'} and what you wrote in ${shots.length === 1 ? 'it' : 'them'}. Undo (Ctrl+Z) brings ${shots.length === 1 ? 'it' : 'them'} back.${note ? ` ${note}` : ''}` : null;
     return `${action}? This replaces ${shots.length} shot${shots.length === 1 ? '' : 's'}. Their ${what} ${count.frames + count.takes + count.helpers === 1 ? 'moves' : 'move'} to Library › Archived (nothing is deleted on disk).${note ? ` ${note}` : ''}`;
 };
 

@@ -2633,3 +2633,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** no CRITICAL. HIGH (Sol, Neon, Security Claude as MEDIUM): another line kept the old voice and recording; HIGH (Neon): a repeated line could not be ticked; HIGH (Security Alt): passages written by the AI were accepted; HIGH (Neon): the dialog survived a project change. All fixed, with the MEDIUM ones (extra shot going to another scene, stale line numbers, merge of an insert, slow splitting of punctuation, size limits). Passages are shared with collaborators on purpose: they are text, not positions.
 - **Tests:** `npm test` 1908: 1904 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA (Personal - QA):** 11 of 11 PASS in the app, before the review fixes. The fixes have unit tests; QA checks them in the app with part 4.
+
+## 2026-12-16: Storyboard plan 4/9, the script beside the shots (#46)
+
+- **Done:**
+  - `SceneScriptPanel.tsx`: the scene's script (read-only, collapsible, remembered) beside the shots. A line opens its shot (several shots: one after the other); the open shot's lines are highlighted; lines without a shot are marked once the scene has a linked shot. A line or selected text offers "New shot" (from the text, no AI) and "Link to shot…". "Edit in Script" puts the cursor at the scene.
+  - The shot sheet is closed until a shot is picked. Tiles show the action and the spoken line, also in Filming. The extra-shot box is below the shots.
+  - The Storyboard opens on the last scene worked on, also when its number changed.
+  - One quiet "Next" button that only navigates. Before, Concept's generated the shot list; now "Generate from Script" and "Redo shot list…" do it from the Storyboard.
+- **Reviews:** no CRITICAL. HIGH (Sol): an agent with an old reading could rewrite another scene (`revision` is checked now). HIGH (Security Claude): "Redo shot list of scene N" could replace every scene (it uses the scene on screen, and always asks when shots are replaced). Fixed too: cost of finding lines on each keystroke (cached), repeated lines in selections, directions inside a speech taken as spoken, a scene with only its heading, the view after a project change, the Scene Wall's scene winning over the last one, the sheet closing when a scene is renumbered.
+- **Tests:** `npm test` 1912: 1908 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA):** 11 of 12 PASS in the app, before the review fixes. The failure (the same spoken line twice in a scene could not be ticked twice) is fixed and was re-checked in the app by the lead, with the dark theme QA could not reach. Not tested: switching to a second project in the app.

@@ -370,7 +370,8 @@ test('an archive origin from a project file is checked (#43)', () => {
 });
 
 test('the question before replacing says what is archived, also for one scene (#43)', () => {
-    assert.equal(shotReplacementQuestion('Regenerate scene 2', [{ shot: 1 }]), null);
+    assert.equal(shotReplacementQuestion('Regenerate scene 2', []), null);
+    assert.match(shotReplacementQuestion('Regenerate scene 2', [{ shot: 1 }])!, /replaces 1 shot and what you wrote in it/, 'text only: still asks');
     assert.equal(
         shotReplacementQuestion('Regenerate scene 2', [{ shot: 1, imageUrl: 'a', videoUrl: 'b', videoVersions: ['b', 'c'] }, { shot: 2 }], 'Other scenes stay as they are.'),
         'Regenerate scene 2? This replaces 2 shots. Their 1 frame and 2 video takes move to Library › Archived (nothing is deleted on disk). Other scenes stay as they are.',
