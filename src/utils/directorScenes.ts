@@ -34,27 +34,35 @@ export const isSceneHeading = (line: string) => {
  * Scenes in script order, numbered from 1. Text before the first heading (title, logline)
  * is not a scene. Without any heading the whole script is scene 1.
  */
-export const splitScriptIntoScenes = (scriptText: string): ScriptSceneBlock[] => {
+/** The scenes with where each one starts in the text (line ends as \n); words quoted elsewhere are never taken for it. */
+export const locateScenes = (scriptText: string): Array<ScriptSceneBlock & { start: number }> => {
     if (!scriptText || !scriptText.trim()) return [];
-    const lines = scriptText.replace(/\r\n?/g, '\n').split('\n');
-    const blocks: ScriptSceneBlock[] = [];
+    const script = scriptText.replace(/\r\n?/g, '\n');
+    const lines = script.split('\n');
+    const blocks: Array<ScriptSceneBlock & { start: number }> = [];
     let currentLines: string[] = [];
+    let currentStart = 0;
+    let at = 0;
     let currentSlugline = '';
 
     const flush = () => {
-        const text = currentLines.join('\n').trim();
+        const raw = currentLines.join('\n');
+        const text = raw.trim();
         if (text) {
             const sceneNumber = blocks.length + 1;
-            blocks.push({ sceneNumber, slugline: currentSlugline || `SCENE ${sceneNumber}`, text });
+            blocks.push({ sceneNumber, slugline: currentSlugline || `SCENE ${sceneNumber}`, text, start: currentStart + raw.length - raw.trimStart().length });
         }
         currentLines = [];
         currentSlugline = '';
     };
 
     lines.forEach((line) => {
+        const lineStart = at;
+        at += line.length + 1;
         const trimmed = line.trim();
         if (isSceneHeading(trimmed)) {
             flush();
+            currentStart = lineStart;
             currentSlugline = trimmed.replace(/\s+/g, ' ').toUpperCase();
             currentLines = [line];
             return;
@@ -63,8 +71,10 @@ export const splitScriptIntoScenes = (scriptText: string): ScriptSceneBlock[] =>
     });
     flush();
 
-    return blocks.length > 0 ? blocks : [{ sceneNumber: 1, slugline: 'SCENE 1', text: scriptText.trim() }];
+    return blocks.length > 0 ? blocks : [{ sceneNumber: 1, slugline: 'SCENE 1', text: script.trim(), start: script.length - script.trimStart().length }];
 };
+
+export const splitScriptIntoScenes = (scriptText: string): ScriptSceneBlock[] => locateScenes(scriptText).map(({ start: _start, ...block }) => block);
 
 /** Splits scenes longer than maxChars at paragraph breaks; parts keep the scene number and their order. */
 export const splitScenesForDirector = (scenes: ScriptSceneBlock[], maxChars = 2600): DirectorSceneChunk[] => {

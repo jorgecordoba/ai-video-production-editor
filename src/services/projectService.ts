@@ -1913,6 +1913,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     ? {
       ...project.storyBible,
       scriptScenes: readSceneRecords(project.storyBible.scriptScenes),
+      syncKept: Array.isArray(project.storyBible.syncKept) ? project.storyBible.syncKept.filter((key) => typeof key === 'string' && key.length < 60).slice(-5000) : undefined,
       sceneReviewedShots: Array.isArray(project.storyBible.sceneReviewedShots) ? project.storyBible.sceneReviewedShots.filter(Number.isInteger) : undefined,
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? toFileUrl(resolvedFolderPath, project.storyBible.posterUrl)

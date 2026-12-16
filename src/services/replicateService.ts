@@ -590,7 +590,7 @@ const coerceTextOutput = (output: any): string => {
 
 export const generateTextWithGemini3ProReplicate = async (
     prompt: string,
-    opts?: { systemPrompt?: string; temperature?: number; maxTokens?: number; priority?: 'speed' | 'quality' }
+    opts?: { systemPrompt?: string; temperature?: number; maxTokens?: number; priority?: 'speed' | 'quality'; /** Only a refused input is tried in another shape: anything else may have run already. */ once?: boolean }
 ): Promise<string> => {
     const textModelCandidates = opts?.priority === 'speed'
         ? [MODELS.GEMINI_2_5_FLASH_TEXT, MODELS.GEMINI_3_1_PRO_TEXT, MODELS.GEMINI_2_5_PRO_TEXT, MODELS.GEMINI_3_PRO_IMAGE]
@@ -632,6 +632,7 @@ export const generateTextWithGemini3ProReplicate = async (
                 if (text) return text;
             } catch (error) {
                 lastError = error;
+                if (opts?.once && !/\b422\b|validation|is required|unexpected|not allowed/i.test(error instanceof Error ? error.message : String(error))) throw error;
             }
         }
     }

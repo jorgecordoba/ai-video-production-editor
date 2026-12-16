@@ -125,6 +125,9 @@ export const spokenLine = (passages: ScriptPassage[] = []): { speaker: string; t
     return speakers.size === 1 ? { speaker: said[0].speaker!, text: said.map((passage) => passage.text).join(' ') } : null;
 };
 
+/** Short fingerprint of a text. */
+export const textHash = (text: string) => { let hash = 5381; let other = 52711; for (let index = 0; index < text.length; index += 1) { hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0; other = ((other * 31) ^ text.charCodeAt(index)) >>> 0; } return hash.toString(36) + other.toString(36); };
+
 const wordsOf = (text: string) => new Set(flatText(text).split(' ').filter((word) => word.length > 2));
 export const similarity = (a: Set<string>, b: Set<string>) => {
     if (!a.size || !b.size) return 0;
@@ -157,7 +160,8 @@ export const findPassage = (passage: ScriptPassage, units: SceneUnit[]): Passage
     const same = flats.flatMap((flat, index) => (flat === wanted && (!passage.speaker || units[index].speaker === passage.speaker) ? [index] : []));
     if (same.length) return { units: [same[Math.min(passage.nth || 0, same.length - 1)]], exact: true };
     const anyone = flats.indexOf(wanted);
-    if (anyone >= 0) return { units: [anyone], exact: true };
+    // Said by someone else now: the words are there, but it is not the same.
+    if (anyone >= 0) return { units: [anyone], exact: !passage.speaker };
     // Text the user selected: part of a unit, or several of them.
     const places: number[][] = [];
     for (let at = joined.indexOf(` ${wanted} `); at >= 0 && places.length < 50; at = joined.indexOf(` ${wanted} `, at + 1)) {
@@ -168,7 +172,7 @@ export const findPassage = (passage: ScriptPassage, units: SceneUnit[]): Passage
         // The same words can be said by someone else, or twice.
         const said = places.filter((list) => !passage.speaker || list.some((index) => units[index].speaker === passage.speaker));
         const list = said.length ? said : places;
-        return { units: list[Math.min(passage.nth || 0, list.length - 1)], exact: true };
+        return { units: list[Math.min(passage.nth || 0, list.length - 1)], exact: said.length > 0 };
     }
     const words = wordsOf(passage.text);
     let best = -1; let score = 0;
@@ -215,7 +219,7 @@ export const passagesInRange = (units: SceneUnit[], sceneText: string, from: num
     if (part.length >= flatText(unit.text).length * 0.8) return [passageOf(unit)];
     // A direction between the spoken lines is not said.
     const selected = sceneText.slice(start, end).split('\n').filter((row) => unit.kind !== 'dialogue' || !PARENTHETICAL.test(row.trim())).join('\n');
-    const partial: ScriptPassage = { text: selected.trim().replace(/\s+/g, ' '), ...(unit.speaker ? { speaker: unit.speaker } : {}) };
+    const partial: ScriptPassage = { text: cleanPassage(selected, 4000).replace(/\s+/g, ' '), ...(unit.speaker ? { speaker: unit.speaker } : {}) };
     for (let nth = 0; nth < 50; nth += 1) {
         const found = findPassage({ ...partial, ...(nth ? { nth } : {}) }, units)?.units;
         if (found?.some((index) => units[index] === unit)) return [{ ...partial, ...(nth ? { nth } : {}) }];

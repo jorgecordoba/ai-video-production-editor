@@ -191,6 +191,10 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **The scene's script beside its shots:** click a line to open its shot, or a shot to see its
   lines. Lines without a shot are marked; click one, or select text, to make a shot of it or link
   it to one. The script is edited only in Script ("Edit in Script" opens it at that scene).
+- **Sync with script:** a report of where a scene's shots and its script differ. For each
+  difference you choose: keep it, update the shot, update the script, add a shot or archive one.
+  Nothing changes until you apply, and no image or video is generated. Filming tells you which
+  shots to review. "Analyze with AI" adds suggestions only when you ask.
 - The Storyboard opens on the scene you last worked on. Shot cards show the action and the spoken
   line. "Next" only goes to the next step; "Redo shot list…" makes a new list and asks first.
 - Shot actions are now below the frame.

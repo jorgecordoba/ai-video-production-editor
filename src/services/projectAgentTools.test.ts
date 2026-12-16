@@ -414,7 +414,9 @@ test('an agent replacing shots archives their frames and takes (#43)', async () 
     openProject: async () => undefined,
     loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
   });
-  await executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true });
+  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /need the revision/, 'another scene can have that number now');
+  const { revision } = await executor.project_director_scenes({ sceneNumber: 1 }) as { revision: string };
+  await executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true, revision });
   assert.deepEqual(library.map((item) => [item.url, item.archived?.reason, item.archived?.label]), [['frame-1', 'replaced', '1.1'], ['take-1', 'replaced', '1.1']], 'only the replaced scene');
   await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'x' }] }), /replaceFrames: true/, 'the user is asked first');
   await executor.project_upsert_shots({ replace: true, replaceFrames: true, shots: [{ prompt: 'x' }] });
@@ -449,9 +451,10 @@ test('project_director_write_scene refuses to replace rendering or paid shots (r
     openProject: async () => undefined,
     loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
   });
-  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /still rendering/);
+  const { revision } = await executor.project_director_scenes({ sceneNumber: 1 }) as { revision: string };
+  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true, revision }), /still rendering/);
   state.shotPrompts = [shot(1, { runwayPendingTasks: [{ kind: 'video', taskId: 't', label: 'l', startedAt: '', duration: 5 }] })];
-  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true }), /not collected/);
+  await assert.rejects(executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true, revision }), /not collected/);
   assert.equal(state.shotPrompts[0].shot, 1, 'nothing replaced');
 });
 

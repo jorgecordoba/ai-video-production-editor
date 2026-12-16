@@ -14,7 +14,7 @@ import { withVideoVersion } from '../utils/shotTakes.ts';
 import { deleteShots, archiveShotMedia, referenceMediaUrls, relabelScenes, shotMediaUrls, shotsGone } from '../utils/shotEditing.ts';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
-import { flatText, numberedScript, readPassages, withPassages } from '../utils/scriptPassages.ts';
+import { flatText, numberedScript, readPassages, textHash, withPassages } from '../utils/scriptPassages.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
   DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE, reviewScene, reviewStoryboard, summarizeDirectorScenes,
@@ -129,7 +129,7 @@ const passageFromText = (text: string): ScriptPassage => {
 };
 
 /** Changes when the scene's text does: line numbers read before that no longer name the same lines. */
-const sceneRevision = (text: string) => { let hash = 5381; for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0; return hash.toString(36); };
+const sceneRevision = textHash;
 
 /** Merge shot edits by shot number; new numbers become new shots. `replace` swaps the whole list. */
 /**
@@ -642,7 +642,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
       type: 'object',
       properties: {
         sceneNumber: num('Scene number from project_director_scenes.'),
-        revision: str('The revision project_director_scenes returned with the numbered lines; needed with scriptLines. If the script changed since you read the scene, nothing is written.'),
+        revision: str('The revision project_director_scenes returned with the numbered lines; needed with scriptLines and when the scene already has shots. If the script changed since you read the scene, nothing is written.'),
         shots: {
           type: 'array',
           description: 'Shots in screen order.',
@@ -1273,10 +1273,10 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const inputs = Array.isArray(args.shots) ? args.shots.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
       if (inputs.length === 0) throw new Error('Pass the scene\'s shots.');
       // Read before the script changed: the number can name another scene now, and the [n] other lines.
-      if (typeof args.revision === 'string' ? args.revision !== sceneRevision(scene.text) : inputs.some((input) => Array.isArray(input.scriptLines) && input.scriptLines.length > 0)) {
-        throw new Error(`Nothing was changed: ${typeof args.revision === 'string' ? `scene ${scene.sceneNumber} is not the text you read (the script changed)` : 'scriptLines need the revision of the text they number'}. Read it again with project_director_scenes and pass its revision.`);
-      }
       const replaced = shotsReplacedByMerge(s.shotPrompts, [scene.sceneNumber]);
+      if (typeof args.revision === 'string' ? args.revision !== sceneRevision(scene.text) : replaced.length > 0 || inputs.some((input) => Array.isArray(input.scriptLines) && input.scriptLines.length > 0)) {
+        throw new Error(`Nothing was changed: ${typeof args.revision === 'string' ? `scene ${scene.sceneNumber} is not the text you read (the script changed)` : 'replacing shots and scriptLines need the revision of the scene you read'}. Read it again with project_director_scenes and pass its revision.`);
+      }
       const withMedia = new Set(withLive(replaced).filter((shot) => shotMediaUrls([shot]).size > 0).map((shot) => shot.shot));
       // Replacing a scene removes its shots: same rules as deleting them (rendering, paid tasks).
       const blocked = shotDeletionBlockers(withLive(replaced), args.force === true);

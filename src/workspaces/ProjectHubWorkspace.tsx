@@ -3,7 +3,7 @@ import { LibraryImagePicker } from '../components/LibraryImagePicker';
 import { isOfferableLibraryUrl } from '../utils/libraryImages';
 import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useDeferredValue, useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../components/BurstFrameShotModal';
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
 import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS, burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
@@ -46,7 +46,7 @@ import {
     GEMINI_NANO_BANANA_21_IMAGE_MODEL,
     GEMINI_NANO_BANANA_3_IMAGE_MODEL,
     generateShotList,
-    generateExtraShotPrompt,
+    generateExtraShotPrompt, analyzeSceneSync,
     generateMotionPromptForShot,
     refineShotPrompt,
     generateVideoWithVeo,
@@ -144,7 +144,7 @@ import { parsePdfScript, extractPdfPageImages } from '../services/pdfParsingServ
 import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
 import type { ShotTakeForTimeline } from '../utils/takesToTimeline';
-import { readShotTexts, mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
+import { locateScenes, readShotTexts, mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
 import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
 import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
@@ -173,6 +173,8 @@ import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '..
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
 import { addPassages, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, findPassage, withPassages } from '../utils/scriptPassages';
+import { SyncDialog } from '../components/storyboard/SyncDialog';
+import { compareScene, openSyncItems, outOfSync, replaceSceneText, type SyncPlan } from '../utils/scriptSync';
 import { SceneRepairDialog } from '../components/storyboard/SceneRepairDialog';
 import { applySceneRepair, placeInCurrentScenes, planSceneRepair, scenesWithRepeatedLabels, stampScenes } from '../utils/sceneIdentity';
 import SceneScriptPanel from '../components/storyboard/SceneScriptPanel';
@@ -4226,7 +4228,9 @@ const ShotTile: React.FC<{
     aspect?: string;
     /** Part of the multi-selection (merge). */
     selected?: boolean;
-}> = ({ shot, label, active, mode, onSelect, aspect = '16 / 9', selected = false }) => {
+    /** The script and this shot differ (#47). */
+    outOfSync?: string;
+}> = ({ shot, label, active, mode, onSelect, aspect = '16 / 9', selected = false, outOfSync: syncNote }) => {
     const image = shot.imageUrl || shot.startFrameUrl || shot.sketchUrl || null;
     const busy = mode === 'filming'
         ? Boolean(shot.isFilming)
@@ -4256,6 +4260,7 @@ const ShotTile: React.FC<{
                     {!busy && !hasVideo && image && mode === 'filming' && <span className="pk-chip">Frame ready</span>}
                     {!busy && !hasVideo && !image && mode === 'filming' && <span className="pk-chip pk-chip--warn">No frame</span>}
                     {!busy && mode === 'storyboard' && score !== null && <span className="pk-chip" title="Cinematography score">{score}%</span>}
+                    {syncNote && <span className="pk-chip pk-chip--warn" data-testid="shot-out-of-sync" title="The script of this shot changed. Review it in Storyboard with Sync with script.">{syncNote}</span>}
                     {shot.burstFrame && <span className="pk-chip pk-chip--accent" title="Burst Frame: Filming uses the 20-shot burst prompt (5 s, no audio)">Burst</span>}
                 </span>
             </span>
@@ -4665,6 +4670,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setScriptLinkOpen(false);
         setScriptLinkLater(false);
         setSceneRepairOpen(false);
+        setSyncSceneKey(null);
         filmingReviewQueue.cancelAll();
         filmingReviewQueue.reopen();
     }, [reviewScopeKey, filmingReviewQueue]);
@@ -5255,6 +5261,37 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setShotPrompts((prev) => prev.map((shot) => (links.has(shot.shot) ? withPassages(shot, links.get(shot.shot)!, references) : shot)));
         setScriptLinkOpen(false);
     };
+    // ── Sync with script (#47): differences of every scene, found by comparing text.
+    const syncShots = useDeferredValue(shotPrompts);
+    const syncUnits = useDeferredValue(unitsByScene);
+    const syncKept = useMemo(() => new Set(storyBible.syncKept || []), [storyBible.syncKept]);
+    const sceneKeyOf = useCallback((sceneNumber: number) => storyBible.scriptScenes?.find((record) => record.number === sceneNumber)?.id || `n${sceneNumber}`, [storyBible.scriptScenes]);
+    const syncByScene = useMemo(() => {
+        const byScene = new Map<number, ShotPrompt[]>();
+        for (const shot of syncShots) if (Number.isFinite(shot.sceneNumber)) byScene.set(Number(shot.sceneNumber), [...(byScene.get(Number(shot.sceneNumber)) || []), shot]);
+        return new Map([...byScene].flatMap(([sceneNumber, list]) => {
+            const units = syncUnits.get(sceneNumber);
+            if (!units) return [];
+            const ordered = screenOrder(list);
+            const open = outOfSync(openSyncItems(compareScene(sceneKeyOf(sceneNumber), units, ordered), syncKept), ordered);
+            return open.length ? [[sceneNumber, open] as const] : [];
+        }));
+    }, [syncShots, syncUnits, syncKept, sceneKeyOf]);
+    const shotsOutOfSync = useMemo(() => new Set([...syncByScene.values()].flat().filter((item) => item.kind === 'changed' || item.kind === 'gone').map((item) => item.shot!)), [syncByScene]);
+    /** The scene of the open report by its id, so it stays the same scene when its number changes. */
+    const [syncSceneKey, setSyncSceneKey] = useState<string | null>(null);
+    const syncScene = useMemo(() => (syncSceneKey === null ? null : scriptSceneBlocks.find((block) => sceneKeyOf(block.sceneNumber) === syncSceneKey)?.sceneNumber ?? null), [syncSceneKey, scriptSceneBlocks, sceneKeyOf]);
+    const [syncShowKept, setSyncShowKept] = useState(false);
+    const openSync = (sceneNumber: number) => { setSyncShowKept(false); setSyncSceneKey(sceneKeyOf(sceneNumber)); };
+    /** Shots whose scene left the script and fit no other: kept without a scene until the user archives them. */
+    const removedScenes = useMemo(() => {
+        const asked = new Set(sceneRepairPlan.map((item) => item.shot));
+        return (storyBible.scriptScenes || []).filter((record) => record.number === null && !record.mergedInto && !syncKept.has(`removed:${record.id}`)).flatMap((record) => {
+            const gone = shotPrompts.filter((shot) => shot.sceneId === record.id && !Number.isFinite(shot.sceneNumber) && !asked.has(shot.shot));
+            return gone.length ? [{ record, shots: gone }] : [];
+        });
+    }, [shotPrompts, storyBible.scriptScenes, sceneRepairPlan, syncKept]);
+    const keepSync = (keys: string[]) => { if (keys.length) setStoryBible((prev) => ({ ...prev, syncKept: [...new Set([...(prev.syncKept || []), ...keys])].slice(-5000) })); };
     const handleApplySceneRepair = (choices: Map<number, number | null>) => {
         // Only the ones left without a scene: the rest get a scene now, and undo proposes them again.
         const reviewed = sceneRepairPlan.filter((item) => item.current === null && !choices.has(item.shot)).map((item) => item.shot);
@@ -5347,28 +5384,53 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** A shot for some lines of the script, written from them; no AI. The user edits it or generates its frame. */
     const handleCreateShotFromScript = (passages: ScriptPassage[]) => {
         if (scriptPanelScene === null || !passages.length) return;
-        const description = passages.map((passage) => (passage.speaker ? `${passage.speaker} says: “${passage.text}”` : passage.text)).join(' ');
-        const shots = latestShotsRef.current;
-        const sceneShots = screenOrder(shots.filter((shot) => Number(shot.sceneNumber) === scriptPanelScene));
-        const before = shotBeforeUnit(findPassage(passages[0], scriptPanelUnits)?.units[0] ?? scriptPanelUnits.length, scriptPanelUnits, sceneShots);
-        const base: ShotPrompt = { shot: 0, sceneNumber: scriptPanelScene, description, prompt: description, characters: [], environment: sceneShots.find((shot) => shot.environment)?.environment ?? null, products: [], contextReferences: [], voiceoverText: '', voiceChangerEnabled: true };
-        const aligned = withPassages(alignShotToConcept(base, references), passages, references);
-        const inserted = insertShotAt(shots, { ...aligned, contextReferences: buildContextReferencesFromConcept(aligned, references) },
-            before === null ? { kind: 'start', scene: scriptPanelScene } : { kind: 'after', shot: before }, getHighestShotNumber?.() ?? 0);
+        const inserted = insertShotFromScript(latestShotsRef.current, passages, scriptPanelScene, scriptPanelUnits);
         setShotPrompts(inserted.shots);
         openShotSheet(inserted.shotNumber, scriptPanelScene);
     };
+    const insertShotFromScript = (shots: ShotPrompt[], passages: ScriptPassage[], sceneNumber: number, units: typeof scriptPanelUnits, texts?: { description?: string; prompt?: string }) => {
+        const description = texts?.description || passages.map((passage) => (passage.speaker ? `${passage.speaker} says: “${passage.text}”` : passage.text)).join(' ');
+        const sceneShots = screenOrder(shots.filter((shot) => Number(shot.sceneNumber) === sceneNumber));
+        const before = shotBeforeUnit(findPassage(passages[0], units)?.units[0] ?? units.length, units, sceneShots);
+        const base: ShotPrompt = { shot: 0, sceneNumber, description, prompt: texts?.prompt || description, characters: [], environment: sceneShots.find((shot) => shot.environment)?.environment ?? null, products: [], contextReferences: [], voiceoverText: '', voiceChangerEnabled: true };
+        const aligned = withPassages(alignShotToConcept(base, references), passages, references);
+        return insertShotAt(shots, { ...aligned, contextReferences: buildContextReferencesFromConcept(aligned, references) },
+            before === null ? { kind: 'start', scene: sceneNumber } : { kind: 'after', shot: before }, getHighestShotNumber?.() ?? 0);
+    };
+    /** Applies what was chosen in the report: shots first, then the script as a new revision. */
+    const handleApplySync = (sceneNumber: number, plan: SyncPlan, kept: string[], sceneText: string): string => {
+        const block = scriptSceneBlocks.find((entry) => entry.sceneNumber === sceneNumber);
+        if (!canGenerateStoryboard) return 'Your role cannot change the storyboard.';
+        if (!block || block.text !== sceneText) return 'The script changed meanwhile; nothing was applied. Review the scene again.';
+        const nextScript = plan.sceneText === null ? null : replaceSceneText(storyBible.script, sceneNumber, sceneText, plan.sceneText);
+        if (plan.sceneText !== null && nextScript === null) return 'The script changed meanwhile; nothing was applied. Review the scene again.';
+        const units = unitsByScene.get(sceneNumber) || [];
+        const edit = (shots: ShotPrompt[]) => {
+            let next = shots.map((shot) => {
+                const passages = plan.links.get(shot.shot);
+                const texts = plan.texts.get(shot.shot);
+                if (!passages && !texts) return shot;
+                return { ...(passages ? withPassages(shot, passages, references) : shot), ...(texts?.description ? { description: texts.description } : {}), ...(texts?.prompt ? { prompt: texts.prompt, continuityRefinedPrompt: undefined } : {}) };
+            });
+            for (const added of plan.newShots) next = insertShotFromScript(next, added.passages, sceneNumber, units, added).shots;
+            return next;
+        };
+        if (plan.archive.length) {
+            const gone = latestShotsRef.current.filter((shot) => plan.archive.includes(shot.shot));
+            const busy = gone.filter(isShotBusyForReplace);
+            if (busy.length) return `Nothing was applied: wait until ${busy.map((shot) => `shot ${formatShotLabel(shot)}`).join(', ')} finish${busy.length === 1 ? 'es' : ''}.`;
+            // One undo step with the other changes.
+            if (!handleDeleteShots(gone, 'deleted', false, edit)) return 'Nothing was applied.';
+        } else if (plan.links.size || plan.texts.size || plan.newShots.length) setShotPrompts(edit);
+        if (nextScript !== null) commitScriptRevision(storyBible.script, nextScript, { summary: plan.edits.map((edit) => `Scene ${sceneNumber}: ${edit.before ? `“${edit.before.replace(/\s+/g, ' ').slice(0, 120)}” changed to` : 'added'} “${edit.after.replace(/\s+/g, ' ').slice(0, 120)}”`) });
+        keepSync(kept);
+        return '';
+    };
     /** The script is edited in its own step: opens it with the cursor at this scene. */
     const handleEditSceneInScript = () => {
-        // The whole text of each scene, in order: a heading mentioned in a note is not the scene.
+        // A heading quoted in a note is not the scene.
         const script = storyBible.script.replace(/\r\n?/g, '\n');
-        let at = 0;
-        for (const block of scriptSceneBlocks) {
-            const found = script.indexOf(block.text, at);
-            if (found >= 0) at = found;
-            if (block.sceneNumber === scriptPanelScene) break;
-            if (found >= 0) at += block.text.length;
-        }
+        const at = locateScenes(script).find((block) => block.sceneNumber === scriptPanelScene)?.start ?? 0;
         setActivePhase('script');
         window.setTimeout(() => {
             const area = scriptTextAreaRef.current;
@@ -8376,7 +8438,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const existingRevisions = storyBible.scriptRevisions || [];
         const hasOriginal = existingRevisions.some((rev) => rev.label === 'Original');
         const baseRevisions = hasOriginal
-            ? existingRevisions
+            ? [...existingRevisions]
             : [
                 ...existingRevisions,
                 {
@@ -8386,6 +8448,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     script: originalScript,
                 },
             ];
+        // What was typed since the last revision is kept too: this change would replace it for good (#47).
+        if (hasOriginal && existingRevisions.at(-1)!.script !== originalScript && originalScript.trim()) {
+            baseRevisions.push({ id: `rev-${Date.now()}-edited`, label: 'Your edits before the next one', createdAt, script: originalScript });
+        }
         const revisionCount = baseRevisions.filter((rev) => rev.label.startsWith('Revision ')).length;
         const nextRevisionLabel = `Revision ${revisionCount + 1}`;
         updateBible({
@@ -11329,7 +11395,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * while the shot stays gone. `after` is the list that stays. `gone`: the shots to archive when
      * it is not only the ones missing from `after` (a merge also drops guide frames of the shot it keeps).
      */
-    const archiveMediaOfShotsGone = (before: ShotPrompt[], after: ShotPrompt[], reason: 'deleted' | 'replaced', gone = shotsGone(before, after)) => {
+    const archiveMediaOfShotsGone = (before: ShotPrompt[], after: ShotPrompt[], reason: 'deleted' | 'replaced' | 'scene-removed', gone = shotsGone(before, after)) => {
         if (!gone.length) return;
         const labels = new Map(gone.map((entry) => [entry.shot, formatShotLabel(entry)]));
         const inUse = shotMediaUrls(after);
@@ -11343,7 +11409,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * Delete one or several shots in one undo step (#42): refused while one of them works, one
      * question listing them with their frames, takes and paid Runway tasks not collected.
      */
-    const handleDeleteShots = (targets: ShotPrompt[]) => {
+    const handleDeleteShots = (targets: ShotPrompt[], reason: 'deleted' | 'scene-removed' = 'deleted', confirmedBefore = false, alsoEdit: (shots: ShotPrompt[]) => ShotPrompt[] = (shots) => shots) => {
         const latest = targets
             .map((target) => latestShotsRef.current.find((entry) => entry.shot === target.shot))
             .filter((entry): entry is ShotPrompt => Boolean(entry));
@@ -11355,15 +11421,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         const ordered = screenOrder(latestShotsRef.current);
         const removed = new Set(latest.map((entry) => entry.shot));
-        const confirmed = window.confirm(shotDeletionQuestion(screenOrder(latest).map((entry) => shotDeletionItem(entry, formatShotLabel(entry)))));
+        const confirmed = confirmedBefore || window.confirm(shotDeletionQuestion(screenOrder(latest).map((entry) => shotDeletionItem(entry, formatShotLabel(entry)))));
         if (!confirmed) return false;
-        archiveMediaOfShotsGone(latestShotsRef.current, latestShotsRef.current.filter((entry) => !removed.has(entry.shot)), 'deleted');
+        archiveMediaOfShotsGone(latestShotsRef.current, latestShotsRef.current.filter((entry) => !removed.has(entry.shot)), reason);
         // The nearest shot that stays, after the first one deleted (else before it), gets the focus.
         const firstIndex = ordered.findIndex((entry) => removed.has(entry.shot));
         const neighbour = ordered.slice(firstIndex + 1).find((entry) => !removed.has(entry.shot))
             || ordered.slice(0, Math.max(0, firstIndex)).reverse().find((entry) => !removed.has(entry.shot))
             || null;
-        setShotPrompts((prev) => deleteShots(prev, [...removed]));
+        setShotPrompts((prev) => alsoEdit(deleteShots(prev, [...removed])));
         setMergeSelection((prev) => prev.filter((shotNumber) => !removed.has(shotNumber)));
         if (mergeAnchorRef.current !== null && removed.has(mergeAnchorRef.current)) mergeAnchorRef.current = neighbour?.shot ?? null;
         if (storyboardFocusShot !== null && removed.has(storyboardFocusShot)) setStoryboardFocusShot(neighbour?.shot ?? null);
@@ -16356,10 +16422,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             key={scene.sceneNumber}
                             type="button"
                             className={`scene-strip__chip ${active ? 'scene-strip__chip--active' : ''} ${done ? 'scene-strip__chip--done' : ''}`}
-                            title={scene.slugline}
+                            title={syncByScene.has(scene.sceneNumber) ? `${scene.slugline} · out of sync with the script` : scene.slugline}
                             onClick={() => selectScene(scene.sceneNumber)}
                         >
-                            <span>Sc {scene.sceneNumber}</span>
+                            <span>Sc {scene.sceneNumber}{syncByScene.has(scene.sceneNumber) && <span className="sync-dot" data-testid={`scene-out-of-sync-${scene.sceneNumber}`} aria-label="Out of sync with the script" />}</span>
                             <small>{scene.shotCount === 0 ? 'no shots' : `${progress}/${scene.shotCount}`}</small>
                         </button>
                     );
@@ -16506,7 +16572,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     <span className="project-hub__phase-label">{phase.label}</span>
                                                     <span className="project-hub__phase-hint">{PHASE_DESCRIPTIONS[phase.id]}</span>
                                                 </span>
-                                                {emphasised && <span className="project-hub__phase-dot" title="Key phase for this format" />}
+                                                {((phase.id === 'storyboard' && (syncByScene.size > 0 || removedScenes.length > 0)) || (phase.id === 'filming' && shotsOutOfSync.size > 0)) ? (
+                                                    <span className="sync-dot" data-testid={`phase-out-of-sync-${phase.id}`} title={phase.id === 'filming' ? `The script of ${shotsOutOfSync.size} shot${shotsOutOfSync.size === 1 ? '' : 's'} changed` : 'Shots and script differ: review them in Storyboard'} />
+                                                ) : emphasised && <span className="project-hub__phase-dot" title="Key phase for this format" />}
                                             </button>
                                         </li>
                                     );
@@ -19864,6 +19932,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <MagicWandIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Generate scene ${effectiveSceneNumber}` : 'Generate All Shots'}
                                             </button>
                                         )}
+                                        {scriptPanelScene !== null && scriptPanelShots.length > 0 && canGenerateStoryboard && unitsByScene.has(scriptPanelScene) && (
+                                            <button type="button" onClick={() => openSync(scriptPanelScene)} className="app-button app-secondary" data-testid="sync-with-script"
+                                                title="Compares this scene's shots with its script and lets you choose what to do with each difference. No AI, no images, no videos.">
+                                                Sync with script{syncByScene.get(scriptPanelScene) && <span className="sync-count">{syncByScene.get(scriptPanelScene)!.length}</span>}
+                                            </button>
+                                        )}
                                         {shotPrompts.length > 0 && canGenerateStoryboard && burstScenes.length > 0 && (
                                             <button
                                                 onClick={() => setBurstSceneNumber(effectiveSceneNumber !== null && burstScenes.some((scene) => scene.sceneNumber === effectiveSceneNumber) ? effectiveSceneNumber : burstScenes[0].sceneNumber)}
@@ -20125,6 +20199,28 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <button type="button" className="app-button app-secondary text-xs" onClick={() => setScriptLinkOpen(true)} data-testid="script-link-open">Review links</button>
                                     </div>
                                 )}
+                                {canGenerateStoryboard && removedScenes.map(({ record, shots }) => (
+                                    <div key={record.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100" role="status" data-testid="scene-removed-banner">
+                                        <span className="min-w-0 flex-1">“{record.slugline}” is no longer in the script. Its {shots.length} shot{shots.length === 1 ? ' is' : 's are'} kept without a scene and come{shots.length === 1 ? 's' : ''} back if the scene returns.</span>
+                                        <button type="button" className="text-xs font-semibold hover:underline" onClick={() => keepSync([`removed:${record.id}`])} data-testid="scene-removed-keep">Keep them</button>
+                                        <button type="button" className="app-button app-secondary text-xs" onClick={() => handleDeleteShots(shots, 'scene-removed')} data-testid="scene-removed-archive">Move to Library › Archived…</button>
+                                    </div>
+                                ))}
+                                {syncScene !== null && canGenerateStoryboard && (() => {
+                                    const block = scriptSceneBlocks.find((entry) => entry.sceneNumber === syncScene);
+                                    const units = unitsByScene.get(syncScene);
+                                    if (!block || !units) return null;
+                                    const shots = screenOrder(shotPrompts.filter((shot) => Number(shot.sceneNumber) === syncScene));
+                                    const all = compareScene(sceneKeyOf(syncScene), units, shots);
+                                    const open = openSyncItems(all, syncKept);
+                                    const keptCount = all.flatMap((item) => item.keys).length - open.flatMap((item) => item.keys).length;
+                                    return (
+                                        <SyncDialog key={syncSceneKey} sceneNumber={syncScene} slugline={block.slugline} sceneText={block.text} units={units} shots={shots} items={syncShowKept ? all : open}
+                                            keptCount={keptCount} showKept={syncShowKept} onShowKept={setSyncShowKept} labelOf={formatShotLabel}
+                                            onApply={(plan, kept, sceneText) => handleApplySync(syncScene, plan, kept, sceneText)} onClose={() => setSyncSceneKey(null)}
+                                            onAnalyze={apiKeyReady && shots.length > 0 ? () => analyzeSceneSync(block, shots) : undefined} />
+                                    );
+                                })()}
                                 {scriptLinkOpen && <ScriptLinkDialog rows={scriptLinkRows} onApply={handleLinkShots} onCancel={() => setScriptLinkOpen(false)} />}
                                 {sceneRepairOpen && (
                                     <SceneRepairDialog
@@ -20214,7 +20310,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     storyboardVisibleShots.length > 0 ? (
                                             <div className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}>
                                                 {storyboardVisibleShots.map((shot) => (
-                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={shotSheetOpen && focusedStoryboardShot?.shot === shot.shot} selected={mergeSelection.includes(shot.shot)} mode="storyboard" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={(event) => handleStoryboardTileClick(shot, event)} />
+                                                    <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={shotSheetOpen && focusedStoryboardShot?.shot === shot.shot} selected={mergeSelection.includes(shot.shot)} mode="storyboard" outOfSync={shotsOutOfSync.has(shot.shot) ? 'Out of sync' : undefined} aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={(event) => handleStoryboardTileClick(shot, event)} />
                                                 ))}
                                             </div>
                                     ) : (
@@ -21493,6 +21589,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                     </div>
                                     {renderSceneStrip('filming')}
+                                    {(() => {
+                                        const scenes = [...new Set(shotPrompts.filter((shot) => shotsOutOfSync.has(shot.shot) && Number.isFinite(shot.sceneNumber)).map((shot) => Number(shot.sceneNumber)))].sort((a, b) => a - b);
+                                        return scenes.length > 0 && (
+                                            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status" data-testid="filming-script-updated">
+                                                <span className="min-w-0 flex-1">Scene{scenes.length === 1 ? '' : 's'} {scenes.join(', ')} updated in the script after {scenes.length === 1 ? 'its' : 'their'} shots were made. Your takes stay as they are.</span>
+                                                {canGenerateStoryboard && <button type="button" className="text-xs font-semibold hover:underline" data-testid="filming-review-sync" onClick={() => { selectScene(scenes[0]); setActivePhase('storyboard'); openSync(scenes[0]); }}>Review in Storyboard</button>}
+                                            </div>
+                                        );
+                                    })()}
                                     <details className="phase-settings">
                                         <summary>Model options<small>{FILMING_VIDEO_MODEL_OPTIONS.find(o => o.id === videoModel)?.label}{shotPersonaFilter !== "all" ? " · persona filter" : ""}</small></summary>
                                         <div className="phase-settings__body">
@@ -21851,7 +21956,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     className={`shot-page__grid ${isPortraitAspect(referenceAspectRatio) ? "shot-page__grid--portrait" : ""}`}
                                                 >
                                                     {filmingVisibleShots.map((shot) => (
-                                                        <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedFilmingShot?.shot === shot.shot} mode="filming" aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={() => setFilmingFocusShot(shot.shot)} />
+                                                        <ShotTile key={shot.shot} shot={shot} label={formatShotLabel(shot)} active={focusedFilmingShot?.shot === shot.shot} mode="filming" outOfSync={shotsOutOfSync.has(shot.shot) ? 'Updated' : undefined} aspect={aspectRatioToCss(resolveShotEffectiveAspectRatio(shot))} onSelect={() => setFilmingFocusShot(shot.shot)} />
                                                     ))}
                                                 </RowLimitedGrid>
                                             </section>

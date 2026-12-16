@@ -154,7 +154,7 @@ export type MediaItem = {
 export type MediaArchiveOrigin = {
   /** ISO date. */
   at: string;
-  reason: 'deleted' | 'replaced' | 'discarded';
+  reason: 'deleted' | 'replaced' | 'discarded' | 'scene-removed';
   /** Internal shot number (never reused) and the label it had on screen. */
   shot: number;
   label: string;
@@ -1350,6 +1350,8 @@ export type StoryBible = {
   scriptScenes?: ScriptSceneRecord[];
   /** Old shots whose scene the user reviewed and left as it is: not proposed again (#44). */
   sceneReviewedShots?: number[];
+  /** Differences between shots and script the user left as they are (#47); see compareScene. */
+  syncKept?: string[];
   productionGuidelines: string;
   selectedStyle?: string;
   directorPersona?: string;

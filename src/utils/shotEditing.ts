@@ -410,7 +410,7 @@ const describeMedia = ({ frames, takes, helpers }: MediaCount) => {
 };
 
 const SLOT_NAME: Record<MediaArchiveOrigin['slot'], string> = { frame: 'frame', 'start-frame': 'start frame', 'end-frame': 'end frame', sketch: 'sketch', pose: 'pose', take: 'take' };
-const REASON_NAME: Record<MediaArchiveOrigin['reason'], string> = { deleted: 'shot deleted', replaced: 'shot replaced', discarded: 'discarded' };
+const REASON_NAME: Record<MediaArchiveOrigin['reason'], string> = { deleted: 'shot deleted', replaced: 'shot replaced', discarded: 'discarded', 'scene-removed': 'scene removed' };
 
 export type ArchiveOptions = {
     reason: MediaArchiveOrigin['reason'];
