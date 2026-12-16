@@ -882,8 +882,18 @@ export type McpContentResult = { __mcpContent: Array<{ type: 'text'; text: strin
 export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<string, (args: any) => Promise<unknown>> => {
   // Read-after-write: React state updates land on the next render, so writes keep a local copy.
   let pending: Partial<ProjectAgentState> = {};
-  const state = () => ({ ...ctx.getState(), ...pending });
-  const settle = () => { setTimeout(() => { pending = {}; }, 0); };
+  /** Shot numbers seen at the last write: one that is not here was added by the user since (#43 review). */
+  let knownShots = new Set<number>();
+  const state = () => {
+    const live = ctx.getState();
+    if (!pending.shotPrompts) return { ...live, ...pending };
+    return { ...live, ...pending, shotPrompts: [...pending.shotPrompts, ...live.shotPrompts.filter((shot) => !knownShots.has(shot.shot))] };
+  };
+  const writeShots = (shots: ShotPrompt[]) => {
+    for (const shot of [...ctx.getState().shotPrompts, ...shots]) knownShots.add(shot.shot);
+    pending.shotPrompts = shots;
+  };
+  const settle = () => { setTimeout(() => { pending = {}; knownShots = new Set(); }, 0); };
   const makeId = () => `ref-agent-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
   /**
    * The shots with what landed on them since the last write (`pending` can be one render old): a
@@ -1043,7 +1053,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const before = state().shotPrompts;
       const result = upsertShots(before, inputs, args.replace === true, highestEver);
       const archivedItems = archiveGone(before, result.shots, 'replaced');
-      pending.shotPrompts = result.shots;
+      writeShots(result.shots);
       ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver).shots);
       settle();
       return { ok: true, shotCount: result.shots.length, touched: result.touched, ...(archivedItems ? { archivedInLibrary: archivedItems } : {}) };
@@ -1059,7 +1069,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       // deleteShots also clears Kling slots that point at them and renumbers scene positions.
       const next = deleteShots(current, [...numbers]);
       archiveGone(current, next, 'deleted');
-      pending.shotPrompts = next;
+      writeShots(next);
       ctx.setShotPrompts((latest) => deleteShots(latest, [...numbers]));
       settle();
       return { ok: true, shotCount: next.length };
@@ -1253,7 +1263,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const highestEver = ctx.highestShotNumber?.() ?? 0;
       const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber], { highestEver });
       const archivedItems = archiveGone(s.shotPrompts, merged, 'replaced');
-      pending.shotPrompts = merged;
+      writeShots(merged);
       ctx.setShotPrompts((latest) => mergeShotsIntoScenes(latest, shots, [scene.sceneNumber], { highestEver }));
       settle();
       const review = reviewScene(scene, merged.filter((shot) => shot.sceneNumber === scene.sceneNumber), s.references, s.storyBible.productionFormat);
@@ -1498,7 +1508,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (busy.length) throw new Error(`Shots ${busy.map((shot) => shot.shot).join(', ')} are still rendering; tidy the labels when they are done.`);
       const relabel = (list: ShotPrompt[]) => relabelScenes(list, list.map((shot) => (Number.isFinite(shot.sceneNumber) ? Number(shot.sceneNumber) : null)));
       const next = relabel(current);
-      pending.shotPrompts = next;
+      writeShots(next);
       ctx.setShotPrompts((latest) => relabel(latest));
       settle();
       const firstShotOfScene: Record<string, number> = {};

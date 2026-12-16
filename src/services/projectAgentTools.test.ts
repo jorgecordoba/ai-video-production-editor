@@ -419,6 +419,12 @@ test('an agent replacing shots archives their frames and takes (#43)', async () 
   await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'x' }] }), /replaceFrames: true/, 'the user is asked first');
   await executor.project_upsert_shots({ replace: true, replaceFrames: true, shots: [{ prompt: 'x' }] });
   assert.deepEqual(library.map((item) => item.url), ['frame-1', 'take-1', 'frame-2', 'take-2']);
+  // A shot the user adds right after an agent's write (before it is forgotten) counts too (#43 review).
+  await executor.project_upsert_shots({ shots: [{ prompt: 'y' }] });
+  state.shotPrompts = [...state.shotPrompts, { ...state.shotPrompts[0], shot: 90, imageUrl: 'frame-90', videoUrl: undefined }];
+  await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'z' }] }), /replaceFrames: true/);
+  await executor.project_upsert_shots({ replace: true, replaceFrames: true, shots: [{ prompt: 'z' }] });
+  assert.ok(library.some((item) => item.url === 'frame-90' && item.archived));
 });
 
 test('project_director_write_scene refuses to replace rendering or paid shots (review 2, follow-up)', async () => {
