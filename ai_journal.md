@@ -2654,6 +2654,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Known limit:** Ctrl+Z takes back the shots, not the script text (that is a revision in Script). The report says so.
 - **Tests:** `npm test` 1927: 1923 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA (Personal - QA):** 14 of 15 PASS in the app, before the review fixes. The failure (amber notices unreadable in the light theme) is fixed; the lead re-checked it in the app together with an update after a script change, a speaker change, the analysis with a simulated answer and undo. Not tested: switching to a second project with the report open (Electron's recent list could not be driven), an HTTP 429 answer.
+
 ## 2026-12-16: Where the desktop app stores its data
 
 - Answered from the Electron save and load handlers, the project serializer, the settings UI, and the cloud sync service. Project state is JSON in the chosen folder, with a previous-save backup, separate media, a text copy of the script, and a pending-job journal when applicable. App preferences and manually entered API keys are stored in the Electron profile. Dropbox and Drive sync project files, and Supabase serves hosted features such as collaborative events and billing.

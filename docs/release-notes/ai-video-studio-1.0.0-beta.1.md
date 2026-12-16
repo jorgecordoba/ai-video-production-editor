@@ -195,6 +195,14 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   difference you choose: keep it, update the shot, update the script, add a shot or archive one.
   Nothing changes until you apply, and no image or video is generated. Filming tells you which
   shots to review. "Analyze with AI" adds suggestions only when you ask.
+- **Scenes and Shots tabs:** all scenes as a list or a board (the former Scene Wall), with cast,
+  thumbnails and progress. Shots of all scenes are grouped by scene and can be filtered (no image,
+  no video, no script). Deleting a scene asks whether its text leaves the script too.
+- **Script revisions:** Script › Revisions shows the saved versions, what each one changes, and
+  restores it.
+- **Library:** your own tags, automatic tags (status, scene, shot), a filter, selection of several
+  files, and folders (inside the app; no file moves on disk). An archived image or video can go
+  back to its shot, to a new shot or to another one.
 - The Storyboard opens on the scene you last worked on. Shot cards show the action and the spoken
   line. "Next" only goes to the next step; "Redo shot list…" makes a new list and asks first.
 - Shot actions are now below the frame.
