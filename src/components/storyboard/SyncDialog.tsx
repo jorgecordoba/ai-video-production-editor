@@ -144,7 +144,7 @@ export const SyncDialog: React.FC<Props> = ({ sceneNumber, slugline, sceneText, 
                 )}
                 {plan.edits.length > 0 && (
                     <div className="sync-dialog__edits" data-testid="sync-script-edits">
-                        <div className="font-semibold text-gray-200">The script will change like this (saved as a revision in Script; Ctrl+Z takes back the shots, not the script):</div>
+                        <div className="font-semibold text-gray-200">The script will change like this (Ctrl+Z takes back the shots; the script comes back with Script › Revisions):</div>
                         {plan.edits.map((edit, index) => (
                             <div key={index} className="mt-1 font-mono text-[11px]">
                                 {edit.before && <div className="whitespace-pre-wrap text-red-300">− {edit.before}</div>}

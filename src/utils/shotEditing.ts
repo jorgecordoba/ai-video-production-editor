@@ -346,7 +346,7 @@ export const uniqueShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(shots: T[]
 /** What a shot to delete holds, for the confirmation (#42). */
 export type ShotDeletionItem = { label: string; frames: number; takes: number; pendingTasks: number; /** Sketches and pose images. */ helpers?: number };
 
-type DeletedShot = Pick<ShotPrompt, 'shot' | 'shotLabel' | 'imageUrl' | 'imageVersions' | 'videoUrl' | 'videoVersions' | 'selectedVideoIndex' | 'runwayDrafts' | 'runwayPendingTasks' | 'startFrameUrl' | 'endFrameUrl' | 'sketchUrl' | 'openPoseReferenceUrl' | 'sceneNumber' | 'sceneSlugline'>;
+type DeletedShot = Pick<ShotPrompt, 'shot' | 'shotLabel' | 'imageUrl' | 'imageVersions' | 'videoUrl' | 'videoVersions' | 'selectedVideoIndex' | 'runwayDrafts' | 'runwayPendingTasks' | 'startFrameUrl' | 'endFrameUrl' | 'sketchUrl' | 'openPoseReferenceUrl' | 'sceneNumber' | 'sceneSlugline' | 'sceneId'>;
 
 /** A shot's frames (storyboard image versions plus the shown one). */
 const framesOf = (shot: DeletedShot) => {
@@ -444,6 +444,7 @@ export const archiveShotMedia = (items: MediaItem[], shots: DeletedShot[], optio
                 label,
                 ...(Number.isFinite(shot.sceneNumber) ? { sceneNumber: Number(shot.sceneNumber) } : {}),
                 ...(cleanLine(shot.sceneSlugline || '', 120) ? { scene: cleanLine(shot.sceneSlugline || '', 120) } : {}),
+                ...(shot.sceneId ? { sceneId: shot.sceneId } : {}),
                 slot: entry.slot,
             };
             const at = byUrl.get(entry.url);
@@ -505,6 +506,7 @@ export const readArchiveOrigin = (value: unknown): MediaArchiveOrigin | undefine
         label: cleanLabel(typeof raw.label === 'string' && raw.label.trim() ? raw.label : String(raw.shot)),
         ...(Number.isFinite(raw.sceneNumber) ? { sceneNumber: raw.sceneNumber as number } : {}),
         ...(typeof raw.scene === 'string' && cleanLine(raw.scene, 120) ? { scene: cleanLine(raw.scene, 120) } : {}),
+        ...(typeof raw.sceneId === 'string' && /^[\w-]{1,64}$/.test(raw.sceneId) ? { sceneId: raw.sceneId } : {}),
         slot: slot as MediaArchiveOrigin['slot'],
         ...(raw.alreadyInLibrary === true ? { alreadyInLibrary: true } : {}),
     };
@@ -548,8 +550,6 @@ export const shotDeletionQuestion = (rawItems: ShotDeletionItem[]): string => {
     const count = items.length;
     const frames = items.reduce((sum, item) => sum + item.frames, 0);
     const takes = items.reduce((sum, item) => sum + item.takes, 0);
-    const pending = items.filter((item) => item.pendingTasks > 0);
-    const pendingCount = pending.reduce((sum, item) => sum + item.pendingTasks, 0);
     const helpers = items.reduce((sum, item) => sum + (item.helpers || 0), 0);
     const media = describeMedia({ frames, takes, helpers });
     const what = count === 1 ? `shot ${items[0].label}` : `${count} shots (${listLabels(items.map((item) => item.label))})`;
@@ -557,9 +557,20 @@ export const shotDeletionQuestion = (rawItems: ShotDeletionItem[]): string => {
     const lines = [
         `Delete ${what}?${media ? ` ${owner} ${media} ${frames + takes + helpers === 1 ? 'moves' : 'move'} to Library › Archived (nothing is deleted on disk).` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them all'} back.`,
     ];
-    if (pendingCount) {
-        const where = count === 1 ? 'this shot' : `shot${pending.length === 1 ? '' : 's'} ${listLabels(pending.map((item) => item.label))}`;
-        lines.push(`WARNING: ${where} still ${pending.length === 1 ? 'has' : 'have'} ${pendingCount} Runway task${pendingCount === 1 ? '' : 's'} not collected (already paid). Deleting loses ${pendingCount === 1 ? 'it' : 'them'}: collect ${pendingCount === 1 ? 'it' : 'them'} first in Filming, or merge the shot into another one instead.`);
-    }
+    const warning = pendingTasksWarning(items);
+    if (warning) lines.push(warning);
     return lines.join('\n\n');
 };
+
+/** Deleting these shots loses paid results that were not collected; null when there are none. */
+export const pendingTasksWarning = (rawItems: ShotDeletionItem[]): string | null => {
+    const count = rawItems.length;
+    const pending = rawItems.filter((item) => item.pendingTasks > 0).map((item) => ({ ...item, label: cleanLabel(item.label) }));
+    const pendingCount = pending.reduce((sum, item) => sum + item.pendingTasks, 0);
+    if (!pendingCount) return null;
+    const where = count === 1 ? 'this shot' : `shot${pending.length === 1 ? '' : 's'} ${listLabels(pending.map((item) => item.label))}`;
+    return `WARNING: ${where} still ${pending.length === 1 ? 'has' : 'have'} ${pendingCount} Runway task${pendingCount === 1 ? '' : 's'} not collected (already paid). Deleting loses ${pendingCount === 1 ? 'it' : 'them'}: collect ${pendingCount === 1 ? 'it' : 'them'} first in Filming, or merge the shot into another one instead.`;
+};
+
+/** Something is being made for the shot now. */
+export const isShotWorking = (shot: ShotPrompt) => Boolean(shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.retouching);

@@ -626,14 +626,18 @@ export const generateTextWithGemini3ProReplicate = async (
     let lastError: any;
     for (const model of textModelCandidates) {
         for (const payload of payloads) {
+            let ran = false;
             try {
                 const output = await runReplicate(model, payload);
+                ran = true;
                 const text = coerceTextOutput(output);
                 if (text) return text;
             } catch (error) {
                 lastError = error;
                 if (opts?.once && !/\b422\b|validation|is required|unexpected|not allowed/i.test(error instanceof Error ? error.message : String(error))) throw error;
             }
+            // It ran, also without usable text: one click is one run (#48).
+            if (opts?.once && ran) throw new Error('The AI gave an empty answer. Try again.');
         }
     }
 

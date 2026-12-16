@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-16, Storyboard plan (#43-#51), part 6.
+Updated: 2026-12-16, Storyboard plan (#43-#51), all nine parts done.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -82,7 +82,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
 - **Script of a shot (#45):** `ShotPrompt.scriptPassages` (text, `src/utils/scriptPassages.ts`); missing = never linked, `[]` = insert. Set it only through `withPassages`, so the spoken line, voice and recording follow. Give an AI the scene through `numberedScript` and read its answer with `passagesFromLines`; never store passages an AI wrote.
 - **Scene view (#46):** `SceneScriptPanel.tsx` beside the shots; the sheet opens only through `openShotSheet`. `lastScene` (number and scene id, per project) is where the Storyboard opens; `selectScene` changes it. The `phase-next` button only navigates: generation starts from the Storyboard's own buttons. Project Hub stays mounted when another project opens, so per-project view state is reset in the `uiPrefsScope` effect. An agent that sends `scriptLines` or rewrites a scene must give the `revision` it read.
 - **Sync with script (#47, #48):** `src/utils/scriptSync.ts`: `compareScene` (differences), `planSync` (what the choices do), `replaceSceneText`, `readSceneAnalysis` (AI answer to items). "Out of sync" marks use `openSyncItems`, which leaves out what the user kept (`StoryBible.syncKept`, by item key). Find a scene in the script with `locateScenes` (`directorScenes.ts`), never by searching its text. Shots and archive go in one undo step; script text is not in the undo history, only in revisions.
-- **Project file IPC containment:** `electron/project-paths.js` (`resolveProjectTarget`) keeps the `project:*` file handlers and `project:save` assets inside the project folder (lexical check only).
+- **Project storage:** each folder holds `project.json` (including the script, shots and timeline), one prior save in `project.backup.json`, a plain-text copy of the current script at `scripts/script.txt`, and separate files under `media/`. Script revisions persist in `storyBible.scriptRevisions`. Shots persist their current fields, with image versions, takes and generation records. Shot undo/redo resets on project load. `pending-tasks.json` tracks provider jobs between project saves. App preferences, recent folders and configured API keys use the Electron profile's localStorage. Dropbox and Drive sync the project as files. `electron/project-paths.js` (`resolveProjectTarget`) keeps project files inside the project folder (lexical check only). Autosave defaults to 20 seconds of inactivity and a 60-second minimum interval. The 2026-12-16 storage benchmark in the journal measures the JSON write separately from media and IPC.
 - **Release notes:** `docs/release-notes/ai-video-studio-1.0.0-beta.1.md` lists every fork change. The version is not decided: the advice given is 1.0.0-beta.1 instead of continuing upstream's numbers. `fork-release.yml` does not use that file yet (fixed notes plus `--generate-notes`).
 - **Margin:** no billing margin anywhere. Upstream's 2% belongs to its hosted service.
 - **Reviews:** 4, 5 and 6 are complete. Sections R4-*, R5-* and R6-* in the journal have the detail.
@@ -119,7 +119,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
 - **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
 - **Other:** #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
-- Not an issue: client-server architecture (server in Docker) was analysed on 2026-12-13; the user said "not for now".
+- Client-server architecture (server in Docker) was analysed on 2026-12-13 and deferred by the user. Project files, persistent revisions and a local SQLite comparison were discussed on 2026-12-16.
 
 ## Environment
 

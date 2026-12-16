@@ -148,6 +148,10 @@ export type MediaItem = {
   fromShot?: number;
   /** Set when it left its shot (deleted, replaced, discarded): where it was, so it can be found and put back (#43). */
   archived?: MediaArchiveOrigin;
+  /** The user's own tags in the Library (#50). */
+  tags?: string[];
+  /** Its folder in the Library (#51), one of StoryBible.libraryFolders; the file on disk does not move. */
+  folderId?: string;
 };
 
 /** Where an archived frame or take comes from (#43). */
@@ -160,6 +164,8 @@ export type MediaArchiveOrigin = {
   label: string;
   sceneNumber?: number;
   scene?: string;
+  /** The scene's lasting id (#44): its number and heading can change or repeat. */
+  sceneId?: string;
   slot: 'frame' | 'start-frame' | 'end-frame' | 'sketch' | 'pose' | 'take';
   /** It was in the Library on its own before: it stays in its collections too. */
   alreadyInLibrary?: boolean;
@@ -1352,6 +1358,8 @@ export type StoryBible = {
   sceneReviewedShots?: number[];
   /** Differences between shots and script the user left as they are (#47); see compareScene. */
   syncKept?: string[];
+  /** The user's folders in the Library (#51); they exist only in the app. */
+  libraryFolders?: Array<{ id: string; name: string }>;
   productionGuidelines: string;
   selectedStyle?: string;
   directorPersona?: string;

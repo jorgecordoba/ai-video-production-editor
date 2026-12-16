@@ -75,10 +75,11 @@ import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, t
 import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { readShotTexts, splitScriptIntoScenes } from './utils/directorScenes';
 import { assignSceneIds, keepSceneLinks, recordsMatchScript, syncScenesWithScript, withoutSceneLink } from './utils/sceneIdentity';
-import { archiveShotMedia, referenceMediaUrls, shotMediaUrls, shotsGone, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
+import { archiveShotMedia, isShotWorking, referenceMediaUrls, shotMediaUrls, shotsGone, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
+import { restoreAsNewShot, restoreToShot } from './utils/libraryItems';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
 import Header from './components/Header';
 import PresenceBar from './components/PresenceBar';
@@ -3226,6 +3227,8 @@ function App() {
                     shotPrompts,
                     references,
                     enabled: true,
+                    // The board shows the scenes of the script (#49); it can be switched off there.
+                    autoSyncFromScriptContext: true,
                     scriptSourceName: 'Project Script',
                 });
             });
@@ -3735,6 +3738,25 @@ function App() {
         };
     }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems, setMediaItemsInWholeHistory]);
     videoTaskWritersRef.current.set(projectSession, sessionWriters.setVideoRunwayPendingTasks);
+    /** Library → shot (#50): the shots are one undo step; what it replaced stays archived. */
+    const restoreLibraryItem = (itemId: string, target: number | 'new'): string => {
+        const item = mediaItems.find((entry) => entry.id === itemId);
+        const before = liveShotsRef.current;
+        if (target === 'new') {
+            const made = item && restoreAsNewShot(before, item, storyBible.scriptScenes, getHighestShotNumber());
+            if (!made) return 'This file cannot go in a shot.';
+            setShotPrompts(made.shots);
+            return made.sceneNumber === null ? 'New shot without a scene: you find it under “All” in Storyboard.' : `New shot ${made.shots.find((shot) => shot.shot === made.shotNumber)?.shotLabel || made.shotNumber} at the end of scene ${made.sceneNumber}.`;
+        }
+        const busy = before.find((entry) => entry.shot === target);
+        if (busy && (isShotWorking(busy) || busy.runwayPendingTasks?.some((task) => runwayTasksInFlight.has(task.taskId)))) return `Wait until shot ${busy.shotLabel || target} finishes.`;
+        const done = restoreToShot(before, mediaItems, itemId, target, references);
+        if (!done) return 'That shot is not there any more.';
+        setShotPrompts(done.shots);
+        if (done.archived) setMediaItemsInWholeHistory(done.archive);
+        const shot = done.shots.find((entry) => entry.shot === target);
+        return `Now in shot ${shot?.shotLabel || target}.${done.archived ? ' What it replaced is in Archived.' : ''}`;
+    };
     const saveState = {
         storyBible,
         sync: projectSync,
@@ -9537,6 +9559,10 @@ function App() {
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
                     onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onImportFiles={handleAddMedia}
+                    onUpdateMedia={sessionWriters.setMediaItemsInWholeHistory}
+                    onRestoreToShot={restoreLibraryItem}
+                    folders={storyBible.libraryFolders}
+                    onChangeFolders={(libraryFolders) => setStoryBible((prev) => ({ ...prev, libraryFolders }))}
                 />
             );
             case 'IMPORT': return (

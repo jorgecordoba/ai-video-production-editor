@@ -24,6 +24,8 @@ interface SceneWallWorkspaceProps {
   shotPrompts?: ShotPrompt[];
   references?: ReferenceItem[];
   onOpenSceneInStoryboard?: (sceneId: string) => void;
+  /** The shots of each scene, as the Scenes list shows them (#49). */
+  sceneProgress?: ReadonlyMap<number, { shots: number; frames: number; videos: number; outOfSync: boolean; imageUrl?: string }>;
 }
 
 const PARKED_KEY = '__parked__';
@@ -35,6 +37,7 @@ const SceneWallWorkspace: React.FC<SceneWallWorkspaceProps> = ({
   shotPrompts = [],
   references = [],
   onOpenSceneInStoryboard,
+  sceneProgress,
 }) => {
   const state = useMemo(() => normalizeSceneWallState(sceneWall), [sceneWall]);
   const referenceById = useMemo(
@@ -587,15 +590,17 @@ const SceneWallWorkspace: React.FC<SceneWallWorkspaceProps> = ({
                           {scene.vfxLabel && <span className="rounded bg-amber-600/20 px-1.5 py-0.5 text-[10px] text-amber-200">{scene.vfxLabel}</span>}
                         </div>
                         <div className="mt-2 h-16 rounded border border-gray-800 bg-gray-900 overflow-hidden">
-                          {scene.imageUrl ? (
-                            <img src={scene.imageUrl} className="h-full w-full object-cover" alt={scene.slugline} />
+                          {scene.imageUrl || sceneProgress?.get(scene.sceneNumber)?.imageUrl ? (
+                            <img src={scene.imageUrl || sceneProgress?.get(scene.sceneNumber)?.imageUrl} className="h-full w-full object-cover" alt={scene.slugline} />
                           ) : (
                             <div className="h-full w-full flex items-center justify-center text-[11px] text-gray-600">Still Placeholder</div>
                           )}
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[10px] text-gray-500">
-                          <span>{scene.shotCards.length} Shots</span>
-                          <span>{(scene.linkedShotNumbers || []).length} Links</span>
+                          {(() => {
+                            const progress = sceneProgress?.get(scene.sceneNumber);
+                            return progress ? <span data-testid="wall-progress">{progress.shots} shots · {progress.frames} images · {progress.videos} videos{progress.outOfSync && <span className="sync-dot" aria-label="Out of sync with the script" />}</span> : <span>{scene.shotCards.length} Shots</span>;
+                          })()}
                         </div>
                       </div>
                     ))}

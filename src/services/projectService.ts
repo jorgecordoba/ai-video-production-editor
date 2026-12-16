@@ -31,6 +31,8 @@ import type {
   SceneWallState,
 } from '../types';
 import { readSceneRecords } from '../utils/sceneIdentity.ts';
+import { readFolders, readTags } from '../utils/libraryItems.ts';
+import { readScriptRevisions } from '../utils/scriptRevisions.ts';
 import { readArchiveOrigin } from '../utils/shotEditing.ts';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
 import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
@@ -1914,6 +1916,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
       ...project.storyBible,
       scriptScenes: readSceneRecords(project.storyBible.scriptScenes),
       syncKept: Array.isArray(project.storyBible.syncKept) ? project.storyBible.syncKept.filter((key) => typeof key === 'string' && key.length < 60).slice(-5000) : undefined,
+      scriptRevisions: project.storyBible.scriptRevisions === undefined ? undefined : readScriptRevisions(project.storyBible.scriptRevisions),
+      libraryFolders: readFolders(project.storyBible.libraryFolders),
       sceneReviewedShots: Array.isArray(project.storyBible.sceneReviewedShots) ? project.storyBible.sceneReviewedShots.filter(Number.isInteger) : undefined,
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? toFileUrl(resolvedFolderPath, project.storyBible.posterUrl)
@@ -1995,6 +1999,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   const delivered = restoreDeliveredResults(currentJournal.shots as ShotPrompt[], currentJournal.videoTasks, mediaItems, pendingJournal);
   const withJournal = { shots: delivered.shots, videoTasks: delivered.videoTasks, added: legacyJournal.added + currentJournal.added };
 
+  const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
   return {
     ...project,
     videoRunwayPendingTasks: withJournal.videoTasks,
@@ -2016,9 +2021,10 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     collaboration: project.collaboration,
     sync: project.sync,
     // Origins are checked here, so items put back from the task journal are covered too.
-    mediaItems: delivered.mediaItems.map(({ archived, ...item }) => {
+    mediaItems: delivered.mediaItems.map(({ archived, tags: savedTags, folderId, ...item }) => {
       const origin = readArchiveOrigin(archived);
-      return origin ? { ...item, archived: origin } : item;
+      const tags = readTags(savedTags);
+      return { ...item, ...(origin ? { archived: origin } : {}), ...(tags ? { tags } : {}), ...(typeof folderId === 'string' && folderIds.has(folderId) ? { folderId } : {}) };
     }),
     references,
     avatars,

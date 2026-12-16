@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, referenceMediaUrls, archiveOriginLabel, archiveShotMedia, libraryPlacement, readArchiveOrigin, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionItem, shotDeletionQuestion, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
+import { pendingTasksWarning, deleteShots, referenceMediaUrls, archiveOriginLabel, archiveShotMedia, libraryPlacement, readArchiveOrigin, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionItem, shotDeletionQuestion, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -408,4 +408,10 @@ test('#43 review: discarded upscale keeps its origin, counts once, Concept image
     assert.equal(shotDeletionItem(drafted, '1').takes, 1);
     assert.match(shotReplacementQuestion('Redo', [{ shot: 1, imageUrl: 'same' }, { shot: 2, imageUrl: 'same' }])!, /Their 1 frame moves/);
     assert.deepEqual(referenceMediaUrls([{ imageUrl: 'a', characterSheetUrl: 'b', multiAngleUrls: ['c'], outfits: [{ imageUrl: 'd' }] }] as never), ['a', 'b', 'c', 'd']);
+});
+
+test('review #49: deleting a scene warns about paid tasks that were not collected', () => {
+    const item = (label: string, pendingTasks: number) => ({ label, frames: 1, takes: 0, pendingTasks });
+    assert.equal(pendingTasksWarning([item('3.1', 0)]), null);
+    assert.match(pendingTasksWarning([item('3.1', 0), item('3.2', 2)])!, /shot 3\.2 still has 2 Runway tasks not collected \(already paid\)/);
 });

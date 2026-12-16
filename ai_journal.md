@@ -2654,3 +2654,29 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Known limit:** Ctrl+Z takes back the shots, not the script text (that is a revision in Script). The report says so.
 - **Tests:** `npm test` 1927: 1923 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA (Personal - QA):** 14 of 15 PASS in the app, before the review fixes. The failure (amber notices unreadable in the light theme) is fixed; the lead re-checked it in the app together with an update after a script change, a speaker change, the analysis with a simulated answer and undo. Not tested: switching to a second project with the report open (Electron's recent list could not be driven), an HTTP 429 answer.
+## 2026-12-16: Where the desktop app stores its data
+
+- Answered from the Electron save and load handlers, the project serializer, the settings UI, and the cloud sync service. Project state is JSON in the chosen folder, with a previous-save backup, separate media, a text copy of the script, and a pending-job journal when applicable. App preferences and manually entered API keys are stored in the Electron profile. Dropbox and Drive sync project files, and Supabase serves hosted features such as collaborative events and billing.
+- Static review only. No application changes or runtime tests.
+
+## 2026-12-16: Persistent script revisions and shot versions
+
+- Verified that selected script operations save full versions in `storyBible.scriptRevisions` in project.json. Typing in the editor updates the current script. The in-progress Revisions dialog compares saved versions with the current text and restores via the existing revision writer.
+- Verified that shots store current fields, saved image and take paths, and associated generation records when available. The shot undo stack lives in memory and resets on load. The project backup holds one previous readable snapshot.
+- Static review only. No application changes or runtime tests.
+
+## 2026-12-16: Project JSON vs SQLite save cost
+
+- Synthetic ext4 benchmark on Node 22.24.0 and SQLite 3.54.1. For 1.06, 10.63 and 53.17 MiB of JSON, medians of 12 measured edits after 3 warm-ups were 9.61, 71.74 and 298.13 ms with the repo's atomic JSON writer, and 4.84, 4.78 and 20.98 ms to update one shot row with SQLite WAL and synchronous FULL. Verified primary and backup JSON text, SQLite row count and updated row. Temporary folders were cleaned up.
+- Measures metadata only. JSON includes previous-save backup and SQLite includes the commit without a separate backup snapshot. Neither path measures the full Electron save or assets.
+- With the current autosave defaults and separate media, keeping JSON is reasonable. A growth in metadata, frequent incremental writes or persistent per-shot history would strengthen the case for SQLite. The cloud sync would need consistent snapshots. No application changes.
+
+## 2026-12-16: Storyboard plan 7/9 tabs Scenes | Shots (#49), 8/9 Library tags and restore (#50), 9/9 Library folders (#51)
+
+- **Done (#49):** the Storyboard has the tabs Scenes and Shots. Scenes is a list (summary, cast, thumbnails, progress) or the board, which is the old Scene Wall inside the step (phase `scene_wall` redirects to it). Under "All" the shots are grouped by scene; filters No image, No video, No script. Deleting a scene asks whether only its shots go or also its text.
+- **Done (#50):** the user's tags and the app's own (status, scene, shot), a filter, multi-selection, "Restore to shot", "Restore as new shot", "Assign to shot…".
+- **Done (#51):** folders in the Library, in the app only (no file moves on disk). Deleting a folder keeps its files.
+- **Added in review:** Script › Revisions. The dialogs of #47 and #49 said the text comes back from the revisions, but no screen showed them: revisions were saved and could not be restored. Now they can be compared and restored, and restoring saves another revision.
+- **Reviews:** no CRITICAL. HIGH (Sol): the false promise about revisions; deleting a scene did not warn about paid Runway tasks not collected; the delete dialog could change scene while open. All fixed, with the MEDIUM ones: the Library panel edits the highlighted item, archived media keeps the scene id, one Replicate run per click also when the answer is empty. Not changed: a restored take belongs to its new shot, so "Replace on timeline" may replace its clips. Second round: CRITICAL (Neon; MEDIUM for Security Alt): a start frame replaced from the Library was missing from Archived in older undo states. HIGH: Revisions was hidden when the script was empty, exactly after deleting the last scene; `scriptRevisions` of a damaged project file broke saving a revision; the shot sheet stayed on a filtered-out shot; Ctrl+click left a deselected file open; a folder name being typed could reach another project; deleting a scene did not notice that its text had changed. All fixed, with the permission gates of the board.
+- **Tests:** `npm test` 1946: 1942 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA):** no failures in the 14 checks of parts 7 to 9 in the app, before the second round of fixes; the lead repeated scene deletion, revisions, filters, selection and folders in the app after them. Not tested: a second project in the app, PDF import into the board, restoring a replaced or start frame (unit tests only).

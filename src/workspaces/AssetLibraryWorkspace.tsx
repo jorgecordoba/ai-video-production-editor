@@ -22,6 +22,8 @@ import {
   type UnsplashStockAsset,
 } from '../services/unsplashService';
 import { archiveOriginLabel, libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
+import { autoTags, moveToFolder, saveFolder, tagsFull, uniqueTags, withoutTag, withTag, type AutoTag, type LibraryFolder } from '../utils/libraryItems';
+import { FolderSelect, FolderSidebar, RestoreActions, TagEditor } from '../components/library/LibraryItemTools';
 import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
 import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
 import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
@@ -62,6 +64,10 @@ type LibraryAsset = {
   /** Frame or take that left its shot (#43), and whether it shows only in Archived. */
   archived?: MediaArchiveOrigin;
   archivedOnly?: boolean;
+  /** The user's tags and the ones the app knows (#50). */
+  tags?: string[];
+  auto: AutoTag[];
+  folderId?: string;
 };
 
 type QuickLook = { url: string; name: string; kind: LibraryAssetKind; frame?: FrameSource; projectPath?: string | null; add?: (item: MediaItem) => void };
@@ -80,9 +86,15 @@ interface AssetLibraryWorkspaceProps {
   onAddGeneratedMedia?: (item: MediaItem) => void;
   /** Imports files into the project media (same path as the Edit media bin). */
   onImportFiles?: (files: FileList) => void | Promise<void>;
+  /** Tags and folders of the current project's media; not an undo step. */
+  onUpdateMedia?: (update: (items: MediaItem[]) => MediaItem[]) => void;
+  /** Puts an item in a shot or in a new one; returns what to tell the user. */
+  folders?: LibraryFolder[];
+  onChangeFolders?: (folders: LibraryFolder[]) => void;
+  onRestoreToShot?: (itemId: string, target: number | 'new') => string;
 }
 
-type Collection = 'archived' | 'all' | 'image' | 'video' | 'audio' | 'reference' | 'shots' | 'generated' | 'stock' | 'packs' | 'local';
+type Collection = `folder:${string}` | 'archived' | 'all' | 'image' | 'video' | 'audio' | 'reference' | 'shots' | 'generated' | 'stock' | 'packs' | 'local';
 type Density = 'small' | 'medium' | 'large';
 type Sort = 'recent' | 'name' | 'project';
 
@@ -92,9 +104,12 @@ const toAssetIdSegment = (value: string) =>
 const buildAssetIdPrefix = (origin: LibraryAsset['origin'], projectName: string, projectPath: string | null) =>
   `${origin}-${toAssetIdSegment(projectPath || projectName)}`;
 
+const placeOf = (shot?: ShotPrompt) => (shot ? { sceneNumber: shot.sceneNumber, shotLabel: shot.shotLabel || String(shot.shot) } : {});
+
 const mapMediaAssets = (items: MediaItem[], shots: ShotPrompt[], projectName: string, projectPath: string | null, origin: LibraryAsset['origin']): LibraryAsset[] => {
   const idPrefix = buildAssetIdPrefix(origin, projectName, projectPath);
   const usedByShots = shotMediaUrls(shots);
+  const shotByNumber = new Map(shots.map((shot) => [shot.shot, shot]));
   return items.map((item, index) => ({ item, index, placement: libraryPlacement(item, usedByShots) })).filter(({ placement }) => placement !== 'hidden').map(({ item, index, placement }) => ({
     id: `${idPrefix}-media-${item.id || index}`,
     name: item.name || `media_${index + 1}`,
@@ -106,6 +121,9 @@ const mapMediaAssets = (items: MediaItem[], shots: ShotPrompt[], projectName: st
     source: item.source,
     generatedBy: item.generatedBy,
     media: { id: item.id, originalUrl: item.sourceUrl, duration: item.duration },
+    tags: item.tags,
+    folderId: origin === 'current' ? item.folderId : undefined,
+    auto: autoTags(placement === 'normal' ? placeOf(shotByNumber.get(item.fromShot ?? -1)) : { archived: item.archived }),
     ...(placement === 'normal' ? {} : { archived: item.archived, archivedOnly: placement === 'archived' }),
   }));
 };
@@ -121,6 +139,7 @@ const mapReferenceAssets = (references: ReferenceItem[], projectName: string, pr
     projectPath,
     origin,
     detail: ref.type,
+    auto: [],
     generatedBy: ref.generatedBy,
   }));
 };
@@ -134,7 +153,7 @@ const mapShotAssets = (shots: ShotPrompt[], projectName: string, projectPath: st
     const description = shot.description ? ` · ${shot.description.slice(0, 32)}` : '';
     const push = (suffix: string, name: string, kind: LibraryAssetKind, url: string | undefined, detail: string) => {
       if (!url) return;
-      assets.push({ id: `${baseId}-${suffix}`, name: `Shot ${shotLabel} ${name}${description}`, kind, url, projectName, projectPath, origin, category: 'shot', detail, generatedBy: shot.generatedBy });
+      assets.push({ id: `${baseId}-${suffix}`, name: `Shot ${shotLabel} ${name}${description}`, kind, url, projectName, projectPath, origin, category: 'shot', detail, generatedBy: shot.generatedBy, auto: autoTags(placeOf(shot)) });
     };
     push('storyboard', 'Storyboard', 'image', shot.imageUrl, 'storyboard');
     push('sketch', 'Sketch', 'image', shot.sketchUrl, 'sketch');
@@ -181,6 +200,10 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   onAddStockImage,
   onAddGeneratedMedia,
   onImportFiles,
+  onUpdateMedia,
+  onRestoreToShot,
+  folders = [],
+  onChangeFolders,
 }) => {
   const [remoteAssets, setRemoteAssets] = useState<LibraryAsset[]>([]);
   const [search, setSearch] = useState('');
@@ -190,11 +213,20 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  /** Several at once: Ctrl/⌘ + click toggles, Shift + click takes a range (#50). */
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [tagFilter, setTagFilter] = useState<string[]>([]);
   const [quickLook, setQuickLook] = useState<QuickLook | null>(null);
   const quickLookVideoRef = useRef<HTMLVideoElement | null>(null);
   // An object, so the same text twice restarts the timer.
   const [notice, setNoticeState] = useState<{ text: string } | null>(null);
   const setNotice = (text: string | null) => setNoticeState(text === null ? null : { text });
+  const addTag = (items: MediaItem[], tag: string) => {
+    const ids = new Set(items.map((item) => item.id));
+    const full = tagsFull(items, ids, tag);
+    if (full) setNotice(items.length === 1 ? 'This item already has 20 tags; remove one first.' : `${full} of them already ${full === 1 ? 'has' : 'have'} 20 tags and did not get “${tag}”.`);
+    onUpdateMedia?.((current) => withTag(current, ids, tag));
+  };
   const [savingFrame, setSavingFrame] = useState(false);
   const savingFrameRef = useRef(false);
   // Read after the capture: a project opened meanwhile must not receive the frame.
@@ -217,7 +249,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   };
 
   // Another project opened: a quick look of the old project's video must not save into the new one.
-  useEffect(() => { setQuickLook(null); }, [currentProjectPath, onAddGeneratedMedia]);
+  useEffect(() => { setQuickLook(null); setSelectedId(null); draggedRef.current = []; setPicked(new Set()); setTagFilter([]); setCollection((prev) => (prev.startsWith('folder:') ? 'all' : prev)); }, [currentProjectPath, onAddGeneratedMedia]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -355,23 +387,72 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
     return acc;
   }, { all: 0, image: 0, video: 0, audio: 0, reference: 0, shots: 0, generated: 0, archived: 0 }), [allAssets]);
 
-  const filteredAssets = useMemo(() => {
+  const inCollection = useMemo(() => {
     const term = search.trim().toLowerCase();
-    const list = allAssets.filter((asset) => {
-      if (collection === 'archived') { if (!asset.archived) return false; }
+    return allAssets.filter((asset) => {
+      if (collection.startsWith('folder:')) { if (asset.folderId !== collection.slice(7)) return false; }
+      else if (collection === 'archived') { if (!asset.archived) return false; }
       else if (asset.archivedOnly) return false;
       else if (collection === 'shots') { if (asset.category !== 'shot') return false; }
       else if (collection === 'generated') { if (!(asset.source === 'generated' || asset.generatedBy)) return false; }
       else if (collection !== 'all' && collection !== 'stock' && collection !== 'packs' && collection !== 'local' && asset.kind !== collection) return false;
       if (!term) return true;
-      return asset.name.toLowerCase().includes(term) || asset.projectName.toLowerCase().includes(term) || (asset.detail || '').toLowerCase().includes(term) || (asset.generatedBy || '').toLowerCase().includes(term) || (asset.archived ? `${archiveOriginLabel(asset.archived)} ${asset.archived.scene || ''}`.toLowerCase().includes(term) : false);
+      return asset.name.toLowerCase().includes(term) || asset.projectName.toLowerCase().includes(term) || (asset.detail || '').toLowerCase().includes(term) || (asset.generatedBy || '').toLowerCase().includes(term) || (asset.archived ? `${archiveOriginLabel(asset.archived)} ${asset.archived.scene || ''}`.toLowerCase().includes(term) : false) || (asset.tags || []).some((tag) => tag.toLowerCase().includes(term));
     });
+  }, [allAssets, collection, search]);
+  const tagNames = (asset: LibraryAsset) => [...(asset.tags || []), ...asset.auto.map((tag) => tag.name)];
+  const knownTags = useMemo(() => uniqueTags(mediaItems.flatMap((item) => item.tags || [])).sort((a, b) => a.localeCompare(b)), [mediaItems]);
+  /** The tags to filter by, from what the collection shows now; every chosen tag must be there. */
+  const tagGroups = useMemo(() => {
+    const groups = new Map<string, Map<string, number>>([['Your tags', new Map()], ['Status', new Map()], ['Scenes', new Map()], ['Shots', new Map()]]);
+    const spelling = new Map(knownTags.map((tag) => [tag.toLowerCase(), tag]));
+    for (const asset of inCollection) {
+      for (const own of asset.tags || []) { const tag = spelling.get(own.toLowerCase()) || own; groups.get('Your tags')!.set(tag, (groups.get('Your tags')!.get(tag) || 0) + 1); }
+      for (const tag of asset.auto) groups.get(tag.group)!.set(tag.name, (groups.get(tag.group)!.get(tag.name) || 0) + 1);
+    }
+    return [...groups].map(([name, tags]) => ({ name, tags: [...tags].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })) })).filter((group) => group.tags.length);
+  }, [inCollection, knownTags]);
+
+  const filteredAssets = useMemo(() => {
+    const list = tagFilter.length ? inCollection.filter((asset) => { const names = new Set(tagNames(asset).map((name) => name.toLowerCase())); return tagFilter.every((tag) => names.has(tag.toLowerCase())); }) : [...inCollection];
     if (sort === 'name') return list.sort((a, b) => a.name.localeCompare(b.name));
     if (sort === 'project') return list.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.name.localeCompare(b.name));
     return list;
-  }, [allAssets, collection, search, sort]);
+  }, [inCollection, tagFilter, sort]);
 
-  const selected = useMemo(() => filteredAssets.find((asset) => asset.id === selectedId) || allAssets.find((asset) => asset.id === selectedId) || null, [allAssets, filteredAssets, selectedId]);
+  const pickedAssets = useMemo(() => filteredAssets.filter((asset) => picked.has(asset.id)), [filteredAssets, picked]);
+  /** The panel edits what is highlighted: of a selection, the one still on screen (#50). */
+  const selected = useMemo(() => (pickedAssets.length === 1 ? pickedAssets[0] : filteredAssets.find((asset) => asset.id === selectedId) || allAssets.find((asset) => asset.id === selectedId) || null), [allAssets, filteredAssets, selectedId, pickedAssets]);
+  const pickAsset = (asset: LibraryAsset, event: React.MouseEvent) => {
+    const toggle = event.ctrlKey || event.metaKey;
+    if (event.shiftKey && selectedId) {
+      const from = filteredAssets.findIndex((entry) => entry.id === selectedId);
+      const to = filteredAssets.findIndex((entry) => entry.id === asset.id);
+      if (from >= 0 && to >= 0) {
+        setPicked(new Set([...(toggle ? picked : []), ...filteredAssets.slice(Math.min(from, to), Math.max(from, to) + 1).map((entry) => entry.id)]));
+        return;
+      }
+    }
+    if (toggle) {
+      const next = new Set(picked.size ? picked : selectedId ? [selectedId] : []);
+      if (next.has(asset.id)) next.delete(asset.id); else next.add(asset.id);
+      setPicked(next);
+      if (!next.has(asset.id)) { setSelectedId([...next].at(-1) ?? null); return; }
+    } else setPicked(new Set());
+    setSelectedId(asset.id);
+  };
+  /** The files of this project among the given assets: only they keep tags. */
+  const mediaIdsOf = (assets: LibraryAsset[]) => new Set(assets.flatMap((asset) => (asset.origin === 'current' && asset.media ? [asset.media.id] : [])));
+  const folderCounts = useMemo(() => { const counted = new Map<string, number>(); for (const asset of currentAssets) if (asset.folderId) counted.set(asset.folderId, (counted.get(asset.folderId) || 0) + 1); return counted; }, [currentAssets]);
+  const draggedRef = useRef<LibraryAsset[]>([]);
+  const moveAssets = (assets: LibraryAsset[], folderId: string | null) => {
+    const ids = mediaIdsOf(assets);
+    if (!onUpdateMedia || ids.size === 0) return;
+    onUpdateMedia((items) => moveToFolder(items, ids, folderId));
+    const name = folders.find((folder) => folder.id === folderId)?.name;
+    setNotice(`${ids.size} item${ids.size === 1 ? '' : 's'} ${name ? `moved to “${name}”` : 'taken out of the folder'}.`);
+  };
+  const selectedItem = selected?.origin === 'current' && selected.media ? mediaItems.find((item) => item.id === selected.media!.id) : undefined;
 
   const assetPacks = useMemo(() => [...BUILTIN_ASSET_PACKS, ...importedPacks], [importedPacks]);
   const selectedPack = useMemo(() => assetPacks.find((pack) => pack.id === selectedPackId) || assetPacks[0], [assetPacks, selectedPackId]);
@@ -395,11 +476,11 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         return;
       }
       if (!gridRef.current?.contains(document.activeElement) && document.activeElement !== document.body) return;
-      if (event.key === 'Escape') { setQuickLook(null); setSelectedId(null); return; }
+      if (event.key === 'Escape') { setQuickLook(null); setSelectedId(null); setPicked(new Set()); return; }
       if (event.key === ' ' && selected?.url) { event.preventDefault(); if (quickLook) setQuickLook(null); else openQuickLook(selected); return; }
       const index = filteredAssets.findIndex((asset) => asset.id === selectedId);
-      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setSelectedId(filteredAssets[Math.min(filteredAssets.length - 1, index + 1)]?.id || null); }
-      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); setSelectedId(filteredAssets[Math.max(0, index - 1)]?.id || null); }
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); setPicked(new Set()); setSelectedId(filteredAssets[Math.min(filteredAssets.length - 1, index + 1)]?.id || null); }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); setPicked(new Set()); setSelectedId(filteredAssets[Math.max(0, index - 1)]?.id || null); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -628,6 +709,19 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             </li>
           ))}
         </ul>
+        {onChangeFolders && onUpdateMedia && (
+          <FolderSidebar key={currentProjectPath || 'unsaved'} folders={folders} counts={folderCounts} active={collection.startsWith('folder:') ? collection.slice(7) : null}
+            onOpen={(id) => { setCollection(`folder:${id}`); setPicked(new Set()); }}
+            onSave={(folder) => { const next = saveFolder(folders, folder); if (typeof next === 'string') return next; onChangeFolders(next); return null; }}
+            onDelete={(folder) => {
+              const inside = folderCounts.get(folder.id) || 0;
+              if (inside > 0 && !window.confirm(`Delete the folder “${folder.name}”? Its ${inside} item${inside === 1 ? '' : 's'} stay${inside === 1 ? 's' : ''} in the Library.`)) return;
+              onUpdateMedia((items) => moveToFolder(items, new Set(items.filter((item) => item.folderId === folder.id).map((item) => item.id)), null));
+              onChangeFolders(folders.filter((entry) => entry.id !== folder.id));
+              if (collection === `folder:${folder.id}`) setCollection('all');
+            }}
+            onDropItems={(folderId) => moveAssets(draggedRef.current, folderId)} />
+        )}
         <div className="lib-sidebar__label">Sources</div>
         <ul className="lib-sidebar__list" role="list">
           <li><button type="button" className={`lib-sidebar__item ${collection === 'local' ? 'lib-sidebar__item--active' : ''}`} onClick={() => setCollection('local')}><SearchIcon className="lib-sidebar__icon" /><span className="lib-sidebar__text">Local library · AI search</span></button></li>
@@ -644,7 +738,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
       <div className="lib-main">
         <div className="lib-toolbar">
           <div className="lib-toolbar__title">
-            {collection === 'local' ? 'Local library' : collection === 'stock' ? 'Unsplash stock' : collection === 'packs' ? 'Asset packs' : collections.find((c) => c.id === collection)?.label}
+            {collection.startsWith('folder:') ? folders.find((folder) => `folder:${folder.id}` === collection)?.name : collection === 'local' ? 'Local library' : collection === 'stock' ? 'Unsplash stock' : collection === 'packs' ? 'Asset packs' : collections.find((c) => c.id === collection)?.label}
             <span className="lib-toolbar__count">{collection === 'local' ? '' : collection === 'stock' ? stockResults.length : collection === 'packs' ? assetPacks.length : filteredAssets.length}</span>
           </div>
           <div className="lib-toolbar__controls">
@@ -683,22 +777,41 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         >
           {collection === 'local' ? <LocalLibraryPanel density={density} onAdd={onAddStockImage} /> : collection === 'stock' ? renderStock() : collection === 'packs' ? renderPacks() : (
             <>
+              {(tagGroups.length > 0 || tagFilter.length > 0) && (
+                <div className="lib-filter" data-testid="library-filter">
+                  <select value="" className="app-select app-select--compact" aria-label="Filter by tag" data-testid="library-filter-select" onChange={(event) => { const tag = event.target.value; if (tag) { setTagFilter((prev) => [...new Set([...prev, tag])]); setPicked(new Set()); } }}>
+                    <option value="">Filter by tag…</option>
+                    {tagGroups.map((group) => <optgroup key={group.name} label={group.name}>{group.tags.filter(([tag]) => !tagFilter.includes(tag)).map(([tag, count]) => <option key={tag} value={tag}>{`${tag} (${count})`}</option>)}</optgroup>)}
+                  </select>
+                  {tagFilter.map((tag) => <span key={tag} className="lib-tag">{tag}<button type="button" onClick={() => setTagFilter((prev) => prev.filter((entry) => entry !== tag))} aria-label={`Stop filtering by ${tag}`}>✕</button></span>)}
+                  {tagFilter.length > 1 && <button type="button" className="lib-filter__clear" onClick={() => setTagFilter([])}>Clear</button>}
+                </div>
+              )}
               {filteredAssets.length === 0 ? (
                 <div className="lib-empty">
                   <ImageIcon className="w-8 h-8 app-muted" />
-                  <p className="font-semibold">{collection === 'archived' && !search ? 'Nothing archived' : 'Nothing here yet'}</p>
-                  <p className="app-muted text-sm">{search ? 'No assets match your search.' : collection === 'archived' ? 'Frames and takes of shots you delete, replace or discard are kept here.' : (onImportFiles ? 'Generate media, use Import media, or drop files here.' : 'Generate or import media and it shows up here automatically.')}</p>
+                  <p className="font-semibold">{collection === 'archived' && !search ? 'Nothing archived' : tagFilter.length || search ? 'No matches' : collection.startsWith('folder:') ? 'This folder is empty' : 'Nothing here yet'}</p>
+                  <p className="app-muted text-sm">{search || tagFilter.length ? 'No assets match your search and tags.' : collection.startsWith('folder:') ? 'Drag files here, or choose this folder in the panel of a file.' : collection === 'archived' ? 'Frames and takes of shots you delete, replace or discard are kept here.' : (onImportFiles ? 'Generate media, use Import media, or drop files here.' : 'Generate or import media and it shows up here automatically.')}</p>
                 </div>
               ) : (
                 <div className={`lib-grid lib-grid--${density}`}>
                   {filteredAssets.map((asset) => {
                     const Icon = kindIcon(asset.kind);
-                    const isSelected = asset.id === selectedId;
+                    const isSelected = pickedAssets.length ? picked.has(asset.id) : asset.id === selectedId;
                     return (
                       <div
                         key={asset.id}
                         className={`lib-card ${isSelected ? 'lib-card--selected' : ''}`}
-                        onClick={() => setSelectedId(asset.id)}
+                        onClick={(event) => pickAsset(asset, event)}
+                        aria-selected={isSelected}
+                        draggable={Boolean(onUpdateMedia && folders.length && asset.media && asset.origin === 'current')}
+                        onDragStart={(event) => {
+                          draggedRef.current = picked.has(asset.id) ? pickedAssets : [asset];
+                          event.dataTransfer.setData('application/x-library-items', asset.id);
+                          event.dataTransfer.effectAllowed = 'move';
+                        }}
+                        onDragEnd={() => { draggedRef.current = []; }}
+                        data-testid="library-card"
                         onDoubleClick={() => openQuickLook(asset)}
                       >
                         <div className="lib-card__frame">
@@ -725,7 +838,23 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         </div>
       </div>
 
-      {selected && collection !== 'stock' && collection !== 'packs' && (
+      {pickedAssets.length > 1 && collection !== 'stock' && collection !== 'packs' && collection !== 'local' && (() => {
+        const ids = mediaIdsOf(pickedAssets);
+        const shared = pickedAssets.filter((asset) => asset.media && asset.origin === 'current').map((asset) => asset.tags || []).reduce<string[] | null>((common, tags) => (common === null ? tags : common.filter((tag) => tags.some((other) => other.toLowerCase() === tag.toLowerCase()))), null) || [];
+        return (
+          <aside className="lib-inspector lib-inspector--many" data-testid="library-selection">
+            <div className="lib-inspector__body">
+              <div className="lib-inspector__name">{pickedAssets.length} selected</div>
+              {ids.size < pickedAssets.length && <p className="lib-note">{pickedAssets.length - ids.size} of them {pickedAssets.length - ids.size === 1 ? 'is' : 'are'} in use by shots, references or another project and {pickedAssets.length - ids.size === 1 ? 'keeps' : 'keep'} no tags or folder.</p>}
+              {onUpdateMedia && ids.size > 0 && <TagEditor tags={shared} known={knownTags} onAdd={(tag) => addTag(mediaItems.filter((item) => ids.has(item.id)), tag)} onRemove={(tag) => onUpdateMedia((items) => withoutTag(items, ids, tag))} />}
+              {onUpdateMedia && ids.size > 0 && folders.length > 0 && <FolderSelect folders={folders} value={pickedAssets.filter((asset) => asset.media && asset.origin === 'current').every((asset, _index, list) => asset.folderId === list[0].folderId) ? pickedAssets.find((asset) => asset.media && asset.origin === 'current')?.folderId ?? null : undefined} onMove={(folderId) => moveAssets(pickedAssets, folderId)} />}
+              <div className="lib-inspector__actions"><button type="button" className="app-button app-tertiary text-xs" onClick={() => setPicked(new Set())}>Clear selection</button></div>
+            </div>
+          </aside>
+        );
+      })()}
+
+      {selected && pickedAssets.length <= 1 && collection !== 'stock' && collection !== 'packs' && (
         <aside className="lib-inspector">
           <div className="lib-inspector__preview">{renderPreview(selected)}</div>
           <div className="lib-inspector__body">
@@ -742,6 +871,11 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               </>}
               {selected.origin === 'recent' && selected.projectPath && <><dt>Path</dt><dd className="truncate" title={selected.projectPath}>{selected.projectPath}</dd></>}
             </dl>
+            {selectedItem && onUpdateMedia ? (
+              <TagEditor key={selectedItem.id} auto={selected.auto} tags={selectedItem.tags || []} known={knownTags} onAdd={(tag) => addTag([selectedItem], tag)} onRemove={(tag) => onUpdateMedia((items) => withoutTag(items, new Set([selectedItem.id]), tag))} />
+            ) : tagNames(selected).length > 0 && <div className="lib-tags"><div className="lib-tags__list">{tagNames(selected).map((tag) => <span key={tag} className="lib-tag lib-tag--auto">{tag}</span>)}</div></div>}
+            {selectedItem && onUpdateMedia && folders.length > 0 && <FolderSelect folders={folders} value={selectedItem.folderId ?? null} onMove={(folderId) => moveAssets([selected], folderId)} />}
+            {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={selectedItem.id} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {(selected.kind === 'image' || selected.kind === 'reference') && selected.url && onEditImage && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditImage(selected)}>Edit in Photo</button>}
