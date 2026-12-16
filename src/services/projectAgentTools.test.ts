@@ -390,6 +390,37 @@ test('project_delete_shots clears Kling slots, and refuses rendering or paid sho
   assert.deepEqual(state.shotPrompts.map((entry) => entry.shot), [1, 3, 5]);
 });
 
+test('an agent replacing shots archives their frames and takes (#43)', async () => {
+  const shot = (n: number, scene: number) => ({ shot: n, prompt: 'p', description: 'p', characters: [], environment: null, sceneNumber: scene, sceneShotNumber: 1, shotLabel: `${scene}.1`, imageUrl: `frame-${n}`, videoUrl: `take-${n}` }) as ShotPrompt;
+  let library: MediaItem[] = [];
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: 'INT. KITCHEN - DAY\nAnna cooks.\n\nINT. HALL - DAY\nAnna waits.', productionGuidelines: '' },
+    references: [],
+    shotPrompts: [shot(1, 1), shot(2, 2)],
+    projectPath: null, projectName: 'Test', activePhase: 'storyboard', activeWorkspace: 'PROJECT',
+  };
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined,
+    setReferences: () => undefined,
+    setShotPrompts: (update) => { state.shotPrompts = update(state.shotPrompts); },
+    setMediaItems: (update) => { library = update(library); },
+    openPhase: async () => undefined,
+    automation: async () => { throw new Error('not used'); },
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined,
+    openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  await executor.project_director_write_scene({ sceneNumber: 1, shots: [{ prompt: 'Anna cooks' }], replaceFrames: true });
+  assert.deepEqual(library.map((item) => [item.url, item.archived?.reason, item.archived?.label]), [['frame-1', 'replaced', '1.1'], ['take-1', 'replaced', '1.1']], 'only the replaced scene');
+  await assert.rejects(executor.project_upsert_shots({ replace: true, shots: [{ prompt: 'x' }] }), /replaceFrames: true/, 'the user is asked first');
+  await executor.project_upsert_shots({ replace: true, replaceFrames: true, shots: [{ prompt: 'x' }] });
+  assert.deepEqual(library.map((item) => item.url), ['frame-1', 'take-1', 'frame-2', 'take-2']);
+});
+
 test('project_director_write_scene refuses to replace rendering or paid shots (review 2, follow-up)', async () => {
   const shot = (n: number, extra: Record<string, unknown> = {}) => ({ shot: n, prompt: 'p', description: 'p', characters: [], environment: null, sceneNumber: 1, sceneShotNumber: n, ...extra }) as ShotPrompt;
   const state: ProjectAgentState = {

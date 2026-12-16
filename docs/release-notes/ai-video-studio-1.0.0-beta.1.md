@@ -330,6 +330,9 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   aspect ratio the shot is filmed in, instead of a thin cropped strip.
 
 ### Library
+- **Archived:** frames and videos of shots you delete, replace or discard are kept in Library ›
+  Archived, with the shot and scene they come from. Regenerating the shot list, applying the Director
+  or an agent rewriting a scene no longer loses them, and you are asked first.
 - "Import media" button and drag and drop into the Library. They use the same import as the Edit
   media bin.
 

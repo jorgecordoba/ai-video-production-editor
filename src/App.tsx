@@ -72,7 +72,7 @@ import { providerJobs } from './services/providerTasks';
 import { buildRunwayTaskJournal, loadedTaskList, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
 import { usesOwnKeyOnly } from './utils/hostedBilling';
-import { reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
+import { archiveShotMedia, referenceMediaUrls, shotMediaUrls, shotsGone, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
@@ -1071,6 +1071,11 @@ function App() {
         setShotPromptsInWholeHistory,
     // Activity flags (filming, generating…) describe the present too: undo keeps them (review 6, M4).
     ] = useHistoryState<ShotPrompt[]>([], { carry: carryLiveShotState });
+    /** The shot list now, for work that outlives the workspace that started it (#43). */
+    const liveShotsRef = useRef<ShotPrompt[]>(shotPrompts);
+    liveShotsRef.current = shotPrompts;
+    const liveReferencesRef = useRef(references);
+    liveReferencesRef.current = references;
     /** Highest shot number this project has ever used (saved as projectHub.lastShotNumber). */
     const highestShotNumberRef = useRef(0);
     useEffect(() => {
@@ -2424,6 +2429,14 @@ function App() {
             highestShotNumberRef.current = Math.max(highestShotNumberRef.current, next.lastShotNumber || 0);
             const nextShots = normalizeShotPromptList(next.shotPrompts, highestShotNumberRef.current);
             highestShotNumberRef.current = Math.max(highestShotNumberRef.current, 0, ...nextShots.map((shot) => shot.shot || 0));
+            // A collaborator removed shots: our takes may not be saved yet, and the reset clears undo (#43 review).
+            const gone = shotsGone(liveShotsRef.current, nextShots);
+            if (gone.length) {
+                const inUse = shotMediaUrls(nextShots);
+                for (const url of referenceMediaUrls(liveReferencesRef.current)) inUse.add(url);
+                const now = Date.now();
+                setMediaItemsInWholeHistory((prev) => archiveShotMedia(prev, gone, { reason: 'deleted', inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
+            }
             resetShotPrompts(nextShots);
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);
@@ -3670,6 +3683,7 @@ function App() {
         return {
             /** Still the project these writers were made for (also seen after a workspace unmounted). */
             isCurrent,
+            getLiveShots: () => (isCurrent() ? liveShotsRef.current : null),
             setShotPrompts: ((value) => (isCurrent() ? setShotPrompts(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsWithoutHistory: ((value) => (isCurrent() ? setShotPromptsWithoutHistory(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
@@ -9373,6 +9387,7 @@ function App() {
                         updateShotsWithoutHistory={sessionWriters.setShotPromptsWithoutHistory}
                         updateShotsInWholeHistory={sessionWriters.setShotPromptsInWholeHistory}
                         updateMediaInWholeHistory={sessionWriters.setMediaItemsInWholeHistory}
+                        getLiveShots={sessionWriters.getLiveShots}
                         isProjectSessionCurrent={sessionWriters.isCurrent}
                         onRoughCutReady={(newMedia) => {
                             setMediaItems([...mediaItems, ...newMedia]);

@@ -31,9 +31,11 @@ export const libraryItemsForTakes = (
       // A new reading wins over a missing or different stored length (a stale 5 s would cut the take short).
       const newLength = Boolean(take.duration && (!existing.duration || (!take.durationIsEstimate && Math.abs(existing.duration - take.duration) > 0.05)));
       // The item remembers its shot, so its clips are found after the take leaves the shot (#30).
-      const newShot = existing.fromShot === undefined && existing.source === 'generated';
-      if (newLength || newShot) {
-        const updated = { ...existing, ...(newLength ? { duration: take.duration } : {}), ...(newShot ? { fromShot: take.shot } : {}) };
+      const newShot = existing.fromShot !== take.shot && existing.source === 'generated';
+      // An archived take used on the timeline is a normal Library item again (#43).
+      const unarchive = Boolean(existing.archived && !existing.archived.alreadyInLibrary);
+      if (newLength || newShot || unarchive) {
+        const updated = { ...existing, ...(newLength ? { duration: take.duration } : {}), ...(newShot ? { fromShot: take.shot } : {}), ...(unarchive ? { archived: { ...existing.archived!, alreadyInLibrary: true } } : {}) };
         library = library.map((item) => (item === existing ? updated : item));
         return updated;
       }

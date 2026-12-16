@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
+import { MediaArchiveOrigin, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
 import { loadProjectFromFolder } from '../services/projectService';
 import {
   BUILTIN_ASSET_PACKS,
@@ -21,10 +21,11 @@ import {
   type UnsplashOrientation,
   type UnsplashStockAsset,
 } from '../services/unsplashService';
+import { archiveOriginLabel, libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
 import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
 import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
 import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
-import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, EditIcon, UploadIcon, XIcon, GridIcon, ListIcon } from '../components/icons';
+import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, EditIcon, UploadIcon, XIcon, GridIcon, ListIcon, FolderIcon } from '../components/icons';
 
 /**
  * Library — browse everything the studio has made or collected. Modelled on
@@ -58,6 +59,9 @@ type LibraryAsset = {
   createdAt?: string;
   /** Project media only: what "Save frame" needs (the id, the original file behind a proxy, the length). */
   media?: { id: string; originalUrl?: string; duration?: number };
+  /** Frame or take that left its shot (#43), and whether it shows only in Archived. */
+  archived?: MediaArchiveOrigin;
+  archivedOnly?: boolean;
 };
 
 type QuickLook = { url: string; name: string; kind: LibraryAssetKind; frame?: FrameSource; projectPath?: string | null; add?: (item: MediaItem) => void };
@@ -78,7 +82,7 @@ interface AssetLibraryWorkspaceProps {
   onImportFiles?: (files: FileList) => void | Promise<void>;
 }
 
-type Collection = 'all' | 'image' | 'video' | 'audio' | 'reference' | 'shots' | 'generated' | 'stock' | 'packs' | 'local';
+type Collection = 'archived' | 'all' | 'image' | 'video' | 'audio' | 'reference' | 'shots' | 'generated' | 'stock' | 'packs' | 'local';
 type Density = 'small' | 'medium' | 'large';
 type Sort = 'recent' | 'name' | 'project';
 
@@ -88,9 +92,10 @@ const toAssetIdSegment = (value: string) =>
 const buildAssetIdPrefix = (origin: LibraryAsset['origin'], projectName: string, projectPath: string | null) =>
   `${origin}-${toAssetIdSegment(projectPath || projectName)}`;
 
-const mapMediaAssets = (items: MediaItem[], projectName: string, projectPath: string | null, origin: LibraryAsset['origin']): LibraryAsset[] => {
+const mapMediaAssets = (items: MediaItem[], shots: ShotPrompt[], projectName: string, projectPath: string | null, origin: LibraryAsset['origin']): LibraryAsset[] => {
   const idPrefix = buildAssetIdPrefix(origin, projectName, projectPath);
-  return items.map((item, index) => ({
+  const usedByShots = shotMediaUrls(shots);
+  return items.map((item, index) => ({ item, index, placement: libraryPlacement(item, usedByShots) })).filter(({ placement }) => placement !== 'hidden').map(({ item, index, placement }) => ({
     id: `${idPrefix}-media-${item.id || index}`,
     name: item.name || `media_${index + 1}`,
     kind: item.type,
@@ -101,6 +106,7 @@ const mapMediaAssets = (items: MediaItem[], projectName: string, projectPath: st
     source: item.source,
     generatedBy: item.generatedBy,
     media: { id: item.id, originalUrl: item.sourceUrl, duration: item.duration },
+    ...(placement === 'normal' ? {} : { archived: item.archived, archivedOnly: placement === 'archived' }),
   }));
 };
 
@@ -145,6 +151,9 @@ const isLikelyImageUrl = (url: string) => {
   if (url.startsWith('data:image') || url.startsWith('blob:')) return true;
   return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(url.split('?')[0]) || !/\.[a-z0-9]{2,5}(?:$|[?#])/i.test(url);
 };
+
+/** A link may only point at media, never run something (URLs can come from agents and imported projects). */
+const isLinkableUrl = (url?: string | null) => Boolean(url && /^(https?:|file:|blob:|data:(image|video|audio)\/)/i.test(url));
 
 const isArchiveAsset = (asset: Pick<LibraryAsset, 'url' | 'name' | 'generatedBy'>) =>
   Boolean(asset.url && /\.(zip|exr|glb|gltf|fbx|obj)(?:$|[?#])/i.test(asset.url)) ||
@@ -278,7 +287,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const currentAssets = useMemo(() => {
     const projectLabel = currentProjectName || 'Current project';
     return [
-      ...mapMediaAssets(mediaItems, projectLabel, currentProjectPath || null, 'current'),
+      ...mapMediaAssets(mediaItems, shotPrompts, projectLabel, currentProjectPath || null, 'current'),
       ...mapReferenceAssets(references, projectLabel, currentProjectPath || null, 'current'),
       ...mapShotAssets(shotPrompts, projectLabel, currentProjectPath || null, 'current'),
     ];
@@ -304,7 +313,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         const loaded = await loadProjectFromFolder(project.path);
         const projectName = loaded.name || project.name || 'Untitled project';
         return [
-          ...mapMediaAssets(loaded.mediaItems || [], projectName, project.path, 'recent'),
+          ...mapMediaAssets(loaded.mediaItems || [], loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
           ...mapReferenceAssets(loaded.references || [], projectName, project.path, 'recent'),
           ...mapShotAssets(loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
         ];
@@ -337,21 +346,25 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   const allAssets = useMemo(() => [...currentAssets, ...remoteAssets], [currentAssets, remoteAssets]);
 
   const counts = useMemo(() => allAssets.reduce((acc, asset) => {
+    if (asset.archived) acc.archived += 1;
+    if (asset.archivedOnly) return acc;
     acc.all += 1;
     acc[asset.kind] += 1;
     if (asset.category === 'shot') acc.shots += 1;
     if (asset.source === 'generated' || asset.generatedBy) acc.generated += 1;
     return acc;
-  }, { all: 0, image: 0, video: 0, audio: 0, reference: 0, shots: 0, generated: 0 }), [allAssets]);
+  }, { all: 0, image: 0, video: 0, audio: 0, reference: 0, shots: 0, generated: 0, archived: 0 }), [allAssets]);
 
   const filteredAssets = useMemo(() => {
     const term = search.trim().toLowerCase();
     const list = allAssets.filter((asset) => {
-      if (collection === 'shots') { if (asset.category !== 'shot') return false; }
+      if (collection === 'archived') { if (!asset.archived) return false; }
+      else if (asset.archivedOnly) return false;
+      else if (collection === 'shots') { if (asset.category !== 'shot') return false; }
       else if (collection === 'generated') { if (!(asset.source === 'generated' || asset.generatedBy)) return false; }
       else if (collection !== 'all' && collection !== 'stock' && collection !== 'packs' && collection !== 'local' && asset.kind !== collection) return false;
       if (!term) return true;
-      return asset.name.toLowerCase().includes(term) || asset.projectName.toLowerCase().includes(term) || (asset.detail || '').toLowerCase().includes(term) || (asset.generatedBy || '').toLowerCase().includes(term);
+      return asset.name.toLowerCase().includes(term) || asset.projectName.toLowerCase().includes(term) || (asset.detail || '').toLowerCase().includes(term) || (asset.generatedBy || '').toLowerCase().includes(term) || (asset.archived ? `${archiveOriginLabel(asset.archived)} ${asset.archived.scene || ''}`.toLowerCase().includes(term) : false);
     });
     if (sort === 'name') return list.sort((a, b) => a.name.localeCompare(b.name));
     if (sort === 'project') return list.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.name.localeCompare(b.name));
@@ -506,6 +519,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
     { id: 'reference', label: 'References', count: counts.reference, icon: TagIcon },
     { id: 'shots', label: 'Shots', count: counts.shots, icon: ListIcon },
     { id: 'generated', label: 'Generated', count: counts.generated, icon: BoxIcon },
+    { id: 'archived', label: 'Archived', count: counts.archived, icon: FolderIcon },
   ];
 
   const renderStock = () => (
@@ -672,8 +686,8 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               {filteredAssets.length === 0 ? (
                 <div className="lib-empty">
                   <ImageIcon className="w-8 h-8 app-muted" />
-                  <p className="font-semibold">Nothing here yet</p>
-                  <p className="app-muted text-sm">{search ? 'No assets match your search.' : (onImportFiles ? 'Generate media, use Import media, or drop files here.' : 'Generate or import media and it shows up here automatically.')}</p>
+                  <p className="font-semibold">{collection === 'archived' && !search ? 'Nothing archived' : 'Nothing here yet'}</p>
+                  <p className="app-muted text-sm">{search ? 'No assets match your search.' : collection === 'archived' ? 'Frames and takes of shots you delete, replace or discard are kept here.' : (onImportFiles ? 'Generate media, use Import media, or drop files here.' : 'Generate or import media and it shows up here automatically.')}</p>
                 </div>
               ) : (
                 <div className={`lib-grid lib-grid--${density}`}>
@@ -694,12 +708,12 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
                           <div className="lib-card__hover">
                             {(asset.kind === 'image' || asset.kind === 'reference') && asset.url && onEditImage && <button type="button" className="lib-card__action" onClick={(e) => { e.stopPropagation(); onEditImage(asset); }} title="Edit in Photo"><EditIcon className="w-3.5 h-3.5" /></button>}
                             {asset.kind === 'video' && asset.url && !isArchiveAsset(asset) && onEditVideo && <button type="button" className="lib-card__action" onClick={(e) => { e.stopPropagation(); onEditVideo(asset); }} title="Open in Edit"><EditIcon className="w-3.5 h-3.5" /></button>}
-                            {asset.url && <a href={asset.url} download className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
+                            {asset.url && isLinkableUrl(asset.url) && <a href={asset.url} download className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
                           </div>
                         </div>
                         <div className="lib-card__meta">
                           <span className="lib-card__name" title={asset.name}>{asset.name}</span>
-                          <span className="lib-card__sub">{asset.generatedBy || asset.source || asset.projectName}</span>
+                          <span className="lib-card__sub">{asset.archived ? archiveOriginLabel(asset.archived) : asset.generatedBy || asset.source || asset.projectName}</span>
                         </div>
                       </div>
                     );
@@ -721,13 +735,18 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               <dt>Project</dt><dd>{selected.projectName}</dd>
               {selected.generatedBy && <><dt>Made with</dt><dd>{selected.generatedBy}</dd></>}
               {selected.source && <><dt>Source</dt><dd>{selected.source}</dd></>}
+              {selected.archived && <>
+                <dt>From</dt><dd>{archiveOriginLabel(selected.archived)}</dd>
+                {(selected.archived.sceneNumber !== undefined || selected.archived.scene) && <><dt>Scene</dt><dd>{[selected.archived.sceneNumber, selected.archived.scene].filter((part) => part !== undefined && part !== '').join(' · ')}</dd></>}
+                <dt>Archived</dt><dd>{new Date(selected.archived.at).toLocaleString()}</dd>
+              </>}
               {selected.origin === 'recent' && selected.projectPath && <><dt>Path</dt><dd className="truncate" title={selected.projectPath}>{selected.projectPath}</dd></>}
             </dl>
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {(selected.kind === 'image' || selected.kind === 'reference') && selected.url && onEditImage && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditImage(selected)}>Edit in Photo</button>}
               {selected.kind === 'video' && selected.url && !isArchiveAsset(selected) && onEditVideo && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditVideo(selected)}>Open in Edit</button>}
-              {selected.url && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
+              {selected.url && isLinkableUrl(selected.url) && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
             </div>
           </div>
         </aside>

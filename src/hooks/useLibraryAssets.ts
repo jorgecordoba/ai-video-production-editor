@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
+import { libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
 import { loadProjectFromFolder } from '../services/projectService';
 
 export type LibraryAssetKind = 'image' | 'video' | 'audio' | 'reference';
@@ -51,12 +52,15 @@ const buildAssetIdPrefix = (
 
 const mapMediaAssets = (
   items: MediaItem[],
+  shots: ShotPrompt[],
   projectName: string,
   projectPath: string | null,
   origin: LibraryAsset['origin']
 ): LibraryAsset[] => {
   const idPrefix = buildAssetIdPrefix(origin, projectName, projectPath);
-  return items.map((item, index) => ({
+  // Archived media a shot uses again is listed by the shot (#43).
+  const usedByShots = shotMediaUrls(shots);
+  return items.map((item, index) => ({ item, index })).filter(({ item }) => libraryPlacement(item, usedByShots) !== 'hidden').map(({ item, index }) => ({
     id: `${idPrefix}-media-${item.id || index}`,
     name: item.name || `media_${index + 1}`,
     kind: item.type,
@@ -203,7 +207,7 @@ export const useLibraryAssets = ({
   const currentAssets = useMemo(() => {
     const projectLabel = currentProjectName || 'Current Project';
     return [
-      ...mapMediaAssets(mediaItems, projectLabel, currentProjectPath || null, 'current'),
+      ...mapMediaAssets(mediaItems, shotPrompts, projectLabel, currentProjectPath || null, 'current'),
       ...mapReferenceAssets(references, projectLabel, currentProjectPath || null, 'current'),
       ...mapShotAssets(shotPrompts, projectLabel, currentProjectPath || null, 'current'),
     ];
@@ -231,7 +235,7 @@ export const useLibraryAssets = ({
           const loaded = await loadProjectFromFolder(project.path);
           const projectName = loaded.name || project.name || 'Untitled Project';
           return [
-            ...mapMediaAssets(loaded.mediaItems || [], projectName, project.path, 'recent'),
+            ...mapMediaAssets(loaded.mediaItems || [], loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
             ...mapReferenceAssets(loaded.references || [], projectName, project.path, 'recent'),
             ...mapShotAssets(loaded.projectHub?.shotPrompts || [], projectName, project.path, 'recent'),
           ];

@@ -1,4 +1,4 @@
-import type { MediaItem, ShotPrompt } from '../types';
+import type { MediaArchiveOrigin, MediaItem, ReferenceItem, ShotPrompt } from '../types';
 import { screenOrder } from './shotOrder.ts';
 import { takesOf } from './shotTakes.ts';
 
@@ -338,9 +338,9 @@ export const uniqueShotNumbers = <T extends Pick<ShotPrompt, 'shot'>>(shots: T[]
 };
 
 /** What a shot to delete holds, for the confirmation (#42). */
-export type ShotDeletionItem = { label: string; frames: number; takes: number; pendingTasks: number };
+export type ShotDeletionItem = { label: string; frames: number; takes: number; pendingTasks: number; /** Sketches and pose images. */ helpers?: number };
 
-type DeletedShot = Pick<ShotPrompt, 'shot' | 'shotLabel' | 'imageUrl' | 'imageVersions' | 'videoUrl' | 'videoVersions' | 'selectedVideoIndex' | 'runwayDrafts' | 'runwayPendingTasks'>;
+type DeletedShot = Pick<ShotPrompt, 'shot' | 'shotLabel' | 'imageUrl' | 'imageVersions' | 'videoUrl' | 'videoVersions' | 'selectedVideoIndex' | 'runwayDrafts' | 'runwayPendingTasks' | 'startFrameUrl' | 'endFrameUrl' | 'sketchUrl' | 'openPoseReferenceUrl' | 'sceneNumber' | 'sceneSlugline'>;
 
 /** A shot's frames (storyboard image versions plus the shown one). */
 const framesOf = (shot: DeletedShot) => {
@@ -357,45 +357,181 @@ const videosOf = (shot: DeletedShot) => {
 /** What the question counts for a shot about to be deleted. */
 export const shotDeletionItem = (shot: DeletedShot, label: string): ShotDeletionItem => ({
     label,
-    frames: framesOf(shot).length,
-    takes: videosOf(shot).length,
+    frames: countMedia([shot]).frames,
+    takes: countMedia([shot]).takes,
     pendingTasks: shot.runwayPendingTasks?.length || 0,
+    ...(countMedia([shot]).helpers ? { helpers: countMedia([shot]).helpers } : {}),
 });
 
+/** The media a shot shows or keeps: frames, start and end frame, sketch, pose, takes. */
+const archivableMediaOf = (shot: DeletedShot): Array<{ url: string; slot: MediaArchiveOrigin['slot']; version?: number }> => {
+    const media: Array<{ url: string; slot: MediaArchiveOrigin['slot']; version?: number }> = [
+        ...framesOf(shot).map((url, index) => ({ url, slot: 'frame' as const, version: index + 1 })),
+        ...videosOf(shot).map((url, index) => ({ url, slot: 'take' as const, version: index + 1 })),
+    ];
+    for (const [url, slot] of [[shot.startFrameUrl, 'start-frame'], [shot.endFrameUrl, 'end-frame'], [shot.sketchUrl, 'sketch'], [shot.openPoseReferenceUrl, 'pose']] as const) {
+        if (url && !media.some((entry) => entry.url === url)) media.push({ url, slot });
+    }
+    return media;
+};
 /**
- * The frames and takes of deleted shots go to the Library (#42, security M1): paid results not saved
- * yet would otherwise be lost once the undo history is gone. Items already there keep their entry
- * and learn their shot; nothing is copied on disk (an item only points at the same file).
+ * Every media URL the given shots use now. A draft upscale that is no longer one of the takes was
+ * discarded (its draft only remembers it was paid, #27), so it does not count as used.
  */
-export const libraryWithDeletedShotMedia = (items: MediaItem[], shots: DeletedShot[], label: (shot: DeletedShot) => string, stamp = Date.now()): MediaItem[] => {
+export const shotMediaUrls = (shots: DeletedShot[]): Set<string> => new Set(shots.flatMap((shot) => {
+    const takes = takesOf(shot);
+    const discarded = new Set((shot.runwayDrafts || []).map((draft) => draft.upscaledUrl).filter((url) => url && !takes.includes(url)));
+    return archivableMediaOf(shot).map((entry) => entry.url).filter((url) => !discarded.has(url));
+}));
+
+type MediaCount = { frames: number; takes: number; helpers: number };
+/** Each file once; an upscale discarded before is already archived. */
+const countMedia = (shots: DeletedShot[]): MediaCount => {
+    const used = shotMediaUrls(shots);
+    const slots = shots.flatMap(archivableMediaOf).filter((entry) => used.delete(entry.url)).map((entry) => entry.slot);
+    const takes = slots.filter((slot) => slot === 'take').length;
+    const helpers = slots.filter((slot) => slot === 'sketch' || slot === 'pose').length;
+    return { frames: slots.length - takes - helpers, takes, helpers };
+};
+/** "2 frames, 1 video take and 1 sketch or pose image"; '' without media. */
+const describeMedia = ({ frames, takes, helpers }: MediaCount) => {
+    const parts = [
+        frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
+        takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
+        helpers ? `${helpers} sketch or pose image${helpers === 1 ? '' : 's'}` : '',
+    ].filter(Boolean);
+    return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : parts.join('');
+};
+
+const SLOT_NAME: Record<MediaArchiveOrigin['slot'], string> = { frame: 'frame', 'start-frame': 'start frame', 'end-frame': 'end frame', sketch: 'sketch', pose: 'pose', take: 'take' };
+const REASON_NAME: Record<MediaArchiveOrigin['reason'], string> = { deleted: 'shot deleted', replaced: 'shot replaced', discarded: 'discarded' };
+
+export type ArchiveOptions = {
+    reason: MediaArchiveOrigin['reason'];
+    label: (shot: DeletedShot) => string;
+    /** Media still used elsewhere (shots that stay, references): it has not left the project. */
+    inUse?: ReadonlySet<string>;
+    /** Only these URLs (one discarded take); all the shot's media otherwise. */
+    only?: ReadonlySet<string>;
+    now?: number;
+};
+
+/**
+ * The frames and takes of shots that go away are archived in the Library (#42, #43): paid results
+ * not saved yet would otherwise be lost once the undo history is gone. Each item remembers where it
+ * was. A generated item already in the Library keeps its place and learns its origin; the user's own
+ * uploads are left as they are. Nothing is copied on disk (an item only points at the same file).
+ */
+export const archiveShotMedia = (items: MediaItem[], shots: DeletedShot[], options: ArchiveOptions): MediaItem[] => {
+    const now = options.now ?? Date.now();
     const byUrl = new Map(items.map((item, index) => [item.url, index]));
     const next = [...items];
     let changed = false;
     for (const shot of shots) {
-        const media: Array<{ url: string; type: 'image' | 'video'; name: string }> = [
-            ...framesOf(shot).map((url, index) => ({ url, type: 'image' as const, name: `Shot ${label(shot)} frame v${index + 1} (shot deleted).png` })),
-            ...videosOf(shot).map((url, index) => ({ url, type: 'video' as const, name: `Shot ${label(shot)} take v${index + 1} (shot deleted).mp4` })),
-        ];
-        media.forEach((entry, index) => {
+        const label = cleanLabel(options.label(shot));
+        archivableMediaOf(shot).forEach((entry, index) => {
+            if (options.inUse?.has(entry.url) || (options.only && !options.only.has(entry.url))) return;
+            const origin: MediaArchiveOrigin = {
+                at: new Date(now).toISOString(),
+                reason: options.reason,
+                shot: shot.shot,
+                label,
+                ...(Number.isFinite(shot.sceneNumber) ? { sceneNumber: Number(shot.sceneNumber) } : {}),
+                ...(cleanLine(shot.sceneSlugline || '', 120) ? { scene: cleanLine(shot.sceneSlugline || '', 120) } : {}),
+                slot: entry.slot,
+            };
             const at = byUrl.get(entry.url);
             if (at !== undefined) {
                 const item = next[at];
-                if (item.fromShot === undefined && item.source === 'generated') { next[at] = { ...item, fromShot: shot.shot }; changed = true; }
+                if (item.source !== 'generated') return;
+                const before = item.archived;
+                if (before && before.shot === origin.shot && before.reason === origin.reason && before.label === origin.label && before.slot === origin.slot) return;
+                // A take discarded from this shot before says so for good.
+                if (before?.reason === 'discarded' && before.shot === origin.shot && !shotMediaUrls([shot]).has(entry.url)) return;
+                next[at] = {
+                    ...item,
+                    // The last shot that had it: its clips are replaced from there (#30).
+                    fromShot: shot.shot,
+                    archived: { ...origin, ...(!before || before.alreadyInLibrary ? { alreadyInLibrary: true } : {}) },
+                };
+                changed = true;
                 return;
             }
+            const isTake = entry.slot === 'take';
             byUrl.set(entry.url, next.length);
-            next.push({ id: `deleted-shot-${shot.shot}-${stamp}-${index}`, name: entry.name, type: entry.type, url: entry.url, source: 'generated', fromShot: shot.shot });
+            next.push({
+                id: `${options.reason}-shot-${shot.shot}-${now}-${index}`,
+                name: `Shot ${label} ${SLOT_NAME[entry.slot]}${entry.version ? ` v${entry.version}` : ''} (${REASON_NAME[options.reason]}).${isTake ? 'mp4' : 'png'}`,
+                type: isTake ? 'video' : 'image',
+                url: entry.url,
+                source: 'generated',
+                fromShot: shot.shot,
+                archived: origin,
+            });
             changed = true;
         });
     }
     return changed ? next : items;
 };
 
-/** A label as one short line (labels can come from imported projects or agents). */
-const cleanLabel = (label: string) => {
-    const flat = label.replace(/\s+/g, ' ').trim();
-    return flat.length > 20 ? `${flat.slice(0, 19)}…` : flat;
+/**
+ * How the Library lists an item (#43): 'archived' only in Archived, 'both' there and in its usual
+ * collections (it was in the Library on its own), 'normal' as ever. 'hidden': archived, but a shot
+ * uses it again (undo, attached again), so the shot lists it.
+ */
+export const libraryPlacement = (item: Pick<MediaItem, 'url' | 'archived'>, usedByShots: ReadonlySet<string>): 'normal' | 'archived' | 'both' | 'hidden' => {
+    if (!item.archived) return 'normal';
+    if (usedByShots.has(item.url)) return item.archived.alreadyInLibrary ? 'normal' : 'hidden';
+    return item.archived.alreadyInLibrary ? 'both' : 'archived';
 };
+
+/** The archive origin read from a project file, or undefined when it is not usable. */
+export const readArchiveOrigin = (value: unknown): MediaArchiveOrigin | undefined => {
+    if (!value || typeof value !== 'object') return undefined;
+    const raw = value as Record<string, unknown>;
+    const { reason, slot } = raw;
+    if (typeof reason !== 'string' || typeof slot !== 'string') return undefined;
+    if (!Object.hasOwn(REASON_NAME, reason) || !Object.hasOwn(SLOT_NAME, slot) || !Number.isFinite(raw.shot)) return undefined;
+    return {
+        at: new Date(typeof raw.at === 'string' ? Date.parse(raw.at.slice(0, 64)) || 0 : 0).toISOString(),
+        reason: reason as MediaArchiveOrigin['reason'],
+        shot: raw.shot as number,
+        label: cleanLabel(typeof raw.label === 'string' && raw.label.trim() ? raw.label : String(raw.shot)),
+        ...(Number.isFinite(raw.sceneNumber) ? { sceneNumber: raw.sceneNumber as number } : {}),
+        ...(typeof raw.scene === 'string' && cleanLine(raw.scene, 120) ? { scene: cleanLine(raw.scene, 120) } : {}),
+        slot: slot as MediaArchiveOrigin['slot'],
+        ...(raw.alreadyInLibrary === true ? { alreadyInLibrary: true } : {}),
+    };
+};
+
+/** One line for the Library: "Shot 2.1 · frame · shot replaced". */
+export const archiveOriginLabel = (origin: MediaArchiveOrigin) => `Shot ${origin.label} · ${SLOT_NAME[origin.slot] || origin.slot} · ${REASON_NAME[origin.reason] || origin.reason}`;
+
+/** Every image of the Concept references: a shot that used one does not take it away. */
+export const referenceMediaUrls = (references: ReferenceItem[]): string[] => references.flatMap((ref) => [
+    ref.imageUrl, ref.characterSheetUrl, ...(ref.imageVersions || []), ...(ref.multiAngleUrls || []), ...(ref.outfits || []).map((outfit) => outfit.imageUrl),
+].filter((url): url is string => Boolean(url)));
+
+/** The shots of `before` that `after` no longer has (numbers are never reused). */
+export const shotsGone = <T extends Pick<ShotPrompt, 'shot'>>(before: T[], after: Array<Pick<ShotPrompt, 'shot'>>): T[] => {
+    const left = new Set(after.map((shot) => shot.shot));
+    return before.filter((shot) => !left.has(shot.shot));
+};
+
+/** The question before shots are replaced, or null when they hold no frames or takes (#43). */
+export const shotReplacementQuestion = (action: string, shots: DeletedShot[], note = ''): string | null => {
+    const count = countMedia(shots);
+    const what = describeMedia(count);
+    if (!what) return null;
+    return `${action}? This replaces ${shots.length} shot${shots.length === 1 ? '' : 's'}. Their ${what} ${count.frames + count.takes + count.helpers === 1 ? 'moves' : 'move'} to Library › Archived (nothing is deleted on disk).${note ? ` ${note}` : ''}`;
+};
+
+/** A label as one short line (labels can come from imported projects or agents). */
+const cleanLine = (text: string, max: number) => {
+    const flat = text.slice(0, 1000).replace(/\s+/g, ' ').replace(/[\p{Cc}\p{Bidi_Control}]/gu, '').trim();
+    return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
+};
+const cleanLabel = (label: string) => cleanLine(label, 20);
 const listLabels = (labels: string[], max = 12) => (labels.length > max ? `${labels.slice(0, max).join(', ')} and ${labels.length - max} more` : labels.join(', '));
 /**
  * The question asked before deleting one or several shots (#42): which shots, the frames and takes
@@ -408,14 +544,12 @@ export const shotDeletionQuestion = (rawItems: ShotDeletionItem[]): string => {
     const takes = items.reduce((sum, item) => sum + item.takes, 0);
     const pending = items.filter((item) => item.pendingTasks > 0);
     const pendingCount = pending.reduce((sum, item) => sum + item.pendingTasks, 0);
-    const media = [
-        frames ? `${frames} frame${frames === 1 ? '' : 's'}` : '',
-        takes ? `${takes} video take${takes === 1 ? '' : 's'}` : '',
-    ].filter(Boolean).join(' and ');
+    const helpers = items.reduce((sum, item) => sum + (item.helpers || 0), 0);
+    const media = describeMedia({ frames, takes, helpers });
     const what = count === 1 ? `shot ${items[0].label}` : `${count} shots (${listLabels(items.map((item) => item.label))})`;
     const owner = count === 1 ? 'Its' : 'Their';
     const lines = [
-        `Delete ${what}?${media ? ` ${owner} ${media} ${frames + takes === 1 ? 'moves' : 'move'} to the Library (nothing is deleted on disk).` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them all'} back.`,
+        `Delete ${what}?${media ? ` ${owner} ${media} ${frames + takes + helpers === 1 ? 'moves' : 'move'} to Library › Archived (nothing is deleted on disk).` : ''} Other shots are not renumbered. Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them all'} back.`,
     ];
     if (pendingCount) {
         const where = count === 1 ? 'this shot' : `shot${pending.length === 1 ? '' : 's'} ${listLabels(pending.map((item) => item.label))}`;

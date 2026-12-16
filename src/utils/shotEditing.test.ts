@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { deleteShots, libraryWithDeletedShotMedia, shotDeletionItem, shotDeletionQuestion, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
+import { deleteShots, referenceMediaUrls, archiveOriginLabel, archiveShotMedia, libraryPlacement, readArchiveOrigin, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionItem, shotDeletionQuestion, encodeInsertPosition, insertPositionGroups, insertShotAfter, insertShotAt, mergeShots, parseInsertPosition, moveShotToScene, moveShotWithinScene, planShotMerge, guardShotNumbers, reissueRetiredShotNumbers, relabelScenes, scenePosition, uniqueShotNumbers } from './shotEditing.ts';
 
 type S = { shot: number; sceneNumber?: number; sceneShotNumber?: number; shotLabel?: string; multiFrameShotNumbers?: Array<number | null>; tag?: string };
 
@@ -292,14 +292,14 @@ test('merge keeps what each storyboard image sent (#33)', () => {
 test('shotDeletionQuestion: one shot as before, several in one question with their media and paid tasks (#42)', () => {
     assert.equal(
         shotDeletionQuestion([{ label: '1.2', frames: 2, takes: 1, pendingTasks: 0 }]),
-        'Delete shot 1.2? Its 2 frames and 1 video take move to the Library (nothing is deleted on disk). Other shots are not renumbered. Undo (Ctrl+Z) brings it back.',
+        'Delete shot 1.2? Its 2 frames and 1 video take move to Library › Archived (nothing is deleted on disk). Other shots are not renumbered. Undo (Ctrl+Z) brings it back.',
     );
     const several = shotDeletionQuestion([
         { label: '1.1', frames: 1, takes: 0, pendingTasks: 0 },
         { label: '2.3', frames: 0, takes: 2, pendingTasks: 1 },
         { label: '2.4', frames: 0, takes: 0, pendingTasks: 0 },
     ]);
-    assert.match(several, /^Delete 3 shots \(1\.1, 2\.3, 2\.4\)\? Their 1 frame and 2 video takes move to the Library/);
+    assert.match(several, /^Delete 3 shots \(1\.1, 2\.3, 2\.4\)\? Their 1 frame and 2 video takes move to Library › Archived/);
     assert.match(several, /brings them all back/);
     assert.match(several, /WARNING: shot 2\.3 still has 1 Runway task not collected \(already paid\)/);
     assert.equal(shotDeletionQuestion([{ label: '3', frames: 0, takes: 0, pendingTasks: 0 }]), 'Delete shot 3? Other shots are not renumbered. Undo (Ctrl+Z) brings it back.');
@@ -311,7 +311,7 @@ test('deleting shots: labels flattened and shortened, long lists cut, counts inc
     assert.match(question, /^Delete shot 1\.1 OK to continue\?…\? Other/);
     const many = shotDeletionQuestion(Array.from({ length: 15 }, (_, index) => ({ label: String(index + 1), frames: 0, takes: 0, pendingTasks: 0 })));
     assert.match(many, /\(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 and 3 more\)/);
-    assert.match(shotDeletionQuestion([{ label: '1', frames: 1, takes: 0, pendingTasks: 0 }]), /Its 1 frame moves to the Library/);
+    assert.match(shotDeletionQuestion([{ label: '1', frames: 1, takes: 0, pendingTasks: 0 }]), /Its 1 frame moves to Library › Archived/);
     const item = shotDeletionItem({
         shot: 3, imageUrl: 'f2', imageVersions: ['f1'], videoUrl: 'v2', videoVersions: ['v1'],
         runwayDrafts: [{ videoUrl: 'd1', upscaledUrl: 'v2', taskId: 't', duration: 5, createdAt: 'x' }],
@@ -325,11 +325,86 @@ test('deleted shots leave their frames and takes in the Library, without duplica
         { id: 'b', name: 'mine', type: 'video' as const, url: 'up', source: 'upload' as const },
     ];
     const shot = { shot: 7, imageUrl: 'f1', videoUrl: 'v2', videoVersions: ['v1'], runwayDrafts: [{ videoUrl: 'up', taskId: 't', duration: 5, createdAt: 'x' }] };
-    const next = libraryWithDeletedShotMedia(existing, [shot], () => '2.1', 42);
+    const next = archiveShotMedia(existing, [shot], { reason: 'deleted', label: () => '2.1', now: 42 });
     assert.deepEqual(next.map((item) => [item.url, item.type, item.fromShot]), [
         ['v1', 'video', 7], ['up', 'video', undefined], ['f1', 'image', 7], ['v2', 'video', 7],
     ]);
     assert.equal(next[3].name, 'Shot 2.1 take v2 (shot deleted).mp4');
-    assert.equal(libraryWithDeletedShotMedia(next, [shot], () => '2.1', 43), next, 'a second delete (redo) adds nothing');
-    assert.equal(libraryWithDeletedShotMedia(existing, [{ shot: 8 }], () => '9'), existing);
+    assert.equal(archiveShotMedia(next, [shot], { reason: 'deleted', label: () => '2.1', now: 43 }), next, 'a second delete (redo) adds nothing');
+    assert.equal(archiveShotMedia(existing, [{ shot: 8 }], { reason: 'deleted', label: () => '9' }), existing);
+});
+
+test('archived media remembers where it was, and what is still used is not archived (#43)', () => {
+    const shot = { shot: 7, shotLabel: '2.1', sceneNumber: 2, sceneSlugline: 'INT. KITCHEN', imageUrl: 'f1', startFrameUrl: 's', endFrameUrl: 'shared', videoUrl: 'v1' };
+    const own = { id: 'own', name: 'own', type: 'video' as const, url: 'v1', source: 'generated' as const };
+    const next = archiveShotMedia([own], [shot], { reason: 'replaced', label: () => '2.1', inUse: new Set(['shared']), now: 0 });
+    assert.deepEqual(next.map((item) => [item.url, item.archived?.slot, item.archived?.alreadyInLibrary]), [['v1', 'take', true], ['f1', 'frame', undefined], ['s', 'start-frame', undefined]]);
+    assert.deepEqual(next[1].archived, { at: '1970-01-01T00:00:00.000Z', reason: 'replaced', shot: 7, label: '2.1', sceneNumber: 2, scene: 'INT. KITCHEN', slot: 'frame' });
+    assert.equal(next[1].name, 'Shot 2.1 frame v1 (shot replaced).png');
+    assert.equal(archiveOriginLabel(next[1].archived!), 'Shot 2.1 · frame · shot replaced');
+    const oneTake = archiveShotMedia([], [{ ...shot, videoVersions: ['v1', 'v2'] }], { reason: 'discarded', label: () => '2.1', only: new Set(['v2']), now: 0 });
+    assert.deepEqual(oneTake.map((item) => item.name), ['Shot 2.1 take v2 (discarded).mp4']);
+    // Attached to another shot that is replaced later: it says where it was last.
+    const again = archiveShotMedia(next, [{ shot: 9, imageUrl: 'f1' }], { reason: 'deleted', label: () => '3.1', now: 1 });
+    assert.equal(again[1].archived?.shot, 9);
+    assert.equal(again[1].archived?.alreadyInLibrary, undefined);
+});
+
+test('the Library lists archived media only in Archived, and not while a shot uses it (#43)', () => {
+    const archived = { at: '', reason: 'deleted' as const, shot: 1, label: '1', slot: 'frame' as const };
+    const used = shotMediaUrls([{ shot: 2, imageUrl: 'u' }]);
+    assert.equal(libraryPlacement({ url: 'a' }, used), 'normal');
+    assert.equal(libraryPlacement({ url: 'a', archived }, used), 'archived');
+    assert.equal(libraryPlacement({ url: 'a', archived: { ...archived, alreadyInLibrary: true } }, used), 'both');
+    assert.equal(libraryPlacement({ url: 'u', archived }, used), 'hidden');
+    assert.equal(libraryPlacement({ url: 'u', archived: { ...archived, alreadyInLibrary: true } }, used), 'normal');
+});
+
+test('an archive origin from a project file is checked (#43)', () => {
+    const good = { at: '2026-12-16T00:00:00.000Z', reason: 'replaced', shot: 7, label: '2.1', sceneNumber: 2, scene: 'INT.', slot: 'take', alreadyInLibrary: true };
+    assert.deepEqual(readArchiveOrigin(good), good);
+    assert.equal(readArchiveOrigin({ ...good, reason: 'constructor' }), undefined);
+    assert.equal(readArchiveOrigin({ ...good, slot: {} }), undefined);
+    assert.equal(readArchiveOrigin('x'), undefined);
+    assert.deepEqual(readArchiveOrigin({ ...good, label: {}, scene: {}, at: 'x' }), { at: '1970-01-01T00:00:00.000Z', reason: 'replaced', shot: 7, label: '7', sceneNumber: 2, slot: 'take', alreadyInLibrary: true });
+});
+
+test('the question before replacing says what is archived, also for one scene (#43)', () => {
+    assert.equal(shotReplacementQuestion('Regenerate scene 2', [{ shot: 1 }]), null);
+    assert.equal(
+        shotReplacementQuestion('Regenerate scene 2', [{ shot: 1, imageUrl: 'a', videoUrl: 'b', videoVersions: ['b', 'c'] }, { shot: 2 }], 'Other scenes stay as they are.'),
+        'Regenerate scene 2? This replaces 2 shots. Their 1 frame and 2 video takes move to Library › Archived (nothing is deleted on disk). Other scenes stay as they are.',
+    );
+    assert.deepEqual(shotsGone([{ shot: 1 }, { shot: 2 }], [{ shot: 2 }, { shot: 3 }]), [{ shot: 1 }]);
+});
+
+test('#43 review: hostile origins, discarded upscales, sketches and poses', () => {
+    const good = { at: '2026-12-16T00:00:00.000Z', reason: 'replaced', shot: 7, label: '2.1', slot: 'take' };
+    assert.equal(readArchiveOrigin({ ...good, reason: { toString: 1 } }), undefined, 'does not throw');
+    const long = readArchiveOrigin({ ...good, scene: 'x'.repeat(5000), at: `2026-12-16T00:00:00.000Z (${'y'.repeat(5000)})` })!;
+    assert.equal(long.scene?.length, 120);
+    assert.ok(long.at.length < 30);
+    assert.equal(readArchiveOrigin({ ...good, label: 'a\u202Eb', scene: ' ' })?.label, 'ab');
+    assert.ok(!('scene' in readArchiveOrigin({ ...good, scene: ' ' })!));
+    const shot = { shot: 1, videoUrl: 'draft', runwayDrafts: [{ taskId: 't', videoUrl: 'draft', upscaledUrl: 'up' }] } as never;
+    assert.deepEqual([...shotMediaUrls([shot])], ['draft'], 'an upscale discarded from the shot is not in use');
+    const helpers = { shot: 2, sketchUrl: 'sk', openPoseReferenceUrl: 'po' };
+    assert.deepEqual(archiveShotMedia([], [helpers], { reason: 'deleted', label: () => '2' }).map((item) => item.archived?.slot), ['sketch', 'pose']);
+    assert.match(shotReplacementQuestion('Redo', [helpers])!, /Their 2 sketch or pose images move/);
+});
+
+test('merging: guide frames the merged shot does not keep can be archived (#43 review)', () => {
+    const shots = [{ shot: 1, startFrameUrl: 's1', endFrameUrl: 'e1' }, { shot: 2, startFrameUrl: 's2', endFrameUrl: 'e2' }] as never[];
+    const merged = mergeShots(shots, [1, 2]);
+    assert.deepEqual(archiveShotMedia([], shots, { reason: 'replaced', label: () => 'x', inUse: shotMediaUrls(merged) }).map((item) => item.url), ['e1', 's2']);
+});
+
+test('#43 review: discarded upscale keeps its origin, counts once, Concept images are not archived', () => {
+    const drafted = { shot: 1, videoUrl: 'draft', runwayDrafts: [{ taskId: 't', videoUrl: 'draft', upscaledUrl: 'hd' }] } as never;
+    const discarded = archiveShotMedia([], [{ shot: 1, videoUrl: 'hd' }], { reason: 'discarded', label: () => '1' });
+    const after = archiveShotMedia(discarded, [drafted], { reason: 'deleted', label: () => '1' });
+    assert.deepEqual(after.map((item) => [item.url, item.archived?.reason]), [['hd', 'discarded'], ['draft', 'deleted']]);
+    assert.equal(shotDeletionItem(drafted, '1').takes, 1);
+    assert.match(shotReplacementQuestion('Redo', [{ shot: 1, imageUrl: 'same' }, { shot: 2, imageUrl: 'same' }])!, /Their 1 frame moves/);
+    assert.deepEqual(referenceMediaUrls([{ imageUrl: 'a', characterSheetUrl: 'b', multiAngleUrls: ['c'], outfits: [{ imageUrl: 'd' }] }] as never), ['a', 'b', 'c', 'd']);
 });

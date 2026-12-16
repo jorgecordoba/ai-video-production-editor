@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { MediaItem, RecentProject, ReferenceItem, ShotPrompt, TimelineClip, TimelineTrack } from '../types';
+import { libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
 import { useLibraryAssets, LibraryAsset, LibraryAssetKind } from '../hooks/useLibraryAssets';
 import { UploadIcon, VideoIcon, ImageIcon, AudioIcon, DownloadIcon, BoxIcon, SearchIcon, FolderIcon } from './icons';
 import { isExrMedia } from '../media/exr/exrLoader';
@@ -142,7 +143,7 @@ const isArchiveMedia = (value: { url?: string | null; sourceUrl?: string | null;
     /EXR|ACES HDR/i.test(value.generatedBy || ''));
 
 const MediaBin: React.FC<MediaBinProps> = ({
-  mediaItems,
+  mediaItems: allMediaItems,
   timelineClips,
   timelineTracks = EMPTY_TIMELINE_TRACKS,
   activeTrackId = null,
@@ -175,7 +176,7 @@ const MediaBin: React.FC<MediaBinProps> = ({
   const { assets: libraryAssets, isLoading: libraryLoading, error: libraryError } = useLibraryAssets({
     currentProjectName,
     currentProjectPath,
-    mediaItems,
+    mediaItems: allMediaItems,
     references,
     shotPrompts,
     recentProjects,
@@ -242,6 +243,11 @@ const MediaBin: React.FC<MediaBinProps> = ({
   const hasLibrarySupport = Boolean(onImportLibraryAsset);
   const canCollectIntoProject = Boolean(hasLibrarySupport && currentProjectPath);
   const usedMediaIds = useMemo(() => new Set(timelineClips.map((clip) => clip.mediaId)), [timelineClips]);
+  // Archived media stays in Library › Archived, unless the timeline plays it (#43).
+  const mediaItems = useMemo(() => {
+    const usedByShots = shotMediaUrls(shotPrompts);
+    return allMediaItems.filter((item) => usedMediaIds.has(item.id) || ['normal', 'both'].includes(libraryPlacement(item, usedByShots)));
+  }, [allMediaItems, shotPrompts, usedMediaIds]);
   const voiceoverUrls = useMemo(
     () => new Set(shotPrompts.map((shot) => shot.voiceoverUrl).filter((value): value is string => Boolean(value))),
     [shotPrompts],

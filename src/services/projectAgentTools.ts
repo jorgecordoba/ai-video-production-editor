@@ -11,7 +11,7 @@ import { SHOT_VIDEO_PROMPT_GUIDE, isStructuredShotPrompt, lintShotVideoPrompt, t
 import { formatVideoReviewIssues, shotTakes, videoReviewFor } from '../utils/videoReview.ts';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
 import { withVideoVersion } from '../utils/shotTakes.ts';
-import { deleteShots, libraryWithDeletedShotMedia, relabelScenes } from '../utils/shotEditing.ts';
+import { deleteShots, archiveShotMedia, referenceMediaUrls, relabelScenes, shotMediaUrls, shotsGone } from '../utils/shotEditing.ts';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
 import {
@@ -50,8 +50,12 @@ const asStringArray = (value: unknown) => (Array.isArray(value) ? value.filter((
 const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
 /** A media URL from either `<kind>Url` or `<kind>Path` (the server turns paths into file:// URLs). */
-const mediaFrom = (input: Record<string, unknown>, kind: 'image' | 'video') =>
-  asString(input[`${kind}Url`]) || asString(input[`${kind}Path`]) || undefined;
+const mediaFrom = (input: Record<string, unknown>, kind: 'image' | 'video') => {
+  const url = asString(input[`${kind}Url`]) || asString(input[`${kind}Path`]) || undefined;
+  // The URL ends up in links of the Library: no javascript: and the like (#43 review).
+  if (url && /^\s*[a-z][a-z0-9+.-]+:/i.test(url) && !/^\s*(https?|file|blob|data):/i.test(url)) throw new Error(`${kind}Url must be an https, file, blob or data URL.`);
+  return url;
+};
 
 /** Append a version and select it (the editor shows the selected version). */
 export const withImageVersion = <T extends { imageUrl?: string | null; imageVersions?: string[]; selectedVersionIndex?: number }>(item: T, url: string): T => {
@@ -214,10 +218,11 @@ export const shotDeletionBlockers = (shots: ShotPrompt[], force = false): string
   // A Runway task the app still waits for counts as rendering: its result needs the shot (#42 review).
   const busy = shots.filter((shot) => shot.isGenerating || shot.isFilming || shot.isAngleGenerating || shot.isUpscalingDraft || shot.isEditing || shot.isSketching || shot.retouching
     || shot.runwayPendingTasks?.some((task) => runwayTasksInFlight.has(task.taskId)));
-  if (busy.length) return `Shot ${busy.map((shot) => shot.shot).join(', ')} is still rendering; delete it when it has finished.`;
+  const numbers = (list: ShotPrompt[]) => [...new Set(list.map((shot) => shot.shot))].join(', ');
+  if (busy.length) return `Shot ${numbers(busy)} is still rendering; delete it when it has finished.`;
   const paid = shots.filter((shot) => shot.runwayPendingTasks?.length);
   if (paid.length && !force) {
-    return `Shot ${paid.map((shot) => shot.shot).join(', ')} has a Runway task that is paid for but not collected yet. Ask the user to collect it on the shot first, or pass force=true to delete anyway (its result is lost).`;
+    return `Shot ${numbers(paid)} has a Runway task that is paid for but not collected yet. Ask the user to collect it on the shot first, or pass force=true to delete anyway (its result is lost).`;
   }
   return null;
 };
@@ -511,12 +516,13 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_upsert_shots',
-    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change); omit the number to add a new shot, which gets the next unused number (returned in touched). Numbers of deleted or merged shots are never reused. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script): every shot then gets a new number (returned in touched, in the order passed) and the old shots are removed; refused while a shot is rendering, and when a shot has an uncollected Runway task unless force=true. Frames and videos you made elsewhere can be attached per shot.',
+    description: 'Add or edit storyboard shots. Existing shot numbers are merged (only passed fields change); omit the number to add a new shot, which gets the next unused number (returned in touched). Numbers of deleted or merged shots are never reused. Set replace=true to replace the whole shot list (e.g. a fresh breakdown of the script): every shot then gets a new number (returned in touched, in the order passed) and the old shots are removed; refused while a shot is rendering, when shots have frames or videos unless replaceFrames=true, and when a shot has an uncollected Runway task unless force=true. Frames and videos you made elsewhere can be attached per shot.',
     parameters: {
       type: 'object',
       properties: {
         shots: { type: 'array', items: SHOT_SCHEMA, description: 'Shots to add or edit.' },
         replace: { type: 'boolean', description: 'Replace the entire shot list with these shots (all get new numbers).' },
+        replaceFrames: { type: 'boolean', description: 'With replace: also replace shots that already have frames or videos (they go to Library › Archived). Ask the user first.' },
         force: { type: 'boolean', description: 'With replace: also drop shots with Runway tasks still to collect (their results are lost).' },
       },
       required: ['shots'],
@@ -612,7 +618,7 @@ export const PROJECT_AGENT_TOOL_DECLARATIONS = [
   },
   {
     name: 'project_director_write_scene',
-    description: 'Write the shot list of ONE scene (in screen order). Replaces only that scene\'s shots; other scenes keep their shots, frames and videos. Shots are numbered "scene.shot", get the scene\'s slugline, and names are snapped to the concept references. Refuses to replace shots that already have frames or videos unless replaceFrames is true, shots that are rendering, and shots with an uncollected Runway task unless force is true. Returns warnings and a coverage review of the scene.',
+    description: 'Write the shot list of ONE scene (in screen order). Replaces only that scene\'s shots; other scenes keep their shots, frames and videos. Shots are numbered "scene.shot", get the scene\'s slugline, and names are snapped to the concept references. Refuses to replace shots that already have frames or videos unless replaceFrames is true (their frames and videos then go to Library › Archived), shots that are rendering, and shots with an uncollected Runway task unless force is true. Returns warnings and a coverage review of the scene.',
     parameters: {
       type: 'object',
       properties: {
@@ -879,6 +885,24 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
   const state = () => ({ ...ctx.getState(), ...pending });
   const settle = () => { setTimeout(() => { pending = {}; }, 0); };
   const makeId = () => `ref-agent-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+  /**
+   * The shots with what landed on them since the last write (`pending` can be one render old): a
+   * take or a render started meanwhile must count before they are removed (#43 review).
+   */
+  const withLive = (shots: ShotPrompt[]): ShotPrompt[] => {
+    const live = new Map(ctx.getState().shotPrompts.map((shot) => [shot.shot, shot]));
+    return shots.flatMap((shot) => { const now = live.get(shot.shot); return now && now !== shot ? [now, shot] : [shot]; });
+  };
+  /** Frames and takes of the shots a write removes go to Library › Archived (#42, #43). Returns how many. */
+  const archiveGone = (before: ShotPrompt[], after: ShotPrompt[], reason: 'deleted' | 'replaced') => {
+    const gone = withLive(shotsGone(before, after));
+    if (!gone.length || !ctx.setMediaItems) return 0;
+    const inUse = shotMediaUrls(after);
+    for (const url of referenceMediaUrls(state().references)) inUse.add(url);
+    const now = Date.now();
+    ctx.setMediaItems((prev) => archiveShotMedia(prev, gone, { reason, inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
+    return [...shotMediaUrls(gone)].filter((url) => !inUse.has(url)).length;
+  };
   const shotNumbers = (value: unknown) => {
     const numbers = (Array.isArray(value) ? value : [value]).filter((entry): entry is number => typeof entry === 'number' && Number.isFinite(entry));
     if (numbers.length === 0) throw new Error('Pass shot numbers.');
@@ -1009,27 +1033,32 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       if (inputs.length === 0) throw new Error('Pass at least one shot.');
       const highestEver = ctx.highestShotNumber?.() ?? 0;
       if (args.replace === true) {
-        const blocked = shotDeletionBlockers(state().shotPrompts, args.force === true);
+        const blocked = shotDeletionBlockers(withLive(state().shotPrompts), args.force === true);
         if (blocked) throw new Error(`replace would remove the current shots. ${blocked}`);
+        const withMedia = new Set(withLive(state().shotPrompts).filter((shot) => shotMediaUrls([shot]).size > 0).map((shot) => shot.shot));
+        if (withMedia.size && args.replaceFrames !== true) {
+          throw new Error(`replace would remove ${withMedia.size} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true (they go to Library › Archived).`);
+        }
       }
-      const result = upsertShots(state().shotPrompts, inputs, args.replace === true, highestEver);
+      const before = state().shotPrompts;
+      const result = upsertShots(before, inputs, args.replace === true, highestEver);
+      const archivedItems = archiveGone(before, result.shots, 'replaced');
       pending.shotPrompts = result.shots;
       ctx.setShotPrompts((latest) => upsertShots(latest, inputs, args.replace === true, highestEver).shots);
       settle();
-      return { ok: true, shotCount: result.shots.length, touched: result.touched };
+      return { ok: true, shotCount: result.shots.length, touched: result.touched, ...(archivedItems ? { archivedInLibrary: archivedItems } : {}) };
     },
 
     project_delete_shots: async (args: Record<string, unknown>) => {
       const numbers = new Set((Array.isArray(args.shots) ? args.shots : []).filter((value): value is number => typeof value === 'number'));
       if (numbers.size === 0) throw new Error('Pass shot numbers.');
       const current = state().shotPrompts;
-      const blocked = shotDeletionBlockers(current.filter((shot) => numbers.has(shot.shot)), args.force === true);
+      const blocked = shotDeletionBlockers(withLive(current.filter((shot) => numbers.has(shot.shot))), args.force === true);
       if (blocked) throw new Error(blocked);
-      // Frames and takes stay reachable in the Library (paid results not saved yet included; #42).
-      const gone = current.filter((shot) => numbers.has(shot.shot));
-      ctx.setMediaItems?.((prev) => libraryWithDeletedShotMedia(prev, gone, (shot) => shot.shotLabel?.trim() || String(shot.shot)));
+      // Frames and takes stay reachable in Library › Archived (paid results not saved yet included; #42).
       // deleteShots also clears Kling slots that point at them and renumbers scene positions.
       const next = deleteShots(current, [...numbers]);
+      archiveGone(current, next, 'deleted');
       pending.shotPrompts = next;
       ctx.setShotPrompts((latest) => deleteShots(latest, [...numbers]));
       settle();
@@ -1213,21 +1242,22 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const inputs = Array.isArray(args.shots) ? args.shots.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object') : [];
       if (inputs.length === 0) throw new Error('Pass the scene\'s shots.');
       const replaced = shotsReplacedByMerge(s.shotPrompts, [scene.sceneNumber]);
-      const withMedia = replaced.filter((shot) => shot.imageUrl || shot.videoUrl);
+      const withMedia = new Set(withLive(replaced).filter((shot) => shotMediaUrls([shot]).size > 0).map((shot) => shot.shot));
       // Replacing a scene removes its shots: same rules as deleting them (rendering, paid tasks).
-      const blocked = shotDeletionBlockers(replaced, args.force === true);
+      const blocked = shotDeletionBlockers(withLive(replaced), args.force === true);
       if (blocked) throw new Error(`Scene ${scene.sceneNumber} cannot be rewritten yet. ${blocked}`);
-      if (withMedia.length && args.replaceFrames !== true) {
-        throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.length} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
+      if (withMedia.size && args.replaceFrames !== true) {
+        throw new Error(`Scene ${scene.sceneNumber} has ${withMedia.size} shot(s) with frames or videos. Ask the user, then pass replaceFrames: true to replace them.`);
       }
       const { shots, warnings } = buildSceneShots(scene, inputs, s.references);
       const highestEver = ctx.highestShotNumber?.() ?? 0;
       const merged = mergeShotsIntoScenes(s.shotPrompts, shots, [scene.sceneNumber], { highestEver });
+      const archivedItems = archiveGone(s.shotPrompts, merged, 'replaced');
       pending.shotPrompts = merged;
       ctx.setShotPrompts((latest) => mergeShotsIntoScenes(latest, shots, [scene.sceneNumber], { highestEver }));
       settle();
       const review = reviewScene(scene, merged.filter((shot) => shot.sceneNumber === scene.sceneNumber), s.references, s.storyBible.productionFormat);
-      return { ok: true, sceneNumber: scene.sceneNumber, slugline: scene.slugline, shotCount: shots.length, replacedShots: replaced.length, totalShots: merged.length, warnings, review };
+      return { ok: true, sceneNumber: scene.sceneNumber, slugline: scene.slugline, shotCount: shots.length, replacedShots: replaced.length, ...(archivedItems ? { archivedInLibrary: archivedItems } : {}), totalShots: merged.length, warnings, review };
     },
 
     project_director_review: async (args: Record<string, unknown>) => {

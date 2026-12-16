@@ -30,6 +30,7 @@ import type {
   SceneMapState,
   SceneWallState,
 } from '../types';
+import { readArchiveOrigin } from '../utils/shotEditing.ts';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
 import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
 import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
@@ -1791,7 +1792,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     return toFileUrl(resolvedFolderPath, value);
   };
 
-  const mediaItems = (project.mediaItems || []).map((item) => ({
+  const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({
     ...item,
     url: resolveAssetUrl(item.path || null) || '',
   }));
@@ -2005,7 +2006,11 @@ export const loadProjectFromFolder = async (folderPath: string) => {
     storyBible,
     collaboration: project.collaboration,
     sync: project.sync,
-    mediaItems: delivered.mediaItems,
+    // Origins are checked here, so items put back from the task journal are covered too.
+    mediaItems: delivered.mediaItems.map(({ archived, ...item }) => {
+      const origin = readArchiveOrigin(archived);
+      return origin ? { ...item, archived: origin } : item;
+    }),
     references,
     avatars,
     projectHub: projectHub && (withJournal.added || delivered.restored) ? { ...projectHub, shotPrompts: withJournal.shots } : projectHub,

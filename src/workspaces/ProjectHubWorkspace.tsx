@@ -32,7 +32,7 @@ import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailabili
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { castFitsShot, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
-import { deleteShots, encodeInsertPosition, libraryWithDeletedShotMedia, shotDeletionItem, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
+import { deleteShots, encodeInsertPosition, archiveShotMedia, referenceMediaUrls, shotDeletionItem, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
 import {
@@ -280,6 +280,8 @@ interface ProjectHubWorkspaceProps {
     updateShotsInWholeHistory?: (update: (shots: ShotPrompt[]) => ShotPrompt[]) => void;
     /** Library changes undo keeps (deleted shots' media, #42); nothing is written after a project switch. */
     updateMediaInWholeHistory?: (update: (items: MediaItem[]) => MediaItem[]) => void;
+    /** The project's shots now, also after this workspace unmounted; null once another project is open. */
+    getLiveShots?: () => ShotPrompt[] | null;
     /** Highest shot number the project has ever used; new shots are numbered above it. */
     getHighestShotNumber?: () => number;
     onRoughCutReady: (newMedia: MediaItem[]) => void;
@@ -4385,6 +4387,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     updateShotsWithoutHistory,
     updateShotsInWholeHistory,
     updateMediaInWholeHistory,
+    getLiveShots,
     getHighestShotNumber,
     onRoughCutReady,
     onSendTakesToTimeline,
@@ -8177,10 +8180,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             url,
             source: 'generated',
             fromShot: shotNumber,
+            archived: { at: new Date().toISOString(), reason: 'deleted', shot: shotNumber, label: String(shotNumber), slot: 'frame' },
         };
         const add = (prev: MediaItem[]) => (prev.some((entry) => entry.url === url) ? prev : [...prev, item]);
         if (updateMediaInWholeHistory) updateMediaInWholeHistory(add); else setMediaItems(add);
-        pushUiStatus(`The ${what} of a deleted shot is in the Library.`);
+        pushUiStatus(`The ${what} of a deleted shot is in Library › Archived.`);
     };
 
     const handleRelightApply = async () => {
@@ -11224,6 +11228,22 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     /**
+     * Frames and takes of shots that leave the list go to Library › Archived (#42, #43), paid results
+     * not saved yet included. In every undo state: undoing something else must not take them back out
+     * while the shot stays gone. `after` is the list that stays. `gone`: the shots to archive when
+     * it is not only the ones missing from `after` (a merge also drops guide frames of the shot it keeps).
+     */
+    const archiveMediaOfShotsGone = (before: ShotPrompt[], after: ShotPrompt[], reason: 'deleted' | 'replaced', gone = shotsGone(before, after)) => {
+        if (!gone.length) return;
+        const labels = new Map(gone.map((entry) => [entry.shot, formatShotLabel(entry)]));
+        const inUse = shotMediaUrls(after);
+        for (const url of referenceMediaUrls(references)) inUse.add(url);
+        const now = Date.now();
+        const archive = (prev: MediaItem[]) => archiveShotMedia(prev, gone, { reason, inUse, now, label: (entry) => labels.get(entry.shot) || String(entry.shot) });
+        if (updateMediaInWholeHistory) updateMediaInWholeHistory(archive); else setMediaItems(archive);
+    };
+
+    /**
      * Delete one or several shots in one undo step (#42): refused while one of them works, one
      * question listing them with their frames, takes and paid Runway tasks not collected.
      */
@@ -11241,11 +11261,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const removed = new Set(latest.map((entry) => entry.shot));
         const confirmed = window.confirm(shotDeletionQuestion(screenOrder(latest).map((entry) => shotDeletionItem(entry, formatShotLabel(entry)))));
         if (!confirmed) return false;
-        // Frames and takes stay reachable in the Library (paid results not saved yet included).
-        // In every undo state: undoing something else must not take them back out while the shot stays deleted.
-        const deletionStamp = Date.now();
-        const archive = (prev: MediaItem[]) => libraryWithDeletedShotMedia(prev, latest, (entry) => formatShotLabel(entry as ShotPrompt), deletionStamp);
-        if (updateMediaInWholeHistory) updateMediaInWholeHistory(archive); else setMediaItems(archive);
+        archiveMediaOfShotsGone(latestShotsRef.current, latestShotsRef.current.filter((entry) => !removed.has(entry.shot)), 'deleted');
         // The nearest shot that stays, after the first one deleted (else before it), gets the focus.
         const firstIndex = ordered.findIndex((entry) => removed.has(entry.shot));
         const neighbour = ordered.slice(firstIndex + 1).find((entry) => !removed.has(entry.shot))
@@ -11314,7 +11330,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setError(`Wait until ${busy.map((entry) => formatShotLabel(entry)).join(', ')} finishes before merging.`);
             return;
         }
-        setShotPrompts(mergeShots(shotPrompts, mergeSelection, sceneNumber));
+        const merged = mergeShots(shotPrompts, mergeSelection, sceneNumber);
+        archiveMediaOfShotsGone(shotPrompts, merged, 'replaced', shotPrompts.filter((entry) => mergeSelection.includes(entry.shot)));
+        setShotPrompts(merged);
         onShotsMerged?.(plan.keep, plan.remove);
         setMergeSelection([]);
         setStoryboardFocusShot(plan.keep);
@@ -11352,10 +11370,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const storyboardScenes = scopedForFeature ? directorSceneScope.selectedSceneNumbers : null;
         const shotsToReplace = (shots: ShotPrompt[]) => (storyboardScenes ? shotsReplacedByMerge(shots, storyboardScenes) : shots);
         const regenerateLabel = scopedForFeature ? `Regenerating ${directorSceneScope.summary}` : 'Regenerating the shot list';
-        const askBeforeStart = !scopedForFeature && shotPrompts.some((shot) => shot.imageUrl || shot.videoUrl)
-            ? 'Regenerate the whole shot list? Existing frames and videos will be dropped. Select a scene in the strip first to redo only that scene.'
-            : null;
+        const askBeforeStart = shotReplacementQuestion(
+            scopedForFeature ? `Regenerate ${directorSceneScope.summary}` : 'Regenerate the whole shot list',
+            shotsToReplace(shotPrompts),
+            scopedForFeature ? 'Other scenes stay as they are.' : 'Select a scene in the strip first to redo only that scene.',
+        );
         if (!confirmReplacingShots(shotsToReplace(shotPrompts), regenerateLabel, askBeforeStart)) return;
+        const mediaAtStart = shotMediaUrls(shotsToReplace(shotPrompts));
         const pendingAtStart = new Set(shotsToReplace(shotPrompts).flatMap((shot) => (shot.runwayPendingTasks || []).map((task) => task.taskId)));
         setIsLoading(scopedForFeature
             ? `Generating Context-Aware Shot List for ${directorSceneScope.summary}...`
@@ -11479,8 +11500,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // New shots get final numbers above every number the project has used (the ones they
             // replace included); the Scene Wall is linked with those same numbers.
             const highestEver = getHighestShotNumber?.() ?? 0;
+            // Another project was opened meanwhile: this list is not for it (#43 review).
+            if (isProjectSessionCurrent?.() === false) return;
             // This ran for minutes: a replaced shot may have started filming, or got a paid task, since.
-            if (!confirmReplacingShots(shotsToReplace(latestShotsRef.current), regenerateLabel, null, pendingAtStart)) {
+            const replacedNow = shotsToReplace(latestShotsRef.current);
+            // Frames or takes made meanwhile were not in the first question (#43 review).
+            const askAgain = [...shotMediaUrls(replacedNow)].some((url) => !mediaAtStart.has(url))
+                ? shotReplacementQuestion(`The new shot list is ready, and shots got frames or videos meanwhile. Replace them`, replacedNow)
+                : null;
+            if (!confirmReplacingShots(replacedNow, regenerateLabel, askAgain, pendingAtStart)) {
                 setIsLoading(false);
                 return;
             }
@@ -11488,11 +11516,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // (and their Scene Wall links).
             // From the list as it is now (review 4, #7): this ran for minutes, and the shots captured
             // when it started would bring back deleted shots and drop edits made meanwhile.
-            const finalShotPrompts = shotsAfterStoryboardGeneration(latestShotsRef.current, nextShotPrompts, {
+            const withNewShots = (list: ShotPrompt[]) => shotsAfterStoryboardGeneration(list, nextShotPrompts, {
                 scopedSceneNumbers: scopedForFeature ? directorSceneScope.selectedSceneNumbers : null,
                 highestEver,
             });
-            setShotPrompts(finalShotPrompts);
+            const finalShotPrompts = withNewShots(latestShotsRef.current);
+            archiveMediaOfShotsGone(latestShotsRef.current, finalShotPrompts, 'replaced');
+            setShotPrompts(withNewShots);
             if (canUseSceneWall && sceneWallEnabled && onChangeSceneWallState) {
                 const nextSceneWall = buildSceneWallFromProjectContext({
                     scriptText: storyBible.script || '',
@@ -14677,8 +14707,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     // while the task is gone too (review 4, #6). Redo and older states keep it as well.
     const deliverToShots = updateShotsInWholeHistory ?? setShotPrompts;
 
-    const latestShotsRef = useRef(shotPrompts);
-    latestShotsRef.current = shotPrompts;
+    const renderedShotsRef = useRef(shotPrompts);
+    renderedShotsRef.current = shotPrompts;
+    // The project's list, not this mounted copy: a long run (Direct scene, storyboard generation) goes
+    // on after the workspace is left, and must see the frames added since. Once another project is
+    // open there are no shots here, never that project's (#43 review).
+    const latestShotsRef = useMemo(() => ({ get current() { return getLiveShots ? (getLiveShots() ?? []) : renderedShotsRef.current; } }), [getLiveShots]);
 
     /**
      * deliver: put the result on the shot that holds the task when it finishes (it may have been
@@ -14757,20 +14791,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (!shot?.videoUrl || shot.isFilming) return;
         const takes = takesOf(shot);
         const label = `take v${shownTakeIndex(shot) + 1}${takes.length > 1 ? ` of ${takes.length}` : ''}`;
-        if (!window.confirm(`Discard ${label} of shot ${formatShotLabel(shot)}?\n\nIt leaves the shot and moves to the Library, so you can attach it again later. Nothing is deleted.`)) return;
+        if (!window.confirm(`Discard ${label} of shot ${formatShotLabel(shot)}?\n\nIt leaves the shot and moves to Library › Archived, so you can attach it again later. Nothing is deleted.`)) return;
         const url = shot.videoUrl;
         setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber && entry.videoUrl === url ? discardShotTake(entry, url) : entry)));
-        // The Library item remembers its shot, so its clips on the timeline can be replaced later (#30).
-        setMediaItems((prev) => (prev.some((item) => item.url === url)
-            ? prev.map((item) => (item.url === url && item.type === 'video' && item.source === 'generated' && item.fromShot === undefined ? { ...item, fromShot: shotNumber } : item))
-            : [...prev, {
-                id: `discarded-shot-${shotNumber}-${Date.now()}`,
-                name: `Shot ${formatShotLabel(shot)} ${label.replace(/ of \d+$/, '')} (discarded).mp4`,
-                type: 'video',
-                url,
-                source: 'generated',
-                fromShot: shotNumber,
-            }]));
+        // The Library item remembers its shot: its clips on the timeline can be replaced later (#30).
+        // Only this take, and not when another shot still uses it.
+        const shotLabel = formatShotLabel(shot);
+        const inUse = shotMediaUrls(latestShotsRef.current.filter((entry) => entry.shot !== shotNumber));
+        const now = Date.now();
+        const archive = (prev: MediaItem[]) => archiveShotMedia(prev, [shot], { reason: 'discarded', only: new Set([url]), inUse, now, label: () => shotLabel });
+        if (updateMediaInWholeHistory) updateMediaInWholeHistory(archive); else setMediaItems(archive);
     };
     /** Why Film / Re-Film is disabled for a shot, and what to do (#27). */
     const filmBlockedAdvice = (shot: ShotPrompt) => {
@@ -14913,6 +14943,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 context,
                 (msg) => report(msg),
             );
+            // Another project was opened meanwhile: this treatment is not for it (#43 review).
+            if (isProjectSessionCurrent?.() === false) return null;
             const remappedTreatment = scopedForFeature
                 ? {
                     ...treatment,
@@ -15023,18 +15055,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const replaceOptions = { replaceUnnumbered: treatmentToApply.coverage?.scope === 'all' };
         // "Direct scene" applies this after a long background run: use the list as it is now, never
         // the one captured when the run started (deleted shots came back renumbered; review 4, #7).
+        if (isProjectSessionCurrent?.() === false) return { shotCount: 0 };
         const currentShots = latestShotsRef.current;
         const replacedShots = treatmentScenes.length > 0 ? shotsReplacedByMerge(currentShots, treatmentScenes, replaceOptions) : currentShots;
-        const replacedWithMedia = replacedShots.filter((shot) => shot.imageUrl || shot.videoUrl).length;
         const sceneLabel = treatmentScenes.length > 0
             ? `scene${treatmentScenes.length === 1 ? '' : 's'} ${treatmentScenes.join(', ')}`
             : 'the storyboard';
         // Shots rendering, or holding paid tasks not collected, are checked too (review 5, R5-1).
-        const askReplace = replacedWithMedia > 0
-            ? `Apply the director treatment to ${sceneLabel}? This replaces ${replacedShots.length} existing shot${replacedShots.length === 1 ? '' : 's'}, ${replacedWithMedia} of them with frames or videos. Other scenes stay as they are.`
-            : null;
+        const askReplace = shotReplacementQuestion(`Apply the director treatment to ${sceneLabel}`, replacedShots, treatmentScenes.length > 0 ? 'Other scenes stay as they are.' : '');
         if (!confirmReplacingShots(replacedShots, `Applying the director treatment to ${sceneLabel}`, askReplace)) return { shotCount: 0 };
         const highestEver = getHighestShotNumber?.() ?? 0;
+        archiveMediaOfShotsGone(currentShots, mergeShotsIntoScenes(currentShots, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }), 'replaced');
         setShotPrompts((prev) => mergeShotsIntoScenes(prev, alignedShots, treatmentScenes, { ...replaceOptions, highestEver }));
         if (treatmentToApply.coverage?.scope === 'scenes' && treatmentScenes.length > 0) {
             selectScene(treatmentScenes[0]);

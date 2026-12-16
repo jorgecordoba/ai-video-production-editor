@@ -151,3 +151,15 @@ test("the user's own footage is never an earlier take (#30 review)", () => {
   const reused = libraryItemsForTakes([{ shot: 1, label: '1', description: '', url: 'upload' }], [media[0]], () => 'n');
   assert.equal(reused.items[0].fromShot, undefined);
 });
+
+test('an archived take sent to the timeline from another shot belongs to that shot, and is a normal item again (#43 review)', () => {
+  const archived = { at: '', reason: 'discarded' as const, shot: 1, label: '1', slot: 'take' as const };
+  const item = { id: 'm', name: '', type: 'video', url: 'v1', source: 'generated', fromShot: 1, duration: 5, archived } as MediaItem;
+  const sent = libraryItemsForTakes([{ shot: 5, label: '5', description: '', url: 'v1', duration: 5 }], [item], () => 'x').items[0];
+  assert.equal(sent.fromShot, 5);
+  assert.equal(sent.archived?.alreadyInLibrary, true);
+  // Shot 5 shows a new take: the clip is replaced from shot 5, not from shot 1.
+  const shots = [{ shot: 1, urls: ['v3'], shownUrl: 'v3' }, { shot: 5, urls: ['v2'], shownUrl: 'v2' }];
+  assert.deepEqual([...earlierTakeMediaIds(shots[1], shots, [sent])], ['m']);
+  assert.deepEqual([...earlierTakeMediaIds(shots[0], shots, [sent])], []);
+});

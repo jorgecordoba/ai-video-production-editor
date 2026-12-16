@@ -146,6 +146,23 @@ export type MediaItem = {
   provenance?: MediaProvenance;
   /** The Filming shot this video was a take of (sent to the timeline or discarded): #30 finds its clips by it. */
   fromShot?: number;
+  /** Set when it left its shot (deleted, replaced, discarded): where it was, so it can be found and put back (#43). */
+  archived?: MediaArchiveOrigin;
+};
+
+/** Where an archived frame or take comes from (#43). */
+export type MediaArchiveOrigin = {
+  /** ISO date. */
+  at: string;
+  reason: 'deleted' | 'replaced' | 'discarded';
+  /** Internal shot number (never reused) and the label it had on screen. */
+  shot: number;
+  label: string;
+  sceneNumber?: number;
+  scene?: string;
+  slot: 'frame' | 'start-frame' | 'end-frame' | 'sketch' | 'pose' | 'take';
+  /** It was in the Library on its own before: it stays in its collections too. */
+  alreadyInLibrary?: boolean;
 };
 
 export type MediaProvenance = {
