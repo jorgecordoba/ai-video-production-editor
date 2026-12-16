@@ -8,7 +8,8 @@ export const readScriptRevisions = (value: unknown): ScriptRevision[] => {
     return (Array.isArray(value) ? value : []).flatMap((raw, index): ScriptRevision[] => {
     if (!raw || typeof raw !== 'object' || typeof raw.script !== 'string') return [];
     const own = typeof raw.id === 'string' ? raw.id.slice(0, 80) : '';
-    const id = own && !ids.has(own) ? own : `${own}-${index}`;
+    let id = own || `version-${index}`;
+    while (ids.has(id)) id = `${id}-${index}`;
     ids.add(id);
     return [{
         id,
@@ -19,6 +20,20 @@ export const readScriptRevisions = (value: unknown): ScriptRevision[] => {
         ...(Array.isArray(raw.summary) ? { summary: raw.summary.filter((entry: unknown): entry is string => typeof entry === 'string').slice(0, 20).map((entry: string) => line(entry, 300)) } : {}),
     }];
     });
+};
+
+/**
+ * The list with a new version of the script. The text it replaces is kept too when no revision has it.
+ * `proposal`: the script changed while this version was being written, so it is only listed (#49 review).
+ */
+export const addScriptRevision = (revisions: ScriptRevision[] | undefined, current: string, revised: string, options: { diff?: string; summary?: string[]; proposal?: boolean } = {}, now = Date.now()): { revisions: ScriptRevision[]; label: string } => {
+    const createdAt = new Date(now).toISOString();
+    const list = [...(revisions || [])];
+    if (!list.some((entry) => entry.label === 'Original')) list.push({ id: `rev-${now}-original`, label: 'Original', createdAt, script: current });
+    else if (current.trim() && !list.some((entry) => entry.script === current)) list.push({ id: `rev-${now}-edited`, label: 'Your edits before the next one', createdAt, script: current });
+    const label = `Revision ${list.filter((entry) => entry.label.startsWith('Revision ')).length + 1}`;
+    list.push({ id: `rev-${now}`, label: options.proposal ? `${label} (not applied)` : label, createdAt, script: revised, diff: options.diff, summary: options.summary });
+    return { revisions: list, label };
 };
 
 export type RevisionChange = { kind: 'add' | 'remove'; text: string };

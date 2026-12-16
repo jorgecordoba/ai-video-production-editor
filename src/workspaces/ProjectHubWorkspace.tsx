@@ -162,6 +162,7 @@ import ExtraAssetsSection from '../components/ExtraAssetsSection';
 import ProjectWorldbuildingPanel from '../components/ProjectWorldbuildingPanel';
 import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
 import SceneWallWorkspace from './SceneWallWorkspace';
+import { addScriptRevision } from '../utils/scriptRevisions';
 import { ScriptRevisionsDialog } from '../components/ScriptRevisionsDialog';
 import { DeleteSceneDialog, SceneOverview } from '../components/storyboard/SceneOverview';
 import { groupByScene, shotMatches, type ShotFilter } from '../utils/sceneOverview';
@@ -8491,50 +8492,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
-    const commitScriptRevision = useCallback((
-        originalScript: string,
-        revisedScript: string,
-        options?: {
-            diff?: string;
-            summary?: string[];
-        },
-    ) => {
-        const createdAt = new Date().toISOString();
-        const existingRevisions = storyBible.scriptRevisions || [];
-        const hasOriginal = existingRevisions.some((rev) => rev.label === 'Original');
-        const baseRevisions = hasOriginal
-            ? [...existingRevisions]
-            : [
-                ...existingRevisions,
-                {
-                    id: `rev-${Date.now()}-original`,
-                    label: 'Original',
-                    createdAt,
-                    script: originalScript,
-                },
-            ];
-        // What was typed since the last revision is kept too: this change would replace it for good (#47).
-        if (hasOriginal && existingRevisions.at(-1)!.script !== originalScript && originalScript.trim()) {
-            baseRevisions.push({ id: `rev-${Date.now()}-edited`, label: 'Your edits before the next one', createdAt, script: originalScript });
-        }
-        const revisionCount = baseRevisions.filter((rev) => rev.label.startsWith('Revision ')).length;
-        const nextRevisionLabel = `Revision ${revisionCount + 1}`;
-        updateBible({
-            script: revisedScript,
-            scriptRevisions: [
-                ...baseRevisions,
-                {
-                    id: `rev-${Date.now()}`,
-                    label: nextRevisionLabel,
-                    createdAt,
-                    script: revisedScript,
-                    diff: options?.diff,
-                    summary: options?.summary,
-                },
-            ],
-        });
-        return nextRevisionLabel;
-    }, [storyBible.scriptRevisions, updateBible]);
+    /** The script as it is now: an AI answer can arrive after it changed. */
+    const latestBibleRef = useRef(storyBible);
+    latestBibleRef.current = storyBible;
+    /** Saves a version and puts it in the script; only lists it when the script is no longer `originalScript`. */
+    const commitScriptRevision = useCallback((originalScript: string, revisedScript: string, options?: { diff?: string; summary?: string[] }) => {
+        const latest = latestBibleRef.current;
+        const applied = (latest.script || '').trim() === originalScript.trim();
+        const { revisions, label } = addScriptRevision(latest.scriptRevisions, latest.script || '', revisedScript, { ...options, proposal: !applied });
+        const change = { scriptRevisions: revisions, ...(applied ? { script: revisedScript } : {}) };
+        latestBibleRef.current = { ...latest, ...change };
+        updateBible(change);
+        return { applied, status: applied ? `${label} created.` : `The script changed meanwhile, so it was left as it is. The new version is in Revisions as ${label}.` };
+    }, [updateBible]);
 
     const runImproveProjectScript = useCallback(async (payload?: {
         instruction?: string;
@@ -8584,15 +8554,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 latestReport ? `Final score: ${latestReport.score}/100` : null,
             ].filter(Boolean) as string[];
 
+            if (isProjectSessionCurrent && !isProjectSessionCurrent()) throw new Error('Another project was opened; the script was not changed.');
             if (workingScript !== initialScript) {
-                const revisionLabel = commitScriptRevision(initialScript, workingScript, {
+                const saved = commitScriptRevision(initialScript, workingScript, {
                     diff: latestImprovement?.diff,
                     summary: revisionSummary.length > 0 ? revisionSummary : undefined,
                 });
-                fetchStyleSuggestions(workingScript);
-                setScriptDoctorStatus(`${revisionLabel} created.`);
+                if (saved.applied) fetchStyleSuggestions(workingScript);
+                setScriptDoctorStatus(saved.status);
             } else {
-                updateBible({ script: workingScript });
                 fetchStyleSuggestions(workingScript);
                 setScriptDoctorStatus(latestReport ? `Script already meets the target score (${latestReport.score}/100).` : 'Script checked.');
             }
@@ -8861,9 +8831,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         try {
             const originalScript = storyBible.script;
             const result = await applyScriptDoctorImprovements(originalScript, scriptReport);
-            const nextRevisionLabel = commitScriptRevision(originalScript, result.revisedScript, { diff: result.diff, summary: result.summary });
+            if (isProjectSessionCurrent && !isProjectSessionCurrent()) throw new Error('Another project was opened; the script was not changed.');
+            const saved = commitScriptRevision(originalScript, result.revisedScript, { diff: result.diff, summary: result.summary });
             setScriptDoctorPreview(result);
-            setScriptDoctorStatus(`${nextRevisionLabel} created.`);
+            setScriptDoctorStatus(saved.status);
         } catch (e) {
             handleError(e);
             setScriptDoctorStatus(e instanceof Error ? e.message : 'Failed to apply improvements.');
