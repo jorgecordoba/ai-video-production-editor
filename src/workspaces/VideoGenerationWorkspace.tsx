@@ -144,6 +144,7 @@ type VideoModelId =
   | 'minimax-h3-fal'
   | 'happy-wan-fal'
   | 'happy-wan-prime-fal'
+  | 'kling-4.5-fal'
   | 'hailuo-2.3-fal'
   | 'machgen-ltx-23-pro'
   | 'machgen-vidu-q3-turbo'
@@ -214,6 +215,7 @@ const VIDEO_ENGINE_ENTRIES: Array<[VideoModelId, string]> = [
   ['hailuo-2.3-fal', "MiniMax Hailuo 2.3 (FAL)"],
   ['happy-wan-fal', "HappyWan \u00b7 up to 45 s (FAL)"],
   ['happy-wan-prime-fal', "HappyWan Prime (FAL)"],
+  ['kling-4.5-fal', "Kling 4.5 Preview \u00b7 up to 45 s (FAL)"],
   ['seedance', "Seedance 1.5 Pro"],
   ['seedance-2-fal', "Seedance 2.0 I2V (FAL)"],
   ['seedance-2-omni-fal', "Seedance 2.0 Omni (FAL)"],
@@ -256,6 +258,7 @@ const MODEL_OPTIONS: ModelOption[] = [
   { id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
   { id: 'happy-wan-fal', label: 'HappyWan', provider: 'FAL / Higgsfield', supportsImage: true, supportsEndFrame: true },
   { id: 'happy-wan-prime-fal', label: 'HappyWan Prime', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
+  { id: 'kling-4.5-fal', label: 'Kling 4.5 Preview', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
   { id: 'hailuo-2.3-fal', label: 'MiniMax Hailuo 2.3 (FAL)', provider: 'FAL', supportsImage: true },
   { id: 'machgen-ltx-23-pro', label: 'LTX-2.3 Pro 1080p (MachGen, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
   { id: 'machgen-vidu-q3-turbo', label: 'Vidu Q3 Turbo (MachGen, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
@@ -372,6 +375,7 @@ const MODEL_ASPECT_RATIOS: Record<VideoModelId, AspectRatioOption[]> = {
   'minimax-h3-fal': ['16:9', '9:16', '1:1'],
   'happy-wan-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
   'happy-wan-prime-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
+  'kling-4.5-fal': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   'hailuo-2.3-fal': ['16:9'],
   'machgen-ltx-23-pro': ['16:9'],
   'machgen-vidu-q3-turbo': ['16:9', '9:16', '1:1', '4:3'],
@@ -428,6 +432,7 @@ const VIDEO_MODEL_PRICING: Partial<Record<VideoModelId, VideoModelPricing>> = {
   'minimax-h3-fal': { provider: 'fal', kind: 'video', model: 'minimax/h3/image-to-video' },
   'happy-wan-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-wan/image-to-video' },
   'happy-wan-prime-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-wan/prime/image-to-video' },
+  'kling-4.5-fal': { provider: 'fal', kind: 'video', model: 'kling/v4.5-preview/image-to-video' },
   'hailuo-2.3-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/minimax/hailuo-2.3/standard/image-to-video' },
   'machgen-ltx-23-pro': { provider: 'machgen', kind: 'video', model: 'LTX-2.3-Pro' },
   'machgen-vidu-q3-turbo': { provider: 'machgen', kind: 'video', model: 'Vidu-Q3-Turbo' },
@@ -475,6 +480,7 @@ const VIDEO_DURATION_OPTIONS: Record<VideoModelId, { supported: boolean; options
   'minimax-h3-fal': { supported: true, options: getFalVideoCatalogEntry('minimax-h3-fal')!.durations, fallback: 5 },
   'happy-wan-fal': { supported: true, options: getFalVideoCatalogEntry('happy-wan-fal')!.durations, fallback: 5 },
   'happy-wan-prime-fal': { supported: true, options: getFalVideoCatalogEntry('happy-wan-prime-fal')!.durations, fallback: 5 },
+  'kling-4.5-fal': { supported: true, options: getFalVideoCatalogEntry('kling-4.5-fal')!.durations, fallback: 5 },
   'hailuo-2.3-fal': { supported: true, options: getFalVideoCatalogEntry('hailuo-2.3-fal')!.durations, fallback: 6 },
   'machgen-ltx-23-pro': { supported: true, options: MACHGEN_VIDEO_MODELS['LTX-2.3-Pro'].durations, fallback: MACHGEN_VIDEO_MODELS['LTX-2.3-Pro'].durations[0] },
   'machgen-vidu-q3-turbo': { supported: true, options: MACHGEN_VIDEO_MODELS['Vidu-Q3-Turbo'].durations, fallback: MACHGEN_VIDEO_MODELS['Vidu-Q3-Turbo'].durations[0] },
@@ -849,7 +855,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       badges.push('Audio optional');
     }
     const machgenModel = MACHGEN_VIDEO_IDS[modelId];
-    if (modelId === 'happy-horse-t2v-fal' || modelId === 'happy-horse-i2v-fal' || modelId === 'happy-wan-fal' || modelId === 'happy-wan-prime-fal' || modelId === 'flux-3-t2v-fal' || modelId === 'flux-3-i2v-fal' || (machgenModel && MACHGEN_VIDEO_MODELS[machgenModel].audio)) {
+    if (modelId === 'happy-horse-t2v-fal' || modelId === 'happy-horse-i2v-fal' || modelId === 'happy-wan-fal' || modelId === 'happy-wan-prime-fal' || modelId === 'kling-4.5-fal' || modelId === 'flux-3-t2v-fal' || modelId === 'flux-3-i2v-fal' || (machgenModel && MACHGEN_VIDEO_MODELS[machgenModel].audio)) {
       badges.push('Native audio');
     }
     return badges;
@@ -868,6 +874,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (modelId === 'happy-wan-fal' || modelId === 'happy-wan-prime-fal') {
       const host = modelId === 'happy-wan-fal' ? ' Runs on fal.ai or Higgsfield (Settings → Higgsfield decides which).' : ' Runs on fal.ai.';
       return `HappyWan renders 2–45 s in one take with native audio and dialogue. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.${host}`;
+    }
+    if (modelId === 'kling-4.5-fal') {
+      return 'Kling 4.5 Preview on fal.ai: 3–45 s at 1080p with native audio. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.';
     }
     if (modelId === 'minimax-h3-fal' || modelId === 'hailuo-2.3-fal') {
       return modelId === 'hailuo-2.3-fal'
@@ -1515,6 +1524,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         case 'hailuo-2.3-fal':
         case 'happy-wan-fal':
         case 'happy-wan-prime-fal':
+        case 'kling-4.5-fal':
           // Catalog models (fal or Higgsfield); prompt expansion is off in the catalog entry.
           item = await generateCatalogVideo(resolvedModelId, shapedPrompt, {
             image: reference || undefined,

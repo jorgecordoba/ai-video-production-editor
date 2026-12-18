@@ -27,6 +27,7 @@ const RUNWAY_MODEL_TABLE = [
   { id: 'runway-seedance2-fast', api: 'seedance2_fast', hint: 'text or start frame, 4–15 s, audio, 480p/720p', durations: SEEDANCE2_DURATIONS, fallback: 5 },
   { id: 'runway-seedance2-mini', api: 'seedance2_mini', hint: 'text or start frame, 4–15 s, audio, 480p/720p; cheapest Seedance', durations: SEEDANCE2_DURATIONS, fallback: 5 },
   { id: 'runway-kling4', api: 'kling_4', hint: 'text or start frame, 3–30 s, audio', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
+  { id: 'runway-kling45', api: 'kling_4_5', hint: 'text or start frame (+ end frame), 3–45 s, 1080p, audio', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], fallback: 5 },
   { id: 'runway-kling4-flash', api: 'kling_4_flash', hint: 'text or start frame, 3–20 s, audio, 720p', durations: [3, 4, 5, 6, 8, 10, 12, 15, 20], fallback: 5 },
   { id: 'runway-kling3-standard', api: 'kling3.0_standard', hint: 'text or start frame, 3–15 s, 720p, optional audio', durations: KLING3_DURATIONS, fallback: 5 },
   { id: 'runway-kling3-pro', api: 'kling3.0_pro', hint: 'text or start frame, 3–15 s, 1080p, optional audio', durations: KLING3_DURATIONS, fallback: 5 },

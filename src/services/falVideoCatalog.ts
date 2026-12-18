@@ -56,6 +56,14 @@ export const FAL_VIDEO_CATALOG: FalVideoCatalogEntry[] = [
     audioField: { name: 'generate_audio', kind: 'boolean' }, supportsNegativePrompt: true, extra: { cfg_scale: 0.5 }, costPerSecond: 0.2, estimatedMs: 6 * 60 * 1000,
   },
   {
+    // fal's id says "preview"; fields from its schema of 2026-12-18. 480p is fal's draft mode (not offered).
+    id: 'kling-4.5-fal', label: 'Kling 4.5 Preview (FAL)', goodFor: 'Kling 4.5: up to 45 s at 1080p with native audio, start + end frame', badge: '🆕 45 s',
+    paths: { text: 'kling/v4.5-preview/text-to-video', image: 'kling/v4.5-preview/image-to-video' },
+    imageField: 'start_image_url', endField: 'end_image_url', aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], aspectOnlyForText: true,
+    resolutions: ['1080p'], defaultResolution: '1080p', durations: HAPPY_WAN_DURATIONS.filter((seconds) => seconds >= 3), defaultDuration: 5,
+    costPerSecond: 0.197, estimatedMs: 6 * 60 * 1000,
+  },
+  {
     id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)', goodFor: 'Hailuo 3: 2K/4K frontier model with start + end frame; understands [Push in]-style camera commands',
     paths: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
     imageField: 'image_url', endField: 'end_image_url', aspectRatios: ['16:9', '9:16', '1:1'], aspectOnlyForText: true,

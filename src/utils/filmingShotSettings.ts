@@ -5,6 +5,7 @@
  */
 
 import { isGeminiVeoModel } from './geminiVeo.ts';
+import { FAL_VIDEO_CATALOG } from '../services/falVideoCatalog.ts';
 import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
 import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
 
@@ -90,6 +91,8 @@ const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
 const END_FRAME_MODELS = new Set([
   'seedance-2.0-fal', 'seedance-2.5-i2v-fal', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2',
   ...RUNWAY_FILMING_MODEL_IDS.filter((model) => runwaySpec(model).endFrame),
+  // fal catalog models that send `endField` (Kling 4.5 Preview, HappyWan, MiniMax H3, WAN 3.0, Kling 3.0 Std…).
+  ...FAL_VIDEO_CATALOG.filter((entry) => entry.endField).map((entry) => entry.id),
 ]);
 
 /** Runway models that take keyframes OR references (Kling 4.0 and O3 take both, Gen-4.5 a start frame only). */

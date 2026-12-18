@@ -2791,3 +2791,16 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - prompt, review and request carry the line clip.
 
   QA MEDIUM: lines changed by editing the project file kept the old clip ticked. Fixed after QA with the effect (unit-tested path, not re-run in the app). The "about N s" estimate is a heuristic (15 characters a second).
+
+## 2026-12-18: #62 Kling 4.5 (Runway and fal)
+
+- **Done:**
+  - Runway spec refreshed (`scripts/update-runway-spec.mjs`); nothing the app sends broke (seedance2_5 deprecated 4K ratios are not used; mirelo dropped flac, which the app does not send).
+  - Runway `kling_4_5`: image_to_video with `auto_1080p` and positioned first/last frames; text_to_video with pixel ratios; 3–45 s; prompt up to 52000; no references, no audio field (native audio always on). New spec flag `endFrameNeedsPrompt` (the spec: "a last frame requires promptText"). Price 24.6 credits/s, 74 minimum.
+  - fal `kling-4.5-fal` (kling/v4.5-preview text/image-to-video): start/end frame, integer 3–45 s, 1080p, aspect ratio for text only, $0.197/s. In Filming (catalog) and Create → Video.
+  - Filming → Advanced no longer says the end frame is not sent for fal catalog models with `endField` (also fixes HappyWan, MiniMax H3, WAN 3.0, Kling 3.0 Std on fal).
+  - The 480p draft is not offered yet: #63 (created at the user's request, also covers generalising the draft flow).
+- **Review (Neon):** HIGH: last frame without prompt allowed (fixed); HIGH: fal model missing from Create → Video (fixed, also found by QA). MEDIUM: false "no end frame" note (fixed), hint promising an end frame alone (fixed). LOW: `FilmingVideoModel` union (fixed); Seedance 2.5 draft TTL/enhanceResolution stale (moved to #63). Pre-existing: Auto + Runway drops end frames in Filming (noted in handover). Sol unavailable (codex quota until 2026-12-19).
+- **Tests:** `npm test` 1993: 1989 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA, external requests blocked):** Runway t2v/i2v bodies, Filming with start + end frames (positioned promptImage, auto_1080p, "about 123 Runway credits"), fal image-to-video body (integer duration, no aspect_ratio) pass. The fal model was missing from Create → Video; fixed after QA (not re-run in the app).
+- **Sources:** Runway API docs (models, pricing, openapi.json), fal model pages (llms.txt) for Kling 4.5 Preview.

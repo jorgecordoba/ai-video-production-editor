@@ -634,6 +634,9 @@ type FilmingVideoModel =
     | 'ltx-2.5-pro-fal'
     | 'wan-3.0-fal'
     | 'wan-3.0-prime-fal'
+    | 'happy-wan-fal'
+    | 'happy-wan-prime-fal'
+    | 'kling-4.5-fal'
     | 'higgsfield-dop-lite'
     | 'magi-2'
     | RunwayVideoModelId;

@@ -3,12 +3,13 @@
  * one shape per model. Pure: no fetch, no storage, so it can be unit tested.
  *
  * Field names, limits and enums follow https://docs.dev.runwayml.com/openapi.json as read on
- * 2026-12-08 (the 2026-12-13 additions: the vendored spec of 2026-12-09). Re-check the spec when
+ * 2026-12-08 (the 2026-12-13 additions: the vendored spec of 2026-12-09; Kling 4.5: the spec of
+ * 2026-12-18). Re-check the spec when
  * Runway changes a model.
  */
 
 export type RunwayVideoModel =
-  | 'gen4.5' | 'seedance2_5' | 'kling_4' | 'hailuo3' | 'wan3' | 'wan3_prime'
+  | 'gen4.5' | 'seedance2_5' | 'kling_4' | 'kling_4_5' | 'hailuo3' | 'wan3' | 'wan3_prime'
   | 'gemini_omni_flash_1.2'
   | 'kling_4_flash' | 'kling3.0_standard' | 'kling3.0_pro' | 'kling3.0_4k'
   | 'klingO3_standard' | 'klingO3_pro' | 'klingO3_4k' | 'kling2.5_turbo_pro'
@@ -58,6 +59,8 @@ export type RunwayVideoSpec = {
    * position `first`", 2026-12-14, #28), so no model has it.
    */
   endOnly?: boolean;
+  /** A last frame needs a prompt even though a start frame alone does not (Kling 4.5). */
+  endFrameNeedsPrompt?: boolean;
   /** Reference images (cast, location, props). 0 = not supported. */
   maxReferences: number;
   /** Kling 4.0 counts frames and references together against maxReferences. */
@@ -94,6 +97,13 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     duration: { min: 3, max: 30 }, resolutions: ['720p', '1080p', '4k'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, referencesIncludeFrames: true, framesWithReferences: true, audio: 'always',
     hdrResolutions: ['1080p', '4k'],
+  },
+  // Spec of 2026-12-18: start and/or end frame (no reference images), 3–45 s, 1080p, native audio
+  // always on. Its 480p draft and enhancement are not offered yet (the draft flow is Seedance's).
+  kling_4_5: {
+    label: 'Runway Kling 4.5', promptMax: 52000, promptOptionalWithImage: true,
+    duration: { min: 3, max: 45 }, resolutions: ['1080p'], defaultResolution: '1080p',
+    endFrame: true, endFrameNeedsPrompt: true, maxReferences: 0, framesWithReferences: false, audio: 'always',
   },
   hailuo3: {
     label: 'Runway MiniMax H3', promptMax: 6000, promptOptionalWithImage: false,
@@ -384,6 +394,7 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   const endOnly = Boolean(input.endImage) && !hasStart;
   if (prompt.length > spec.promptMax) throw new Error(`${label} prompts are limited to ${spec.promptMax} characters.`);
   if (!prompt && !((hasStart || (endOnly && spec.endOnly)) && spec.promptOptionalWithImage)) throw new Error(`${label} needs a prompt.`);
+  if (!prompt && input.endImage && spec.endFrameNeedsPrompt) throw new Error(`${label} needs a prompt to use an end frame.`);
   if (prompt && spec.promptMin && prompt.length < spec.promptMin) throw new Error(`${label} prompts need at least ${spec.promptMin} characters.`);
 
   if (!Number.isInteger(input.duration) || input.duration < spec.duration.min || input.duration > spec.duration.max) {
@@ -455,6 +466,10 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
       // image_to_video only takes quality tiers; the video keeps the first frame's framing.
       body.ratio = start ? `auto_${resolution}` : pixelRatio(KLING_PIXELS, resolution, input.aspect);
       if (input.hdr) body.hdr = true;
+      break;
+    case 'kling_4_5':
+      // image_to_video only takes quality tiers: the video keeps the frames' aspect ratio.
+      body.ratio = promptImage ? `auto_${resolution}` : pixelRatio(KLING_PIXELS, resolution, input.aspect);
       break;
     case 'hailuo3':
       body.resolution = resolution;
