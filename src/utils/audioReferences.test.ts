@@ -104,3 +104,12 @@ test('voice samples are safe to reuse and describe (#59 review)', async () => {
   const long = [{ id: 'a', url: 'data:audio/mpeg;base64,AA', label: 'A', durationSecs: 20, source: 'upload' as const }];
   assert.doesNotMatch(Object.values(planShotAudioReferences(long, 'seedance-2.0-omni-fal', 'keyframes', 1).notSent)[0], /Runway/);
 });
+
+test("a character's line from the script is described as their dialogue (#59 follow-up)", async () => {
+  const { buildReferenceAudioLine, textFingerprint } = await import('./audioReferences.ts');
+  assert.equal(buildReferenceAudioLine([{ source: 'voiceover', character: 'Ivo' }, { source: 'voice', character: 'Mara' }, { source: 'voiceover' }]),
+    "REFERENCE AUDIO: Audio 1 = Ivo's line from the script, in Ivo's voice (Ivo says exactly these words, lip-synced); Audio 2 = Mara's voice (use this voice whenever Mara speaks); Audio 3 = the shot's voiceover.");
+  assert.equal(textFingerprint('Hola, soy Ivo.'), textFingerprint('Hola, soy Ivo.'));
+  assert.notEqual(textFingerprint('Hola, soy Ivo.'), textFingerprint('Hola, soy Ivo!'));
+  assert.ok(textFingerprint('x'.repeat(5000)).length < 20, 'short key for long lines');
+});

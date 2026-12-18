@@ -19,7 +19,13 @@ type Props = {
    * Cast members with a Concept voice (#59): "Add Mara's voice" asks the caller for a sample (an
    * existing one, or one it may pay for after asking); null = nothing to add.
    */
-  castVoices?: Array<{ character: string; voiceKey: string; pick: () => Promise<{ url: string; label: string } | null> }>;
+  castVoices?: Array<{
+    character: string;
+    voiceKey: string;
+    pick: () => Promise<{ url: string; label: string } | null>;
+    /** The character's own lines in the shot's script, spoken with their voice (a voiceover clip). */
+    line?: { voiceKey: string; pick: () => Promise<{ url: string; label: string } | null> };
+  }>;
   /** A Send checkbox per clip (Filming); without it a clip is sent or removed. */
   sendToggle?: boolean;
   testIdPrefix: string;
@@ -106,7 +112,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
     <div className="space-y-2" data-testid={`${testIdPrefix}`}>
       <p className="text-[11px] text-gray-500">
         Reference audio: voice, dialogue or sound for the video to follow, sent as audio references to the models that take it (Runway in References mode, Seedance Omni).
-        {castVoices?.length ? " A character's voice sample tells the model how that character sounds; it is not placed in the video, and it is cut to its first 6 s." : ''}
+        {castVoices?.length ? " A character's voice sample tells the model how that character sounds (cut to its first 6 s; not the dialogue). A character's line from the script is their dialogue in this shot, spoken with their voice, for the video to lip-sync." : ''}
         {limitText ? ` ${limitText}` : ''}
       </p>
       {clips.length > 0 && (
@@ -120,7 +126,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
                     <input type="checkbox" checked={clip.enabled !== false} aria-label={`Send ${clip.label}`}
                       onChange={(event) => update(clip.id, { enabled: event.target.checked })} />
                   )}
-                  <span className="shrink-0 whitespace-nowrap rounded bg-gray-700 px-1 text-[9px] uppercase tracking-wide text-gray-300" data-testid={`${testIdPrefix}.kind`}>{AUDIO_KIND_LABEL[clip.source] || 'Audio'}</span>
+                  <span className="shrink-0 whitespace-nowrap rounded bg-gray-700 px-1 text-[9px] uppercase tracking-wide text-gray-300" data-testid={`${testIdPrefix}.kind`}>{clip.source === 'voiceover' && clip.character ? 'Script line' : AUDIO_KIND_LABEL[clip.source] || 'Audio'}</span>
                   <span className="min-w-0 flex-1 truncate text-gray-200" title={clip.label}>{clip.label}</span>
                   <span className="text-[10px] text-gray-400">{formatClipLength(clip.durationSecs)}</span>
                   <button type="button" className="text-[10px] text-red-300 hover:text-red-200" aria-label={`Remove ${clip.label}`}
@@ -156,24 +162,32 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
           <button type="button" disabled={adding} onClick={() => void add(voiceover.url, voiceover.label, 'voiceover')} data-testid={`${testIdPrefix}.voiceover`}
             className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50">Add the shot's voiceover</button>
         )}
-        {(castVoices || []).filter((voice) => !clips.some((clip) => clip.character === voice.character && clip.voiceKey === voice.voiceKey)).map((voice) => (
-          <button key={voice.character} type="button" disabled={adding} data-testid={`${testIdPrefix}.cast-voice`}
+        {(castVoices || []).flatMap((voice) => [
+          ...(voice.line && !clips.some((clip) => clip.character === voice.character && clip.voiceKey === voice.line!.voiceKey)
+            ? [{ key: `${voice.character}-line`, text: `Add ${voice.character}'s line from the script`, testId: `${testIdPrefix}.cast-line`, voiceKey: voice.line.voiceKey, pick: voice.line.pick, source: 'voiceover' as const, voice }]
+            : []),
+          // Once the character's own line is listed (ticked), a separate voice sample would only use up the audio limit.
+          ...(!clips.some((clip) => clip.character === voice.character && (clip.voiceKey === voice.voiceKey || (clip.source === 'voiceover' && clip.enabled !== false)))
+            ? [{ key: `${voice.character}-voice`, text: `Add ${voice.character}'s voice sample`, testId: `${testIdPrefix}.cast-voice`, voiceKey: voice.voiceKey, pick: voice.pick, source: 'voice' as const, voice }]
+            : []),
+        ]).map((entry) => (
+          <button key={entry.key} type="button" disabled={adding} data-testid={entry.testId}
             className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50"
             onClick={async () => {
               setAdding(true);
               setError(null);
               let picked: { url: string; label: string } | null = null;
               try {
-                picked = await voice.pick();
+                picked = await entry.pick();
               } catch (problem) {
-                if (mounted.current) setError(`No voice sample for ${voice.character}: ${problem instanceof Error ? problem.message : String(problem)}`);
+                if (mounted.current) setError(`Nothing added for ${entry.voice.character}: ${problem instanceof Error ? problem.message : String(problem)}`);
               }
               // Stays busy until the clip is in the list, so a second click can't start another paid call.
-              if (picked && mounted.current) await add(picked.url, picked.label, 'voice', { character: voice.character, voiceKey: voice.voiceKey });
+              if (picked && mounted.current) await add(picked.url, picked.label, entry.source, { character: entry.voice.character, voiceKey: entry.voiceKey });
               if (mounted.current) setAdding(false);
-            }}>Add {voice.character}'s voice sample</button>
+            }}>{entry.text}</button>
         ))}
-        {adding && <span className="text-[10px] text-gray-400">Reading length…</span>}
+        {adding && <span className="text-[10px] text-gray-400">Working…</span>}
       </div>
       {error && <p className="text-[10px] text-amber-300" role="status">{error}</p>}
     </div>

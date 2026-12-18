@@ -162,3 +162,39 @@ test('castForPassages: names in capitals in action lines; an ambiguous cue names
 test('castForPassages: a Concept name stored in capitals still matches its action line', () => {
   assert.deepEqual(castForPassages([], [], [{ text: 'HAL opens the door.' }], [{ name: 'HAL', type: 'character' }]), ['HAL']);
 });
+
+test("linesSpokenBy: only the dialogue cued to exactly that character, without parentheticals (#59 follow-up)", async () => {
+  const { linesSpokenBy } = await import('./shotCast.ts');
+  const ivo = { name: 'Ivo Petrov', type: 'character' as const };
+  const mara = { name: 'Mara', type: 'character' as const };
+  const refs = [ivo, mara];
+  const passages = [
+    { text: 'Ivo enters the hangar.' },
+    { text: '(quietly) No puedo quedarme.', speaker: 'IVO' },
+    { text: 'Then go.', speaker: 'MARA' },
+    { text: 'Lo sé.', speaker: 'Ivo Petrov (V.O.)' },
+  ];
+  assert.equal(linesSpokenBy(passages, refs, ivo), 'No puedo quedarme. Lo sé.');
+  assert.equal(linesSpokenBy(passages, refs, mara), 'Then go.');
+  assert.equal(linesSpokenBy([{ text: 'Ivo talks about Mara.' }], refs, mara), '', 'a name in action is not a line');
+  assert.equal(linesSpokenBy(undefined, refs, ivo), '');
+});
+
+test('a recorded script line is unticked and marked outdated when the lines change (#59 follow-up)', async () => {
+  const { withPassages } = await import('./scriptPassages.ts');
+  const { lineKeyPart } = await import('./shotCast.ts');
+  const ivo = { id: 'ivo', name: 'Ivo', type: 'character' as const };
+  const refs = [ivo] as never[];
+  const before = [{ text: 'I will stay.', speaker: 'IVO' }];
+  const clip = { id: 'c', url: 'data:audio/wav;base64,AA', label: "Ivo's line from the script", durationSecs: 2, source: 'voiceover' as const, character: 'Ivo', voiceKey: JSON.stringify([lineKeyPart('I will stay.'), 'runway']) };
+  const voice = { id: 'v', url: 'data:audio/wav;base64,BB', label: "Ivo's voice sample", durationSecs: 6, source: 'voice' as const, character: 'Ivo', voiceKey: '["voice-sample"]' };
+  const shot = { scriptPassages: before, filmingAudioReferences: [clip, voice] };
+  const same = withPassages(shot as never, [...before, { text: 'He leaves.' }], refs) as typeof shot;
+  assert.equal(same.filmingAudioReferences[0].enabled, undefined, 'same words: kept as is');
+  const changed = withPassages(shot as never, [{ text: 'I have to leave now.', speaker: 'IVO' }], refs) as typeof shot;
+  assert.equal(changed.filmingAudioReferences[0].enabled, false);
+  assert.match(changed.filmingAudioReferences[0].label, /^Outdated/);
+  assert.deepEqual(changed.filmingAudioReferences[1], voice, 'voice samples are not touched');
+  const silent = withPassages(shot as never, [{ text: 'Ivo leaves.' }], refs) as typeof shot;
+  assert.equal(silent.filmingAudioReferences[0].enabled, false, 'no longer speaks');
+});

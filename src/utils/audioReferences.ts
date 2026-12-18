@@ -108,6 +108,9 @@ export const filmingModelTakesAudio = (filmingModel: string) =>
 const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character'>): string => {
   const name = clip.source === 'voice' && clip.character ? safeSpeakerName(clip.character) : '';
   if (name) return `${name}'s voice (use this voice whenever ${name} speaks)`;
+  // A character's own line from the script, spoken in their voice: the dialogue itself.
+  const speaker = clip.source === 'voiceover' && clip.character ? safeSpeakerName(clip.character) : '';
+  if (speaker) return `${speaker}'s line from the script, in ${speaker}'s voice (${speaker} says exactly these words, lip-synced)`;
   if (clip.source === 'voiceover') return "the shot's voiceover";
   return 'reference audio';
 };
@@ -252,3 +255,5 @@ export const audioUrlAsData = async (url: string, fetcher: typeof fetch = fetch,
   for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
   return `data:${mime};base64,${btoa(binary)}`;
 };
+
+export { textFingerprint } from './shotCast.ts';

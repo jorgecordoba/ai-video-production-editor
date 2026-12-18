@@ -31,7 +31,7 @@ import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, image
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { castFitsShot, castForPassages, castNamesMatch, findCharacterReference, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
+import { castFitsShot, castForPassages, castNamesMatch, findCharacterReference, lineKeyPart, linesSpokenBy, outdatedLineClipsUnticked, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
 import { deleteShots, isShotWorking, encodeInsertPosition, archiveShotMedia, referenceMediaUrls, pendingTasksWarning, shotDeletionItem, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -78,7 +78,7 @@ import {
     transcribeVideo,
 } from '../services/geminiService';
 import { cachedPresetSample, generatePresetSample, hasVoiceProviderKey, listVoices, speakWithVoice } from '../services/characterVoiceService';
-import { characterVoicePatch, DEFAULT_RUNWAY_TTS_MODEL, describeVoice, estimateRunwaySpeechCredits, presetSampleLine, resolveCharacterVoice, voiceTestKey, type CharacterVoice } from '../utils/characterVoice';
+import { characterVoicePatch, DEFAULT_RUNWAY_TTS_MODEL, describeVoice, RUNWAY_TTS_MODELS, estimateRunwaySpeechCredits, presetSampleLine, resolveCharacterVoice, voiceTestKey, type CharacterVoice } from '../utils/characterVoice';
 import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
@@ -14252,6 +14252,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         .filter((item) => item.type === 'audio' && item.url && isOfferableLibraryAudioUrl(item.url, 'current', projectPath))
         .map((item) => ({ id: item.id, name: item.name, url: item.url })), [mediaItems, projectPath]);
     /** Voice samples paid for in this session, by character and voice (#59). */
+    // A recorded script line whose words the shot no longer has (lines edited anywhere: Storyboard, an
+    // agent, the project file) is unticked and marked outdated, never sent as the character's line (#59).
+    useEffect(() => {
+        const stale = (shot: ShotPrompt) => (shot.filmingAudioReferences || []).some((clip, index) =>
+            clip.enabled !== false && outdatedLineClipsUnticked([clip], shot.scriptPassages || [], references)?.[0] !== (shot.filmingAudioReferences || [])[index]);
+        if (!shotPrompts.some(stale)) return;
+        (updateShotsWithoutHistory ?? setShotPrompts)((prev) => prev.map((shot) => (stale(shot)
+            ? { ...shot, filmingAudioReferences: outdatedLineClipsUnticked(shot.filmingAudioReferences, shot.scriptPassages || [], references) }
+            : shot)));
+    }, [shotPrompts, references]);
     const paidVoiceSamplesRef = useRef(new Map<string, { url: string; label: string }>());
     useEffect(() => { paidVoiceSamplesRef.current = new Map<string, { url: string; label: string }>(); }, [isProjectSessionCurrent]);
     /**
@@ -14324,7 +14334,49 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         paidVoiceSamplesRef.current.set(sessionKey, result);
         return result;
     };
-    /** The shot's cast members whose Concept character has its own voice (cast rule #23). */
+    /**
+     * A character's own lines in the shot's script, spoken with their Concept voice (#59): the dialogue
+     * itself, in the script's language. Reused when this project already has it; otherwise a paid
+     * text-to-speech call, only after a confirm with the text and cost. Not cut (it is the dialogue).
+     */
+    const pickCastLine = async (character: string, voice: CharacterVoice, text: string, key: string): Promise<{ url: string; label: string } | null> => {
+        const sessionIsCurrent = conceptSessionGuard();
+        const stillHere = () => {
+            if (!sessionIsCurrent()) throw new Error('another project was opened.');
+        };
+        if (!isSafeVoiceForSample(voice)) throw new Error('this voice is not set up correctly; pick it again in Concept.');
+        const name = safeSpeakerName(character);
+        const reused = latestShotsRef.current.flatMap((entry) => entry.filmingAudioReferences || [])
+            .find((clip) => clip.source === 'voiceover' && clip.enabled !== false && clip.character === character && clip.voiceKey === key && isOfferableLibraryAudioUrl(clip.url, 'recent', projectPath));
+        if (reused) return { url: reused.url, label: reused.label };
+        const sessionKey = `${projectPath || ''}\u0000${character}\u0000${key}`;
+        const paidEarlier = paidVoiceSamplesRef.current.get(sessionKey);
+        if (paidEarlier) return paidEarlier;
+        const providerName = voice.provider === 'runway' ? 'Runway' : 'ElevenLabs';
+        if (!hasVoiceProviderKey(voice.provider)) throw new Error(`no ${providerName} key to speak it.`);
+        const cost = voice.provider === 'runway'
+            ? `about ${estimateRunwaySpeechCredits(text, voice.modelId)} Runway credit(s)`
+            : `${text.length} ElevenLabs characters`;
+        // A Runway model's text limit is checked before asking to pay, not after.
+        const limit = voice.provider === 'runway' ? (RUNWAY_TTS_MODELS.find((model) => model.id === voice.modelId) || RUNWAY_TTS_MODELS[0]).maxChars : undefined;
+        if (limit && text.length > limit) throw new Error(`the line has ${text.length} characters; this voice's model speaks at most ${limit}. Shorten the line or pick another model in Concept.`);
+        // About 15 characters a second: a long line may not fit the model's audio limit (shown before paying).
+        const seconds = Math.max(1, Math.round(text.length / 15));
+        if (!window.confirm(`Speak ${name}'s line from the script with ${name}'s voice (${safeSpeakerName(describeVoice(voice))})? It is a paid text-to-speech call (${cost}), about ${seconds} s of audio:\n\n"${text}"`)) return null;
+        stillHere();
+        const item = await speakWithVoice(text, voice, { projectPath, label: `Line: ${name}` });
+        stillHere();
+        // A file outside the project or a provider link (it expires) is copied in as data, within Runway's clip size.
+        const url = isOfferableLibraryAudioUrl(item.url, 'recent', projectPath) ? item.url
+            : (item.url.startsWith('file:') || isPublicHttpsUrl(item.url)) ? await audioUrlAsData(item.url, fetch, AUDIO_REFERENCE_MAX_BYTES)
+            : (() => { throw new Error('the spoken line came back at an address that cannot be used.'); })();
+        stillHere();
+        const words = text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
+        const result = { url, label: `${name}'s line from the script: "${cleanAudioLabel(words)}" · ${providerName} text-to-speech` };
+        paidVoiceSamplesRef.current.set(sessionKey, result);
+        return result;
+    };
+    /** The shot's cast members whose Concept character has its own voice (cast rule #23), with their lines if they speak. */
     const castVoicesFor = (shot: ShotPrompt) => (shot.characters || []).flatMap((name) => {
         const ref = findCharacterReference(references, name);
         const voice = ref ? resolveCharacterVoice(ref) : undefined;
@@ -14332,7 +14384,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const key = voiceTestKey('voice-sample', voice);
         // The name as the list stores it, so the button and reuse match the saved clip.
         const character = cleanAudioLabel(ref.name).slice(0, 100);
-        return [{ character, voiceKey: key, pick: () => pickCastVoiceSample(character, voice, key) }];
+        const text = linesSpokenBy(shot.scriptPassages, references, ref).slice(0, 2000);
+        // The text's fingerprint, not the text: keys stay short in the project file.
+        const lineKey = text ? voiceTestKey(lineKeyPart(text), voice) : '';
+        return [{
+            character,
+            voiceKey: key,
+            pick: () => pickCastVoiceSample(character, voice, key),
+            ...(text ? { line: { voiceKey: lineKey, pick: () => pickCastLine(character, voice, text, lineKey) } } : {}),
+        }];
     }).filter((entry, index, all) => all.findIndex((other) => other.character === entry.character) === index);
     const filmingLibraryImages = useMemo(() => {
         const list: Array<{ url: string; label: string; group: string }> = [];

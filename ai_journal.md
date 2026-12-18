@@ -2770,3 +2770,24 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 
   LOW: the cut WAV comes out at the decoder's 44.1 kHz (about 0.5 MB). QA ran before the Neon fixes.
 - **Note:** the 106 s clip already in the user's shot stays until it is removed and added again.
+
+## 2026-12-18: #59 follow-up: a character's script line as a voiceover clip
+
+- **User's request:** use the shot's script text for voiceovers. The user also asked whether a generic English 6 s sample works for other text or languages. Answer given: the spec only says "additional context"; timbre usually carries, while accent or quality may not; Grok's audio "drives the output". Not verifiable without a paid run.
+- **Done:**
+  - "Add X's line from the script" for cast members with dialogue in `scriptPassages` (`linesSpokenBy`; parentheticals dropped). It speaks the exact words with their voice after a confirm (text, cost, about N s; the TTS model's character limit is checked before).
+  - The result is a 'voiceover' clip with the character and a short key (`lineKeyPart`, FNV fingerprint), labelled with a snippet of the words and badged "Script line".
+  - Prompt: "X's line from the script, in X's voice (X says exactly these words, lip-synced)".
+  - A line clip whose words the shot no longer has is unticked and marked "Outdated", in `withPassages` and by an effect for other paths (project file, agents).
+  - Reuse only of ticked clips of the same text and voice.
+  - New issues: #61 (Seedance 2.6 on Runway), #62 (Kling 4.5).
+- **Review (Neon):** HIGH: stale line clip kept and sent after the lines changed (fixed). MEDIUMs: reuse of unticked clips, the provider link not copied in, the size cap, unclear badge, sample and line both using up the limit (fixed). LOWs: the character limit checked only after the confirm, busy text (fixed). Round 2: none.
+- **Tests:** `npm test` 1989: 1985 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA, Runway TTS mocked):**
+  - buttons only for speakers;
+  - confirm without parentheticals, Cancel makes no request;
+  - OK makes exactly one TTS request with the exact text;
+  - reuse in a second shot makes no request;
+  - prompt, review and request carry the line clip.
+
+  QA MEDIUM: lines changed by editing the project file kept the old clip ticked. Fixed after QA with the effect (unit-tested path, not re-run in the app). The "about N s" estimate is a heuristic (15 characters a second).

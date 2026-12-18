@@ -237,3 +237,50 @@ export const castForPassages = (
   }
   return [...kept, ...added];
 };
+
+/**
+ * What a character says in the shot's script lines, in order (#59): the dialogue whose cue points at
+ * exactly this character. Parentheticals ("(whispering)") are not spoken. Empty when they have no line.
+ */
+export const linesSpokenBy = <T extends NamedReference>(
+  passages: Array<{ text: string; speaker?: string }> | undefined,
+  references: T[],
+  character: T,
+): string => (passages || [])
+  .filter((passage) => {
+    const speakers = passage.speaker?.trim() ? findCharacterReferences(references, passage.speaker) : [];
+    return speakers.length === 1 && speakers[0] === character;
+  })
+  .map((passage) => passage.text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim())
+  .filter(Boolean)
+  .join(' ');
+
+/** A short, stable fingerprint of a text (FNV-1a), for keys that must stay small in project files. */
+export const textFingerprint = (text: string) => {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return `${text.length}-${hash.toString(36)}`;
+};
+
+/** The part of a script-line clip's voiceKey that names its words (#59): `line:<fingerprint>`. */
+export const lineKeyPart = (text: string) => `line:${textFingerprint(text)}`;
+
+/**
+ * Script-line clips whose character no longer says those words in `passages` (or no longer speaks)
+ * are unticked and marked outdated (#59): the model is told they are exactly the character's line.
+ */
+export const outdatedLineClipsUnticked = <C extends { source: string; character?: string; voiceKey?: string; enabled?: boolean; label: string }, R extends NamedReference>(
+  clips: C[] | undefined,
+  passages: Array<{ text: string; speaker?: string }>,
+  references: R[],
+): C[] | undefined => clips?.map((clip) => {
+  if (clip.source !== 'voiceover' || !clip.character || !clip.voiceKey?.includes('"line:')) return clip;
+  const character = findCharacterReference(references, clip.character);
+  const text = character ? linesSpokenBy(passages, references, character).slice(0, 2000) : '';
+  if (text && clip.voiceKey.includes(`"${lineKeyPart(text)}"`)) return clip;
+  const label = clip.label.startsWith('Outdated') ? clip.label : `Outdated (the script lines changed) · ${clip.label}`.slice(0, 200);
+  return { ...clip, enabled: false, label };
+});

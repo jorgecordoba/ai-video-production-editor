@@ -1,5 +1,6 @@
 import type { ReferenceItem, ScriptPassage, ShotPrompt } from '../types';
 import { isSceneHeading } from './directorScenes.ts';
+import { outdatedLineClipsUnticked } from './shotCast.ts';
 
 /**
  * Which part of its scene each shot covers (#45). A scene is read as units: a sentence of action or a
@@ -200,7 +201,11 @@ const voiceOf = (line: { speaker: string } | null, references: ReferenceItem[]) 
  * A shot with its passages. Its spoken line and voice follow them while the user has not written another
  * text or picked another voice. A recording of the old line is taken off the shot; its file stays in the library.
  */
-export const withPassages = <T extends Pick<ShotPrompt, 'voiceoverText' | 'voiceCharacterId' | 'voiceoverUrl' | 'scriptPassages'>>(shot: T, passages: ScriptPassage[], references: ReferenceItem[] = []): T => {
+export const withPassages = <T extends Pick<ShotPrompt, 'voiceoverText' | 'voiceCharacterId' | 'voiceoverUrl' | 'scriptPassages'> & Partial<Pick<ShotPrompt, 'filmingAudioReferences'>>>(input: T, passages: ScriptPassage[], references: ReferenceItem[] = []): T => {
+    // A character's recorded line from the script that no longer matches is unticked and marked outdated (#59).
+    const shot = input.filmingAudioReferences?.length
+        ? { ...input, filmingAudioReferences: outdatedLineClipsUnticked(input.filmingAudioReferences, passages, references) }
+        : input;
     const line = spokenLine(passages);
     const before = spokenLine(shot.scriptPassages);
     const current = shot.voiceoverText?.trim() || '';
