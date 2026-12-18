@@ -2749,3 +2749,24 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
   - the cast comes from `shot.characters` only (rule #23), not from text matches;
   - Runway presets with a custom model or settings use the default-model sample;
   - QA LOW: a duplicate-key React warning in the sidebar after a reload (not looked into).
+
+## 2026-12-18: #59 follow-up: voice samples cut to 6 s, origin and kind shown
+
+- **User's report:** "Add Ivo's voice" added a 106 s clip from an unknown source, which HappyWan refused (the app's "2–45 s" message read like "2 s"). The row did not say whether it was a voiceover or reference audio.
+- **Cause:** Ivo has a Runway custom voice, and `GET /v1/voices` gives its whole source recording as `previewUrl`.
+- **Done:**
+  - Samples are cut to their first 6 s (`trimVoiceSample`: mono WAV, short fade; sources read up to 50 MB, and the result must fit Runway's 3.9 MB).
+  - Older uncut samples are not reused.
+  - The label says where the sample came from and whether it was cut ("Ivo's voice sample · Runway's preview of the voice, first 6 s of 106 s").
+  - Each row has a kind badge, the button reads "Add X's voice sample", and the intro explains what a voice sample is.
+  - Limits now read "between 2 and 45 seconds".
+- **Review (Neon):** HIGH: a preview over 3.9 MB was dropped before cutting, which led to the paid confirm (fixed). MEDIUMs: reuse of old long clips, intro text shown where no cutting happens, mixing the whole recording (fixed). LOWs: label rounding, fade on uncut clips, badge wrapping (fixed).
+- **Tests:** `npm test` 1986: 1982 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA):** 5/5 pass with a mocked Runway custom voice:
+  - a 40 s preview becomes a 6 s WAV with the origin label and the "Voice sample" badge, with no confirm;
+  - HappyWan accepts it, and the aborted request carries a 6.00 s WAV;
+  - a 3 s preview is kept uncut;
+  - the Voiceover and Upload badges show.
+
+  LOW: the cut WAV comes out at the decoder's 44.1 kHz (about 0.5 MB). QA ran before the Neon fixes.
+- **Note:** the 106 s clip already in the user's shot stays until it is removed and added again.

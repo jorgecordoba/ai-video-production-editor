@@ -324,7 +324,7 @@ export const runwayAudioProblem = (
     const name = clip.label || `Audio ${index + 1}`;
     if (!Number.isFinite(clip.durationSecs) || clip.durationSecs <= 0) return `The length of ${name} is unknown, so its limits can't be checked.`;
     if (rules.clipSeconds && (clip.durationSecs < rules.clipSeconds.min || clip.durationSecs > rules.clipSeconds.max)) {
-      return `${spec.label} takes audio clips of ${rules.clipSeconds.min}–${rules.clipSeconds.max} s; ${name} is ${seconds(clip.durationSecs)}.`;
+      return `${spec.label} takes audio clips between ${rules.clipSeconds.min} and ${rules.clipSeconds.max} seconds long; ${name} is ${seconds(clip.durationSecs)}.`;
     }
     total += clip.durationSecs;
   }

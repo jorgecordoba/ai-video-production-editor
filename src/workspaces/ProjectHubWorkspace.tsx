@@ -176,7 +176,8 @@ import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
-import { audioReferencePayloads, audioUrlAsData, buildReferenceAudioLine, cleanAudioLabel, isPublicHttpsUrl, isSafeVoiceForSample, safeSpeakerName, filmingModelTakesAudio, formatClipLength, planShotAudioReferences, type AudioReference } from '../utils/audioReferences';
+import { trimVoiceSample, VOICE_SAMPLE_MAX_SECONDS, VOICE_SOURCE_MAX_BYTES } from '../utils/audioTrim';
+import { AUDIO_REFERENCE_MAX_BYTES, audioReferencePayloads, audioUrlAsData, buildReferenceAudioLine, cleanAudioLabel, isPublicHttpsUrl, isSafeVoiceForSample, safeSpeakerName, filmingModelTakesAudio, formatClipLength, planShotAudioReferences, type AudioReference } from '../utils/audioReferences';
 import { addPassages, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, findPassage, samePassageList, withPassages } from '../utils/scriptPassages';
 import { SyncDialog } from '../components/storyboard/SyncDialog';
 import { compareScene, openSyncItems, outOfSync, replaceSceneText, type SyncPlan } from '../utils/scriptSync';
@@ -14251,14 +14252,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         .filter((item) => item.type === 'audio' && item.url && isOfferableLibraryAudioUrl(item.url, 'current', projectPath))
         .map((item) => ({ id: item.id, name: item.name, url: item.url })), [mediaItems, projectPath]);
     /** Voice samples paid for in this session, by character and voice (#59). */
-    const paidVoiceSamplesRef = useRef(new Map<string, string>());
-    useEffect(() => { paidVoiceSamplesRef.current = new Map<string, string>(); }, [isProjectSessionCurrent]);
+    const paidVoiceSamplesRef = useRef(new Map<string, { url: string; label: string }>());
+    useEffect(() => { paidVoiceSamplesRef.current = new Map<string, { url: string; label: string }>(); }, [isProjectSessionCurrent]);
     /**
      * A sample of a cast member's Concept voice for reference audio (#59), never paid silently: a sample
      * another shot already has, a saved Runway preset sample, the provider's free preview, or (only after
      * asking) a short paid line spoken with that voice.
      */
-    const pickCastVoiceSample = async (character: string, voice: CharacterVoice, key: string): Promise<string | null> => {
+    const pickCastVoiceSample = async (character: string, voice: CharacterVoice, key: string): Promise<{ url: string; label: string } | null> => {
         const sessionIsCurrent = conceptSessionGuard();
         const stillHere = () => {
             if (!sessionIsCurrent()) throw new Error('another project was opened.');
@@ -14269,27 +14270,43 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const usable = (url: string | undefined): url is string => Boolean(url) && isOfferableLibraryAudioUrl(url as string, 'recent', projectPath);
         // Only a ticked voice sample of this same character and voice counts (not any clip carrying the key).
         const reused = latestShotsRef.current.flatMap((entry) => entry.filmingAudioReferences || [])
-            .find((clip) => clip.source === 'voice' && clip.enabled !== false && clip.character === character && clip.voiceKey === key && usable(clip.url));
-        if (reused) return reused.url;
+            .find((clip) => clip.source === 'voice' && clip.enabled !== false && clip.character === character && clip.voiceKey === key && usable(clip.url)
+                // An older uncut sample (before samples were cut) is not copied again.
+                && Number.isFinite(clip.durationSecs) && clip.durationSecs <= VOICE_SAMPLE_MAX_SECONDS + 0.05);
+        if (reused) return { url: reused.url, label: reused.label };
         const sessionKey = `${projectPath || ''}\u0000${character}\u0000${key}`;
         const paidEarlier = paidVoiceSamplesRef.current.get(sessionKey);
         if (paidEarlier) return paidEarlier;
+        const providerName = voice.provider === 'runway' ? 'Runway' : 'ElevenLabs';
+        // A custom voice's "preview" can be the whole recording it was made from (minutes): only the
+        // first seconds go, and the label says where the sample came from and that it was cut.
+        const sample = async (url: string, origin: string) => {
+            const trimmed = await trimVoiceSample(url).catch(() => ({ url, trimmedFrom: undefined }));
+            stillHere();
+            // What is sent must still fit Runway's size for an audio clip.
+            if (Math.floor((trimmed.url.length - trimmed.url.indexOf(',') - 1) * 3 / 4) > AUDIO_REFERENCE_MAX_BYTES) {
+                throw new Error(`the ${origin} could not be cut to a short sample.`);
+            }
+            const cut = trimmed.trimmedFrom ? `, first ${VOICE_SAMPLE_MAX_SECONDS} s of ${formatClipLength(trimmed.trimmedFrom)}` : '';
+            return { url: trimmed.url, label: `${name}'s voice sample · ${origin}${cut}` };
+        };
         const runwayPreset = voice.provider === 'runway' && voice.kind !== 'custom';
         if (runwayPreset) {
             const cached = cachedPresetSample(voice.id);
             // Copied in as data: the app's own sample folder path never goes into the project.
-            if (cached?.startsWith('blob:')) return cached; // This session's sample (no sample folder): saved with the project.
-            const copy = cached?.startsWith('file:') ? await audioUrlAsData(cached).catch(() => null) : null;
+            if (cached?.startsWith('blob:')) return sample(cached, `saved sample of the Runway preset ${voice.id}`); // This session's sample (no sample folder).
+            const copy = cached?.startsWith('file:') ? await audioUrlAsData(cached, fetch, VOICE_SOURCE_MAX_BYTES).catch(() => null) : null;
             stillHere();
-            if (copy) return copy;
+            if (copy) return sample(copy, `saved sample of the Runway preset ${voice.id}`);
         } else if (hasVoiceProviderKey(voice.provider)) {
             // Listing voices is free; the preview is the provider's own sample of the voice (public https host only).
             const preview = (await listVoices(voice.provider).catch(() => [])).find((option) => option.id === voice.id)?.previewUrl;
-            const copy = preview && isPublicHttpsUrl(preview) ? await audioUrlAsData(preview).catch(() => null) : null;
+            // Read up to 50 MB: a custom voice's preview can be its whole source recording, cut below.
+            const copy = preview && isPublicHttpsUrl(preview) ? await audioUrlAsData(preview, fetch, VOICE_SOURCE_MAX_BYTES).catch(() => null) : null;
             stillHere();
-            if (copy) return copy;
+            if (copy) return sample(copy, `${providerName}'s preview of the voice`);
         }
-        if (!hasVoiceProviderKey(voice.provider)) throw new Error(`no ${voice.provider === 'runway' ? 'Runway' : 'ElevenLabs'} key to make one.`);
+        if (!hasVoiceProviderKey(voice.provider)) throw new Error(`no ${providerName} key to make one.`);
         // Show exactly what will be billed: a Runway preset sample speaks the preset's own line with the default model.
         const line = runwayPreset ? presetSampleLine(voice.id) : presetSampleLine(name);
         const cost = voice.provider === 'runway'
@@ -14300,11 +14317,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const made = runwayPreset
             ? await generatePresetSample(voice.id)
             : (await speakWithVoice(line, voice, { projectPath, label: `Voice sample: ${name}` })).url;
-        const url = made.startsWith('file:') && !usable(made) ? await audioUrlAsData(made) : made;
+        const url = made.startsWith('file:') && !usable(made) ? await audioUrlAsData(made, fetch, VOICE_SOURCE_MAX_BYTES) : made;
         // Kept for this project's session so a failed add never means paying again.
         stillHere();
-        paidVoiceSamplesRef.current.set(sessionKey, url);
-        return url;
+        const result = await sample(url, `new ${providerName} text-to-speech line`);
+        paidVoiceSamplesRef.current.set(sessionKey, result);
+        return result;
     };
     /** The shot's cast members whose Concept character has its own voice (cast rule #23). */
     const castVoicesFor = (shot: ShotPrompt) => (shot.characters || []).flatMap((name) => {

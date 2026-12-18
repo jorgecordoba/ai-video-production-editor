@@ -223,7 +223,7 @@ test('reference audio: limits per model, refused with keyframes, sent as typed a
   assert.equal(runwayAudioProblem('seedance2_5', [clip(20), clip(9.9)], { keyframes: false, imageReferences: 0 }), null);
   assert.match(runwayAudioProblem('wan3', [clip(10), clip(6)], { keyframes: false, imageReferences: 0 }) || '', /up to 15 s/);
   assert.match(runwayAudioProblem('seedance2', [clip(2), clip(2), clip(2), clip(2)], { keyframes: false, imageReferences: 0 }) || '', /at most 3/);
-  assert.match(runwayAudioProblem('happywan', [clip(1.5)], { keyframes: false, imageReferences: 0 }) || '', /2–45 s/);
+  assert.match(runwayAudioProblem('happywan', [clip(1.5)], { keyframes: false, imageReferences: 0 }) || '', /between 2 and 45 seconds/);
   assert.match(runwayAudioProblem('grok_imagine_1_5', [clip(5)], { keyframes: false, imageReferences: 0 }) || '', /reference image/);
   assert.match(runwayAudioProblem('wan3', [{ durationSecs: Number.NaN, label: 'take.mp3' }], { keyframes: false, imageReferences: 0 }) || '', /length of take\.mp3 is unknown/);
   assert.throws(() => toRunwayAudioUri('data:image/png;base64,AAAA'), /audio data URI/);

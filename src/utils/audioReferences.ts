@@ -121,7 +121,7 @@ export const buildReferenceAudioLine = (clips: Array<Pick<AudioReference, 'sourc
 export const audioReferenceLimitText = (model: RunwayVideoModel | null): string | null => {
   const rules = model ? RUNWAY_VIDEO_SPECS[model]?.referenceAudio : undefined;
   if (!rules) return null;
-  const each = rules.clipSeconds ? `, each ${rules.clipSeconds.min}–${rules.clipSeconds.max} s` : '';
+  const each = rules.clipSeconds ? `, each between ${rules.clipSeconds.min} and ${rules.clipSeconds.max} s long` : '';
   return `Up to ${rules.maxItems} clip${rules.maxItems === 1 ? '' : 's'}, ${rules.totalExclusive ? 'under' : 'up to'} ${rules.maxTotalSeconds} s in total${each}.`;
 };
 
@@ -237,13 +237,13 @@ export const isPublicHttpsUrl = (url: string) => {
  * on this computer or a provider link that can change: audio only, within the size Runway takes,
  * and no redirects.
  */
-export const audioUrlAsData = async (url: string, fetcher: typeof fetch = fetch): Promise<string> => {
+export const audioUrlAsData = async (url: string, fetcher: typeof fetch = fetch, maxBytes = AUDIO_REFERENCE_MAX_BYTES): Promise<string> => {
   const response = await fetcher(url, { redirect: 'error' });
   if (!response.ok) throw new Error(`the sample could not be read (${response.status}).`);
   const declared = Number(response.headers.get('content-length') || 0);
-  if (declared > AUDIO_REFERENCE_MAX_BYTES) throw new Error('the sample is too large.');
+  if (declared > maxBytes) throw new Error('the sample is too large.');
   const blob = await response.blob();
-  if (blob.size === 0 || blob.size > AUDIO_REFERENCE_MAX_BYTES) throw new Error('the sample is empty or too large.');
+  if (blob.size === 0 || blob.size > maxBytes) throw new Error('the sample is empty or too large.');
   const type = (blob.type || '').split(';')[0].trim().toLowerCase();
   const mime = type || (hasAudioExtension(url.split(/[?#]/)[0]) ? audioMimeFromName(url) : '');
   if (!/^audio\/[\w.+-]+$/.test(mime)) throw new Error('the sample is not audio.');

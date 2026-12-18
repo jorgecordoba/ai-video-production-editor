@@ -19,13 +19,13 @@ test('planAudioReferences: no audio model, Keyframes mode, Grok without an image
   assert.deepEqual(planAudioReferences([clip('a', 5)], 'grok_imagine_1_5', 'references', 1).sent.map((entry) => entry.id), ['a']);
   const happy = planAudioReferences([clip('short', 1), clip('ok', 10), clip('unknown', Number.NaN)], 'happywan', 'references', 0);
   assert.deepEqual(happy.sent.map((entry) => entry.id), ['ok']);
-  assert.match(happy.notSent.short, /2–45 s/);
+  assert.match(happy.notSent.short, /between 2 and 45 seconds/);
   assert.match(happy.notSent.unknown, /unknown/);
 });
 
 test('audio limit text and sanitising stored clips', () => {
   assert.equal(audioReferenceLimitText('seedance2_5'), 'Up to 10 clips, under 30 s in total.');
-  assert.equal(audioReferenceLimitText('happywan'), 'Up to 10 clips, up to 45 s in total, each 2–45 s.');
+  assert.equal(audioReferenceLimitText('happywan'), 'Up to 10 clips, up to 45 s in total, each between 2 and 45 s long.');
   assert.equal(audioReferenceLimitText('kling_4'), null);
   assert.deepEqual(sanitizeAudioReferences([{ id: 'a', url: 'file:///x.mp3', durationSecs: 3, source: 'evil', enabled: false }, { id: 1 }, null]), [
     { id: 'a', url: 'file:///x.mp3', label: 'Audio', durationSecs: 3, source: 'upload', enabled: false },
