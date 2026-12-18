@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { ScriptPassage, ShotPrompt } from '../../types';
-import { addPassages, findPassage, passageOf, type SceneUnit } from '../../utils/scriptPassages';
+import { addPassages, findPassage, passageOf, samePassageList, type SceneUnit } from '../../utils/scriptPassages';
 
 const Passage: React.FC<{ passage: ScriptPassage }> = ({ passage }) => (
     <span className="text-gray-200">{passage.speaker && <span className="mr-1 font-semibold text-amber-300">{passage.speaker}</span>}{passage.speaker ? `“${passage.text}”` : passage.text}</span>
@@ -11,11 +11,39 @@ type BlockProps = {
     /** The scene's script now; empty when the shot has no scene. */
     units: SceneUnit[];
     onChange: (passages: ScriptPassage[]) => void;
+    /** Done after the lines changed: the shot's lines now, to rewrite the shot from them. */
+    onLinesChanged?: (passages: ScriptPassage[]) => void;
 };
 
 /** What the script says in this shot, and which lines of the scene it covers (#45). */
-export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange }) => {
+export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange, onLinesChanged }) => {
     const [editOpen, setEditing] = useState(false);
+    // The lines when "Change lines" was opened; Done compares with them.
+    const atOpen = useRef<{ shot: number; passages: ScriptPassage[] | undefined } | null>(null);
+    const startEditing = () => { atOpen.current = { shot: shot.shot, passages: shot.scriptPassages }; setEditing(true); };
+    const finishEditing = () => {
+        const start = atOpen.current;
+        atOpen.current = null;
+        setEditing(false);
+        if (start && start.shot === shot.shot && !samePassageList(start.passages || [], shot.scriptPassages || [])) onLinesChanged?.(shot.scriptPassages || []);
+    };
+    // The shot as last shown, for leaving the edit without Done (effects see it before the next shot's).
+    const shown = useRef({ shot: shot.shot, passages: shot.scriptPassages, onLinesChanged });
+    useEffect(() => { shown.current = { shot: shot.shot, passages: shot.scriptPassages, onLinesChanged }; });
+    /** "No script": no lines to write the shot from, so no AI rewrite (the cast already followed). */
+    const finishEditingAfterInsert = () => {
+        atOpen.current = null;
+        setEditing(false);
+    };
+    // Another shot shown, or the sheet closed, while editing: lines that changed still rewrite the shot,
+    // and the next edit starts fresh.
+    useEffect(() => () => {
+        const start = atOpen.current;
+        atOpen.current = null;
+        const last = shown.current;
+        if (start && start.shot === last.shot && !samePassageList(start.passages || [], last.passages || []) && (last.passages || []).length > 0) last.onLinesChanged?.(last.passages || []);
+        setEditing(false);
+    }, [shot.shot]);
     // Without lines to tick (its scene left the script) there is nothing to edit.
     const editing = editOpen && units.length > 0;
     const passages = shot.scriptPassages;
@@ -31,7 +59,7 @@ export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange })
             <div className="mb-1 flex items-center justify-between">
                 <span className="text-[10px] uppercase tracking-wide text-gray-500">Script</span>
                 {units.length > 0 && (
-                    <button type="button" onClick={() => setEditing((value) => !value)} aria-expanded={editing} data-testid="shot-script-edit"
+                    <button type="button" onClick={() => (editing ? finishEditing() : startEditing())} aria-expanded={editing} data-testid="shot-script-edit"
                         className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200">{editing ? 'Done' : 'Change lines'}</button>
                 )}
             </div>
@@ -48,7 +76,7 @@ export const ShotScriptBlock: React.FC<BlockProps> = ({ shot, units, onChange })
                             <Passage passage={unit} />
                         </label>
                     ))}
-                    {(!passages || passages.length > 0) && <button type="button" onClick={() => { onChange([]); setEditing(false); }} className="w-full border-t border-gray-700 px-2 py-1.5 text-left text-gray-300 hover:bg-gray-700/50" data-testid="shot-script-insert">No script: this shot is an insert</button>}
+                    {(!passages || passages.length > 0) && <button type="button" onClick={() => { onChange([]); finishEditingAfterInsert(); }} className="w-full border-t border-gray-700 px-2 py-1.5 text-left text-gray-300 hover:bg-gray-700/50" data-testid="shot-script-insert">No script: this shot is an insert</button>}
                 </div>
             )}
         </section>

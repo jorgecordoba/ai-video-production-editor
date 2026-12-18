@@ -5,9 +5,11 @@
  */
 /** Keys and tokens are hidden from what is shown on screen (#54 review). */
 export const redactSecrets = (text: string) => text
-  .replace(/\b(Bearer|Token)\s+[A-Za-z0-9._~+\/=-]{8,}/gi, '$1 [hidden]')
+  .replace(/\b(Bearer|Token|Basic|Key)\s+[A-Za-z0-9._~+\/=-]{8,}/gi, '$1 [hidden]')
+  .replace(/\b(x-goog-api-key|x-api-key|authorization)(["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1$2[hidden]')
+  .replace(/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s\/@:]+:[^\s\/@]+@/gi, '$1[hidden]@')
   .replace(/([?&](?:key|api_key|apikey|token|access_token|X-Amz-Signature|signature)=)[^&\s"']+/gi, '$1[hidden]')
-  .replace(/\b(AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|r8_[A-Za-z0-9]{16,}|fal_[A-Za-z0-9_-]{16,})/g, '[hidden key]');
+  .replace(/\b(AIza[0-9A-Za-z_-]{20,}|sk-[A-Za-z0-9_-]{16,}|r8_[A-Za-z0-9]{16,}|fal_[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9_-]{16,}|key_[A-Za-z0-9_-]{16,})/g, '[hidden key]');
 
 export const rejectionText = (reason: unknown): { message: string; detail: string } => {
   // A non-Error value is not dumped (it may be a request with headers): its message, else its type.

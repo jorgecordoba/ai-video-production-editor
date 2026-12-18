@@ -79,6 +79,9 @@ export const sceneUnits = (sceneText: string): SceneUnit[] => {
 export const passageOf = (unit: ScriptPassage): ScriptPassage => ({ text: unit.text, ...(unit.speaker ? { speaker: unit.speaker } : {}), ...(unit.nth ? { nth: unit.nth } : {}) });
 export const samePassage = (a: ScriptPassage, b: ScriptPassage) => a.text === b.text && a.speaker === b.speaker && (a.nth || 0) === (b.nth || 0);
 
+/** The same lines in the same order (key order and missing fields do not matter). */
+export const samePassageList = (a: ScriptPassage[], b: ScriptPassage[]) => a.length === b.length && a.every((passage, index) => samePassage(passage, b[index]));
+
 const MAX_PASSAGES = 60;
 const cleanPassage = (text: string, max: number) => text.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').slice(0, max).trim();
 /** Passages from outside (a project file, a collaborator, a saved treatment); undefined when nothing in it can be read. */

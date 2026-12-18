@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { castFitsShot, charactersNamedInText, findCharacterReference, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, referenceNameInText, stripContinuityAnchorClauses, withoutOffCastCharacters } from './shotCast.ts';
+import { castFitsShot, castForPassages, charactersNamedInText, findCharacterReference, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, referenceNameInText, stripContinuityAnchorClauses, withoutOffCastCharacters } from './shotCast.ts';
 
 const references = [
   { name: 'Mara Ellison', type: 'character', tags: ['red coat', 'freckles', 'tall'], description: 'A tall courier with a red coat, freckles and a scarred left hand.' },
@@ -115,4 +115,50 @@ test('promptHasEndFrameNote sees the end-frame sentence in either form (#27)', (
   assert.equal(promptHasEndFrameNote('A dock at dusk; the final frame shows the crane.'), false);
   // A sentence that says the opposite is not the note.
   assert.equal(promptHasEndFrameNote('A dock at dusk. No end frame reference provided; match the final frame composition.'), false);
+});
+
+// The user merged shot 2.5 into 2.4: its lines (Ivo, Samir) were added, but the cast stayed Nolan only.
+test('castForPassages: speakers and names in added lines join, those only in removed lines leave', () => {
+  const refs = [
+    { name: 'Nolan', type: 'character' },
+    { name: 'Ivo', type: 'character' },
+    { name: 'Samir', type: 'character' },
+    { name: 'Strogos', type: 'character' },
+    { name: 'Puente de mando', type: 'environment' },
+  ];
+  const before = [{ speaker: 'NOLAN', text: 'Estoy bloqueando sus identificadores.' }];
+  const after = [
+    ...before,
+    { speaker: 'IVO', text: '¡Venga, venga!' },
+    { speaker: 'SAMIR', text: 'Primero tenemos que salir del pozo gravitatorio.' },
+    { text: 'Samir activa el intercomunicador.' },
+    { speaker: 'SAMIR', text: 'Strogos, ¿cómo estamos ahí abajo?' },
+  ];
+  // Strogos is only spoken to (over the intercom): he does not join.
+  assert.deepEqual(castForPassages(['Nolan'], before, after, refs), ['Nolan', 'Ivo', 'Samir']);
+  assert.deepEqual(castForPassages([], [], [{ text: 'Strogos entra en el puente.' }], refs), ['Strogos']);
+  // Taking Ivo's line away again: Ivo leaves; a hand-added Strogos (no line) stays.
+  assert.deepEqual(castForPassages(['Nolan', 'Ivo', 'Samir', 'Strogos'], after, after.filter((p) => p.speaker !== 'IVO'), refs), ['Nolan', 'Samir', 'Strogos']);
+  // A speaker who is not a Concept character adds nobody.
+  assert.deepEqual(castForPassages(['Nolan'], before, [...before, { speaker: 'VOICE', text: 'Hello.' }], refs), ['Nolan']);
+});
+
+test('castForPassages: a character taken out by hand stays out while other lines change', () => {
+  const refs = [{ name: 'Nolan', type: 'character' }, { name: 'Ivo', type: 'character' }, { name: 'Samir', type: 'character' }];
+  const before = [{ speaker: 'NOLAN', text: 'Ya.' }, { speaker: 'IVO', text: 'Venga.' }];
+  // Ivo speaks off screen, so the user removed him; adding Samir's line does not bring him back.
+  assert.deepEqual(castForPassages(['Nolan'], before, [...before, { speaker: 'SAMIR', text: 'Vamos.' }], refs), ['Nolan', 'Samir']);
+});
+
+test('castForPassages: names in capitals in action lines; an ambiguous cue names no one', () => {
+  const refs = [{ name: 'Strogos', type: 'character' }, { name: 'Mara Ellison', type: 'character' }, { name: 'Mara Chen', type: 'character' }];
+  assert.deepEqual(castForPassages([], [], [{ text: 'STROGOS entra en el puente.' }], refs), ['Strogos']);
+  assert.deepEqual(castForPassages([], [], [{ speaker: 'MARA', text: 'Hola.' }], refs), []);
+  // A cast name outside Concept that only starts like a Concept name is not that character.
+  const anna = [{ name: 'Anna', type: 'character' }];
+  assert.deepEqual(castForPassages(['Anna Maria'], [], [{ speaker: 'ANNA', text: 'Hola.' }], anna), ['Anna Maria', 'Anna']);
+});
+
+test('castForPassages: a Concept name stored in capitals still matches its action line', () => {
+  assert.deepEqual(castForPassages([], [], [{ text: 'HAL opens the door.' }], [{ name: 'HAL', type: 'character' }]), ['HAL']);
 });

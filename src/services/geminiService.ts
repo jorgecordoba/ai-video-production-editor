@@ -2956,6 +2956,8 @@ export const generateExtraShotPrompt = async (payload: {
     scene?: ScriptSceneBlock;
     afterShot?: { shot: number; description: string; prompt?: string };
     beforeShot?: { shot: number; description: string; prompt?: string };
+    /** One run per click: one attempt on Gemini, no other models or input shapes on Replicate. */
+    once?: boolean;
 }): Promise<{
     shot: {
         description: string;
@@ -3035,6 +3037,7 @@ export const generateExtraShotPrompt = async (payload: {
         try {
             const text = await generateTextWithGemini3ProReplicate(content, {
                 systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
+                ...(payload.once ? { once: true } : {}),
             });
             const result = parseJsonFromText<{
                 shot: {
@@ -3093,7 +3096,7 @@ export const generateExtraShotPrompt = async (payload: {
                 required: ["shot"]
             }
         },
-    })));
+    })), payload.once ? 1 : undefined);
 
     try {
         const result = JSON.parse(response.text.trim());

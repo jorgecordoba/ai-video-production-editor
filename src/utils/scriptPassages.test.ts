@@ -183,3 +183,9 @@ test('review #46: a direction inside a speech is never taken as what is said', (
     assert.deepEqual(range('(turns', 'away)'), [passageOf(units[0])]);
     assert.deepEqual(range('all night', 'Now it'), [{ text: 'all night. Now it', speaker: 'MARA' }]);
 });
+
+test('samePassageList ignores key order and a missing nth', async () => {
+  const { samePassageList } = await import('./scriptPassages.ts');
+  assert.equal(samePassageList([{ text: 'Hola', speaker: 'IVO' }], [{ speaker: 'IVO', text: 'Hola', nth: 0 }]), true);
+  assert.equal(samePassageList([{ text: 'Hola' }], [{ text: 'Hola' }, { text: 'Adiós' }]), false);
+});

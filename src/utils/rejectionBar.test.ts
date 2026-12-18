@@ -29,3 +29,11 @@ test('keys and tokens are hidden in the message and the stack', () => {
   assert.match(message, /key=\[hidden\]&alt=json/);
   assert.equal(redactSecrets('use sk-abcdefghijklmnopqrst now'), 'use [hidden key] now');
 });
+
+test('redactSecrets hides key headers, Basic auth, underscore keys and URL credentials', () => {
+  const text = redactSecrets('x-goog-api-key: AbCdEf123456 x-api-key=zzzzyyyy1234 Basic dXNlcjpwYXNzd29yZA== sk_live_abcdefghijklmnop https://me:secret@example.com/a');
+  for (const secret of ['AbCdEf123456', 'zzzzyyyy1234', 'dXNlcjpwYXNzd29yZA', 'sk_live_abcdefghijklmnop', 'me:secret']) {
+    assert.ok(!text.includes(secret), `${secret} still in: ${text}`);
+  }
+  assert.ok(text.includes('https://[hidden]@example.com/a'));
+});

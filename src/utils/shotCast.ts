@@ -192,3 +192,48 @@ export const stripContinuityAnchorClauses = (prompt: string) =>
  */
 export const promptHasEndFrameNote = (prompt: string) =>
   /(^|[^a-z])the end frame reference image is the final frame; match its composition|(^|[.!?]\s*)end frame reference provided; match the final frame composition/im.test(prompt);
+
+/**
+ * The cast after the shot's script lines change: the Concept characters who speak in the lines added,
+ * or are named in their action lines, join it; those who were there only because of lines taken away leave it. Anyone
+ * else stays (a character added by hand, or one the shot shows without a line).
+ */
+export const castForPassages = (
+  cast: string[],
+  before: Array<{ text: string; speaker?: string }> | undefined,
+  after: Array<{ text: string; speaker?: string }>,
+  references: NamedReference[],
+): string[] => {
+  // Screenplays introduce people in capitals ("STROGOS enters"): read those words as names.
+  const titleCase = (text: string) => text.replace(/\p{Lu}{3,}/gu, (word) => word[0] + word.slice(1).toLowerCase());
+  const characters = references.filter((ref) => ref.type === 'character');
+  const people = (passages: Array<{ text: string; speaker?: string }>) => {
+    const found: NamedReference[] = [];
+    for (const passage of passages) {
+      const speaking = passage.speaker?.trim();
+      // A cue that fits two characters ("MARA" for Mara Ellison and Mara Chen) names no one.
+      const speakers = speaking ? findCharacterReferences(references, speaking) : [];
+      // A name inside dialogue is someone spoken to or about, not someone on screen: only action lines name the cast.
+      for (const ref of speaking ? (speakers.length === 1 ? speakers : []) : [...charactersNamedInText(passage.text, characters), ...charactersNamedInText(titleCase(passage.text), characters)]) {
+        if (!found.includes(ref)) found.push(ref);
+      }
+    }
+    return found;
+  };
+  const was = people(before || []);
+  const now = people(after);
+  const gone = was.filter((ref) => !now.includes(ref));
+  // Only lines new to the shot bring people in: one taken out by hand stays out while other lines change.
+  const joining = now.filter((ref) => !was.includes(ref));
+  const pointsAt = (member: string, ref: NamedReference) => {
+    const resolved = findCharacterReferences(references, member);
+    return resolved.length > 0 ? resolved.includes(ref) : normalizeCastName(leadingName(member) || member) === normalizeCastName(ref.name);
+  };
+  const kept = cast.filter((member) => !gone.some((ref) => pointsAt(member, ref)));
+  const added: string[] = [];
+  for (const ref of joining) {
+    const name = ref.name.trim();
+    if (!kept.some((member) => pointsAt(member, ref)) && !added.some((other) => normalizeCastName(other) === normalizeCastName(name))) added.push(name);
+  }
+  return [...kept, ...added];
+};
