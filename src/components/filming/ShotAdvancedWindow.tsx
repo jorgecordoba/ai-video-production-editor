@@ -31,8 +31,7 @@ export type { LibraryImage } from '../../utils/libraryImages';
 import type { LibraryImage } from '../../utils/libraryImages';
 import { LibraryImagePicker } from '../LibraryImagePicker';
 import { AudioReferenceList, type LibraryAudio } from '../AudioReferenceList';
-import { audioReferenceLimitText, planShotAudioReferences } from '../../utils/audioReferences';
-import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../../services/runwayVideoOptions';
+import { filmingAudioLimitText, planShotAudioReferences } from '../../utils/audioReferences';
 
 type Props = {
   shot: ShotPrompt;
@@ -50,6 +49,8 @@ type Props = {
   libraryImages: LibraryImage[];
   /** Audio in the project's Library, for reference audio (#58). */
   libraryAudio?: LibraryAudio[];
+  /** The shot's cast members with a Concept voice, to add as voice samples (#59). */
+  castVoices?: React.ComponentProps<typeof AudioReferenceList>['castVoices'];
   /** Final prompt and the labelled images, computed by Filming for the current shot state. */
   preview: { prompt: string; images: LabelledFilmingImage[] };
   /** Notes about what is added only at film time (continuity anchors, Gemini references). */
@@ -449,19 +450,20 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
         </section>
 
         {/* Reference audio (Runway, #58) */}
-        {((isRunwayVideoModel(settings.videoModel) && audioReferenceLimitText(RUNWAY_API_MODEL[settings.videoModel])) || (shot.filmingAudioReferences?.length || 0) > 0) && (
+        {(filmingAudioLimitText(settings.videoModel) || (shot.filmingAudioReferences?.length || 0) > 0) && (
           <section className={SECTION} data-testid="shot-advanced.reference-audio">
             <span className={LABEL}>Reference audio</span>
             <AudioReferenceList
               clips={shot.filmingAudioReferences || []}
               onChange={(next) => props.onChange({ filmingAudioReferences: next.length ? next : undefined })}
-              plan={planShotAudioReferences(shot.filmingAudioReferences, settings.videoModel, settings.runwayImageMode,
+              plan={planShotAudioReferences(shot.burstFrame?.prompt?.trim() ? [] : shot.filmingAudioReferences, settings.videoModel, settings.runwayImageMode,
                 // Before a video prompt exists the preview lists no images: count what would be sent.
                 props.preview.images.length || (references.filter((ref) => ref.enabled !== false).length + (shot.startFrameUrl || shot.imageUrl ? 1 : 0)))}
-              limitText={isRunwayVideoModel(settings.videoModel) ? audioReferenceLimitText(RUNWAY_API_MODEL[settings.videoModel]) : null}
+              limitText={filmingAudioLimitText(settings.videoModel)}
               libraryAudio={props.libraryAudio || []}
               readUpload={readAsDataUrl}
               voiceover={shot.voiceoverUrl ? { url: shot.voiceoverUrl, label: `Voiceover · Shot ${props.shotLabel}` } : undefined}
+              castVoices={props.castVoices}
               sendToggle
               testIdPrefix="shot-advanced.reference-audio"
             />
@@ -473,7 +475,10 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           <section className={SECTION}>
             <span className={LABEL}>Voiceover{props.voiceLabel ? ` · ${props.voiceLabel}` : ''}</span>
             {shot.voiceoverUrl ? <audio src={shot.voiceoverUrl} controls className="w-full h-8" /> : <div className="text-[10px] text-red-300">This model needs the shot's voiceover; add it in Voice.</div>}
-            <div className="text-[10px] text-gray-400">{flags.supportsAudioDrivenFilmingModel ? 'Sent to the model with the shot.' : 'Not sent to this model.'}</div>
+            <div className="text-[10px] text-gray-400">{!flags.supportsAudioDrivenFilmingModel ? 'Not sent to this model.'
+              : (settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal') && (shot.filmingAudioReferences || []).length > 0
+                ? 'Not sent on its own: the Reference audio list decides (add the voiceover there).'
+                : 'Sent to the model with the shot.'}</div>
           </section>
         )}
 

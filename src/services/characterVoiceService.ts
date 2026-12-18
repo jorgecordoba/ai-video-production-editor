@@ -59,7 +59,8 @@ const storedSamples = (): Record<string, string> => {
 
 /** A sample of a Runway preset made earlier (this session, or saved in a project folder). */
 export const cachedPresetSample = (name: string): string | undefined => {
-  const stored = storedSamples()[name];
+  const samples = storedSamples();
+  const stored = Object.prototype.hasOwnProperty.call(samples, name) && typeof samples[name] === 'string' ? samples[name] : undefined;
   // Older builds also stored Runway URLs (they expire) when the copy failed: ignore those.
   return sessionSamples.get(name) || (stored && isDurableSampleUrl(stored) ? stored : undefined);
 };

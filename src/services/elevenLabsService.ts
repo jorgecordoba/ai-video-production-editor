@@ -76,7 +76,7 @@ export const generateSpeechWithElevenLabs = async (
   if (!key && shouldUseByokProxy('elevenlabs')) {
     const audioUrl = await byokProxyBinaryUrl({
       provider: 'elevenlabs',
-      url: `${ELEVENLABS_API_BASE}/text-to-speech/${voiceId}`,
+      url: `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`,
       method: 'POST',
       headers: {
         Accept: 'audio/mpeg',
@@ -122,7 +122,7 @@ export const generateSpeechWithElevenLabs = async (
     throw new Error('ElevenLabs API Key is missing. Please add it in settings.');
   }
 
-  const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${voiceId}`, {
+  const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`, {
     method: 'POST',
     headers: {
       'xi-api-key': key,

@@ -2716,3 +2716,36 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 1982: 1978 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA (Personal - QA):** all four checks pass in the app with Runway intercepted (no request reached Runway): Video panel, Keyframes refusal, over-limit refusal, body with `referenceAudio` and no `promptImage`; Filming Advanced and review untick; save and reopen with files, no base64. LOW: audio saved under `media/images/storyboards/`.
 - **Not done / notes:** no live Runway call (needs a paid run by the user); the price estimate ignores audio; "Film all" summary does not list audio; an https clip that could not be saved is dropped on reopen.
+
+## 2026-12-18: Concept character voices and voiceovers as reference audio (#59)
+
+- **Done:**
+  - "Add X's voice" buttons, for shot cast members only, in Filming → Advanced → Reference audio. They reuse an existing sample (this project, this session, the saved Runway preset, the provider preview) and make a paid one only after a confirm showing the exact line and cost.
+  - Samples are stored as `data:audio`.
+  - REFERENCE AUDIO line in the final prompt and the review text, mapping each voice to its character; uploads are described neutrally.
+  - fal Seedance 2.0/2.5 Omni gets the list as `audio_urls`.
+  - The review never promotes a "Not sent" clip.
+- **Reviews:** Sol could not run (Codex weekly limit).
+  - Security Claude: no CRITICAL or HIGH. Fixed: MEDIUMs on the confirm not matching the billed call, preview URL schemes and in-session reuse; LOWs on reuse by key only, filenames in the prompt, paying twice and the film-time URL check.
+  - Security Alt: HIGHs fixed:
+    - ElevenLabs voice id path (now validated, and `encodeURIComponent`);
+    - Omni voiceover fallback reading any file (the voiceover now needs a project file, data/blob or a public https host; the list decides once present);
+    - cross-project and userData paths (cache keyed per project; samples copied in as data).
+    MEDIUMs fixed: preview hosts, unticked clips reused, prompt injection through names (`safeSpeakerName`), consent and race. Second round: the voiceover `'current'` HIGH, fixed.
+  - Neon: HIGHs fixed: review promotion, async races on unmount or project switch, Omni voiceover fallback. Round 2: starvation in the review plan and duplicate URLs for a shared voice, fixed. Round 3: none.
+- **Tests:** `npm test` 1984: 1980 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA):** all 7 checks pass, with every external host intercepted and no paid call:
+  - buttons only for the cast;
+  - confirm with line and cost, Cancel sends nothing;
+  - cached and preview samples added as `data:audio` without a confirm;
+  - REFERENCE AUDIO in the Advanced view and the review, untick updates it;
+  - the Runway body has `referenceAudio`, the fal body has `audio_urls`;
+  - upload filename kept out of the prompt;
+  - project.json without file:// or userData paths after a reload.
+
+  QA ran while the Neon round-2 fixes were being made.
+- **Not done / notes:**
+  - no live call with audio;
+  - the cast comes from `shot.characters` only (rule #23), not from text matches;
+  - Runway presets with a custom model or settings use the default-model sample;
+  - QA LOW: a duplicate-key React warning in the sidebar after a reload (not looked into).

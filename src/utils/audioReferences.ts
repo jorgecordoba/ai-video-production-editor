@@ -12,7 +12,12 @@ export type AudioReference = {
   label: string;
   /** Measured length in seconds (NaN when it could not be read). */
   durationSecs: number;
-  source: 'upload' | 'library' | 'voiceover';
+  /** 'voice': a sample of a Concept character's assigned voice (#59). */
+  source: 'upload' | 'library' | 'voiceover' | 'voice';
+  /** Voice samples: the character it belongs to, named in the prompt's REFERENCE AUDIO line. */
+  character?: string;
+  /** Voice samples: which voice and settings (voiceTestKey), so another shot reuses the sample instead of paying again. */
+  voiceKey?: string;
   /** Unticked = kept on the shot but not sent. */
   enabled?: boolean;
 };
@@ -69,7 +74,48 @@ export const planShotAudioReferences = (
   filmingModel: string,
   mode: RunwayImageMode,
   imageReferences: number,
-): AudioReferencePlan => planAudioReferences(clips, isRunwayVideoModel(filmingModel) ? RUNWAY_API_MODEL[filmingModel] : null, mode, imageReferences);
+): AudioReferencePlan => {
+  // fal's Seedance Omni models are the same ByteDance models as on Runway, references only (#59).
+  const omni = FAL_OMNI_AUDIO_MODELS[filmingModel];
+  if (omni) {
+    // Same limits, but the reasons name the model the user picked (fal), not Runway.
+    const plan = planAudioReferences(clips, omni, 'references', Math.max(1, imageReferences));
+    for (const id of Object.keys(plan.notSent)) plan.notSent[id] = plan.notSent[id].replace(/Runway Seedance/g, 'Seedance');
+    return plan;
+  }
+  return planAudioReferences(clips, isRunwayVideoModel(filmingModel) ? RUNWAY_API_MODEL[filmingModel] : null, mode, imageReferences);
+};
+
+/** fal reference-to-video models that take `audio_urls`, with the limits of the same model on Runway. */
+export const FAL_OMNI_AUDIO_MODELS: Record<string, RunwayVideoModel> = {
+  'seedance-2.0-omni-fal': 'seedance2',
+  'seedance-2.5-omni-fal': 'seedance2_5',
+};
+
+/** The limit line for a Filming model, or null when it takes no reference audio. */
+export const filmingAudioLimitText = (filmingModel: string) =>
+  audioReferenceLimitText(FAL_OMNI_AUDIO_MODELS[filmingModel] || (isRunwayVideoModel(filmingModel) ? RUNWAY_API_MODEL[filmingModel] : null));
+
+/** Does this Filming model take reference audio at all (in some mode)? */
+export const filmingModelTakesAudio = (filmingModel: string) =>
+  Boolean(FAL_OMNI_AUDIO_MODELS[filmingModel]) || (isRunwayVideoModel(filmingModel) && Boolean(RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[filmingModel]].referenceAudio));
+
+/**
+ * "REFERENCE AUDIO: Audio 1 = Mara's voice (use it whenever Mara speaks); Audio 2 = reference audio." so the
+ * model knows which voice belongs to which character (#59). Empty without clips.
+ */
+/** How a clip is described to the model: voices by character, anything else neutrally (filenames stay private). */
+const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character'>): string => {
+  const name = clip.source === 'voice' && clip.character ? safeSpeakerName(clip.character) : '';
+  if (name) return `${name}'s voice (use this voice whenever ${name} speaks)`;
+  if (clip.source === 'voiceover') return "the shot's voiceover";
+  return 'reference audio';
+};
+
+export const buildReferenceAudioLine = (clips: Array<Pick<AudioReference, 'source' | 'character'>>): string =>
+  clips.length === 0
+    ? ''
+    : `REFERENCE AUDIO: ${clips.map((clip, index) => `Audio ${index + 1} = ${describeClipForModel(clip)}`).join('; ')}.`;
 
 /** "3 clips, up to 15 s in total" for the model, or null when it takes none. */
 export const audioReferenceLimitText = (model: RunwayVideoModel | null): string | null => {
@@ -92,13 +138,15 @@ export const sanitizeAudioReferences = (value: unknown, allowedUrl?: (url: strin
     const clip = entry as Record<string, unknown>;
     if (typeof clip.id !== 'string' || !clip.id || typeof clip.url !== 'string' || !clip.url) return [];
     if (allowedUrl && !allowedUrl(clip.url)) return [];
-    const source = clip.source === 'library' || clip.source === 'voiceover' ? clip.source : 'upload';
+    const source = clip.source === 'library' || clip.source === 'voiceover' || clip.source === 'voice' ? clip.source : 'upload';
     return [{
       id: clip.id.slice(0, 100),
       url: clip.url,
       label: typeof clip.label === 'string' ? cleanAudioLabel(clip.label) : 'Audio',
       durationSecs: typeof clip.durationSecs === 'number' && clip.durationSecs > 0 ? clip.durationSecs : Number.NaN,
       source,
+      ...(typeof clip.character === 'string' && clip.character.trim() ? { character: cleanAudioLabel(clip.character).slice(0, 100) } : {}),
+      ...(typeof clip.voiceKey === 'string' && clip.voiceKey.length <= 2000 ? { voiceKey: clip.voiceKey } : {}),
       ...(clip.enabled === false ? { enabled: false } : {}),
     }];
   });
@@ -108,7 +156,7 @@ export const sanitizeAudioReferences = (value: unknown, allowedUrl?: (url: strin
 const AUDIO_TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', flac: 'audio/flac', webm: 'audio/webm' };
 
 /** A clip name as shown: no control or direction-override characters, at most 200 characters. */
-export const cleanAudioLabel = (label: string) => label.replace(/[\p{Cc}\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, '').trim().slice(0, 200) || 'Audio';
+export const cleanAudioLabel = (label: string) => label.replace(/[\p{Cc}\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu, '').trim().slice(0, 200) || 'Audio';
 
 /** The file extension to save a clip with: an audio extension from its type or name, mp3 otherwise. */
 export const audioFileExtension = (name: string, mimeType?: string) => {
@@ -164,3 +212,43 @@ export const readAudioDuration = (url: string): Promise<number> => new Promise((
   audio.onerror = () => done(Number.NaN);
   audio.src = url;
 });
+
+/** A character name fit for a prompt or a dialog: one line, no control or bidi characters, no prompt punctuation, short. */
+export const safeSpeakerName = (name: string) =>
+  name.replace(/[\p{Cc}\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu, ' ').replace(/[;:()[\]{}"<>=]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+
+/** A voice from a project file is only spoken when it is well formed (#59): a known provider and a plain id. */
+export const isSafeVoiceForSample = (voice: { provider?: unknown; id?: unknown }) =>
+  (voice.provider === 'runway' || voice.provider === 'elevenlabs') && typeof voice.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(voice.id);
+
+/** An https address on a public host name (no IP literals, localhost or .local/.internal names). */
+export const isPublicHttpsUrl = (url: string) => {
+  let parsed: URL;
+  try { parsed = new URL(url); } catch { return false; }
+  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  if (parsed.port && parsed.port !== '443') return false;
+  if (!host.includes('.') || host.startsWith('[') || /^[\d.]+$/.test(host)) return false;
+  return !/(^|\.)(localhost|local|internal|lan|home|corp)$/.test(host);
+};
+
+/**
+ * A voice sample copied in as a data: URL (#59), so the project keeps the sound and never a path
+ * on this computer or a provider link that can change: audio only, within the size Runway takes,
+ * and no redirects.
+ */
+export const audioUrlAsData = async (url: string, fetcher: typeof fetch = fetch): Promise<string> => {
+  const response = await fetcher(url, { redirect: 'error' });
+  if (!response.ok) throw new Error(`the sample could not be read (${response.status}).`);
+  const declared = Number(response.headers.get('content-length') || 0);
+  if (declared > AUDIO_REFERENCE_MAX_BYTES) throw new Error('the sample is too large.');
+  const blob = await response.blob();
+  if (blob.size === 0 || blob.size > AUDIO_REFERENCE_MAX_BYTES) throw new Error('the sample is empty or too large.');
+  const type = (blob.type || '').split(';')[0].trim().toLowerCase();
+  const mime = type || (hasAudioExtension(url.split(/[?#]/)[0]) ? audioMimeFromName(url) : '');
+  if (!/^audio\/[\w.+-]+$/.test(mime)) throw new Error('the sample is not audio.');
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return `data:${mime};base64,${btoa(binary)}`;
+};

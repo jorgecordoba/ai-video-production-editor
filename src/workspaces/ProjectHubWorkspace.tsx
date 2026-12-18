@@ -31,7 +31,7 @@ import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, image
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { castFitsShot, castForPassages, castNamesMatch, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
+import { castFitsShot, castForPassages, castNamesMatch, findCharacterReference, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
 import { deleteShots, isShotWorking, encodeInsertPosition, archiveShotMedia, referenceMediaUrls, pendingTasksWarning, shotDeletionItem, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -77,8 +77,8 @@ import {
     transcribeAudio,
     transcribeVideo,
 } from '../services/geminiService';
-import { speakWithVoice } from '../services/characterVoiceService';
-import { characterVoicePatch, describeVoice, resolveCharacterVoice, type CharacterVoice } from '../utils/characterVoice';
+import { cachedPresetSample, generatePresetSample, hasVoiceProviderKey, listVoices, speakWithVoice } from '../services/characterVoiceService';
+import { characterVoicePatch, DEFAULT_RUNWAY_TTS_MODEL, describeVoice, estimateRunwaySpeechCredits, presetSampleLine, resolveCharacterVoice, voiceTestKey, type CharacterVoice } from '../utils/characterVoice';
 import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
@@ -176,7 +176,7 @@ import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
-import { audioReferencePayloads, formatClipLength, planShotAudioReferences } from '../utils/audioReferences';
+import { audioReferencePayloads, audioUrlAsData, buildReferenceAudioLine, cleanAudioLabel, isPublicHttpsUrl, isSafeVoiceForSample, safeSpeakerName, filmingModelTakesAudio, formatClipLength, planShotAudioReferences, type AudioReference } from '../utils/audioReferences';
 import { addPassages, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, findPassage, samePassageList, withPassages } from '../utils/scriptPassages';
 import { SyncDialog } from '../components/storyboard/SyncDialog';
 import { compareScene, openSyncItems, outOfSync, replaceSceneText, type SyncPlan } from '../utils/scriptSync';
@@ -14207,10 +14207,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return { prompt, structuredPrompt };
     };
     /** What the model finally reads: Veo/Grok element hints, and the REFERENCE IMAGES map for reference models. */
-    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[] }) => {
+    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[]; audio?: Array<Pick<AudioReference, 'source' | 'character'>> }) => {
         if (model === 'grok-imagine-video' || model.startsWith('veo-')) return [prompt, extras.veoElementsHint].filter(Boolean).join(' ');
-        if (model === 'pixverse-c1-reference-fal' || extras.images.length === 0) return prompt;
-        return `${prompt}\n\n${buildReferenceImagesLine(extras.images)}`;
+        const imagesLine = model === 'pixverse-c1-reference-fal' || extras.images.length === 0 ? '' : buildReferenceImagesLine(extras.images);
+        // Which voice is whose (#59): the REFERENCE AUDIO map, in the order the clips are sent.
+        return [prompt, imagesLine, buildReferenceAudioLine(extras.audio || [])].filter(Boolean).join('\n\n');
     };
     /** Read-only preview of the prompt the model will get (continuity anchors and Gemini references are added at film time). */
     const previewShotFilmingPrompt = (shot: ShotPrompt, settings: FilmingModelSettings) => {
@@ -14220,7 +14221,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const composed = burstPrompt ? burstPrompt : composeShotFilmingPrompt(shot, settings, base).prompt;
         const images = selectShotFilmingImages(shot, settings);
         const veoElementsHint = settings.videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, settings) : '';
-        return { prompt: decorateShotPromptForModel(settings.videoModel, applyFilmingAspectRatioToPrompt(composed, shot, settings), { veoElementsHint, images }), images };
+        // A Burst Frame prompt goes verbatim without audio (same as the render).
+        const audio = burstPrompt ? [] : planShotAudioReferences(shot.filmingAudioReferences, settings.videoModel, settings.runwayImageMode as RunwayImageMode, images.length).sent;
+        return { prompt: decorateShotPromptForModel(settings.videoModel, applyFilmingAspectRatioToPrompt(composed, shot, settings), { veoElementsHint, images, audio }), images };
     };
 
     /** Pick a camera movement preset for a shot; its move is written into the motion prompt. */
@@ -14247,6 +14250,72 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const filmingLibraryAudio = useMemo(() => (mediaItems || [])
         .filter((item) => item.type === 'audio' && item.url && isOfferableLibraryAudioUrl(item.url, 'current', projectPath))
         .map((item) => ({ id: item.id, name: item.name, url: item.url })), [mediaItems, projectPath]);
+    /** Voice samples paid for in this session, by character and voice (#59). */
+    const paidVoiceSamplesRef = useRef(new Map<string, string>());
+    useEffect(() => { paidVoiceSamplesRef.current = new Map<string, string>(); }, [isProjectSessionCurrent]);
+    /**
+     * A sample of a cast member's Concept voice for reference audio (#59), never paid silently: a sample
+     * another shot already has, a saved Runway preset sample, the provider's free preview, or (only after
+     * asking) a short paid line spoken with that voice.
+     */
+    const pickCastVoiceSample = async (character: string, voice: CharacterVoice, key: string): Promise<string | null> => {
+        const sessionIsCurrent = conceptSessionGuard();
+        const stillHere = () => {
+            if (!sessionIsCurrent()) throw new Error('another project was opened.');
+        };
+        if (!isSafeVoiceForSample(voice)) throw new Error('this voice is not set up correctly; pick it again in Concept.');
+        const name = safeSpeakerName(character);
+        // Only files of this project (or data) are reused: never a path from another project or folder.
+        const usable = (url: string | undefined): url is string => Boolean(url) && isOfferableLibraryAudioUrl(url as string, 'recent', projectPath);
+        // Only a ticked voice sample of this same character and voice counts (not any clip carrying the key).
+        const reused = latestShotsRef.current.flatMap((entry) => entry.filmingAudioReferences || [])
+            .find((clip) => clip.source === 'voice' && clip.enabled !== false && clip.character === character && clip.voiceKey === key && usable(clip.url));
+        if (reused) return reused.url;
+        const sessionKey = `${projectPath || ''}\u0000${character}\u0000${key}`;
+        const paidEarlier = paidVoiceSamplesRef.current.get(sessionKey);
+        if (paidEarlier) return paidEarlier;
+        const runwayPreset = voice.provider === 'runway' && voice.kind !== 'custom';
+        if (runwayPreset) {
+            const cached = cachedPresetSample(voice.id);
+            // Copied in as data: the app's own sample folder path never goes into the project.
+            if (cached?.startsWith('blob:')) return cached; // This session's sample (no sample folder): saved with the project.
+            const copy = cached?.startsWith('file:') ? await audioUrlAsData(cached).catch(() => null) : null;
+            stillHere();
+            if (copy) return copy;
+        } else if (hasVoiceProviderKey(voice.provider)) {
+            // Listing voices is free; the preview is the provider's own sample of the voice (public https host only).
+            const preview = (await listVoices(voice.provider).catch(() => [])).find((option) => option.id === voice.id)?.previewUrl;
+            const copy = preview && isPublicHttpsUrl(preview) ? await audioUrlAsData(preview).catch(() => null) : null;
+            stillHere();
+            if (copy) return copy;
+        }
+        if (!hasVoiceProviderKey(voice.provider)) throw new Error(`no ${voice.provider === 'runway' ? 'Runway' : 'ElevenLabs'} key to make one.`);
+        // Show exactly what will be billed: a Runway preset sample speaks the preset's own line with the default model.
+        const line = runwayPreset ? presetSampleLine(voice.id) : presetSampleLine(name);
+        const cost = voice.provider === 'runway'
+            ? `about ${estimateRunwaySpeechCredits(line, runwayPreset ? DEFAULT_RUNWAY_TTS_MODEL : voice.modelId)} Runway credit(s)`
+            : `${line.length} ElevenLabs characters`;
+        if (!window.confirm(`There is no sample of ${name}'s voice (${safeSpeakerName(describeVoice(voice))}) yet. Make one now? It is a paid text-to-speech call (${cost}) of the line:\n\n"${line}"`)) return null;
+        stillHere();
+        const made = runwayPreset
+            ? await generatePresetSample(voice.id)
+            : (await speakWithVoice(line, voice, { projectPath, label: `Voice sample: ${name}` })).url;
+        const url = made.startsWith('file:') && !usable(made) ? await audioUrlAsData(made) : made;
+        // Kept for this project's session so a failed add never means paying again.
+        stillHere();
+        paidVoiceSamplesRef.current.set(sessionKey, url);
+        return url;
+    };
+    /** The shot's cast members whose Concept character has its own voice (cast rule #23). */
+    const castVoicesFor = (shot: ShotPrompt) => (shot.characters || []).flatMap((name) => {
+        const ref = findCharacterReference(references, name);
+        const voice = ref ? resolveCharacterVoice(ref) : undefined;
+        if (!ref || !voice) return [];
+        const key = voiceTestKey('voice-sample', voice);
+        // The name as the list stores it, so the button and reuse match the saved clip.
+        const character = cleanAudioLabel(ref.name).slice(0, 100);
+        return [{ character, voiceKey: key, pick: () => pickCastVoiceSample(character, voice, key) }];
+    }).filter((entry, index, all) => all.findIndex((other) => other.character === entry.character) === index);
     const filmingLibraryImages = useMemo(() => {
         const list: Array<{ url: string; label: string; group: string }> = [];
         const add = (url: string | null | undefined, label: string, group: string) => {
@@ -14467,7 +14536,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             );
             const referencePayload = referenceImageUrl ? await getBase64FromUrl(referenceImageUrl) : undefined;
             const endFramePayload = shot.endFrameUrl ? await getBase64FromUrl(shot.endFrameUrl) : undefined;
-            const voiceoverPayload = !burstPrompt && shot.voiceoverUrl ? await getBase64FromUrl(shot.voiceoverUrl) : undefined;
+            // Only the project's own files, data/blob audio or a public https link: never any other file on this computer.
+            const voiceoverPayload = !burstPrompt && shot.voiceoverUrl
+                && (isOfferableLibraryAudioUrl(shot.voiceoverUrl, 'recent', projectPath) || isPublicHttpsUrl(shot.voiceoverUrl))
+                ? await getBase64FromUrl(shot.voiceoverUrl) : undefined;
             // Labelled references: the shot's list (Concept cast, outfit, location, props, Context and
             // Burst references, or the Advanced window's edits) plus Gemini's suggestions for this take.
             const geminiReferences: ShotFilmingReference[] = filmingContextImageSuggestions
@@ -14482,8 +14554,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // only the clips it showed as sent and left ticked may go, never one it showed as not sent.
             let excludedAudioUrls: string[] = [];
             let approvedAudioUrls: string[] | null = null;
-            const planAudio = (model: FilmingVideoModel, excludedUrls: string[], imageReferences: number) => planShotAudioReferences(
-                (shot.filmingAudioReferences || []).filter((clip) => !excludedUrls.includes(clip.url) && (!approvedAudioUrls || approvedAudioUrls.includes(clip.url))),
+            // A Burst Frame prompt is sent verbatim without audio: no reference audio either.
+            // `onlyUrls` limits the plan to clips already shown as sent (the review), before planning.
+            const planAudio = (model: FilmingVideoModel, excludedUrls: string[], imageReferences: number, onlyUrls?: string[]) => planShotAudioReferences(
+                (burstPrompt ? [] : shot.filmingAudioReferences || []).filter((clip) => !excludedUrls.includes(clip.url)
+                    && (!approvedAudioUrls || approvedAudioUrls.includes(clip.url)) && (!onlyUrls || onlyUrls.includes(clip.url))),
                 videoModel === 'auto' ? 'auto' : model, filming.runwayImageMode as RunwayImageMode, imageReferences,
             );
             const sentAudioFor = (model: FilmingVideoModel) => planAudio(model, excludedAudioUrls, labelledImages.length);
@@ -14517,9 +14592,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }, autoPool.pool, autoPool.fallback).model as FilmingVideoModel;
             };
             // The text a model reads: Veo and Grok get the element hint, the others the REFERENCE IMAGES map.
-            const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages) => (activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
+            const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages, audio: AudioReference[] = sentAudioFor(activeModel as FilmingVideoModel).sent) => (activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
                 ? decorateShotPromptForModel(activeModel, modelPrompt, { veoElementsHint, images: [] })
-                : decorateShotPromptForModel(videoModel, modelPrompt, { images }));
+                : decorateShotPromptForModel(videoModel, modelPrompt, { images, audio }));
             // What a model's branch below actually sends besides the text: the review and the take
             // record both read this, so neither can list an image that is not sent (or miss one).
             const KLING_BINDING_BRANCHES = new Set<string>(['kling-v3-pro-t2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal']);
@@ -14581,13 +14656,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     durationSeconds: normalizedDurationSeconds,
                     prompt: finalTextFor(activeForReview, firstPassPrompt),
                     // Unticking a reference rewrites the REFERENCE IMAGES line the same way the render does.
-                    promptFor: (excludedUrls) => finalTextFor(activeForReview, firstPassPrompt, labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url))),
+                    promptFor: (excludedUrls) => {
+                        const images = labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url));
+                        // Only clips shown as sent can go: unticking one never promotes a "Not sent" clip.
+                        const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url);
+                        const audio = planAudio(activeForReview, excludedUrls, images.length, shown).sent;
+                        return finalTextFor(activeForReview, firstPassPrompt, images, audio);
+                    },
                     images: reviewImages,
                     // Unticking images can leave a clip without the reference image its model needs (Grok).
                     problemFor: (excludedUrls) => {
                         const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url).filter((url) => !excludedUrls.includes(url));
                         const images = labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url)).length;
-                        return audioShortfall(planAudio(activeForReview, excludedUrls, images), shown);
+                        return audioShortfall(planAudio(activeForReview, excludedUrls, images, shown), shown);
                     },
                     audio: (() => {
                         const plan = sentAudioFor(activeForReview);
@@ -14647,7 +14728,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const renderVideoAttemptAndRecord = async (modelPrompt: string) => {
                 passNumber += 1;
                 const pass = passNumber;
-                const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages });
+                const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, modelPrompt, { images: labelledImages, audio: sentAudioFor(videoModel).sent });
                 const activeVideoModel = approvedModel ?? resolveActiveVideoModel(decorated);
                 const sentText = exactPromptOverride ?? finalTextFor(activeVideoModel, modelPrompt);
                 const video = await renderVideoAttempt(modelPrompt, decorated, activeVideoModel, sentText);
@@ -14661,10 +14742,32 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     pass,
                     exactText: Boolean(exactPromptOverride) || undefined,
                     images: sentImagesFor(activeVideoModel),
-                    ...(isRunwayVideoModel(activeVideoModel) && sentAudioFor(activeVideoModel).sent.length
+                    ...(filmingModelTakesAudio(activeVideoModel) && sentAudioFor(activeVideoModel).sent.length
                         ? { audio: sentAudioFor(activeVideoModel).sent.map((clip) => clip.label) } : {}),
                 }));
                 return video;
+            };
+            /**
+             * Seedance Omni audio (#59): the shot's reference audio list when it has ticked clips (voice
+             * samples, voiceover, uploads), else the shot's voiceover as before. Refused before paying when
+             * a reviewed clip can't go.
+             */
+            /** Film-time URL check (same rule as the Library): no plain http, UNC, `..` or non-audio data. */
+            const checkedAudioClips = (clips: AudioReference[]) => {
+                const bad = clips.find((clip) => !isOfferableLibraryAudioUrl(clip.url, 'current', projectPath));
+                if (bad) throw new Error(`Reference audio "${bad.label}" has an address that can't be sent. Remove it and add it again.`);
+                return clips;
+            };
+            const omniAudioPayloads = async (model: FilmingVideoModel) => {
+                // Once the shot has a Reference audio list (even all unticked), it decides; the voiceover is not added behind it.
+                const listed = (shot.filmingAudioReferences || []).length > 0;
+                if (burstPrompt) return undefined;
+                if (!listed) return voiceoverPayload ? [voiceoverPayload] : undefined;
+                const plan = sentAudioFor(model);
+                const shortfall = approvedAudioUrls ? audioShortfall(plan, approvedAudioUrls) : null;
+                if (shortfall) throw new Error(shortfall);
+                if (plan.sent.length === 0) return undefined;
+                return (await audioReferencePayloads(checkedAudioClips(plan.sent), getBase64FromUrl)).map((clip) => clip.audio as { base64: string; mimeType: string });
             };
             const renderVideoAttempt = async (modelPrompt: string, candidateMotionPrompt: string, activeVideoModel: FilmingVideoModel, sentText: string) => {
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
@@ -14674,7 +14777,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const shortfall = approvedAudioUrls ? audioShortfall(audioPlan, approvedAudioUrls) : null;
                     if (shortfall) throw new Error(shortfall);
                     const audioClips = audioPlan.sent;
-                    const referenceAudio = audioClips.length ? await audioReferencePayloads(audioClips, getBase64FromUrl) : undefined;
+                    const referenceAudio = audioClips.length ? await audioReferencePayloads(checkedAudioClips(audioClips), getBase64FromUrl) : undefined;
                     return runTrackedRunwayTask(shot.shot, {
                         kind: 'video',
                         duration: normalizedDurationSeconds,
@@ -14768,14 +14871,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     if (seedanceOmniImagePayloads.length === 0 && seedanceOmniVideoPayloads.length === 0) {
                         throw new Error('Seedance 2.0 Omni requires a storyboard/start frame or context references.');
                     }
+                    const omniAudios = await omniAudioPayloads(activeVideoModel);
                     return generateVideoWithFalSeedanceReference(candidateMotionPrompt, {
                         images: seedanceOmniImagePayloads.length > 0 ? seedanceOmniImagePayloads : undefined,
                         videos: seedanceOmniVideoPayloads.length > 0 ? seedanceOmniVideoPayloads : undefined,
-                        audios: voiceoverPayload ? [voiceoverPayload] : undefined,
+                        audios: omniAudios,
                         duration: normalizedDurationSeconds,
                         aspectRatio: '16:9',
                         resolution: '720p',
-                        generateAudio: !burstPrompt && (Boolean(voiceoverPayload)),
+                        generateAudio: !burstPrompt && Boolean(omniAudios?.length),
                     });
                 }
                 if (activeVideoModel === 'seedance-2.5-i2v-fal') {
@@ -14803,14 +14907,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     if (seedanceOmniImagePayloads.length === 0 && seedanceOmniVideoPayloads.length === 0) {
                         throw new Error('Seedance 2.5 Omni requires a storyboard/start frame or context references.');
                     }
+                    const omniAudios = await omniAudioPayloads(activeVideoModel);
                     return generateVideoWithFalSeedance25Reference(candidateMotionPrompt, {
                         images: seedanceOmniImagePayloads.length > 0 ? seedanceOmniImagePayloads : undefined,
                         videos: seedanceOmniVideoPayloads.length > 0 ? seedanceOmniVideoPayloads : undefined,
-                        audios: voiceoverPayload ? [voiceoverPayload] : undefined,
+                        audios: omniAudios,
                         duration: normalizedDurationSeconds,
                         aspectRatio: '16:9',
                         resolution: '720p',
-                        generateAudio: !burstPrompt && (Boolean(voiceoverPayload)),
+                        generateAudio: !burstPrompt && Boolean(omniAudios?.length),
                     });
                 }
                 if (activeVideoModel === 'seedance-2.5-t2v-fal') {
@@ -23091,6 +23196,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         cameraPresets={CAMERA_MOVEMENT_PRESETS}
                                                         libraryImages={filmingLibraryImages}
                                                         libraryAudio={filmingLibraryAudio}
+                                                        castVoices={castVoicesFor(advancedShot)}
                                                         preview={previewShotFilmingPrompt(advancedShot, advancedSettings)}
                                                         previewNotes={notes}
                                                         canFilm={canFilmAdvanced}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { AUDIO_REFERENCE_MAX_BYTES, cleanAudioLabel, formatClipLength, hasAudioExtension, readAudioDuration, type AudioReference, type AudioReferencePlan } from '../utils/audioReferences';
 
 export type LibraryAudio = { id: string; name: string; url: string };
@@ -15,6 +15,11 @@ type Props = {
   readUpload?: (file: File) => Promise<string>;
   /** The shot's own voiceover, offered as a clip. */
   voiceover?: { url: string; label: string };
+  /**
+   * Cast members with a Concept voice (#59): "Add Mara's voice" asks the caller for a sample (an
+   * existing one, or one it may pay for after asking); null = nothing to add.
+   */
+  castVoices?: Array<{ character: string; voiceKey: string; pick: () => Promise<string | null> }>;
   /** A Send checkbox per clip (Filming); without it a clip is sent or removed. */
   sendToggle?: boolean;
   testIdPrefix: string;
@@ -23,17 +28,26 @@ type Props = {
 const newId = () => `audio-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Reference audio clips for Runway (#58): add, listen, tick, remove, with the reason a clip is not sent. */
-export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, limitText, libraryAudio, readUpload, voiceover, sendToggle, testIdPrefix }) => {
+export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, limitText, libraryAudio, readUpload, voiceover, castVoices, sendToggle, testIdPrefix }) => {
   const fileInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The list as the user last changed it: two adds in a row must not drop the first.
   const latest = useRef(clips);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   latest.current = clips;
 
-  const add = async (url: string, label: string, source: AudioReference['source']) => {
-    if (latest.current.some((clip) => clip.url === url)) {
-      setError(`${cleanAudioLabel(label)} is already in the list.`);
+  const add = async (url: string, label: string, source: AudioReference['source'], extra: Pick<AudioReference, 'character' | 'voiceKey'> = {}) => {
+    // Ticks and the review go by URL: the same sound twice (two characters sharing one voice) is refused.
+    const same = latest.current.find((clip) => clip.url === url);
+    if (same) {
+      setError(same.source === 'voice' && source === 'voice' && same.character !== extra?.character
+        ? `${cleanAudioLabel(extra?.character || '')} uses the same voice as ${same.character}; that clip is already in the list.`
+        : `${cleanAudioLabel(label)} is already in the list.`);
       return;
     }
     setAdding(true);
@@ -54,7 +68,9 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
         setError(`${cleanAudioLabel(label)} could not be read as audio, so it was not added.`);
         return;
       }
-      onChange([...latest.current, { id: newId(), url, label: cleanAudioLabel(label), durationSecs, source }]);
+      if (!mounted.current) return; // The window closed (or another shot or project opened) meanwhile.
+      const character = extra?.character ? cleanAudioLabel(extra.character).slice(0, 100) : undefined;
+      onChange([...latest.current, { id: newId(), url, label: cleanAudioLabel(label), durationSecs, source, ...extra, ...(character ? { character } : {}) }]);
     } finally {
       setAdding(false);
     }
@@ -86,7 +102,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
   return (
     <div className="space-y-2" data-testid={`${testIdPrefix}`}>
       <p className="text-[11px] text-gray-500">
-        Voice, dialogue or sound for the video to follow. Sent to Runway as reference audio in References mode only.
+        Voice, dialogue or sound for the video to follow. Sent as reference audio to the models that take it (Runway in References mode, Seedance Omni).
         {limitText ? ` ${limitText}` : ''}
       </p>
       {clips.length > 0 && (
@@ -135,6 +151,23 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
           <button type="button" disabled={adding} onClick={() => void add(voiceover.url, voiceover.label, 'voiceover')} data-testid={`${testIdPrefix}.voiceover`}
             className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50">Add the shot's voiceover</button>
         )}
+        {(castVoices || []).filter((voice) => !clips.some((clip) => clip.character === voice.character && clip.voiceKey === voice.voiceKey)).map((voice) => (
+          <button key={voice.character} type="button" disabled={adding} data-testid={`${testIdPrefix}.cast-voice`}
+            className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50"
+            onClick={async () => {
+              setAdding(true);
+              setError(null);
+              let url: string | null = null;
+              try {
+                url = await voice.pick();
+              } catch (problem) {
+                if (mounted.current) setError(`No voice sample for ${voice.character}: ${problem instanceof Error ? problem.message : String(problem)}`);
+              }
+              // Stays busy until the clip is in the list, so a second click can't start another paid call.
+              if (url && mounted.current) await add(url, `Voice · ${voice.character}`, 'voice', { character: voice.character, voiceKey: voice.voiceKey });
+              if (mounted.current) setAdding(false);
+            }}>Add {voice.character}'s voice</button>
+        ))}
         {adding && <span className="text-[10px] text-gray-400">Reading length…</span>}
       </div>
       {error && <p className="text-[10px] text-amber-300" role="status">{error}</p>}

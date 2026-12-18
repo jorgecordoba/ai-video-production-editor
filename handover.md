@@ -108,6 +108,14 @@ The script and the shots were disconnected. Design decisions, for every part:
 - Scene Wall becomes the board mode of Scenes (tabs Scenes | Shots).
 - Library: Archived section, tags, restore to shot, folders (inside the app only; files on disk are not moved).
 - **Runway reference audio (#58):** `RUNWAY_VIDEO_SPECS[].referenceAudio` holds each model's limits from the spec (Seedance 2.x/2.5, WAN 3.0, H3, HappyWan, Grok Imagine 1.5); `runwayAudioProblem` refuses clips with keyframes, over count or length, or (Grok) without a reference image. Shared plan and UI: `src/utils/audioReferences.ts` (`planAudioReferences`, payloads, sanitising) and `src/components/AudioReferenceList.tsx`. Create → Video has a Reference Audio panel (refused before paying when a clip would not go); Filming keeps clips on `ShotPrompt.filmingAudioReferences` (Advanced window, review list, take record). Auto sends none. Project files: clips are copied into the project (under `media/images/storyboards/`, like filming references); on load only URLs inside the project, data:audio or blob are kept. The price estimate does not include audio; no live Runway call was made.
+- **Cast voices as reference audio (#59):** in Filming → Advanced → Reference audio, each cast member whose Concept character has a voice gets an "Add X's voice" button (`castVoicesFor` / `pickCastVoiceSample` in Project Hub). The sample is found in this order, and a paid call is never silent:
+  1. a ticked voice clip of the same character in this project;
+  2. this session's paid sample;
+  3. the saved Runway preset sample;
+  4. the provider's free preview (public https host only);
+  5. otherwise `window.confirm` with the exact line and cost, then a TTS call.
+
+  Samples are copied in as `data:audio` (`audioUrlAsData`), so no userData path or provider link goes into the project. The final prompt gets `REFERENCE AUDIO: Audio 1 = Mara's voice (use this voice whenever Mara speaks); …`; other clips are only "reference audio" or "the shot's voiceover" (`buildReferenceAudioLine`). fal Seedance 2.0/2.5 Omni sends the list as `audio_urls`, with the limits of the same model on Runway. Once a shot has a list, the voiceover is not added behind it. A Burst prompt sends no audio. Two characters sharing one voice can't both be listed: ticks go by URL.
 - **Shot lines drive the shot (#57):** "Change lines" on the shot sheet updates the cast at once (`castForPassages` in `src/utils/shotCast.ts`: speakers of new lines and names in new action lines join, people only in removed lines leave, a name inside dialogue is not cast). Done (or leaving the edit for another shot) with other lines runs one text call, `rewriteShotFromScript` in Project Hub, that rewrites the action description and frame prompt; Ctrl+Z restores them. "No script" makes no call. The image is not regenerated.
 
 ## Next steps
@@ -124,6 +132,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Bugs (older):** #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback (#9 done). #9 leftover: a refused creature step shows its error in Project Hub, behind the workshop window.
 - **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
 - **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
+- **Audio (#58, #59 done):** no live Runway/fal call with audio was made. Leftovers: the price estimate ignores audio; "Film all" summary does not list audio; Runway presets with a custom model or settings use the default-model sample.
 - **Filming multishot (#56):** main entry "Film together" (a group of separate shots filmed as one generation, one segment per shot; not Merge shots), plus AI-assisted timed segments and prompting guides per model. Created 2026-12-18; the user will do it later.
 - **Other:** #55 projects in shared folders (lock file, sync conflict copies; the user chose to do it later), #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
 - Client-server architecture (server in Docker) was analysed on 2026-12-13 and deferred by the user. Project files, persistent revisions and a local SQLite comparison were discussed on 2026-12-16.
