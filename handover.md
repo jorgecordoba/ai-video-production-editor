@@ -122,7 +122,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Bugs (older):** #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback (#9 done). #9 leftover: a refused creature step shows its error in Project Hub, behind the workshop window.
 - **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
 - **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
-- **Other:** #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
+- **Other:** #55 projects in shared folders (lock file, sync conflict copies; the user chose to do it later), #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
 - Client-server architecture (server in Docker) was analysed on 2026-12-13 and deferred by the user. Project files, persistent revisions and a local SQLite comparison were discussed on 2026-12-16.
 
 ## Environment
