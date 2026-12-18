@@ -123,7 +123,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Bugs (older):** #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback (#9 done). #9 leftover: a refused creature step shows its error in Project Hub, behind the workshop window.
 - **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
 - **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
-- **Filming multishot (#56):** AI-assisted multishot prompts with timestamps, prompting guides per model. Created 2026-12-18; the user will do it later.
+- **Filming multishot (#56):** main entry "Film together" (a group of separate shots filmed as one generation, one segment per shot; not Merge shots), plus AI-assisted timed segments and prompting guides per model. Created 2026-12-18; the user will do it later.
 - **Other:** #55 projects in shared folders (lock file, sync conflict copies; the user chose to do it later), #17 Save frame leftovers, #20 security hardening (app-wide), #21 voice provider choice in other pickers.
 - Client-server architecture (server in Docker) was analysed on 2026-12-13 and deferred by the user. Project files, persistent revisions and a local SQLite comparison were discussed on 2026-12-16.
 
