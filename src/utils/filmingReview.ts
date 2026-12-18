@@ -48,6 +48,14 @@ export type FilmingReviewRequest = {
   /** The price with some references unticked (Runway models that bill per image). */
   costFor?: (excludedUrls: string[]) => string | null;
   notes: string[];
+  /** Reference URLs that start unticked (Concept: the previous version on Generate again; #54). */
+  initiallyExcluded?: string[];
+  /** Title instead of "Shot <label>" (Concept: "Character · Marta"). */
+  subject?: string;
+  /** The line under the text about what an edit changes, instead of the shot wording. */
+  editNote?: string;
+  /** The same line once the user has edited the text. */
+  editedNote?: string;
 };
 
 export type FilmingReviewDecision =

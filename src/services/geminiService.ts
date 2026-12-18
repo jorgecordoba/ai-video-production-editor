@@ -1,4 +1,5 @@
 import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageResponse, geminiImageUsageUnits } from '../utils/geminiImageResponse';
+import { buildReferenceDetailsPrompt, parseReferenceDetails } from '../utils/referenceDetailsPrompt';
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
 import { FRAME_PROMPT_REFINE_GUIDE, SHOT_VIDEO_PROMPT_GUIDE, VIDEO_PROMPT_REFINE_GUIDE, buildPromptRefineRequest, buildShotVideoPromptRequest, cleanRefinedPrompt, type PromptRefineRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
@@ -2384,37 +2385,16 @@ export const generateReferenceDetails = async (
     scriptContext?: string,
     style?: string
 ): Promise<{ prompt: string, tags: string[] }> => {
-    // Construct a rich context prompt
-    const userPrompt = `
-        You are a Concept Artist. Generate a detailed, high-quality image generation prompt for a ${type} named "${name}".
-
-        **Base Description:** "${description}"
-
-        **Visual Style:** "${style || 'Cinematic, Photorealistic'}"
-
-        **Script Context:**
-        ---
-        ${scriptContext?.substring(0, 3000) || ''}... (truncated)
-        ---
-
-        **Instructions:**
-        1. Analyze the script to understand the ${type}'s role, appearance details mentioned (clothing, features, lighting), and mood.
-        2. Combine the "Base Description" with the script context.
-        3. Apply the "Visual Style" strictly.
-        4. ${type === 'product' ? 'Focus on high-end Product Photography: Sharp focus, studio lighting, clean background or contextual lifestyle setting as per script, reflections, and premium material rendering.' : ''}
-        5. ${type === 'prop' ? 'Focus on clear, production-ready prop design: readable silhouette, material detail, and context of use in-scene.' : ''}
-        6. Output a single, cohesive, detailed prompt suitable for a text-to-image model (like Midjourney or Imagen).
-        7. Also extract 5 relevant tags.
-
-        Return JSON { prompt: string, tags: string[] }.
-    `;
+    const userPrompt = buildReferenceDetailsPrompt(type, name, description, scriptContext, style);
 
     if (shouldUseReplicateForGoogleModels()) {
         try {
             const text = await generateTextWithGemini3ProReplicate(userPrompt, {
                 systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
             });
-            return parseJsonFromText<{ prompt: string; tags: string[] }>(text, 'ReferenceDetails');
+            const parsed = parseReferenceDetails(parseJsonFromText<unknown>(text, 'ReferenceDetails'));
+            if (!parsed) throw new Error('The reply had no prompt.');
+            return parsed;
         } catch {
             const fallbackStyle = style || 'Cinematic, Photorealistic';
             return { prompt: `${fallbackStyle}. ${description}`, tags: [] };
@@ -2428,12 +2408,14 @@ export const generateReferenceDetails = async (
         config: { responseMimeType: "application/json" },
     })));
 
+    let parsed: { prompt: string; tags: string[] } | null = null;
     try {
-        return JSON.parse(response.text.trim());
+        parsed = parseReferenceDetails(JSON.parse(response.text.trim()));
     } catch {
-        // Fallback if JSON parsing fails
-        return { prompt: `${style}. ${description}`, tags: [] };
+        parsed = null;
     }
+    // A reply that is not { prompt: text } falls back to the description.
+    return parsed || { prompt: [style, description].filter(Boolean).join('. '), tags: [] };
 };
 
 export const generateCharacterProfile = async (payload: {

@@ -187,6 +187,8 @@ import { attachLibraryTake, discardShotTake, selectTake, shownTakeIndex, stepTak
 import { listBurstScenes } from '../services/burstStoryboard';
 import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, suggestGeminiContextForShot, suggestGeminiFilmingContextForShot } from '../services/geminiEmbeddingService';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
+import { redactSecrets } from '../utils/rejectionBar';
+import { BASE_REQUIRED, conceptBatchSummary, conceptInputProblem, conceptSentInputs } from '../utils/conceptImageInputs';
 import { composeStoryboardPrompt, countGenerated, keptReferenceUrls, isGeminiStoryboardModel, previousShotChoice, storyboardBatchSummary, storyboardOutputSize, storyboardPromptSuffix, storyboardSentInputs, type StoryboardImageOutcome, type StoryboardPromptBit, type StoryboardSuffixKind } from '../utils/storyboardImageReview';
 
 // Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
@@ -4661,7 +4663,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
     const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
-    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: ReturnType<typeof filmingBatchSummary>; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; lines: string[]; note?: string }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
     // Reviews open one at a time (a second Film click waits for the first panel), each with its own
     // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
     // also before the panel opened, cancels it so the shot is not left locked.
@@ -4697,7 +4699,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         { approved: false },
         () => setFilmingReview(null),
     );
-    const askFilmingBatchReview = (summary: ReturnType<typeof filmingBatchSummary>, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
+    const askFilmingBatchReview = (summary: { headline: string; cost: string; lines: string[]; note?: string }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
         (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle, variant }),
         false,
         () => setFilmingBatchReview(null),
@@ -7577,30 +7579,27 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return editImageWithQwenMultiAngle(prompt, firstImage, editOpts);
     };
 
-    const buildMoodboardReferences = async (baseImageUrl?: string) => {
-        const refs: { base64: string; mimeType: string }[] = [];
-        if (baseImageUrl) {
-            refs.push(await getBase64FromUrl(baseImageUrl));
-        }
-        if (moodboardItems.length === 0) return refs;
-        const moodboardRefs = await Promise.all(
-            moodboardItems.map(item => getBase64FromUrl(item.url))
-        );
-        return [...refs, ...moodboardRefs];
-    };
-
-    const getMoodboardFallback = async () => {
-        if (moodboardItems.length === 0) return undefined;
-        return getBase64FromUrl(moodboardItems[0].url);
-    };
-
     const generateReferenceImage = async (
         prompt: string,
         aspectRatio: AspectRatioOption,
         baseImageUrl?: string,
         modelOverride?: ReferenceImageModel,
-        opts?: { keepBaseAsIdentity?: boolean },
+        opts?: {
+            keepBaseAsIdentity?: boolean;
+            /** The moodboard images to send (the review's ticks; #54). Default: the whole moodboard. */
+            moodboardUrls?: string[];
+            /** The text is final (shaped or edited in the review): no per-model shaping here. */
+            exactPrompt?: boolean;
+            /** Text the user edited in the review: Midjourney reports a block instead of softening it (#54). */
+            keepPrompt?: boolean;
+        },
     ): Promise<MediaItem> => {
+        const moodUrls = opts?.moodboardUrls ?? moodboardItems.map((item) => item.url);
+        const loadMood = async (base?: string) => [
+            ...(base ? [await getBase64FromUrl(base)] : []),
+            ...(await Promise.all(moodUrls.map((url) => getBase64FromUrl(url)))),
+        ];
+        const moodFallback = async () => (moodUrls[0] ? getBase64FromUrl(moodUrls[0]) : undefined);
         // The project open when this started (before references load): a Runway task is kept there (#35 review).
         const jobScope = providerJobs.scope();
         const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
@@ -7613,7 +7612,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (requestedReferenceModel === 'auto') console.info(`Auto model: ${selectedReferenceModel}`);
         const selectedIsMultiAngleModel = isReferenceModelMultiAngleMode(selectedReferenceModel);
         // Every model reads prompts differently (Midjourney params vs. Gemini prose vs. Seedream directives…).
-        prompt = adaptPromptForModel(selectedReferenceModel, prompt, { kind: 'image', aspectRatio, hasReferences: Boolean(baseImageUrl) });
+        if (!opts?.exactPrompt) prompt = adaptPromptForModel(selectedReferenceModel, prompt, { kind: 'image', aspectRatio, hasReferences: Boolean(baseImageUrl) });
         const loraOptions = referenceLoraUrl.trim()
             ? { loraUrl: referenceLoraUrl.trim(), loraScale: Number.isFinite(referenceLoraScale) ? referenceLoraScale : 0.75 }
             : undefined;
@@ -7624,7 +7623,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ...(opts?.keepBaseAsIdentity && baseImageUrl ? [{ url: baseImageUrl, name: 'identity.png', role: 'character' as const }] : []),
                 ...midjourneyStyleRefs(),
             ];
-            const images = await generateImagesWithMidjourney(prompt, { aspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams });
+            const images = await generateImagesWithMidjourney(prompt, { aspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: opts?.keepPrompt });
             if (!images.length) throw new Error('Midjourney returned no images.');
             image = images[0];
         } else if (isHiggsfieldImageModel(selectedReferenceModel)) {
@@ -7632,7 +7631,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (isRunwayImageModel(selectedReferenceModel)) {
             // The base image and the moodboard as references (#34); over the model's limit they are not sent.
             // Only the images that are sent are loaded: one left out cannot stop the render.
-            const refUrls = [baseImageUrl, ...moodboardItems.map((item) => item.url)].filter((url): url is string => Boolean(url));
+            const refUrls = [baseImageUrl, ...moodUrls].filter((url): url is string => Boolean(url));
             const maxRefs = RUNWAY_IMAGE_SPECS[selectedReferenceModel].maxReferences;
             if (refUrls.length > maxRefs) pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${maxRefs} reference images: the first ${maxRefs} of ${refUrls.length} (base image, then moodboard) are sent.`);
             const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => getBase64FromUrl(url)));
@@ -7640,7 +7639,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'imagen') {
             image = await generateImageWithImagen(prompt, modelAspectRatio);
         } else if (selectedReferenceModel === 'gemini-pro') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             image = refs.length > 0
                 ? await generateImageWithReferences(
                     prompt,
@@ -7655,7 +7654,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'grok-image-fal') {
             image = await generateImageWithFalGrokImagine(prompt, { aspectRatio: modelAspectRatio });
         } else if (selectedReferenceModel === 'wan-2.7-image-pro') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             image = await generateImageWithWan27ImagePro(
                 prompt,
                 modelAspectRatio,
@@ -7663,7 +7662,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 refs.length > 0 ? refs : undefined
             );
         } else if (selectedReferenceModel === 'wan-2.7-pro-fal') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             if (refs.length > 0) {
                 const edited = await editImageWithFalWanV27Pro(prompt, refs.slice(0, 4), {
                     aspectRatio: modelAspectRatio,
@@ -7678,7 +7677,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             }
         } else if (selectedReferenceModel === 'nano-banana-2-fal' || selectedReferenceModel === 'nano-banana-21-fal') {
             const version = selectedReferenceModel === 'nano-banana-21-fal' ? '2.1' : '2';
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             if (refs.length > 0) {
                 const edited = await editImageWithFalNanoBanana2(prompt, refs, {
                     aspectRatio: modelAspectRatio,
@@ -7698,7 +7697,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 });
             }
         } else if (selectedReferenceModel === 'firered') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             if (refs.length === 0) {
                 throw new Error('FireRed Edit requires a base image or at least one moodboard reference.');
             }
@@ -7706,15 +7705,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'z-image') {
             image = await generateImageWithZImage(prompt, modelAspectRatio, loraOptions);
         } else if (selectedReferenceModel === 'qwen-image-21-fal') {
-            image = await renderQwenImage21(prompt, await buildMoodboardReferences(baseImageUrl), modelAspectRatio);
+            image = await renderQwenImage21(prompt, await loadMood(baseImageUrl), modelAspectRatio);
         } else if (selectedReferenceModel === 'machgen-flux2-dev' || selectedReferenceModel === 'machgen-hidream-o1') {
-            image = await renderMachgenImage(selectedReferenceModel, prompt, await buildMoodboardReferences(baseImageUrl), modelAspectRatio);
+            image = await renderMachgenImage(selectedReferenceModel, prompt, await loadMood(baseImageUrl), modelAspectRatio);
         } else if (isLocalImageModel(selectedReferenceModel)) {
             const baseRef = baseImageUrl ? [await getBase64FromUrl(baseImageUrl)] : [];
             image = await generateWithLocalImageModel(selectedReferenceModel, prompt, modelAspectRatio, baseRef);
         } else if (selectedReferenceModel === 'nano' || selectedReferenceModel === 'nano-21' || selectedReferenceModel === 'nano-3') {
             const nanoModel = selectedReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : selectedReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             image = refs.length > 0
                 ? await generateImageWithReferences(
                     prompt,
@@ -7725,7 +7724,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 )
                 : await generateImageWithNano(prompt, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
         } else if (selectedReferenceModel === 'qwen-2512') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await getMoodboardFallback();
+            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
             image = await generateImageWithQwenImage(prompt, modelAspectRatio, baseImage);
         } else if (selectedReferenceModel === 'qwen-max-fal') {
             image = await generateImageWithFalQwenImageMax(prompt, { aspectRatio: modelAspectRatio });
@@ -7747,13 +7746,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'flux') {
             image = await generateImageWithFlux(prompt, modelAspectRatio, loraOptions);
         } else if (selectedReferenceModel === 'flux-klein') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await getMoodboardFallback();
+            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
             image = await generateImageWithFluxKlein(prompt, modelAspectRatio, baseImage, loraOptions);
         } else if (selectedReferenceModel === 'flux-2-turbo') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await getMoodboardFallback();
+            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
             image = await generateImageWithFlux2Turbo(prompt, modelAspectRatio, baseImage, loraOptions);
         } else if (selectedReferenceModel === 'gpt-image-2-fal') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             if (refs.length === 0) {
                 throw new Error('GPT Image 2 needs a base image or at least one moodboard reference for concept generation.');
             }
@@ -7772,7 +7771,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'seedream-v5-lite-fal') {
             image = await generateImageWithFalSeedreamV5Lite(prompt, { aspectRatio: modelAspectRatio });
         } else if (selectedReferenceModel === 'seedream') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             image = refs.length > 0
                 ? await generateImageWithSeedreamReferences(prompt, refs, modelAspectRatio, seedreamSize)
                 : await generateImageWithSeedream(prompt, modelAspectRatio, seedreamSize);
@@ -7786,7 +7785,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'seedream-v5-pro-fal' || selectedReferenceModel === 'seedream-v55-fal') {
             image = await generateImageWithFalSeedreamV5Pro(prompt, { version: seedreamVersionOf(selectedReferenceModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
         } else if (selectedReferenceModel === 'seedream-v5-pro-edit-fal' || selectedReferenceModel === 'seedream-v55-edit-fal') {
-            const refs = await buildMoodboardReferences(baseImageUrl);
+            const refs = await loadMood(baseImageUrl);
             if (refs.length > 0) {
                 const edited = await editImageWithFalSeedreamV5Pro(prompt, refs.slice(0, 10), { version: seedreamVersionOf(selectedReferenceModel), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
                 if (!edited.length) {
@@ -7798,7 +7797,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             }
         } else if (selectedReferenceModel === 'krea-2-large-fal' || selectedReferenceModel === 'krea-2-turbo-fal') {
             const kreaAspect = modelAspectRatio === '3:4' ? '4:5' : modelAspectRatio;
-            const styleRefs = selectedReferenceModel === 'krea-2-large-fal' ? (await buildMoodboardReferences(baseImageUrl)).slice(0, 3) : [];
+            const styleRefs = selectedReferenceModel === 'krea-2-large-fal' ? (await loadMood(baseImageUrl)).slice(0, 3) : [];
             image = await generateImageWithFalKrea2(prompt, {
                 variant: selectedReferenceModel === 'krea-2-large-fal' ? 'large' : 'turbo',
                 aspectRatio: kreaAspect,
@@ -7808,7 +7807,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             image = await generateImageWithFalIdeogramV4(prompt, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
         } else if (selectedReferenceModel === 'krea-3-fal' || selectedReferenceModel === 'krea-3-edit-fal') {
             const krea3Options = { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' as const : 'berry' as const };
-            const refs = selectedReferenceModel === 'krea-3-edit-fal' ? await buildMoodboardReferences(baseImageUrl) : [];
+            const refs = selectedReferenceModel === 'krea-3-edit-fal' ? await loadMood(baseImageUrl) : [];
             if (refs.length > 0) {
                 const edited = await editImageWithFalKrea3(prompt, refs.slice(0, 8), krea3Options);
                 if (!edited.length) {
@@ -7819,7 +7818,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 image = await generateImageWithFalKrea3(prompt, krea3Options);
             }
         } else if (selectedReferenceModel === 'flux-3-fal' || selectedReferenceModel === 'flux-3-edit-fal') {
-            const refs = selectedReferenceModel === 'flux-3-edit-fal' ? await buildMoodboardReferences(baseImageUrl) : [];
+            const refs = selectedReferenceModel === 'flux-3-edit-fal' ? await loadMood(baseImageUrl) : [];
             if (refs.length > 0) {
                 const edited = await editImageWithFalFlux3(prompt, refs.slice(0, 10), toFlux3Options(aspectRatio, imageSize));
                 if (!edited.length) {
@@ -9532,7 +9531,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     // --- Concept Phase Logic ---
     const generateAllConceptsInternal = async (
         sourceReferences?: ReferenceItem[],
-        options?: { allowModelFallback?: boolean }
+        options?: { allowModelFallback?: boolean; review?: boolean }
     ) => {
         const referencesToProcess = sourceReferences || references;
         if (referencesToProcess.length === 0) {
@@ -9546,12 +9545,31 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 alreadyComplete: true,
             };
         }
+        // The project this batch belongs to: it stops if another one is opened (#54 review).
+        const sameProject = conceptSessionGuard();
+        if (options?.review) {
+            // A model that cannot run, or needs a base image these cards lack, stops before the confirmation.
+            assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
+            if (isReferenceModelBaseImageOnly(referenceImageModel) && !options?.allowModelFallback) {
+                throw new Error(`${referenceModelLabel} edits an existing image, and these references have none. Upload images or pick another model.`);
+            }
+            // Asked once, also after "Don't ask again" (that skips only the single review), like Storyboard.
+            const approved = await askFilmingBatchReview(conceptBatchSummary(
+                pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: !ref.prompt })),
+                referenceModelLabel,
+            ), 'image');
+            if (!approved || !sameProject()) return { generatedCount: 0, error: 'Cancelled.' };
+        }
         setIsLoading("Generating Concept Art...");
         let generatedCount = 0;
         let fallbackCount = 0;
         let blockedError: string | null = null;
+        let lateAfterSwitch = false;
         for (const ref of referencesToProcess) {
             if (ref.imageUrl) continue;
+            if (!sameProject()) break;
+            // A card already rendering on its own is left to that render.
+            if (conceptBusyIds.current.has(ref.id)) continue;
             try {
                 let currentRef = ref;
                 if (!currentRef.prompt) {
@@ -9562,6 +9580,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         storyBible.script,
                         `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
                     );
+                    if (!sameProject()) break;
                     currentRef = { ...currentRef, prompt: stylePrompt ? `${stylePrompt}. ${prompt}` : prompt, tags };
                     setReferences(prev => prev.map(r => r.id === ref.id ? currentRef : r));
                 }
@@ -9587,7 +9606,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     currentRef.imageUrl || undefined,
                     effectiveModel,
                 );
+                if (!sameProject()) { lateAfterSwitch = true; break; }
                 const finalImage = await finalizeReferenceImage(currentRef, image, angleUrls);
+                if (!sameProject()) { lateAfterSwitch = true; break; }
                 const effectiveModelLabel = REFERENCE_MODEL_LABELS[effectiveModel] || effectiveModel;
                 setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, ...applyReferenceVersion(r, finalImage.imageUrl, finalImage.multiAngleUrls, effectiveModelLabel, undefined, finalImage.extraVersions), isGenerating: false } : r));
                 if (usedFallbackModel) {
@@ -9596,6 +9617,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 generatedCount += 1;
             } catch (e) {
                 console.error(e);
+                if (!sameProject()) break;
                 setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, isGenerating: false } : r));
                 const msg = e instanceof Error ? e.message : String(e);
                 blockedError = blockedError || msg;
@@ -9607,11 +9629,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
             }
         }
+        if (!sameProject()) {
+            // Another project is open now: nothing is written there (the late image is not added).
+            console.warn(`Concept "Generate All" stopped: another project was opened.${lateAfterSwitch ? ' An image that finished after the switch was not added.' : ''}`);
+            return { generatedCount, fallbackCount, error: 'Another project was opened.' };
+        }
         setIsLoading(false);
         return { generatedCount, fallbackCount, error: generatedCount === 0 ? blockedError || 'No concept images were generated.' : undefined };
     };
 
-    const handleGenerateAllConcepts = async () => generateAllConceptsInternal();
+    const handleGenerateAllConcepts = async () => {
+        try {
+            const result = await generateAllConceptsInternal(undefined, { review: true });
+            if (result.error && !['Cancelled.', 'Another project was opened.'].includes(result.error) && result.generatedCount === 0) setError(result.error);
+        } catch (error) {
+            handleError(error);
+        }
+    };
 
     const runGenerateProjectConcepts = useCallback(async (payload?: { limit?: number }) => {
         const scriptText = (storyBible.script || '').trim();
@@ -9764,7 +9798,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * behind ⋯ → "Write prompt with AI", done automatically and in the voice of the
      * selected image model. A written prompt on the card is respected as is.
      */
-    const ensureReferencePrompt = async (referenceId: string): Promise<ReferenceItem | undefined> => {
+    const ensureReferencePrompt = async (referenceId: string, stillCurrent: () => boolean = () => true): Promise<ReferenceItem | undefined> => {
         const reference = references.find((ref) => ref.id === referenceId);
         if (!reference) return undefined;
         if (reference.prompt?.trim() || !apiKeyReady) return reference;
@@ -9778,40 +9812,221 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`,
             );
             const nextTags = tags && tags.length ? tags : reference.tags;
+            // Another project opened meanwhile: nothing is written there.
+            if (!stillCurrent()) return undefined;
             setReferences((prev) => prev.map((ref) => ref.id === referenceId ? { ...ref, prompt, tags: nextTags } : ref));
             return { ...reference, prompt, tags: nextTags };
         } catch (error) {
             console.warn('AI prompt pre-step failed; generating from the description instead.', error);
+            if (!stillCurrent()) return undefined;
+            // Said on screen too (#54): the review then shows the description as the text.
+            pushUiStatus(`Writing the prompt with AI failed (${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 160)}); the description is used instead.`);
             return reference;
+        }
+    };
+
+    /** Concept cards with a render or a prompt step running: a second click on the same card is ignored. */
+    const conceptBusyIds = useRef(new Set<string>());
+    // A new set per project session: a run still going in the old project neither blocks nor unlocks a card here.
+    useEffect(() => { conceptBusyIds.current = new Set<string>(); }, [isProjectSessionCurrent]);
+    /** The project session a Concept action started in (Save As keeps it; opening another project does not). */
+    const conceptSessionGuard = () => {
+        const current = isProjectSessionCurrent;
+        return () => current?.() ?? true;
+    };
+
+    /**
+     * Concept Generate / Generate again (#54). Writes the prompt with AI when the reference has
+     * none, then shows the review (model, final text, images) unless the project skips it, and
+     * sends exactly what was approved. On Generate again the previous version starts unticked:
+     * a fresh take unless you tick it (sent, it pulls the new image towards the old one).
+     */
+    const generateConceptReferenceImage = async (
+        referenceId: string,
+        compose: (reference: ReferenceItem) => string,
+        options?: {
+            subjectLabel?: string;
+            /** false: no review (Studio Agent). */
+            review?: boolean;
+            /** Variants (state, time of day, branding) start from the previous version, ticked. */
+            keepPrevious?: boolean;
+        },
+    ) => {
+        const busyIds = conceptBusyIds.current;
+        if (busyIds.has(referenceId)) {
+            pushUiStatus('This reference is already being generated.');
+            return;
+        }
+        const sameProject = conceptSessionGuard();
+        const setBusy = (busy: boolean) => {
+            if (!busy) busyIds.delete(referenceId);
+            if (sameProject()) setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGenerating: busy } : ref));
+        };
+        busyIds.add(referenceId);
+        setBusy(true);
+        try {
+            const requested = referenceImageModel;
+            // A model that cannot run (no key, switched off) stops before the AI prompt step and the review.
+            assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested] || requested);
+            const reference = await ensureReferencePrompt(referenceId, sameProject);
+            if (!reference || !sameProject()) { setBusy(false); return; }
+            const text = compose(reference);
+            const previous = reference.imageUrl || undefined;
+            const keepPrevious = options?.keepPrevious ?? options?.review === false;
+            const moodUrls = [...new Set(moodboardItems.map((item) => item.url).filter((url) => url && url !== previous))];
+            // Auto picks for what is sent by default; an edit-only pick is not used for a fresh take.
+            const sendsByDefault = Boolean(previous && keepPrevious) || moodUrls.length > 0;
+            let model: ReferenceImageModel = requested === 'auto'
+                ? pickAutoReferenceModel({ prompt: text, hasReferences: sendsByDefault })
+                : requested;
+            if (requested === 'auto' && BASE_REQUIRED.has(model) && !(previous && keepPrevious)) {
+                model = pickAutoReferenceModel({ prompt: text, hasReferences: false });
+            }
+            assertImageModelCanRun(model, REFERENCE_MODEL_LABELS[model]);
+            const multiAngle = isReferenceModelMultiAngleMode(model);
+            const baseRequired = BASE_REQUIRED.has(model);
+            if (baseRequired && !previous) throw new Error(`${REFERENCE_MODEL_LABELS[model] || model} edits an existing image: upload or generate one first.`);
+            const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
+            const inputOptions = {
+                runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
+                textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
+                isLocal: localCanEdit,
+            };
+            const baseFor = (excluded: readonly string[]) => (previous && (baseRequired || !excluded.includes(previous)) ? previous : undefined);
+            const moodFor = (excluded: readonly string[]) => moodUrls.filter((url) => !excluded.includes(url));
+            const sentFor = (excluded: readonly string[]) => conceptSentInputs(model, baseFor(excluded), moodFor(excluded), inputOptions);
+            // The text the model reads: the multi-angle edit takes it as written, the rest are shaped per model.
+            const textFor = (excluded: readonly string[]) => (multiAngle
+                ? text
+                : adaptPromptForModel(model, text, { kind: 'image', aspectRatio: referenceAspectRatio, hasReferences: Boolean(baseFor(excluded)) }));
+            const initiallyExcluded = previous && !baseRequired && !keepPrevious ? [previous] : [];
+            let excluded: string[] = initiallyExcluded;
+            let finalText = textFor(excluded);
+            let edited = false;
+            const inputProblem = (list: readonly string[]) => conceptInputProblem(model, sentFor(list));
+            if (options?.review !== false && !skipImageReview) {
+                const images: FilmingReviewImage[] = [
+                    ...(previous ? [{
+                        url: previous,
+                        kind: (baseRequired ? 'composition' : 'reference') as FilmingReviewImage['kind'],
+                        label: baseRequired ? 'Image to edit' : 'Previous version',
+                        purpose: baseRequired ? 'This model edits it' : 'Tick to keep its look; unticked, this is a fresh take',
+                        source: 'This reference',
+                    }] : []),
+                    ...moodUrls.map((url, index) => ({ url, kind: 'reference' as const, label: `Moodboard ${index + 1}`, purpose: 'Style', source: 'Moodboard' })),
+                ];
+                const outputFor = (list: readonly string[]) => `${referenceAspectRatio} · ${storyboardOutputSize(model, imageSize, sentFor(list).length > 0, referenceAspectRatio)} · 1 image`;
+                const runwayCost = (list: readonly string[]) => (isRunwayImageModel(model) ? estimateRunwayImageCost(model, imageSize, referenceAspectRatio, sentFor(list).length).label : null);
+                const request: FilmingReviewRequest = {
+                    variant: 'image',
+                    subject: options?.subjectLabel || `${reference.type} · ${reference.name || 'Untitled'}`,
+                    shotLabel: '',
+                    output: outputFor(excluded),
+                    outputFor: (list) => outputFor(list),
+                    requestedModel: requested,
+                    model,
+                    modelLabel: REFERENCE_MODEL_LABELS[model] || model,
+                    durationSeconds: 0,
+                    prompt: textFor(excluded),
+                    promptFor: (list) => textFor(list),
+                    sentFor: (list) => sentFor(list),
+                    images,
+                    initiallyExcluded,
+                    motionReferences: [],
+                    boundElements: [],
+                    extraPasses: 0,
+                    costPerTake: runwayCost(excluded),
+                    costFor: isRunwayImageModel(model) ? (list) => runwayCost(list) : undefined,
+                    problemFor: (list, typed) => inputProblem(list) || (isRunwayImageModel(model)
+                        ? runwayImageRequestProblem({ model: model as RunwayImageModelId, prompt: typed, referenceCount: sentFor(list).length })
+                        : null),
+                    editNote: 'Edit it to send your text for this image. The reference\'s own prompt is not changed.',
+                    editedNote: 'Your edited text is sent as written, for this image only. The reference\'s own prompt is not changed.',
+                    notes: [
+                        model === 'midjourney' ? 'Midjourney gets the project\'s style references, not these images. If it blocks the text, it is softened and sent again (up to 2 more times); an edited text is never changed, the block is reported instead.' : '',
+                        isGeminiStoryboardModel(model) ? 'When images are sent, Gemini also reads a fixed label before them: "Use the following images as Style/Character/Environment/Product References:".' : '',
+                    ].filter(Boolean),
+                };
+                const decision = await askFilmingReview(request);
+                if (!decision.approved || !sameProject()) { setBusy(false); return; }
+                if (decision.dontAskAgain) setSkipImageReview(true);
+                excluded = excludableUrls(request, decision.excludedUrls);
+                const override = reviewPromptOverride(request, decision);
+                edited = override !== null;
+                finalText = override ?? textFor(excluded);
+            } else {
+                const problem = inputProblem(excluded);
+                if (problem) throw new Error(problem);
+            }
+            const base = baseFor(excluded);
+            const sentMood = moodFor(excluded);
+            const { image, angleUrls } = multiAngle
+                ? await generateReferenceImageWithAngles(reference, finalText, referenceAspectRatio, previous, model)
+                : { image: await generateReferenceImage(finalText, referenceAspectRatio, base, model, { moodboardUrls: sentMood, exactPrompt: true, keepPrompt: edited }), angleUrls: undefined };
+            const late = () => {
+                busyIds.delete(referenceId);
+                console.warn('Concept image finished after another project was opened; it was not added.');
+                pushUiStatus(`A Concept image (${reference.name || 'reference'}) finished after another project was opened; it was not added.`);
+            };
+            if (!sameProject()) { late(); return; }
+            const finalImage = await finalizeReferenceImage(reference, image, angleUrls);
+            busyIds.delete(referenceId);
+            if (!sameProject()) { late(); return; }
+            const modelLabel = REFERENCE_MODEL_LABELS[model] || model;
+            setReferences(prev => prev.map(ref => ref.id === referenceId ? {
+                ...ref,
+                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, modelLabel, undefined, finalImage.extraVersions),
+                isGenerating: false
+            } : ref));
+        } catch (error) {
+            setBusy(false);
+            if (sameProject()) handleError(error);
+            else console.warn('Concept image failed after another project was opened.', error);
         }
     };
 
     const regenerateReferenceImage = async (
         referenceId: string,
-        options?: { promptSuffix?: string; includeCamera?: boolean }
+        options?: { promptSuffix?: string; includeCamera?: boolean; review?: boolean; keepPrevious?: boolean }
     ) => {
-        const reference = await ensureReferencePrompt(referenceId);
+        const includeCamera = options?.includeCamera ?? isMultiAngleModel;
+        // Subject first: Midjourney and most image models weight the opening words most.
+        await generateConceptReferenceImage(
+            referenceId,
+            (reference) => [composeReferencePrompt(reference, { includeCamera }), options?.promptSuffix, stylePrompt].filter(Boolean).join('. '),
+            { review: options?.review, keepPrevious: options?.keepPrevious ?? (Boolean(options?.promptSuffix) || options?.review === false) },
+        );
+    };
+
+    /** "Write prompt with AI" on a Concept card: errors are reported, not left to crash the app (#54). */
+    const writeReferencePromptWithAi = async (referenceId: string) => {
+        const reference = references.find((ref) => ref.id === referenceId);
         if (!reference) return;
+        const busyIds = conceptBusyIds.current;
+        if (busyIds.has(referenceId)) {
+            pushUiStatus('This reference is already being generated.');
+            return;
+        }
+        const sameProject = conceptSessionGuard();
+        busyIds.add(referenceId);
         setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGenerating: true } : ref));
         try {
-            const basePrompt = composeReferencePrompt(reference, { includeCamera: options?.includeCamera ?? isMultiAngleModel });
-            // Subject first: Midjourney and most image models weight the opening words most.
-            const imagePrompt = [basePrompt, options?.promptSuffix, stylePrompt].filter(Boolean).join('. ');
-            const { image, angleUrls } = await generateReferenceImageWithAngles(
-                reference,
-                imagePrompt,
-                referenceAspectRatio,
-                reference.imageUrl || undefined
+            const { prompt, tags } = await generateReferenceDetails(
+                reference.type,
+                reference.name,
+                reference.description,
+                storyBible.script,
+                `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`,
             );
-            const finalImage = await finalizeReferenceImage(reference, image, angleUrls);
-            setReferences(prev => prev.map(ref => ref.id === referenceId ? {
-                ...ref,
-                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, referenceModelLabel, undefined, finalImage.extraVersions),
-                isGenerating: false
-            } : ref));
+            if (!sameProject()) return;
+            setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, prompt, tags: tags?.length ? tags : ref.tags, isGenerating: false } : ref));
+            pushUiStatus(`Prompt written for ${reference.name || 'the reference'}.`);
         } catch (error) {
+            if (!sameProject()) return;
             setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGenerating: false } : ref));
             handleError(error);
+        } finally {
+            busyIds.delete(referenceId);
         }
     };
 
@@ -15670,7 +15885,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 return { detail: 'Outfits planned from the script and rendered.' };
             },
             generateReferenceImage: async ({ referenceId, instruction }) => {
-                await runReportingErrors(() => agentHandlersRef.current.regenerateReferenceImage(referenceId, instruction ? { promptSuffix: instruction } : undefined));
+                await runReportingErrors(() => agentHandlersRef.current.regenerateReferenceImage(referenceId, { ...(instruction ? { promptSuffix: instruction } : {}), review: false }));
                 return { detail: `Reference image rendered with ${REFERENCE_MODEL_LABELS[agentHandlersRef.current.referenceImageModel] || agentHandlersRef.current.referenceImageModel}.` };
             },
             writeProjectScript: async ({ prompt, length, mode }) => {
@@ -18380,6 +18595,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="phase-bar__tools">
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
+                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, angles, ages and sheets are not covered yet. The same setting as in Storyboard.">
+                                            <input
+                                                type="checkbox"
+                                                checked={!skipImageReview}
+                                                onChange={(e) => setSkipImageReview(!e.target.checked)}
+                                                data-testid="concept.review-before-generate"
+                                                className="h-3.5 w-3.5 rounded border-gray-600 bg-gray-900"
+                                            />
+                                            Review before generating
+                                        </label>
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                                             <span className="text-xs font-bold text-gray-400 px-2">Model:</span>
                                             <ModelPicker
@@ -18610,16 +18835,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         reference={ref}
                                                         onUpdate={(id, u) => setReferences(prev => prev.map(r => r.id === id ? { ...r, ...u } : r))}
                                                         showCameraControls={isMultiAngleModel}
-                                                        onGenerateDetails={async (id) => {
-                                                            const { prompt, tags } = await generateReferenceDetails(
-                                                                ref.type,
-                                                                ref.name,
-                                                                ref.description,
-                                                                storyBible.script,
-                                                                `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                                                            );
-                                                            setReferences(prev => prev.map(r => r.id === id ? { ...r, prompt, tags } : r));
-                                                        }}
+                                                        onGenerateDetails={writeReferencePromptWithAi}
                                                         onRegenerateImage={async (id) => {
                                                             await regenerateReferenceImage(id);
                                                         }}
@@ -18682,6 +18898,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     type="button"
                                                                     onClick={() => regenerateReferenceImage(ref.id, {
                                                                         includeCamera: false,
+                                                                        keepPrevious: true,
                                                                         promptSuffix: [
                                                                             ref.brandingColorNotes ? `Color variants: ${ref.brandingColorNotes}` : '',
                                                                             ref.brandingApplicationPrompt ? `Placement/context: ${ref.brandingApplicationPrompt}` : ''
@@ -18768,34 +18985,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     detailsLabel="Character Sheet"
                                                     showAngleStrip
                                                     onOpenSheet={setActiveCharacterSheetId}
-                                                    onGenerateDetails={async (id) => {
-                                                        const { prompt, tags } = await generateReferenceDetails(
-                                                            ref.type,
-                                                            ref.name,
-                                                            ref.description,
-                                                            storyBible.script,
-                                                            `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                                                        );
-                                                        setReferences(prev => prev.map(r => r.id === id ? { ...r, prompt, tags } : r));
-                                                    }}
-                                                    onRegenerateImage={async (id) => {
-                                                        setReferences(prev => prev.map(r => r.id === id ? { ...r, isGenerating: true } : r));
-                                                        try {
-                                                            const prepared = (await ensureReferencePrompt(id)) || ref;
-                                                            const imagePrompt = composeCharacterBaseReferencePrompt(prepared, { includeCamera: isMultiAngleModel });
-                                                            const { image, angleUrls } = await generateReferenceImageWithAngles(
-                                                                ref,
-                                                                imagePrompt,
-                                                                referenceAspectRatio,
-                                                                ref.imageUrl || undefined
-                                                            );
-                                                            const finalImage = await finalizeReferenceImage(ref, image, angleUrls);
-                                                            setReferences(prev => prev.map(r => r.id === id ? { ...r, ...applyReferenceVersion(r, finalImage.imageUrl, finalImage.multiAngleUrls, referenceModelLabel, undefined, finalImage.extraVersions), isGenerating: false } : r));
-                                                        } catch (e) {
-                                                            setReferences(prev => prev.map(r => r.id === id ? { ...r, isGenerating: false } : r));
-                                                            handleError(e);
-                                                        }
-                                                    }}
+                                                    onGenerateDetails={writeReferencePromptWithAi}
+                                                    onRegenerateImage={(id) => generateConceptReferenceImage(
+                                                        id,
+                                                        (prepared) => composeCharacterBaseReferencePrompt(prepared, { includeCamera: isMultiAngleModel }),
+                                                        { subjectLabel: `Character base reference · ${ref.name || 'Untitled'}` },
+                                                    )}
                                                     onUpload={handleReferenceUpload}
                                                     onImportFromLibrary={(id) => openLibraryPicker({ kind: 'reference', id })}
                                                     onRemove={(id) => setReferences(prev => prev.filter(r => r.id !== id))}
@@ -19432,16 +19627,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     reference={ref}
                                                     onUpdate={(id, u) => setReferences(prev => prev.map(r => r.id === id ? { ...r, ...u } : r))}
                                                     showCameraControls={isMultiAngleModel}
-                                                    onGenerateDetails={async (id) => {
-                                                        const { prompt, tags } = await generateReferenceDetails(
-                                                            ref.type,
-                                                            ref.name,
-                                                            ref.description,
-                                                            storyBible.script,
-                                                            `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                                                        );
-                                                        setReferences(prev => prev.map(r => r.id === id ? { ...r, prompt, tags } : r));
-                                                    }}
+                                                    onGenerateDetails={writeReferencePromptWithAi}
                                                     onRegenerateImage={async (id) => {
                                                         await regenerateReferenceImage(id);
                                                     }}
@@ -19698,16 +19884,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     reference={ref}
                                                     onUpdate={(id, u) => setReferences(prev => prev.map(r => r.id === id ? { ...r, ...u } : r))}
                                                     showCameraControls={isMultiAngleModel}
-                                                    onGenerateDetails={async (id) => {
-                                                        const { prompt, tags } = await generateReferenceDetails(
-                                                            'prop',
-                                                            ref.name,
-                                                            ref.description,
-                                                            storyBible.script,
-                                                            `${stylePrompt}\n${promptStyleGuide(referenceImageModel, 'image')}`
-                                                        );
-                                                        setReferences(prev => prev.map(r => r.id === id ? { ...r, prompt, tags } : r));
-                                                    }}
+                                                    onGenerateDetails={writeReferencePromptWithAi}
                                                     onRegenerateImage={async (id) => {
                                                         await regenerateReferenceImage(id);
                                                     }}
@@ -20086,7 +20263,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 />
                                                 Self-refine storyboard continuity (up to {STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1} extra paid images)
                                             </label>
-                                            <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before each Generate: the model, the final text, the references (untick any) and the paid images it may cost">
+                                            <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before each Generate: the model, the final text, the references (untick any) and the paid images it may cost. The same setting as in Concept.">
                                                 <input
                                                     type="checkbox"
                                                     checked={!skipImageReview}

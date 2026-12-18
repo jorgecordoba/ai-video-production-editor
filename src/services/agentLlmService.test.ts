@@ -186,6 +186,25 @@ test('withAgentLlm is idempotent and delegates when no agent is selected', async
   assert.equal(seen.length, 1);
 });
 
+// #54: Codex with no allowance left was asked 5 times by the Gemini retry loop, then the app crashed.
+test('a failed agent turn is final: retry loops do not ask the agent again', async () => {
+  let turns = 0;
+  const ai = { models: { generateContent: async () => ({ text: 'gemini' }) } } as never;
+  const wrapped = withAgentLlm(ai, true, async () => { turns += 1; throw new Error('Codex failed: Internal error'); }, () => 'codex');
+  // The same rule as geminiService's withRetry: an error marked final is thrown at once.
+  const retry = async <T>(call: () => Promise<T>) => {
+    for (let attempt = 1; ; attempt += 1) {
+      try { return await call(); } catch (error: any) { if (error?.final === true || attempt >= 5) throw error; }
+    }
+  };
+  await assert.rejects(retry(() => (wrapped as any).models.generateContent(textRequest)), (error: any) => {
+    assert.equal(error.final, true);
+    assert.match(error.message, /Codex failed: Internal error/);
+    return true;
+  });
+  assert.equal(turns, 1);
+});
+
 // Review 4, #19: text steps run in the background, so each turn is an Activity center task that can be cancelled.
 test('a text step is an Activity center task: done when the agent answers', async () => {
   const write = trackedAgentWrite(async () => 'reply', () => undefined);

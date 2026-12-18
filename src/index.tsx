@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import SplashHost from './splash/SplashHost';
+import { showRejectionBar } from './utils/rejectionBar';
 
 const renderFatalError = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
@@ -39,8 +40,11 @@ window.addEventListener('error', (event) => {
   renderFatalError(event.error || event.message);
 });
 
+// An async action that failed without a handler (#54): report it in a bar and keep the app.
 window.addEventListener('unhandledrejection', (event) => {
-  renderFatalError(event.reason);
+  event.preventDefault();
+  console.error('Unhandled rejection:', event.reason);
+  showRejectionBar(event.reason);
 });
 
 // Windows + Electron: after a native alert/confirm/prompt, inputs and textareas stop taking the

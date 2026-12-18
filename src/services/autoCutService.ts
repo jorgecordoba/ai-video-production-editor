@@ -157,7 +157,8 @@ const withRetry = async <T>(
             return await apiCall();
         } catch (error: any) {
             attempt++;
-            if (attempt >= maxRetries) throw error;
+            // A failed terminal-agent turn is not repeated (#54).
+            if (attempt >= maxRetries || error?.final === true) throw error;
             const delay = initialDelay * Math.pow(2, attempt - 1);
             console.warn(`Auto Cut API error. Retrying in ${delay}ms... (${attempt}/${maxRetries})`);
             await new Promise(resolve => setTimeout(resolve, delay));

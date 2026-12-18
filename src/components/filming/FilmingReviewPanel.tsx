@@ -46,7 +46,7 @@ export const FilmingReviewPanel: React.FC<{
   request: FilmingReviewRequest;
   onDecide: (decision: FilmingReviewDecision) => void;
 }> = ({ request, onDecide }) => {
-  const [excluded, setExcluded] = useState<string[]>([]);
+  const [excluded, setExcluded] = useState<string[]>(() => [...(request.initiallyExcluded || [])]);
   // The text as the app would send it with the current ticks; the user's own text once they type.
   const baseline = useMemo(() => (request.promptFor ? request.promptFor(excluded) : request.prompt), [request, excluded]);
   const [typed, setTyped] = useState<string | null>(null);
@@ -71,7 +71,7 @@ export const FilmingReviewPanel: React.FC<{
 
   return (
     <Shell
-      title={`Review before ${isImage ? 'generating the image' : 'filming'} · Shot ${request.shotLabel}`}
+      title={`Review before ${isImage ? 'generating the image' : 'filming'} · ${request.subject || `Shot ${request.shotLabel}`}`}
       testId={isImage ? 'image-review' : 'filming-review'}
       footer={(
         <>
@@ -107,10 +107,14 @@ export const FilmingReviewPanel: React.FC<{
         <div className="text-[10px] text-gray-500">
           {empty
             ? 'The text is empty. Type a prompt or undo your edits.'
+            : edited && request.editedNote
+            ? request.editedNote
             : edited
             ? (isImage
               ? 'Your edited text is sent as written, for this image only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the lines that mention it.'
               : 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check its REFERENCE IMAGES line.')
+            : request.editNote
+            ? request.editNote
             : isImage
             ? 'Edit it to send your text for this image. The shot\'s frame prompt is not changed.'
             : 'Edit it to send exactly your text for this take. The shot\'s video prompt is not changed.'}
@@ -134,7 +138,7 @@ export const FilmingReviewPanel: React.FC<{
 
       <div className="space-y-1">
         <div className={LABEL}>Reference images ({sentRefs} of {refs.length} sent)</div>
-        {refs.length === 0 ? <div className="text-[11px] text-gray-500">None for this model and shot.</div> : (
+        {refs.length === 0 ? <div className="text-[11px] text-gray-500">None for this model{request.subject ? '' : ' and shot'}.</div> : (
           <div className="flex flex-wrap gap-2">
             {refs.map((image) => {
               const on = !excluded.includes(image.url);
@@ -144,7 +148,7 @@ export const FilmingReviewPanel: React.FC<{
                   <span className="mt-0.5 flex items-start gap-1 text-[10px]">
                     <input type="checkbox" checked={on} onChange={() => setExcluded((list) => (on ? [...list, image.url] : list.filter((url) => url !== image.url)))} />
                     <span><span className="text-gray-100">{image.label}</span><br /><span className="text-gray-500">{image.purpose}{image.source ? ` · ${image.source}` : ''}</span>
-                      {on && !isSent(image.url) && <><br /><span className="text-amber-300" data-testid="filming-review.not-sent">Not sent: over this model's limit</span></>}</span>
+                      {on && !isSent(image.url) && <><br /><span className="text-amber-300" data-testid="filming-review.not-sent">{sentUrls && sentUrls.size === 0 ? 'Not sent: this model doesn\'t take these images' : 'Not sent: over this model\'s limit'}</span></>}</span>
                   </span>
                 </label>
               );
@@ -167,7 +171,7 @@ export const FilmingReviewPanel: React.FC<{
 
 /** "Film all": one confirmation for the whole batch. */
 export const FilmingBatchReviewPanel: React.FC<{
-  summary: { headline: string; cost: string; lines: string[] };
+  summary: { headline: string; cost: string; lines: string[]; note?: string };
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
@@ -188,9 +192,9 @@ export const FilmingBatchReviewPanel: React.FC<{
       <div className="text-sm text-white">{summary.headline}</div>
       <div className="text-[11px] text-gray-300" data-testid="filming-batch-review.cost">{summary.cost}</div>
       <ul className="space-y-0.5 font-mono text-[11px] text-gray-300">
-        {summary.lines.map((line) => <li key={line}>{line}</li>)}
+        {summary.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
       </ul>
-      <div className="text-[10px] text-gray-500">{isImage
+      <div className="text-[10px] text-gray-500">{summary.note ? summary.note : isImage
         ? 'Each shot uses the storyboard model and its composed prompt, with the suggested references applied. Generate a single shot to review and change what it sends.'
         : 'Each shot is filmed with its own model and its composed prompt (see each shot\'s Advanced window, Final prompt).'}</div>
     </Shell>

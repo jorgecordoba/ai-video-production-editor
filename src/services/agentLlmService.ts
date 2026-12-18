@@ -339,22 +339,44 @@ export const generateContentWithAgent = async (
 };
 
 /**
+ * An agent turn that failed is not asked again by the callers' retry loops (#54): each retry is a
+ * new agent turn on the user's plan, and a failure such as "no allowance left" repeats anyway.
+ * The agent itself already had its one JSON retry.
+ */
+export const finalAgentError = (error: unknown): Error => {
+  const final = error instanceof Error ? error : new Error(String(error));
+  (final as Error & { final?: boolean }).final = true;
+  return final;
+};
+
+/**
  * Route the text requests of a Gemini client to the selected terminal agent. Wrap it
  * around `withLocalLlm(...)`. Idempotent; reads the setting on every call.
  */
-export const withAgentLlm = (ai: GoogleGenAI, hasGeminiKey: boolean): GoogleGenAI => {
+export const withAgentLlm = (
+  ai: GoogleGenAI,
+  hasGeminiKey: boolean,
+  answer: typeof generateContentWithAgent = generateContentWithAgent,
+  pickAgent: () => AgentTextProvider | null = () => selectedAgentTextProvider(),
+): GoogleGenAI => {
   const marked = ai as GoogleGenAI & { __agentLlm?: boolean };
   if (marked.__agentLlm) return ai;
   const models = ai.models as unknown as { generateContent: (params: any) => Promise<any> };
   const original = models.generateContent.bind(ai.models);
   models.generateContent = async (params: any) => {
     const route = routeAgentRequest(params, {
-      agent: selectedAgentTextProvider(),
+      agent: pickAgent(),
       hasGeminiKey,
       localCanServe: shouldUseLocalLlm(params, hasGeminiKey),
     });
-    if (route.kind === 'agent') return generateContentWithAgent(params, route.agent);
-    if (route.kind === 'unavailable') throw new Error(route.message);
+    if (route.kind === 'agent') {
+      try {
+        return await answer(params, route.agent);
+      } catch (error) {
+        throw finalAgentError(error);
+      }
+    }
+    if (route.kind === 'unavailable') throw finalAgentError(new Error(route.message));
     return original(params);
   };
   marked.__agentLlm = true;
