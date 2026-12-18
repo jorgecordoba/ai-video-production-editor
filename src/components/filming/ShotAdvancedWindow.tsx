@@ -30,6 +30,9 @@ import { useModelTogglesVersion } from '../useModelTogglesVersion';
 export type { LibraryImage } from '../../utils/libraryImages';
 import type { LibraryImage } from '../../utils/libraryImages';
 import { LibraryImagePicker } from '../LibraryImagePicker';
+import { AudioReferenceList, type LibraryAudio } from '../AudioReferenceList';
+import { audioReferenceLimitText, planShotAudioReferences } from '../../utils/audioReferences';
+import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../../services/runwayVideoOptions';
 
 type Props = {
   shot: ShotPrompt;
@@ -45,6 +48,8 @@ type Props = {
   cameraPresets: Array<{ id: string; label: string }>;
   /** Concept images and the project's media library, for "Library" pickers. */
   libraryImages: LibraryImage[];
+  /** Audio in the project's Library, for reference audio (#58). */
+  libraryAudio?: LibraryAudio[];
   /** Final prompt and the labelled images, computed by Filming for the current shot state. */
   preview: { prompt: string; images: LabelledFilmingImage[] };
   /** Notes about what is added only at film time (continuity anchors, Gemini references). */
@@ -442,6 +447,26 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           </div>
           {sentUrls.size > 0 && props.preview.images[0]?.isStartFrame && <div className="text-[10px] text-gray-400">Image 1 is the start frame.</div>}
         </section>
+
+        {/* Reference audio (Runway, #58) */}
+        {((isRunwayVideoModel(settings.videoModel) && audioReferenceLimitText(RUNWAY_API_MODEL[settings.videoModel])) || (shot.filmingAudioReferences?.length || 0) > 0) && (
+          <section className={SECTION} data-testid="shot-advanced.reference-audio">
+            <span className={LABEL}>Reference audio</span>
+            <AudioReferenceList
+              clips={shot.filmingAudioReferences || []}
+              onChange={(next) => props.onChange({ filmingAudioReferences: next.length ? next : undefined })}
+              plan={planShotAudioReferences(shot.filmingAudioReferences, settings.videoModel, settings.runwayImageMode,
+                // Before a video prompt exists the preview lists no images: count what would be sent.
+                props.preview.images.length || (references.filter((ref) => ref.enabled !== false).length + (shot.startFrameUrl || shot.imageUrl ? 1 : 0)))}
+              limitText={isRunwayVideoModel(settings.videoModel) ? audioReferenceLimitText(RUNWAY_API_MODEL[settings.videoModel]) : null}
+              libraryAudio={props.libraryAudio || []}
+              readUpload={readAsDataUrl}
+              voiceover={shot.voiceoverUrl ? { url: shot.voiceoverUrl, label: `Voiceover · Shot ${props.shotLabel}` } : undefined}
+              sendToggle
+              testIdPrefix="shot-advanced.reference-audio"
+            />
+          </section>
+        )}
 
         {/* Voiceover */}
         {(shot.voiceoverUrl || flags.requiresShotAudio) && (

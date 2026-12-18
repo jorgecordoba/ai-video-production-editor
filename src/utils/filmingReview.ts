@@ -16,6 +16,15 @@ export type FilmingReviewImage = {
   source?: string;
 };
 
+/** A reference audio clip (#58): sent unless unticked, or `notSent` says why the model won't take it. */
+export type FilmingReviewAudio = {
+  url: string;
+  label: string;
+  /** "6.2 s". */
+  length: string;
+  notSent?: string;
+};
+
 export type FilmingReviewRequest = {
   /** 'image': a storyboard image (#33): output instead of duration, "Generate" instead of "Film". */
   variant?: 'video' | 'image';
@@ -38,6 +47,8 @@ export type FilmingReviewRequest = {
   /** The image URLs the model actually receives with these ticks (per-model limits; #33). */
   sentFor?: (excludedUrls: string[]) => string[];
   images: FilmingReviewImage[];
+  /** Reference audio clips (Runway, #58). */
+  audio?: FilmingReviewAudio[];
   /** Motion reference videos and Kling element bindings, by name. */
   motionReferences: string[];
   boundElements: string[];
@@ -81,9 +92,12 @@ export const withoutExcluded = <T extends { url: string }, P>(items: T[], payloa
   };
 };
 
-/** Only references can be unticked; the start and end frames are the shot's own frames. */
-export const excludableUrls = (request: Pick<FilmingReviewRequest, 'images'>, urls: string[]) => {
-  const allowed = new Set(request.images.filter((image) => image.kind === 'reference').map((image) => image.url));
+/** Only references (images and audio) can be unticked; the start and end frames are the shot's own frames. */
+export const excludableUrls = (request: Pick<FilmingReviewRequest, 'images' | 'audio'>, urls: string[]) => {
+  const allowed = new Set([
+    ...request.images.filter((image) => image.kind === 'reference').map((image) => image.url),
+    ...(request.audio || []).filter((clip) => !clip.notSent).map((clip) => clip.url),
+  ]);
   return urls.filter((url) => allowed.has(url));
 };
 
@@ -103,6 +117,8 @@ export type FilmingTakeRecord = {
   /** 'image' for a storyboard image (#33); absent for a video take. */
   variant?: 'image';
   images: Array<{ label: string; purpose: string; kind: FilmingReviewImage['kind'] }>;
+  /** Reference audio clips sent, by name (#58). */
+  audio?: string[];
 };
 
 /** Image URLs are not kept on the record (they can be large data URLs); labels and roles are. */
@@ -168,6 +184,7 @@ export const sanitizeTakeRecord = (value: unknown): FilmingTakeRecord | null => 
     ...(record.exactText === true ? { exactText: true } : {}),
     ...(record.variant === 'image' ? { variant: 'image' as const } : {}),
     images,
+    ...(Array.isArray(record.audio) && record.audio.some(isString) ? { audio: record.audio.filter(isString).map((name) => name.slice(0, 200)) } : {}),
   };
 };
 

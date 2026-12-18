@@ -1,4 +1,5 @@
 import { withoutSceneLink } from '../utils/sceneIdentity.ts';
+import { sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import type {
@@ -172,6 +173,8 @@ export const toProjectSnapshot = (doc: CollaborativeProjectDoc) => ({
     .map((shot) => ({
       ...shot,
       shot: Number(shot.shot) || shot.shot,
+      // A collaborator's clip paths mean nothing here and must not read files on this computer (#58).
+      filmingAudioReferences: sanitizeAudioReferences(shot.filmingAudioReferences, (url) => /^data:audio\/[\w.+-]+(;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url)),
     }))
     .sort((a, b) => a.shot - b.shot),
   reviewData: {

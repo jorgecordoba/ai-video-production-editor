@@ -21,6 +21,23 @@ export type RunwayImageInput = string | { base64: string; mimeType: string };
 
 type Pixels = Record<RunwayAspect, string>;
 
+/**
+ * Audio clips a model takes as `referenceAudio` (voice, dialogue or sound to follow), from the spec's
+ * text (#58). Only without keyframes: Runway refuses them with `first`/`last` frames (HappyWan says so
+ * in the schema), so the editor sends them in references mode only, on text_to_video.
+ */
+export type RunwayAudioSpec = {
+  maxItems: number;
+  /** Combined length of all clips, in seconds. */
+  maxTotalSeconds: number;
+  /** "must be less than 30 seconds" (Seedance 2.5): exactly the maximum is refused. */
+  totalExclusive?: boolean;
+  /** Length of each clip (HappyWan 2–45 s, Grok Imagine 1.5 3–15 s). */
+  clipSeconds?: { min: number; max: number };
+  /** Grok Imagine 1.5: "Audio references require at least one image reference". */
+  needsImageReference?: boolean;
+};
+
 export type RunwayVideoSpec = {
   label: string;
   promptMax: number;
@@ -56,6 +73,8 @@ export type RunwayVideoSpec = {
   draft?: boolean;
   /** Resolutions that allow `hdr: true`. */
   hdrResolutions?: RunwayResolution[];
+  /** Reference audio clips (`referenceAudio`); absent = not supported. */
+  referenceAudio?: RunwayAudioSpec;
 };
 
 export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
@@ -68,6 +87,7 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     label: 'Runway Seedance 2.5', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
     endFrame: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle', draft: true,
+    referenceAudio: { maxItems: 10, maxTotalSeconds: 30, totalExclusive: true },
   },
   kling_4: {
     label: 'Runway Kling 4.0', promptMax: 26000, promptOptionalWithImage: true,
@@ -79,16 +99,19 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     label: 'Runway MiniMax H3', promptMax: 6000, promptOptionalWithImage: false,
     duration: { min: 5, max: 15 }, resolutions: ['768p', '2k'], defaultResolution: '768p',
     endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'always',
+    referenceAudio: { maxItems: 3, maxTotalSeconds: 15 },
   },
   wan3: {
     label: 'Runway WAN 3.0', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 5, maxTotalSeconds: 15 },
   },
   wan3_prime: {
     label: 'Runway WAN 3.0 Prime', promptMax: 20000, promptOptionalWithImage: false,
     duration: { min: 2, max: 30 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 5, maxTotalSeconds: 15 },
   },
   'gemini_omni_flash_1.2': {
     label: 'Runway Gemini Omni Flash 1.2', promptMax: 4000, promptOptionalWithImage: false,
@@ -141,21 +164,25 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     label: 'Runway Seedance 2.0', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p', '1080p', '4k'], defaultResolution: '720p',
     endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 3, maxTotalSeconds: 15 },
   },
   seedance2_fast: {
     label: 'Runway Seedance 2.0 Fast', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 3, maxTotalSeconds: 15 },
   },
   seedance2_mini: {
     label: 'Runway Seedance 2.0 Mini', promptMax: 10000, promptOptionalWithImage: true,
     duration: { min: 4, max: 15 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 9, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 3, maxTotalSeconds: 15 },
   },
   seedance2_5_flash: {
     label: 'Runway Seedance 2.5 Flash', promptMax: 15000, promptOptionalWithImage: true,
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 5, maxTotalSeconds: 30, totalExclusive: true },
   },
   h3_max: {
     label: 'Runway MiniMax H3 Max', promptMax: 6000, promptOptionalWithImage: false,
@@ -166,17 +193,20 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     label: 'Runway HappyWan', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 10, maxTotalSeconds: 45, clipSeconds: { min: 2, max: 45 } },
   },
   happywan_prime: {
     label: 'Runway HappyWan Prime', promptMax: 25000, promptOptionalWithImage: false,
     duration: { min: 2, max: 45 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 50, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 10, maxTotalSeconds: 45, clipSeconds: { min: 2, max: 45 } },
   },
   grok_imagine_1_5: {
     label: 'Runway Grok Imagine 1.5', promptMax: 2500, promptOptionalWithImage: true,
     duration: { min: 1, max: 15 }, resolutions: ['480p', '720p', '1080p'], defaultResolution: '720p',
     // References exist only on text_to_video, so they are the "references" mode, capped at 720p.
     endFrame: false, maxReferences: 7, framesWithReferences: false, referencesMaxResolution: '720p', audio: 'always',
+    referenceAudio: { maxItems: 3, maxTotalSeconds: 45, clipSeconds: { min: 3, max: 15 }, needsImageReference: true },
   },
   grok_imagine_1_5_lite: {
     label: 'Runway Grok Imagine 1.5 Lite', promptMax: 2500, promptOptionalWithImage: true,
@@ -243,6 +273,67 @@ export const toRunwayImageUri = (image: RunwayImageInput, what = 'image'): strin
   return uri;
 };
 
+/** An audio clip to send: an https URL, a data:audio URI, or raw base64 with its MIME type, and its length. */
+export type RunwayAudioInput = {
+  audio: string | { base64: string; mimeType: string };
+  /** Measured length in seconds; the limits are on length, so an unknown one is refused. */
+  durationSecs: number;
+  label?: string;
+};
+
+export const toRunwayAudioUri = (input: RunwayAudioInput['audio'], what = 'audio clip'): string => {
+  let uri: string;
+  if (typeof input === 'string') {
+    uri = input.trim();
+  } else {
+    if (!/^audio\//i.test(input.mimeType)) throw new Error(`Runway ${what} must be an audio file.`);
+    const type = input.mimeType.split(';')[0].trim();
+    uri = input.base64.startsWith('data:') ? input.base64 : `data:${type};base64,${input.base64}`;
+  }
+  // "data:audio/webm;codecs=opus;base64," → "data:audio/webm;base64,": Runway's pattern takes no parameters.
+  uri = uri.replace(/^(data:audio\/[\w.+-]+)(?:;\s*[\w.+-]+=[\w.+-]+)+;base64,/i, '$1;base64,');
+  if (/^https:\/\//i.test(uri)) {
+    if (uri.length > 2048) throw new Error(`Runway ${what} URL is longer than 2048 characters.`);
+    return uri;
+  }
+  if (!/^data:audio\/[\w.+-]+;base64,/i.test(uri)) throw new Error(`Runway ${what} must be an HTTPS URL or an audio data URI.`);
+  if (uri.length > RUNWAY_DATA_URI_MAX) throw new Error(`Runway ${what} must be under about 3.9 MB (5 MB as base64).`);
+  return uri;
+};
+
+const seconds = (value: number) => `${Math.round(value * 10) / 10} s`;
+
+/**
+ * Why these clips can't go with this request, or null. `keyframes`: a start or end frame is sent as
+ * a keyframe; `imageReferences`: how many reference images go with it.
+ */
+export const runwayAudioProblem = (
+  model: RunwayVideoModel,
+  clips: Array<{ durationSecs: number; label?: string }>,
+  request: { keyframes: boolean; imageReferences: number },
+): string | null => {
+  if (clips.length === 0) return null;
+  const spec = RUNWAY_VIDEO_SPECS[model];
+  const rules = spec?.referenceAudio;
+  if (!rules) return `${spec?.label || model} does not take reference audio.`;
+  if (request.keyframes) return `${spec.label} takes reference audio only in References mode, not with keyframes.`;
+  if (clips.length > rules.maxItems) return `${spec.label} takes at most ${rules.maxItems} audio clips.`;
+  if (rules.needsImageReference && request.imageReferences === 0) return `${spec.label} needs at least one reference image to use reference audio.`;
+  let total = 0;
+  for (const [index, clip] of clips.entries()) {
+    const name = clip.label || `Audio ${index + 1}`;
+    if (!Number.isFinite(clip.durationSecs) || clip.durationSecs <= 0) return `The length of ${name} is unknown, so its limits can't be checked.`;
+    if (rules.clipSeconds && (clip.durationSecs < rules.clipSeconds.min || clip.durationSecs > rules.clipSeconds.max)) {
+      return `${spec.label} takes audio clips of ${rules.clipSeconds.min}–${rules.clipSeconds.max} s; ${name} is ${seconds(clip.durationSecs)}.`;
+    }
+    total += clip.durationSecs;
+  }
+  if (rules.totalExclusive ? total >= rules.maxTotalSeconds : total > rules.maxTotalSeconds) {
+    return `${spec.label} takes ${rules.totalExclusive ? 'under' : 'up to'} ${rules.maxTotalSeconds} s of audio in total; these clips last ${seconds(total)}.`;
+  }
+  return null;
+};
+
 export type RunwayVideoRequestInput = {
   model: RunwayVideoModel;
   prompt: string;
@@ -259,6 +350,8 @@ export type RunwayVideoRequestInput = {
   draft?: boolean;
   /** Kling 4.0 only, at 1080p or 4K. */
   hdr?: boolean;
+  /** Reference audio clips, without keyframes only (#58). */
+  referenceAudio?: RunwayAudioInput[];
 };
 
 export type RunwayVideoRequest = {
@@ -330,6 +423,11 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
   if (input.draft && !spec.draft) throw new Error(`${label} has no draft mode.`);
   if (input.hdr && !spec.hdrResolutions) throw new Error(`${label} has no HDR output.`);
   if (input.hdr && !spec.hdrResolutions!.includes(resolution)) throw new Error(`${label} HDR needs ${spec.hdrResolutions!.join(' or ')}.`);
+
+  const audioClips = input.referenceAudio || [];
+  const audioProblem = runwayAudioProblem(input.model, audioClips, { keyframes: hasStart || Boolean(input.endImage), imageReferences: references.length });
+  if (audioProblem) throw new Error(audioProblem);
+  const referenceAudio = audioClips.map((clip, index) => ({ type: 'audio', uri: toRunwayAudioUri(clip.audio, clip.label || `audio clip ${index + 1}`) }));
 
   const start = hasStart ? toRunwayImageUri(input.startImage!, 'start frame') : undefined;
   const end = input.endImage ? toRunwayImageUri(input.endImage, 'end frame') : undefined;
@@ -412,6 +510,7 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
 
   if (spec.audio === 'toggle') body.audio = input.audio ?? true;
   if (references.length > 0) body.references = references;
+  if (referenceAudio.length > 0) body.referenceAudio = referenceAudio;
 
   return { endpoint, body, resolution };
 };
@@ -453,6 +552,10 @@ export const runwayUsesReferences = (model: RunwayVideoModel, mode: RunwayImageM
   const modes = runwayImageModes(model);
   return modes === 'both' || (modes === 'choose' && mode === 'references');
 };
+
+/** Is reference audio sent for this model in this mode? Only in References mode (or a model without keyframes). */
+export const runwayUsesReferenceAudio = (model: RunwayVideoModel, mode: RunwayImageMode) =>
+  Boolean(RUNWAY_VIDEO_SPECS[model]?.referenceAudio) && runwayUsesReferences(model, mode) && runwayImageModes(model) === 'choose';
 
 const sameImage = (a: RunwayImageInput, b: RunwayImageInput) =>
   (typeof a === 'string' ? a : a.base64) === (typeof b === 'string' ? b : b.base64);

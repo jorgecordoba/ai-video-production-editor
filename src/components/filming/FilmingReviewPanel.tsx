@@ -157,6 +157,25 @@ export const FilmingReviewPanel: React.FC<{
         )}
       </div>
 
+      {request.audio && request.audio.length > 0 && (
+        <div className="space-y-1" data-testid="filming-review.audio">
+          <div className={LABEL}>Reference audio ({request.audio.filter((clip) => !clip.notSent && !excluded.includes(clip.url)).length} of {request.audio.length} sent)</div>
+          <ul className="space-y-1">
+            {request.audio.map((clip) => {
+              const on = !clip.notSent && !excluded.includes(clip.url);
+              return (
+                <li key={`${clip.url.slice(-64)}-${clip.label}`} className={`flex items-start gap-2 rounded border p-1 text-[10px] ${on ? 'border-indigo-500/40' : 'border-gray-700 opacity-60'}`} data-testid="filming-review.audio-clip">
+                  <input type="checkbox" checked={on} disabled={Boolean(clip.notSent)} aria-label={`Send ${clip.label}`}
+                    onChange={() => setExcluded((list) => (on ? [...list, clip.url] : list.filter((url) => url !== clip.url)))} />
+                  <span><span className="text-gray-100">{clip.label}</span> <span className="text-gray-500">· {clip.length}</span>
+                    {clip.notSent && <><br /><span className="text-amber-300" data-testid="filming-review.not-sent">{clip.notSent}</span></>}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+
       {(request.motionReferences.length > 0 || request.boundElements.length > 0) && (
         <div className="space-y-1 text-[11px]">
           {request.motionReferences.length > 0 && <div><span className={LABEL}>Motion references</span> {request.motionReferences.join(', ')}</div>}
@@ -222,6 +241,12 @@ export const TakeSentDetails: React.FC<{
           <div>
             <div className={LABEL}>Images</div>
             <ul>{record.images.map((image, index) => <li key={`${image.label}-${index}`}>{image.kind === 'reference' ? 'Reference' : image.kind === 'start' ? 'Start frame' : image.kind === 'end' ? 'End frame' : 'Composition'}: {image.label} ({image.purpose})</li>)}</ul>
+          </div>
+        )}
+        {record.audio && record.audio.length > 0 && (
+          <div>
+            <div className={LABEL}>Reference audio</div>
+            <ul>{record.audio.map((name, index) => <li key={`${name}-${index}`}>{name}</li>)}</ul>
           </div>
         )}
         <div className="flex items-center gap-2">

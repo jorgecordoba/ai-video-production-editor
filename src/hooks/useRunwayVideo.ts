@@ -103,7 +103,7 @@ export const useRunwayVideo = ({
   );
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 
-  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'aspectRatio' | 'duration'>) => {
+  const generate = (id: RunwayVideoModelId, request: Pick<RunwayGenerateRequest, 'prompt' | 'image' | 'endImage' | 'referenceImages' | 'referenceAudio' | 'aspectRatio' | 'duration'>) => {
     // Refused before paying: the end frame would be dropped and the video filmed from text alone.
     if (runwayDropsLoneEndFrame(RUNWAY_API_MODEL[id], images.mode, { hasStart: Boolean(request.image), hasEnd: Boolean(request.endImage) })) {
       return Promise.reject(new Error(`${RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[id]].label} does not use an end frame without a start frame${images.mode === 'references' ? ' in references mode' : ''}. Add a start frame, remove the end frame, or use Seedance, MiniMax H3, WAN 3.0 or HappyWan in keyframes mode. Nothing was sent.`));

@@ -1,0 +1,57 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { audioMimeFromName, audioReferenceLimitText, audioReferencePayloads, planAudioReferences, sanitizeAudioReferences, type AudioReference } from './audioReferences.ts';
+
+const clip = (id: string, durationSecs: number, extra: Partial<AudioReference> = {}): AudioReference => ({ id, url: `https://example.com/${id}.mp3`, label: id, durationSecs, source: 'upload', ...extra });
+
+test('planAudioReferences sends the ticked clips that fit, in order, and says why the others are not sent', () => {
+  const plan = planAudioReferences([clip('a', 8), clip('b', 8), clip('c', 5), clip('d', 2, { enabled: false })], 'wan3', 'references', 0);
+  assert.deepEqual(plan.sent.map((entry) => entry.id), ['a', 'c']);
+  assert.match(plan.notSent.b, /over this model's audio limit/);
+  assert.equal(plan.notSent.d, undefined, 'an unticked clip is simply not sent');
+});
+
+test('planAudioReferences: no audio model, Keyframes mode, Grok without an image, clip lengths', () => {
+  assert.match(planAudioReferences([clip('a', 5)], 'kling_4', 'references', 2).notSent.a, /doesn't take reference audio/);
+  assert.match(planAudioReferences([clip('a', 5)], null, 'references', 0).notSent.a, /doesn't take reference audio/);
+  assert.match(planAudioReferences([clip('a', 5)], 'seedance2_5', 'keyframes', 0).notSent.a, /only in References mode/);
+  assert.match(planAudioReferences([clip('a', 5)], 'grok_imagine_1_5', 'references', 0).notSent.a, /needs a reference image/);
+  assert.deepEqual(planAudioReferences([clip('a', 5)], 'grok_imagine_1_5', 'references', 1).sent.map((entry) => entry.id), ['a']);
+  const happy = planAudioReferences([clip('short', 1), clip('ok', 10), clip('unknown', Number.NaN)], 'happywan', 'references', 0);
+  assert.deepEqual(happy.sent.map((entry) => entry.id), ['ok']);
+  assert.match(happy.notSent.short, /2–45 s/);
+  assert.match(happy.notSent.unknown, /unknown/);
+});
+
+test('audio limit text and sanitising stored clips', () => {
+  assert.equal(audioReferenceLimitText('seedance2_5'), 'Up to 10 clips, under 30 s in total.');
+  assert.equal(audioReferenceLimitText('happywan'), 'Up to 10 clips, up to 45 s in total, each 2–45 s.');
+  assert.equal(audioReferenceLimitText('kling_4'), null);
+  assert.deepEqual(sanitizeAudioReferences([{ id: 'a', url: 'file:///x.mp3', durationSecs: 3, source: 'evil', enabled: false }, { id: 1 }, null]), [
+    { id: 'a', url: 'file:///x.mp3', label: 'Audio', durationSecs: 3, source: 'upload', enabled: false },
+  ]);
+  assert.equal(sanitizeAudioReferences('nope'), undefined);
+});
+
+test('audio payloads take their type from the file name when the read gives none', async () => {
+  assert.equal(audioMimeFromName('Take 3.WAV'), 'audio/wav');
+  assert.equal(audioMimeFromName('file:///a/b/line.m4a?v=2'), 'audio/mp4');
+  assert.equal(audioMimeFromName('no-extension'), 'audio/mpeg');
+  const payloads = await audioReferencePayloads([clip('line.wav', 4, { label: 'line.wav' }), clip('b', 3)], async (url) => ({ base64: 'QUJD', mimeType: url.includes('line') ? '' : 'audio/ogg' }));
+  assert.deepEqual(payloads.map((entry) => [typeof entry.audio === 'string' ? entry.audio : entry.audio.mimeType, entry.durationSecs]), [['audio/wav', 4], ['audio/ogg', 3]]);
+});
+
+test('audio payloads refuse a file that is not audio, even with an audio-looking label (#58)', async () => {
+  await assert.rejects(audioReferencePayloads([clip('secret', 6, { url: 'file:///home/u/.aws/credentials', label: 'Narration.mp3' })], async () => ({ base64: 'QUJD', mimeType: 'text/plain' })), /not an audio file/);
+  await assert.rejects(audioReferencePayloads([clip('noext', 6, { url: 'file:///p/media/clip', label: 'clip' })], async () => ({ base64: 'QUJD', mimeType: '' })), /not an audio file/);
+  assert.deepEqual(sanitizeAudioReferences([{ id: 'a', url: 'file:///etc/passwd' }, { id: 'b', url: 'data:audio/mpeg;base64,AA' }], (url) => url.startsWith('data:audio/'))?.map((entry) => entry.id), ['b']);
+});
+
+test('saved clip extensions are always audio ones, and labels lose control characters (#58)', async () => {
+  const { audioFileExtension, cleanAudioLabel } = await import('./audioReferences.ts');
+  assert.equal(audioFileExtension('Voiceover · Shot 2.1', 'audio/wav'), 'wav');
+  assert.equal(audioFileExtension('notes.bat', 'audio/mpeg'), 'mp3');
+  assert.equal(audioFileExtension('take.FLAC', ''), 'flac');
+  assert.equal(audioFileExtension('x', 'audio/ogg; codecs=opus'), 'ogg');
+  assert.equal(cleanAudioLabel('evil‮gpj.mp3\r\n'), 'evilgpj.mp3');
+});

@@ -415,3 +415,13 @@ test('review #49: deleting a scene warns about paid tasks that were not collecte
     assert.equal(pendingTasksWarning([item('3.1', 0)]), null);
     assert.match(pendingTasksWarning([item('3.1', 0), item('3.2', 2)])!, /shot 3\.2 still has 2 Runway tasks not collected \(already paid\)/);
 });
+
+test('merging shots keeps the reference audio clips of every part, each once (#58)', () => {
+  const clip = (id: string, url: string) => ({ id, url, label: id, durationSecs: 3, source: 'upload' as const });
+  const shots = [
+    { shot: 1, sceneNumber: 1, description: 'a', prompt: 'a', filmingAudioReferences: [clip('x', 'file:///a.mp3')] },
+    { shot: 2, sceneNumber: 1, description: 'b', prompt: 'b', filmingAudioReferences: [clip('y', 'file:///a.mp3'), clip('z', 'file:///b.mp3')] },
+  ] as unknown as Parameters<typeof mergeShots>[0];
+  const [merged] = mergeShots(shots, [1, 2]);
+  assert.deepEqual(merged.filmingAudioReferences?.map((entry) => entry.id), ['x', 'z']);
+});

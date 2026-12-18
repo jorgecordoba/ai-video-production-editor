@@ -1,4 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
+import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
+import { isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
@@ -126,6 +128,7 @@ type ProjectShotRecord = Omit<
   | 'openPoseIsGenerating'
   | 'contextReferences'
   | 'filmingReferences'
+  | 'filmingAudioReferences'
 > & {
   imagePath?: string | null;
   imageVersionPaths?: string[];
@@ -146,7 +149,10 @@ type ProjectShotRecord = Omit<
   contextReferences?: ProjectShotContextReferenceRecord[];
   /** Advanced-window references: path when saved as a project file, else the URL as it was. */
   filmingReferences?: ProjectFilmingReferenceRecord[];
+  /** Reference audio clips (#58), saved like the filming references. */
+  filmingAudioReferences?: ProjectFilmingAudioRecord[];
 };
+type ProjectFilmingAudioRecord = Omit<NonNullable<ShotPrompt['filmingAudioReferences']>[number], 'url'> & { url?: string; path?: string };
 type ProjectFilmingReferenceRecord = Omit<NonNullable<ShotPrompt['filmingReferences']>[number], 'url'> & { url?: string; path?: string };
 type ProjectHubRecord = {
   shotPrompts: ProjectShotRecord[];
@@ -850,7 +856,7 @@ export const saveProjectToFolder = async (
   for (const entry of snapshot.projectHub?.shotPrompts || []) {
     // Storyboard images follow the same rule as takes (review #8).
     // So do filming references: a new one must not render the name of one already in the project.
-    const filmingUrls = (entry.filmingReferences || []).map((ref) => ref.url);
+    const filmingUrls = [...(entry.filmingReferences || []), ...(entry.filmingAudioReferences || [])].map((ref) => ref.url);
     for (const url of [...(entry.videoVersions || []), entry.videoUrl, ...(entry.imageVersions || []), entry.imageUrl, ...filmingUrls]) {
       const kept = url ? keptTakePath(url) : null;
       if (kept) reservedTakePaths.add(kept);
@@ -1282,6 +1288,7 @@ export const saveProjectToFolder = async (
         openPoseIsGenerating: _openPoseIsGenerating,
         contextReferences,
         filmingReferences,
+        filmingAudioReferences,
         ...rest
       } = shot;
 
@@ -1586,6 +1593,39 @@ export const saveProjectToFolder = async (
           } catch (error) {
             console.warn(`[project] filming reference "${ref.label}" of shot ${shot.shot} could not be read; kept by URL`, error);
             record.filmingReferences.push({ ...refRest, url });
+          }
+        }
+      }
+
+      // Reference audio clips (#58): same rule as the filming references (uploads are data URIs).
+      if (filmingAudioReferences?.length) {
+        record.filmingAudioReferences = [];
+        for (const clip of filmingAudioReferences) {
+          const { url, ...clipRest } = clip;
+          const kept = url ? keptTakePath(url) : null;
+          if (kept) {
+            record.filmingAudioReferences.push({ ...clipRest, path: kept });
+            continue;
+          }
+          try {
+            const { buffer, mime } = await fetchAsset(url, api);
+            // Only an audio extension, whatever the label or URL says.
+            const ext = audioFileExtension(clip.label || url, mime);
+            const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(renderTemplatePath(buildStoryboardFilmingReferencePath(shot.shot, clip.id, ext), {
+              ...baseTokens,
+              type: 'storyboard_filming_ref',
+              shot: shot.shot,
+              scene: shot.shot,
+              name: clip.label || clip.id,
+              id: clip.id,
+              version: 1,
+            }), fileNumber));
+            assets.push({ relativePath: path, data: buffer });
+            newTakeFiles.push([url, path]);
+            record.filmingAudioReferences.push({ ...clipRest, path });
+          } catch (error) {
+            console.warn(`[project] reference audio "${clip.label}" of shot ${shot.shot} could not be read; kept by URL`, error);
+            record.filmingAudioReferences.push({ ...clipRest, url });
           }
         }
       }
@@ -1895,6 +1935,14 @@ export const loadProjectFromFolder = async (folderPath: string) => {
             ...ref,
             url: resolveAssetUrl(path || null) || url || '',
           })),
+          // A clip may only point into this project folder (or be inline audio): a hand-edited file
+          // must not make a save or a take read any file on this computer (#58).
+          filmingAudioReferences: Array.isArray(shot.filmingAudioReferences) ? sanitizeAudioReferences(shot.filmingAudioReferences
+            .filter((clip) => clip && typeof clip === 'object')
+            .map(({ path, url, ...clip }) => ({
+              ...clip,
+              url: (typeof path === 'string' ? resolveAssetUrl(path) : null) || (typeof url === 'string' ? url : ''),
+            })), (url) => isOfferableLibraryAudioUrl(url, 'recent', resolvedFolderPath)) : undefined,
           isGenerating: false,
           isEditing: false,
           isSketching: false,

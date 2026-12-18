@@ -1,0 +1,143 @@
+import React, { useRef, useState } from 'react';
+import { AUDIO_REFERENCE_MAX_BYTES, cleanAudioLabel, formatClipLength, hasAudioExtension, readAudioDuration, type AudioReference, type AudioReferencePlan } from '../utils/audioReferences';
+
+export type LibraryAudio = { id: string; name: string; url: string };
+
+type Props = {
+  clips: AudioReference[];
+  onChange: (clips: AudioReference[]) => void;
+  /** What this model and mode send; the others show why not. */
+  plan: AudioReferencePlan;
+  /** "Up to 3 clips, up to 15 s in total." or null when the model takes none. */
+  limitText: string | null;
+  libraryAudio: LibraryAudio[];
+  /** An upload as a URL that lasts as long as it must (object URL, or a data URI to save in a project). */
+  readUpload?: (file: File) => Promise<string>;
+  /** The shot's own voiceover, offered as a clip. */
+  voiceover?: { url: string; label: string };
+  /** A Send checkbox per clip (Filming); without it a clip is sent or removed. */
+  sendToggle?: boolean;
+  testIdPrefix: string;
+};
+
+const newId = () => `audio-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+/** Reference audio clips for Runway (#58): add, listen, tick, remove, with the reason a clip is not sent. */
+export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, limitText, libraryAudio, readUpload, voiceover, sendToggle, testIdPrefix }) => {
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The list as the user last changed it: two adds in a row must not drop the first.
+  const latest = useRef(clips);
+  latest.current = clips;
+
+  const add = async (url: string, label: string, source: AudioReference['source']) => {
+    if (latest.current.some((clip) => clip.url === url)) {
+      setError(`${cleanAudioLabel(label)} is already in the list.`);
+      return;
+    }
+    setAdding(true);
+    setError(null);
+    try {
+      // A Library or voiceover file too large for Runway is refused now, not when filming.
+      if (source !== 'upload') {
+        const bytes = await fetch(url).then((response) => response.blob()).then((blob) => blob.size).catch(() => 0);
+        if (bytes > AUDIO_REFERENCE_MAX_BYTES) {
+          setError(`${cleanAudioLabel(label)} is ${(bytes / 1_048_576).toFixed(1)} MB; Runway takes audio clips up to about 3.9 MB.`);
+          return;
+        }
+      }
+      const durationSecs = await readAudioDuration(url);
+      // Its length decides what Runway takes: a file that does not play as audio is not added.
+      if (!Number.isFinite(durationSecs) || durationSecs <= 0) {
+        if (source === 'upload' && !readUpload && url.startsWith('blob:')) URL.revokeObjectURL(url);
+        setError(`${cleanAudioLabel(label)} could not be read as audio, so it was not added.`);
+        return;
+      }
+      onChange([...latest.current, { id: newId(), url, label: cleanAudioLabel(label), durationSecs, source }]);
+    } finally {
+      setAdding(false);
+    }
+  };
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    // Windows often gives .m4a, .ogg or .flac no audio type: the extension says it is audio.
+    if (!file.type.startsWith('audio/') && !hasAudioExtension(file.name)) {
+      setError(`${file.name} is not an audio file.`);
+      return;
+    }
+    if (file.size > AUDIO_REFERENCE_MAX_BYTES) {
+      setError(`${file.name} is ${(file.size / 1_048_576).toFixed(1)} MB; Runway takes audio clips up to about 3.9 MB. Trim or compress it first.`);
+      return;
+    }
+    let url: string;
+    try {
+      url = readUpload ? await readUpload(file) : URL.createObjectURL(file);
+    } catch {
+      setError(`${file.name} could not be read.`);
+      return;
+    }
+    await add(url, file.name, 'upload');
+  };
+  const update = (id: string, patch: Partial<AudioReference>) => onChange(latest.current.map((clip) => (clip.id === id ? { ...clip, ...patch } : clip)));
+  const sentIds = new Set(plan.sent.map((clip) => clip.id));
+  const unusedLibrary = libraryAudio.filter((item) => !clips.some((clip) => clip.url === item.url));
+
+  return (
+    <div className="space-y-2" data-testid={`${testIdPrefix}`}>
+      <p className="text-[11px] text-gray-500">
+        Voice, dialogue or sound for the video to follow. Sent to Runway as reference audio in References mode only.
+        {limitText ? ` ${limitText}` : ''}
+      </p>
+      {clips.length > 0 && (
+        <ul className="space-y-2">
+          {clips.map((clip) => {
+            const note = clip.enabled === false ? 'Not sent: unticked.' : plan.notSent[clip.id];
+            return (
+              <li key={clip.id} className="rounded border border-gray-700 p-2 text-xs" data-testid={`${testIdPrefix}.clip`}>
+                <div className="flex items-center gap-2">
+                  {sendToggle && (
+                    <input type="checkbox" checked={clip.enabled !== false} aria-label={`Send ${clip.label}`}
+                      onChange={(event) => update(clip.id, { enabled: event.target.checked })} />
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-gray-200" title={clip.label}>{clip.label}</span>
+                  <span className="text-[10px] text-gray-400">{formatClipLength(clip.durationSecs)}</span>
+                  <button type="button" className="text-[10px] text-red-300 hover:text-red-200" aria-label={`Remove ${clip.label}`}
+                    onClick={() => {
+                      // Only an object URL this list made for an upload is its own to free (Library ones are shared).
+                      if (clip.source === 'upload' && !readUpload && clip.url.startsWith('blob:')) URL.revokeObjectURL(clip.url);
+                      onChange(latest.current.filter((entry) => entry.id !== clip.id));
+                    }}>Remove</button>
+                </div>
+                <audio controls preload="none" src={clip.url} className="mt-1 h-8 w-full" />
+                <p className={`mt-1 text-[10px] ${sentIds.has(clip.id) ? 'text-emerald-300' : 'text-amber-300'}`} data-testid={`${testIdPrefix}.note`}>
+                  {sentIds.has(clip.id) ? `Sent as audio ${plan.sent.findIndex((entry) => entry.id === clip.id) + 1}.` : note || 'Not sent.'}
+                </p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" disabled={adding} onClick={() => fileInput.current?.click()} data-testid={`${testIdPrefix}.upload`}
+          className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50">Upload audio</button>
+        <input ref={fileInput} type="file" accept="audio/*" className="hidden" data-testid={`${testIdPrefix}.file`}
+          onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; void onFile(file); }} />
+        {unusedLibrary.length > 0 && (
+          <select value="" disabled={adding} aria-label="Add audio from the Library" data-testid={`${testIdPrefix}.library`}
+            className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-[11px] text-gray-200"
+            onChange={(event) => { const item = unusedLibrary.find((entry) => entry.id === event.target.value); if (item) void add(item.url, item.name, 'library'); }}>
+            <option value="">From library…</option>
+            {unusedLibrary.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        )}
+        {voiceover && !clips.some((clip) => clip.url === voiceover.url) && (
+          <button type="button" disabled={adding} onClick={() => void add(voiceover.url, voiceover.label, 'voiceover')} data-testid={`${testIdPrefix}.voiceover`}
+            className="rounded bg-gray-700 px-2 py-1 text-[11px] text-gray-100 hover:bg-gray-600 disabled:opacity-50">Add the shot's voiceover</button>
+        )}
+        {adding && <span className="text-[10px] text-gray-400">Reading length…</span>}
+      </div>
+      {error && <p className="text-[10px] text-amber-300" role="status">{error}</p>}
+    </div>
+  );
+};

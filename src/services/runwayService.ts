@@ -10,6 +10,7 @@ import {
   RUNWAY_VIDEO_SPECS,
   runwayUsageModelKey,
   type RunwayAspect,
+  type RunwayAudioInput,
   type RunwayImageInput,
   type RunwayResolution,
   type RunwayVideoModel,
@@ -413,6 +414,8 @@ export type RunwayVideoInput = {
   audio?: boolean;
   draft?: boolean;
   hdr?: boolean;
+  /** Reference audio clips (#58). */
+  referenceAudio?: RunwayAudioInput[];
   onStatus?: (message: string) => void;
   /** Called as soon as Runway accepts the task (it is billed from then on), before waiting. */
   onTaskStarted?: (task: { taskId: string; label: string }) => void;
@@ -431,6 +434,7 @@ export const buildRunwayVideoRequestFromInput = (input: Omit<RunwayVideoInput, '
   audio: input.audio,
   draft: input.draft,
   hdr: input.hdr,
+  referenceAudio: input.referenceAudio,
 });
 
 /** Generate a video with any Runway model in runwayVideoRequest.ts. The output URL expires: keep a copy. */

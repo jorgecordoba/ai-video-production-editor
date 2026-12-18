@@ -1858,6 +1858,8 @@ export type ShotPrompt = {
   filmingOverride?: import('./utils/filmingShotSettings').ShotFilmingOverride;
   /** Reference images edited in the Advanced window; unset = built from Concept and Context References. */
   filmingReferences?: import('./utils/filmingShotReferences').ShotFilmingReference[];
+  /** Reference audio clips sent to Runway models in References mode (#58). */
+  filmingAudioReferences?: import('./utils/audioReferences').AudioReference[];
   /** What each filmed take sent (model, exact text, images by label), keyed by the take's video URL. */
   takeRecords?: Record<string, import('./utils/filmingReview').FilmingTakeRecord>;
   /** What each storyboard image sent (#33), keyed by the image version's URL; variant 'image'. */

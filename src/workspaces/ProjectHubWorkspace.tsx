@@ -1,6 +1,6 @@
 
 import { LibraryImagePicker } from '../components/LibraryImagePicker';
-import { isOfferableLibraryUrl } from '../utils/libraryImages';
+import { isOfferableLibraryAudioUrl, isOfferableLibraryUrl } from '../utils/libraryImages';
 import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
 import React, { useDeferredValue, useLayoutEffect, useState, useRef, useEffect, useMemo, useCallback } from 'react';
@@ -176,6 +176,7 @@ import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock } from '../components/storyboard/ScriptLinks';
+import { audioReferencePayloads, formatClipLength, planShotAudioReferences } from '../utils/audioReferences';
 import { addPassages, proposePassages, sceneUnits, shotBeforeUnit, shotsByUnit, findPassage, samePassageList, withPassages } from '../utils/scriptPassages';
 import { SyncDialog } from '../components/storyboard/SyncDialog';
 import { compareScene, openSyncItems, outOfSync, replaceSceneText, type SyncPlan } from '../utils/scriptSync';
@@ -14242,6 +14243,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** The shot card's Start/End frame "Library" picker that is open, if any. */
     const [filmingFramePicker, setFilmingFramePicker] = useState<{ shot: number; slot: 'start' | 'end' } | null>(null);
     /** Images offered by the Advanced window's Library pickers: Concept first, then the media library. */
+    // Audio in the project's media for reference audio (#58), same URL rules as the image picker.
+    const filmingLibraryAudio = useMemo(() => (mediaItems || [])
+        .filter((item) => item.type === 'audio' && item.url && isOfferableLibraryAudioUrl(item.url, 'current', projectPath))
+        .map((item) => ({ id: item.id, name: item.name, url: item.url })), [mediaItems, projectPath]);
     const filmingLibraryImages = useMemo(() => {
         const list: Array<{ url: string; label: string; group: string }> = [];
         const add = (url: string | null | undefined, label: string, group: string) => {
@@ -14472,6 +14477,24 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             let labelledPayloads = await Promise.all(labelledImages.map((image) => (
                 referencePayload && image.url === referenceImageUrl ? referencePayload : getBase64FromUrl(image.url)
             )));
+            // Reference audio (Runway, #58): the ticked clips this model and mode take; the review can untick more.
+            // Auto sends none: the Advanced window cannot say which model Auto will pick. After a review,
+            // only the clips it showed as sent and left ticked may go, never one it showed as not sent.
+            let excludedAudioUrls: string[] = [];
+            let approvedAudioUrls: string[] | null = null;
+            const planAudio = (model: FilmingVideoModel, excludedUrls: string[], imageReferences: number) => planShotAudioReferences(
+                (shot.filmingAudioReferences || []).filter((clip) => !excludedUrls.includes(clip.url) && (!approvedAudioUrls || approvedAudioUrls.includes(clip.url))),
+                videoModel === 'auto' ? 'auto' : model, filming.runwayImageMode as RunwayImageMode, imageReferences,
+            );
+            const sentAudioFor = (model: FilmingVideoModel) => planAudio(model, excludedAudioUrls, labelledImages.length);
+            /** Clips the review approved that this request cannot send (fewer images, other model), or null. */
+            const audioShortfall = (plan: ReturnType<typeof sentAudioFor>, expected: string[]) => {
+                const missing = expected.filter((url) => !plan.sent.some((clip) => clip.url === url));
+                if (missing.length === 0) return null;
+                const clip = (shot.filmingAudioReferences || []).find((entry) => entry.url === missing[0]);
+                const reason = clip ? plan.notSent[clip.id] : undefined;
+                return `Reference audio ${clip?.label || ''} can't be sent${reason ? ` (${reason.replace(/^Not sent: /, '').replace(/\.$/, '')})` : ''}. Untick it or tick a reference image. Nothing was sent.`;
+            };
             const isOmniReferenceModel = (model: string) => model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal' || model === 'minimax-h3-reference-fal';
             // Auto picks only models with a key, and Motion Control only with a motion reference video.
             const resolveActiveVideoModel = (candidatePrompt: string): FilmingVideoModel => {
@@ -14560,6 +14583,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     // Unticking a reference rewrites the REFERENCE IMAGES line the same way the render does.
                     promptFor: (excludedUrls) => finalTextFor(activeForReview, firstPassPrompt, labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url))),
                     images: reviewImages,
+                    // Unticking images can leave a clip without the reference image its model needs (Grok).
+                    problemFor: (excludedUrls) => {
+                        const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url).filter((url) => !excludedUrls.includes(url));
+                        const images = labelledImages.filter((image) => image.isStartFrame || !excludedUrls.includes(image.url)).length;
+                        return audioShortfall(planAudio(activeForReview, excludedUrls, images), shown);
+                    },
+                    audio: (() => {
+                        const plan = sentAudioFor(activeForReview);
+                        return (shot.filmingAudioReferences || []).filter((clip) => clip.enabled !== false)
+                            .map((clip) => ({ url: clip.url, label: clip.label, length: formatClipLength(clip.durationSecs), notSent: plan.notSent[clip.id] }));
+                    })(),
                     motionReferences: sentMotionReferencesFor(activeForReview),
                     boundElements: [],
                     extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
@@ -14583,6 +14617,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 approvedModel = activeForReview;
                 exactPromptOverride = reviewPromptOverride(request, decision);
                 const excluded = excludableUrls(request, decision.excludedUrls);
+                approvedAudioUrls = sentAudioFor(activeForReview).sent.map((clip) => clip.url).filter((url) => !excluded.includes(url));
+                excludedAudioUrls = excluded;
                 const kept = withoutExcluded(labelledImages, labelledPayloads, excluded);
                 labelledImages = kept.items;
                 labelledPayloads = kept.payloads;
@@ -14625,6 +14661,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     pass,
                     exactText: Boolean(exactPromptOverride) || undefined,
                     images: sentImagesFor(activeVideoModel),
+                    ...(isRunwayVideoModel(activeVideoModel) && sentAudioFor(activeVideoModel).sent.length
+                        ? { audio: sentAudioFor(activeVideoModel).sent.map((clip) => clip.label) } : {}),
                 }));
                 return video;
             };
@@ -14632,6 +14670,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (videoModel === 'auto') console.info(`Auto video model for shot ${shot.shot}: ${activeVideoModel}`);
                 if (isRunwayVideoModel(activeVideoModel)) {
                     const startFrameAsReference = labelledImages[0]?.isStartFrame;
+                    const audioPlan = sentAudioFor(activeVideoModel);
+                    const shortfall = approvedAudioUrls ? audioShortfall(audioPlan, approvedAudioUrls) : null;
+                    if (shortfall) throw new Error(shortfall);
+                    const audioClips = audioPlan.sent;
+                    const referenceAudio = audioClips.length ? await audioReferencePayloads(audioClips, getBase64FromUrl) : undefined;
                     return runTrackedRunwayTask(shot.shot, {
                         kind: 'video',
                         duration: normalizedDurationSeconds,
@@ -14643,6 +14686,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         endImage: shotSendsEndFrame(shot, filming) ? endFramePayload : undefined,
                         // In references mode the start frame becomes the first reference (see pickRunwayImages).
                         referenceImages: labelledPayloads.slice(startFrameAsReference ? 1 : 0),
+                        referenceAudio,
                         imageMode: filming.runwayImageMode,
                         aspectRatio: shownRunwayAspectRatio(activeVideoModel, filming.runwayAspectRatio),
                         duration: normalizedDurationSeconds,
@@ -23046,6 +23090,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         autoReferences={autoReferences}
                                                         cameraPresets={CAMERA_MOVEMENT_PRESETS}
                                                         libraryImages={filmingLibraryImages}
+                                                        libraryAudio={filmingLibraryAudio}
                                                         preview={previewShotFilmingPrompt(advancedShot, advancedSettings)}
                                                         previewNotes={notes}
                                                         canFilm={canFilmAdvanced}

@@ -249,6 +249,12 @@ export const mergeShots = <T extends ShotPrompt>(shots: T[], shotNumbers: number
         runwayDrafts: parts.flatMap((shot) => shot.runwayDrafts || []),
         runwayPendingTasks: runwayPendingTasks.length ? runwayPendingTasks : undefined,
         filmingReferences: filmingReferences.length ? filmingReferences : undefined,
+        // Reference audio clips of every part, each once (#58).
+        filmingAudioReferences: (() => {
+            const seen = new Set<string>();
+            const clips = parts.flatMap((shot) => shot.filmingAudioReferences || []).filter((clip) => (seen.has(clip.url) ? false : (seen.add(clip.url), true)));
+            return clips.length ? clips : undefined;
+        })(),
         videoReviews: parts.flatMap((shot) => shot.videoReviews || []),
         // What each take sent follows the take (base shot wins on a shared URL).
         takeRecords: Object.assign({}, ...[...parts].reverse().map((shot) => shot.takeRecords || {})),

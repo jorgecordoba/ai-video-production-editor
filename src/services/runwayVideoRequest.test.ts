@@ -210,3 +210,32 @@ test('an end frame alone is refused before sending on every model (#28: Runway w
   assert.equal(runwayDropsLoneEndFrame('h3_max', 'keyframes', { hasEnd: true, hasStart: true }), false);
   assert.equal(runwayDropsLoneEndFrame('seedance2_5', 'references', { hasEnd: true }), true);
 });
+
+test('reference audio: limits per model, refused with keyframes, sent as typed audio items (#58)', async () => {
+  const { buildRunwayVideoRequest, runwayAudioProblem, toRunwayAudioUri, runwayUsesReferenceAudio } = await import('./runwayVideoRequest.ts');
+  const clip = (durationSecs: number) => ({ audio: 'https://example.com/line.mp3', durationSecs });
+  const request = buildRunwayVideoRequest({ model: 'seedance2_5', prompt: 'Two people talk.', duration: 8, aspect: '16:9', referenceAudio: [clip(6), { audio: { base64: 'SUQz', mimeType: 'audio/mpeg' }, durationSecs: 4 }] });
+  assert.equal(request.endpoint, '/text_to_video');
+  assert.deepEqual(request.body.referenceAudio, [{ type: 'audio', uri: 'https://example.com/line.mp3' }, { type: 'audio', uri: 'data:audio/mpeg;base64,SUQz' }]);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'seedance2_5', prompt: 'x', duration: 8, aspect: '16:9', startImage: 'https://example.com/a.png', referenceAudio: [clip(5)] }), /only in References mode/);
+  assert.throws(() => buildRunwayVideoRequest({ model: 'kling_4', prompt: 'x', duration: 8, aspect: '16:9', referenceAudio: [clip(5)] }), /does not take reference audio/);
+  assert.match(runwayAudioProblem('seedance2_5', [clip(20), clip(10)], { keyframes: false, imageReferences: 0 }) || '', /under 30 s/);
+  assert.equal(runwayAudioProblem('seedance2_5', [clip(20), clip(9.9)], { keyframes: false, imageReferences: 0 }), null);
+  assert.match(runwayAudioProblem('wan3', [clip(10), clip(6)], { keyframes: false, imageReferences: 0 }) || '', /up to 15 s/);
+  assert.match(runwayAudioProblem('seedance2', [clip(2), clip(2), clip(2), clip(2)], { keyframes: false, imageReferences: 0 }) || '', /at most 3/);
+  assert.match(runwayAudioProblem('happywan', [clip(1.5)], { keyframes: false, imageReferences: 0 }) || '', /2–45 s/);
+  assert.match(runwayAudioProblem('grok_imagine_1_5', [clip(5)], { keyframes: false, imageReferences: 0 }) || '', /reference image/);
+  assert.match(runwayAudioProblem('wan3', [{ durationSecs: Number.NaN, label: 'take.mp3' }], { keyframes: false, imageReferences: 0 }) || '', /length of take\.mp3 is unknown/);
+  assert.throws(() => toRunwayAudioUri('data:image/png;base64,AAAA'), /audio data URI/);
+  assert.throws(() => toRunwayAudioUri({ base64: 'AAAA', mimeType: 'video/mp4' }), /audio file/);
+  assert.throws(() => toRunwayAudioUri(`data:audio/mpeg;base64,${'A'.repeat(5_242_880)}`), /3\.9 MB/);
+  assert.equal(runwayUsesReferenceAudio('seedance2_5', 'references'), true);
+  assert.equal(runwayUsesReferenceAudio('seedance2_5', 'keyframes'), false);
+  assert.equal(runwayUsesReferenceAudio('kling_4', 'references'), false);
+});
+
+test('reference audio types with codec parameters are sent without them (#58)', async () => {
+  const { toRunwayAudioUri } = await import('./runwayVideoRequest.ts');
+  assert.equal(toRunwayAudioUri({ base64: 'T2dn', mimeType: 'audio/ogg; codecs=opus' }), 'data:audio/ogg;base64,T2dn');
+  assert.equal(toRunwayAudioUri('data:audio/webm;codecs=opus;base64,GkXf'), 'data:audio/webm;base64,GkXf');
+});

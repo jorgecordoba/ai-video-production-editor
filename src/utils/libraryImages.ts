@@ -50,6 +50,10 @@ export const isOfferableLibraryUrl = (url: string, origin: 'current' | 'recent',
   return root.length > 0 && target.startsWith(`${root}/`);
 };
 
+/** The same rules for an audio file (#58): an inline audio clip instead of an inline image. */
+export const isOfferableLibraryAudioUrl = (url: string, origin: 'current' | 'recent', projectPath?: string | null): boolean =>
+  /^data:audio\/[\w.+-]+(;[\w.+-]+=[\w.+-]+)*;base64,/i.test(url) || (!url.startsWith('data:') && isOfferableLibraryUrl(url, origin, projectPath));
+
 /** Images and Concept references of the Library (isOfferableLibraryUrl), the current project first, then recent ones by project. */
 export const libraryImagesFromAssets = (assets: readonly LibraryAssetLike[]): LibraryImage[] => {
   const seen = new Set<string>();

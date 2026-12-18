@@ -193,3 +193,15 @@ test('a storyboard image record keeps its variant and composition images across 
   assert.deepEqual(loaded, { 'file:///p/media/storyboard/shot_1_v2.png': record });
   assert.equal(sanitizeTakeRecord({ ...record, variant: 'other' })?.variant, undefined);
 });
+
+test('reference audio in the review: sendable clips can be unticked, take records keep their names (#58)', async () => {
+  const { excludableUrls: allowed, sanitizeTakeRecord: clean } = await import('./filmingReview.ts');
+  const request = {
+    images: [{ url: 'start.png', label: 'Start', purpose: 'start', kind: 'start' as const }],
+    audio: [{ url: 'a.mp3', label: 'A', length: '3 s' }, { url: 'b.mp3', label: 'B', length: '3 s', notSent: 'Not sent: x' }],
+  };
+  assert.deepEqual(allowed(request, ['a.mp3', 'b.mp3', 'start.png']), ['a.mp3']);
+  const record = clean({ at: 'now', model: 'm', modelLabel: 'M', prompt: 'p', basePrompt: 'p', durationSeconds: 5, pass: 1, images: [], audio: ['Line.mp3', 4] });
+  assert.deepEqual(record?.audio, ['Line.mp3']);
+  assert.equal(clean({ at: 'now', model: 'm', modelLabel: 'M', prompt: 'p', basePrompt: 'p', durationSeconds: 5, pass: 1, images: [] })?.audio, undefined);
+});

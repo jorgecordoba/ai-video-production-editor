@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
 import { addReferenceImages, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
 import { registerModelList } from '../services/modelToggles';
@@ -48,6 +48,11 @@ import {
   generateVideoWithFalFlux3Image,
 } from '../services/falAiService';
 import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
+import { audioReferenceLimitText, audioReferencePayloads, planAudioReferences, type AudioReference } from '../utils/audioReferences';
+import { AudioReferenceList } from '../components/AudioReferenceList';
+import { isOfferableLibraryAudioUrl } from '../utils/libraryImages';
+import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
+import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { LibraryAsset, useLibraryAssets } from '../hooks/useLibraryAssets';
 import { estimateGenerationCost, formatUnitSummary, formatUsd } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
@@ -688,6 +693,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [elements, setElements] = useState<string[]>([]);
   const [elementReferenceAssets, setElementReferenceAssets] = useState<Array<{ id: string; name: string; url: string }>>([]);
   const [storyboardReferenceAssets, setStoryboardReferenceAssets] = useState<Array<{ id: string; name: string; url: string }>>([]);
+  /** Reference audio for Runway models (#58). */
+  const [runwayAudioClips, setRunwayAudioClips] = useState<AudioReference[]>([]);
+  // Uploaded clips are object URLs this workspace made: freed when it closes.
+  const runwayAudioClipsRef = useRef(runwayAudioClips);
+  runwayAudioClipsRef.current = runwayAudioClips;
+  useEffect(() => () => {
+    runwayAudioClipsRef.current.forEach((clip) => { if (clip.source === 'upload' && clip.url.startsWith('blob:')) URL.revokeObjectURL(clip.url); });
+  }, []);
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
   const [ltxResolution, setLtxResolution] = useState<'1080p' | '2k' | '4k'>('1080p');
   const [ltxFps, setLtxFps] = useState<24 | 25 | 48 | 50>(24);
@@ -778,6 +791,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     // reference, so only a picked start frame URL is left out (as generate's dedupe does).
     referenceCount: storyboardReferenceAssets.filter((item) => item.url && item.url !== (referenceFile ? null : referenceUrl)).length,
   };
+  // Reference audio (#58): what this model and mode would send, and why the other clips would not.
+  const runwayApiModel = isRunwayVideoModel(modelId) ? RUNWAY_API_MODEL[modelId] : null;
+  const takesReferenceAudio = Boolean(runwayApiModel && RUNWAY_API_SPECS[runwayApiModel].referenceAudio);
+  const runwayAudioPlan = planAudioReferences(runwayAudioClips, runwayApiModel, runwayImages.mode, runwayApiModel ? runwayInputImageCount(runwayApiModel, runwayImages.mode, runwayPickedImages) : 0);
+  const libraryAudio = useMemo(() => libraryAssets.flatMap((asset) => (asset.kind === 'audio' && asset.url && isOfferableLibraryAudioUrl(asset.url, asset.origin, asset.projectPath) ? [{ id: asset.id, name: asset.name, url: asset.url }] : [])), [libraryAssets]);
   // At most 9 storyboard references; Runway models allow fewer for some modes and frames.
   // What each path really sends: PixVerse 4 images with the start frame, the Seedance collage 9 tiles
   // with the start frame; Runway models allow fewer for some modes and frames.
@@ -1192,6 +1210,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ' next to the start frame' : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
       return;
     }
+    // Reference audio that would not be sent: refused before paying instead of filming without it.
+    const audioBlocked = runwayAudioClips.map((clip) => runwayAudioPlan.notSent[clip.id]).find(Boolean);
+    if (audioBlocked) {
+      setStatus(`${audioBlocked.replace(/^Not sent: /, '')} Remove the audio clips or change the model or Images mode. Nothing was sent.`);
+      return;
+    }
     if (isSeedanceI2V(modelId) && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
       setStatus('Seedance 2.0 I2V requires a start frame or storyboard references.');
       return;
@@ -1345,7 +1369,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || seedanceStoryboardReference), durationSeconds: normalizedDurationSeconds });
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       if (isRunwayVideoModel(resolvedModelId)) {
-        item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, aspectRatio, duration: normalizedDurationSeconds });
+        const referenceAudio = runwayAudioPlan.sent.length ? await audioReferencePayloads(runwayAudioPlan.sent, getBase64FromUrl) : undefined;
+        item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, referenceAudio, aspectRatio, duration: normalizedDurationSeconds });
       } else switch (resolvedModelId) {
         case 'veo-fast':
           item = await generateVideoWithVeo(
@@ -2276,6 +2301,23 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   pickerTitle="Add storyboard references"
                   testIdPrefix="video-gen.storyboard-refs"
                   onAdd={(items) => setStoryboardReferenceAssets((prev) => [...addReferenceImages(prev, items.map((item, index) => ({ id: `picked-storyboard-${Date.now()}-${index}`, name: item.name, url: item.url })), storyboardReferenceCap)])}
+                />
+              </div>
+            )}
+
+            {(takesReferenceAudio || runwayAudioClips.length > 0) && (
+              <div className="app-panel p-4 space-y-3" data-testid="video-gen.reference-audio-panel">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Reference Audio</div>
+                  <span className="text-[10px] text-gray-500">{runwayAudioPlan.sent.length}/{runwayAudioClips.length} sent</span>
+                </div>
+                <AudioReferenceList
+                  clips={runwayAudioClips}
+                  onChange={setRunwayAudioClips}
+                  plan={runwayAudioPlan}
+                  limitText={audioReferenceLimitText(runwayApiModel)}
+                  libraryAudio={libraryAudio}
+                  testIdPrefix="video-gen.reference-audio"
                 />
               </div>
             )}

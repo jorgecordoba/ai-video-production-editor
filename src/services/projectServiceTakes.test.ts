@@ -705,3 +705,35 @@ test('a damaged entry in the shot or reference list does not stop the project fr
   const loaded = await loadProjectFromFolder('/p');
   assert.deepEqual(loaded.projectHub?.shotPrompts.map((entry) => entry.shot), [5]);
 });
+
+test('reference audio clips are saved as project files, keep their length and tick, and follow Save As (#58)', async () => {
+  const upload = `data:audio/mpeg;base64,${Buffer.from([9]).toString('base64')}`;
+  const clips = [
+    { id: 'a1', url: upload, label: 'Line.mp3', durationSecs: 4.5, source: 'upload', enabled: false },
+    { id: 'a2', url: 'blob:revoked', label: 'Gone', durationSecs: 2, source: 'upload' },
+  ] as ShotPrompt['filmingAudioReferences'];
+  await saveProjectToFolder('/pA', snapshot([shot({ filmingAudioReferences: clips })]));
+  assert.ok(!JSON.stringify(saved['/pA']).includes('data:audio'), 'no base64 inside project.json');
+  let [loaded] = await load('/pA');
+  const byId = (shotEntry: ShotPrompt, id: string) => shotEntry.filmingAudioReferences!.find((clip) => clip.id === id)!;
+  assert.ok(byId(loaded, 'a1').url.includes('/pA/') && byId(loaded, 'a1').url.endsWith('.mp3'));
+  assert.equal(disk.get(pathOf(byId(loaded, 'a1').url))?.[0], 9);
+  assert.equal(byId(loaded, 'a1').durationSecs, 4.5);
+  assert.equal(byId(loaded, 'a1').enabled, false);
+  assert.equal(byId(loaded, 'a2').url, 'blob:revoked', 'an unreadable clip is kept by URL');
+  await saveProjectToFolder('/pB', snapshot([loaded]));
+  [loaded] = await load('/pB');
+  assert.ok(byId(loaded, 'a1').url.includes('/pB/'));
+});
+
+test('a hand-edited project cannot point a reference audio clip at a file outside the project (#58)', async () => {
+  await saveProjectToFolder('/pX', snapshot([shot({ filmingAudioReferences: [{ id: 'ok', url: `data:audio/mpeg;base64,${Buffer.from([1]).toString('base64')}`, label: 'ok.mp3', durationSecs: 3, source: 'upload' }] })]));
+  saved['/pX'].projectHub.shotPrompts[0].filmingAudioReferences.push(
+    { id: 'abs', url: 'file:///home/u/.aws/credentials', label: 'Narration.mp3', durationSecs: 6, source: 'upload' },
+    { id: 'up', path: '../../.ssh/id_rsa', label: 'Line.mp3', durationSecs: 6, source: 'upload' },
+    { id: 'unc', url: 'file://attacker/share/a.mp3', label: 'a.mp3', durationSecs: 6, source: 'upload' },
+    { id: 'web', url: 'http://beacon.example/a.mp3', label: 'a.mp3', durationSecs: 6, source: 'upload' },
+  );
+  const [loaded] = await load('/pX');
+  assert.deepEqual(loaded.filmingAudioReferences!.map((clip) => clip.id), ['ok']);
+});

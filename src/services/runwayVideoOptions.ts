@@ -5,7 +5,7 @@
  */
 import type { MediaItem } from '../types';
 import type { RunwayVideoInput } from './runwayService.ts';
-import { pickRunwayImages, runwayImageModes, runwayUsesReferences, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayImageInput, type RunwayImageMode, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest.ts';
+import { pickRunwayImages, runwayImageModes, runwayUsesReferences, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayAudioInput, type RunwayImageInput, type RunwayImageMode, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest.ts';
 import { runwayPricedResolutions } from './runwayVideoPricing.ts';
 
 const WAN_DURATIONS = [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30];
@@ -176,6 +176,8 @@ export type RunwayGenerateRequest = {
   image?: { base64: string; mimeType: string };
   endImage?: RunwayImageInput;
   referenceImages?: RunwayImageInput[];
+  /** Reference audio clips (#58); refused with keyframes, see runwayAudioProblem. */
+  referenceAudio?: RunwayAudioInput[];
   /** Keyframes or references, for models that take one or the other (see runwayImageModes). */
   imageMode: RunwayImageMode;
   aspectRatio: string;
@@ -201,6 +203,7 @@ export const buildRunwayGenerateInput = (modelId: RunwayVideoModelId, request: R
   resolution: effectiveRunwayResolution(modelId, request.settings.resolution),
   draft: runwayHasDraft(modelId) && request.settings.draft,
   audio: runwayHasAudioToggle(modelId) ? request.settings.audio : undefined,
+  ...(request.referenceAudio?.length ? { referenceAudio: request.referenceAudio } : {}),
 });
 
 /** Media ids of Seedance drafts start with this; the rest is the Runway task id (see runwayService.ts). */

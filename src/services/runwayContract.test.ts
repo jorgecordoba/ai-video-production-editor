@@ -18,7 +18,9 @@
  * - R5 kling_4 references: "Up to 10 images in total, frames included."
  * - R6 gen4.5 promptImage: "Only a `first` frame is supported."
  * - R7 referenceAudio: "The total combined duration must not exceed 30 seconds" (seedance2_5; 15 s for
- *   hailuo3 / wan3). The editor sends no reference audio, so the rule holds by absence.
+ *   hailuo3 / wan3 / seedance2; HappyWan "each 2 to 45 seconds long … must not exceed 45 seconds. Not allowed
+ *   in keyframe mode"; Grok Imagine 1.5 "require at least one image reference, and each clip must be between
+ *   3 and 15 seconds"). Encoded in RUNWAY_VIDEO_SPECS[].referenceAudio and checked by runwayAudioProblem (#58).
  * - R8 seedance2_5 duration: "`auto` is billed at the variant maximum up front". The editor always sends
  *   a whole number of seconds, never `auto`.
  * - R9 ruby proresProfile: "Only valid when `outputFormat` is `hdr_prores`."
@@ -102,7 +104,20 @@ const ref = (index: number) => `https://example.com/reference-${index + 1}.png`;
 type Combo = {
   modelId: RunwayVideoModelId; aspect: string; duration: number; resolution: string; draft: boolean; audio: boolean;
   mode: RunwayImageMode; start: boolean; end: boolean; refs: number; prompt: 'text' | 'empty' | 'max';
+  /** Lengths of the reference audio clips sent (#58). */
+  audioClips: number[];
 };
+
+/** No audio, one clip, and the most clips the model takes at its total length limit. */
+const audioVariants = (model: RunwayVideoModel): number[][] => {
+  const rules = RUNWAY_VIDEO_SPECS[model].referenceAudio;
+  if (!rules) return [[]];
+  const total = rules.totalExclusive ? rules.maxTotalSeconds - 0.5 : rules.maxTotalSeconds;
+  const each = Math.min(rules.clipSeconds?.max ?? Infinity, total / rules.maxItems);
+  const one = Math.max(rules.clipSeconds?.min ?? 1, 5);
+  return [[], [one], Array.from({ length: rules.maxItems }, () => each)];
+};
+const audioUri = (index: number) => (index % 2 === 0 ? `https://example.com/voice-${index + 1}.mp3` : 'data:audio/mpeg;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4');
 
 /** Every combination the Video workspace and Filming can send, from the editor's own option tables. */
 const uiCombinations = (): Combo[] => {
@@ -127,7 +142,9 @@ const uiCombinations = (): Combo[] => {
                     const cap = besideFrames !== null ? Math.min(limit, besideFrames) : mode === 'references' && start ? limit - 1 : limit;
                     for (const refs of [...new Set([0, Math.min(1, cap), cap])].filter((n) => n >= 0)) {
                       for (const prompt of start || end ? ['text', 'empty', 'max'] as const : ['text', 'max'] as const) {
-                        combos.push({ modelId, aspect, duration, resolution, draft, audio, mode, start, end, refs, prompt });
+                        for (const audioClips of audioVariants(model)) {
+                          combos.push({ modelId, aspect, duration, resolution, draft, audio, mode, start, end, refs, prompt, audioClips });
+                        }
                       }
                     }
                   }
@@ -154,6 +171,7 @@ const buildCombo = (combo: Combo) => {
     aspectRatio: combo.aspect,
     duration: combo.duration,
     settings: { resolution: combo.resolution as never, draft: combo.draft, audio: combo.audio },
+    referenceAudio: combo.audioClips.map((durationSecs, index) => ({ audio: audioUri(index), durationSecs })),
     onStatus: () => undefined,
   });
   return buildRunwayVideoRequestFromInput(input);
@@ -161,7 +179,7 @@ const buildCombo = (combo: Combo) => {
 
 const describeCombo = (combo: Combo) =>
   `${combo.modelId} ${combo.aspect} ${combo.duration}s ${combo.resolution}${combo.draft ? ' draft' : ''}${combo.audio ? '' : ' audio:off'} mode:${combo.mode}`
-  + ` start:${combo.start} end:${combo.end} refs:${combo.refs} prompt:${combo.prompt}`;
+  + ` start:${combo.start} end:${combo.end} refs:${combo.refs} prompt:${combo.prompt} audio clips:${combo.audioClips.length}`;
 
 test('every video request the UI can build matches the Runway schema', () => {
   const perModel = new Map<string, { combos: number; bodies: Set<string>; rejected: Map<string, number> }>();
@@ -235,7 +253,18 @@ test('cross-field rules from the spec descriptions hold for every UI request', (
       check(Boolean(RUNWAY_VIDEO_SPECS[body.model as RunwayVideoModel].endOnly), 'R14 last frame without a first frame on a model that needs one', combo);
       check(references.length === 0, 'R14 end frame alone mixed with references', combo);
     }
-    check(body.referenceAudio === undefined, 'R7 reference audio sent', combo);
+    const audio = Array.isArray(body.referenceAudio) ? body.referenceAudio as unknown[] : [];
+    const audioRules = RUNWAY_VIDEO_SPECS[body.model as RunwayVideoModel].referenceAudio;
+    if (body.referenceAudio !== undefined) {
+      check(Boolean(audioRules), 'R7 reference audio on a model without it', combo);
+      check(!body.promptImage, 'R7 reference audio with keyframes', combo);
+      check(audio.length === combo.audioClips.length && audio.length <= (audioRules?.maxItems ?? 0), 'R7 reference audio count', combo);
+      const total = combo.audioClips.reduce((sum, value) => sum + value, 0);
+      check(audioRules ? (audioRules.totalExclusive ? total < audioRules.maxTotalSeconds : total <= audioRules.maxTotalSeconds) : false, 'R7 reference audio total length', combo);
+      if (audioRules?.needsImageReference) check(references.length > 0, 'R7 reference audio without a reference image', combo);
+    } else {
+      check(combo.audioClips.length === 0, 'R7 reference audio dropped silently', combo);
+    }
     check(Number.isInteger(body.duration), 'R8 duration is not a whole number of seconds', combo);
   }
   assert.deepEqual(problems.slice(0, 30), []);
@@ -404,4 +433,17 @@ test('Runway image requests refuse what Runway would refuse, before sending (#34
   assert.throws(() => buildRunwayImageRequest({ model: 'gen4-image-turbo-runway', prompt: 'x', aspectRatio: '16:9', size: '1K' }), /at least 1 reference.*Nothing was sent/);
   assert.throws(() => buildRunwayImageRequest({ model: 'gen4-image-runway', prompt: 'x'.repeat(1001), aspectRatio: '16:9', size: '1K' }), /up to 1000 characters/);
   assert.throws(() => buildRunwayImageRequest({ model: 'seedream-v55-runway', prompt: '  ', aspectRatio: '16:9', size: '1K' }), /needs a prompt/);
+});
+
+test('reference audio: every audio model sends it in References mode and refuses it with keyframes (#58)', () => {
+  const audioModels = (Object.keys(RUNWAY_VIDEO_SPECS) as RunwayVideoModel[]).filter((model) => RUNWAY_VIDEO_SPECS[model].referenceAudio);
+  assert.deepEqual(audioModels.sort(), ['grok_imagine_1_5', 'hailuo3', 'happywan', 'happywan_prime', 'seedance2', 'seedance2_5', 'seedance2_5_flash', 'seedance2_fast', 'seedance2_mini', 'wan3', 'wan3_prime']);
+  const sent = new Set<string>();
+  for (const { combo, body } of builtBodies()) if (Array.isArray(body.referenceAudio)) sent.add(String(body.model));
+  assert.deepEqual([...sent].sort(), audioModels.sort(), 'every audio model has a valid UI combination with audio');
+  // The schema's maxItems agrees with the table.
+  for (const model of audioModels) {
+    const property = variantFor('/text_to_video', model).properties?.referenceAudio as Schema & { maxItems?: number };
+    assert.equal(RUNWAY_VIDEO_SPECS[model].referenceAudio!.maxItems, property.maxItems, `${model} maxItems`);
+  }
 });

@@ -60,3 +60,12 @@ test('safeReferenceName and urlForState keep prompts and state dumps small and c
     assert.equal(urlForState('blob:http://x/1'), 'local file');
     assert.equal(urlForState('file:///p/a.png'), 'file:///p/a.png');
 });
+
+test('isOfferableLibraryAudioUrl: inline audio yes, other inline data no, file rules as for images (#58)', async () => {
+  const { isOfferableLibraryAudioUrl } = await import('./libraryImages.ts');
+  assert.equal(isOfferableLibraryAudioUrl('data:audio/mpeg;base64,SUQz', 'current'), true);
+  assert.equal(isOfferableLibraryAudioUrl('data:image/png;base64,AAAA', 'current'), false);
+  assert.equal(isOfferableLibraryAudioUrl('data:text/html;base64,AAAA', 'current'), false);
+  assert.equal(isOfferableLibraryAudioUrl('file:///home/me/p/media/line.mp3', 'current'), true);
+  assert.equal(isOfferableLibraryAudioUrl('file://server/share/line.mp3', 'current'), false);
+});
