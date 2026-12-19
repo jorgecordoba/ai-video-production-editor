@@ -6,7 +6,7 @@ import { RUNWAY_AUDIO_PRICED_MODELS, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, ty
  * Runway video prices, in credits per second of output. One credit is $0.01.
  * Checked against https://docs.dev.runwayml.com/guides/pricing/ on 2026-12-08 (list prices;
  * the Kling 4.0 launch discount ended 2026-11-30). Not listed there, so not offered: Kling 4.0 at 4K
- * and its HDR surcharge. Kling 4.5 (24.6/s at 1080p, 74-credit minimum) was checked on 2026-12-18. The Seedance draft rate (20/s, same as 480p) is an assumption: verify it.
+ * and its HDR surcharge. Kling 4.5 (24.6/s at 1080p, 74-credit minimum) was checked on 2026-12-18, Seedance 2.6 (32/72/117 a second at 720p/1080p/4K, 128-credit minimum; reference audio and images free) on 2026-12-19. The Seedance draft rate (20/s, same as 480p) is an assumption: verify it.
  * The models added on 2026-12-13 were checked against the same page that day. Not listed there, so
  * not offered: MiniMax H3 High-speed and Lite. Kling 3.0 4K and Kling O3 list one rate, audio or not. Input-video surcharges are not modelled: the editor
  * sends no reference video to these models.
@@ -34,6 +34,7 @@ export const runwayCreditCostRates = (withMargin: (usd: number) => number): Cost
 export const RUNWAY_CREDITS_PER_SECOND: Record<RunwayVideoModel, Partial<Record<RunwayResolution, number>>> = {
   'gen4.5': { '720p': 12 },
   seedance2_5: { '480p': 20, '720p': 30, '1080p': 68, '4k': 110 },
+  seedance2_6: { '720p': 32, '1080p': 72, '4k': 117 },
   kling_4: { '720p': 15.7, '1080p': 23.5 },
   kling_4_5: { '1080p': 24.6 },
   hailuo3: { '768p': 10, '2k': 15 },
@@ -69,7 +70,7 @@ export const RUNWAY_AUDIO_CREDITS_PER_SECOND: Partial<Record<RunwayVideoModel, P
 /** Minimum charge per generation, in credits. */
 const MIN_CREDITS: Partial<Record<RunwayVideoModel, number>> = {
   seedance2_5: 80, 'gemini_omni_flash_1.2': 6, kling_4_flash: 29, kling_4_5: 74,
-  seedance2: 56, seedance2_fast: 44, seedance2_mini: 28, seedance2_5_flash: 52,
+  seedance2: 56, seedance2_fast: 44, seedance2_mini: 28, seedance2_5_flash: 52, seedance2_6: 128,
 };
 /**
  * Credits per input image (reference image or keyframe, start frame included): MiniMax H3 2,

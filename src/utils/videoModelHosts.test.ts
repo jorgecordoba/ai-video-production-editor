@@ -113,6 +113,8 @@ test('with only Runway, Auto falls back to Runway Seedance 2.5, not Gen-4.5 (rev
     const ids = OPTIONS.map((option) => option.id).filter((id) => id !== 'auto');
     assert.equal(autoVideoModelPool(ids, env(['runway']), AUTO_VIDEO_FALLBACKS).fallback, 'runway-seedance25');
     assert.equal(autoVideoModelPool(ids, env(['fal', 'runway']), AUTO_VIDEO_FALLBACKS).fallback, 'seedance-2.5-i2v-fal');
+    // Seedance 2.5 turned off: Seedance 2.6 next, still not Gen-4.5 (#61 review: Neon LOW).
+    assert.equal(autoVideoModelPool([...ids.filter((id) => id !== 'runway-seedance25'), 'runway-seedance26'], env(['runway']), AUTO_VIDEO_FALLBACKS).fallback, 'runway-seedance26');
 });
 
 test('Video workspace ids follow the same routing as their Filming twins', () => {

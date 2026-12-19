@@ -13,7 +13,7 @@ export type RunwayVideoModel =
   | 'gemini_omni_flash_1.2'
   | 'kling_4_flash' | 'kling3.0_standard' | 'kling3.0_pro' | 'kling3.0_4k'
   | 'klingO3_standard' | 'klingO3_pro' | 'klingO3_4k' | 'kling2.5_turbo_pro'
-  | 'seedance2' | 'seedance2_fast' | 'seedance2_mini' | 'seedance2_5_flash'
+  | 'seedance2' | 'seedance2_fast' | 'seedance2_mini' | 'seedance2_5_flash' | 'seedance2_6'
   | 'h3_max' | 'happywan' | 'happywan_prime' | 'grok_imagine_1_5' | 'grok_imagine_1_5_lite';
 export type RunwayAspect = '16:9' | '9:16';
 export type RunwayResolution = '360p' | '480p' | '720p' | '768p' | '1080p' | '2k' | '4k';
@@ -193,6 +193,13 @@ export const RUNWAY_VIDEO_SPECS: Record<RunwayVideoModel, RunwayVideoSpec> = {
     duration: { min: 4, max: 30 }, resolutions: ['480p', '720p'], defaultResolution: '720p',
     endFrame: true, maxReferences: 10, framesWithReferences: false, audio: 'toggle',
     referenceAudio: { maxItems: 5, maxTotalSeconds: 30, totalExclusive: true },
+  },
+  // Spec of 2026-12-18: Seedance 2.5's request shape at 720p/1080p/4K, with no draft mode.
+  seedance2_6: {
+    label: 'Runway Seedance 2.6', promptMax: 15000, promptOptionalWithImage: true,
+    duration: { min: 4, max: 30 }, resolutions: ['720p', '1080p', '4k'], defaultResolution: '720p',
+    endFrame: true, maxReferences: 30, framesWithReferences: false, audio: 'toggle',
+    referenceAudio: { maxItems: 10, maxTotalSeconds: 30, totalExclusive: true },
   },
   h3_max: {
     label: 'Runway MiniMax H3 Max', promptMax: 6000, promptOptionalWithImage: false,
@@ -508,6 +515,7 @@ export const buildRunwayVideoRequest = (input: RunwayVideoRequestInput): RunwayV
       body.ratio = pixelRatio(SEEDANCE2_PIXELS, resolution, input.aspect);
       break;
     case 'seedance2_5_flash':
+    case 'seedance2_6':
       body.ratio = pixelRatio(SEEDANCE_PIXELS, resolution, input.aspect);
       break;
     case 'h3_max':

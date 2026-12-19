@@ -437,7 +437,7 @@ test('Runway image requests refuse what Runway would refuse, before sending (#34
 
 test('reference audio: every audio model sends it in References mode and refuses it with keyframes (#58)', () => {
   const audioModels = (Object.keys(RUNWAY_VIDEO_SPECS) as RunwayVideoModel[]).filter((model) => RUNWAY_VIDEO_SPECS[model].referenceAudio);
-  assert.deepEqual(audioModels.sort(), ['grok_imagine_1_5', 'hailuo3', 'happywan', 'happywan_prime', 'seedance2', 'seedance2_5', 'seedance2_5_flash', 'seedance2_fast', 'seedance2_mini', 'wan3', 'wan3_prime']);
+  assert.deepEqual(audioModels.sort(), ['grok_imagine_1_5', 'hailuo3', 'happywan', 'happywan_prime', 'seedance2', 'seedance2_5', 'seedance2_5_flash', 'seedance2_6', 'seedance2_fast', 'seedance2_mini', 'wan3', 'wan3_prime']);
   const sent = new Set<string>();
   for (const { combo, body } of builtBodies()) if (Array.isArray(body.referenceAudio)) sent.add(String(body.model));
   assert.deepEqual([...sent].sort(), audioModels.sort(), 'every audio model has a valid UI combination with audio');

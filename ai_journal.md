@@ -2804,3 +2804,11 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 1993: 1989 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA (Personal - QA, external requests blocked):** Runway t2v/i2v bodies, Filming with start + end frames (positioned promptImage, auto_1080p, "about 123 Runway credits"), fal image-to-video body (integer duration, no aspect_ratio) pass. The fal model was missing from Create → Video; fixed after QA (not re-run in the app).
 - **Sources:** Runway API docs (models, pricing, openapi.json), fal model pages (llms.txt) for Kling 4.5 Preview.
+
+## 2026-12-19: #61 Seedance 2.6 on Runway
+
+- **Done:** Runway `seedance2_6` (already in the spec refreshed for #62): Seedance 2.5's request shape (start and/or end frame, or up to 30 references; up to 10 reference-audio clips under 30 s; audio toggle; 4–30 s) at 720p/1080p/4K, with no draft and no 480p. Price from Runway's pricing page (2026-12-19): 32/72/117 credits/s, 128-credit minimum; reference images and audio free, reference video extra (not sent by the app). In Create → Video, Filming and Settings → Models through the Runway table. Auto falls back to it after Seedance 2.5 when only Runway can run.
+- **fal:** Seedance 2.6 is not in fal's llms.txt index (only Seedance 2.5 US); the index is not the full catalogue.
+- **Review (Neon):** no CRITICAL/HIGH/MEDIUM. LOW: Auto fallback list without 2.6, the minimum not exercised by the test (both fixed). Sol unavailable (codex weekly quota); no security audits for this small data-only change.
+- **Tests:** `npm test` 1996: 1992 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA (Personal - QA, external requests aborted, fake keys):** 5/5 pass: Create → Video options and price (5 s 720p = 160 credits), text body (`2160:3840` for 9:16 4K, no draft), start/end frame bodies, Filming review and body, reference-audio limit text. Console: only the known #60 warning. QA used Xvfb :99 through `xvfb-run --auto-servernum` and stopped it; afterwards no Xvfb was running (:101/:103 too).

@@ -21,6 +21,7 @@ const BOTH_ASPECTS: Array<'16:9' | '9:16'> = ['16:9', '9:16'];
  */
 const RUNWAY_MODEL_TABLE = [
   { id: 'runway-gen45', api: 'gen4.5', hint: 'text or start frame, 2–10 s', durations: [2, 3, 4, 5, 6, 7, 8, 9, 10], fallback: 5 },
+  { id: 'runway-seedance26', api: 'seedance2_6', hint: 'text or start frame, 4–30 s, audio, 720p–4K', durations: [4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30], fallback: 5 },
   { id: 'runway-seedance25', api: 'seedance2_5', hint: 'text or start frame, 4–30 s, audio, draft', durations: [4, 5, 6, 7, 8, 9, 10, 12, 15, 20, 25, 30], fallback: 5 },
   { id: 'runway-seedance25-flash', api: 'seedance2_5_flash', hint: 'text or start frame, 4–30 s, audio, 480p/720p', durations: [4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
   { id: 'runway-seedance2', api: 'seedance2', hint: 'text or start frame, 4–15 s, audio, up to 4K', durations: SEEDANCE2_DURATIONS, fallback: 5 },

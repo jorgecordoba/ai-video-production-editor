@@ -99,10 +99,10 @@ export const autoVideoModelPool = <T extends string>(ids: readonly T[], env: Vid
 
 /**
  * Auto's fallbacks, in order, when its ranking finds nothing: Seedance 2.5 on fal, then Runway
- * Seedance 2.5 (Runway models are not ranked; Seedance takes long prompts, frames or text, where
+ * Seedance 2.5, then Runway Seedance 2.6 (Runway models are not ranked; Seedance takes long prompts, frames or text, where
  * Gen-4.5 stops at 1,000 characters).
  */
-export const AUTO_VIDEO_FALLBACKS = ['seedance-2.5-i2v-fal', 'runway-seedance25'] as const;
+export const AUTO_VIDEO_FALLBACKS = ['seedance-2.5-i2v-fal', 'runway-seedance25', 'runway-seedance26'] as const;
 
 /**
  * Auto's ranking (modelAutoSelect.pickVideoModel) uses Filming ids; the Video workspace names the
