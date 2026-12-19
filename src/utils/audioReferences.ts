@@ -4,6 +4,7 @@
  */
 import { runwayAudioProblem, runwayUsesReferenceAudio, RUNWAY_VIDEO_SPECS, type RunwayAudioInput, type RunwayImageMode, type RunwayVideoModel } from '../services/runwayVideoRequest.ts';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoOptions.ts';
+import { lineKeyPart, voiceKeyLinePart } from './shotCast.ts';
 
 export type AudioReference = {
   id: string;
@@ -18,6 +19,8 @@ export type AudioReference = {
   character?: string;
   /** Voice samples: which voice and settings (voiceTestKey), so another shot reuses the sample instead of paying again. */
   voiceKey?: string;
+  /** Script-line clips: the words spoken (without delivery tags), named in the REFERENCE AUDIO map (#64). */
+  line?: string;
   /** Unticked = kept on the shot but not sent. */
   enabled?: boolean;
 };
@@ -104,21 +107,37 @@ export const filmingModelTakesAudio = (filmingModel: string) =>
  * "REFERENCE AUDIO: Audio 1 = Mara's voice (use it whenever Mara speaks); Audio 2 = reference audio." so the
  * model knows which voice belongs to which character (#59). Empty without clips.
  */
+/** Words quoted in the prompt: one line, no quotes or brackets that could end the quote, at most 300 characters. */
+const quotedWords = (text: string) => {
+  // Control, format (bidi, zero-width) and quote characters out: the words cannot hide text or end the quote.
+  const words = text.replace(/[\p{Cc}\p{Cf}\u2028\u2029]/gu, ' ').replace(/["“”„«»\[\]]/g, '').replace(/\s+/g, ' ').trim();
+  // Short enough that a few lines fit models with small prompt limits (Grok Imagine 1.5: 2,500).
+  return words.length > 200 ? `${words.slice(0, 197).trimEnd()}…` : words;
+};
+
 /** How a clip is described to the model: voices by character, anything else neutrally (filenames stay private). */
-const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character'>): string => {
+const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>): string => {
   const name = clip.source === 'voice' && clip.character ? safeSpeakerName(clip.character) : '';
-  if (name) return `${name}'s voice (use this voice whenever ${name} speaks)`;
-  // A character's own line from the script, spoken in their voice: the dialogue itself.
+  if (name) return `${name}'s voice only (how ${name} sounds, not words to say; use this voice whenever ${name} speaks)`;
+  // A character's own line from the script, spoken in their voice: the dialogue itself, as acted.
   const speaker = clip.source === 'voiceover' && clip.character ? safeSpeakerName(clip.character) : '';
-  if (speaker) return `${speaker}'s line from the script, in ${speaker}'s voice (${speaker} says exactly these words, lip-synced)`;
+  // Quoted only when they are the words the clip was spoken from (its voiceKey fingerprint), so a stored
+  // `line` cannot say something the clip does not.
+  const words = speaker && clip.line && voiceKeyLinePart(clip.voiceKey) === lineKeyPart(clip.line.slice(0, 2000)) ? quotedWords(clip.line) : '';
+  if (words) return `${speaker} speaking ${speaker}'s line "${words}" (only ${speaker} says these words, in this voice and with this delivery; lip-sync ${speaker}'s mouth to it)`;
+  if (speaker) return `${speaker}'s line from the script, in ${speaker}'s voice (only ${speaker} says these words, lip-synced)`;
   if (clip.source === 'voiceover') return "the shot's voiceover";
   return 'reference audio';
 };
 
-export const buildReferenceAudioLine = (clips: Array<Pick<AudioReference, 'source' | 'character'>>): string =>
+/**
+ * The REFERENCE AUDIO map, one clip per line in the order they are sent (#59, #64):
+ * "Audio 1 = Samir speaking Samir's line "…" (…)". Empty without clips.
+ */
+export const buildReferenceAudioLine = (clips: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>>): string =>
   clips.length === 0
     ? ''
-    : `REFERENCE AUDIO: ${clips.map((clip, index) => `Audio ${index + 1} = ${describeClipForModel(clip)}`).join('; ')}.`;
+    : ['REFERENCE AUDIO (who each audio clip belongs to):', ...clips.map((clip, index) => `- Audio ${index + 1} = ${describeClipForModel(clip)}.`)].join('\n');
 
 /** "3 clips, up to 15 s in total" for the model, or null when it takes none. */
 export const audioReferenceLimitText = (model: RunwayVideoModel | null): string | null => {
@@ -150,6 +169,9 @@ export const sanitizeAudioReferences = (value: unknown, allowedUrl?: (url: strin
       source,
       ...(typeof clip.character === 'string' && clip.character.trim() ? { character: cleanAudioLabel(clip.character).slice(0, 100) } : {}),
       ...(typeof clip.voiceKey === 'string' && clip.voiceKey.length <= 2000 ? { voiceKey: clip.voiceKey } : {}),
+      ...(source === 'voiceover' && typeof clip.character === 'string' && clip.character.trim() && typeof clip.line === 'string' && clip.line.trim()
+        // Kept as stored (its fingerprint must still match voiceKey); cleaned where it is quoted.
+        ? { line: clip.line.slice(0, 2000) } : {}),
       ...(clip.enabled === false ? { enabled: false } : {}),
     }];
   });

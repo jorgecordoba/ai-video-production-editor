@@ -7,7 +7,7 @@
  * character: they pulled people into shots that do not show them.
  */
 
-type NamedReference = { name: string; type: string };
+export type NamedReference = { name: string; type: string };
 
 export const normalizeCastName = (value?: string) => value?.trim().toLowerCase() || '';
 
@@ -268,6 +268,17 @@ export const textFingerprint = (text: string) => {
 /** The part of a script-line clip's voiceKey that names its words (#59): `line:<fingerprint>`. */
 export const lineKeyPart = (text: string) => `line:${textFingerprint(text)}`;
 
+/** The words part of a script-line voiceKey (its first element, from voiceTestKey), or null (#64 security review). */
+export const voiceKeyLinePart = (voiceKey?: string): string | null => {
+  if (!voiceKey || !voiceKey.startsWith('["line:')) return null;
+  try {
+    const parsed: unknown = JSON.parse(voiceKey);
+    return Array.isArray(parsed) && typeof parsed[0] === 'string' && parsed[0].startsWith('line:') ? parsed[0] : null;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * Script-line clips whose character no longer says those words in `passages` (or no longer speaks)
  * are unticked and marked outdated (#59): the model is told they are exactly the character's line.
@@ -277,10 +288,13 @@ export const outdatedLineClipsUnticked = <C extends { source: string; character?
   passages: Array<{ text: string; speaker?: string }>,
   references: R[],
 ): C[] | undefined => clips?.map((clip) => {
-  if (clip.source !== 'voiceover' || !clip.character || !clip.voiceKey?.includes('"line:')) return clip;
+  const keyPart = voiceKeyLinePart(clip.voiceKey);
+  if (clip.source !== 'voiceover' || !clip.character || !keyPart) return clip;
   const character = findCharacterReference(references, clip.character);
   const text = character ? linesSpokenBy(passages, references, character).slice(0, 2000) : '';
-  if (text && clip.voiceKey.includes(`"${lineKeyPart(text)}"`)) return clip;
+  if (text && keyPart === lineKeyPart(text)) return clip;
+  // Already unticked and marked: the same clip, so callers can tell nothing changed.
+  if (clip.enabled === false && clip.label.startsWith('Outdated')) return clip;
   const label = clip.label.startsWith('Outdated') ? clip.label : `Outdated (the script lines changed) · ${clip.label}`.slice(0, 200);
   return { ...clip, enabled: false, label };
 });

@@ -24,7 +24,7 @@ type Props = {
     voiceKey: string;
     pick: () => Promise<{ url: string; label: string } | null>;
     /** The character's own lines in the shot's script, spoken with their voice (a voiceover clip). */
-    line?: { voiceKey: string; pick: () => Promise<{ url: string; label: string } | null> };
+    line?: { voiceKey: string; pick: () => Promise<{ url: string; label: string; line?: string } | null> };
   }>;
   /** A Send checkbox per clip (Filming); without it a clip is sent or removed. */
   sendToggle?: boolean;
@@ -50,7 +50,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
   }, []);
   latest.current = clips;
 
-  const add = async (url: string, label: string, source: AudioReference['source'], extra: Pick<AudioReference, 'character' | 'voiceKey'> = {}) => {
+  const add = async (url: string, label: string, source: AudioReference['source'], extra: Pick<AudioReference, 'character' | 'voiceKey' | 'line'> = {}) => {
     // Ticks and the review go by URL: the same sound twice (two characters sharing one voice) is refused.
     const same = latest.current.find((clip) => clip.url === url);
     if (same) {
@@ -112,7 +112,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
     <div className="space-y-2" data-testid={`${testIdPrefix}`}>
       <p className="text-[11px] text-gray-500">
         Reference audio: voice, dialogue or sound for the video to follow, sent as audio references to the models that take it (Runway in References mode, Seedance Omni).
-        {castVoices?.length ? " A character's voice sample tells the model how that character sounds (cut to its first 6 s; not the dialogue). A character's line from the script is their dialogue in this shot, spoken with their voice, for the video to lip-sync." : ''}
+        {castVoices?.length ? " A character's voice sample tells the model how that character sounds (cut to its first 6 s; not the dialogue). A character's line from the script is their dialogue in this shot, acted with their voice (you check the delivery before paying), for the video to lip-sync." : ''}
         {limitText ? ` ${limitText}` : ''}
       </p>
       {clips.length > 0 && (
@@ -176,14 +176,14 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
             onClick={async () => {
               setAdding(true);
               setError(null);
-              let picked: { url: string; label: string } | null = null;
+              let picked: { url: string; label: string; line?: string } | null = null;
               try {
                 picked = await entry.pick();
               } catch (problem) {
                 if (mounted.current) setError(`Nothing added for ${entry.voice.character}: ${problem instanceof Error ? problem.message : String(problem)}`);
               }
               // Stays busy until the clip is in the list, so a second click can't start another paid call.
-              if (picked && mounted.current) await add(picked.url, picked.label, entry.source, { character: entry.voice.character, voiceKey: entry.voiceKey });
+              if (picked && mounted.current) await add(picked.url, picked.label, entry.source, { character: entry.voice.character, voiceKey: entry.voiceKey, ...(picked.line ? { line: picked.line } : {}) });
               if (mounted.current) setAdding(false);
             }}>{entry.text}</button>
         ))}

@@ -6,6 +6,7 @@ import {
   normalizeRunwayVoices,
   presetSampleLine,
   type CharacterVoice,
+  type SpeechContext,
   type VoiceOption,
   type VoiceProvider,
 } from '../utils/characterVoice';
@@ -34,13 +35,17 @@ export const listVoices = async (provider: VoiceProvider): Promise<VoiceOption[]
 export const speakWithVoice = async (
   text: string,
   voice: CharacterVoice | undefined,
-  opts?: { projectPath?: string | null; label?: string; onStatus?: (message: string) => void },
+  opts?: { projectPath?: string | null; label?: string; onStatus?: (message: string) => void; context?: SpeechContext; directed?: boolean },
 ): Promise<MediaItem> => {
   if (voice?.provider === 'runway') {
-    const item = await generateSpeechWithRunway(buildRunwaySpeechBody(text, voice), { label: opts?.label, onStatus: opts?.onStatus });
+    const item = await generateSpeechWithRunway(buildRunwaySpeechBody(text, voice, opts?.context), { label: opts?.label, onStatus: opts?.onStatus });
     return keepRunwayVideo(item, opts?.projectPath);
   }
-  return generateSpeechWithElevenLabs(text, { voiceId: voice?.id, modelId: voice?.modelId, outputFormat: voice?.outputFormat });
+  // A directed script line (#64) sends its expressive settings; other ElevenLabs speech keeps the voice's stored ones.
+  return generateSpeechWithElevenLabs(text, {
+    voiceId: voice?.id, modelId: voice?.modelId, outputFormat: voice?.outputFormat,
+    ...(opts?.directed ? { settings: voice?.settings, context: opts.context } : {}),
+  });
 };
 
 const SAMPLE_STORAGE_KEY = 'runway_preset_voice_samples';

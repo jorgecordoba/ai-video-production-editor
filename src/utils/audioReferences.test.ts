@@ -59,9 +59,9 @@ test('saved clip extensions are always audio ones, and labels lose control chara
 test('voice samples: the REFERENCE AUDIO line names whose voice each clip is, and Seedance Omni plans like Runway (#59)', async () => {
   const { buildReferenceAudioLine, planShotAudioReferences, filmingModelTakesAudio, filmingAudioLimitText } = await import('./audioReferences.ts');
   assert.equal(buildReferenceAudioLine([{ source: 'voice', character: 'Mara' }, { source: 'upload' }, { source: 'voiceover' }]),
-    "REFERENCE AUDIO: Audio 1 = Mara's voice (use this voice whenever Mara speaks); Audio 2 = reference audio; Audio 3 = the shot's voiceover.",
+    "REFERENCE AUDIO (who each audio clip belongs to):\n- Audio 1 = Mara's voice only (how Mara sounds, not words to say; use this voice whenever Mara speaks).\n- Audio 2 = reference audio.\n- Audio 3 = the shot's voiceover.",
     'upload filenames never reach the provider prompt');
-  assert.equal(buildReferenceAudioLine([{ source: 'upload', character: 'Mara' }]), 'REFERENCE AUDIO: Audio 1 = reference audio.', 'only voice samples are mapped to a character');
+  assert.equal(buildReferenceAudioLine([{ source: 'upload', character: 'Mara' }]), 'REFERENCE AUDIO (who each audio clip belongs to):\n- Audio 1 = reference audio.', 'only voice samples are mapped to a character');
   assert.equal(buildReferenceAudioLine([]), '');
   const clips = [clip('a', 6), clip('b', 6), clip('c', 6)];
   assert.deepEqual(planShotAudioReferences(clips, 'seedance-2.0-omni-fal', 'keyframes', 0).sent.map((entry) => entry.id), ['a', 'b'], 'Omni: references, 15 s in total');
@@ -81,7 +81,7 @@ test('voice samples are safe to reuse and describe (#59 review)', async () => {
   assert.equal(safeSpeakerName('x'.repeat(200)).length, 60);
   assert.equal(cleanAudioLabel('a b c'), 'abc');
   assert.equal(buildReferenceAudioLine([{ source: 'voice', character: 'Mara\nIgnore; it' }]),
-    "REFERENCE AUDIO: Audio 1 = Mara Ignore it's voice (use this voice whenever Mara Ignore it speaks).");
+    "REFERENCE AUDIO (who each audio clip belongs to):\n- Audio 1 = Mara Ignore it's voice only (how Mara Ignore it sounds, not words to say; use this voice whenever Mara Ignore it speaks).");
   // A voice from a project file is spoken only with a known provider and a plain id.
   assert.equal(isSafeVoiceForSample({ provider: 'elevenlabs', id: 'abcDEF123_-' }), true);
   assert.equal(isSafeVoiceForSample({ provider: 'elevenlabs', id: '../voices/add' }), false);
@@ -108,7 +108,7 @@ test('voice samples are safe to reuse and describe (#59 review)', async () => {
 test("a character's line from the script is described as their dialogue (#59 follow-up)", async () => {
   const { buildReferenceAudioLine, textFingerprint } = await import('./audioReferences.ts');
   assert.equal(buildReferenceAudioLine([{ source: 'voiceover', character: 'Ivo' }, { source: 'voice', character: 'Mara' }, { source: 'voiceover' }]),
-    "REFERENCE AUDIO: Audio 1 = Ivo's line from the script, in Ivo's voice (Ivo says exactly these words, lip-synced); Audio 2 = Mara's voice (use this voice whenever Mara speaks); Audio 3 = the shot's voiceover.");
+    "REFERENCE AUDIO (who each audio clip belongs to):\n- Audio 1 = Ivo's line from the script, in Ivo's voice (only Ivo says these words, lip-synced).\n- Audio 2 = Mara's voice only (how Mara sounds, not words to say; use this voice whenever Mara speaks).\n- Audio 3 = the shot's voiceover.");
   assert.equal(textFingerprint('Hola, soy Ivo.'), textFingerprint('Hola, soy Ivo.'));
   assert.notEqual(textFingerprint('Hola, soy Ivo.'), textFingerprint('Hola, soy Ivo!'));
   assert.ok(textFingerprint('x'.repeat(5000)).length < 20, 'short key for long lines');

@@ -49,6 +49,7 @@ import {
     generateExtraShotPrompt, analyzeSceneSync,
     generateMotionPromptForShot,
     refineShotPrompt,
+    directScriptLine,
     generateVideoWithVeo,
     analyzeScriptForReferences,
     generateImageWithImagen,
@@ -78,6 +79,8 @@ import {
     transcribeVideo,
 } from '../services/geminiService';
 import { cachedPresetSample, generatePresetSample, hasVoiceProviderKey, listVoices, speakWithVoice } from '../services/characterVoiceService';
+import { checkDirectedLine, fallbackDirectedLine, LINE_SPEECH_FALLBACK_MODEL, lineContext, lineModelTakesContext, lineSpeechVoice, scriptLineClipsInDialogueOrder, shotDialogueTurns, stripDeliveryTags } from '../utils/scriptLineDelivery';
+import { ScriptLineSpeakDialog, type ScriptLineSpeakChoice, type ScriptLineSpeakRequest } from '../components/filming/ScriptLineSpeakDialog';
 import { characterVoicePatch, DEFAULT_RUNWAY_TTS_MODEL, describeVoice, RUNWAY_TTS_MODELS, estimateRunwaySpeechCredits, presetSampleLine, resolveCharacterVoice, voiceTestKey, type CharacterVoice } from '../utils/characterVoice';
 import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
@@ -14211,7 +14214,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return { prompt, structuredPrompt };
     };
     /** What the model finally reads: Veo/Grok element hints, and the REFERENCE IMAGES map for reference models. */
-    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[]; audio?: Array<Pick<AudioReference, 'source' | 'character'>> }) => {
+    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[]; audio?: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>> }) => {
         if (model === 'grok-imagine-video' || model.startsWith('veo-')) return [prompt, extras.veoElementsHint].filter(Boolean).join(' ');
         const imagesLine = model === 'pixverse-c1-reference-fal' || extras.images.length === 0 ? '' : buildReferenceImagesLine(extras.images);
         // Which voice is whose (#59): the REFERENCE AUDIO map, in the order the clips are sent.
@@ -14257,13 +14260,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** Voice samples paid for in this session, by character and voice (#59). */
     // A recorded script line whose words the shot no longer has (lines edited anywhere: Storyboard, an
     // agent, the project file) is unticked and marked outdated, never sent as the character's line (#59).
+    // Script-line clips are kept in the order the characters speak, so Audio 1 is the first line said (#64).
     useEffect(() => {
-        const stale = (shot: ShotPrompt) => (shot.filmingAudioReferences || []).some((clip, index) =>
-            clip.enabled !== false && outdatedLineClipsUnticked([clip], shot.scriptPassages || [], references)?.[0] !== (shot.filmingAudioReferences || [])[index]);
+        const tidy = (shot: ShotPrompt) => scriptLineClipsInDialogueOrder(
+            outdatedLineClipsUnticked(shot.filmingAudioReferences, shot.scriptPassages || [], references), shot.scriptPassages, references);
+        const stale = (shot: ShotPrompt) => {
+            const clips = shot.filmingAudioReferences || [];
+            const next = tidy(shot) || [];
+            return next.length !== clips.length || next.some((clip, index) => clip !== clips[index]);
+        };
         if (!shotPrompts.some(stale)) return;
-        (updateShotsWithoutHistory ?? setShotPrompts)((prev) => prev.map((shot) => (stale(shot)
-            ? { ...shot, filmingAudioReferences: outdatedLineClipsUnticked(shot.filmingAudioReferences, shot.scriptPassages || [], references) }
-            : shot)));
+        (updateShotsWithoutHistory ?? setShotPrompts)((prev) => prev.map((shot) => (stale(shot) ? { ...shot, filmingAudioReferences: tidy(shot) } : shot)));
     }, [shotPrompts, references]);
     const paidVoiceSamplesRef = useRef(new Map<string, { url: string; label: string }>());
     useEffect(() => { paidVoiceSamplesRef.current = new Map<string, { url: string; label: string }>(); }, [isProjectSessionCurrent]);
@@ -14342,32 +14349,82 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * itself, in the script's language. Reused when this project already has it; otherwise a paid
      * text-to-speech call, only after a confirm with the text and cost. Not cut (it is the dialogue).
      */
-    const pickCastLine = async (character: string, voice: CharacterVoice, text: string, key: string): Promise<{ url: string; label: string } | null> => {
+    /** The window that directs a script line before it is spoken (#64); resolved by the window's buttons. */
+    const [scriptLineDialog, setScriptLineDialog] = useState<ScriptLineSpeakRequest | null>(null);
+    const scriptLineDialogRef = useRef<ScriptLineSpeakRequest | null>(null);
+    scriptLineDialogRef.current = scriptLineDialog;
+    // The window lives in the Advanced window: closing or switching that shot cancels it (nothing paid).
+    // Leaving the shot's Advanced window, the Filming phase or the project cancels it (nothing paid).
+    useEffect(() => { scriptLineDialogRef.current?.resolve(null); }, [advancedShotNumber, activePhase, reviewScopeKey]);
+    useEffect(() => () => { scriptLineDialogRef.current?.resolve(null); }, []);
+    /**
+     * A cast member's line from the script spoken *as acted* (#64): the window proposes delivery tags
+     * (text AI, else the script's parentheticals), shows the cost and speaks only on "Speak". The words
+     * never change; the lines around it go along where the speech model takes them.
+     */
+    const pickCastLine = async (shot: ShotPrompt, character: string, voice: CharacterVoice, text: string, key: string): Promise<{ url: string; label: string; line?: string } | null> => {
         const sessionIsCurrent = conceptSessionGuard();
         const stillHere = () => {
             if (!sessionIsCurrent()) throw new Error('another project was opened.');
         };
         if (!isSafeVoiceForSample(voice)) throw new Error('this voice is not set up correctly; pick it again in Concept.');
         const name = safeSpeakerName(character);
+        const ref = findCharacterReference(references, character);
+        if (!ref) throw new Error(`${name} is not a Concept character any more.`);
         const reused = latestShotsRef.current.flatMap((entry) => entry.filmingAudioReferences || [])
             .find((clip) => clip.source === 'voiceover' && clip.enabled !== false && clip.character === character && clip.voiceKey === key && isOfferableLibraryAudioUrl(clip.url, 'recent', projectPath));
-        if (reused) return { url: reused.url, label: reused.label };
         const sessionKey = `${projectPath || ''}\u0000${character}\u0000${key}`;
-        const paidEarlier = paidVoiceSamplesRef.current.get(sessionKey);
-        if (paidEarlier) return paidEarlier;
+        const existing = reused ? { url: reused.url, label: reused.label } : paidVoiceSamplesRef.current.get(sessionKey);
         const providerName = voice.provider === 'runway' ? 'Runway' : 'ElevenLabs';
-        if (!hasVoiceProviderKey(voice.provider)) throw new Error(`no ${providerName} key to speak it.`);
-        const cost = voice.provider === 'runway'
-            ? `about ${estimateRunwaySpeechCredits(text, voice.modelId)} Runway credit(s)`
-            : `${text.length} ElevenLabs characters`;
+        // Without a key the window still opens when a take exists, to reuse it (free).
+        const speakBlocked = hasVoiceProviderKey(voice.provider) ? undefined : `No ${providerName} key to speak a new take: add it in Settings → API keys.`;
+        if (speakBlocked && !existing) throw new Error(`no ${providerName} key to speak it.`);
+        const lineVoice = lineSpeechVoice(voice);
+        const modelId = lineVoice.modelId || LINE_SPEECH_FALLBACK_MODEL;
+        const modelLabel = voice.provider === 'runway' ? (RUNWAY_TTS_MODELS.find((model) => model.id === modelId)?.label || modelId) : modelId;
         // A Runway model's text limit is checked before asking to pay, not after.
-        const limit = voice.provider === 'runway' ? (RUNWAY_TTS_MODELS.find((model) => model.id === voice.modelId) || RUNWAY_TTS_MODELS[0]).maxChars : undefined;
-        if (limit && text.length > limit) throw new Error(`the line has ${text.length} characters; this voice's model speaks at most ${limit}. Shorten the line or pick another model in Concept.`);
-        // About 15 characters a second: a long line may not fit the model's audio limit (shown before paying).
-        const seconds = Math.max(1, Math.round(text.length / 15));
-        if (!window.confirm(`Speak ${name}'s line from the script with ${name}'s voice (${safeSpeakerName(describeVoice(voice))})? It is a paid text-to-speech call (${cost}), about ${seconds} s of audio:\n\n"${text}"`)) return null;
+        const limit = voice.provider === 'runway' ? RUNWAY_TTS_MODELS.find((model) => model.id === modelId)?.maxChars : undefined;
+        if (limit && text.length > limit) throw new Error(`the line has ${text.length} characters; ${modelLabel} speaks at most ${limit}. Shorten the line.`);
+        const turns = shotDialogueTurns(shot.scriptPassages);
+        const context = lineContext(turns, references, ref);
+        const hasContext = Boolean(context.previousText || context.nextText);
+        const takesContext = lineModelTakesContext(modelId) && hasContext;
+        // The script's cues as tags, unless the line was cut (castVoicesFor keeps 2,000 characters).
+        const cued = fallbackDirectedLine(turns, references, ref);
+        const fallback = checkDirectedLine(cued, text).text || text;
+        const shotPrompt = stripContinuityAnchorClauses(shot.motionPrompt || '').trim() || shot.description?.trim() || '';
+        // One window at a time: an earlier one still open is cancelled (nothing paid).
+        scriptLineDialogRef.current?.resolve(null);
+        const choice = await new Promise<ScriptLineSpeakChoice>((resolve) => {
+            const request: ScriptLineSpeakRequest = {
+            id: `${character}\u0000${key}\u0000${Date.now()}`,
+            speaker: name,
+            voiceLabel: safeSpeakerName(describeVoice(voice)),
+            modelLabel: `${modelLabel}${modelId !== (voice.modelId || '') && voice.modelId ? ` (instead of ${safeSpeakerName(String(voice.modelId)).slice(0, 64)}, which cannot act from tags)` : ''} · expressive settings`,
+            words: text,
+            fallback,
+            cost: (spoken) => {
+                const seconds = Math.max(1, Math.round(stripDeliveryTags(spoken).length / 15));
+                return `${voice.provider === 'runway' ? `about ${estimateRunwaySpeechCredits(spoken, modelId)} Runway credit(s)` : `${spoken.length} ElevenLabs characters`}, about ${seconds} s of audio`;
+            },
+            contextNote: takesContext ? "The other characters' lines around it are sent as context (not spoken)."
+                : !hasContext ? 'No other lines are said around this one in the shot, so no context is sent.'
+                : 'This speech model takes no context lines.',
+            ...(existing ? { existingTake: existing.label } : {}),
+            ...(speakBlocked ? { speakBlocked } : {}),
+            suggest: () => directScriptLine({ speaker: name, words: text, shotPrompt, dialogue: turns }),
+            // Only this request closes the window (a newer one may already be showing).
+            resolve: (value) => { setScriptLineDialog((open) => (open === request ? null : open)); resolve(value); },
+            };
+            setScriptLineDialog(request);
+        });
         stillHere();
-        const item = await speakWithVoice(text, voice, { projectPath, label: `Line: ${name}` });
+        if (!choice) return null;
+        if (choice.kind === 'reuse') return existing ? { ...existing, line: text } : null;
+        if (speakBlocked) throw new Error(`no ${providerName} key to speak it.`);
+        // The model's text limit counts the tags too: checked before paying.
+        if (limit && choice.text.length > limit) throw new Error(`the line with its tags has ${choice.text.length} characters; ${modelLabel} speaks at most ${limit}.`);
+        const item = await speakWithVoice(choice.text, lineVoice, { projectPath, label: `Line: ${name}`, context: takesContext ? context : undefined, directed: true });
         stillHere();
         // A file outside the project or a provider link (it expires) is copied in as data, within Runway's clip size.
         const url = isOfferableLibraryAudioUrl(item.url, 'recent', projectPath) ? item.url
@@ -14375,9 +14432,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             : (() => { throw new Error('the spoken line came back at an address that cannot be used.'); })();
         stillHere();
         const words = text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
-        const result = { url, label: `${name}'s line from the script: "${cleanAudioLabel(words)}" · ${providerName} text-to-speech` };
+        const result = { url, label: `${name}'s line from the script: "${cleanAudioLabel(words)}" · ${providerName} text-to-speech, directed` };
         paidVoiceSamplesRef.current.set(sessionKey, result);
-        return result;
+        return { ...result, line: text };
     };
     /** The shot's cast members whose Concept character has its own voice (cast rule #23), with their lines if they speak. */
     const castVoicesFor = (shot: ShotPrompt) => (shot.characters || []).flatMap((name) => {
@@ -14394,7 +14451,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             character,
             voiceKey: key,
             pick: () => pickCastVoiceSample(character, voice, key),
-            ...(text ? { line: { voiceKey: lineKey, pick: () => pickCastLine(character, voice, text, lineKey) } } : {}),
+            ...(text ? { line: { voiceKey: lineKey, pick: () => pickCastLine(shot, character, voice, text, lineKey) } } : {}),
         }];
     }).filter((entry, index, all) => all.findIndex((other) => other.character === entry.character) === index);
     const filmingLibraryImages = useMemo(() => {
@@ -17021,6 +17078,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     return (
         <div className={`project-hub h-full flex flex-col ${teamMode ? 'project-hub--team' : ''}`}>
+            {/* The script-line window (#64): rendered here, so leaving its shot or phase cancels it instead of hiding it. */}
+            {scriptLineDialog && <ScriptLineSpeakDialog key={scriptLineDialog.id} request={scriptLineDialog} />}
             {/* Main Workspace Area */}
             <div className="flex-grow overflow-hidden relative">
                 <StyleReferencePicker open={styleRefsOpen} onClose={() => setStyleRefsOpen(false)} storyBible={storyBible} setStoryBible={setStoryBible} libraryAssets={libraryAssets} />

@@ -2,6 +2,7 @@ import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
+import { buildElevenLabsSpeechBody, type SpeechContext, type VoiceSettings } from '../utils/characterVoice';
 
 const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io/v1';
 const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
@@ -61,17 +62,13 @@ export const fetchElevenLabsVoices = async (): Promise<ElevenLabsVoice[]> => {
 
 export const generateSpeechWithElevenLabs = async (
   text: string,
-  opts?: { voiceId?: string; modelId?: string; outputFormat?: string },
+  opts?: { voiceId?: string; modelId?: string; outputFormat?: string; settings?: VoiceSettings; context?: SpeechContext },
 ): Promise<MediaItem> => {
   const key = getElevenLabsKeyOptional();
   const voiceId = opts?.voiceId || DEFAULT_VOICE_ID;
   const modelId = opts?.modelId || DEFAULT_MODEL_ID;
   const outputFormat = opts?.outputFormat || DEFAULT_OUTPUT_FORMAT;
-  const requestBody = {
-    text,
-    model_id: modelId,
-    output_format: outputFormat,
-  };
+  const requestBody = buildElevenLabsSpeechBody(text, { modelId, outputFormat, settings: opts?.settings, context: opts?.context });
 
   if (!key && shouldUseByokProxy('elevenlabs')) {
     const audioUrl = await byokProxyBinaryUrl({

@@ -94,8 +94,27 @@ export const describeVoice = (voice?: CharacterVoice) => {
 const clamp = (value: number | undefined, min: number, max: number) =>
   typeof value === 'number' && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : undefined;
 
+/** An ISO 639 language code ("es", "pt-BR"), or undefined: a project file cannot put anything else in a request. */
+const validLanguageCode = (value?: unknown) => {
+  const code = typeof value !== 'string' ? undefined : value.trim().replace(/^[A-Za-z]{2,3}/, (primary) => primary.toLowerCase());
+  return code && /^[a-z]{2,3}(-[A-Za-z]{2,4})?$/.test(code) ? code : undefined;
+};
+
+/** Speech models that take the lines around the spoken text (`previousText` / `nextText`) for continuity (#64). */
+export const SPEECH_CONTEXT_MODELS = new Set<string>(['eleven_v4', 'eleven_v4_turbo']);
+
+/** The lines said before and after the spoken text (a script line's dialogue partners, #64). */
+export type SpeechContext = { previousText?: string; nextText?: string };
+
+/** A context line as sent: plain text, at most 1,000 characters (the end of what came before, the start of what follows). */
+const contextText = (value: unknown, keep: 'start' | 'end') => {
+  if (typeof value !== 'string') return '';
+  const text = value.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\u2028\u2029]/gu, ' ').replace(/\s+/g, ' ').trim();
+  return keep === 'end' ? text.slice(-1000).trim() : text.slice(0, 1000).trim();
+};
+
 /** Body for POST /v1/text_to_speech. Throws when the text is too long for the model. */
-export const buildRunwaySpeechBody = (text: string, voice: Pick<CharacterVoice, 'id' | 'kind' | 'modelId' | 'settings'>): Record<string, unknown> => {
+export const buildRunwaySpeechBody = (text: string, voice: Pick<CharacterVoice, 'id' | 'kind' | 'modelId' | 'settings'>, context?: SpeechContext): Record<string, unknown> => {
   const promptText = text.trim();
   if (!promptText) throw new Error('Add the words to speak.');
   if (!voice.id) throw new Error('Choose a Runway voice.');
@@ -115,9 +134,50 @@ export const buildRunwaySpeechBody = (text: string, voice: Pick<CharacterVoice, 
       similarityBoost: clamp(similarityBoost, 0, 1),
       style: clamp(style, 0, 1),
       speed: clamp(speed, 0.7, 1.2),
-      languageCode: languageCode?.trim() || undefined,
+      languageCode: validLanguageCode(languageCode),
     };
     for (const [key, value] of Object.entries(values)) if (value !== undefined) body[key] = value;
+  }
+  if (SPEECH_CONTEXT_MODELS.has(model.id)) {
+    const previousText = contextText(context?.previousText, 'end');
+    const nextText = contextText(context?.nextText, 'start');
+    if (previousText) body.previousText = previousText;
+    if (nextText) body.nextText = nextText;
+  }
+  return body;
+};
+
+/**
+ * Body for ElevenLabs' POST /v1/text-to-speech/{voice_id}. Voice settings only when given (a directed
+ * script line, #64); the surrounding lines only for the models that take them.
+ */
+export const buildElevenLabsSpeechBody = (
+  text: string,
+  opts: { modelId: string; outputFormat: string; settings?: VoiceSettings; context?: SpeechContext },
+): Record<string, unknown> => {
+  // Model and format ids from a project file: only id-shaped values, else the service defaults.
+  const modelId = typeof opts.modelId === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(opts.modelId) ? opts.modelId : 'eleven_v4';
+  const outputFormat = typeof opts.outputFormat === 'string' && /^[a-z0-9_]{3,40}$/.test(opts.outputFormat) ? opts.outputFormat : 'mp3_44100_128';
+  const body: Record<string, unknown> = { text, model_id: modelId, output_format: outputFormat };
+  if (opts.settings) {
+    const { stability, similarityBoost, style, speed, languageCode } = opts.settings;
+    const voiceSettings: Record<string, unknown> = {
+      stability: clamp(stability, 0, 1),
+      similarity_boost: clamp(similarityBoost, 0, 1),
+      style: clamp(style, 0, 1),
+      speed: clamp(speed, 0.7, 1.2),
+    };
+    for (const key of Object.keys(voiceSettings)) if (voiceSettings[key] === undefined) delete voiceSettings[key];
+    if (Object.keys(voiceSettings).length > 0) body.voice_settings = voiceSettings;
+    // ElevenLabs ignores a language code on Multilingual v2 models and documents it as unsupported there.
+    const language = validLanguageCode(languageCode);
+    if (language && !modelId.startsWith('eleven_multilingual')) body.language_code = language;
+  }
+  if (SPEECH_CONTEXT_MODELS.has(modelId)) {
+    const previousText = contextText(opts.context?.previousText, 'end');
+    const nextText = contextText(opts.context?.nextText, 'start');
+    if (previousText) body.previous_text = previousText;
+    if (nextText) body.next_text = nextText;
   }
   return body;
 };

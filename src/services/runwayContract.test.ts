@@ -328,7 +328,9 @@ test('text-to-speech requests match the schema for every model, preset and custo
     for (const voice of voices) {
       for (const withSettings of [false, true]) {
         for (const text of ['Hello there.', 'x'.repeat(model.maxChars || 5000)]) {
-          const body = buildRunwaySpeechBody(text, { ...voice, modelId: model.id, settings: withSettings ? settings : undefined });
+          // With settings, also the lines around a directed script line (#64): previousText / nextText where the model takes them.
+          const body = buildRunwaySpeechBody(text, { ...voice, modelId: model.id, settings: withSettings ? settings : undefined },
+            withSettings ? { previousText: 'Before.', nextText: 'After.' } : undefined);
           count += 1;
           const result = validate('/text_to_speech', body);
           if (!result.ok) failures.push(`${model.id} ${voice.kind}:${voice.id} settings:${withSettings} ${text.length}ch: ${result.errors.join('; ')}`);
