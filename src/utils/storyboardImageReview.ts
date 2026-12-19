@@ -172,7 +172,10 @@ export const storyboardSentInputs = <T>(
       const base = inputs.slice(Math.min(compositionCount, 1), Math.min(compositionCount, 1) + 1);
       return { sent: base, suffix: 'none', limitNote: n > 1 ? 'This model takes one base image.' : undefined };
     }
-    default: return { sent: [...inputs], suffix: 'none' };
+    default:
+      // Google's Nano Banana models refuse more than 14 reference images (geminiImageResponse.ts).
+      if (isGeminiStoryboardModel(model)) return { sent: first(14), suffix: 'none', limitNote: n > 14 ? 'This model takes up to 14 images: the first 14 are sent.' : undefined };
+      return { sent: [...inputs], suffix: 'none' };
   }
 };
 

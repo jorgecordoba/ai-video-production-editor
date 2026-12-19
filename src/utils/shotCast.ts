@@ -179,6 +179,32 @@ export const isOffCastCharacter = (name: string | undefined, references: NamedRe
 export const withoutOffCastCharacters = <T extends { name?: string }>(items: T[] | undefined, references: NamedReference[], cast: string[]): T[] =>
   (items || []).filter((item) => !isOffCastCharacter(item.name, references, cast));
 
+/** Purposes the app writes on Context References it makes itself for a character (Concept match, Gemini context memory, which may add "Multimodal similarity N%."). */
+const AUTO_IDENTITY_PURPOSES = ['match character identity/wardrobe.', 'identity, wardrobe, and recurring facial features.'];
+
+/**
+ * Drops the app's own identity copies of cast characters from a shot's Context References (#66):
+ * the Concept identity image is sent for them already, and these copies keep the image URL of the
+ * day they were made, so a character was sent several times, sometimes with an old picture.
+ * References the user made or edited (another purpose) stay.
+ */
+export const withoutCastIdentityCopies = <T extends { name?: string; purpose?: string; userImage?: boolean }>(
+  items: T[] | undefined,
+  references: Array<NamedReference & { imageUrl?: string | null }>,
+  cast: string[],
+): T[] =>
+  (Array.isArray(items) ? items : []).filter((item) => {
+    if (!item || typeof item !== 'object') return false;
+    if (item.userImage) return true;
+    const purpose = (typeof item.purpose === 'string' ? item.purpose : '').trim().toLowerCase();
+    // Exactly the app's text, or Gemini's with its similarity note; a purpose the user wrote stays.
+    if (!AUTO_IDENTITY_PURPOSES.some((auto) => purpose === auto || purpose.startsWith(`${auto} multimodal similarity`))) return true;
+    // Only when Concept sends this character's image instead; otherwise the copy is all there is.
+    const characters = findCharacterReferences(references, item.name).filter((character) => Boolean(character.imageUrl));
+    if (characters.length === 0) return true;
+    return !cast.some((member) => findCharacterReferences(references, member).some((character) => characters.includes(character)));
+  });
+
 /**
  * Removes the "Continuity anchors: preserve … across the shot." clause that earlier versions wrote
  * into a shot's saved video prompt (it named context picks, sometimes characters not in the shot).

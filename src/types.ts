@@ -1500,6 +1500,8 @@ export type ReferenceItem = {
   materialSwatches?: Array<{ id: string; label: string; url: string }>;
   /** Three-view sheet (full-body front with hidden face, full-body back, front close-up); preferred identity reference for renders. */
   characterSheetUrl?: string;
+  /** A new main image was made after the angle views (#66): they show an older look and are not sent with it. */
+  multiAngleStale?: boolean;
   characterSheetVersions?: string[];
   isGeneratingSheet?: boolean;
   /** Creature workshop: clay → real face → material swatches → combined makeup-test photo. */
@@ -1551,6 +1553,8 @@ export type ShotContextReference = {
   generatedBy?: string;
   /** Adding this reference by hand also put this character (name) in the shot's cast; removing it undoes that. */
   addedToCast?: string;
+  /** The user put this image here (Upload): never treated as the app's own identity copy (#66). */
+  userImage?: boolean;
 };
 
 export type ShotContinuityIssue = {

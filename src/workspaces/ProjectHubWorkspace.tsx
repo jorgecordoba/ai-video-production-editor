@@ -31,7 +31,8 @@ import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, image
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
-import { castFitsShot, castForPassages, castNamesMatch, findCharacterReference, lineKeyPart, linesSpokenBy, outdatedLineClipsUnticked, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutOffCastCharacters } from '../utils/shotCast';
+import { characterAngleViews, viewText } from '../utils/characterAngleViews';
+import { castFitsShot, castForPassages, castNamesMatch, findCharacterReference, lineKeyPart, linesSpokenBy, outdatedLineClipsUnticked, charactersNamedInText, isOffCastCharacter, leadingName, promptHasEndFrameNote, referenceMatchesText, stripContinuityAnchorClauses, withoutCastIdentityCopies, withoutOffCastCharacters } from '../utils/shotCast';
 import { deleteShots, isShotWorking, encodeInsertPosition, archiveShotMedia, referenceMediaUrls, pendingTasksWarning, shotDeletionItem, shotMediaUrls, shotReplacementQuestion, shotsGone, shotDeletionQuestion, insertPositionGroups, insertShotAt, mergeShots, moveShotToScene, moveShotWithinScene, parseInsertPosition, planShotMerge, scenePosition } from '../utils/shotEditing';
 import { buildVisualContinuityPrompt, toShotContinuityReview, type ContinuityImageRole } from '../utils/visualContinuity';
 import { buildTakeComparisonPrompt, buildVideoReviewPrompt, extractDialogueLine, isPopulatedShot, mergeVideoReviews, pickBestTake, shotTakes, videoReviewFor, VIDEO_REVIEW_DIMENSIONS, VIDEO_REVIEW_DIMENSION_LABELS, type VideoReviewShotInput } from '../utils/videoReview';
@@ -3576,7 +3577,13 @@ const CharacterSheetModal: React.FC<{
                                         onUpdateCreature={(updates) => update({ creature: { ...(character.creature || {}), ...updates } })}
                                         onUseResult={(url, asSheet) => update(asSheet
                                             ? { characterSheetUrl: url, characterSheetVersions: [...(character.characterSheetVersions || []), url] }
-                                            : { imageUrl: url, imageVersions: [...(character.imageVersions || []).filter((v) => v !== url), url], selectedVersionIndex: undefined })}
+                                            : {
+                                                imageUrl: url,
+                                                imageVersions: [...(character.imageVersions || []).filter((v) => v !== url), url],
+                                                selectedVersionIndex: undefined,
+                                                // A new main image: views made before it show an older look (#66).
+                                                ...(url !== character.imageUrl && !(character.imageVersions || []).includes(url) && (character.multiAngleUrls || []).length > 0 ? { multiAngleStale: true } : {}),
+                                            })}
                                         onViewFull={onViewFull}
                                     />
                                 )}
@@ -7132,12 +7139,32 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         });
         return items;
     };
+    /**
+     * The cast's views from Concept for a storyboard image (#66), labelled, one view per character in
+     * turn so a model's limit does not keep only the first one's. A reference sheet already shows them.
+     */
+    const resolveShotCharacterViews = (alignedShot: ShotPrompt): Array<{ url: string; label: string }> => {
+        const perCharacter = (alignedShot.characters || []).flatMap((name) => {
+            const ref = findRefByName(references, name, (r) => r.type === 'character' && Boolean(r.imageUrl));
+            return ref && !ref.characterSheetUrl ? [characterAngleViews(ref, (url) => isPublicHttpsUrl(url) || (!/^https:/i.test(url) && isOfferableLibraryUrl(url, projectPath ? 'recent' : 'current', projectPath))).map((view) => ({ url: view.url, label: `${viewText(ref.name, 80) || 'Character'} · ${view.label}` }))] : [];
+        });
+        const views: Array<{ url: string; label: string }> = [];
+        const longest = Math.max(0, ...perCharacter.map((list) => list.length));
+        for (let index = 0; index < longest; index += 1) {
+            perCharacter.forEach((list) => { if (list[index]) views.push(list[index]); });
+        }
+        return views;
+    };
     /** The shot's labelled reference list: its own edited list from the Advanced window, else the automatic one. */
     const resolveShotFilmingReferences = (shot: ShotPrompt): ShotFilmingReference[] =>
         shot.filmingReferences ?? buildAutoShotReferences({
             concept: resolveShotReferenceImages(shot, alignShotToConcept(shot, references), shot.outfitSelections),
             // Context References that name a character outside the shot's cast are not sent.
-            context: withoutOffCastCharacters(shot.contextReferences, references, alignShotToConcept(shot, references).characters),
+            // Nor the app's own identity copies of cast characters: Concept sends them (#66).
+            context: (() => {
+                const cast = alignShotToConcept(shot, references).characters;
+                return withoutCastIdentityCopies(withoutOffCastCharacters(shot.contextReferences, references, cast), references, cast);
+            })(),
             burst: shot.burstFrame?.prompt?.trim() ? shot.burstFrame.references : undefined,
         });
 
@@ -8255,7 +8282,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         modelLabel?: string | null,
         nextAngleMeta?: AngleMetadata[],
         extraVersions?: string[]
-    ): Pick<ReferenceItem, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'multiAngleUrls' | 'multiAngleMeta' | 'generatedBy' | 'imageVersionNotes'> => {
+    ): Pick<ReferenceItem, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'multiAngleUrls' | 'multiAngleMeta' | 'generatedBy' | 'imageVersionNotes' | 'multiAngleStale'> => {
         const generatedBy = modelLabel === null ? undefined : modelLabel ?? reference.generatedBy;
         const resolvedAngleMeta = nextAngleMeta
             ? nextAngleMeta
@@ -8283,6 +8310,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             };
         }
         const list = buildVersionList(reference.imageVersions, reference.imageUrl);
+        // A newly made main image without new views: the old views show an older look (#66).
+        // Picking an existing version does not change this; making the views again clears it.
+        const multiAngleStale = nextAngles ? false : (nextUrl !== reference.imageUrl && !list.includes(nextUrl)) || reference.multiAngleStale;
         const withMain = list.includes(nextUrl) ? list : [...list, nextUrl];
         const nextList = (extraVersions || []).reduce((acc, url) => (url && !acc.includes(url) ? [...acc, url] : acc), withMain);
         return {
@@ -8291,6 +8321,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             selectedVersionIndex: nextList.indexOf(nextUrl),
             multiAngleUrls: resolvedAngleUrls,
             multiAngleMeta: resolvedAngleMeta,
+            multiAngleStale: multiAngleStale || undefined,
             generatedBy,
             imageVersionNotes: buildVersionNotes(reference.imageVersionNotes, nextList),
         };
@@ -10498,7 +10529,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const { finalImage, angleMeta } = await generateAnglesForReference(reference);
             setReferences(prev => prev.map(ref => ref.id === reference.id ? {
                 ...ref,
-                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, angleModelLabel(resolveAngleModel()), angleMeta),
+                // The views are stored as views: the main image stays (it was replaced by the first view, #66).
+                ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : angleModelLabel(resolveAngleModel()), angleMeta),
                 isGeneratingAngles: false
             } : ref));
             return angleMeta.length;
@@ -11358,7 +11390,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const { finalImage, angleMeta } = await generateAnglesForCharacter(character, options?.angles);
                     setReferences(prev => prev.map(ref => ref.id === characterId ? {
                         ...ref,
-                        ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, referenceModelLabel, angleMeta),
+                        ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
                         isGeneratingAngles: false
                     } : ref));
                     return;
@@ -11397,6 +11429,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setReferences(prev => prev.map(ref => ref.id === characterId ? {
                     ...ref,
                     ...applyReferenceVersion(ref, nextImageUrl, mergedUrls, referenceModelLabel, mergedMeta),
+                    // Some views were redone: the others are as current (or stale) as before (#66).
+                    multiAngleStale: ref.multiAngleStale,
                     isGeneratingAngles: false
                 } : ref));
                 return;
@@ -11404,7 +11438,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const { finalImage, angleMeta } = await generateAnglesForCharacter(character, options?.angles);
             setReferences(prev => prev.map(ref => ref.id === characterId ? {
                 ...ref,
-                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, referenceModelLabel, angleMeta),
+                ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
                 isGeneratingAngles: false
             } : ref));
         } catch (error) {
@@ -11474,7 +11508,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const { finalImage, angleMeta } = await generateAnglesForCharacter(character, requiredAngles);
                 setReferences(prev => prev.map(ref => ref.id === character.id ? {
                     ...ref,
-                    ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, referenceModelLabel, angleMeta),
+                    ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
                     isGeneratingAngles: false
                 } : ref));
             } catch (error) {
@@ -12566,7 +12600,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // Saved Context References naming a character outside a shot's cast are not continuity
         // targets: the review would flag them as missing and a refine would pull them into the shot.
         const sourceShots = (options?.nextShots || shotPrompts).map((entry) => (entry.contextReferences?.length
-            ? { ...entry, contextReferences: withoutOffCastCharacters(entry.contextReferences, references, alignShotToConcept(entry, references).characters) }
+            ? (() => {
+                const cast = alignShotToConcept(entry, references).characters;
+                return { ...entry, contextReferences: withoutCastIdentityCopies(withoutOffCastCharacters(entry.contextReferences, references, cast), references, cast) };
+            })()
             : entry));
         const reviewableShots = sourceShots.filter((shot) =>
             (targetShots?.length ? targetShots.includes(shot.shot) : true) && Boolean(shot.videoUrl || shot.imageUrl || shot.startFrameUrl),
@@ -12734,7 +12771,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
             });
 
-            const contextReferences = mergedReferences;
+            // The app's own identity copies of cast characters are not sent: Concept sends each one (#66).
+            const contextReferences = withoutCastIdentityCopies(mergedReferences, references, alignedShot.characters);
 
             // We do NOT update setShotPrompts here to avoid populating the manual list automatically
             const activeRefs: ReferenceItem[] = [];
@@ -12860,6 +12898,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 (tagBuckets[tag] || tagBuckets.other).push({ text: formatContextLabel(ref), url: url || undefined });
             }
 
+            // The cast's Concept views come last, so a model's limit drops them before continuity images (#66).
+            const characterViews = resolveShotCharacterViews(alignedShot).filter((view) => !orderedReferenceUrls.includes(view.url));
+            characterViews.forEach((view) => pushReferenceUrl(view.url, { label: view.label, purpose: 'Identity · another angle', source: 'Concept (character views)' }));
             const tagOrder: Array<'lighting' | 'wardrobe' | 'props' | 'other'> = ['lighting', 'wardrobe', 'props', 'other'];
             const tagLabels: Record<'lighting' | 'wardrobe' | 'props' | 'other', string> = {
                 lighting: 'Lighting references',
@@ -12872,6 +12913,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (items && items.length > 0) {
                     contextPromptBits.push({ label: tagLabels[tag], entries: items });
                 }
+            }
+            // Extra views of a character are the same person from another angle, never another person (#66).
+            if (characterViews.length > 0) {
+                contextPromptBits.push({
+                    label: 'Character views (the same person seen from another angle, not extra people)',
+                    entries: characterViews.map((view) => ({ text: view.label, url: view.url })),
+                });
             }
 
             let poseData: { base64: string; mimeType: string } | undefined;
@@ -12956,9 +13004,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 ? isDrawThingsEditModel((await probeDrawThings()).model)
                 : false;
             const planFor = (excluded: readonly string[]) => storyboardSentInputs(pinnedModel, [...compositionItems, ...reviewReferences.filter((image) => !excluded.includes(image.url))], compositionItems.length, { drawThingsEdit });
+            // The text does not name an image the model's limit leaves out (views, previous shot…; #66).
+            const notSentFor = (excluded: readonly string[]) => {
+                const sent = new Set(planFor(excluded).sent.map((image) => image.url));
+                return [...excluded, ...orderedReferenceUrls.filter((url) => !excluded.includes(url) && !sent.has(url))];
+            };
             const textFor = (excluded: readonly string[]) => {
                 const kept = keptReferenceUrls(orderedReferenceUrls, excluded).length;
-                return shapeFor(firstPromptFor(excluded), kept) + suffixFor(planFor(excluded).suffix, kept);
+                return shapeFor(firstPromptFor(notSentFor(excluded)), kept) + suffixFor(planFor(excluded).suffix, kept);
             };
 
             let excludedUrls: string[] = opts.carried ? [...opts.carried.excludedUrls] : [];
@@ -13268,7 +13321,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 } else {
                     imageMedia = await generateImageWithReferences(
                         fullPrompt,
-                        supplementalReferences,
+                        // Gemini takes up to 14 images, the composition image included: the review plan's cut (#66).
+                        isGeminiStoryboardModel(activeReferenceModel) ? supplementalReferences.slice(0, Math.max(0, 14 - (compositionData ? 1 : 0))) : supplementalReferences,
                         compositionData,
                         activeReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : activeReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : modelToUse,
                         { aspectRatio: modelAspectRatio, imageSize: imageSize }
@@ -13328,7 +13382,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
             // Another project opened while the references loaded (or before the agent's call): nothing is sent.
             if (!sameProject()) return { status: 'cancelled' };
-            let promptText = exactText ?? firstPromptFor(excludedUrls);
+            let promptText = exactText ?? firstPromptFor(notSentFor(excludedUrls));
             let bestAttemptIndex = -1;
             const totalAttempts = shouldAutoRefineStoryboardContinuity ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS : 1;
 
@@ -14606,7 +14660,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 try {
                     const contextResult = await handleSuggestGeminiFilmingContextForShot(shotNumber, { persist: false });
                     // A reference list edited in the Advanced window is final: no extra image picks.
-                    filmingContextImageSuggestions = shot.filmingReferences ? [] : (contextResult.imageSuggestions || []);
+                    // Context memory's copies of cast characters are not sent: Concept sends them (#66).
+                    filmingContextImageSuggestions = shot.filmingReferences ? [] : withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters);
                     filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).map((entry) => ({
                         videoUrl: entry.videoUrl,
                         name: entry.name,
@@ -21744,12 +21799,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                             onChange={(e) => {
                                                                                                 const file = e.target.files?.[0];
                                                                                                 if (!file) return;
+                                                                                                // Raster images only (no SVG or untyped files) for a reference sent to models (#66).
+                                                                                                if (!/^image\/(png|jpe?g|webp|gif|avif)$/i.test(file.type)) {
+                                                                                                    setError('Use a PNG, JPEG, WebP, GIF or AVIF image.');
+                                                                                                    if (e.currentTarget) e.currentTarget.value = '';
+                                                                                                    return;
+                                                                                                }
                                                                                                 const attachFile = async () => {
                                                                                                     const base64 = await fileToBase64(file);
                                                                                                     const dataUrl = `data:${file.type};base64,${base64}`;
                                                                                                     setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
                                                                                                         ...s,
-                                                                                                        contextReferences: (s.contextReferences || []).map(ctx => ctx.id === ref.id ? { ...ctx, imageUrl: dataUrl } : ctx)
+                                                                                                        contextReferences: (s.contextReferences || []).map(ctx => ctx.id === ref.id ? { ...ctx, imageUrl: dataUrl, userImage: true } : ctx)
                                                                                                     } : s));
                                                                                                 };
                                                                                                 attachFile();
@@ -21805,7 +21866,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                                     <button
                                                                                                         onClick={() => setShotPrompts(prev => prev.map(s => s.shot === shot.shot ? {
                                                                                                             ...s,
-                                                                                                            contextReferences: (s.contextReferences || []).map(ctx => ctx.id === ref.id ? { ...ctx, imageUrl: undefined } : ctx)
+                                                                                                            contextReferences: (s.contextReferences || []).map(ctx => ctx.id === ref.id ? { ...ctx, imageUrl: undefined, userImage: undefined } : ctx)
                                                                                                         } : s))}
                                                                                                         className="text-[10px] px-2 py-1 rounded bg-gray-700 text-white hover:bg-gray-600"
                                                                                                     >
