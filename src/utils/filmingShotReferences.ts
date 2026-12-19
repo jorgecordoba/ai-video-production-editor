@@ -29,7 +29,7 @@ export const FILMING_REFERENCE_ROLES: Array<{ value: FilmingReferenceRole; label
 ];
 
 export const purposeForReference = (ref: Pick<ShotFilmingReference, 'role' | 'purpose'>) =>
-  ref.purpose?.trim() || FILMING_REFERENCE_ROLES.find((role) => role.value === ref.role)?.purpose || 'visual reference';
+  (typeof ref.purpose === 'string' ? ref.purpose.trim() : '') || FILMING_REFERENCE_ROLES.find((role) => role.value === ref.role)?.purpose || 'visual reference';
 
 const roleFromContextTag = (tag?: ShotContextReference['tag']): FilmingReferenceRole =>
   tag === 'wardrobe' ? 'character' : tag === 'lighting' ? 'environment' : tag === 'props' ? 'prop' : 'other';
@@ -77,17 +77,104 @@ export const selectFilmingReferenceImages = (input: {
   if (input.startFrameFirst && input.startFrameUrl) {
     images.push({ url: input.startFrameUrl, label: 'start frame', purpose: 'composition, pose and the opening moment', isStartFrame: true });
   }
-  input.references
-    .filter((ref) => ref.enabled !== false && ref.url && !images.some((image) => image.url === ref.url))
-    .forEach((ref) => images.push({ url: ref.url, label: ref.label, purpose: purposeForReference(ref) }));
+  // One entry per URL, also when the same image is listed twice (checked as the list grows).
+  input.references.forEach((ref) => {
+    if (ref.enabled === false || !ref.url || images.some((image) => image.url === ref.url)) return;
+    images.push({ url: ref.url, label: ref.label, purpose: purposeForReference(ref) });
+  });
   return images.slice(0, Math.max(0, input.limit));
 };
 
+export type NumberedFilmingImage = { id: string; label: string; purpose: string; isStartFrame?: boolean };
+
+/**
+ * The one numbering of the images a model receives: "Image 1" is the first image sent (the start
+ * frame when it travels with the references). The prompt generator, the REFERENCE IMAGES line and
+ * the request all read the same ordered list, so the ids cannot drift apart.
+ */
+/** A label or purpose as prompt text: one line, no invisible format characters, capped. */
+const promptField = (value: unknown, max: number) => {
+  // Semicolons separate entries in the REFERENCE IMAGES line.
+  const flat = (typeof value === 'string' ? value : '').normalize('NFC').replace(/;/g, ',').replace(/\p{Cf}/gu, '').replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat;
+};
+
+/**
+ * The name a model gives the image at `index`: "Image N" for most, PixVerse C1's own reference
+ * names (subject, background_1 …) for PixVerse C1 Reference, which sends them by name.
+ */
+export const filmingImageId = (index: number, model?: string) =>
+  model === 'pixverse-c1-reference-fal' ? (index === 0 ? 'subject' : `background_${index}`) : `Image ${index + 1}`;
+
+export const numberFilmingImages = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, offset = 0, model?: string): NumberedFilmingImage[] =>
+  images.map((image, index) => ({
+    id: filmingImageId(index + offset, model),
+    label: promptField(image.label, 120) || 'Reference',
+    purpose: promptField(image.purpose, 200),
+    ...(image.isStartFrame ? { isStartFrame: true } : {}),
+  }));
+
+/**
+ * The ordered images a reference-capable model receives for a shot. The start frame is Image 1
+ * when it travels with the references; when the model sends frames beside them (`besideFrames`
+ * is a number, Kling 4.0 / O3 on Runway) it stays out and the first reference is Image 1.
+ */
+export const orderShotFilmingImages = (input: {
+  references: ShotFilmingReference[];
+  startFrameUrl?: string;
+  limit: number;
+  /** Reference slots left beside separately sent frames, or null when the frames are not separate. */
+  besideFrames: number | null;
+}): LabelledFilmingImage[] => {
+  if (input.limit <= 0) return [];
+  if (input.besideFrames !== null) {
+    return selectFilmingReferenceImages({
+      references: input.references.filter((ref) => ref.url !== input.startFrameUrl),
+      startFrameFirst: false,
+      limit: Math.min(input.limit, input.besideFrames),
+    });
+  }
+  return selectFilmingReferenceImages({ references: input.references, startFrameUrl: input.startFrameUrl, startFrameFirst: true, limit: input.limit });
+};
+
+/**
+ * Rewrites "Image N" in a prompt body written for one image list (`written`) so it points at the
+ * same images in the list actually sent (`sent`) in one filming run: after unticking a reference in
+ * the review or a duplicate dropped. An image that is no longer sent is named by its label instead.
+ * Numbers outside the written list are left as they are.
+ */
+export const renumberImageMentions = (text: string, written: Array<{ url: string; label: string }>, sent: Array<{ url: string }>): string => {
+  if (!text || written.length === 0) return text;
+  if (written.length === sent.length && written.every((image, index) => image.url === sent[index].url)) return text;
+  return text.replace(/\b(Image|image|IMAGE)(\s+)(\d{1,2})\b/g, (match, word: string, space: string, digits: string) => {
+    const image = written[Number(digits) - 1];
+    if (!image) return match;
+    const index = sent.findIndex((item) => item.url === image.url);
+    return index >= 0 ? `${word}${space}${index + 1}` : promptField(image.label, 120) || 'the reference';
+  });
+};
+
+/**
+ * Drops images whose content repeats an earlier one (two URLs, same picture), with their payloads.
+ * `seen` holds content already sent apart (a start frame sent beside the references).
+ */
+export const withoutDuplicateContent = <T, P>(items: T[], payloads: P[], keyOf: (payload: P) => string | undefined, seenKeys: Array<string | undefined> = []) => {
+  const seen = new Set<string>(seenKeys.filter((key): key is string => Boolean(key)));
+  const keep = payloads.map((payload) => {
+    const key = keyOf(payload);
+    if (!key) return true;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return { items: items.filter((_, index) => keep[index]), payloads: payloads.filter((_, index) => keep[index]) };
+};
+
 /** "REFERENCE IMAGES: Image 1 = start frame (composition …); Image 2 = Mara (identity …)." */
-export const buildReferenceImagesLine = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose'>>, offset = 0): string =>
+export const buildReferenceImagesLine = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, offset = 0): string =>
   images.length === 0
     ? ''
-    : `REFERENCE IMAGES: ${images.map((image, index) => `Image ${index + 1 + offset} = ${image.label} (${image.purpose})`).join('; ')}.`;
+    : `REFERENCE IMAGES: ${numberFilmingImages(images, offset).map((image) => `${image.id} = ${image.label} (${image.purpose})`).join('; ')}.`;
 
 /**
  * The shot's ticked references that are not Concept images (Context, Burst, Library, uploads):
