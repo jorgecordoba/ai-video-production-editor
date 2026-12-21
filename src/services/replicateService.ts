@@ -616,12 +616,14 @@ export const generateTextWithGemini3ProReplicate = async (
         });
     }
 
-    payloads.push({ prompt });
-    payloads.push({ input: prompt });
-    payloads.push({ text: prompt });
-    payloads.push({ contents: [{ role: 'user', parts: [{ text: prompt }] }] });
-    payloads.push({ messages: [{ role: 'user', content: prompt }] });
-    payloads.push({ prompt, temperature: opts?.temperature, max_tokens: opts?.maxTokens });
+    // Formats without a system field still carry the instructions, ahead of the request (#67 review).
+    const whole = systemPrompt ? `${systemPrompt}\n\n---\n\n${prompt}` : prompt;
+    payloads.push({ prompt: whole });
+    payloads.push({ input: whole });
+    payloads.push({ text: whole });
+    payloads.push({ contents: [{ role: 'user', parts: [{ text: whole }] }] });
+    payloads.push({ messages: [{ role: 'user', content: whole }] });
+    payloads.push({ prompt: whole, temperature: opts?.temperature, max_tokens: opts?.maxTokens });
 
     let lastError: any;
     for (const model of textModelCandidates) {

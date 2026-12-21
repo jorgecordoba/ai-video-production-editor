@@ -116,7 +116,7 @@ const quotedWords = (text: string) => {
 };
 
 /** How a clip is described to the model: voices by character, anything else neutrally (filenames stay private). */
-const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>): string => {
+const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>, onScreen?: (character: string) => boolean): string => {
   const name = clip.source === 'voice' && clip.character ? safeSpeakerName(clip.character) : '';
   if (name) return `${name}'s voice only (how ${name} sounds, not words to say; use this voice whenever ${name} speaks)`;
   // A character's own line from the script, spoken in their voice: the dialogue itself, as acted.
@@ -124,6 +124,10 @@ const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character' 
   // Quoted only when they are the words the clip was spoken from (its voiceKey fingerprint), so a stored
   // `line` cannot say something the clip does not.
   const words = speaker && clip.line && voiceKeyLinePart(clip.voiceKey) === lineKeyPart(clip.line.slice(0, 2000)) ? quotedWords(clip.line) : '';
+  // A speaker who is not in the shot's cast is heard, not seen (#67): nobody on screen lip-syncs it.
+  if (speaker && onScreen && !onScreen(clip.character!)) {
+    return `${speaker}'s line${words ? ` "${words}"` : ' from the script'}, heard off screen in ${speaker}'s voice (${speaker} is not in the picture: no one on screen lip-syncs it)`;
+  }
   if (words) return `${speaker} speaking ${speaker}'s line "${words}" (only ${speaker} says these words, in this voice and with this delivery; lip-sync ${speaker}'s mouth to it)`;
   if (speaker) return `${speaker}'s line from the script, in ${speaker}'s voice (only ${speaker} says these words, lip-synced)`;
   if (clip.source === 'voiceover') return "the shot's voiceover";
@@ -134,10 +138,14 @@ const describeClipForModel = (clip: Pick<AudioReference, 'source' | 'character' 
  * The REFERENCE AUDIO map, one clip per line in the order they are sent (#59, #64):
  * "Audio 1 = Samir speaking Samir's line "…" (…)". Empty without clips.
  */
-export const buildReferenceAudioLine = (clips: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>>): string =>
+export const buildReferenceAudioLine = (
+  clips: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>>,
+  /** Is this character in the picture? Lines of those who are not are heard off screen (#67). */
+  onScreen?: (character: string) => boolean,
+): string =>
   clips.length === 0
     ? ''
-    : ['REFERENCE AUDIO (who each audio clip belongs to):', ...clips.map((clip, index) => `- Audio ${index + 1} = ${describeClipForModel(clip)}.`)].join('\n');
+    : ['REFERENCE AUDIO (who each audio clip belongs to):', ...clips.map((clip, index) => `- Audio ${index + 1} = ${describeClipForModel(clip, onScreen)}.`)].join('\n');
 
 /** "3 clips, up to 15 s in total" for the model, or null when it takes none. */
 export const audioReferenceLimitText = (model: RunwayVideoModel | null): string | null => {

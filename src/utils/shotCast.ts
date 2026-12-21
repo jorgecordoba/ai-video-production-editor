@@ -9,7 +9,7 @@
 
 export type NamedReference = { name: string; type: string };
 
-export const normalizeCastName = (value?: string) => value?.trim().toLowerCase() || '';
+export const normalizeCastName = (value?: string) => (typeof value === 'string' ? value.slice(0, 300).trim().toLowerCase() : '');
 
 const nameWords = (value?: string) => normalizeCastName(value).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
@@ -125,7 +125,7 @@ export const referenceMatchesText = (
 };
 
 /** "Mara · Raincoat", "Mara (wardrobe)", "Mara - sheet" → "Mara": the part that names the person. */
-export const leadingName = (value?: string) => (value || '').split(/\s+[·|(\-–—]\s*|\s*\(/)[0].trim();
+export const leadingName = (value?: string) => (typeof value === 'string' ? value.slice(0, 300) : '').split(/\s+[·|(\-–—]\s*|\s*\(/)[0].trim();
 
 /**
  * The character references a name points at: the character with exactly that name (also for
@@ -272,14 +272,38 @@ export const linesSpokenBy = <T extends NamedReference>(
   passages: Array<{ text: string; speaker?: string }> | undefined,
   references: T[],
   character: T,
-): string => (passages || [])
+): string => (Array.isArray(passages) ? passages.slice(0, 200) : [])
   .filter((passage) => {
-    const speakers = passage.speaker?.trim() ? findCharacterReferences(references, passage.speaker) : [];
+    // A malformed passage (not from readPassages) is skipped, not thrown on (#67 security review).
+    if (!passage || typeof passage.text !== 'string' || (passage.speaker !== undefined && typeof passage.speaker !== 'string')) return false;
+    const speaker = passage.speaker?.slice(0, 200).trim();
+    const speakers = speaker ? findCharacterReferences(references, speaker) : [];
     return speakers.length === 1 && speakers[0] === character;
   })
-  .map((passage) => passage.text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim())
+  .map((passage) => passage.text.slice(0, 5000).replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim())
   .filter(Boolean)
   .join(' ');
+
+/**
+ * The shot's characters, then those who speak in its script lines without being in its cast (#67),
+ * each once: a speaker whose cue points at exactly one character has a line to say there.
+ */
+export const castAndSpeakers = <T extends NamedReference>(
+  cast: string[] | undefined,
+  passages: Array<{ text: string; speaker?: string }> | undefined,
+  references: T[],
+): T[] => {
+  const fromCast = (Array.isArray(cast) ? cast.slice(0, 200) : []).flatMap((name) => {
+    const ref = typeof name === 'string' ? findCharacterReference(references, name.slice(0, 200)) : undefined;
+    return ref ? [ref] : [];
+  });
+  const speakers = (Array.isArray(passages) ? passages.slice(0, 200) : []).flatMap((passage) => {
+    const speaker = passage && typeof passage.speaker === 'string' ? passage.speaker.slice(0, 200).trim() : '';
+    const found = speaker ? findCharacterReferences(references, speaker) : [];
+    return found.length === 1 ? found : [];
+  });
+  return [...fromCast, ...speakers].filter((ref, index, all) => all.indexOf(ref) === index);
+};
 
 /** A short, stable fingerprint of a text (FNV-1a), for keys that must stay small in project files. */
 export const textFingerprint = (text: string) => {

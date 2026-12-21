@@ -198,3 +198,21 @@ test('a recorded script line is unticked and marked outdated when the lines chan
   const silent = withPassages(shot as never, [{ text: 'Ivo leaves.' }], refs) as typeof shot;
   assert.equal(silent.filmingAudioReferences[0].enabled, false, 'no longer speaks');
 });
+
+test('castAndSpeakers: a speaker outside the cast list still has a line (#67)', async () => {
+  const { castAndSpeakers } = await import('./shotCast.ts');
+  const ivo = { name: 'Ivo', type: 'character' };
+  const nolan = { name: 'Nolan Reyes', type: 'character' };
+  const samir = { name: 'Samir', type: 'character' };
+  const refs = [ivo, nolan, samir, { name: 'Bar', type: 'environment' }];
+  const passages = [{ text: 'Rain.' }, { text: 'Hi.', speaker: 'NOLAN' }, { text: 'Hey.', speaker: 'IVO' }, { text: 'Again.', speaker: 'NOLAN (V.O.)' }, { text: '?', speaker: 'STRANGER' }];
+  assert.deepEqual(castAndSpeakers(['Ivo'], passages, refs), [ivo, nolan]);
+  assert.deepEqual(castAndSpeakers(undefined, undefined, refs), []);
+  assert.deepEqual(castAndSpeakers(['Samir', 'samir'], [null as never, { text: 'x', speaker: 3 } as never], refs), [samir]);
+});
+
+test('linesSpokenBy skips malformed passages instead of throwing (#67)', async () => {
+  const { linesSpokenBy } = await import('./shotCast.ts');
+  const ivo = { name: 'Ivo', type: 'character' };
+  assert.equal(linesSpokenBy([null as never, { text: 5, speaker: 'IVO' } as never, { text: 'Hey.', speaker: 'IVO' }], [ivo], ivo), 'Hey.');
+});

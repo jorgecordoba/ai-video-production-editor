@@ -3852,7 +3852,7 @@ export const generateMotionPromptForShot = async (
     if (request) {
         const userText = buildShotVideoPromptRequest({ ...request, style: request.style ?? stylePrompt, framing: request.framing ?? aspectRatioGuidance, script: request.script ?? script });
         if (shouldUseReplicateForGoogleModels()) {
-            return (await generateTextWithGemini3ProReplicate(`${SHOT_VIDEO_PROMPT_GUIDE}\n\n---\n\n${userText}`)).trim();
+            return (await generateTextWithGemini3ProReplicate(userText, { systemPrompt: SHOT_VIDEO_PROMPT_GUIDE })).trim();
         }
         const ai = getAiClient();
         const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Motion prompt', {
@@ -3903,7 +3903,7 @@ export const refineShotPrompt = async (request: PromptRefineRequest): Promise<st
     const system = request.kind === 'video' ? VIDEO_PROMPT_REFINE_GUIDE : FRAME_PROMPT_REFINE_GUIDE;
     const userText = buildPromptRefineRequest(request);
     if (shouldUseReplicateForGoogleModels()) {
-        return cleanRefinedPrompt(await generateTextWithGemini3ProReplicate(`${system}\n\n---\n\n${userText}`));
+        return cleanRefinedPrompt(await generateTextWithGemini3ProReplicate(userText, { systemPrompt: system }));
     }
     const ai = getAiClient();
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Refine prompt', {

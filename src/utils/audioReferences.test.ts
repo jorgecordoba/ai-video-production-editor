@@ -113,3 +113,15 @@ test("a character's line from the script is described as their dialogue (#59 fol
   assert.notEqual(textFingerprint('Hola, soy Ivo.'), textFingerprint('Hola, soy Ivo!'));
   assert.ok(textFingerprint('x'.repeat(5000)).length < 20, 'short key for long lines');
 });
+
+test('buildReferenceAudioLine: a speaker outside the picture is heard, not lip-synced (#67)', async () => {
+  const { buildReferenceAudioLine } = await import('./audioReferences.ts');
+  const { lineKeyPart } = await import('./shotCast.ts');
+  const key = JSON.stringify([lineKeyPart('Come in.'), 'v']);
+  const clip = { source: 'voiceover' as const, character: 'Nolan', line: 'Come in.', voiceKey: key };
+  assert.match(buildReferenceAudioLine([clip]), /lip-sync Nolan's mouth/);
+  const off = buildReferenceAudioLine([clip], (name) => name === 'Ivo');
+  assert.match(off, /Nolan's line "Come in\.", heard off screen/);
+  assert.doesNotMatch(off, /lip-sync Nolan's mouth/);
+  assert.match(buildReferenceAudioLine([clip], (name) => name === 'Nolan'), /lip-sync Nolan's mouth/);
+});

@@ -129,6 +129,77 @@ export const spokenLine = (passages: ScriptPassage[] = []): { speaker: string; t
     return speakers.size === 1 ? { speaker: said[0].speaker!, text: said.map((passage) => passage.text).join(' ') } : null;
 };
 
+/**
+ * Everything said in a shot (#67), in script order: every spoken passage linked to it, whoever says it.
+ * The voiceover text is the script's when it is one of those lines or one speaker's lines joined (what
+ * withPassages writes); otherwise it is the user's own (a narrator, a line of their own) and is said too,
+ * last. Compared before any cap. A project file is not trusted: only well-formed passages, lines capped.
+ */
+export const shotDialogue = (
+    shot: Pick<ShotPrompt, 'scriptPassages' | 'voiceoverText'>,
+    voiceSpeaker?: string,
+    { maxLines = MAX_PASSAGES + 1, maxChars = 1500 }: { maxLines?: number; maxChars?: number } = {},
+): Array<{ speaker?: string; line: string }> => {
+    // One line of plain words: no format or control characters, no markup brackets, no straight quotes
+    // (the prompt quotes each line), so a line cannot pose as the prompt around it (#67 security review).
+    const oneLine = (text: string) => text.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}<>]/gu, ' ').replace(/"/g, '”').replace(/\s+/g, ' ').trim();
+    if (maxLines <= 0 || maxChars <= 0) return [];
+    // A name is a name: no punctuation that could pose as a block label or directive.
+    const nameOnly = (text: string) => oneLine(text.slice(0, 200).replace(/[;:()[\]{}=]/g, ' ')).slice(0, 100);
+    const cap = (text: string) => (text.length > maxChars ? `${text.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…` : text);
+    const spoken = (Array.isArray(shot.scriptPassages) ? shot.scriptPassages.slice(0, MAX_PASSAGES) : [])
+        .flatMap((passage) => {
+            if (!passage || typeof passage.text !== 'string' || typeof passage.speaker !== 'string') return [];
+            const speaker = nameOnly(passage.speaker);
+            const line = oneLine(passage.text.slice(0, 5000));
+            return speaker && line ? [{ speaker, line }] : [];
+        });
+    const lines = spoken.map((entry) => ({ speaker: entry.speaker, line: cap(entry.line) }));
+    const own = typeof shot.voiceoverText === 'string' ? oneLine(shot.voiceoverText.slice(0, 5000)) : '';
+    if (!own) return lines.slice(0, maxLines);
+    // Already said when the text is made only of whole script lines: runs of one speaker's consecutive
+    // lines (what withPassages writes), one after another (merged shots join their texts). Runs stop once
+    // longer than the text; positions are visited once, so the work stays bounded.
+    const target = flatText(own) || own;
+    const bySpeaker = new Map<string, string[]>();
+    for (const entry of spoken) {
+        const said = bySpeaker.get(entry.speaker) || [];
+        said.push(flatText(entry.line) || entry.line);
+        bySpeaker.set(entry.speaker, said);
+    }
+    const runs = new Set<string>();
+    for (const said of bySpeaker.values()) {
+        said.forEach((_, start) => {
+            let run = '';
+            for (let at = start; at < said.length && run.length < target.length; at += 1) {
+                run = run ? `${run} ${said[at]}` : said[at];
+                if (run.length <= target.length) runs.add(run);
+            }
+        });
+    }
+    const reached = new Set<number>([0]);
+    const queue = [0];
+    let isScript = false;
+    while (queue.length && !isScript) {
+        const from = queue.shift()!;
+        for (const run of runs) {
+            const end = from + run.length;
+            if (!target.startsWith(run, from) || (end < target.length && target[end] !== ' ')) continue;
+            if (end >= target.length) { isScript = true; break; }
+            if (!reached.has(end + 1)) { reached.add(end + 1); queue.push(end + 1); }
+        }
+    }
+    if (isScript) return lines.slice(0, maxLines);
+    const speaker = typeof voiceSpeaker === 'string' ? nameOnly(voiceSpeaker) : '';
+    return [...lines.slice(0, Math.max(0, maxLines - 1)), { ...(speaker ? { speaker } : {}), line: cap(own) }];
+};
+
+/** Does the shot say anything (cheap, for render-time hints): a spoken passage or a voiceover text (#67). */
+export const hasShotDialogue = (shot: Pick<ShotPrompt, 'scriptPassages' | 'voiceoverText'>): boolean =>
+    (typeof shot.voiceoverText === 'string' && shot.voiceoverText.trim() !== '')
+    || (Array.isArray(shot.scriptPassages) && shot.scriptPassages.slice(0, MAX_PASSAGES).some((passage) => Boolean(passage)
+        && typeof passage.speaker === 'string' && passage.speaker.trim() !== '' && typeof passage.text === 'string' && passage.text.trim() !== ''));
+
 /** Short fingerprint of a text. */
 export const textHash = (text: string) => { let hash = 5381; let other = 52711; for (let index = 0; index < text.length; index += 1) { hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0; other = ((other * 31) ^ text.charCodeAt(index)) >>> 0; } return hash.toString(36) + other.toString(36); };
 

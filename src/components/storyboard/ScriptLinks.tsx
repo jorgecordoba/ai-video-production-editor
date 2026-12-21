@@ -131,3 +131,26 @@ export const ScriptLinkDialog: React.FC<DialogProps> = ({ rows, onApply, onCance
         </div>
     );
 };
+
+/** The shot's script lines as Storyboard links them, read-only (#67): Filming shows them; they change in Storyboard. */
+export const ShotScriptLines: React.FC<{ shot: ShotPrompt; testId?: string }> = ({ shot, testId = 'shot-script-readonly' }) => {
+    // Well-formed lines only, as readPassages keeps them; a line is shown whole up to 1,000 characters.
+    const cleaned = Array.isArray(shot.scriptPassages) ? shot.scriptPassages.slice(0, 60).flatMap((passage): ScriptPassage[] => {
+        if (!passage || typeof passage.text !== 'string' || (passage.speaker != null && typeof passage.speaker !== 'string')) return [];
+        // Shown as stored, without control or format characters (no bidi tricks on screen).
+        const plain = (value: string) => value.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim();
+        const text = plain(passage.text.slice(0, 1000));
+        const speaker = typeof passage.speaker === 'string' ? plain(passage.speaker.slice(0, 200)).slice(0, 100) : '';
+        return text ? [{ text: passage.text.length > 1000 ? `${text}…` : text, ...(speaker ? { speaker } : {}) }] : [];
+    }) : undefined;
+    // Lines that were all malformed are not an insert: the shot is shown as not linked.
+    const passages = cleaned && cleaned.length === 0 && (shot.scriptPassages?.length || 0) > 0 ? undefined : cleaned;
+    return (
+        <section className="mb-3 rounded-md border border-gray-700/60 bg-gray-900/40 px-2 py-1.5 text-xs" data-testid={testId} aria-label="Script of this shot">
+            <span className="text-[10px] uppercase tracking-wide text-gray-500" title="The script lines linked to this shot in Storyboard (change them there).">Script</span>
+            {passages?.length
+                ? <ul className="mt-1 max-h-40 space-y-1 overflow-y-auto break-words">{passages.map((passage, index) => <li key={index}><Passage passage={passage} /></li>)}</ul>
+                : <p className="mt-1 text-gray-400">{passages ? 'Insert: not in the script.' : 'Not linked to the script yet (link it in Storyboard).'}</p>}
+        </section>
+    );
+};

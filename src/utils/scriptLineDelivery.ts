@@ -23,7 +23,7 @@ export const shotDialogueTurns = (passages: Array<{ text: string; speaker?: stri
   // A project file is not trusted: only well-formed passages, at most 200, each at most 5,000 characters.
   (Array.isArray(passages) ? passages.slice(0, 200) : []).flatMap((passage) => {
     if (!passage || typeof passage.text !== 'string') return [];
-    const speaker = typeof passage.speaker === 'string' ? passage.speaker.trim().slice(0, 200) : '';
+    const speaker = typeof passage.speaker === 'string' ? passage.speaker.slice(0, 200).trim() : '';
     const text = passage.text.slice(0, 5000);
     const cue = Array.from(text.matchAll(/\(([^)]*)\)/g), (match) => match[1].trim()).filter(Boolean).join(', ');
     const words = text.replace(/\([^)]*\)/g, ' ').replace(/\s+/g, ' ').trim();

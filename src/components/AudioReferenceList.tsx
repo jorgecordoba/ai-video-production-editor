@@ -22,7 +22,8 @@ type Props = {
   castVoices?: Array<{
     character: string;
     voiceKey: string;
-    pick: () => Promise<{ url: string; label: string } | null>;
+    /** Absent for a speaker outside the shot's cast (#67): only their line is offered. */
+    pick?: () => Promise<{ url: string; label: string } | null>;
     /** The character's own lines in the shot's script, spoken with their voice (a voiceover clip). */
     line?: { voiceKey: string; pick: () => Promise<{ url: string; label: string; line?: string } | null> };
   }>;
@@ -167,7 +168,7 @@ export const AudioReferenceList: React.FC<Props> = ({ clips, onChange, plan, lim
             ? [{ key: `${voice.character}-line`, text: `Add ${voice.character}'s line from the script`, testId: `${testIdPrefix}.cast-line`, voiceKey: voice.line.voiceKey, pick: voice.line.pick, source: 'voiceover' as const, voice }]
             : []),
           // Once the character's own line is listed (ticked), a separate voice sample would only use up the audio limit.
-          ...(!clips.some((clip) => clip.character === voice.character && (clip.voiceKey === voice.voiceKey || (clip.source === 'voiceover' && clip.enabled !== false)))
+          ...(voice.pick && !clips.some((clip) => clip.character === voice.character && (clip.voiceKey === voice.voiceKey || (clip.source === 'voiceover' && clip.enabled !== false)))
             ? [{ key: `${voice.character}-voice`, text: `Add ${voice.character}'s voice sample`, testId: `${testIdPrefix}.cast-voice`, voiceKey: voice.voiceKey, pick: voice.pick, source: 'voice' as const, voice }]
             : []),
         ]).map((entry) => (
