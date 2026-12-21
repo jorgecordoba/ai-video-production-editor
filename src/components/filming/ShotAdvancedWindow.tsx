@@ -68,7 +68,7 @@ type Props = {
   /** "Refine with AI": a proposal for the video or frame prompt (nothing is saved until Accept). */
   onRefinePrompt?: (kind: 'video' | 'frame', instruction: string) => Promise<string>;
   /** Cast size, dialogue and duration for the video prompt hints. */
-  promptHintContext?: { hasDialogue?: boolean; characters?: number; durationSeconds?: number };
+  promptHintContext?: { hasDialogue?: boolean; characters?: number; durationSeconds?: number; dialogueLines?: string[] };
   onFilm: () => void;
   /** The shown take is a Runway Seedance draft: its state and the upscale action. */
   draft?: { state: 'ready' | 'upscaling' | 'upscaled' | 'expired'; onUpscale: () => void };

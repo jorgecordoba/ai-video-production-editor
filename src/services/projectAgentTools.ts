@@ -14,7 +14,7 @@ import { withVideoVersion } from '../utils/shotTakes.ts';
 import { deleteShots, archiveShotMedia, referenceMediaUrls, relabelScenes, shotMediaUrls, shotsGone } from '../utils/shotEditing.ts';
 import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { mergeShotsIntoScenes, shotsReplacedByMerge, splitScriptIntoScenes } from '../utils/directorScenes.ts';
-import { flatText, numberedScript, readPassages, textHash, withPassages } from '../utils/scriptPassages.ts';
+import { flatText, hasShotDialogue, numberedScript, readPassages, spokenTexts, textHash, withPassages } from '../utils/scriptPassages.ts';
 import {
   buildSceneShots, DIRECTOR_CAMERA_MOVES, DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING,
   DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE, reviewScene, reviewStoryboard, summarizeDirectorScenes,
@@ -1440,7 +1440,9 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
           const shot = shots.find((entry) => entry.shot === input.shot)!;
           const context = automation?.getShotVideoPromptContext({ shot: shot.shot }) || null;
           const issues = lintShotVideoPrompt(String(input.motionPrompt), {
-            hasDialogue: Boolean(shot.voiceoverText?.trim()),
+            hasDialogue: hasShotDialogue(shot),
+            // A script line left out of the prompt is reported (#68).
+            dialogueLines: spokenTexts(shot),
             characters: shot.characters?.length,
             durationSeconds: context?.durationSeconds,
             isFight: /\b(fight|punch|kick|strike|brawl|duel|kampf|schlägt)\b/i.test(`${shot.description} ${shot.prompt}`),

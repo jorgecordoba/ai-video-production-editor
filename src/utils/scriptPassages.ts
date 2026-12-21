@@ -129,6 +129,9 @@ export const spokenLine = (passages: ScriptPassage[] = []): { speaker: string; t
     return speakers.size === 1 ? { speaker: said[0].speaker!, text: said.map((passage) => passage.text).join(' ') } : null;
 };
 
+/** A speaker cue as a name: what comes before any "(" ("IVO (O.S.)" → "IVO"), without directive punctuation. */
+const speakerName = (text: string) => text.slice(0, 200).split('(')[0].replace(/[;:)[\]{}=]/g, ' ');
+
 /**
  * Everything said in a shot (#67), in script order: every spoken passage linked to it, whoever says it.
  * The voiceover text is the script's when it is one of those lines or one speaker's lines joined (what
@@ -145,7 +148,7 @@ export const shotDialogue = (
     const oneLine = (text: string) => text.replace(/\p{Cf}/gu, '').replace(/[\p{Cc}<>]/gu, ' ').replace(/"/g, '”').replace(/\s+/g, ' ').trim();
     if (maxLines <= 0 || maxChars <= 0) return [];
     // A name is a name: no punctuation that could pose as a block label or directive.
-    const nameOnly = (text: string) => oneLine(text.slice(0, 200).replace(/[;:()[\]{}=]/g, ' ')).slice(0, 100);
+    const nameOnly = (text: string) => oneLine(speakerName(text)).slice(0, 100);
     const cap = (text: string) => (text.length > maxChars ? `${text.slice(0, Math.max(0, maxChars - 1)).trimEnd()}…` : text);
     const spoken = (Array.isArray(shot.scriptPassages) ? shot.scriptPassages.slice(0, MAX_PASSAGES) : [])
         .flatMap((passage) => {
@@ -199,6 +202,30 @@ export const hasShotDialogue = (shot: Pick<ShotPrompt, 'scriptPassages' | 'voice
     (typeof shot.voiceoverText === 'string' && shot.voiceoverText.trim() !== '')
     || (Array.isArray(shot.scriptPassages) && shot.scriptPassages.slice(0, MAX_PASSAGES).some((passage) => Boolean(passage)
         && typeof passage.speaker === 'string' && passage.speaker.trim() !== '' && typeof passage.text === 'string' && passage.text.trim() !== ''));
+
+/**
+ * The shot's script lines a generated video prompt must contain (#68), cheap enough for render-time hints:
+ * the lines the request sends whole (as shotDialogue cleans them), within the 8,000-character dialogue
+ * budget; a line the request cuts (over 800 characters) or leaves out cannot be asked for.
+ */
+export const spokenTexts = (shot: Pick<ShotPrompt, 'scriptPassages' | 'voiceoverText'>): string[] => {
+    const lines: string[] = [];
+    let used = 0;
+    for (const passage of Array.isArray(shot.scriptPassages) ? shot.scriptPassages.slice(0, MAX_PASSAGES) : []) {
+        if (!passage || typeof passage.text !== 'string' || typeof passage.speaker !== 'string') continue;
+        const speaker = speakerName(passage.speaker).replace(/[\p{Cf}\p{Cc}<>"]/gu, ' ').trim();
+        if (!speaker) continue;
+        const line = passage.text.slice(0, 2000).replace(/\p{Cf}/gu, '').replace(/[\p{Cc}<>]/gu, ' ').replace(/"/g, '”').replace(/\s+/g, ' ').trim();
+        if (!line) continue;
+        // As the request prints it, with room for an off-screen mark.
+        used += speaker.length + Math.min(line.length, 800) + 40;
+        if (used > 8000) break;
+        if (line.length <= 800) lines.push(line);
+    }
+    // A voiceover-only shot: its text is the line to say (with script lines, shotDialogue decides).
+    const own = typeof shot.voiceoverText === 'string' ? shot.voiceoverText.slice(0, 2000).replace(/\p{Cf}/gu, '').replace(/[\p{Cc}<>]/gu, ' ').replace(/\s+/g, ' ').trim() : '';
+    return lines.length === 0 && used === 0 && own && own.length <= 800 ? [own] : lines;
+};
 
 /** Short fingerprint of a text. */
 export const textHash = (text: string) => { let hash = 5381; let other = 52711; for (let index = 0; index < text.length; index += 1) { hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0; other = ((other * 31) ^ text.charCodeAt(index)) >>> 0; } return hash.toString(36) + other.toString(36); };

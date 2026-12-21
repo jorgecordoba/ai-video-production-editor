@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MAX_REFINE_INSTRUCTION, lintShotVideoPrompt, type ShotPromptIssue } from '../../utils/shotVideoPrompt';
 
 const LINK = 'text-[10px] font-semibold text-indigo-300 hover:text-indigo-200 disabled:text-gray-600';
@@ -121,8 +121,13 @@ export const VideoPromptHints: React.FC<{
   testId?: string;
 }> = ({ prompt, context, testId }) => {
   const [open, setOpen] = useState(false);
-  if (!prompt.trim()) return null;
-  const issues: ShotPromptIssue[] = lintShotVideoPrompt(prompt, context);
+  // Worked out again only when the prompt or what it is checked against changes (not on every render).
+  const hasPrompt = Boolean(prompt.trim());
+  const contextKey = hasPrompt ? JSON.stringify(context ?? null) : '';
+  const issues: ShotPromptIssue[] = useMemo(() => (hasPrompt ? lintShotVideoPrompt(prompt, context) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [prompt, contextKey]);
+  if (!hasPrompt) return null;
   if (issues.length === 0) return null;
   return (
     <div className="text-[10px] text-gray-400" data-testid={testId}>
