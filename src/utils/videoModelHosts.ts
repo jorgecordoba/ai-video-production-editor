@@ -24,6 +24,9 @@ const REPLICATE_MODELS = new Set([
     'seedance', 'wan-i2v', 'kling-26', 'kling-25', 'kling-motion', 'ltx', 'ltx-23-fast', 'ltx-23-pro', 'ltx-audio',
 ]);
 
+/** Gemini Omni Flash 1.2: Filming id, then the Video workspace id. */
+export const GEMINI_OMNI_MODELS = new Set(['gemini-omni-1.2-flash', 'gemini-omni-flash']);
+
 /** Video workspace ids served by MachGen (machgenService). */
 const MACHGEN_MODELS = new Set(['machgen-minimax-h3-turbo', 'machgen-minimax-h3', 'machgen-ltx-23-pro', 'machgen-vidu-q3-turbo', 'machgen-wan22-a14b']);
 
@@ -53,6 +56,8 @@ export const routeVideoModelHost = (modelId: string, env: VideoHostEnv): VideoMo
         }
         return needsKey('replicate', env);
     }
+    // Gemini Omni Flash (#22) runs only through the Gemini API, whatever "Run Google models via" says.
+    if (GEMINI_OMNI_MODELS.has(modelId)) return needsKey('gemini', env);
     if (modelId === 'grok-imagine-video' || modelId === 'grok-video') return needsKey('xai', env);
     if (MACHGEN_MODELS.has(modelId)) return needsKey('machgen', env);
     if (LOCAL_MODELS.has(modelId)) return { host: 'local', available: true };
@@ -77,7 +82,11 @@ export const resolveVideoModelHost = (modelId: string, env: VideoHostEnv): Video
 
 /** `isAutoCandidate`: the ids Auto may pick here, so Auto shows as runnable only when one of them is. */
 export const groupVideoModels = <T extends PickerOption>(options: readonly T[], selectedId: string | null | undefined, env: VideoHostEnv, isAutoCandidate?: (id: string) => boolean): GroupedModels<T> =>
-    groupModels(options, selectedId, (id) => resolveVideoModelHost(id, env), { noun: 'video', isAutoCandidate });
+    groupModels(options, selectedId, (id) => resolveVideoModelHost(id, env), {
+        noun: 'video',
+        // Auto never picks Gemini Omni Flash (#22), so it does not make Auto look runnable either.
+        isAutoCandidate: (id) => !GEMINI_OMNI_MODELS.has(id) && (isAutoCandidate ? isAutoCandidate(id) : true),
+    });
 
 /** Model ids Auto may pick: only those that can run now. */
 export const runnableVideoModels = <T extends string>(ids: readonly T[], env: VideoHostEnv): T[] =>
@@ -117,6 +126,7 @@ export const VIDEO_WORKSPACE_RANKING_IDS: Readonly<Record<string, string>> = {
     'seedance-2-omni-fal': 'seedance-2.0-omni-fal',
     veo: 'veo-3.1-generate-preview',
     'veo-fast': 'veo-3.1-fast-generate-preview',
+    'gemini-omni-flash': 'gemini-omni-1.2-flash',
     'wan-v27-i2v-fal': 'wan-2.7-i2v-fal',
     'wan-v27-t2v-fal': 'wan-2.7-t2v-fal',
     'pixverse-c1-ref-fal': 'pixverse-c1-reference-fal',

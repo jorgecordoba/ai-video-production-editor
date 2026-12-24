@@ -4,7 +4,8 @@ import { addReferenceImages, isOfferableLibraryUrl, libraryImagesFromAssets, saf
 import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
-import { generateVideoWithVeo } from '../services/geminiService';
+import { generateVideoWithGeminiOmni, generateVideoWithVeo } from '../services/geminiService';
+import { GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
@@ -75,7 +76,8 @@ const autoVideoFallbacksHere = (hasStartFrame: boolean): VideoModelId[] =>
   hasStartFrame ? ['seedance-25-i2v-fal', 'seedance-25-t2v-fal'] : ['seedance-25-t2v-fal', 'seedance-25-i2v-fal'];
 
 /** Auto's candidates: every cloud model in the list (MODEL_OPTIONS is defined below; called at run time). */
-const autoVideoCandidates = (): VideoModelId[] => MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && option_isCloud(id));
+// Auto never picks Gemini Omni Flash (#22): it runs only when chosen.
+const autoVideoCandidates = (): VideoModelId[] => MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && id !== 'gemini-omni-flash' && option_isCloud(id));
 
 /** Video workspace ids for the models served by MachGen. */
 const MACHGEN_VIDEO_IDS: Partial<Record<VideoModelId, MachgenVideoModelId>> = {
@@ -125,6 +127,7 @@ type VideoModelId =
   | RunwayVideoModelId
   | 'veo-fast'
   | 'veo'
+  | 'gemini-omni-flash'
   | 'grok-video'
   | 'seedance'
   | 'seedance-2-fal'
@@ -196,6 +199,7 @@ type GenerationReadinessItem = {
 const VIDEO_ENGINE_ENTRIES: Array<[VideoModelId, string]> = [
   ['veo-fast', "Veo 3.1 Fast"],
   ['veo', "Veo 3.1 (HQ)"],
+  ['gemini-omni-flash', GEMINI_OMNI_LABEL],
   ['grok-video', "Grok Imagine Video"],
   ['grok-imagine-i2v-fal', "Grok Imagine I2V (FAL)"],
   ['happy-horse-t2v-fal', "Happy Horse 1.0 T2V"],
@@ -239,6 +243,7 @@ const MODEL_OPTIONS: ModelOption[] = [
   ...RUNWAY_MODEL_OPTIONS,
   { id: 'veo-fast', label: 'Veo 3.1 Fast', provider: 'Google/Replicate', supportsImage: true },
   { id: 'veo', label: 'Veo 3.1', provider: 'Google/Replicate', supportsImage: true },
+  { id: 'gemini-omni-flash', label: GEMINI_OMNI_LABEL, provider: 'Google', supportsImage: true, supportsEndFrame: true },
   { id: 'grok-video', label: 'Grok Imagine Video', provider: 'xAI', supportsImage: false },
   { id: 'seedance', label: 'Seedance 1.5 Pro', provider: 'Replicate', supportsImage: true },
   { id: 'seedance-2-fal', label: 'Seedance 2.0 I2V', provider: 'FAL', supportsImage: true, requiresImage: true, supportsEndFrame: true },
@@ -356,6 +361,7 @@ const MODEL_ASPECT_RATIOS: Record<VideoModelId, AspectRatioOption[]> = {
   ...RUNWAY_ASPECT_RATIOS,
   'veo-fast': ['16:9', '9:16'],
   veo: ['16:9', '9:16'],
+  'gemini-omni-flash': ['16:9', '9:16'],
   'grok-video': ['16:9', '9:16', '1:1'],
   seedance: ['16:9', '9:16', '1:1'],
   'seedance-2-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
@@ -413,6 +419,8 @@ const VIDEO_MODEL_PRICING: Partial<Record<VideoModelId, VideoModelPricing>> = {
   ...RUNWAY_PRICING,
   'veo-fast': { provider: 'gemini', kind: 'video', model: 'veo-3.1-fast-generate-preview' },
   veo: { provider: 'gemini', kind: 'video', model: 'veo-3.1-generate-preview' },
+  // 720p; the estimate uses the chosen resolution (videoPricingFor).
+  'gemini-omni-flash': { provider: 'gemini', kind: 'video', model: geminiOmniRateModel('720p') },
   'grok-video': { provider: 'xai', kind: 'video', model: 'grok-imagine-video' },
   seedance: { provider: 'replicate', kind: 'video', model: 'bytedance/seedance-1.5-pro' },
   'seedance-2-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.0/image-to-video' },
@@ -461,6 +469,7 @@ const VIDEO_DURATION_OPTIONS: Record<VideoModelId, { supported: boolean; options
   ...RUNWAY_DURATION_OPTIONS,
   'veo-fast': { supported: false, options: [5], fallback: 5 },
   veo: { supported: false, options: [5], fallback: 5 },
+  'gemini-omni-flash': { supported: true, options: geminiOmniDurationOptions(false), fallback: GEMINI_OMNI_DEFAULT_DURATION },
   'grok-video': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
   seedance: { supported: false, options: [5], fallback: 5 },
   'seedance-2-fal': { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 10 },
@@ -714,6 +723,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [ltxGenerateAudio, setLtxGenerateAudio] = useState<boolean>(true);
   const [ltxAudioResolution, setLtxAudioResolution] = useState<'720p' | '1080p' | '1440p' | '2160p'>('1080p');
   const [pVideoResolution, setPVideoResolution] = useState<'720p' | '1080p'>('720p');
+  const [omniResolution, setOmniResolution] = useState<GeminiOmniResolution>('720p');
+  /** The price row for a model; Gemini Omni Flash's depends on the chosen resolution. */
+  const videoPricingFor = (id: VideoModelId): VideoModelPricing | undefined => (id === 'gemini-omni-flash'
+    ? { provider: 'gemini', kind: 'video', model: geminiOmniRateModel(omniResolution) }
+    : VIDEO_MODEL_PRICING[id]);
   const [pVideoFps, setPVideoFps] = useState<24 | 48>(24);
   const [pVideoDraftMode, setPVideoDraftMode] = useState<boolean>(false);
   const [pVideoPromptUpsampling, setPVideoPromptUpsampling] = useState<boolean>(true);
@@ -773,18 +787,25 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const needsAudio = modelOption?.requiresAudio === true || modelId === 'aurora-fal';
   const supportsAudioInput = modelOption?.supportsAudio === true || modelId === 'aurora-fal';
   const supportsEndFrame = modelOption?.supportsEndFrame === true || supportsKlingAdvanced || runwayImages.usesEndFrame;
-  const durationConfig = VIDEO_DURATION_OPTIONS[modelId];
   const hasPrompt = prompt.trim().length > 0;
   const hasStartFrame = Boolean(referenceFile || referenceUrl);
   const hasEndFrame = Boolean(endFrameFile || endFrameUrl);
+  // Gemini Omni Flash offers up to 10 s between a start and an end frame (#22).
+  const durationConfig = modelId === 'gemini-omni-flash' && hasStartFrame && hasEndFrame
+    ? { ...VIDEO_DURATION_OPTIONS[modelId], options: geminiOmniDurationOptions(true) }
+    : VIDEO_DURATION_OPTIONS[modelId];
   const hasMotionReference = Boolean(motionReferenceFile || motionReferenceUrl);
   const hasAudioTrack = Boolean(audioFile);
   const hasStoryboardReferences = storyboardReferenceAssets.length > 0;
   const hasRequiredImageReference = hasStartFrame || (supportsStoryboardRefs && hasStoryboardReferences);
   const hasSeedanceOmniReference = hasStartFrame || hasMotionReference || hasStoryboardReferences;
-  const normalizedDurationSeconds = durationConfig.supported
+  const chosenDurationSeconds = durationConfig.supported
     ? closestDurationOption(durationConfig.options, Number(videoDurationSeconds) || durationConfig.fallback, durationConfig.fallback)
     : durationConfig.fallback;
+  // Gemini Omni Flash makes at most 10 s between two frames (#22): the estimate, the prompt and the request use the same length.
+  const normalizedDurationSeconds = modelId === 'gemini-omni-flash'
+    ? geminiOmniDuration(chosenDurationSeconds, hasStartFrame && hasEndFrame)
+    : chosenDurationSeconds;
   const estimatedDurationSeconds = useMemo(() => {
     return normalizedDurationSeconds;
   }, [normalizedDurationSeconds]);
@@ -816,7 +837,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: videoPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
-    const pricing = VIDEO_MODEL_PRICING[modelId];
+    const pricing = videoPricingFor(modelId);
     if (!pricing) return null;
     return estimateGenerationCost({
       rates: costRates,
@@ -825,7 +846,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       model: pricing.model,
       units: estimatedDurationSeconds,
     });
-  }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate]);
+  }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate, omniResolution]);
   const generationCostDetail = useMemo(() => {
     if (modelId.endsWith('-local')) return 'Runs on your computer; not billed. Download the model in Local AI first.';
     if (!generationCostEstimate) return 'No price mapping found for the selected model.';
@@ -1180,8 +1201,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         }
       }
     }
+    if (modelId === 'gemini-omni-flash' && hasEndFrame && !hasStartFrame) {
+      setStatus(`${GEMINI_OMNI_LABEL} takes an end frame only with a start frame. Add a start frame or remove the end frame. Nothing was sent.`);
+      return;
+    }
     if (billingMode === 'hosted' && !isRunwayVideoModel(modelId) && !MACHGEN_VIDEO_IDS[modelId] && onValidateHostedGeneration) {
-      const pricing = VIDEO_MODEL_PRICING[modelId];
+      const pricing = videoPricingFor(modelId);
       if (pricing) {
         const validation = await onValidateHostedGeneration({
           provider: pricing.provider,
@@ -1399,6 +1424,18 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
             'veo-3.1-generate-preview'
           );
           break;
+        case 'gemini-omni-flash': {
+          // The end frame goes only beside a start frame (the Gemini API takes no end frame alone).
+          const omniEnd = reference ? endFrameReference : undefined;
+          item = await generateVideoWithGeminiOmni(shapedPrompt, {
+            aspectRatio: geminiOmniAspectOrDefault(aspectRatio),
+            resolution: omniResolution,
+            durationSeconds: geminiOmniDuration(normalizedDurationSeconds, Boolean(omniEnd)),
+            startFrame: reference,
+            endFrame: omniEnd,
+          }, (message) => setStatus(message));
+          break;
+        }
         case 'grok-video': {
           const publicReferenceUrl = referenceUrl && /^https?:\/\//.test(referenceUrl) ? referenceUrl : undefined;
           item = await generateVideoWithGrok({
@@ -1835,6 +1872,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       ltxGenerateAudio: { value: ltxGenerateAudio, set: setLtxGenerateAudio, type: 'boolean' },
       ltxAudioResolution: { value: ltxAudioResolution, set: setLtxAudioResolution, type: 'string', options: ['720p', '1080p', '1440p', '2160p'] },
       pVideoResolution: { value: pVideoResolution, set: setPVideoResolution, type: 'string', options: ['720p', '1080p'] },
+      omniResolution: { value: omniResolution, set: setOmniResolution, type: 'string', options: [...GEMINI_OMNI_RESOLUTIONS] },
       pVideoFps: { value: pVideoFps, set: setPVideoFps, type: 'number', options: [24, 48] },
       pVideoDraftMode: { value: pVideoDraftMode, set: setPVideoDraftMode, type: 'boolean' },
       pVideoPromptUpsampling: { value: pVideoPromptUpsampling, set: setPVideoPromptUpsampling, type: 'boolean' },
@@ -1863,7 +1901,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       latestResults: latestResults.map(({ id, name, url, generatedBy }) => ({ id, name, url, generatedBy })),
       library: filteredLibraryAssets.slice(0, 40).map(({ id, name, url, kind, projectName }) => ({ id, name, url, kind, projectName })),
       catalogs: {
-        models: MODEL_OPTIONS.map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: VIDEO_MODEL_PRICING[option.id] ?? null })),
+        models: MODEL_OPTIONS.map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: videoPricingFor(option.id) ?? null })),
       },
     }),
     actions: {
@@ -2396,6 +2434,21 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     Add an audio track, optionally add a start frame, and the model will drive motion from the sound.
                   </div>
                 </div>
+              </div>
+            )}
+
+            {modelId === 'gemini-omni-flash' && (
+              <div className="app-panel p-4 space-y-3" data-testid="video-gemini-omni-options">
+                <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Gemini Omni Flash Controls</div>
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+                  <div>
+                    <label className="text-[10px] text-gray-400" htmlFor="omni-resolution">Resolution</label>
+                    <select id="omni-resolution" value={omniResolution} onChange={(event) => setOmniResolution(geminiOmniResolutionOrDefault(event.target.value))} className="app-select mt-1">
+                      {GEMINI_OMNI_RESOLUTIONS.map((value) => <option key={value} value={value}>{value === '4k' ? '4K' : value}{value === '1080p' || value === '4k' ? ' (upscaled)' : ''}</option>)}
+                    </select>
+                  </div>
+                </div>
+                <p className="text-[11px] text-gray-400">Runs on your Gemini API key. Native audio; 3–15 s, or up to 10 s between a start and an end frame. An end frame needs a start frame.</p>
               </div>
             )}
 

@@ -205,3 +205,13 @@ test('reference audio in the review: sendable clips can be unticked, take record
   assert.deepEqual(record?.audio, ['Line.mp3']);
   assert.equal(clean({ at: 'now', model: 'm', modelLabel: 'M', prompt: 'p', basePrompt: 'p', durationSeconds: 5, pass: 1, images: [] })?.audio, undefined);
 });
+
+test('Film all: Gemini Omni Flash shots show their US$ list price beside Runway credits (#22)', () => {
+  const summary = filmingBatchSummary([
+    { shotLabel: 'Shot 1', modelLabel: 'Runway Gen-4.5', durationSeconds: 5, credits: 60 },
+    { shotLabel: 'Shot 2', modelLabel: 'Gemini Omni Flash 1.2', durationSeconds: 10, usd: 0.69504 },
+    { shotLabel: 'Shot 3', modelLabel: 'Kling', durationSeconds: 5 },
+  ], 0);
+  assert.equal(summary.cost, 'Known cost: 60 Runway credits for 1 shot and about US$ 0.70 on your Gemini key for 1 shot; 1 shot on models without a price in the app.');
+  assert.equal(summary.lines[1], 'Shot 2 · Gemini Omni Flash 1.2 · 10 s · about US$ 0.70');
+});

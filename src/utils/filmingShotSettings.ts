@@ -8,6 +8,7 @@ import { isGeminiVeoModel } from './geminiVeo.ts';
 import { FAL_VIDEO_CATALOG } from '../services/falVideoCatalog.ts';
 import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
 import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
+import { GEMINI_OMNI_ASPECT_RATIOS, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_RESOLUTIONS, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo.ts';
 
 export type FilmingModelSettings = {
   videoModel: string;
@@ -41,6 +42,9 @@ export type FilmingModelSettings = {
   runwayAspectRatio: '16:9' | '9:16';
   /** Runway Seedance 2.5: film a 480p draft that can be upscaled to 1080p later. */
   runwayDraft: boolean;
+  /** Gemini Omni Flash 1.2 on the Gemini API (#22). Optional: projects saved before it have neither. */
+  geminiOmniResolution?: GeminiOmniResolution;
+  geminiOmniAspectRatio?: GeminiOmniAspect;
 };
 
 /** What a shot stores: only the settings it changes. */
@@ -53,6 +57,9 @@ export const mergeFilmingSettings = (base: FilmingModelSettings, override?: Shot
   for (const [key, value] of Object.entries(override)) {
     if (value === undefined || value === null) continue;
     if (key === 'videoModel' && value === '') continue;
+    // A stale or hand-edited Omni value never overrides (it would show one size and send another).
+    if (key === 'geminiOmniResolution' && !(GEMINI_OMNI_RESOLUTIONS as readonly unknown[]).includes(value)) continue;
+    if (key === 'geminiOmniAspectRatio' && !(GEMINI_OMNI_ASPECT_RATIOS as readonly unknown[]).includes(value)) continue;
     merged[key] = value;
   }
   return merged as FilmingModelSettings;
@@ -90,6 +97,7 @@ const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
 /** Models whose request carries an end frame. */
 const END_FRAME_MODELS = new Set([
   'seedance-2.0-fal', 'seedance-2.5-i2v-fal', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2',
+  GEMINI_OMNI_FLASH_MODEL,
   ...RUNWAY_FILMING_MODEL_IDS.filter((model) => runwaySpec(model).endFrame),
   // fal catalog models that send `endField` (Kling 4.5 Preview, HappyWan, MiniMax H3, WAN 3.0, Kling 3.0 Std…).
   ...FAL_VIDEO_CATALOG.filter((entry) => entry.endField).map((entry) => entry.id),
@@ -191,6 +199,10 @@ export const filmingSettingControls = (model: string, runwayResolutions: string[
     { key: 'veoElementsText', label: 'Elements (one per line or comma-separated)', type: 'text', multiline: true },
     { key: 'veoBindConceptElements', label: 'Add Concept names as elements', type: 'toggle' },
   ];
+  if (model === GEMINI_OMNI_FLASH_MODEL) return [
+    { key: 'geminiOmniAspectRatio', label: 'Aspect ratio', type: 'select', options: opts([...GEMINI_OMNI_ASPECT_RATIOS]) },
+    { key: 'geminiOmniResolution', label: 'Resolution (1080p and 4K are upscaled)', type: 'select', options: opts([...GEMINI_OMNI_RESOLUTIONS], (value) => String(value).replace(/k$/, 'K')) },
+  ];
   if (isRunwayFilmingModel(model)) {
     const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(RUNWAY_ASPECT_RATIOS[model]) }];
     if (runwayResolutions.length > 1) controls.push({ key: 'runwayResolution', label: 'Resolution', type: 'select', options: opts(runwayResolutions, (value) => String(value).replace(/k$/, 'K')) });
@@ -234,7 +246,8 @@ export const filmingBlocker = (input: {
   if (burstFromReferences && !input.burstReferenceModels.includes(model) && !flags.filmsFromReferencesAlone) {
     return `its Burst Frame has no start frame and ${modelLabel} cannot film from references`;
   }
-  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || (flags.isRunway && flags.filmsFromReferencesAlone));
+  // Gemini Omni Flash films from text alone, or from a start frame when the shot has one (#22).
+  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || model === GEMINI_OMNI_FLASH_MODEL || (flags.isRunway && flags.filmsFromReferencesAlone));
   const fromEndFrame = Boolean(input.endFrameOnly) && flags.filmsFromEndFrameAlone;
   if (needsFrame && !input.hasStartFrame && !burstFromReferences && !fromEndFrame) return 'no storyboard or start frame';
   const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);

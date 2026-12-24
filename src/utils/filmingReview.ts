@@ -139,18 +139,30 @@ export const withTakeRecords = (
   return Object.fromEntries(entries.slice(-limit));
 };
 
-export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null };
+/** `credits`: Runway credits; `usd`: a US$ list price (Gemini Omni Flash on the Gemini key, #22). */
+export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null; usd?: number | null };
 
-/** "Film all": one confirmation listing every shot, with the known Runway credits. */
+/** "Film all": one confirmation listing every shot, with the known Runway credits and US$ prices. */
 export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: number) => {
-  const known = lines.filter((line) => typeof line.credits === 'number');
-  const credits = known.reduce((sum, line) => sum + (line.credits || 0), 0);
-  const unknown = lines.length - known.length;
+  const withCredits = lines.filter((line) => typeof line.credits === 'number');
+  const withUsd = lines.filter((line) => typeof line.credits !== 'number' && typeof line.usd === 'number');
+  const credits = withCredits.reduce((sum, line) => sum + (line.credits || 0), 0);
+  const usd = withUsd.reduce((sum, line) => sum + (line.usd || 0), 0);
+  const unknown = lines.length - withCredits.length - withUsd.length;
   const headline = `${lines.length} shot${lines.length === 1 ? '' : 's'} will be filmed, one paid take each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid take${extraPasses === 1 ? '' : 's'} per shot for continuity self-refine` : ''}.`;
-  const cost = known.length
-    ? `Known cost: ${credits} Runway credit${credits === 1 ? '' : 's'} for ${known.length} shot${known.length === 1 ? '' : 's'}${extraPasses > 0 ? ' per pass' : ''}${unknown ? `; ${unknown} shot${unknown === 1 ? '' : 's'} on models without a price in the app` : ''}.`
+  const plural = (count: number) => `${count} shot${count === 1 ? '' : 's'}`;
+  const parts = [
+    ...(withCredits.length ? [`${credits} Runway credit${credits === 1 ? '' : 's'} for ${plural(withCredits.length)}`] : []),
+    ...(withUsd.length ? [`about US$ ${usd.toFixed(2)} on your Gemini key for ${plural(withUsd.length)}`] : []),
+  ];
+  const cost = parts.length
+    ? `Known cost: ${parts.join(' and ')}${extraPasses > 0 ? ' per pass' : ''}${unknown ? `; ${plural(unknown)} on models without a price in the app` : ''}.`
     : 'The app has no price for these models; the providers bill them.';
-  return { headline, cost, lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel} · ${line.durationSeconds} s${typeof line.credits === 'number' ? ` · ${line.credits} credits` : ''}`) };
+  return {
+    headline,
+    cost,
+    lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel} · ${line.durationSeconds} s${typeof line.credits === 'number' ? ` · ${line.credits} credits` : typeof line.usd === 'number' ? ` · about US$ ${line.usd.toFixed(2)}` : ''}`),
+  };
 };
 
 /**

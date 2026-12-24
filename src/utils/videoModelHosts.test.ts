@@ -62,6 +62,22 @@ test('Veo needs Replicate as the Google route and a Replicate key', () => {
     assert.deepEqual(resolveVideoModelHost(veo, env(['replicate'], { googleProvider: 'replicate' })), { host: 'replicate', available: true });
 });
 
+test('Gemini Omni Flash runs on the Gemini key, also when Google models run through Replicate (#22)', () => {
+    for (const id of ['gemini-omni-1.2-flash', 'gemini-omni-flash']) {
+        assert.deepEqual(resolveVideoModelHost(id, env(['gemini'])), { host: 'gemini', available: true });
+        assert.deepEqual(resolveVideoModelHost(id, env(['gemini'], { googleProvider: 'replicate' })), { host: 'gemini', available: true });
+        assert.equal(resolveVideoModelHost(id, env(['replicate'])).blockedBy, 'key');
+    }
+    assert.equal(VIDEO_WORKSPACE_RANKING_IDS['gemini-omni-flash'], 'gemini-omni-1.2-flash');
+});
+
+test('Gemini Omni Flash alone does not make Auto look runnable (#22: Auto never picks it)', () => {
+    const options = [{ id: 'auto', label: 'Auto', provider: 'Studio' }, { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni Flash 1.2', provider: 'Google' }];
+    const grouped = groupVideoModels(options, 'auto', env(['gemini']));
+    assert.ok(grouped.selectedUnavailable, 'Auto is shown as unable to run with only Omni available');
+    assert.equal(groupVideoModels(options, 'gemini-omni-1.2-flash', env(['gemini'])).selectedUnavailable, null);
+});
+
 test('MAGI-2 runs on Sand AI or WaveSpeed, honouring a fixed preference', () => {
     assert.equal(resolveVideoModelHost('magi-2', env(['wavespeed'])).host, 'wavespeed');
     assert.equal(resolveVideoModelHost('magi-2', env(['wavespeed'], { magi2Preference: 'sandai' })).available, false);

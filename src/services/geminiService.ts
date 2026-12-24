@@ -10,11 +10,13 @@ import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, R
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
 import { geminiVeoShutdownMessage, isGeminiVeoModel } from '../utils/geminiVeo';
+import { buildGeminiOmniRequest, GEMINI_OMNI_ENDPOINT, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_REPLY_BYTES, geminiOmniPollableId, geminiOmniRateModel, geminiOmniReplyTooLarge, geminiOmniUriTakesKey, readGeminiOmniInteraction, type GeminiOmniAspect, type GeminiOmniImage, type GeminiOmniResolution } from './geminiOmniVideo';
 import { batchDirectorChunks, numberShotList, orderDirectorShots, placeBatchShots, readGeneratedShot, shotListBatches, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
 import type { DirectorSceneChunk, ScriptSceneBlock } from '../utils/directorScenes';
 import { numberedScript, passagesFromLines, SCRIPT_LINES_RULE } from '../utils/scriptPassages';
 import { DIRECTOR_COUNT_RULE, DIRECTOR_COVERAGE_RULE, DIRECTOR_FORMAT_RULES, DIRECTOR_LIGHTING, DIRECTOR_MOVE_RULE, DIRECTOR_NAMES_RULE, DIRECTOR_PROMPT_RULE, DIRECTOR_SHOT_TYPES, DIRECTOR_TEXT_RULE } from '../utils/directorAgent';
 import { trackTask } from './taskCenter';
+import { redactSecrets } from '../utils/rejectionBar';
 import { extractVerdictObject, parseVisualContinuityVerdict, VISUAL_CONTINUITY_SCHEMA, type VisualContinuityVerdict } from '../utils/visualContinuity';
 import { parseTakeComparison, parseVideoReview, TAKE_COMPARISON_SCHEMA, VIDEO_REVIEW_SCHEMA, type ParsedTakeComparison } from '../utils/videoReview';
 import { getGoogleModelProvider } from './googleModelProvider';
@@ -626,6 +628,187 @@ export const generateVideoWithVeo = (
         ? Promise.reject(new Error(geminiVeoShutdownMessage(model)))
         : trackTask({ label: model.includes('fast') ? 'Veo 3.1 Fast' : 'Veo 3.1', kind: 'video', provider: 'gemini', estimatedMs: 150_000, message: 'Generating…' }, (task) =>
         generateVideoWithVeoInner(prompt, (message) => { task.update({ message }); onProgress(message); }, aspectRatio, referenceImage, model));
+
+/** One synchronous Omni request; a 15 s 4K clip can take several minutes. */
+const GEMINI_OMNI_REQUEST_TIMEOUT_MS = 12 * 60_000;
+const GEMINI_OMNI_POLL_INTERVAL_MS = 10_000;
+const GEMINI_OMNI_POLL_LIMIT_MS = 20 * 60_000;
+
+/** Decode base64 video without a per-byte JS loop (Chromium's Uint8Array.fromBase64, else a data: URL). */
+const base64VideoToBlob = async (data: string, mimeType: string): Promise<Blob> => {
+    if (data.length > Math.ceil(GEMINI_OMNI_MAX_REPLY_BYTES * 4 / 3)) throw new Error(`${GEMINI_OMNI_LABEL}: the video is larger than the app reads (512 MB).`);
+    const type = /^video\/[\w.+-]+$/i.test(mimeType) ? mimeType : 'video/mp4';
+    const fromBase64 = (Uint8Array as unknown as { fromBase64?: (value: string) => Uint8Array }).fromBase64;
+    if (fromBase64) return new Blob([fromBase64(data) as BlobPart], { type });
+    return (await fetch(`data:${type};base64,${data.replace(/\s+/g, '')}`)).blob();
+};
+
+/** The key (also URL-encoded) and control characters out of any text shown to the user. */
+const redactOmniText = (text: string, apiKey: string) => {
+    let clean = text;
+    if (apiKey) clean = clean.split(apiKey).join('[key]').split(encodeURIComponent(apiKey)).join('[key]');
+    return redactSecrets(clean).replace(/AIza[\w-]{20,}/g, '[key]').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 300);
+};
+
+/**
+ * Read a body, counting bytes as they arrive: past `cap` the read stops (the Content-Length header
+ * can be missing or wrong, so it is not trusted alone).
+ */
+const readCapped = async (response: Response, cap: number, label: string): Promise<Blob> => {
+    if (geminiOmniReplyTooLarge(response.headers.get('content-length')) || Number(response.headers.get('content-length')) > cap) throw new Error(`${label}: the reply is larger than the app reads.`);
+    if (!response.body) {
+        const blob = await response.blob();
+        if (blob.size > cap) throw new Error(`${label}: the reply is larger than the app reads.`);
+        return blob;
+    }
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        total += value.byteLength;
+        if (total > cap) {
+            await reader.cancel().catch(() => {});
+            throw new Error(`${label}: the reply is larger than the app reads.`);
+        }
+        chunks.push(value);
+    }
+    return new Blob(chunks as BlobPart[]);
+};
+
+const ERROR_BODY_CAP = 64 * 1024;
+
+/** Google's error text for a failed Omni request (at most 64 KB read), without the key or control characters. */
+const geminiOmniHttpError = async (response: Response, apiKey: string, label: string): Promise<string> => {
+    let detail = '';
+    try {
+        const json = JSON.parse(await (await readCapped(response, ERROR_BODY_CAP, label)).text());
+        detail = typeof json?.error?.message === 'string' ? json.error.message : '';
+    } catch { /* not JSON, or too long */ }
+    return `${GEMINI_OMNI_LABEL} request failed (HTTP ${response.status})${detail ? `: ${redactOmniText(detail, apiKey)}` : ''}.`;
+};
+
+/**
+ * fetch and read the body under one timer, so a reply whose body stalls also times out (the
+ * headers alone do not end the wait). No cookies, no redirects (a redirect would carry the key
+ * header to another host, or lead to a local address), and at most 512 MB read.
+ */
+const omniFetch = async (url: string, init: RequestInit, timeoutMs: number, label: string, apiKey: string, cap: number = GEMINI_OMNI_MAX_REPLY_BYTES): Promise<{ body: Blob; type: string }> => {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetch(url, { ...init, credentials: 'omit', redirect: 'error', signal: controller.signal });
+        if (!response.ok) throw new Error(await geminiOmniHttpError(response, apiKey, label));
+        return { body: await readCapped(response, cap, label), type: response.headers.get('content-type') || '' };
+    } catch (error) {
+        if ((error as { name?: string })?.name === 'AbortError') throw new Error(`${label} timed out after ${Math.round(timeoutMs / 60_000)} min`);
+        throw new Error(redactOmniText(error instanceof Error ? error.message : String(error), apiKey));
+    } finally {
+        clearTimeout(timer);
+    }
+};
+
+/** JSON replies (base64 video inside) are parsed as text several times over, so they get half the cap. */
+const OMNI_JSON_REPLY_CAP = GEMINI_OMNI_MAX_REPLY_BYTES / 2;
+
+const omniInteraction = async (url: string, init: RequestInit, timeoutMs: number, label: string, apiKey: string) => {
+    const { body } = await omniFetch(url, init, timeoutMs, label, apiKey, OMNI_JSON_REPLY_CAP);
+    let json: unknown;
+    try {
+        json = JSON.parse(await body.text());
+    } catch {
+        throw new Error(`${label}: Google sent a reply the app cannot read.`);
+    }
+    return readGeminiOmniInteraction(json);
+};
+
+/**
+ * Gemini Omni Flash 1.2 through the Gemini API's Interactions API (#22). Always the Gemini key,
+ * also when other Google models run through Replicate (Replicate does not offer Omni here).
+ * The key goes in the x-goog-api-key header, never in a URL.
+ */
+export const generateVideoWithGeminiOmni = (
+    prompt: string,
+    options: { aspectRatio: GeminiOmniAspect; resolution: GeminiOmniResolution; durationSeconds: number; startFrame?: GeminiOmniImage; endFrame?: GeminiOmniImage },
+    onProgress: (message: string) => void = () => {},
+): Promise<MediaItem> => {
+    // Built first: input that cannot work is refused before a task or a request exists.
+    let body: ReturnType<typeof buildGeminiOmniRequest>;
+    try {
+        body = buildGeminiOmniRequest({ prompt, ...options });
+    } catch (error) {
+        return Promise.reject(error);
+    }
+    return trackTask({ label: GEMINI_OMNI_LABEL, kind: 'video', provider: 'gemini', estimatedMs: 120_000, message: 'Generating…' }, async (task) => {
+        const progress = (message: string) => { task.update({ message }); onProgress(message); };
+        assertProviderOn('gemini'); // Settings → Models
+        const apiKey = getApiKey().trim();
+        // A key with a line break would make fetch fail locally, before anything is sent.
+        if (!apiKey || /[\s]/.test(apiKey)) throw new Error('The Gemini API key in Settings has spaces or line breaks. Paste it again. Nothing was sent.');
+        const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey };
+        progress(`Sending to ${GEMINI_OMNI_LABEL}…`);
+        let reply: ReturnType<typeof readGeminiOmniInteraction>;
+        try {
+            reply = await omniInteraction(GEMINI_OMNI_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) }, GEMINI_OMNI_REQUEST_TIMEOUT_MS, `${GEMINI_OMNI_LABEL} request`, apiKey);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            // An HTTP error means Google refused it; anything else (timeout, dropped connection) may still be billed.
+            throw new Error(/request failed \(HTTP \d+\)/.test(message) ? message : `${message}. Google may still make and bill the video; check your Google AI Studio usage before trying again.`);
+        }
+        // Foreground requests return the video; if Google still reports it running, poll the id the first reply gave.
+        if (reply.state === 'running') {
+            const interactionId = reply.id;
+            if (!geminiOmniPollableId(interactionId)) throw new Error(`${GEMINI_OMNI_LABEL} is still running but Google sent no usable id to follow it. Google may still bill it; check your Google AI Studio usage.`);
+            const started = Date.now();
+            while (reply.state === 'running') {
+                if (Date.now() - started > GEMINI_OMNI_POLL_LIMIT_MS) throw new Error(`${GEMINI_OMNI_LABEL} did not finish in 20 minutes (interaction ${interactionId}). Google may still bill it.`);
+                progress('Google is still making the video…');
+                await new Promise((resolve) => setTimeout(resolve, GEMINI_OMNI_POLL_INTERVAL_MS));
+                try {
+                    reply = await omniInteraction(`${GEMINI_OMNI_ENDPOINT}/${encodeURIComponent(interactionId)}`, { headers: { 'x-goog-api-key': apiKey } }, 5 * 60_000, `${GEMINI_OMNI_LABEL} status`, apiKey);
+                } catch (error) {
+                    // Google already has the job: say so, with its id, so it is not filmed (and paid) twice by accident.
+                    throw new Error(`${error instanceof Error ? error.message : String(error)} Google may still finish and bill interaction ${interactionId}; check your Google AI Studio usage before trying again.`);
+                }
+            }
+        }
+        if (reply.state === 'failed') throw new Error(`${GEMINI_OMNI_LABEL}: ${redactOmniText(reply.message, apiKey)}`);
+        progress('Saving the video…');
+        let blob: Blob;
+        if ('data' in reply.video) {
+            blob = await base64VideoToBlob(reply.video.data, reply.video.mimeType);
+        } else {
+            const uri = reply.video.uri;
+            const download = await omniFetch(uri, geminiOmniUriTakesKey(uri) ? { headers: { 'x-goog-api-key': apiKey } } : {}, 10 * 60_000, `${GEMINI_OMNI_LABEL} download`, apiKey);
+            // Always a video Blob, whatever type the server names.
+            blob = new Blob([download.body], { type: /^video\/[\w.+-]+$/i.test(download.type) ? download.type : 'video/mp4' });
+        }
+        if (blob.size === 0) throw new Error(`${GEMINI_OMNI_LABEL}: Google sent an empty video.`);
+        const videoUrl = URL.createObjectURL(blob);
+        let duration = options.durationSeconds;
+        try {
+            duration = (await getVideoDuration(videoUrl)) || duration;
+        } catch { /* keep the requested length */ }
+        recordUsage({
+            provider: 'gemini',
+            model: geminiOmniRateModel(options.resolution),
+            kind: 'video',
+            // Google bills the requested length.
+            units: options.durationSeconds,
+            unitLabel: 'second',
+            note: `${GEMINI_OMNI_LABEL} video (${options.resolution === '4k' ? '4K' : options.resolution})`,
+        });
+        return {
+            id: `omni-${Date.now()}`,
+            name: `omni_video_${prompt.slice(0, 15)}.mp4`,
+            type: 'video',
+            url: videoUrl,
+            source: 'generated',
+            duration,
+        };
+    });
+};
 
 export const generateImageWithNano = async (
     prompt: string,

@@ -1,6 +1,7 @@
 
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
+import { GEMINI_OMNI_RESOLUTIONS, geminiOmniRateModel, geminiOmniUsdPerSecond } from './services/geminiOmniVideo';
 import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
 import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
@@ -536,6 +537,8 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'gemini-imagen', provider: 'gemini', model: 'imagen-4.0-generate-001', kind: 'image', unitCost: withMargin(0.04), unitLabel: 'image', label: 'Imagen 4' },
     { id: 'gemini-veo-fast', provider: 'gemini', model: 'veo-3.1-fast-generate-preview', kind: 'video', unitCost: withMargin(0.15), unitLabel: 'second', label: 'Veo 3.1 Fast' },
     { id: 'gemini-veo-hq', provider: 'gemini', model: 'veo-3.1-generate-preview', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ' },
+    // Gemini Omni Flash 1.2 (#22): Google bills video output tokens, so the price per second depends on the resolution.
+    ...GEMINI_OMNI_RESOLUTIONS.map((resolution) => ({ id: `gemini-omni-flash-${resolution}`, provider: 'gemini' as const, model: geminiOmniRateModel(resolution), kind: 'video' as const, unitCost: withMargin(geminiOmniUsdPerSecond(resolution)), unitLabel: 'second' as const, label: `Gemini Omni Flash 1.2 (${resolution === '4k' ? '4K' : resolution})` })),
     { id: 'gemini-tts', provider: 'gemini', model: 'gemini-2.5-flash-preview-tts', kind: 'audio', unitCost: withMargin(0.02), unitLabel: 'minute', label: 'Gemini TTS (estimated/min)' },
 
     // xAI

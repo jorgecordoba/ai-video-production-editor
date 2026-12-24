@@ -48,3 +48,17 @@ test('Veo is skipped with its reason when Google models do not run through Repli
   assert.equal(filmingBlocker({ ...base, model: 'veo-3.1-fast-generate-preview', veoUnavailable: false }), null);
   assert.equal(filmingBlocker({ ...base, model: 'kling-v3-pro-i2v-fal', veoUnavailable: true }), null);
 });
+
+test('Gemini Omni Flash (#22): films from text alone, takes an end frame, offers its own options', async () => {
+  const { filmingModelFlags, filmingSettingControls, mergeFilmingSettings } = await import('./filmingShotSettings.ts');
+  assert.equal(filmingBlocker({ ...base, model: 'gemini-omni-1.2-flash', hasStartFrame: false }), null);
+  const flags = filmingModelFlags('gemini-omni-1.2-flash');
+  assert.equal(flags.usesEndFrame, true);
+  assert.equal(flags.usesStartFrame, true);
+  assert.equal(flags.referenceImageLimit, 0, 'no reference images: the Gemini API docs do not say how to mark one');
+  assert.equal(flags.filmsFromEndFrameAlone, false);
+  assert.deepEqual(filmingSettingControls('gemini-omni-1.2-flash').map((control) => control.key), ['geminiOmniAspectRatio', 'geminiOmniResolution']);
+  const merged = mergeFilmingSettings({ videoModel: 'auto', geminiOmniResolution: '720p' } as never, { geminiOmniResolution: '4k' });
+  assert.equal(merged.geminiOmniResolution, '4k');
+  assert.equal(mergeFilmingSettings({ videoModel: 'auto', geminiOmniResolution: '720p' } as never, { geminiOmniResolution: '2k' as never }).geminiOmniResolution, '720p', 'a stale value never overrides');
+});

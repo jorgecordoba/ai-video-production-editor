@@ -24,6 +24,7 @@ import {
   type ShotFilmingReference,
 } from '../../utils/filmingShotReferences';
 import { shownRunwayAspectRatio, shownRunwayResolution } from '../../services/runwayVideoOptions';
+import { GEMINI_OMNI_FLASH_MODEL } from '../../services/geminiOmniVideo';
 import { groupVideoModels, type VideoHostEnv } from '../../utils/videoModelHosts';
 import { useModelTogglesVersion } from '../useModelTogglesVersion';
 
@@ -370,7 +371,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
               note={endFrameOnly ? 'Not sent: this shot films from its end frame alone.' : !flags.isTextOnlyVideoModel && !flags.usesStartFrame && startFrameUrl ? 'References mode: sent as Image 1, not as a keyframe.' : shot.startFrameUrl ? undefined : shot.imageUrl ? 'Storyboard frame' : undefined}
               onSet={(url) => props.onChange({ startFrameUrl: url })} />
             <FrameSlot title="End frame" url={shot.endFrameUrl} libraryImages={props.libraryImages}
-              note={shot.endFrameUrl && !flags.usesEndFrame ? 'This model or mode does not send an end frame.' : undefined}
+              note={shot.endFrameUrl && !flags.usesEndFrame ? 'This model or mode does not send an end frame.'
+                : shot.endFrameUrl && settings.videoModel === GEMINI_OMNI_FLASH_MODEL && !startFrameUrl ? 'Not sent: Gemini Omni Flash takes an end frame only with a start frame.' : undefined}
               onSet={(url) => props.onChange({ endFrameUrl: url })} />
           </div>
           {flags.filmsFromEndFrameAlone && (

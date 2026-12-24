@@ -52,6 +52,7 @@ import {
     refineShotPrompt,
     directScriptLine,
     generateVideoWithVeo,
+    generateVideoWithGeminiOmni,
     analyzeScriptForReferences,
     generateImageWithImagen,
     generateImageWithReferences,
@@ -109,6 +110,7 @@ import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, g
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
+import { GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
@@ -606,6 +608,7 @@ type FilmingVideoModel =
     | 'auto'
     | 'veo-3.1-fast-generate-preview'
     | 'veo-3.1-generate-preview'
+    | 'gemini-omni-1.2-flash'
     | 'seedance-1.5-pro'
     | 'seedance-2.0-fal'
     | 'seedance-2.0-omni-fal'
@@ -1078,6 +1081,7 @@ const FILMING_VIDEO_MODELS: FilmingVideoModel[] = [
     'auto',
     'veo-3.1-fast-generate-preview',
     'veo-3.1-generate-preview',
+    'gemini-omni-1.2-flash',
     'seedance-1.5-pro',
     'seedance-2.0-fal',
     'seedance-2.0-omni-fal',
@@ -1162,6 +1166,7 @@ const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string;
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue (when Google models run through Replicate), Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
     { id: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast', provider: 'Google', icon: logoGemini, goodFor: 'Fast cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
     { id: 'veo-3.1-generate-preview', label: 'Veo 3.1 (High Quality)', provider: 'Google', icon: logoGemini, goodFor: 'Highest quality cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
+    { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni Flash 1.2', provider: 'Google', icon: logoGemini, goodFor: 'Google\'s replacement for Veo, on your Gemini key: text or start frame (+ end frame), 3–15 s (10 s between two frames), native audio, 360p to 4K' },
     { id: 'grok-imagine-video', label: 'Grok Imagine (Text)', provider: 'xAI', icon: logoGrok, goodFor: 'Creative text-to-video generation' },
     { id: 'seedance-1.5-pro', label: 'Seedance 1.5 Pro', provider: 'Bytedance', icon: logoBytedance, goodFor: 'Fluid motion and dance choreography' },
     { id: 'seedance-2.0-fal', label: 'Seedance 2.0 I2V (FAL)', provider: 'FAL', icon: logoBytedance, goodFor: 'Image-to-video with optional end frame and synced audio', badge: '⭐ Recommended' },
@@ -1199,6 +1204,7 @@ const FILMING_MODELS_WITH_OWN_REQUEST = new Set<string>([
     'seedance-2.0-omni-fal', 'seedance-2.5-i2v-fal', 'minimax-h3-reference-fal', 'seedance-2.5-omni-fal', 'seedance-2.5-t2v-fal',
     'pixverse-c1-reference-fal', 'wan-2.2-i2v-fast', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'p-video',
     'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2', 'aurora-fal',
+    'gemini-omni-1.2-flash',
 ]);
 
 const PROJECT_HUB_UI_PREFS_KEY = 'project_hub_ui_prefs_v1';
@@ -4649,6 +4655,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [referenceLoraScale, setReferenceLoraScale] = useState<number>(0.75);
     // Runway defaults for Filming; a shot can override them in its Advanced window.
     const [runwayFilming, setRunwayFilming] = useState<Pick<FilmingModelSettings, 'runwayResolution' | 'runwayImageMode' | 'runwayAudio' | 'runwayAspectRatio' | 'runwayDraft'>>({ runwayResolution: '720p', runwayImageMode: 'keyframes', runwayAudio: true, runwayAspectRatio: '16:9', runwayDraft: false });
+    // Gemini Omni Flash defaults for Filming (#22); a shot can override them in its Advanced window.
+    const [geminiOmniFilming, setGeminiOmniFilming] = useState<{ geminiOmniResolution: GeminiOmniResolution; geminiOmniAspectRatio: GeminiOmniAspect }>({ geminiOmniResolution: '720p', geminiOmniAspectRatio: '16:9' });
     /** The toolbar's Filming settings: every shot's default (see utils/filmingShotSettings). */
     const globalFilmingSettings: FilmingModelSettings = {
         videoModel, durationSeconds: videoDurationSeconds,
@@ -4657,6 +4665,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingBindConceptElements, klingUseReferenceVideoForO3,
         veoElementsText, veoBindConceptElements,
         ...runwayFilming,
+        ...geminiOmniFilming,
     };
     const resolveShotFilmingSettings = (shot: ShotPrompt): FilmingModelSettings => mergeFilmingSettings(globalFilmingSettings, shot.filmingOverride);
     /** Shot whose Filming → Advanced window is open. */
@@ -4730,6 +4739,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return estimate?.credits ?? null;
     };
     const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): string | null => {
+        if (model === GEMINI_OMNI_FLASH_MODEL) {
+            const resolution = geminiOmniResolutionOrDefault(filming.geminiOmniResolution);
+            return `about US$ ${(geminiOmniUsdPerSecond(resolution) * seconds).toFixed(2)} on your Gemini key (${seconds} s at ${resolution === '4k' ? '4K' : resolution}, Google's list price)`;
+        }
         const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
         return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
     };
@@ -7344,6 +7357,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (model === 'ltx-2.3-fast' || model === 'ltx-2.3-pro') return settings.ltxAspectRatio;
         if (model === 'p-video') return settings.pVideoAspectRatio;
         if (isRunwayVideoModel(model)) return shownRunwayAspectRatio(model, settings.runwayAspectRatio);
+        if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniAspectOrDefault(settings.geminiOmniAspectRatio);
         return undefined;
     };
     const buildFilmingAspectRatioGuidance = (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
@@ -7417,7 +7431,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             description: [shot.description, shot.continuityRefinedPrompt].filter(Boolean).join('\n'),
             framePrompt: shot.prompt?.trim() || undefined,
             modelLabel: videoModel,
-            durationSeconds: resolveVideoDurationSeconds(videoModel, Number(videoDurationSeconds) || 5),
+            durationSeconds: shotFilmingDurationSeconds(shot, settings, Number(videoDurationSeconds) || 5),
             aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
             mode: usesReferences ? 'reference-to-video' : shot.imageUrl ? 'image-to-video' : 'text-to-video',
             // The same ordered list the request and the REFERENCE IMAGES line use (#65): with the start
@@ -14126,6 +14140,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             case 'veo-3.1-generate-preview':
             case 'seedance-1.5-pro':
                 return { supported: false, options: [5], fallback: 5 };
+            case 'gemini-omni-1.2-flash':
+                // Up to 15 s; the request drops to 10 s when the shot sends an end frame.
+                return { supported: true, options: geminiOmniDurationOptions(false), fallback: GEMINI_OMNI_DEFAULT_DURATION };
             case 'seedance-2.0-fal':
             case 'seedance-2.0-omni-fal':
                 return { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 10 };
@@ -14148,6 +14165,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return config.options.reduce((closest, value) => (
             Math.abs(value - requested) < Math.abs(closest - requested) ? value : closest
         ), config.options[0]);
+    };
+
+    /**
+     * The length a shot's take runs: the model's nearest duration, and for Gemini Omni Flash at most
+     * 10 s between a start and an end frame (#22). The review, the batch summary, the take record and
+     * the request all use this.
+     */
+    const shotFilmingDurationSeconds = (shot: ShotPrompt, settings: FilmingModelSettings, requested: number) => {
+        const model = settings.videoModel as FilmingVideoModel;
+        const seconds = resolveVideoDurationSeconds(model, requested);
+        return model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniDuration(seconds, shotSendsEndFrame(shot, settings)) : seconds;
     };
 
     const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: FilmingModelSettings = globalFilmingSettings) => {
@@ -14223,6 +14251,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const shotSendsEndFrame = (shot: ShotPrompt, settings: FilmingModelSettings) => {
         if (!shot.endFrameUrl) return false;
         const model = settings.videoModel;
+        // Gemini Omni Flash takes an end frame only beside a start frame (#22): without one it is not sent, shown or described.
+        if (model === GEMINI_OMNI_FLASH_MODEL && !resolveShotStartFrameUrl(shot)) return false;
         // Catalog models take an end frame only when they have an end-image field (not Hailuo 2.3).
         const catalogOnly = (isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model)) && !FILMING_MODELS_WITH_OWN_REQUEST.has(model) && !model.startsWith('veo-')
             && Boolean((getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null))?.endField);
@@ -14290,7 +14320,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             kind: 'video',
             aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
             hasReferences: Boolean(resolveShotStartFrameUrl(shot)),
-            durationSeconds: resolveVideoDurationSeconds(settings.videoModel as FilmingVideoModel, Number(settings.durationSeconds) || 5),
+            durationSeconds: shotFilmingDurationSeconds(shot, settings, Number(settings.durationSeconds) || 5),
         });
         return { prompt, structuredPrompt };
     };
@@ -14604,7 +14634,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         {
             const modelEnv = liveVideoHostEnv();
             if (videoModel === 'auto') {
-                autoVideoModelPool(withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()), modelEnv, AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[]);
+                autoVideoModelPool(withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto' && id !== GEMINI_OMNI_FLASH_MODEL), getGoogleModelProvider()), modelEnv, AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[]);
             } else {
                 // Seedance 2.5 Omni with video/audio references always runs on fal (BytePlus takes those only as
                 // hosted URLs); the references are known only later, so the fal route also passes here and
@@ -14629,7 +14659,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // A references-only burst has no start frame: the reference images carry the scene.
         const referenceImageUrl = resolveShotStartFrameUrl(shot);
         const burstFromReferences = !referenceImageUrl && burstReferences.length > 0;
-        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || (isRunwayVideoModel(videoModel) && filmsFromReferencesAlone));
+        const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || videoModel === GEMINI_OMNI_FLASH_MODEL || (isRunwayVideoModel(videoModel) && filmsFromReferencesAlone));
         if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) && !filmsFromReferencesAlone) {
             const message = `Burst Frame for shot ${shot.shot} has no start frame: pick a model that films from references (Seedance 2.5 Omni, MiniMax H3 Reference, PixVerse C1 Reference).`;
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, analysisNotes: [...(s.analysisNotes || []).filter((note) => !note.startsWith('Burst Frame')), message] } : s));
@@ -14683,7 +14713,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const klingBindings = isKlingFalVideoModel
                 ? await buildKlingBindingsForShot(shot, filming)
                 : { referenceImages: undefined, elements: undefined };
-            const normalizedDurationSeconds = resolveVideoDurationSeconds(videoModel, burstPrompt ? 5 : Number(videoDurationSeconds) || 5);
+            const normalizedDurationSeconds = shotFilmingDurationSeconds(shot, filming, burstPrompt ? 5 : Number(videoDurationSeconds) || 5);
             const klingNegative = klingNegativePrompt.trim();
             const normalizedKlingCfg = Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5;
             const veoElementsHint = videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, filming) : '';
@@ -14766,6 +14796,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             );
             const referencePayload = referenceImageUrl ? await getBase64FromUrl(referenceImageUrl) : undefined;
             const endFramePayload = shot.endFrameUrl ? await getBase64FromUrl(shot.endFrameUrl) : undefined;
+            // The length the chosen model really makes (Auto may pick Gemini Omni Flash: at most 10 s between two frames, #22).
+            const secondsFor = (model: string) => (model === GEMINI_OMNI_FLASH_MODEL
+                ? geminiOmniDuration(normalizedDurationSeconds, Boolean(referencePayload) && shotSendsEndFrame(shot, { ...filming, videoModel: model }))
+                : normalizedDurationSeconds);
             // Only the project's own files, data/blob audio or a public https link: never any other file on this computer.
             const voiceoverPayload = !burstPrompt && shot.voiceoverUrl
                 && (isOfferableLibraryAudioUrl(shot.voiceoverUrl, 'recent', projectPath) || isPublicHttpsUrl(shot.voiceoverUrl))
@@ -14817,7 +14851,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const resolveActiveVideoModel = (candidatePrompt: string): FilmingVideoModel => {
                 if (videoModel !== 'auto') return videoModel;
                 const autoPool = autoVideoModelPool(
-                    withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto'), getGoogleModelProvider()),
+                    // Auto never picks Gemini Omni Flash (#22): it runs only when chosen.
+                    withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto' && id !== GEMINI_OMNI_FLASH_MODEL), getGoogleModelProvider()),
                     liveVideoHostEnv(),
                     AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[],
                     resolvedMotionReferenceUrl ? [] : ['kling-v2.6-motion-control'],
@@ -14895,7 +14930,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     requestedModel: videoModel,
                     model: activeForReview,
                     modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === activeForReview)?.label || activeForReview,
-                    durationSeconds: normalizedDurationSeconds,
+                    durationSeconds: secondsFor(activeForReview),
                     prompt: finalTextFor(activeForReview, firstPassPrompt),
                     // Unticking a reference rewrites the REFERENCE IMAGES line the same way the render does.
                     promptFor: (excludedUrls) => {
@@ -14920,8 +14955,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     motionReferences: sentMotionReferencesFor(activeForReview),
                     boundElements: [],
                     extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
-                    costPerTake: filmingCostLabel(activeForReview, filming, normalizedDurationSeconds, runwayImageCount(reviewImages), Boolean(burstPrompt)),
-                    costFor: (excludedUrls) => filmingCostLabel(activeForReview, filming, normalizedDurationSeconds, runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt)),
+                    costPerTake: filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt)),
+                    costFor: (excludedUrls) => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt)),
                     notes: [
                         ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
                         ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
@@ -14978,7 +15013,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     at: new Date().toISOString(),
                     model: activeVideoModel,
                     modelLabel: FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === activeVideoModel)?.label || activeVideoModel,
-                    durationSeconds: normalizedDurationSeconds,
+                    durationSeconds: secondsFor(activeVideoModel),
                     prompt: sentText,
                     basePrompt: burstPrompt ? '' : pass === 1 ? userBasePrompt : stripContinuityAnchorClauses(bodyFor(modelPrompt, labelledImages)),
                     pass,
@@ -15084,6 +15119,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         elements: resolvedKlingBindings.elements,
                         referenceImages: resolvedKlingBindings.referenceImages,
                     });
+                }
+                if (activeVideoModel === GEMINI_OMNI_FLASH_MODEL) {
+                    // A start frame when the shot has one; its end frame only beside it (the Gemini API takes no end frame alone).
+                    const omniEnd = referencePayload && shotSendsEndFrame(shot, filming) ? endFramePayload : undefined;
+                    return generateVideoWithGeminiOmni(sentText, {
+                        aspectRatio: geminiOmniAspectOrDefault(filming.geminiOmniAspectRatio),
+                        resolution: geminiOmniResolutionOrDefault(filming.geminiOmniResolution),
+                        durationSeconds: secondsFor(activeVideoModel),
+                        startFrame: referencePayload,
+                        endFrame: omniEnd,
+                    }, (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`));
                 }
                 if (activeVideoModel.startsWith('veo-')) {
                     return generateVideoWithVeo(
@@ -16036,7 +16082,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const model = filming.videoModel as FilmingVideoModel;
                 // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
                 const burst = Boolean(shot.burstFrame?.prompt?.trim());
-                const seconds = resolveVideoDurationSeconds(model, burst ? 5 : Number(filming.durationSeconds) || 5);
+                const seconds = shotFilmingDurationSeconds(shot, filming, burst ? 5 : Number(filming.durationSeconds) || 5);
                 // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
                 const imageCount = isRunwayVideoModel(model)
                     ? runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
@@ -16050,6 +16096,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
                     durationSeconds: seconds,
                     credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
+                    usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
                 };
             });
             const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
@@ -22492,6 +22539,27 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 })}
                                             </div>
                                         )}
+                                        {videoModel === GEMINI_OMNI_FLASH_MODEL && (
+                                            <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2" data-testid="filming-gemini-omni-options">
+                                                <span className="text-[10px] uppercase tracking-wider text-gray-400">Omni Flash</span>
+                                                {filmingSettingControls(videoModel).map((control) => {
+                                                    if (control.type !== 'select') return null;
+                                                    const key = control.key as keyof typeof geminiOmniFilming;
+                                                    return (
+                                                        <select
+                                                            key={key}
+                                                            title={control.label}
+                                                            aria-label={control.label}
+                                                            value={String(geminiOmniFilming[key])}
+                                                            onChange={(e) => setGeminiOmniFilming((prev) => ({ ...prev, [key]: e.target.value }))}
+                                                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                                                        >
+                                                            {control.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                                                        </select>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
                                         {videoModel === 'p-video' && (
                                             <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                                                 <span className="text-[10px] uppercase tracking-wider text-gray-400">P-Video</span>
@@ -22696,7 +22764,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     || (videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)
                                                 ) && !shot.motionReferenceUrl && !hasImplicitMotionRef;
                                                 const supportsFrameGuides = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
-                                                const baseFrameReady = supportsFrameGuides && !filmsFromReferences ? Boolean(storyboardReference) || shotFilmsFromEndFrameOnly(shot, shotFilming) : true;
+                                                const baseFrameReady = supportsFrameGuides && !filmsFromReferences && videoModel !== GEMINI_OMNI_FLASH_MODEL ? Boolean(storyboardReference) || shotFilmsFromEndFrameOnly(shot, shotFilming) : true;
                                                 const audioReady = !requiresShotAudio || Boolean(shot.voiceoverUrl);
                                                 const isReadyToFilm = baseFrameReady && !needsMotionRef && audioReady;
                                                 const supportsStoryboardMultiFramePanel = (videoModel === 'kling-o3-pro-fal' || videoModel === 'kling-v3-pro-i2v-fal' || isSeedanceStoryboardPanelModel) && supportsFrameGuides;
@@ -23430,7 +23498,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 ];
                                                 const startFrame = resolveShotStartFrameUrl(advancedShot);
                                                 const canFilmAdvanced = canGenerateFilming
-                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || advancedSettings.videoModel === GEMINI_OMNI_FLASH_MODEL || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
                                                     && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl))
                                                     // The same blockers as the card and Film all (a motion-control model without its reference video, #27).
                                                     && !shotFilmingBlocker(advancedShot);

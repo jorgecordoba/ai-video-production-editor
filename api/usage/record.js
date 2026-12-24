@@ -66,6 +66,11 @@ const MODEL_PROVIDER_RATES = {
   'gemini:imagen-4.0-generate-001:image': { unitCost: 0.04 },
   'gemini:veo-3.1-fast-generate-preview:video': { unitCost: 0.15 },
   'gemini:veo-3.1-generate-preview:video': { unitCost: 0.4 },
+  // Gemini Omni Flash 1.2 (#22): video output tokens at US$ 12/M, so per second by resolution.
+  'gemini:gemini-omni-1.2-flash:360p:video': { unitCost: 0.023172 },
+  'gemini:gemini-omni-1.2-flash:720p:video': { unitCost: 0.069504 },
+  'gemini:gemini-omni-1.2-flash:1080p:video': { unitCost: 0.104256 },
+  'gemini:gemini-omni-1.2-flash:4k:video': { unitCost: 0.208512 },
   'gemini:gemini-2.5-flash-preview-tts:audio': { unitCost: 0.02 }, // per generated minute estimate.
 
   // xAI
