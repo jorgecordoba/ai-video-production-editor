@@ -7400,7 +7400,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const who = entry.voiceCharacterId ? references.find((ref) => ref.id === entry.voiceCharacterId)?.name : undefined;
             // Every line said in that shot, not only one voice (#67).
             const said = shotDialogue(entry, who, { maxLines: 6, maxChars: 160 }).map((turn) => `${turn.speaker ? `${turn.speaker}: ` : ''}"${turn.line}"`).join(' ');
-            return `${entry.shot === shot.shot ? '▶ ' : ''}${entry.shotLabel || `Shot ${entry.shot}`}: ${(entry.description || entry.prompt || '').trim()}${said ? ` — ${said}` : ''}`;
+            // The shot's own text as project material: one line, no control or format characters, no markup, capped (#69).
+            const plainText = (value: unknown, max: number) => Array.from((typeof value === 'string' ? value.slice(0, max * 2) : '')
+                .replace(/\p{Cf}/gu, '').replace(/[\p{Cc}\u2028\u2029<>]/gu, ' ').replace(/"/g, '”').replace(/\s+/g, ' ').trim()).slice(0, max).join('').trimEnd();
+            return `${entry.shot === shot.shot ? '▶ ' : ''}${plainText(entry.shotLabel, 40) || `Shot ${Number.isFinite(entry.shot) ? entry.shot : '?'}`}: ${plainText(entry.description, 400) || plainText(entry.prompt, 400)}${said ? ` — ${said}` : ''}`;
         };
         const ordered = screenOrder(shotPrompts);
         const sameScene = ordered.filter((entry) => (shot.sceneNumber !== undefined && entry.sceneNumber === shot.sceneNumber)

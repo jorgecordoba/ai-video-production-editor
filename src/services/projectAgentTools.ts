@@ -1443,6 +1443,8 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
             hasDialogue: hasShotDialogue(shot),
             // A script line left out of the prompt is reported (#68).
             dialogueLines: spokenTexts(shot),
+            // Line numbers only: the script's words are not echoed back to the agent (#69).
+            lineNumbersOnly: true,
             characters: shot.characters?.length,
             durationSeconds: context?.durationSeconds,
             isFight: /\b(fight|punch|kick|strike|brawl|duel|kampf|schlägt)\b/i.test(`${shot.description} ${shot.prompt}`),

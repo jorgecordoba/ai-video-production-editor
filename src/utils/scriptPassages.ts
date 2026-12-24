@@ -170,24 +170,35 @@ export const shotDialogue = (
         said.push(flatText(entry.line) || entry.line);
         bySpeaker.set(entry.speaker, said);
     }
+    // A fixed budget of characters compared (#69): a crafted project cannot make this slow. Past it, the
+    // text counts as the user's own and is said too (at worst a line is repeated, nothing is lost).
+    let budget = 400000;
     const runs = new Set<string>();
     for (const said of bySpeaker.values()) {
-        said.forEach((_, start) => {
+        for (let start = 0; start < said.length && budget > 0; start += 1) {
             let run = '';
-            for (let at = start; at < said.length && run.length < target.length; at += 1) {
+            for (let at = start; at < said.length && run.length < target.length && budget > 0; at += 1) {
                 run = run ? `${run} ${said[at]}` : said[at];
-                if (run.length <= target.length) runs.add(run);
+                budget -= target.length;
+                // Only runs found somewhere in the text are kept (word boundaries are checked below);
+                // a longer run cannot be found where this one is not.
+                if (run.length > target.length || !target.includes(run)) break;
+                runs.add(run);
             }
-        });
+        }
     }
     const reached = new Set<number>([0]);
     const queue = [0];
     let isScript = false;
-    while (queue.length && !isScript) {
+    while (queue.length && !isScript && budget > 0) {
         const from = queue.shift()!;
         for (const run of runs) {
             const end = from + run.length;
-            if (!target.startsWith(run, from) || (end < target.length && target[end] !== ' ')) continue;
+            // Cheap checks first; a comparison costs the run's length.
+            if (end > target.length || (end < target.length && (target[end] !== ' ' || reached.has(end + 1)))) continue;
+            budget -= run.length;
+            if (budget <= 0) break;
+            if (!target.startsWith(run, from)) continue;
             if (end >= target.length) { isScript = true; break; }
             if (!reached.has(end + 1)) { reached.add(end + 1); queue.push(end + 1); }
         }
@@ -220,11 +231,13 @@ export const spokenTexts = (shot: Pick<ShotPrompt, 'scriptPassages' | 'voiceover
         // As the request prints it, with room for an off-screen mark.
         used += speaker.length + Math.min(line.length, 800) + 40;
         if (used > 8000) break;
-        if (line.length <= 800) lines.push(line);
+        // A line the request cuts cannot be asked for, but keeps its place so line numbers stay right.
+        lines.push(line.length <= 800 ? line : '');
     }
     // A voiceover-only shot: its text is the line to say (with script lines, shotDialogue decides).
     const own = typeof shot.voiceoverText === 'string' ? shot.voiceoverText.slice(0, 2000).replace(/\p{Cf}/gu, '').replace(/[\p{Cc}<>]/gu, ' ').replace(/\s+/g, ' ').trim() : '';
     return lines.length === 0 && used === 0 && own && own.length <= 800 ? [own] : lines;
+    // (Empty entries are skipped by the hint; they only hold the numbering.)
 };
 
 /** Short fingerprint of a text. */

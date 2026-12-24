@@ -69,7 +69,11 @@ const findAll = (text: string, pattern: RegExp) => Array.from(new Set((text.matc
 /** Checks a written shot prompt against the skill rules. Empty array = clean. */
 export const lintShotVideoPrompt = (
   prompt: string,
-  context?: { hasDialogue?: boolean; characters?: number; isFight?: boolean; durationSeconds?: number; dialogueLines?: string[] },
+  context?: {
+    hasDialogue?: boolean; characters?: number; isFight?: boolean; durationSeconds?: number; dialogueLines?: string[];
+    /** Name missing lines by number, not by their words (agents: script text stays out of tool results, #69). */
+    lineNumbersOnly?: boolean;
+  },
 ): ShotPromptIssue[] => {
   const text = (prompt || '').slice(0, 40000);
   const issues: ShotPromptIssue[] = [];
@@ -116,9 +120,9 @@ export const lintShotVideoPrompt = (
     const rows = block.split('\n').map((row) => quotesOf(row).join(' ')).filter(Boolean);
     // \u0001 is no word character: a line's words cannot run from one row into the next.
     let said = (rows.length ? rows.map(flat) : [flat(block)]).join('\u0001');
-    const missing = context.dialogueLines.slice(0, 60)
-      .map((line) => (typeof line === 'string' ? line.slice(0, 2000) : ''))
-      .filter((line) => {
+    const numbered = context.dialogueLines.slice(0, 60)
+      .map((line, index) => ({ line: typeof line === 'string' ? line.slice(0, 2000) : '', number: index + 1 }))
+      .filter(({ line }) => {
         const words = flat(line);
         if (!words.trim()) return false;
         const at = said.indexOf(words);
@@ -127,8 +131,12 @@ export const lintShotVideoPrompt = (
         said = `${said.slice(0, at)} ${said.slice(at + words.length - 1)}`;
         return false;
       });
-    if (missing.length) {
-      // Shown and returned to agents as a quoted excerpt: no control or format characters, no quotes, no mark stacks.
+    const missing = numbered.map((entry) => entry.line);
+    if (missing.length && context.lineNumbersOnly) {
+      const numbers = numbered.map((entry) => entry.number);
+      push('dialogue', 'high', `Spoken script line${numbers.length === 1 ? '' : 's'} ${numbers.join(', ')} of this shot (counted in script order among its spoken lines) ${numbers.length === 1 ? 'is' : 'are'} not in the prompt's DIALOGUE block. Regenerate, or add ${numbers.length === 1 ? 'it' : 'them'}.`);
+    } else if (missing.length) {
+      // Shown on screen as a quoted excerpt: no control or format characters, no quotes, no mark stacks.
       const first = Array.from(unparen(missing[0]).normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\p{M}{2,}/gu, '').replace(/["“”]/g, '’').replace(/\s+/g, ' ').trim());
       push('dialogue', 'high', `${missing.length} script line${missing.length === 1 ? ' is' : 's are'} not in the prompt (e.g. "${first.length > 60 ? `${first.slice(0, 57).join('')}…` : first.join('')}"). Regenerate, or add them.`);
     }

@@ -260,3 +260,25 @@ test('shotDialogue: a merged shot\'s joined voiceover texts are the script\'s (#
     assert.equal(shotDialogue({ scriptPassages: merged, voiceoverText: 'You came back. I had to.' }).length, 2);
     assert.equal(shotDialogue({ scriptPassages: merged, voiceoverText: 'You came back. I had to. Later.' }).length, 3);
 });
+
+test('shotDialogue: the voiceover check has a fixed budget on crafted input (#69)', async () => {
+    const { shotDialogue } = await import('./scriptPassages.ts');
+    const started = Date.now();
+    const crafted = { scriptPassages: Array.from({ length: 60 }, () => ({ text: 'a', speaker: 'IVO' })), voiceoverText: `${'a '.repeat(2499)}b` };
+    for (let index = 0; index < 23; index += 1) shotDialogue(crafted);
+    assert.ok(Date.now() - started < 500, `took ${Date.now() - started} ms`);
+    // Ordinary texts are still recognised.
+    const turns = [{ text: 'Hola.', speaker: 'IVO' }, { text: 'Entra.', speaker: 'NOLAN' }, { text: 'Gracias.', speaker: 'IVO' }];
+    assert.equal(shotDialogue({ scriptPassages: turns, voiceoverText: 'Hola. Gracias.' }).length, 3);
+});
+
+test('shotDialogue: long crafted runs stay within the character budget (#69 security review)', async () => {
+    const { shotDialogue } = await import('./scriptPassages.ts');
+    const crafted = {
+        scriptPassages: [{ text: 'é', speaker: 'A' }, ...Array.from({ length: 59 }, (_, index) => ({ text: `${'é '.repeat(1200 + index)}é`, speaker: 'B' }))],
+        voiceoverText: `${'é '.repeat(2499)}x`,
+    };
+    const started = Date.now();
+    for (let index = 0; index < 24; index += 1) shotDialogue(crafted);
+    assert.ok(Date.now() - started < 500, `took ${Date.now() - started} ms`);
+});
