@@ -110,7 +110,7 @@ import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, g
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
-import { GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
@@ -4687,7 +4687,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
     const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
-    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; lines: string[]; note?: string }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
     // Reviews open one at a time (a second Film click waits for the first panel), each with its own
     // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
     // also before the panel opened, cancels it so the shot is not left locked.
@@ -4723,7 +4723,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         { approved: false },
         () => setFilmingReview(null),
     );
-    const askFilmingBatchReview = (summary: { headline: string; cost: string; lines: string[]; note?: string }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
+    const askFilmingBatchReview = (summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
         (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle, variant }),
         false,
         () => setFilmingBatchReview(null),
@@ -14615,7 +14615,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
      * review: a user click on Film/Re-Film: the review panel opens before the paid render unless
      * "don't ask again" is set for the project. Batches and agents do not open it.
      */
-    const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean } = {}): Promise<boolean> => {
+    const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean; omniWarningSeen?: boolean } = {}): Promise<boolean> => {
         const shot = shotPrompts.find(s => s.shot === shotNumber);
         if (!shot) return false;
         // Re-Film, a double click or an agent while the shot is filmed would pay a second render (review 6, M2).
@@ -14913,7 +14913,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // fixes the model: Auto does not pick again from an edited text or fewer references.
             let exactPromptOverride: string | null = null;
             let approvedModel: FilmingVideoModel | null = null;
-            const reviewRequested = Boolean(opts.review) && !skipFilmingReview;
+            // Gemini Omni Flash takes no audio (#70): a shot that expects its own audio or lip-sync opens the
+            // review even when it is turned off; without a review (agents, Film all) it is not sent unless the batch review showed it.
+            const omniAudio = videoModel === GEMINI_OMNI_FLASH_MODEL ? attachedAudioNames(shot) : [];
+            const omniWarningFor = (text: string) => (videoModel === GEMINI_OMNI_FLASH_MODEL ? geminiOmniAudioWarning({ attached: omniAudio, prompt: text }) : null);
+            const omniWarning = omniWarningFor(finalTextFor(videoModel, firstPassPrompt));
+            const reviewRequested = Boolean(opts.review) && (!skipFilmingReview || Boolean(omniWarning));
+            const unseenWarning = geminiOmniUnseenWarning(omniWarning, reviewRequested || Boolean(opts.omniWarningSeen));
+            if (unseenWarning) throw new Error(unseenWarning);
             if (reviewRequested) {
                 const activeForReview = resolveActiveVideoModel(decorateShotPromptForModel(videoModel, firstPassPrompt, { images: labelledImages }));
                 const reviewImages = sentImagesFor(activeForReview);
@@ -14952,6 +14959,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         return (shot.filmingAudioReferences || []).filter((clip) => clip.enabled !== false)
                             .map((clip) => ({ url: clip.url, label: clip.label, length: formatClipLength(clip.durationSecs), notSent: plan.notSent[clip.id] }));
                     })(),
+                    warningFor: omniWarningFor,
                     motionReferences: sentMotionReferencesFor(activeForReview),
                     boundElements: [],
                     extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
@@ -15008,6 +15016,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, labelledImages), { images: labelledImages, audio: sentAudioFor(videoModel).sent, onScreen: onScreenIn(shot) });
                 const activeVideoModel = approvedModel ?? resolveActiveVideoModel(decorated);
                 const sentText = exactPromptOverride ?? finalTextFor(activeVideoModel, modelPrompt);
+                // A continuity pass can bring lip-sync into the text: not paid for unless this shot's warning was
+                // already seen (it is checked above) or the text is the one approved in the review (#70).
+                const newOmniWarning = geminiOmniUnseenWarning(omniWarningFor(sentText), Boolean(omniWarning) || Boolean(exactPromptOverride));
+                if (newOmniWarning) throw new Error(newOmniWarning);
                 const video = await renderVideoAttempt(modelPrompt, decorated, activeVideoModel, sentText);
                 sentByVideoUrl.set(video.url, filmingTakeRecord({
                     at: new Date().toISOString(),
@@ -16076,7 +16088,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             return { generatedCount: 0, error: message };
         }
         if (skippedNote) pushUiStatus(skippedNote.trim());
-        if (opts.review && !skipFilmingReview) {
+        // Shots on Gemini Omni Flash that expect their own audio or lip-sync (#70) are named in the batch review.
+        const omniShots = readyShots.filter((shot) => resolveShotFilmingSettings(shot).videoModel === GEMINI_OMNI_FLASH_MODEL);
+        const omniWarnings = geminiOmniBatchAudioWarnings(omniShots.map((shot) => ({ label: formatShotLabel(shot), shot })));
+        const omniWarningsSeen = new Set<number>();
+        if (opts.review && (!skipFilmingReview || omniWarnings.length > 0)) {
             const lines = readyShots.map((shot) => {
                 const filming = resolveShotFilmingSettings(shot);
                 const model = filming.videoModel as FilmingVideoModel;
@@ -16100,12 +16116,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 };
             });
             const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
-            const summary = filmingBatchSummary(lines, extraPasses);
+            const summary = {
+                ...filmingBatchSummary(lines, extraPasses),
+                warnings: omniWarnings,
+            };
             if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Context memory may add reference images at film time (Runway models that bill per image cost more then).';
             if (!await askFilmingBatchReview(summary)) {
                 pushUiStatus('Filming cancelled, no video was rendered.');
                 return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };
             }
+            omniShots.filter((shot) => geminiOmniShotAudioWarning(shot)).forEach((shot) => omniWarningsSeen.add(shot.shot));
             // While the summary was open a shot may have been filmed or started: it is not filmed again.
             const stillReady = shotsStillReady(readyShots, latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber))
                 .filter((shot) => !hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shot.shot) ?? shot));
@@ -16124,7 +16144,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             ({ generatedCount, failures } = await runFilmBatch(readyShots, async (shot) => {
                 const [stillReady] = shotsStillReady([shot], latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber));
                 if (!stillReady) throw new Error('filmed or being filmed elsewhere while the batch ran; not filmed again.');
-                return handleGenerateShotVideo(shot.shot);
+                return handleGenerateShotVideo(shot.shot, { omniWarningSeen: omniWarningsSeen.has(shot.shot) });
             }, formatShotLabel,
                 (shot, e) => console.error(`Filming shot ${shot.shot} failed`, e)));
         } finally {

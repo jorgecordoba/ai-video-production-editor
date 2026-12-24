@@ -54,11 +54,14 @@ export const FilmingReviewPanel: React.FC<{
   const setPrompt = (text: string | null) => setTyped(text);
   const [dontAskAgain, setDontAskAgain] = useState(false);
   const filmButton = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => { filmButton.current?.focus(); }, []);
+  const cancelButton = useRef<HTMLButtonElement | null>(null);
   useEscape(() => onDecide({ approved: false }));
   const edited = typed !== null && typed.trim() !== baseline.trim();
   const empty = prompt.trim().length === 0;
   const problem = !empty && request.problemFor ? request.problemFor(excluded, prompt) : null;
+  const warning = request.warningFor?.(prompt) || null;
+  // With a warning, Enter must not pay: Cancel has the focus.
+  useEffect(() => { (warning ? cancelButton : filmButton).current?.focus(); }, []);
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
@@ -79,7 +82,7 @@ export const FilmingReviewPanel: React.FC<{
             <input type="checkbox" checked={dontAskAgain} data-testid="filming-review.dont-ask" onChange={(event) => setDontAskAgain(event.target.checked)} />
             Don't ask again for this project
           </label>
-          <button type="button" className="app-button app-secondary" data-testid="filming-review.cancel" onClick={() => onDecide({ approved: false })}>Cancel</button>
+          <button ref={cancelButton} type="button" className="app-button app-secondary" data-testid="filming-review.cancel" onClick={() => onDecide({ approved: false })}>Cancel</button>
           <button ref={filmButton} type="button" className="app-button app-primary" data-testid="filming-review.film" disabled={empty || Boolean(problem)}
             title={empty ? 'The text is empty: type a prompt or undo your edits' : problem || undefined}
             onClick={() => onDecide({ approved: true, prompt, excludedUrls: excluded, dontAskAgain, edited })}>
@@ -88,6 +91,7 @@ export const FilmingReviewPanel: React.FC<{
         </>
       )}
     >
+      {warning && <div role="alert" className="rounded border border-amber-400/60 p-2 text-xs font-semibold text-amber-300" data-testid="filming-review.warning">{warning}</div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div><div className={LABEL}>Model</div><div data-testid="filming-review.model">{request.modelLabel}{request.requestedModel === 'auto' ? ' (picked by Auto)' : ''}</div></div>
         {isImage
@@ -190,7 +194,7 @@ export const FilmingReviewPanel: React.FC<{
 
 /** "Film all": one confirmation for the whole batch. */
 export const FilmingBatchReviewPanel: React.FC<{
-  summary: { headline: string; cost: string; lines: string[]; note?: string };
+  summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] };
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
@@ -203,12 +207,13 @@ export const FilmingBatchReviewPanel: React.FC<{
       testId={isImage ? 'image-batch-review' : 'filming-batch-review'}
       footer={(
         <>
-          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)}>Cancel</button>
-          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus>{isImage ? 'Generate all' : 'Film all'}</button>
+          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={Boolean(summary.warnings?.length)}>Cancel</button>
+          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!summary.warnings?.length}>{isImage ? 'Generate all' : 'Film all'}</button>
         </>
       )}
     >
       <div className="text-sm text-white">{summary.headline}</div>
+      {summary.warnings?.map((warning) => <div key={warning} role="alert" className="rounded border border-amber-400/60 p-2 text-xs font-semibold text-amber-300" data-testid="filming-batch-review.warning">{warning}</div>)}
       <div className="text-[11px] text-gray-300" data-testid="filming-batch-review.cost">{summary.cost}</div>
       <ul className="space-y-0.5 font-mono text-[11px] text-gray-300">
         {summary.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}

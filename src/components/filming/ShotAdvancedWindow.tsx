@@ -24,7 +24,7 @@ import {
   type ShotFilmingReference,
 } from '../../utils/filmingShotReferences';
 import { shownRunwayAspectRatio, shownRunwayResolution } from '../../services/runwayVideoOptions';
-import { GEMINI_OMNI_FLASH_MODEL } from '../../services/geminiOmniVideo';
+import { GEMINI_OMNI_FLASH_MODEL, geminiOmniShotAudioWarning } from '../../services/geminiOmniVideo';
 import { groupVideoModels, type VideoHostEnv } from '../../utils/videoModelHosts';
 import { useModelTogglesVersion } from '../useModelTogglesVersion';
 
@@ -183,6 +183,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
   const { shot, globalSettings } = props;
   const settings = mergeFilmingSettings(globalSettings, shot.filmingOverride);
   const flags = filmingModelFlags(settings.videoModel, settings);
+  const omniAudioWarning = settings.videoModel === GEMINI_OMNI_FLASH_MODEL ? geminiOmniShotAudioWarning(shot) : null;
   const controls = filmingSettingControls(settings.videoModel, props.runwayResolutions(settings.videoModel));
   const duration = props.durationConfig(settings.videoModel);
   const references = shot.filmingReferences ?? props.autoReferences;
@@ -450,6 +451,8 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           </div>
           {sentUrls.size > 0 && props.preview.images[0]?.isStartFrame && <div className="text-[10px] text-gray-400">Image 1 is the start frame.</div>}
         </section>
+
+        {omniAudioWarning && <div role="alert" className="rounded border border-amber-400/60 p-2 text-[11px] text-amber-300" data-testid="shot-advanced.omni-audio-warning">{omniAudioWarning}</div>}
 
         {/* Reference audio (Runway, #58) */}
         {(filmingAudioLimitText(settings.videoModel) || (shot.filmingAudioReferences?.length || 0) > 0) && (

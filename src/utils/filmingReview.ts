@@ -59,6 +59,8 @@ export type FilmingReviewRequest = {
   /** The price with some references unticked (Runway models that bill per image). */
   costFor?: (excludedUrls: string[]) => string | null;
   notes: string[];
+  /** A warning shown first, for the text as it stands (Gemini Omni Flash takes no audio, #70). Filming stays possible. */
+  warningFor?: (text: string) => string | null;
   /** Reference URLs that start unticked (Concept: the previous version on Generate again; #54). */
   initiallyExcluded?: string[];
   /** Title instead of "Shot <label>" (Concept: "Character · Marta"). */

@@ -190,3 +190,89 @@ export const geminiOmniReplyTooLarge = (contentLength: string | null): boolean =
     const bytes = Number(contentLength);
     return Number.isFinite(bytes) && bytes > GEMINI_OMNI_MAX_REPLY_BYTES;
 };
+
+/** Words that ask the model to follow a given voice or audio (English and Spanish). */
+const AUDIO_REQUEST = /\blip[ -]?sync|@audio ?\d|\beleven ?labs\b|\b(?:reference|attached|uploaded|provided) (?:audio|voice)|\b(?:audio|voice) reference|\bsincroni[a-zñáéíóú]{1,12} (?:de )?(?:los )?labi|\b(?:audio|voz) (?:de referencia|adjunt[oa])/gi;
+/**
+ * The request is ruled out by the words right before it: a verb or a subject at most two words away
+ * ("don't make her lip-sync", "nobody in frame lip-syncs it"), or "no"/"without" on the request itself
+ * ("without any lip-sync", but not "without subtitles have Mara lip-sync").
+ */
+const RULED_OUT = /(?:(?:\b(?:not|never|cannot|nobody|no one|none|nadie|nunca)|n['’]t)(?:\s+\S+){0,2}|\b(?:no|without|sin)(?:\s+(?:any|visible|hay que|quiero|ninguna?))?)\s*$/i;
+const RULED_OUT_WINDOW = 80;
+/** "no lip-sync to the attached audio", "no lip-sync or ElevenLabs voices": the second mention goes with the first. */
+const SAME_REQUEST = /^\S*\s+(?:or|nor|to|with|o|ni|con|al?)(?:\s+(?:any|the|an?|my|el|la|una?|mi))?\s+$/i;
+const AUDIO_REQUEST_TEXT_CAP = 40_000;
+
+/** Project files can be hand-edited: anything that is not text counts as empty. */
+const asText = (value: unknown): string => (typeof value === 'string' ? value : '');
+
+/** Does a prompt ask for lip-sync or a supplied voice, which Omni on the Gemini API cannot follow? */
+export const promptAsksForGivenAudio = (prompt: string | null | undefined): boolean =>
+    asText(prompt).slice(0, AUDIO_REQUEST_TEXT_CAP).split(/[.,;:!?\n]|\b(?:but|pero|and use|y usa)\b/i).some((clause) => {
+        let ruledOutUntil = -1;
+        for (const match of clause.matchAll(AUDIO_REQUEST)) {
+            const before = clause.slice(Math.max(0, match.index - RULED_OUT_WINDOW), match.index);
+            const continues = ruledOutUntil >= 0 && match.index - ruledOutUntil <= RULED_OUT_WINDOW
+                && SAME_REQUEST.test(clause.slice(ruledOutUntil, match.index));
+            if (!continues && !RULED_OUT.test(before)) return true;
+            ruledOutUntil = match.index + match[0].length;
+        }
+        return false;
+    });
+
+/**
+ * What to tell the user before paying when they expect their own audio or lip-sync (#70): the Gemini
+ * API takes no audio for Omni, so nothing they attached can be heard or lip-synced. Null when nothing
+ * asks for it. `attached` names the audio that stays behind ("the voiceover", "2 reference audio clips").
+ */
+export const geminiOmniAudioWarning = (input: { attached?: readonly string[]; prompt?: string | null }): string | null => {
+    const attached = input.attached || [];
+    if (attached.length === 0 && !promptAsksForGivenAudio(input.prompt)) return null;
+    const lead = attached.length
+        ? `${GEMINI_OMNI_LABEL} takes no audio on the Gemini API: ${attached.join(' and ')} will not be sent, and lips will not match your audio.`
+        : `${GEMINI_OMNI_LABEL} takes no audio on the Gemini API: it cannot lip-sync to a given voice, as the prompt asks.`;
+    return `${lead} It makes its own voices and sound from the prompt; ElevenLabs voices cannot be used. For your own voice, pick a model that takes audio (Seedance 2.5 Omni on FAL, or Runway Seedance 2.5 in References mode).`;
+};
+
+/** The shot's audio that Omni leaves behind, named for the warning. */
+export const attachedAudioNames = (shot: { voiceoverUrl?: string; filmingAudioReferences?: ReadonlyArray<{ enabled?: boolean }> }): string[] => {
+    // Project files can be hand-edited: anything that is not a clip is not counted.
+    const list = Array.isArray(shot.filmingAudioReferences) ? shot.filmingAudioReferences : [];
+    const clips = list.filter((clip) => clip && typeof clip === 'object' && clip.enabled !== false).length;
+    return [
+        ...(asText(shot.voiceoverUrl).trim() ? ["the shot's voiceover"] : []),
+        ...(clips ? [clips === 1 ? 'the reference audio clip' : `the ${clips} reference audio clips`] : []),
+    ];
+};
+
+type OmniAudioShot = Parameters<typeof attachedAudioNames>[0] & {
+    burstFrame?: { prompt?: string };
+    filmingContinuityRefinedPrompt?: string;
+    motionPrompt?: string;
+};
+
+/** The warning for a shot, from the text Filming starts from (Burst Frame, else the refined prompt, else the video prompt). */
+export const geminiOmniShotAudioWarning = (shot: OmniAudioShot): string | null => geminiOmniAudioWarning({
+    attached: attachedAudioNames(shot),
+    prompt: asText(shot.burstFrame?.prompt).trim() || asText(shot.filmingContinuityRefinedPrompt).trim() || asText(shot.motionPrompt),
+});
+
+/**
+ * Why a shot filmed without its own review (Film all, agents) is not sent: nobody saw its warning,
+ * e.g. the prompt was written during the batch. Null when there is no warning or the batch review showed it.
+ */
+export const geminiOmniUnseenWarning = (warning: string | null, seen: boolean): string | null => (warning && !seen
+    ? `${warning} Nothing was sent. Film the shot on its own to review it first, or change its model, audio or prompt.`
+    : null);
+
+/** "Film all": one warning for the shots with audio, one for those whose prompt alone asks for lip-sync. */
+export const geminiOmniBatchAudioWarnings = (shots: ReadonlyArray<{ label: string; shot: OmniAudioShot }>): string[] => {
+    const withAudio = shots.filter(({ shot }) => attachedAudioNames(shot).length > 0);
+    const byPrompt = shots.filter((entry) => !withAudio.includes(entry) && geminiOmniShotAudioWarning(entry.shot));
+    const named = (list: typeof withAudio) => `Shot${list.length === 1 ? '' : 's'} ${list.map(({ label }) => label).join(', ')}`;
+    return [
+        ...(withAudio.length ? [`${named(withAudio)}: ${geminiOmniAudioWarning({ attached: ['the audio on the shot (voiceover or reference clips)'] })}`] : []),
+        ...(byPrompt.length ? [`${named(byPrompt)}: ${geminiOmniShotAudioWarning(byPrompt[0].shot)}`] : []),
+    ];
+};

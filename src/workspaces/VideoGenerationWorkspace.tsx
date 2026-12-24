@@ -5,7 +5,7 @@ import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithGeminiOmni, generateVideoWithVeo } from '../services/geminiService';
-import { GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { geminiOmniAudioWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
@@ -796,6 +796,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     : VIDEO_DURATION_OPTIONS[modelId];
   const hasMotionReference = Boolean(motionReferenceFile || motionReferenceUrl);
   const hasAudioTrack = Boolean(audioFile);
+  const omniAudioWarning = modelId === 'gemini-omni-flash'
+    ? geminiOmniAudioWarning({ attached: [...(hasAudioTrack ? ['the audio track'] : []), ...(runwayAudioClips.length ? ['the reference audio'] : [])], prompt })
+    : null;
   const hasStoryboardReferences = storyboardReferenceAssets.length > 0;
   const hasRequiredImageReference = hasStartFrame || (supportsStoryboardRefs && hasStoryboardReferences);
   const hasSeedanceOmniReference = hasStartFrame || hasMotionReference || hasStoryboardReferences;
@@ -1200,6 +1203,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           return;
         }
       }
+    }
+    // An audio track attached for another model would be ignored: refused before paying, like reference audio (#70).
+    if (modelId === 'gemini-omni-flash' && hasAudioTrack) {
+      setStatus(`${omniAudioWarning} Remove the audio track to generate without it. Nothing was sent.`);
+      return;
     }
     if (modelId === 'gemini-omni-flash' && hasEndFrame && !hasStartFrame) {
       setStatus(`${GEMINI_OMNI_LABEL} takes an end frame only with a start frame. Add a start frame or remove the end frame. Nothing was sent.`);
@@ -2448,7 +2456,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     </select>
                   </div>
                 </div>
-                <p className="text-[11px] text-gray-400">Runs on your Gemini API key. Native audio; 3–15 s, or up to 10 s between a start and an end frame. An end frame needs a start frame.</p>
+                <p className="text-[11px] text-gray-400">Runs on your Gemini API key. Native audio; 3–15 s, or up to 10 s between a start and an end frame. An end frame needs a start frame. No audio input: it makes its own voices.</p>
               </div>
             )}
 
@@ -2867,6 +2875,13 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     ))}
                   </div>
                 </div>
+                {/* Beside Generate, not in the collapsible options: it must be seen before paying (#70). */}
+                {omniAudioWarning && (
+                  <div role="alert" className="rounded border border-amber-400/60 p-2 text-xs text-amber-300 space-y-2" data-testid="video-gemini-omni-audio-warning">
+                    <div>{omniAudioWarning}</div>
+                    {hasAudioTrack && <button type="button" className="app-button app-secondary text-xs" onClick={() => setAudioFile(null)}>Remove the audio track</button>}
+                  </div>
+                )}
                 <button
                   onClick={handleGenerate}
                   disabled={!canStartGeneration}

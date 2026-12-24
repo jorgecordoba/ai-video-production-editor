@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+    attachedAudioNames,
+    geminiOmniAudioWarning,
+    geminiOmniBatchAudioWarnings,
+    geminiOmniShotAudioWarning,
+    geminiOmniUnseenWarning,
+    promptAsksForGivenAudio,
     buildGeminiOmniRequest,
     geminiOmniDuration,
     geminiOmniDurationOptions,
@@ -130,4 +136,60 @@ test('reading the reply: every status Google lists, and a video link', () => {
     assert.throws(() => buildGeminiOmniRequest({ prompt: 'x', aspectRatio: '16:9', resolution: '720p', durationSeconds: 8, startFrame: { base64: '', mimeType: 'image/png' } }), /empty/);
     assert.throws(() => buildGeminiOmniRequest({ prompt: 'x', aspectRatio: '16:9', resolution: '720p', durationSeconds: 8, startFrame: { base64: '   ', mimeType: 'image/png' } }), /empty/);
     assert.throws(() => buildGeminiOmniRequest({ prompt: 'x', aspectRatio: '16:9', resolution: '720p', durationSeconds: 8, startFrame: { base64: 'A'.repeat(28 * 1024 * 1024), mimeType: 'image/png' } }), /larger/);
+});
+
+test('audio warning (#70): attached audio is named, and nothing is said without audio or lip-sync', () => {
+    assert.deepEqual(attachedAudioNames({}), []);
+    assert.deepEqual(attachedAudioNames({ voiceoverUrl: 'blob:x', filmingAudioReferences: [{}, { enabled: false }, { enabled: true }] }), ["the shot's voiceover", 'the 2 reference audio clips']);
+    assert.deepEqual(attachedAudioNames({ filmingAudioReferences: [{ enabled: false }] }), []);
+    assert.deepEqual(attachedAudioNames({ filmingAudioReferences: [null, 'x'] as never }), []);
+    assert.deepEqual(attachedAudioNames({ filmingAudioReferences: 'x' as never }), []);
+    const warning = geminiOmniAudioWarning({ attached: attachedAudioNames({ voiceoverUrl: 'blob:x' }) }) || '';
+    assert.match(warning, /the shot's voiceover will not be sent, and lips will not match your audio/);
+    assert.match(warning, /ElevenLabs voices cannot be used/);
+    assert.match(geminiOmniAudioWarning({ prompt: 'Mara lip-syncs to the song' }) || '', /cannot lip-sync to a given voice/);
+    assert.equal(geminiOmniAudioWarning({ prompt: 'Mara says quietly at 4s: "Stay here."' }), null, 'spoken dialogue alone is fine: Omni speaks it itself');
+    assert.equal(geminiOmniAudioWarning({}), null);
+});
+
+test('audio warning (#70): prompts that ask for a given voice, in English and Spanish, but not those that rule it out', () => {
+    for (const text of ['Lip sync to Audio 1', 'perfect lipsync', 'use my ElevenLabs voice', 'follow the attached audio', 'sincroniza los labios con el diálogo', 'sincronización de labios', 'usa la voz de referencia', 'No subtitles. Lip-sync Mara to the track', 'No subtitles, lip-sync Mara to the track', 'Sin música, sincroniza los labios', 'no lip-sync for Ivo but use my ElevenLabs voice', 'No lip-sync on Mara, use the reference audio for Ivo', 'Mara speaks with @Audio1', 'Without subtitles have Mara lip-sync to the track', 'Sin música sincroniza los labios con la voz', 'No lip-sync for Ivo and Mara lip-syncs to the track', 'no lip-sync on Ivo and use my ElevenLabs voice for Mara']) {
+        assert.equal(promptAsksForGivenAudio(text), true, text);
+    }
+    for (const text of ['', null, undefined, 'nobody in frame lip-syncs it', 'no one on screen lip-syncs it', "don't lip-sync", 'do not make her lip-sync', 'do not lip-sync to the attached audio', 'no lip-sync or ElevenLabs voices', 'sin sincronizar los labios con la voz de referencia', 'without any lip-sync', 'no quiero sincronización de labios', 'sin sincronizar los labios', 'the eclipse sync', 'ambient audio of rain']) {
+        assert.equal(promptAsksForGivenAudio(text), false, String(text));
+    }
+    const started = performance.now();
+    promptAsksForGivenAudio('sincroni'.repeat(20_000));
+    promptAsksForGivenAudio(' '.repeat(200_000));
+    promptAsksForGivenAudio('no lip-sync or '.repeat(20_000));
+    assert.ok(performance.now() - started < 200, 'linear on long text');
+});
+
+test('audio warning (#70): a shot is judged by the text that is filmed, and Film all names the shots by reason', () => {
+    assert.ok(geminiOmniShotAudioWarning({ motionPrompt: 'walks', filmingContinuityRefinedPrompt: 'lip-sync to the song' }));
+    assert.equal(geminiOmniShotAudioWarning({ motionPrompt: 'lip-sync', filmingContinuityRefinedPrompt: 'walks' }), null);
+    assert.equal(geminiOmniShotAudioWarning({ motionPrompt: 'lip-sync', burstFrame: { prompt: 'walks' } }), null);
+    const warnings = geminiOmniBatchAudioWarnings([
+        { label: '1A', shot: { voiceoverUrl: 'blob:x' } },
+        { label: '1B', shot: { motionPrompt: 'lip-sync to the song' } },
+        { label: '1C', shot: { motionPrompt: 'walks' } },
+        { label: '2A', shot: { filmingAudioReferences: [{}], motionPrompt: 'lip-sync' } },
+    ]);
+    assert.equal(warnings.length, 2);
+    assert.match(warnings[0], /^Shots 1A, 2A: .*will not be sent/);
+    assert.match(warnings[1], /^Shot 1B: .*as the prompt asks/);
+    assert.deepEqual(geminiOmniBatchAudioWarnings([{ label: '1C', shot: { motionPrompt: 'walks' } }]), []);
+});
+
+test('audio warning (#70): a warning nobody saw stops the shot; one shown in the batch review does not', () => {
+    const warning = geminiOmniShotAudioWarning({ voiceoverUrl: 'blob:x' });
+    assert.match(geminiOmniUnseenWarning(warning, false)!, /will not be sent.*Nothing was sent\./);
+    assert.equal(geminiOmniUnseenWarning(warning, true), null);
+    assert.equal(geminiOmniUnseenWarning(null, false), null);
+});
+
+test('audio warning (#70): hand-edited project values that are not text do not throw', () => {
+    const shot = { voiceoverUrl: {}, burstFrame: { prompt: 5 }, filmingContinuityRefinedPrompt: ['x'], motionPrompt: 123 };
+    assert.equal(geminiOmniShotAudioWarning(shot as never), null);
 });
