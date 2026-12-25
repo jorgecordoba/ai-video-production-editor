@@ -55,3 +55,12 @@ test('media:places falls back to home-relative folders', async () => {
   assert.equal(kindFromName('a.WAV'), 'audio');
   assert.equal(kindFromName('readme'), 'other');
 });
+
+test('a folder that is refused is never read (#20)', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-browse-'));
+  const ipc = makeIpc();
+  const asked = [];
+  registerMediaBrowseIpc(ipc, { beforeList: async (_event, folder) => { asked.push(folder); throw new Error('Not opened'); } });
+  const result = await ipc.invoke('media:listDir', { dirPath: dir });
+  assert.deepEqual([result.ok, result.error, result.entries, asked], [false, 'Not opened', [], [dir]]);
+});

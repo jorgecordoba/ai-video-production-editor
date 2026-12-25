@@ -647,7 +647,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
   }, []);
 
   useUpscaleAiLiveCommands({
-    settingsRef, updateSettings, inputs, jobs, mock, runwayKey: hasRunwayApiKey(), rubyFormats: RUNWAY_RUBY_OUTPUT_FORMATS, libraryAssets,
+    settingsRef, updateSettings, inputs, jobs, mock, runwayKey: hasRunwayApiKey(), rubyFormats: RUNWAY_RUBY_OUTPUT_FORMATS, libraryAssets, projectPath: currentProjectPath,
     addInput, addLibraryAsset, removeInput, onFps, jobResultsRef, addJobToBin, openJob, openJobFolder,
     removeJob: (id) => dispatch({ type: 'remove', id }),
     clearFinished: () => dispatch({ type: 'clearFinished' }),

@@ -29,7 +29,7 @@ declare global {
                 probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
                 initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
                 saveProject: (payload: { folderPath: string; project: any; assets?: any[] }) => Promise<{ ok: boolean }>;
-                loadProject: (payload: { folderPath: string }) => Promise<{ project: any }>;
+                loadProject: (payload: { folderPath: string; ask?: boolean }) => Promise<{ project: any }>;
                 readFile: (payload: { filePath: string }) => Promise<Uint8Array>;
                 prepareVideoForEditing?: (payload: { filePath: string; fileName?: string }) => Promise<{
                     ok: boolean;

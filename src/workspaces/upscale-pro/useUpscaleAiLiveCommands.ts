@@ -4,6 +4,7 @@
  * management of the Upscale page. Running a job stays with upscale_queue_add.
  * UpscaleWorkspace calls this hook once.
  */
+import { agentMediaUrl } from '../../utils/libraryImages';
 import { useRef } from 'react';
 import { useLivePage } from '../../mcp/livePage';
 import type { LibraryAsset } from '../../hooks/useLibraryAssets';
@@ -27,6 +28,7 @@ export type UpscaleAiLiveProps = {
   runwayKey: boolean;
   rubyFormats: Array<{ id: string; label: string; hint: string; extension: string }>;
   libraryAssets: LibraryAsset[];
+  projectPath?: string | null;
   addInput: (entry: { name: string; kind: 'image' | 'video'; url: string; duration?: number }, file?: File) => Promise<unknown>;
   addLibraryAsset: (asset: LibraryAsset) => void;
   removeInput: (id: string) => void;
@@ -98,6 +100,7 @@ export function useUpscaleAiLiveCommands(props: UpscaleAiLiveProps): void {
         if (!url) throw new Error('Pass url, videoPath or imagePath.');
         const kind = (args.kind === 'image' || args.kind === 'video') ? args.kind : kindFromUrl(url);
         if (!kind) throw new Error('Could not tell image from video; pass kind.');
+        agentMediaUrl(url, latest.current.projectPath, kind);
         const name = String(args.name ?? url.split(/[?#]/)[0].split('/').pop() ?? 'input');
         await latest.current.addInput({ name, kind, url });
         const added = latest.current.inputs[latest.current.inputs.length - 1];

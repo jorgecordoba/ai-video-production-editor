@@ -18,7 +18,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { fileURLToPath } = require('url');
+const { filePathOfUrl } = require('../file-access');
+const { resolveProjectTarget } = require('../project-paths');
 
 const { bounceMix } = require('../../src/workspaces/sound-pro/engine/bounce.ts');
 const { decodeWav, encodeWav } = require('../../src/workspaces/sound-pro/engine/wav.ts');
@@ -28,11 +29,13 @@ const { decodeWav, encodeWav } = require('../../src/workspaces/sound-pro/engine/
  * `sourceUrl`. A saved project keeps only `path`, and media loaded into the
  * renderer often carries a blob: URL, so `url` alone would leave the mix silent.
  */
-const resolveMediaFile = (folderPath, item) => {
+const resolveMediaFile = (folderPath, item, assertReadable = () => undefined) => {
     if (!item) return null;
     for (const candidate of [item.path, item.url, item.sourceUrl]) {
         const filePath = resolveMediaPath(folderPath, candidate);
-        if (filePath && fs.existsSync(filePath)) return filePath;
+        if (!filePath) continue;
+        try { assertReadable(filePath); } catch { continue; } // before the disk is touched
+        if (fs.existsSync(filePath)) return filePath;
     }
     return null;
 };
@@ -51,14 +54,10 @@ const resolveMediaPath = (folderPath, url) => {
     if (typeof url !== 'string' || !url) return null;
     if (/^(blob|data|https?):/i.test(url)) return null;
     if (/^file:/i.test(url)) {
-        try {
-            return fileURLToPath(url);
-        } catch {
-            return null;
-        }
+        return filePathOfUrl(url);
     }
     if (path.isAbsolute(url)) return url;
-    return folderPath ? path.join(folderPath, url) : null;
+    try { return resolveProjectTarget(folderPath, url).target; } catch { return null; } // leaves the project
 };
 
 const decodeRange = (ffmpegPath, filePath, { sampleRate, offsetSec, durationSec, signal }) =>
@@ -155,7 +154,7 @@ const mixdownAudio = async (options = {}) => {
     for (const [mediaId, span] of spans) {
         if (signal && signal.aborted) throw new Error('Mixdown cancelled');
         const item = media.find((m) => m.id === mediaId);
-        const filePath = resolveMediaFile(folderPath, item);
+        const filePath = resolveMediaFile(folderPath, item, options.assertReadable);
         if (!filePath) {
             warnings.push(`Audio for "${(item && item.name) || mediaId}" not found as a local file; the clip stays silent.`);
             continue;

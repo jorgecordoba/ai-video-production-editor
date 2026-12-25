@@ -2266,7 +2266,7 @@ export interface ElectronProjectApi {
   probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
   initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
   saveProject: (payload: { folderPath: string; project: any; assets?: any[] }) => Promise<{ ok: boolean }>;
-  loadProject: (payload: { folderPath: string }) => Promise<{ project: any }>;
+  loadProject: (payload: { folderPath: string; ask?: boolean }) => Promise<{ project: any }>;
   statProject?: (payload: { folderPath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
   statProjectPath?: (payload: { folderPath: string; relativePath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
   readProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<Uint8Array | null>;

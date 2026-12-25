@@ -37,7 +37,7 @@ import { readFolders, readTags } from '../utils/libraryItems.ts';
 import { readScriptRevisions } from '../utils/scriptRevisions.ts';
 import { readArchiveOrigin } from '../utils/shotEditing.ts';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
-import { takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
+import { isProjectRelativePath, takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
 import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 import { joinProjectFolder, newProjectFile, newProjectFolderProblem, projectFolderName } from '../utils/projectGate.ts';
 
@@ -1825,14 +1825,19 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
   };
 };
 
-export const loadProjectFromFolder = async (folderPath: string) => {
+/** `ask`: the user is opening it, so a project that points to other computers asks first (#20); otherwise it is not read. */
+export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath })) as { project: ProjectLoadResult; recoveredFromBackup?: boolean; recoveryReason?: string };
+  const { project, taskJournals, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
+    // Electron puts its own words before the message of the main process.
+    throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; recoveredFromBackup?: boolean; recoveryReason?: string };
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
     // A URL here is a file the save could not read (kept to retry), or an older project's URL.
     if (/^https?:|^data:|^file:|^blob:/.test(value)) return value;
+    if (typeof value !== 'string' || !isProjectRelativePath(value)) return null; // leaves the project folder (#20)
     return toFileUrl(resolvedFolderPath, value);
   };
 
@@ -1966,18 +1971,18 @@ export const loadProjectFromFolder = async (folderPath: string) => {
       libraryFolders: readFolders(project.storyBible.libraryFolders),
       sceneReviewedShots: Array.isArray(project.storyBible.sceneReviewedShots) ? project.storyBible.sceneReviewedShots.filter(Number.isInteger) : undefined,
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
-        ? toFileUrl(resolvedFolderPath, project.storyBible.posterUrl)
+        ? resolveAssetUrl(project.storyBible.posterUrl) ?? ''
         : project.storyBible.posterUrl,
       moodboard: (project.storyBible.moodboard || []).map((entry) => ({
         ...entry,
-        url: resolveAssetUrl(entry.url) || entry.url,
+        url: resolveAssetUrl(entry.url) ?? '',
       })),
       categorizedMoodboard: project.storyBible.categorizedMoodboard
         ? {
           categories: project.storyBible.categorizedMoodboard.categories,
           items: (project.storyBible.categorizedMoodboard.items || []).map((item) => ({
             ...item,
-            url: item.url ? (resolveAssetUrl(item.url) || item.url) : item.url,
+            url: item.url ? resolveAssetUrl(item.url) ?? '' : item.url,
           })),
         }
         : undefined,
@@ -2004,7 +2009,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
         }
         if (!asset.url) return asset;
         if (/^https?:|^data:|^file:/.test(asset.url)) return asset;
-        return { ...asset, url: toFileUrl(resolvedFolderPath, asset.url) };
+        return { ...asset, url: resolveAssetUrl(asset.url) ?? '' };
       }),
     }
     : project.setDesign;
@@ -2026,6 +2031,8 @@ export const loadProjectFromFolder = async (folderPath: string) => {
   // back from the task journal to be collected (review 4, #10).
   // pending-tasks.json, and runway-tasks.json from before other providers were tracked (review 4, #15).
   const readJournal = async (relativePath: string) => {
+    // The ones main.js already checked, when it sends them (#20).
+    if (taskJournals) return taskJournals[relativePath] ? parseRunwayTaskJournal(JSON.stringify(taskJournals[relativePath])) : null;
     if (!api.readProjectFile) return null;
     try {
       const data = await api.readProjectFile({ folderPath: resolvedFolderPath, relativePath });

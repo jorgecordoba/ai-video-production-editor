@@ -157,3 +157,22 @@ export const safeReferenceName = (name: string, max = 60): string => {
 
 /** A URL for an automation state dump: local data/blob URLs are not dumped (they can be megabytes). */
 export const urlForState = (url: string): string => (/^(data|blob):/i.test(url) ? 'local file' : url);
+
+/** Larger uploads are refused: they are read into memory and sent base64 to the provider. */
+export const MAX_REFERENCE_UPLOAD_BYTES = 20 * 1024 * 1024;
+
+/** Why a picked file cannot be a reference image or a frame, or ''. */
+export const imageUploadProblem = (file: { name: string; type: string; size: number }): string => {
+  if (!file.type.startsWith('image/')) return `${file.name} is not an image`;
+  if (file.type.startsWith('image/svg')) return `${file.name} is an SVG: use a PNG, JPEG or WebP image`;
+  return file.size > MAX_REFERENCE_UPLOAD_BYTES ? `${file.name} is over 20 MB` : '';
+};
+
+/** A media address set by an agent: the rule of the shots' references, or an error it can read. Empty clears it. */
+export const agentMediaUrl = (value: unknown, projectPath?: string | null, kind: 'image' | 'video' | 'audio' = 'image'): string | null => {
+  const url = typeof value === 'string' ? value.trim() : '';
+  if (!url) return null;
+  const allowed = kind !== 'image' && /^data:/i.test(url) ? new RegExp(`^data:${kind}/[\\w.+-]+[;,]`, 'i').test(url) : isSendableReferenceImageUrl(url, projectPath);
+  if (!allowed) throw new Error(`This ${kind} address is not allowed: use a public https address, ${kind === 'video' ? 'a' : 'an'} ${kind} data URL or a file on this computer.`);
+  return url;
+};

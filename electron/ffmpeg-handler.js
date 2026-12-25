@@ -1,5 +1,7 @@
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegStatic = require('ffmpeg-static');
+const { resolveProjectTarget } = require('./project-paths');
+const { filePathOfUrl } = require('./file-access');
 const path = require('path');
 const fs = require('fs');
 const crypto = require('crypto');
@@ -263,31 +265,31 @@ const buildClipBaseFilters = (rawFilters) => {
     return filters;
 };
 
-const fileUrlToPath = (value) => {
-    if (typeof value !== 'string' || !value.startsWith('file://')) return null;
-    const decoded = decodeURIComponent(value.replace('file://', ''));
-    return process.platform === 'win32' && decoded.startsWith('/')
-        ? decoded.slice(1)
-        : decoded;
+let fileGuard = { assertReadable: () => undefined, assertKnownComputer: () => undefined };
+/** main.js sets what may be read and written (file-access.js); it throws for the rest. */
+const setFileGuard = (guard) => { fileGuard = guard; };
+
+/** The file of an address in project.json, or null when it is missing or may not be read. Checked before the disk is touched. */
+const linkedFile = (url) => {
+    const file = filePathOfUrl(url);
+    if (!file) return null;
+    try { fileGuard.assertReadable(file); } catch { return null; }
+    return fs.existsSync(file) ? file : null;
 };
 
 const resolveSourcePath = (folderPath, mediaItem) => {
     if (!mediaItem) return null;
     if (mediaItem.path) {
-        const projectPath = path.join(folderPath, mediaItem.path);
-        if (fs.existsSync(projectPath)) {
+        let projectPath = null;
+        try {
+            projectPath = resolveProjectTarget(folderPath, mediaItem.path).target;
+            fileGuard.assertReadable(projectPath);
+        } catch { projectPath = null; } // leaves the project, or may not be read
+        if (projectPath && fs.existsSync(projectPath)) {
             return projectPath;
         }
     }
-    const localUrlPath = fileUrlToPath(mediaItem.url);
-    if (localUrlPath && fs.existsSync(localUrlPath)) {
-        return localUrlPath;
-    }
-    const sourcePath = fileUrlToPath(mediaItem.sourceUrl);
-    if (sourcePath && fs.existsSync(sourcePath)) {
-        return sourcePath;
-    }
-    return null;
+    return linkedFile(mediaItem.url) || linkedFile(mediaItem.sourceUrl);
 };
 
 /** Containers that can carry an alpha master (ProRes 4444, VP9/PNG alpha, image sequences). */
@@ -304,8 +306,8 @@ const resolveExportSourcePath = (folderPath, mediaItem) => {
     if (!mediaItem || mediaItem.type !== 'video') return projectCopy;
     const copyExt = projectCopy ? path.extname(projectCopy).toLowerCase() : '';
     for (const url of [mediaItem.sourceUrl, mediaItem.originUrl]) {
-        const master = fileUrlToPath(url);
-        if (!master || master === projectCopy || !fs.existsSync(master)) continue;
+        const master = linkedFile(url);
+        if (!master || master === projectCopy) continue;
         const masterExt = path.extname(master).toLowerCase();
         if (!ALPHA_MASTER_EXTENSIONS.has(masterExt) || masterExt === copyExt) continue;
         return master;
@@ -1387,6 +1389,7 @@ const resolveSoundMixEntry = async ({ folderPath, project, range, options, onPro
     try {
         if (onProgress) onProgress({ stage: 'audio-mixdown', percent: 0, jobId: options.jobId, note: 'Audio-Mixdown …' });
         result = await mod.mixdownAudio({
+            assertReadable: fileGuard.assertReadable,
             folderPath,
             project,
             range: { start: range.start, end: range.end },
@@ -1619,6 +1622,9 @@ const describeDelivery = (options, outputSettings, encoderConfig) => {
  */
 const renderDelivery = async (folderPath, project, settings, onProgress) => {
     const options = delivery.normalizeDeliveryOptions(settings.delivery);
+    // Paths typed in the export settings, which can also come from the project.
+    for (const file of [options.overlays.image, options.outputLut]) if (file.enabled) fileGuard.assertReadable(file.path);
+    if (options.outputDirectory) fileGuard.assertKnownComputer(options.outputDirectory);
     const width = Math.max(16, Math.round((Number(settings?.width) || 1920) / 2) * 2);
     const height = Math.max(16, Math.round((Number(settings?.height) || 1080) / 2) * 2);
     const fps = Math.max(1, Number(settings?.fps) || 30);
@@ -1933,6 +1939,7 @@ module.exports = {
     renderTimeline,
     prepareVideoProxy,
     resolveSourcePath,
+    setFileGuard,
     resolveExportSourcePath,
     needsLibvpxAlphaDecode,
     ffmpegBinaryPath,

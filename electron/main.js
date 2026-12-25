@@ -1,5 +1,5 @@
 
-const { app, BrowserWindow, shell, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, dialog, session } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
@@ -10,10 +10,11 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 }
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
-const { renderTimeline, prepareVideoProxy, resolveSourcePath, ffmpegBinaryPath } = require('./ffmpeg-handler');
+const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
+const { createFileAccess } = require('./file-access');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
@@ -81,9 +82,52 @@ const {
   writeProjectJsonAtomic,
 } = require('./project-file');
 
+/** A project file as a URL, or '' when its path leaves the project folder. */
 const toFileUrl = (rootPath, relativePath) => {
-  return pathToFileURL(path.join(rootPath, relativePath)).toString();
+  try { return pathToFileURL(resolveProjectTarget(rootPath, relativePath).target).toString(); } catch { return ''; }
 };
+
+/** What a project may make the app read (file-access.js). The data and temp folders sit under private ones. */
+const fileAccess = createFileAccess({
+  storePath: path.join(app.getPath('userData'), 'known-computers.json'),
+  // Not the whole data folder: it also keeps the token of Connect an agent and the browser's own files.
+  openRoots: [...['media-cache', 'voice-samples', 'library3d-cache', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)), app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
+});
+
+const MAX_COMPUTERS = 20;
+
+/**
+ * The computers something points to, before anything of it loads: asks the user (`ask`) or refuses. Every
+ * name is shown, because the answer is kept for all of them.
+ */
+const allowComputers = async (event, computers, { ask, what }) => {
+  if (!computers.length) return;
+  if (computers.length > MAX_COMPUTERS) throw new Error(`This ${what} points to ${computers.length} other computers, so it was not opened.`);
+  const names = computers.join(', ');
+  if (!ask) throw new Error(`This ${what} points to other computers (${names}). Open it to decide whether to allow them.`);
+  const options = {
+    type: 'warning',
+    buttons: ['Cancel', `Open ${what}`],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title: `This ${what} uses other computers`,
+    message: `This ${what} has files or addresses on ${computers.length === 1 ? 'another computer' : 'other computers'}:`,
+    detail: `${computers.map((name) => `"${name}"`).join('\n')}\n\nOpening it connects to them, and Windows may send them your sign-in. Open it only if you know them. The app will not ask again for the same ones.`,
+  };
+  const win = BrowserWindow.fromWebContents(event.sender);
+  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
+  if (response !== 1) throw new Error(`Not opened: this ${what} points to other computers (${names}).`);
+  fileAccess.trust(computers);
+};
+
+/** The task journals hold addresses too. The page gets the ones checked here: on a shared folder the files can change. */
+const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all(['pending-tasks.json', 'runway-tasks.json'].map(async (name) => {
+  try { return [name, JSON.parse((await fs.readFile(path.join(folderPath, name), 'utf8')).replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
+})));
+
+setFileGuard(fileAccess);
+studioMcp.setFileGuard(fileAccess);
 
 // In development Electron loads the Vite dev server; the packaged app loads its own files.
 const devServerCandidates = [
@@ -280,6 +324,7 @@ ipcMain.handle('project:selectFolder', async () => {
   if (result.canceled || result.filePaths.length === 0) {
     return null;
   }
+  fileAccess.allowFolder(result.filePaths[0]);
   return result.filePaths[0];
 });
 
@@ -294,6 +339,7 @@ ipcMain.handle('project:selectFile', async () => {
   if (result.canceled || result.filePaths.length === 0) {
     return null;
   }
+  fileAccess.allowFolder(path.dirname(result.filePaths[0]));
   return result.filePaths[0];
 });
 
@@ -338,7 +384,9 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
   return { ok: true };
 });
 
-ipcMain.handle('project:load', async (_event, { folderPath }) => {
+/** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
+ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
+  await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { ask, what: 'project' });
   const primaryPath = projectFilePath(folderPath);
   const backupPath = projectBackupFilePath(folderPath);
   let project;
@@ -353,15 +401,21 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
       project = parseProjectJson(backupRaw, PROJECT_FILE_BACKUP_NAME);
       recoveredFromBackup = true;
       recoveryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
-      // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
-      const unreadablePath = path.join(folderPath, 'project.unreadable.json');
-      await replaceLink(unreadablePath).then(() => fs.copyFile(primaryPath, unreadablePath)).catch(() => undefined);
-      await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
     } catch (backupError) {
       const primaryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
       const backupReason = backupError instanceof Error ? backupError.message : String(backupError);
       throw new Error(`Failed to load project JSON. Primary: ${primaryReason}. Backup: ${backupReason}.`);
     }
+  }
+
+  const taskJournals = await readTaskJournals(folderPath);
+  await allowComputers(event, fileAccess.unknownComputers([project, taskJournals]), { ask, what: 'project' });
+  fileAccess.allowFolder(folderPath);
+  if (recoveredFromBackup) {
+    // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
+    const unreadablePath = path.join(folderPath, 'project.unreadable.json');
+    await replaceLink(unreadablePath).then(() => fs.copyFile(primaryPath, unreadablePath)).catch(() => undefined);
+    await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
   }
 
   const mediaItems = (project.mediaItems || []).map((item) => ({
@@ -390,6 +444,7 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
       mediaItems,
       references,
     },
+    taskJournals,
     recoveredFromBackup,
     recoveryReason,
   };
@@ -462,11 +517,13 @@ ipcMain.handle('project:statPath', async (_event, { folderPath, relativePath }) 
 });
 
 ipcMain.handle('project:readFile', async (_event, { filePath }) => {
+  fileAccess.assertReadable(filePath);
   const data = await fs.readFile(filePath);
   return data;
 });
 
 ipcMain.handle('project:prepareVideoForEditing', async (_event, { filePath, fileName }) => {
+  fileAccess.assertReadable(filePath);
   const cacheRoot = path.join(app.getPath('userData'), 'media-cache', 'video-proxies');
   const sourcePath = path.resolve(filePath);
   const sourceInfo = await prepareVideoProxy({
@@ -506,12 +563,13 @@ registerFxBakeIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath, resolveSourc
 const ofxIpc = registerOfxIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath });
 app.on('will-quit', () => ofxIpc.dispose());
 // Read-only folder browsing for the Media (import) page.
-registerMediaBrowseIpc(ipcMain, { getPath: (name) => app.getPath(name) });
+registerMediaBrowseIpc(ipcMain, { getPath: (name) => app.getPath(name), beforeList: (event, dir) => allowComputers(event, fileAccess.unknownComputerOf(dir), { ask: true, what: 'folder' }) });
 // Playback performance: render cache files and Optimized Media (src/playback/).
 registerPlaybackCacheIpc(ipcMain, {
   getFfmpegPath: () => ffmpegBinaryPath,
   getCacheRoot: () => path.join(app.getPath('userData'), 'media-cache'),
   prepareVideoProxy,
+  assertReadable: fileAccess.assertReadable,
 });
 // 3D libraries (Poly Haven, ambientCG, Sketchfab, Smithsonian): downloads with an app User-Agent, cache without a project.
 registerLibrary3dIpc(ipcMain, { getPath: (name) => app.getPath(name), version: app.getVersion() });
@@ -837,6 +895,7 @@ ipcMain.handle('comfyui:clearLogs', async () => {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => callback({ cancel: !fileAccess.requestAllowed(details.url) }));
   createWindow();
   studioMcp.start().catch((error) => console.warn('[studio-mcp] could not start', error));
 

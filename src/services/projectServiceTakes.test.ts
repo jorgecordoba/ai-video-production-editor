@@ -41,7 +41,7 @@ beforeEach(() => {
       saved[folderPath] = JSON.parse(JSON.stringify(project));
       return { ok: true };
     },
-    loadProject: async ({ folderPath }: { folderPath: string }) => ({ project: JSON.parse(JSON.stringify(saved[folderPath])) }),
+    loadProject: async ({ folderPath }: { folderPath: string }) => (folderPath === '/refused' ? Promise.reject(new Error("Error invoking remote method 'project:load': Error: Not opened: other computers (nas).")) : { project: JSON.parse(JSON.stringify(saved[folderPath])) }),
     statProjectPath: async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => ({ exists: disk.has(`${folderPath}/${relativePath}`) }),
     readFile: async ({ filePath }: { filePath: string }) => {
       const data = disk.get(filePath);
@@ -743,4 +743,21 @@ test('a reference list the user emptied stays empty after saving and reopening (
   const [emptied, automatic] = await load('/pE');
   assert.deepEqual(emptied.filmingReferences, []);
   assert.equal(automatic.filmingReferences, undefined, 'a shot never edited keeps the automatic list');
+});
+
+test('a refused project says why, without Electron\'s prefix (#20)', async () => {
+  await assert.rejects(loadProjectFromFolder('/refused'), { message: 'Not opened: other computers (nas).' });
+});
+
+test('a path that leaves the project folder is not turned into an address (#20)', async () => {
+  await saveProjectToFolder('/pT', snapshot([shot({ shot: 1 })]));
+  saved['/pT'].mediaItems = [{ id: 'm1', type: 'image', name: 'x', path: '../../home/me/.ssh/id_rsa' }, { id: 'm2', type: 'image', name: 'y', path: 'media/images/y.png' }];
+  saved['/pT'].storyBible = { ...saved['/pT'].storyBible, posterUrl: '../../a.png', moodboard: [{ id: 'b', url: '../../a.png' }, { id: 'c', url: 'media/c.png' }] };
+  saved['/pT'].setDesign = { assets: [{ id: 's', url: 'media/../../a.png' }, { id: 't', url: 'media/t.png' }] };
+  const loaded = await loadProjectFromFolder('/pT');
+  assert.equal(loaded.mediaItems[0].url, '');
+  assert.equal(loaded.storyBible.posterUrl, '');
+  assert.deepEqual(loaded.storyBible.moodboard.map((entry: { url: string }) => entry.url), ['', 'file:///pT/media/c.png']);
+  assert.deepEqual(loaded.setDesign.assets.map((asset: { url: string }) => asset.url), ['', 'file:///pT/media/t.png']);
+  assert.ok(loaded.mediaItems[1].url.endsWith('/pT/media/images/y.png'));
 });

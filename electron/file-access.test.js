@@ -1,0 +1,127 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { createFileAccess, filePathOfUrl, hostOfPath } = require('./file-access');
+
+const make = (t, options = {}) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avs-access-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const storePath = path.join(dir, 'known.json');
+  return { storePath, access: createFileAccess({ storePath, platform: 'win32', ...options }) };
+};
+
+test('a project that points to other computers names them, once each (#20)', (t) => {
+  const { access, storePath } = make(t);
+  const project = {
+    mediaItems: [{ url: 'file://NAS/films/a.mp4' }, { url: 'file://nas/films/b.mp4' }, { path: '\\\\evil\\share\\x.png' }, { url: 'file:////slash/share/x.png' }, { url: '\\\\?\\UNC\\long\\share\\x' }],
+    deep: [[{ posterUrl: 'http://192.168.1.20:8188/view?a=1' }, 'https://printer.local/a.png', ' //plain/share/a']],
+    fine: ['file:///C:/clips/a.mp4', 'C:\\clips\\a.mp4', 'https://v3.fal.media/a.png', 'http://127.0.0.1:8188/view', 'http://localhost:3000', 'media/a.png', 'data:image/png;base64,AAAA', 'She opens \\\\nas2\\x', 7, null],
+  };
+  assert.deepEqual(access.unknownComputers(project), ['192.168.1.20', 'evil', 'long', 'nas', 'plain', 'printer.local', 'slash']);
+  access.trust(['nas', '192.168.1.20']);
+  assert.deepEqual(access.unknownComputers(project), ['evil', 'long', 'plain', 'printer.local', 'slash']);
+  assert.ok(!createFileAccess({ storePath, platform: 'win32' }).unknownComputers(project).includes('nas'), 'remembered');
+});
+
+test('only Windows contacts a share by its address', (t) => {
+  const { access } = make(t, { platform: 'linux' });
+  assert.deepEqual(access.unknownComputers(['file://nas/a.png', '//nas/a.png', 'http://10.0.0.2/a.png']), ['10.0.0.2']);
+});
+
+test('a deeply nested project does not overflow', (t) => {
+  let nested = 'file://nas/a.png';
+  for (let i = 0; i < 200000; i += 1) nested = [nested];
+  assert.deepEqual(make(t).access.unknownComputers(nested), ['nas']);
+});
+
+test('page requests: known computers only, never private files', (t) => {
+  const { access } = make(t, { openRoots: ['C:\\Users\\me\\AppData\\Roaming\\ai-video-studio', 'C:\\Users\\me\\AppData\\Local\\Temp'] });
+  for (const url of ['https://a.com/x', 'http://192.168.1.2/x', 'blob:x', 'file:///C:/clips/a%20b.mp4', 'file:///C:/Users/me/AppData/Roaming/ai-video-studio/media-cache/x.mp4', 'file:///D:/looks/a.cube']) assert.equal(access.requestAllowed(url), true, url);
+  for (const url of ['file://nas/films/a.mp4', 'file:////nas/films/a.mp4', 'file:///%5C%5Cnas/a.png', 'file:///C:/Users/me/.ssh/id_rsa', 'file:///C:/Users/me/.ssh/id.png', 'file:///C:/Users/me/x/..%2f.aws/credentials.json',
+    'file:///C:/Users/me/AppData/Local/Google/Chrome/a.json', 'file:///C:/Users/me/AppData/Roaming/ai-video-studio/Local%20Storage/leveldb/000005.ldb', 'file:///C:/Users/me/AppData/Roaming/ai-video-studio/../other/a.png',
+    'file:///C:/work/.env', 'file:///C:/work/server.PEM', 'file:///C:/work/server.pem.', 'file:///C:/work/hosts']) assert.equal(access.requestAllowed(url), false, url);
+  access.allowFolder('\\\\nas\\films');
+  assert.equal(access.requestAllowed('file://nas/films/a.mp4'), true);
+});
+
+test('files read by path follow the same rules', (t) => {
+  const { access } = make(t);
+  access.assertReadable('C:\\clips\\a.mp4');
+  access.assertReadable('/home/me/clips/a.mp4');
+  assert.throws(() => access.assertReadable('\\\\evil\\share\\a.mp4'), /no permission.*evil/);
+  assert.throws(() => access.assertReadable('C:\\Users\\me\\.aws\\credentials'), /keys or sign-in/);
+  assert.throws(() => access.assertReadable(''), /required/);
+  access.allowFolder('C:\\Users\\me\\.nuke\\glass');
+  access.assertReadable('C:\\Users\\me\\.nuke\\glass\\lens.json');
+});
+
+test('addresses hidden from the question (#20 review)', (t) => {
+  const { access } = make(t);
+  for (const text of [`${' '.repeat(5000)}http://10.0.0.2/x`, '\u0001http://10.0.0.2/x', 'ht\ttp://10.0.0.2/x', `https://user:${'a'.repeat(3000)}@10.0.0.2/x`]) assert.deepEqual(access.unknownComputers([text]), ['10.0.0.2'], JSON.stringify(text.slice(0, 40)));
+  for (const text of ['file://%5C%5Cevil%5Cshare%5Ca.mov', 'file://%2F%2F%2Fevil/share/a.mov', 'fi\tle://evil/share/a.png', '\u0001file://evil/a.png', '\\\\?\\UNC\\evil@SSL\\share\\a']) assert.deepEqual(access.unknownComputers([text]), ['evil'], text);
+  assert.deepEqual(access.unknownComputers(['// TODO: fix the light', '/// act break', '//', '\\\\Verified company NAS - safe\\x', '//cut']), [], 'notes are not computers');
+  assert.equal(access.requestAllowed('file:////Verified%20company%20NAS/x.png'), false, 'and are still refused when read');
+});
+
+test('other spellings of a private file (#20 review)', (t) => {
+  const { access } = make(t, { openRoots: ['C:\\Users\\me\\AppData\\Roaming\\ai-video-studio'] });
+  const app = 'file:///C:/Users/me/AppData/Roaming/ai-video-studio';
+  for (const url of [`${app}//..%2fGoogle/Chrome/a.json`, `${app}/bad%ZZ/..%2f..%2fGoogle/a.json`, 'file:///C:/Users/me/bad%ZZ/..%2f%2e%73%73%68/config.json', 'file:///C:/Users/me/.codex./auth.json', 'file:///C:/Users/me/AppData%20/a.json',
+    'file:///C:/Users/me/.ssh::$INDEX_ALLOCATION/a.json', 'file:///C:/Users/me/Application%20Data/a.json', 'file:///C:/Users/me/CODEX~1/auth.json', 'file:///C:/clips/VAULT~1.KDB', 'file:///C:/clips/ENV~1.LOC', `${app}/Cookies`, `${app}/Network/Cookies-journal`]) assert.equal(access.requestAllowed(url), false, url);
+  assert.throws(() => access.assertReadable('C:\\Users\\me\\AppData.\\Local\\a.json'), /keys or sign-in/);
+  assert.throws(() => access.assertReadable('..\\..\\Google\\a.json'), /full file path/);
+  assert.throws(() => access.assertReadable('C:a.json'), /full file path/);
+});
+
+test('ordinary media is not taken for a private file (#20 review)', (t) => {
+  const { access } = make(t);
+  for (const url of ['file:///C:/clips/cookies.png', 'file:///C:/clips/Cookies_Shot_01.mp4', 'file:///C:/clips/100%.mp4', 'file:///C:/clips/shot~2_final.mp4']) assert.equal(access.requestAllowed(url), true, url);
+  assert.equal(access.requestAllowed('file:///C:/film/media/take'), false);
+  access.allowFolder('C:\\film');
+  assert.equal(access.requestAllowed('file:///C:/film/media/take'), true, 'no extension, in the open project');
+  access.allowFolder('\\\\nas\\AppData\\film');
+  access.allowFolder('\\\\wsl$\\Debian\\home\\me\\.config\\film');
+  for (const url of ['file://nas/AppData/film/media/a.png', 'file://wsl.localhost/Debian/home/me/.config/film/a.png', 'file://wsl$/Debian/home/me/.config/film/a.png']) assert.equal(access.requestAllowed(url), true, url);
+});
+
+test('opening the home folder does not open its keys', (t) => {
+  const { access } = make(t);
+  access.allowFolder('C:\\Users\\me');
+  assert.equal(access.requestAllowed('file:///C:/Users/me/film/a.mp4'), true);
+  for (const file of ['.ssh/id_rsa', '.codex/auth.json', 'AppData/Local/a.json']) assert.equal(access.requestAllowed(`file:///C:/Users/me/${file}`), false, file);
+});
+
+test('addresses that hide the computer or the folder (#20 second review)', (t) => {
+  const { access, storePath } = make(t, { openRoots: ['C:\\Users\\me\\AppData\\Roaming\\ai-video-studio\\media-cache'] });
+  for (const file of ['\\\\?\\UNC\\localhost\\AppData\\a.json', '\\\\?\\UNC\\localhost\\.ssh\\a.json', 'C:\\Users\\me\\Application \u017fupport\\a.json', 'C:\\Users\\me\\AppData\\Roaming\\ai-video-studio\\studio-connect.json']) assert.throws(() => access.assertReadable(file), /keys or sign-in/, file);
+  assert.equal(access.requestAllowed('file:////%3f/UNC/localhost/AppData/Local/a.json'), false);
+  const redirector = '\\\\;LanmanRedirector\\evil\\share\\a.mov';
+  assert.deepEqual(access.unknownComputers([redirector]), []);
+  assert.throws(() => access.assertReadable(redirector), /no permission/);
+  for (const file of ['C:\\Users\\me\\.cursor\\mcp.json', 'C:\\Users\\me\\NTUSER.DAT', '/Users/me/Library/Preferences/a.plist', 'C:\\x\\studio-connect.json']) assert.throws(() => access.assertReadable(file), /keys or sign-in/, file);
+  assert.throws(() => access.assertKnownComputer('\\\\evil\\out'), /no permission.*evil/);
+  access.assertKnownComputer('C:\\out');
+  for (const folder of [redirector, '\\\\.\\pipe\\x']) assert.throws(() => access.unknownComputerOf(folder), /cannot be opened/);
+  access.trust([';lanmanredirector', '.']);
+  assert.equal(fs.existsSync(storePath), false, 'never kept');
+  assert.deepEqual(access.unknownComputers(['file://wsl$/Debian/a.png', 'file://wsl.localhost//evil/share/a.png']), ['evil', 'wsl.localhost'], 'without WSL these names go to the network');
+  access.allowFolder('\\\\wsl$\\Debian\\home\\me\\film');
+  assert.deepEqual(access.unknownComputers(['file://wsl.localhost/Debian/a.png']), []);
+  assert.equal(access.requestAllowed('file:///C:/clips/take~1.mp4'), true, 'not read from the disk to be judged');
+});
+
+test('the disk path of a file address', () => {
+  assert.equal(filePathOfUrl('file:///C:/a%20b/c.mov', 'win32'), 'C:/a b/c.mov');
+  assert.equal(filePathOfUrl('file://nas/films/a.mov', 'win32'), '\\\\nas\\films\\a.mov');
+  assert.equal(filePathOfUrl('file:///home/me/Ep #1/100%.mov', 'linux'), '/home/me/Ep #1/100%.mov');
+  for (const url of ['file://nas/films/a.mov', 'file://%5C%5Cevil%5Cs%5Ca.mov', 'https://a.com/x', null]) assert.equal(filePathOfUrl(url, 'linux'), null, String(url));
+});
+
+test('hostOfPath', () => {
+  assert.equal(hostOfPath('\\\\Server@SSL\\share'), 'server');
+  assert.equal(hostOfPath('\\\\?\\C:\\x'), '');
+  assert.equal(hostOfPath('\\\\.\\pipe\\x'), '.');
+  assert.equal(hostOfPath('C:\\x'), '');
+});

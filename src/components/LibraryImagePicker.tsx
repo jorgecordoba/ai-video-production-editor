@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { filterLibraryImages, groupLibraryImages, type LibraryImage } from '../utils/libraryImages';
+import { filterLibraryImages, groupLibraryImages, imageUploadProblem, type LibraryImage } from '../utils/libraryImages';
 
 export type { LibraryImage } from '../utils/libraryImages';
 
@@ -148,9 +148,6 @@ const readAsDataUrl = (file: File) => new Promise<string>((resolve, reject) => {
   reader.readAsDataURL(file);
 });
 
-/** Larger uploads are refused: they are read into memory and sent base64 to the provider. */
-export const MAX_REFERENCE_UPLOAD_BYTES = 20 * 1024 * 1024;
-
 /**
  * "From library" and "Upload" for a list of reference images (several files at once). Uploads
  * beyond `remaining` free slots are not read; non-images and files over 20 MB are refused with a
@@ -172,9 +169,9 @@ export const ReferenceImageAdder: React.FC<{
   const upload = async (files: File[]) => {
     const problems: string[] = [];
     const usable = files.filter((file) => {
-      if (!file.type.startsWith('image/')) { problems.push(`${file.name} is not an image`); return false; }
-      if (file.size > MAX_REFERENCE_UPLOAD_BYTES) { problems.push(`${file.name} is over 20 MB`); return false; }
-      return true;
+      const reason = imageUploadProblem(file);
+      if (reason) problems.push(reason);
+      return !reason;
     });
     if (usable.length > remaining) problems.push(`only ${remaining} more image${remaining === 1 ? '' : 's'} fit${remaining === 1 ? 's' : ''}`);
     const items: { url: string; name: string }[] = [];

@@ -110,3 +110,20 @@ test('reference images of a project on a network share (#71): its own folder onl
     assert.equal(isSendableReferenceImageUrl(url, share), false, url);
   }
 });
+
+test('image addresses set by an agent, and picked frame files (#20)', async () => {
+  const { agentMediaUrl, imageUploadProblem } = await import('./libraryImages.ts');
+  assert.equal(agentMediaUrl(' https://v3.fal.media/a.png '), 'https://v3.fal.media/a.png');
+  assert.equal(agentMediaUrl('file:///home/me/a.png'), 'file:///home/me/a.png');
+  assert.equal(agentMediaUrl(''), null);
+  assert.equal(agentMediaUrl('data:video/mp4;base64,AA', null, 'video'), 'data:video/mp4;base64,AA');
+  assert.equal(agentMediaUrl('data:audio/mpeg;base64,AA', null, 'audio'), 'data:audio/mpeg;base64,AA');
+  assert.throws(() => agentMediaUrl('data:image/png;base64,AA', null, 'video'), /not allowed/);
+  assert.throws(() => agentMediaUrl('data:video/mp4;base64,AA'), /image address is not allowed/);
+  assert.throws(() => agentMediaUrl('http://192.168.1.1/a.mp4', null, 'video'), /video address is not allowed/);
+  for (const url of ['http://192.168.1.2/a.png', 'https://192.168.1.2/a.png', 'file://nas/a.png', 'javascript:1', 'data:text/html,x']) assert.throws(() => agentMediaUrl(url), /not allowed/, url);
+  assert.equal(imageUploadProblem({ name: 'a.png', type: 'image/png', size: 10 }), '');
+  assert.match(imageUploadProblem({ name: 'a.mov', type: 'video/quicktime', size: 10 }), /not an image/);
+  assert.match(imageUploadProblem({ name: 'a.svg', type: 'image/svg+xml', size: 10 }), /is an SVG/);
+  assert.match(imageUploadProblem({ name: 'a.png', type: 'image/png', size: 21 * 1024 * 1024 }), /over 20 MB/);
+});

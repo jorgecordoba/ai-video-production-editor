@@ -14,8 +14,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { pathToFileURL } = require('url');
 const { app, ipcMain, BrowserWindow } = require('electron');
+const { resolveFileArgs } = require('./agent-file-args');
 
 const DEFAULT_PORT = 47820;
 const CALL_TIMEOUT_MS = 15 * 60 * 1000;
@@ -76,27 +76,9 @@ const waitForTools = () => (tools.length > 0
     toolWaiters.add(done);
   }));
 
-const MEDIA_PATH_KEY = /^(file|image|video|audio|sketch|mask|frame|startFrame|endFrame)Path$/;
-const FOLDER_KEY = /^(folder|directory|projectFolder|outputFolder)(Path)?$/;
-const expandHome = (value) => path.resolve(value.replace(/^~(?=$|\/)/, os.homedir()));
-
-/** Local media files become file:// URLs the renderer can load (webSecurity is off for local media); folders get ~ expanded. */
-const resolveFileArgs = (args) => {
-  if (!args || typeof args !== 'object') return args || {};
-  const out = Array.isArray(args) ? [...args] : { ...args };
-  for (const [key, value] of Object.entries(out)) {
-    if (typeof value === 'string' && value && MEDIA_PATH_KEY.test(key) && !/^(https?|data|file|blob):/i.test(value)) {
-      const absolute = expandHome(value);
-      if (!fs.existsSync(absolute)) throw new Error(`File not found: ${absolute}`);
-      out[key] = pathToFileURL(absolute).href;
-    } else if (typeof value === 'string' && value && FOLDER_KEY.test(key)) {
-      out[key] = expandHome(value);
-    } else if (value && typeof value === 'object') {
-      out[key] = resolveFileArgs(value);
-    }
-  }
-  return out;
-};
+let fileGuard;
+/** main.js sets which files and computers an agent may name (file-access.js). */
+const setFileGuard = (guard) => { fileGuard = guard; };
 
 const broadcast = (event) => {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -115,7 +97,7 @@ const callTool = (name, args, source = 'agent', client = null) => new Promise((r
   if (!target) return reject(new Error('No editor window to run the tool in.'));
   let resolvedArgs;
   try {
-    resolvedArgs = resolveFileArgs(args || {});
+    resolvedArgs = resolveFileArgs(args || {}, fileGuard);
   } catch (error) {
     return reject(error);
   }
@@ -567,4 +549,4 @@ const getUrl = () => (server ? `http://127.0.0.1:${port}/mcp` : null);
 const getToken = () => ensureToken();
 const getActivity = () => activity.slice();
 
-module.exports = { start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, DISCOVERY_FILE };
+module.exports = { setFileGuard, start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, DISCOVERY_FILE };

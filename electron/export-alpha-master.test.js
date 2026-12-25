@@ -7,11 +7,13 @@ const os = require('os');
 const path = require('path');
 const { execFileSync } = require('child_process');
 const ffmpegStatic = require('ffmpeg-static');
-const { resolveExportSourcePath, needsLibvpxAlphaDecode, inspectVideoStream, renderTimeline } = require('./ffmpeg-handler');
+const { resolveExportSourcePath, resolveSourcePath, setFileGuard, needsLibvpxAlphaDecode, inspectVideoStream, renderTimeline } = require('./ffmpeg-handler');
 
 const hasFfmpeg = Boolean(ffmpegStatic) && fs.existsSync(ffmpegStatic);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-alpha-'));
 const touch = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); return file; };
+
+const allowAll = { assertReadable: () => undefined, assertKnownComputer: () => undefined };
 
 test('export prefers the alpha master next to a playback copy', () => {
     const dir = tmp();
@@ -19,6 +21,25 @@ test('export prefers the alpha master next to a playback copy', () => {
     const master = touch(path.join(dir, 'media/videos/title_collect.mov'));
     const item = { type: 'video', path: 'media/videos/title_playback.mp4', sourceUrl: `file://${master}` };
     assert.equal(resolveExportSourcePath(dir, item), master);
+});
+
+test('a file the app may not read is not exported (#20)', (t) => {
+    const dir = tmp();
+    const master = touch(path.join(dir, 'private/title.mov'));
+    t.after(() => setFileGuard(allowAll));
+    setFileGuard({ ...allowAll, assertReadable: (file) => { if (file.includes('private')) throw new Error('no'); } });
+    assert.equal(resolveExportSourcePath(dir, { type: 'video', sourceUrl: `file://${master}` }), null);
+    assert.equal(resolveSourcePath(dir, { type: 'video', url: `file://${master}` }), null);
+    assert.equal(resolveSourcePath(dir, { type: 'video', path: 'private/title.mov' }), null, 'nor one of the project');
+});
+
+test('a logo, a LUT or a folder the app may not use stops the export (#20)', async (t) => {
+    t.after(() => setFileGuard(allowAll));
+    const refuse = (file) => { throw new Error(`refused ${file}`); };
+    setFileGuard({ assertReadable: refuse, assertKnownComputer: refuse });
+    for (const delivery of [{ overlays: { image: { enabled: true, path: '//evil/a.png' } } }, { outputLut: { enabled: true, path: '//evil/a.cube' } }, { outputDirectory: '//evil/out' }]) {
+        await assert.rejects(renderTimeline(tmp(), { timelineTracks: [], mediaItems: [], timelineClips: [] }, { width: 320, height: 180, fps: 24, delivery }), /refused \/\/evil/);
+    }
 });
 
 test('export keeps the project copy when there is no different master', () => {

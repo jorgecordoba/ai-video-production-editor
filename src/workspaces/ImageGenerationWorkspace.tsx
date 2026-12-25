@@ -80,6 +80,7 @@ import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickImageModel } from '../utils/modelAutoSelect';
+import { agentMediaUrl } from '../utils/libraryImages';
 import { getProductionFormat, type ProductionFormatId } from '../data/productionFormats';
 import { adaptPromptForModel } from '../services/promptStyle';
 import PromptPreview from '../components/PromptPreview';
@@ -3355,7 +3356,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       trainerTriggerWord: { value: trainerTriggerWord, set: setTrainerTriggerWord, type: str },
       trainerType: { value: trainerType, set: setTrainerType, type: str, options: ['subject', 'style'] },
       trainerId: { value: trainerId, set: setTrainerId, type: str },
-      relightSourceUrl: { value: relightSourceUrl, set: setRelightSourceUrl, type: str },
+      relightSourceUrl: { value: relightSourceUrl, set: ((value: string) => setRelightSourceUrl(agentMediaUrl(value, currentProjectPath) ?? '')) as never, type: str },
       relightModel: { value: relightModel, set: setRelightModel, type: str, options: ['gemini', 'replicate'] },
       relightPresetId: { value: relightPresetId, set: setRelightPresetId, type: str, options: RELIGHT_PRESETS.map((preset) => preset.id) },
       relightDirectionId: { value: relightDirectionId, set: setRelightDirectionId, type: str, options: RELIGHT_DIRECTIONS.map((direction) => direction.id) },
@@ -3364,7 +3365,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       relightColor: { value: relightColor, set: setRelightColor, type: str },
       relightEnvironment: { value: relightEnvironment, set: setRelightEnvironment, type: str },
       relightNotes: { value: relightNotes, set: setRelightNotes, type: str },
-      photorealSourceUrl: { value: photorealSourceUrl, set: setPhotorealSourceUrl, type: str },
+      photorealSourceUrl: { value: photorealSourceUrl, set: ((value: string) => setPhotorealSourceUrl(agentMediaUrl(value, currentProjectPath) ?? '')) as never, type: str },
       directorScript: { value: directorScript, set: setDirectorScript, type: str },
       librarySearch: { value: librarySearch, set: setLibrarySearch, type: str },
       comfyUrl: { value: comfyUrl, set: setComfyUrl, type: str },
@@ -3443,7 +3444,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           const media = mediaUrlById(args.mediaId);
           return addReferenceFromUrl('reference', media.url, String(args.name ?? media.name ?? ''));
         }
-        return addReferenceFromUrl('reference', String(args.url ?? args.imagePath ?? ''), String(args.name ?? ''));
+        return addReferenceFromUrl('reference', agentMediaUrl(args.url ?? args.imagePath, currentProjectPath) ?? '', String(args.name ?? ''));
       },
       switch_to_edit_variant: () => {
         const switched = switchToEditVariant();
@@ -3452,7 +3453,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       },
       remove_reference: (args) => handleContextRemove(String(args.id ?? '')),
       clear_references: () => handleContextClear(),
-      add_moodboard_image: (args) => addReferenceFromUrl('moodboard', String(args.url ?? args.imagePath ?? ''), String(args.name ?? '')),
+      add_moodboard_image: (args) => addReferenceFromUrl('moodboard', agentMediaUrl(args.url ?? args.imagePath, currentProjectPath) ?? '', String(args.name ?? '')),
       remove_moodboard_image: (args) => handleMoodboardRemove(String(args.id ?? '')),
       clear_moodboard: () => handleMoodboardClear(),
       use_library_asset: async (args) => {

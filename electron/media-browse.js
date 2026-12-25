@@ -74,9 +74,11 @@ function places({ getPath } = {}) {
   };
 }
 
-function registerMediaBrowseIpc(ipcMain, { getPath } = {}) {
-  ipcMain.handle('media:listDir', async (_event, payload = {}) => {
+/** `beforeList`: called with the folder before anything is read from it; it throws to refuse. */
+function registerMediaBrowseIpc(ipcMain, { getPath, beforeList } = {}) {
+  ipcMain.handle('media:listDir', async (event, payload = {}) => {
     try {
+      if (beforeList && typeof payload.dirPath === 'string') await beforeList(event, path.resolve(payload.dirPath));
       return await listDir(payload.dirPath, { showHidden: Boolean(payload.showHidden) });
     } catch (error) {
       return { ok: false, path: payload && payload.dirPath, entries: [], error: error instanceof Error ? error.message : String(error) };

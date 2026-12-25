@@ -137,5 +137,8 @@ test('resolveMediaFile prefers the project copy and falls back to url and source
     assert.equal(resolveMediaFile(dir, { path: 'media/missing.wav', url: pathToFileURL(local).href }), local);
     assert.equal(resolveMediaFile(dir, { url: 'blob:abc', sourceUrl: pathToFileURL(local).href }), local);
     assert.equal(resolveMediaFile(dir, { url: 'blob:abc' }), null);
+    // #20: nothing outside the project by "..", nor a file the app may not read.
+    assert.equal(resolveMediaFile(path.join(dir, 'other'), { path: '../media/a.wav' }), null);
+    assert.equal(resolveMediaFile(dir, { path: 'media/a.wav', url: local }, () => { throw new Error('no'); }), null);
     fs.rmSync(dir, { recursive: true, force: true });
 });

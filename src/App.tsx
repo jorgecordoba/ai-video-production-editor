@@ -1,4 +1,5 @@
 
+import { readIncomingUpdate } from './utils/incomingUpdate';
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
 import { GEMINI_OMNI_RESOLUTIONS, geminiOmniRateModel, geminiOmniUsdPerSecond } from './services/geminiOmniVideo';
@@ -3266,7 +3267,7 @@ function App() {
                 ? selectedPath.replace(/[/\\][^/\\]+$/, '')
                 : selectedPath;
             setIsProjectLoading(true);
-            const project = await loadProjectFromFolder(folderPath);
+            const project = await loadProjectFromFolder(folderPath, { ask: true });
             startProjectSession();
             // Results delivered after the last save came back from the task journal: they stay in it
             // until a save writes them into project.json (review 6, M1).
@@ -4237,17 +4238,13 @@ function App() {
                 }
                 const known = projectFileMtimeRef.current;
                 if (known && stat.mtimeMs > known + 2000 && !isProjectSaving && !isProjectLoading && !isAutoSaving) {
-                    const remote = await loadProjectFromFolder(projectPath);
+                    const update = await readIncomingUpdate(() => loadProjectFromFolder(projectPath));
                     if (!isActive) return;
                     setProjectSyncStatus(prev => ({
                         ...prev,
                         state: 'incoming',
-                        message: 'Incoming update detected.',
                         lastCheckedAt: timestamp,
-                        incoming: {
-                            by: remote.collaboration?.lastModifiedBy,
-                            at: remote.collaboration?.lastModifiedAt,
-                        },
+                        ...update,
                     }));
                     return;
                 }

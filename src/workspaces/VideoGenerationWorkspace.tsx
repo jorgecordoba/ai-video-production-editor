@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
-import { addReferenceImages, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
+import { addReferenceImages, agentMediaUrl, imageUploadProblem, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
 import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
@@ -1881,9 +1881,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       aspectRatio: { value: aspectRatio, set: setAspectRatio, type: 'string', options: ASPECT_RATIOS },
       videoDurationSeconds: { value: videoDurationSeconds, set: setVideoDurationSeconds, type: 'number', min: 1, max: 60 },
       burstMode: { value: burstMode, set: setBurstMode, type: 'boolean' },
-      referenceUrl: { value: referenceFile ? 'local file' : referenceUrl, set: ((value: string) => { setReferenceFile(null); setReferenceUrl(value || null); }) as never, type: 'string' },
-      endFrameUrl: { value: endFrameFile ? 'local file' : endFrameUrl, set: ((value: string) => { setEndFrameFile(null); setEndFrameUrl(value || null); }) as never, type: 'string' },
-      motionReferenceUrl: { value: motionReferenceFile ? 'local file' : motionReferenceUrl, set: ((value: string) => { setMotionReferenceFile(null); setMotionReferenceUrl(value || null); }) as never, type: 'string' },
+      referenceUrl: { value: referenceFile ? 'local file' : referenceUrl, set: ((value: string) => { const url = agentMediaUrl(value, currentProjectPath); setReferenceFile(null); setReferenceUrl(url); }) as never, type: 'string' },
+      endFrameUrl: { value: endFrameFile ? 'local file' : endFrameUrl, set: ((value: string) => { const url = agentMediaUrl(value, currentProjectPath); setEndFrameFile(null); setEndFrameUrl(url); }) as never, type: 'string' },
+      motionReferenceUrl: { value: motionReferenceFile ? 'local file' : motionReferenceUrl, set: ((value: string) => { const url = agentMediaUrl(value, currentProjectPath, 'video'); setMotionReferenceFile(null); setMotionReferenceUrl(url); }) as never, type: 'string' },
       elements: { value: elements, set: setElements, type: 'json' },
       ltxResolution: { value: ltxResolution, set: setLtxResolution, type: 'string', options: ['1080p', '2k', '4k'] },
       ltxFps: { value: ltxFps, set: setLtxFps, type: 'number', options: [24, 25, 48, 50] },
@@ -1929,7 +1929,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         const target = String(args.target ?? 'start');
         const source = String(args.url ?? args.imagePath ?? args.videoPath ?? '');
         const asset = args.mediaId ? libraryRef(args.mediaId) : null;
-        const url = asset?.url ?? source;
+        const url = asset?.url ?? agentMediaUrl(source, currentProjectPath, target === 'motion' ? 'video' : 'image');
         if (target === 'start') { setReferenceFile(null); setReferenceUrl(url || null); }
         else if (target === 'end') { setEndFrameFile(null); setEndFrameUrl(url || null); }
         else if (target === 'motion') { setMotionReferenceFile(null); setMotionReferenceUrl(url || null); }
@@ -1937,7 +1937,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         return { target, url: url || null };
       },
       set_audio: async (args) => {
-        const url = String(args.url ?? args.audioPath ?? '') || (args.mediaId ? libraryRef(args.mediaId).url : '');
+        const url = agentMediaUrl(String(args.url ?? args.audioPath ?? ''), currentProjectPath, 'audio') || (args.mediaId ? libraryRef(args.mediaId).url : '');
         if (!url) { setAudioFile(null); return { audio: null }; }
         const file = await fileFromUrl(url, String(args.name ?? 'audio-track'), 'audio/mpeg');
         setAudioFile(file);
@@ -2654,9 +2654,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                             className="hidden"
                             onChange={(event) => {
                               const file = event.target.files?.[0] || null;
+                              event.currentTarget.value = '';
+                              const problem = file && imageUploadProblem(file);
+                              if (problem) { setStatus(`Not added: ${problem}.`); return; }
                               setReferenceFile(file);
                               setReferenceUrl(null);
-                              event.currentTarget.value = '';
                             }}
                           />
                         </label>
@@ -2729,9 +2731,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                             className="hidden"
                             onChange={(event) => {
                               const file = event.target.files?.[0] || null;
+                              event.currentTarget.value = '';
+                              const problem = file && imageUploadProblem(file);
+                              if (problem) { setStatus(`Not added: ${problem}.`); return; }
                               setEndFrameFile(file);
                               setEndFrameUrl(null);
-                              event.currentTarget.value = '';
                             }}
                           />
                         </label>
