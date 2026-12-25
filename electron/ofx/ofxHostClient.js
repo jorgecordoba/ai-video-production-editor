@@ -8,6 +8,7 @@ const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const fs = require('node:fs');
 const path = require('node:path');
+const { programEnv } = require('../agent-env');
 
 const BINARY_NAME = 'avpe-ofx-host';
 
@@ -172,7 +173,7 @@ class OfxHostClient extends EventEmitter {
 
     const child = spawn(bin, args, {
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: { ...process.env, ...(this.options.env || {}) },
+      env: { ...programEnv(), ...(this.options.env || {}) },
       windowsHide: true,
     });
     this.child = child;

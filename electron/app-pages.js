@@ -8,7 +8,7 @@ const decodedPath = (url) => {
   return /^\/[a-z]:/i.test(text) ? text.toLowerCase() : text; // Windows drives ignore case
 };
 
-/** `bases`: the app's folder (file:///…/dist/) or the dev server's addresses, each ending in "/". */
+/** `bases`: the app's page (file:///…/dist/studio.html) or the dev server's addresses; one ending in "/" covers what is below it. */
 const isAppPage = (href, bases) => {
   let page;
   try { page = new URL(href); } catch { return false; }
@@ -18,7 +18,7 @@ const isAppPage = (href, bases) => {
     let base;
     try { base = new URL(entry); } catch { return false; }
     return /^(file|https?):$/.test(base.protocol) && page.protocol === base.protocol && page.host === base.host
-      && base.pathname.endsWith('/') && decodedPath(page).startsWith(decodedPath(base));
+      && (decodedPath(page) === decodedPath(base) || (base.pathname.endsWith('/') && decodedPath(page).startsWith(decodedPath(base))));
   });
 };
 

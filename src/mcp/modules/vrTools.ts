@@ -208,6 +208,7 @@ export const VR_TOOL_MODULE: StudioToolModule = {
         const dot = inputPath.lastIndexOf('.');
         const outputPath = typeof args.outputPath === 'string' && args.outputPath ? args.outputPath : `${dot > 0 ? inputPath.slice(0, dot) : inputPath}_360${dot > 0 ? inputPath.slice(dot) : '.mp4'}`;
         if (outputPath === inputPath) throw new Error('outputPath must differ from inputPath.');
+        if (!/\.(mp4|mov|m4v)$/i.test(outputPath)) throw new Error('outputPath must end in .mp4, .mov or .m4v.');
         const out = injectSphericalMetadata(bytes, {
           stereo,
           yaw: typeof args.yaw === 'number' ? args.yaw : 0,

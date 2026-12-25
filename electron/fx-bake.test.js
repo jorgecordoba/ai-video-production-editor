@@ -58,3 +58,29 @@ test('fx bake rejects frames of the wrong size and odd dimensions', async () => 
   assert.ok(sneaky.ok && sneaky.path.endsWith('.png'));
   fs.rmSync(folderPath, { recursive: true, force: true });
 });
+
+test('a bake replaces a link instead of writing through it (#20)', { skip: process.platform === 'win32' }, async (t) => {
+  const folderPath = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-fx-bake-'));
+  t.after(() => fs.rmSync(folderPath, { recursive: true, force: true }));
+  const mine = path.join(folderPath, 'mine.txt');
+  const target = path.join(folderPath, 'renders', 'fx', 'still.png');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(mine, 'mine');
+  fs.symlinkSync(mine, target);
+  const ipc = makeIpc();
+  registerFxBakeIpc(ipc, { getFfmpegPath: () => ffmpegStatic, resolveSourcePath: () => null });
+  assert.equal((await ipc.invoke('fx:bakeImage', { folderPath, name: 'still', bytes: new Uint8Array([1]) })).ok, true);
+  assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+  assert.equal(fs.lstatSync(target).isSymbolicLink(), false);
+});
+
+test('nothing is made in a folder the app may not write to', async (t) => {
+  const folderPath = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-fx-bake-'));
+  t.after(() => fs.rmSync(folderPath, { recursive: true, force: true }));
+  const ipc = makeIpc();
+  registerFxBakeIpc(ipc, { getFfmpegPath: () => assert.fail('started'), resolveSourcePath: () => null, fileGuard: { assertWritable: () => { throw new Error('private'); } } });
+  for (const [channel, payload] of [['fx:bakeDir', {}], ['fx:bakeImage', { bytes: new Uint8Array(1) }], ['fx:bakeVideoBegin', { width: 2, height: 2 }]]) {
+    assert.deepEqual(await ipc.invoke(channel, { folderPath, name: 'x', ...payload }), { ok: false, error: 'private' });
+  }
+  assert.deepEqual(fs.readdirSync(folderPath), []);
+});

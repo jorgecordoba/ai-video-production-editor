@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const { execFile } = require('child_process');
+const { programEnv } = require('./agent-env');
 const { promisify } = require('util');
 const { pathToFileURL } = require('url');
 
@@ -34,6 +35,7 @@ const formatError = (error) => {
 
 const runExecFile = async (command, args, options = {}) => {
   return execFileAsync(command, args, {
+    env: programEnv(),
     windowsHide: true,
     maxBuffer: EXEC_MAX_BUFFER,
     ...options,
@@ -135,7 +137,7 @@ const setupCorridorKeyEnvironment = async ({ repoPath } = {}) => {
     await runExecFile(status.uvPath, buildSetupArgs(), {
       cwd: status.repoPath,
       env: {
-        ...process.env,
+        ...programEnv(),
         OPENCV_IO_ENABLE_OPENEXR: '1',
       },
     });
@@ -242,7 +244,7 @@ const runCorridorKeyProcess = async (request = {}) => {
     const result = await runExecFile(status.uvPath, ['run', 'python', CORRIDOR_KEY_RUNNER_PATH, configPath], {
       cwd: status.repoPath,
       env: {
-        ...process.env,
+        ...programEnv(),
         OPENCV_IO_ENABLE_OPENEXR: '1',
       },
     });

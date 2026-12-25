@@ -14,9 +14,11 @@
  */
 const path = require('path');
 const fs = require('fs/promises');
+const { isLocalWebUrl } = require('./file-access');
 
 const MAX_BYTES = 700 * 1024 * 1024;
 const TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_REDIRECTS = 8;
 
 const userAgent = (version) => `AI-Video-Production-Editor/${version || 'dev'} (Set Design 3D libraries; +https://github.com/LudwigKienle/ai-video-production-editor)`;
 
@@ -26,15 +28,7 @@ function checkUrl(value) {
   try { url = new URL(String(value || '')); } catch { throw new Error('Invalid URL.'); }
   if (url.protocol !== 'https:') throw new Error('Only https:// downloads are allowed.');
   if (url.username || url.password) throw new Error('URLs with credentials are not allowed.');
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
-  const ipv6 = host.includes(':');
-  if (
-    host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')
-    || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)
-    || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^0\./.test(host)
-    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || !(ipv6 || host.includes('.')) // carrier NAT; a bare name is a machine on this network
-    || (ipv6 && /^(::1?$|::ffff:|f[cd]|fe[89ab])/.test(host))
-  ) throw new Error('Downloads from local or private addresses are not allowed.');
+  if (isLocalWebUrl(url.href)) throw new Error('Downloads from local or private addresses are not allowed.');
   return url;
 }
 
@@ -48,13 +42,21 @@ const passHeaders = (headers) => {
 };
 
 async function request(fetchImpl, rawUrl, headers, version) {
-  const url = checkUrl(rawUrl);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
   try {
-    const response = await fetchImpl(url.toString(), { headers: { 'User-Agent': userAgent(version), ...passHeaders(headers) }, redirect: 'follow', signal: controller.signal });
-    if (response.url) checkUrl(response.url); // redirects must stay public https too
-    return response;
+    // Redirects are followed by hand: each address is checked before it is contacted, and the sign-in stays with its site.
+    let url = checkUrl(rawUrl);
+    let sent = passHeaders(headers);
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const response = await fetchImpl(url.toString(), { headers: { 'User-Agent': userAgent(version), ...sent }, redirect: 'manual', signal: controller.signal });
+      const next = response.status >= 300 && response.status < 400 ? response.headers?.get?.('location') : null;
+      if (!next) return response;
+      const target = checkUrl(new URL(next, url));
+      if (target.origin !== url.origin) sent = Object.fromEntries(Object.entries(sent).filter(([name]) => /^accept$/i.test(name)));
+      url = target;
+    }
+    throw new Error('Too many redirects.');
   } finally {
     clearTimeout(timer);
   }

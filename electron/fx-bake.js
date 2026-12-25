@@ -8,15 +8,17 @@ const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
 const { pathToFileURL } = require('url');
+const { replaceLink } = require('./project-paths');
 
 const sessions = new Map();
 let sessionCounter = 0;
 
 const safeName = (value) => String(value || 'fx').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 96) || 'fx';
 
-const ensureBakeDir = (folderPath) => {
+const bakeFolder = (folderPath, fileGuard) => {
   if (!folderPath || typeof folderPath !== 'string') throw new Error('A project folder is required for FX bake.');
   const dir = path.join(folderPath, 'renders', 'fx');
+  if (fileGuard) fileGuard.assertWritable(path.join(dir, 'bake.mov')); // before the folder is made: it may be a link, or on another computer
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 };
@@ -29,10 +31,15 @@ const toBuffer = (bytes) => {
   throw new Error('Unsupported frame data.');
 };
 
-function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath }) {
+function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath, fileGuard = null }) {
+  /** Before a write: not through a linked folder that leads to a private one, nor through a link at that name. */
+  const prepareOutput = async (outputPath) => {
+    if (fileGuard) fileGuard.assertWritable(outputPath);
+    await replaceLink(outputPath);
+  };
   ipcMain.handle('fx:bakeDir', async (_event, { folderPath, name, extension }) => {
     try {
-      const dir = ensureBakeDir(folderPath);
+      const dir = bakeFolder(folderPath, fileGuard);
       const outputPath = path.join(dir, `${safeName(name)}.${safeName(extension || 'mov')}`);
       return { ok: true, dir, path: outputPath, url: pathToFileURL(outputPath).href };
     } catch (error) {
@@ -47,10 +54,11 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath }) {
 
   ipcMain.handle('fx:bakeImage', async (_event, { folderPath, name, bytes, ext }) => {
     try {
-      const dir = ensureBakeDir(folderPath);
+      const dir = bakeFolder(folderPath, fileGuard);
       // Only still formats the app writes itself (PNG previews, OpenEXR renders).
       const extension = ext === 'exr' ? 'exr' : 'png';
       const outputPath = path.join(dir, `${safeName(name)}.${extension}`);
+      await prepareOutput(outputPath);
       fs.writeFileSync(outputPath, toBuffer(bytes));
       return { ok: true, path: outputPath, url: pathToFileURL(outputPath).href };
     } catch (error) {
@@ -65,7 +73,7 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath }) {
       const h = Math.round(Number(height));
       const rate = Number(fps) || 24;
       if (!(w > 0 && h > 0) || w % 2 || h % 2) throw new Error(`Invalid bake size ${w}x${h} (must be even).`);
-      const dir = ensureBakeDir(folderPath);
+      const dir = bakeFolder(folderPath, fileGuard);
       const outputPath = path.join(dir, `${safeName(name)}.mov`);
       const audioPath = audioMedia && resolveSourcePath ? resolveSourcePath(folderPath, audioMedia) : null;
 
@@ -77,6 +85,7 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath }) {
       }
       args.push('-c:v', 'prores_ks', '-profile:v', '3', '-pix_fmt', 'yuv422p10le', '-vendor', 'apl0', '-shortest', outputPath);
 
+      await prepareOutput(outputPath);
       const child = spawn(getFfmpegPath(), args, { stdio: ['pipe', 'ignore', 'pipe'] });
       let stderr = '';
       child.stderr.on('data', (chunk) => {

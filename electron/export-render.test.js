@@ -290,3 +290,16 @@ test('speed ramp export is frame-accurate at 24p and keeps ramp audio in sync', 
     assert.match(info, /Audio: aac/);
     assert.ok(Math.abs(durationOf(info) - (clip.end - clip.start)) < 0.15, `duration ${durationOf(info)}`);
 });
+
+test('a sequence replaces links among its own frames only, and stays in its folder (#20)', { skip: !hasFfmpeg || process.platform === 'win32', timeout: 60000 }, async () => {
+    const { dir, project } = makeFixture();
+    const frames = path.join(dir, 'out', 'links');
+    fs.mkdirSync(frames, { recursive: true });
+    const mine = path.join(dir, 'mine.txt');
+    fs.writeFileSync(mine, 'mine');
+    for (const name of ['links_00000.png', 'current.mov', 'links_final.png']) fs.symlinkSync(mine, path.join(frames, name));
+    await renderTimeline(dir, project, { ...baseSettings, filename: 'links', delivery: { outputKind: 'sequence', outputDirectory: path.dirname(frames), range: { start: 0, end: 0.2 }, imageFormat: 'png' } });
+    assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+    assert.equal(fs.lstatSync(path.join(frames, 'links_00000.png')).isSymbolicLink(), false);
+    for (const name of ['current.mov', 'links_final.png']) assert.equal(fs.lstatSync(path.join(frames, name)).isSymbolicLink(), true, name);
+});

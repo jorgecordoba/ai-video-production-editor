@@ -2,6 +2,7 @@
 const path = require('path');
 const fsPromises = require('fs/promises');
 const { replaceLink } = require('./project-paths');
+const { realPathOf } = require('./file-access');
 
 const PROJECT_FILE_NAME = 'project.json';
 const PROJECT_FILE_BACKUP_NAME = 'project.backup.json';
@@ -33,6 +34,17 @@ const safeUnlink = async (targetPath, fs = fsPromises) => {
 };
 
 /**
+ * A file the app keeps in the project folder. In a folder from someone else it can be a link to a key: its text would
+ * reach the page, or be copied into the backup (#20).
+ */
+const readOwnFile = async (rootPath, name, fs = fsPromises) => {
+  const filePath = path.join(rootPath, name);
+  const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(filePath)]);
+  if (path.dirname(real) !== folder) throw new Error(`${name} is a link to a file outside the project folder.`);
+  return fs.readFile(filePath);
+};
+
+/**
  * Replace project.json through a temp file and rename. The backup holds the PREVIOUS project.json
  * (review 4, L8): it used to be written with the new content, so it could never bring back what a
  * save replaced. An unreadable previous file is not copied over a good backup; the first save of a
@@ -45,7 +57,7 @@ const writeProjectJsonAtomic = async (rootPath, project, fs = fsPromises) => {
   const backupPath = projectBackupFilePath(rootPath);
   let previous = null;
   try {
-    previous = await fs.readFile(primaryPath, 'utf8');
+    previous = (await readOwnFile(rootPath, PROJECT_FILE_NAME, fs)).toString('utf8');
     parseProjectJson(previous);
   } catch {
     previous = null;
@@ -70,5 +82,6 @@ module.exports = {
   projectFilePath,
   projectBackupFilePath,
   parseProjectJson,
+  readOwnFile,
   writeProjectJsonAtomic,
 };

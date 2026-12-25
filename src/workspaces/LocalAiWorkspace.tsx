@@ -6,6 +6,7 @@ import {
   generateContentWithLocalLlm,
   getLocalLlmConfig,
   listLocalModels,
+  isConnectionRefusedByUser,
   probeLocalServer,
   pullOllamaModel,
   setLocalLlmConfig,
@@ -31,7 +32,7 @@ import {
 } from '../services/localModelService';
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry } from '../data/localModelCatalog';
 import { DRAW_THINGS_DEFAULT_URL, getDrawThingsUrl, probeDrawThings, setDrawThingsUrl } from '../services/drawThingsService';
-import { getComfyUiHealth } from '../services/comfyUiService';
+import { comfyUnreachableHint, getComfyUiHealth } from '../services/comfyUiService';
 import AgentTextProviderOptions from '../components/AgentTextProviderOptions';
 import { BrainCircuitIcon, DownloadIcon, FolderIcon, ImageIcon, SparklesIcon, TrashIcon, VideoIcon, XIcon } from '../components/icons';
 
@@ -167,6 +168,7 @@ const TextModelsPanel: React.FC = () => {
         <p className={`local-ai-status ${server?.online ? 'local-ai-status--ok' : ''}`}>
           {server === null ? 'Checking…'
             : server.online ? `${PROVIDER_LABELS[config.provider]} is running${server.version ? ` (v${server.version})` : ''}.`
+              : isConnectionRefusedByUser(server.error) ? server.error
               : config.provider === 'ollama'
                 ? <>Ollama is not running. Install it from <a href="https://ollama.com/download" target="_blank" rel="noreferrer">ollama.com/download</a> and open it, then press Check.</>
                 : config.provider === 'lmstudio'
@@ -283,6 +285,7 @@ const ImageModelsPanel: React.FC = () => {
   const [states, setStates] = useState<Record<string, ModelInstallState>>({});
   const [progress, setProgress] = useState<Record<string, ModelDownloadProgress | { error: string }>>({});
   const [withEnhancer, setWithEnhancer] = useState<Record<string, boolean>>({});
+  const [folderError, setFolderError] = useState('');
   const [comfyOnline, setComfyOnline] = useState<boolean | null>(null);
   const canDownload = isLocalModelDownloadAvailable();
   const comfyUrl = getComfyBaseUrl();
@@ -298,11 +301,19 @@ const ImageModelsPanel: React.FC = () => {
     getComfyUiHealth(comfyUrl).then(() => setComfyOnline(true)).catch(() => setComfyOnline(false));
   }, [comfyUrl]);
 
-  const saveSettings = (patch: Partial<typeof settings>) => setSettings(setLocalModelSettings(patch));
+  const saveSettings = (patch: Partial<typeof settings>) => {
+    setFolderError('');
+    setSettings(setLocalModelSettings(patch));
+  };
 
   const pickFolder = async () => {
     const result = await localModelsBridge()?.pickFolder({ title: 'Choose ComfyUI\'s "models" folder' });
     if (result && !result.canceled && result.path) saveSettings({ modelsRoot: result.path });
+  };
+
+  const openModelsFolder = async () => {
+    const result = await localModelsBridge()?.openFolder({ path: settings.modelsRoot });
+    setFolderError(result && !result.ok ? `Could not open the models folder. ${result.error || ''}`.trim() : '');
   };
 
   const startDownload = async (model: LocalModelEntry) => {
@@ -358,12 +369,13 @@ const ImageModelsPanel: React.FC = () => {
             <input className="app-input" value={settings.modelsRoot} placeholder="…/ComfyUI/models" onChange={(event) => saveSettings({ modelsRoot: event.target.value })} />
           </label>
           <button type="button" className="app-button app-secondary text-xs" onClick={pickFolder}><FolderIcon className="w-4 h-4" /> Choose</button>
-          {settings.modelsRoot && <button type="button" className="app-button app-tertiary text-xs" onClick={() => localModelsBridge()?.openFolder({ path: settings.modelsRoot })}>Open</button>}
+          {settings.modelsRoot && <button type="button" className="app-button app-tertiary text-xs" onClick={openModelsFolder}>Open</button>}
         </div>
+        {folderError && <p className="local-ai-status" role="alert">{folderError}</p>}
         <p className={`local-ai-status ${comfyOnline ? 'local-ai-status--ok' : ''}`}>
           {comfyOnline === null ? 'Checking ComfyUI…'
             : comfyOnline ? `ComfyUI is running at ${comfyUrl}.`
-              : <>ComfyUI is not running at {comfyUrl}. Install <a href="https://www.comfy.org/download" target="_blank" rel="noreferrer">ComfyUI Desktop</a> (its models folder is in Documents/ComfyUI/models) or start your own, then come back. The address is set in Images → ComfyUI.</>}
+              : <>ComfyUI is not running at {comfyUrl}. Install <a href="https://www.comfy.org/download" target="_blank" rel="noreferrer">ComfyUI Desktop</a> (its models folder is in Documents/ComfyUI/models) or start your own, then come back. The address is set in Images → ComfyUI.{comfyUnreachableHint(comfyUrl)}</>}
         </p>
         <label className="local-ai-field">
           <span>Hugging Face token (only for gated models such as FLUX.3 Klein)</span>

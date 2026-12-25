@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { writeProjectJsonAtomic, projectFilePath, projectBackupFilePath } = require('./project-file');
+const { readOwnFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath } = require('./project-file');
 
 const tempFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-project-file-'));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -53,4 +53,21 @@ test('saving never writes through a linked backup or temp file (#20)', async (t)
   assert.equal(await fs.promises.readFile(outside, 'utf8'), 'mine');
   assert.equal(JSON.parse(await fs.promises.readFile(path.join(folder, 'project.json'), 'utf8')).v, 2);
   assert.equal(JSON.parse(await fs.promises.readFile(path.join(folder, 'project.backup.json'), 'utf8')).v, 1);
+});
+
+test('a project.json that is a link to another file is neither read nor copied into the backup (#20)', { skip: process.platform === 'win32' }, async (t) => {
+  const outside = tempFolder();
+  const folder = tempFolder();
+  t.after(() => [outside, folder].forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+  const secret = path.join(outside, 'token.json');
+  fs.writeFileSync(secret, '{"token":"mine"}');
+  fs.symlinkSync(secret, projectFilePath(folder));
+  await assert.rejects(readOwnFile(folder, 'project.json'), /outside the project folder/);
+  await writeProjectJsonAtomic(folder, { name: 'new' });
+  assert.equal(readJson(projectFilePath(folder)).name, 'new');
+  assert.equal(readJson(projectBackupFilePath(folder)).name, 'new');
+  assert.equal(readJson(secret).token, 'mine');
+  const link = path.join(outside, 'linked project');
+  fs.symlinkSync(folder, link);
+  assert.equal(JSON.parse(await readOwnFile(link, 'project.json')).name, 'new', 'a linked project folder is fine');
 });

@@ -57,8 +57,21 @@ const buildId = () => `comfy-${Date.now()}-${Math.random().toString(16).slice(2)
 
 const normalizeBaseUrl = (url: string) => url.replace(/\/+$/, '');
 
+/** The page cannot tell a refused connection from a server that is off, so for another computer it names both. */
+export const comfyUnreachableHint = (baseUrl: string) => {
+  try {
+    if (/^(localhost|127(\.\d+){3}|\[::1\])$/i.test(new URL(baseUrl).hostname)) return '';
+  } catch {
+    return '';
+  }
+  return ' If you did not allow the app to connect to this computer, restart the app to be asked again.';
+};
+
 const fetchJson = async (baseUrl: string, path: string, init?: RequestInit) => {
-  const response = await fetch(`${normalizeBaseUrl(baseUrl)}${path}`, init);
+  const response = await fetch(`${normalizeBaseUrl(baseUrl)}${path}`, init).catch((error) => {
+    if (error?.name === 'AbortError') throw error;
+    throw new Error(`Could not reach ComfyUI at ${normalizeBaseUrl(baseUrl)}. Check that it is running.${comfyUnreachableHint(baseUrl)}`);
+  });
   if (!response.ok) {
     throw new Error(`ComfyUI request failed: ${response.status} ${response.statusText}`);
   }

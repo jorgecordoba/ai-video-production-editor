@@ -8,7 +8,7 @@ const MEDIA_PATH_KEY = /^(file|image|video|audio|sketch|mask|frame|startFrame|en
 const FOLDER_KEY = /^(folder|directory|projectFolder|outputFolder)(Path)?$/;
 const expandHome = (value) => path.resolve(value.replace(/^~(?=$|\/)/, os.homedir()));
 
-/** Local media files become file:// URLs the renderer can load (webSecurity is off for local media); folders get ~ expanded. */
+/** Local media files become file:// URLs the renderer can load (the page is a file:// one, or runs with webSecurity off in development); folders get ~ expanded. */
 const resolveFileArgs = (args, guard) => {
   if (!args || typeof args !== 'object') return args || {};
   const out = Array.isArray(args) ? [...args] : { ...args };

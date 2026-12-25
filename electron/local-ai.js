@@ -1,4 +1,4 @@
-const { BrowserWindow, dialog, shell } = require('electron');
+const { BrowserWindow, dialog } = require('electron');
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
@@ -12,6 +12,8 @@ const {
   parseNdjsonChunk,
   totalFromHeaders,
 } = require('./local-ai-utils');
+const { checkUrl } = require('./library-download');
+const { replaceLink } = require('./project-paths');
 
 /**
  * Local AI bridge for the renderer:
@@ -131,6 +133,7 @@ const cancelStream = ({ id } = {}) => {
 // ---------------------------------------------------------------------------
 
 const downloads = new Map();
+let fileGuard = null; // file-access.js, set by register
 
 const emitProgress = (payload) => broadcast('localModels:progress', payload);
 
@@ -152,10 +155,7 @@ const openDownload = (url, headers, token, redirects = 0) => new Promise((resolv
         return;
       }
       const next = new URL(res.headers.location, target).toString();
-      if (!next.startsWith('https:')) {
-        reject(new Error('Refusing a non-https redirect.'));
-        return;
-      }
+      try { checkUrl(next); } catch (error) { reject(error); return; } // public https only, checked before it is contacted
       openDownload(next, headers, token, redirects + 1).then(resolve, reject);
       return;
     }
@@ -173,7 +173,7 @@ const download = async ({ id, url, root, relativePath, token, expectedSize } = {
   if (!isAllowedDownloadUrl(url)) return { ok: false, error: 'Downloads are limited to Hugging Face, ModelScope, Civitai and GitHub over https.' };
   let finalPath;
   try {
-    finalPath = resolveInsideRoot(root, relativePath);
+    finalPath = modelFile(root, relativePath);
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -190,6 +190,7 @@ const download = async ({ id, url, root, relativePath, token, expectedSize } = {
   const state = { cancelled: false, req: null, file: null };
   downloads.set(id, state);
   try {
+    await replaceLink(partPath);
     const partial = await fsp.stat(partPath).catch(() => null);
     const have = partial ? partial.size : 0;
     const { req, res } = await openDownload(url, have > 0 ? { Range: `bytes=${have}-` } : {}, token);
@@ -254,12 +255,23 @@ const cancelDownload = ({ id } = {}) => {
   return { ok: true };
 };
 
+/**
+ * A file of the models folder. The folder comes from the page, so a settings file (.json, .yaml) must not land in, or be
+ * deleted from, a private folder. Weights may: ComfyUI is often under ~/.local/share.
+ */
+const modelFile = (root, relativePath) => {
+  const target = resolveInsideRoot(root, relativePath);
+  fileGuard.assertKnownComputer(target);
+  if (/\.(json|ya?ml)$/i.test(target)) fileGuard.assertWritable(target);
+  return target;
+};
+
 /** Which of the given files already exist under root (and their sizes). */
 const checkFiles = async ({ root, files } = {}) => {
   const result = {};
   for (const relativePath of Array.isArray(files) ? files : []) {
     try {
-      const target = resolveInsideRoot(root, relativePath);
+      const target = modelFile(root, relativePath);
       const stat = await fsp.stat(target).catch(() => null);
       const part = stat ? null : await fsp.stat(`${target}.part`).catch(() => null);
       result[relativePath] = stat ? { exists: true, size: stat.size } : { exists: false, partialSize: part ? part.size : 0 };
@@ -272,7 +284,7 @@ const checkFiles = async ({ root, files } = {}) => {
 
 const deleteFiles = async ({ root, files } = {}) => {
   for (const relativePath of Array.isArray(files) ? files : []) {
-    const target = resolveInsideRoot(root, relativePath);
+    const target = modelFile(root, relativePath);
     await fsp.rm(target, { force: true });
     await fsp.rm(`${target}.part`, { force: true });
   }
@@ -285,26 +297,25 @@ const pickFolder = async ({ title } = {}) => {
     properties: ['openDirectory', 'createDirectory'],
   });
   if (result.canceled || !result.filePaths.length) return { canceled: true };
+  fileGuard.allowFolder(result.filePaths[0]);
   return { canceled: false, path: result.filePaths[0] };
 };
 
-const openFolder = async ({ path: folder } = {}) => {
-  if (!folder) return { ok: false };
-  await fsp.mkdir(folder, { recursive: true }).catch(() => {});
-  const error = await shell.openPath(folder);
-  return { ok: !error, error: error || undefined };
-};
-
-const register = (ipcMain) => {
-  ipcMain.handle('localAi:request', (_event, payload) => request(payload));
-  ipcMain.handle('localAi:stream', (_event, payload) => stream(payload));
+/** `networkAllowed(url, sender)`: asks the user about a computer on the network the first time (consent.js). */
+const register = (ipcMain, { networkAllowed, fileAccess, openFolder }) => {
+  fileGuard = fileAccess;
+  const ifAllowed = (run) => async (event, payload) => (!isAllowedLocalUrl(payload && payload.url) || await networkAllowed(String(payload && payload.url), event.sender)
+    ? run(payload)
+    : { ok: false, status: 0, error: 'You did not allow the app to connect to this computer. Restart the app to be asked again.' });
+  ipcMain.handle('localAi:request', ifAllowed(request));
+  ipcMain.handle('localAi:stream', ifAllowed(stream));
   ipcMain.handle('localAi:cancelStream', (_event, payload) => cancelStream(payload));
   ipcMain.handle('localModels:download', (_event, payload) => download(payload));
   ipcMain.handle('localModels:cancel', (_event, payload) => cancelDownload(payload));
   ipcMain.handle('localModels:check', (_event, payload) => checkFiles(payload));
   ipcMain.handle('localModels:delete', (_event, payload) => deleteFiles(payload));
   ipcMain.handle('localModels:pickFolder', (_event, payload) => pickFolder(payload));
-  ipcMain.handle('localModels:openFolder', (_event, payload) => openFolder(payload));
+  ipcMain.handle('localModels:openFolder', (_event, payload) => openFolder(payload && payload.path));
 };
 
 const dispose = () => {

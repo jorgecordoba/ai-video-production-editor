@@ -116,7 +116,7 @@ export const FilmingReviewPanel: React.FC<{
             : edited
             ? (isImage
               ? 'Your edited text is sent as written, for this image only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the lines that mention it.'
-              : 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check its REFERENCE IMAGES line.')
+              : 'Your edited text is sent exactly as written, for this take only, and continuity self-refine is off for it. Unticking a reference no longer changes it: check the line that lists its images.')
             : request.editNote
             ? request.editNote
             : isImage

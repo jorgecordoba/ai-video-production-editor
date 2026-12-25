@@ -154,6 +154,9 @@ export type LocalLlmModel = {
   vision?: boolean;
 };
 
+/** The main process's answer when the user refused the connection (electron/local-ai.js). */
+export const isConnectionRefusedByUser = (error?: string) => /^You did not allow the app to connect/.test(error || '');
+
 export type LocalServerStatus = { provider: LocalLlmProvider; baseUrl: string; online: boolean; version?: string; error?: string };
 
 export const probeLocalServer = async (provider: LocalLlmProvider, baseUrl = LOCAL_LLM_DEFAULT_URLS[provider]): Promise<LocalServerStatus> => {

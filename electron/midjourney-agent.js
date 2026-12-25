@@ -10,6 +10,7 @@
 const { BrowserWindow, session, app } = require('electron');
 const path = require('path');
 const fs = require('fs/promises');
+const { replaceLink } = require('./project-paths');
 
 const PARTITION = 'persist:midjourney';
 const IMAGINE_URL = 'https://www.midjourney.com/imagine';
@@ -508,12 +509,18 @@ const buildPrompt = ({ prompt, aspectRatio, characterRefUrls, styleRefUrls, imag
   return normalizePromptParams(`${parts.join(' ')} ${params.join(' ')}`);
 };
 
+let fileGuard = null;
+/** main.js sets what may be written (file-access.js). */
+const setFileGuard = (guard) => { fileGuard = guard; };
+
 const persist = async (folderPath, jobId, index, buffer, mimeType) => {
   if (!folderPath) return null;
   const ext = mimeType.includes('webp') ? 'webp' : mimeType.includes('jpeg') ? 'jpg' : 'png';
   const relativePath = path.join('references', 'midjourney', `${jobId}_${index}.${ext}`);
   const target = path.join(folderPath, relativePath);
+  if (fileGuard) fileGuard.assertWritable(target);
   await fs.mkdir(path.dirname(target), { recursive: true });
+  await replaceLink(target);
   await fs.writeFile(target, buffer);
   return relativePath;
 };
@@ -1008,4 +1015,5 @@ const dispose = () => {
   win = null;
 };
 
-module.exports = { status, connect, disconnect, generate, cancel, setOptions, listJobs, toggleWindow, onEvent, dispose };
+module.exports = {
+  setFileGuard, status, connect, disconnect, generate, cancel, setOptions, listJobs, toggleWindow, onEvent, dispose };

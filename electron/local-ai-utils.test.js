@@ -16,6 +16,8 @@ test('only local and LAN servers are reachable through the bridge', () => {
   assert.equal(isAllowedLocalUrl('http://[::1]:8188/prompt'), true);
   assert.equal(isAllowedLocalUrl('http://192.168.1.20:11434/api/chat'), true);
   assert.equal(isAllowedLocalUrl('http://studio.local:7860/sdapi/v1/txt2img'), true);
+  for (const url of ['http://gpu-box:11434/', 'http://server.lan:8188/', 'http://100.70.1.5:11434/', 'http://[fd12::1]:8188/']) assert.equal(isAllowedLocalUrl(url), true, url);
+  for (const url of ['https://fd-collector.example/', 'https://fcbarcelona.com/', 'ftp://192.168.1.2/']) assert.equal(isAllowedLocalUrl(url), false, url);
   assert.equal(isAllowedLocalUrl('http://172.32.0.1/'), false);
   assert.equal(isAllowedLocalUrl('https://api.openai.com/v1/chat/completions'), false);
   assert.equal(isAllowedLocalUrl('file:///etc/passwd'), false);

@@ -409,6 +409,7 @@ const fileStem = (filename) => String(filename || 'export')
     .replace(/\.[^/.]+$/, '')
     .replace(/[/\\]+/g, '-')
     .replace(/[^a-z0-9._ -]+/gi, '-')
+    .replace(/^[. ]+/, '') // ".." would be the folder above
     .trim() || 'export';
 
 /**

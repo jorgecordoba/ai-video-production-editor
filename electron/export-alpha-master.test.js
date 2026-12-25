@@ -13,7 +13,7 @@ const hasFfmpeg = Boolean(ffmpegStatic) && fs.existsSync(ffmpegStatic);
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-alpha-'));
 const touch = (file) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, 'x'); return file; };
 
-const allowAll = { assertReadable: () => undefined, assertKnownComputer: () => undefined };
+const allowAll = { assertReadable: () => undefined, assertWritable: () => undefined, assertKnownComputer: () => undefined };
 
 test('export prefers the alpha master next to a playback copy', () => {
     const dir = tmp();

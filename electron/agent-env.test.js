@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { agentEnv: build } = require('./agent-env');
+const { agentEnv: build, programEnv } = require('./agent-env');
 
 const agentEnv = (id, source, options = {}) => build(id, { source, platform: 'linux', ...options });
 
@@ -39,4 +39,18 @@ test('"FALSE" does not turn a cloud on', () => {
 test('Windows: one PATH, whatever its capitals', () => {
   const env = { ...agentEnv('codex', { Path: 'C:\\old', codex_config: '{}', avs_agent_env: 'my_key', My_Key: 'k', Secret: 's' }, { platform: 'win32' }), PATH: 'C:\\new' };
   assert.deepEqual(env, { PATH: 'C:\\new', CODEX_CONFIG: '{}', MY_KEY: 'k' });
+});
+
+test('a program the user installed gets everything except what looks like a secret (#20)', () => {
+  const kept = {
+    PATH: '/bin', HOME: '/home/me', PWD: '/x', CUDA_VISIBLE_DEVICES: '0', PYTHONPATH: '/p', TOKENIZERS_PARALLELISM: 'false', HF_HOME: '/hf', foundry_LICENSE: '4101@host', XAUTHORITY: '/x',
+    GNOME_KEYRING_CONTROL: '/k', HTTPS_PROXY: 'http://u:p@proxy', PIP_INDEX_URL: 'https://u:p@pypi.local', KEYBOARD_LAYOUT: 'es', OFX_PLUGIN_PATH: '/ofx',
+  };
+  const secrets = {
+    SSH_AUTH_SOCK: '/s', DOCKER_AUTH_CONFIG: 's', API_KEY1: 's', KUBECONFIG: '/k', SLACK_WEBHOOK_URL: 's', PGPASSFILE: '/p', CONN: 'Server=x;Password=y', MISC: 'ghp_abcdefghijklmnop',
+    GITHUB_TOKEN: 's', HF_TOKEN: 's', OPENAI_API_KEY: 's', AWS_SECRET_ACCESS_KEY: 's', AWS_ACCESS_KEY_ID: 's', DB_PASSWORD: 's', PGPASSWORD: 's', APIKEY: 's', npm_config__auth: 's', GH_PAT: 's',
+    GOOGLE_APPLICATION_CREDENTIALS: 's', DATABASE_URL: 'postgres://u:p@h/db', REDIS: 'redis://:p@h', MY_KEYS: 's',
+  };
+  assert.deepEqual(programEnv({ ...kept, ...secrets }), kept);
+  assert.equal(programEnv({ ...secrets, AVS_AGENT_ENV: 'hf_token' }).HF_TOKEN, 's', 'the user can add one');
 });

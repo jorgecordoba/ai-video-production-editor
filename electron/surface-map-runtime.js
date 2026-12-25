@@ -3,6 +3,7 @@ const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const { execFile } = require('child_process');
+const { programEnv } = require('./agent-env');
 const { promisify } = require('util');
 const { pathToFileURL } = require('url');
 
@@ -41,6 +42,7 @@ const formatError = (error) => {
 
 const runExecFile = async (command, args, options = {}) => {
   return execFileAsync(command, args, {
+    env: programEnv(),
     windowsHide: true,
     maxBuffer: EXEC_MAX_BUFFER,
     ...options,
@@ -157,7 +159,6 @@ const setupSurfaceMapEnvironment = async ({ repoPath } = {}) => {
   try {
     await runExecFile(status.pythonPath, ['-m', 'pip', 'install', '-r', requirementsPath], {
       cwd: status.repoPath,
-      env: process.env,
     });
     return await probeSurfaceMapEnvironment({ repoPath: status.repoPath });
   } catch (setupError) {
@@ -279,7 +280,6 @@ const runDepthAnythingProcess = async ({ status, payload, inputPath, jobRoot, ou
   ];
   const result = await runExecFile(status.pythonPath, args, {
     cwd: status.repoPath,
-    env: process.env,
   });
   const generatedPath = await findNewestImageFile(jobRoot);
   if (!generatedPath) {
@@ -291,11 +291,13 @@ const runDepthAnythingProcess = async ({ status, payload, inputPath, jobRoot, ou
   return collectLogLines(result.stdout, result.stderr);
 };
 
-const runSurfaceMapProcess = async (request = {}) => {
+/** `allowRepo` asks the user about the code in the chosen folder: it returns the folder to run, or throws. */
+const runSurfaceMapProcess = async (request = {}, { allowRepo = async (repoPath) => repoPath } = {}) => {
   const payload = buildSurfaceMapProcessingPayload(request);
   if (!payload.source) {
     throw new Error('Surface map generation requires a source image.');
   }
+  if (payload.options.engine === 'depth-anything-v2') payload.repoPath = await allowRepo(payload.repoPath);
 
   const timestamp = Date.now();
   const names = buildSurfaceMapJobNames(payload.source.name, timestamp, payload.options.kind);

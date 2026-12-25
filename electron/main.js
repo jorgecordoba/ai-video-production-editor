@@ -15,6 +15,9 @@ const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
 const { createFileAccess } = require('./file-access');
+const { createProgramConsent, createNetworkGate } = require('./consent');
+const { programEnv } = require('./agent-env');
+const { createFolderOpener } = require('./open-folder');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
@@ -79,6 +82,7 @@ const {
   projectFilePath,
   projectBackupFilePath,
   parseProjectJson,
+  readOwnFile,
   writeProjectJsonAtomic,
 } = require('./project-file');
 
@@ -121,9 +125,43 @@ const allowComputers = async (event, computers, { ask, what }) => {
   fileAccess.trust(computers);
 };
 
+/** Always in a studio window: a question of a hidden one (PDF export) could not be seen, and the rest would wait for it. */
+const askUser = async (sender, options) => {
+  if (sender && sender.isDestroyed()) throw new Error('The window was closed.');
+  const own = sender && BrowserWindow.fromWebContents(sender);
+  const win = own && mainWindows.has(own) ? own : [...mainWindows].find((entry) => !entry.isDestroyed() && entry.isVisible());
+  if (!win) throw new Error('There is no window to ask in.');
+  const { response } = await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 0, noLink: true, ...options });
+  return response === 1;
+};
+const openFolder = createFolderOpener({ openPath: (folder) => shell.openPath(folder), assertKnownComputer: fileAccess.assertKnownComputer });
+
+/** ComfyUI and the Python tools run what is typed in their settings, which agents can fill in too. */
+const allowProgram = createProgramConsent({
+  storePath: path.join(app.getPath('userData'), 'allowed-programs.json'),
+  ask: ({ kind, lines }, sender) => askUser(sender, {
+    buttons: ['Cancel', `Start ${kind}`],
+    title: `Start ${kind}`,
+    message: `Start ${kind} on this computer?`,
+    detail: `${lines.map(([label, value]) => `${label}:\n${value}`).join('\n\n')}\n\nIt runs with your user account and can do anything you can. Start it only if you recognise it: an agent can fill in these settings. The app asks again if anything here changes.`,
+  }),
+});
+
+/** Every web request of the page, redirects included, and those of the local AI bridge. */
+const networkAllowed = createNetworkGate({
+  unknownHost: (url) => { const host = fileAccess.unknownNetworkHost(url); return devServerHosts().has(host) ? '' : host; },
+  trust: (hosts) => fileAccess.trust(hosts, { web: true }),
+  ask: (host, sender) => askUser(sender, {
+    buttons: ['Cancel', 'Connect'],
+    title: 'Connect to another computer',
+    message: `Connect to "${host}" on your network?`,
+    detail: 'The app is about to send a request to this address. Allow it if it is yours, such as a ComfyUI or Ollama server. If you do not know it, cancel: a project, an agent or a web link may have asked for it.\n\nThe app remembers a yes. After a Cancel it asks again when you restart it.',
+  }),
+});
+
 /** The task journals hold addresses too. The page gets the ones checked here: on a shared folder the files can change. */
 const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all(['pending-tasks.json', 'runway-tasks.json'].map(async (name) => {
-  try { return [name, JSON.parse((await fs.readFile(path.join(folderPath, name), 'utf8')).replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
+  try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
 })));
 
 setFileGuard(fileAccess);
@@ -139,11 +177,13 @@ const devServerCandidates = [
   'http://127.0.0.1:5174/studio.html',
 ].filter(Boolean);
 
+const devServerHosts = () => new Set(app.isPackaged ? [] : devServerCandidates.flatMap((url) => { try { return [new URL(url).hostname.toLowerCase()]; } catch { return []; } }));
+
 const openInBrowser = (url) => shell.openExternal(url).catch((error) => console.error('Could not open the link:', error));
 
 /** The pages that get the bridge (app-pages.js). */
 const appPageBases = () => (app.isPackaged
-  ? [pathToFileURL(path.join(__dirname, '../dist') + path.sep).href]
+  ? [pathToFileURL(path.join(__dirname, '../dist/studio.html')).href]
   : devServerCandidates.flatMap((url) => { try { return [new URL('./', url).href]; } catch { return []; } }));
 
 function createWindow() {
@@ -164,7 +204,9 @@ function createWindow() {
       nodeIntegration: false,
       contextIsolation: true,
       additionalArguments: [appPagesArgument(appPageBases())],
-      webSecurity: false, // Disabled to allow direct calls to Replicate API from localhost/file protocol
+      // Off only in development: a page served from http://localhost cannot load the project's file:// media otherwise.
+      // The packaged app is itself a file:// page, which Electron already lets read files and call the providers.
+      webSecurity: app.isPackaged,
     },
   });
 
@@ -360,16 +402,19 @@ ipcMain.handle('project:probe', async (_event, { folderPath }) => {
 });
 
 ipcMain.handle('project:init', async (_event, { folderPath }) => {
+  fileAccess.assertWritable(projectFilePath(folderPath));
   await ensureProjectFolders(folderPath);
   return { ok: true };
 });
 
 ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) => {
+  fileAccess.assertWritable(projectFilePath(folderPath));
   await ensureProjectFolders(folderPath);
 
   if (Array.isArray(assets)) {
     for (const asset of assets) {
       const { target: targetPath } = resolveProjectTarget(folderPath, asset.relativePath);
+      fileAccess.assertWritable(targetPath);
       await fs.mkdir(path.dirname(targetPath), { recursive: true });
       await replaceLink(targetPath);
       if (typeof asset.data === 'string') {
@@ -387,17 +432,17 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
 /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
 ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
   await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { ask, what: 'project' });
-  const primaryPath = projectFilePath(folderPath);
-  const backupPath = projectBackupFilePath(folderPath);
   let project;
+  let unreadable = null;
   let recoveredFromBackup = false;
   let recoveryReason;
   try {
-    const raw = await fs.readFile(primaryPath, 'utf8');
-    project = parseProjectJson(raw, PROJECT_FILE_NAME);
+    const raw = await readOwnFile(folderPath, PROJECT_FILE_NAME);
+    unreadable = raw; // until it is parsed
+    project = parseProjectJson(raw.toString('utf8'), PROJECT_FILE_NAME);
   } catch (primaryError) {
     try {
-      const backupRaw = await fs.readFile(backupPath, 'utf8');
+      const backupRaw = (await readOwnFile(folderPath, PROJECT_FILE_BACKUP_NAME)).toString('utf8');
       project = parseProjectJson(backupRaw, PROJECT_FILE_BACKUP_NAME);
       recoveredFromBackup = true;
       recoveryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
@@ -414,7 +459,7 @@ ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
   if (recoveredFromBackup) {
     // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
     const unreadablePath = path.join(folderPath, 'project.unreadable.json');
-    await replaceLink(unreadablePath).then(() => fs.copyFile(primaryPath, unreadablePath)).catch(() => undefined);
+    if (unreadable) await replaceLink(unreadablePath).then(() => fs.writeFile(unreadablePath, unreadable)).catch(() => undefined);
     await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
   }
 
@@ -464,6 +509,7 @@ ipcMain.handle('project:stat', async (_event, { folderPath }) => {
 
 ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativePath }) => {
   const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
+  fileAccess.assertReadable(targetPath);
   try {
     const data = await fs.readFile(targetPath);
     return data;
@@ -477,6 +523,7 @@ ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativeP
 
 ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relativePath, data, encoding }) => {
   const { target: targetPath, normalized: normalizedRelativePath } = resolveProjectTarget(folderPath, relativePath);
+  fileAccess.assertWritable(targetPath);
   const resolvedEncoding = encoding || 'utf8';
   if (resolvedEncoding !== 'utf8' && resolvedEncoding !== 'base64') throw new Error(`Unsupported encoding: ${resolvedEncoding}`);
   if (normalizedRelativePath === PROJECT_FILE_NAME && resolvedEncoding === 'utf8' && typeof data === 'string') {
@@ -492,6 +539,7 @@ ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relative
 
 ipcMain.handle('project:deleteProjectFile', async (_event, { folderPath, relativePath }) => {
   const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
+  fileAccess.assertWritable(targetPath);
   try {
     await fs.unlink(targetPath);
   } catch (error) {
@@ -544,8 +592,7 @@ ipcMain.handle('project:prepareVideoForEditing', async (_event, { filePath, file
 });
 
 ipcMain.handle('project:openFolder', async (_event, { folderPath }) => {
-  const result = await shell.openPath(folderPath);
-  return { ok: !result, error: result || null };
+  return openFolder(folderPath);
 });
 
 ipcMain.handle('project:listSystemFonts', async () => {
@@ -558,9 +605,9 @@ ipcMain.handle('project:listSystemFonts', async () => {
   }
 });
 
-registerFxBakeIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath, resolveSourcePath });
+registerFxBakeIpc(ipcMain, { fileGuard: fileAccess, getFfmpegPath: () => ffmpegBinaryPath, resolveSourcePath });
 // Native OpenFX host sidecar (native/ofx-host): scan, proxy renders and bakes.
-const ofxIpc = registerOfxIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath });
+const ofxIpc = registerOfxIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath, fileGuard: fileAccess });
 app.on('will-quit', () => ofxIpc.dispose());
 // Read-only folder browsing for the Media (import) page.
 registerMediaBrowseIpc(ipcMain, { getPath: (name) => app.getPath(name), beforeList: (event, dir) => allowComputers(event, fileAccess.unknownComputerOf(dir), { ask: true, what: 'folder' }) });
@@ -681,6 +728,7 @@ ipcMain.handle('audioRemaster:setup', async () => {
 });
 
 ipcMain.handle('audioRemaster:process', async (_event, payload) => {
+  allowOutput(payload, 'media', 'audio', 'remasters');
   return runAudioRemasterProcess(payload);
 });
 
@@ -693,6 +741,7 @@ ipcMain.handle('audioMastering:setup', async () => {
 });
 
 ipcMain.handle('audioMastering:process', async (_event, payload) => {
+  allowOutput(payload, 'media', 'audio', 'remasters');
   return runAudioMasteringProcess(payload);
 });
 
@@ -700,16 +749,32 @@ ipcMain.handle('corridorKey:status', async (_event, payload) => {
   return probeCorridorKeyEnvironment(payload);
 });
 
-ipcMain.handle('corridorKey:setup', async (_event, payload) => {
-  return setupCorridorKeyEnvironment(payload);
+/** These run code found in the folder. Without one there is nothing to run, and the runtime says so. */
+const allowToolFolder = async (event, kind, payload) => {
+  const typed = String((payload && payload.repoPath) || '').trim();
+  if (!typed) return payload;
+  fileAccess.assertKnownComputer(typed);
+  const repoPath = await realFolder(typed);
+  await allowProgram(kind, [['Folder', repoPath]], event.sender);
+  return { ...payload, repoPath };
+};
+/** The folder itself, not a link to it: it is shown, remembered and used. */
+const realFolder = (folder) => fs.realpath(path.resolve(folder)).catch(() => { throw new Error(`This folder does not exist: ${folder}`); });
+/** The runtimes make their own file names; the folder they go to may be a link. */
+const allowOutput = (payload, ...folder) => { if (payload && payload.projectPath) fileAccess.assertWritable(path.join(payload.projectPath, ...folder, 'output.png')); };
+
+ipcMain.handle('corridorKey:setup', async (event, payload) => {
+  return setupCorridorKeyEnvironment(await allowToolFolder(event, 'CorridorKey', payload));
 });
 
-ipcMain.handle('corridorKey:process', async (_event, payload) => {
-  return runCorridorKeyProcess(payload);
+ipcMain.handle('corridorKey:process', async (event, payload) => {
+  allowOutput(payload, 'media', 'videos', 'corridorkey');
+  return runCorridorKeyProcess(await allowToolFolder(event, 'CorridorKey', payload));
 });
 
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
-localAi.register(ipcMain);
+localAi.register(ipcMain, { networkAllowed, fileAccess, openFolder });
+midjourneyAgent.setFileGuard(fileAccess);
 ipcMain.handle('localAgents:list', async () => localAgents.list());
 // A reload or a closed window cancels the turn it started (review 4, L7).
 ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => localAgents.prompt(payload)));
@@ -741,12 +806,13 @@ ipcMain.handle('surfaceMaps:status', async (_event, payload) => {
   return probeSurfaceMapEnvironment(payload);
 });
 
-ipcMain.handle('surfaceMaps:setup', async (_event, payload) => {
-  return setupSurfaceMapEnvironment(payload);
+ipcMain.handle('surfaceMaps:setup', async (event, payload) => {
+  return setupSurfaceMapEnvironment(await allowToolFolder(event, 'Depth Anything V2', payload));
 });
 
-ipcMain.handle('surfaceMaps:process', async (_event, payload) => {
-  return runSurfaceMapProcess(payload);
+ipcMain.handle('surfaceMaps:process', async (event, payload) => {
+  allowOutput(payload, 'media', 'images', 'surface_maps');
+  return runSurfaceMapProcess(payload, { allowRepo: async (repoPath) => (await allowToolFolder(event, 'Depth Anything V2', { repoPath })).repoPath });
 });
 
 
@@ -827,16 +893,24 @@ ipcMain.handle('mcp:readResource', async (_event, { uri }) => {
   }
 });
 
-ipcMain.handle('comfyui:start', async (_event, { command, args, cwd }) => {
-  if (comfyProcess && !comfyProcess.killed) {
-    return { ok: true, pid: comfyProcess.pid, running: true };
-  }
+ipcMain.handle('comfyui:start', async (event, { command, args, cwd }) => {
+  const running = () => (comfyProcess && !comfyProcess.killed ? { ok: true, pid: comfyProcess.pid, running: true } : null);
+  if (running()) return running();
   if (!command) {
     return { error: 'Missing ComfyUI command.' };
   }
   try {
-    comfyProcess = spawn(command, args || [], {
-      cwd: cwd || undefined,
+    // The line the shell gets, so what is shown is what runs.
+    const parts = [command, ...(args || [])];
+    if (!parts.every((part) => typeof part === 'string') || (cwd && typeof cwd !== 'string')) throw new Error('The ComfyUI command and folder must be text.');
+    const line = parts.join(' ');
+    if (cwd) fileAccess.assertKnownComputer(cwd);
+    const folder = cwd ? await realFolder(cwd) : '';
+    await allowProgram('ComfyUI', [['Command', line], ['Folder', folder || '(none set)']], event.sender);
+    if (running()) return running(); // started while the question was open
+    comfyProcess = spawn(line, [], {
+      cwd: folder || undefined,
+      env: programEnv(),
       shell: true,
       windowsHide: true,
     });
@@ -895,7 +969,13 @@ ipcMain.handle('comfyui:clearLogs', async () => {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
-  session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*'] }, (details, callback) => callback({ cancel: !fileAccess.requestAllowed(details.url) }));
+  session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, callback) => {
+    const allowed = /^file:/i.test(details.url)
+      ? fileAccess.requestAllowed(details.url) && fileAccess.linkAllowed(details.url)
+      : networkAllowed(details.url, details.webContents);
+    if (typeof allowed === 'boolean') callback({ cancel: !allowed });
+    else allowed.then((yes) => callback({ cancel: !yes }), () => callback({ cancel: true }));
+  });
   createWindow();
   studioMcp.start().catch((error) => console.warn('[studio-mcp] could not start', error));
 

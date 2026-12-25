@@ -58,3 +58,21 @@ test('library3d: a private IPv4 written as IPv6 and carrier addresses are refuse
   await ipc.invoke('library3d:fetchJson', { url: 'https://fc-assets.example.com/a' }).catch(() => undefined);
   assert.equal(calls, 1, 'a public name starting with fc is not an IPv6 address');
 });
+
+test('a redirect is checked before it is contacted, and the sign-in stays with its site (#20)', async () => {
+  const seen = [];
+  const hops = { 'https://a.example/x': 'https://b.example/y', 'https://b.example/y': null, 'https://a.example/lan': 'https://192.168.1.1/admin', 'https://a.example/loop': 'https://a.example/loop' };
+  const fetchImpl = async (url, options) => {
+    seen.push([url, options.headers.Authorization]);
+    const next = hops[url];
+    return { status: next ? 302 : 200, ok: !next, headers: new Map(next ? [['location', next]] : []), json: async () => ({ fine: true }) };
+  };
+  const handlers = {};
+  registerLibrary3dIpc({ handle: (name, run) => { handlers[name] = run; } }, { fetchImpl });
+  const get = (url) => handlers['library3d:fetchJson'](null, { url, headers: { Authorization: 'Bearer x' } });
+  assert.equal((await get('https://a.example/x')).ok, true);
+  assert.deepEqual(seen, [['https://a.example/x', 'Bearer x'], ['https://b.example/y', undefined]]);
+  assert.match((await get('https://a.example/lan')).error, /private addresses/);
+  assert.ok(!seen.some(([url]) => url.includes('192.168')));
+  assert.match((await get('https://a.example/loop')).error, /redirects/);
+});

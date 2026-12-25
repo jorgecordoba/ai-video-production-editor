@@ -55,4 +55,20 @@ const agentEnv = (agentId, { source = process.env, platform = process.platform }
   }));
 };
 
-module.exports = { agentEnv };
+const SECRET_NAME = /(^|[_-]|API|ACCESS|PRIVATE|SECRET)KEYS?([_-]|\d|$)|TOKENS?([_-]|\d|$)|SECRET|PASSW|PASSPHRASE|CREDENTIAL|COOKIE|WEBHOOK|(^|[_-])(PASS|PWD|AUTH|OAUTH2?|PAT|DSN|JWT|BEARER|CREDS|NETRC|KUBECONFIG)([_-]|$)|^PGPASS|^GPG_AGENT_INFO$/i;
+/** user:password@ inside an address, as in DATABASE_URL. A proxy or a package index needs its own to work. */
+const SECRET_VALUE = /:\/\/[^/\s:@]*:[^/\s@]+@|(^|[;\s])(password|pwd)=|^(ghp_|github_pat_|glpat-|sk-|xox[bp]-|hf_|AIza|AKIA|ASIA)[\w-]{12}|-----BEGIN /i;
+const NEEDS_SIGN_IN = /PROXY$|INDEX_URL$/i;
+
+/**
+ * For programs the user installed (ComfyUI, Python tools, OFX plug-ins): everything except what looks like a secret.
+ * They need graphics card, Python and licence variables nobody can list. AVS_AGENT_ENV adds names here too (HF_TOKEN).
+ */
+const programEnv = (source = process.env) => {
+  const added = extraNames({ AVS_AGENT_ENV: Object.entries(source).find(([name]) => name.toUpperCase() === 'AVS_AGENT_ENV')?.[1] });
+  return Object.fromEntries(Object.entries(source).filter(([name, value]) => added.has(name.toUpperCase())
+    || name.toUpperCase() === 'PWD'
+    || !(SECRET_NAME.test(name) || (SECRET_VALUE.test(String(value)) && !NEEDS_SIGN_IN.test(name)))));
+};
+
+module.exports = { agentEnv, programEnv };

@@ -2,6 +2,7 @@ const os = require('os');
 const path = require('path');
 const fs = require('fs/promises');
 const { execFile } = require('child_process');
+const { programEnv } = require('./agent-env');
 const { promisify } = require('util');
 const { pathToFileURL } = require('url');
 const ffmpegStatic = require('ffmpeg-static');
@@ -40,6 +41,7 @@ const formatError = (error) => {
 
 const runExecFile = async (command, args, options = {}) => {
   return execFileAsync(command, args, {
+    env: programEnv(),
     cwd: APP_ROOT,
     windowsHide: true,
     maxBuffer: 20 * 1024 * 1024,

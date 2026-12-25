@@ -18,6 +18,12 @@ test('only the app\'s own pages get the bridge (#20)', () => {
   assert.equal(isAppPage('http://localhost:5173/', [7, null, 'x']), false);
 });
 
+test('in the packaged app only the studio page counts, not the web pages next to it (#20)', () => {
+  const page = ['file:///opt/app/dist/studio.html'];
+  assert.equal(isAppPage('file:///opt/app/dist/studio.html?x=1#/a', page), true);
+  for (const other of ['embed.html', 'studio.html.html', 'studio.html/x', '']) assert.equal(isAppPage(`file:///opt/app/dist/${other}`, page), false, other);
+});
+
 test('the list of pages survives the trip through the process arguments', () => {
   const bases = ['file:///home/me/a b/dist/', 'http://localhost:5173/'];
   assert.deepEqual(appPagesFromArgv(['electron', appPagesArgument(bases)]), bases);

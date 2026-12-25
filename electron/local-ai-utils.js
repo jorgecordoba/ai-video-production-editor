@@ -1,36 +1,17 @@
 const path = require('path');
+const { isLocalWebUrl } = require('./file-access');
 
 /**
  * Helpers for the local AI bridge (electron/local-ai.js), kept free of Electron so
  * they can be unit tested with node --test.
  */
 
-const PRIVATE_V4 = [
-  /^127\./,
-  /^10\./,
-  /^192\.168\./,
-  /^172\.(1[6-9]|2\d|3[01])\./,
-  /^169\.254\./,
-];
-
 /**
  * Local model servers (Ollama, LM Studio, ComfyUI, Draw Things) live on this machine
  * or on the LAN. The bridge only talks to those, so a page cannot use it to reach the
  * internet without CORS.
  */
-const isAllowedLocalUrl = (value) => {
-  let url;
-  try {
-    url = new URL(String(value));
-  } catch {
-    return false;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  const host = url.hostname.replace(/^\[|\]$/g, '').toLowerCase();
-  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return true;
-  if (host === '::1' || host.startsWith('fe80:') || host.startsWith('fd') || host.startsWith('fc')) return true;
-  return PRIVATE_V4.some((pattern) => pattern.test(host));
-};
+const isAllowedLocalUrl = (value) => isLocalWebUrl(String(value));
 
 const DOWNLOAD_HOSTS = ['huggingface.co', 'hf.co', 'modelscope.cn', 'civitai.com', 'github.com'];
 
@@ -60,6 +41,8 @@ const shouldSendHfToken = (value) => {
 /** Resolve a model file inside the chosen models folder; anything escaping it is refused. */
 const resolveInsideRoot = (root, relativePath) => {
   if (!root || !relativePath) throw new Error('A models folder and a file path are required.');
+  // Model files only: the folder comes from the page, and must not turn this into a way to write or delete anything.
+  if (!/\.(safetensors|sft|gguf|ckpt|pth?|onnx|json|ya?ml)$/i.test(String(relativePath))) throw new Error(`Not a model file: ${relativePath}`);
   const base = path.resolve(String(root));
   const target = path.resolve(base, String(relativePath));
   if (target !== base && !target.startsWith(base + path.sep)) {

@@ -1,6 +1,6 @@
 const ffmpeg = require('fluent-ffmpeg');
 const ffmpegStatic = require('ffmpeg-static');
-const { resolveProjectTarget } = require('./project-paths');
+const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { filePathOfUrl } = require('./file-access');
 const path = require('path');
 const fs = require('fs');
@@ -265,7 +265,7 @@ const buildClipBaseFilters = (rawFilters) => {
     return filters;
 };
 
-let fileGuard = { assertReadable: () => undefined, assertKnownComputer: () => undefined };
+let fileGuard = { assertReadable: () => undefined, assertKnownComputer: () => undefined, assertWritable: () => undefined };
 /** main.js sets what may be read and written (file-access.js); it throws for the rest. */
 const setFileGuard = (guard) => { fileGuard = guard; };
 
@@ -1688,7 +1688,15 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         container: outputSettings.container,
         audioCodec: options.audio.codec,
     });
+    fileGuard.assertWritable(target.outputPath);
     await fs.promises.mkdir(target.directory, { recursive: true });
+    const isSequence = options.outputKind === 'sequence';
+    // Frames of an image sequence are written over the old ones: a link among them would change the file it points to.
+    if (isSequence) {
+        const [start, end] = path.basename(target.outputPath).split('%05d');
+        const frames = (await fs.promises.readdir(target.directory)).filter((name) => name.startsWith(start) && name.endsWith(end) && /^\d{5,}$/.test(name.slice(start.length, -end.length)));
+        for (const name of frames) await replaceLink(path.join(target.directory, name));
+    }
     const sentinelPath = options.jobId && folderPath
         ? path.join(folderPath, 'exports', delivery.cancelSentinelName(options.jobId))
         : null;
@@ -1719,7 +1727,7 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
 
     const meta = (activeEncoder) => ({ stage: options.outputKind, encoder: activeEncoder.label, jobId: options.jobId });
     const runPass = async (activeEncoder) => {
-        if (!target.outputPath.includes('%')) await safeUnlink(target.outputPath);
+        if (!isSequence) await safeUnlink(target.outputPath);
         const cmd = isAudio
             ? buildAudioOnlyCommand({ deliveryJob, outputPath: target.outputPath })
             : buildTimelineCommand({
@@ -1746,7 +1754,7 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
             await runPass(encoderConfig);
         }
     } catch (error) {
-        if (error instanceof Error && error.message === delivery.CANCELLED_MESSAGE && !target.outputPath.includes('%')) {
+        if (error instanceof Error && error.message === delivery.CANCELLED_MESSAGE && !isSequence) {
             await safeUnlink(target.outputPath);
         }
         throw error;
@@ -1822,7 +1830,7 @@ const renderTimeline = async (folderPath, project, settings, onProgress) => {
     outputSettings.container = normalizeOutputContainer(outputSettings.container, outputSettings.codec);
 
     const filename = ensureFilenameExtension(
-        String(settings?.filename || `export.${outputSettings.container}`),
+        String(settings?.filename || `export.${outputSettings.container}`).replace(/[/\\]+/g, '-'), // a name, never a path
         outputSettings.container,
     );
     const outputPath = path.join(folderPath, 'exports', filename);
@@ -1830,6 +1838,7 @@ const renderTimeline = async (folderPath, project, settings, onProgress) => {
     const renderTargetPath = styleFilter ? tempStyledSourcePath : outputPath;
 
     const exportDir = path.dirname(outputPath);
+    fileGuard.assertWritable(outputPath);
     if (!fs.existsSync(exportDir)) {
         fs.mkdirSync(exportDir, { recursive: true });
     }

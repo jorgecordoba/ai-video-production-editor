@@ -8,11 +8,18 @@
  */
 const nodeFs = require('fs');
 const { posix, win32 } = require('path');
+const { promisify } = require('util');
+
+/** Where a path leads. Some Windows drives (RAM disks, mounted images) refuse the system's own answer: then link by link. */
+const realPathOf = (path, fs = nodeFs) => fs.promises.realpath(path).catch((error) => {
+  if (error.code === 'ENOENT' || error.code === 'ENOTDIR') throw error;
+  return promisify(fs.realpath)(path);
+});
 
 const LOCAL_HOSTS = new Set(['', 'localhost']);
 const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '0.0.0.0';
-const isPrivateHost = (host) => /^(10|0)\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
-  || host.startsWith('[') || !host.includes('.') || /\.(local|localdomain|internal|intranet|private|lan|home|corp|arpa)$/.test(host);
+const isPrivateHost = (host) => /^(10|0|22[4-9]|2[345]\d)\.|^192\.168\.|^198\.1[89]\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
+  || (host.startsWith('[') && !/^\[2[0-9a-f]{3}:/.test(host)) || (!host.startsWith('[') && !host.includes('.')) || /\.(local|localdomain|internal|intranet|private|lan|home|corp|arpa)$/.test(host);
 
 /** The computer of a network path (\\server\share, //server/share, \\?\UNC\server\share), or ''. */
 const hostOfPath = (value) => {
@@ -48,6 +55,23 @@ const filePathOfUrl = (value, platform = process.platform) => {
   return platform === 'win32' ? `\\\\${file.host}${file.path.replace(/\//g, '\\')}` : null;
 };
 
+/** One spelling per computer: [::ffff:c0a8:114] is 192.168.1.20. */
+const hostNameOf = (address) => new URL(address).hostname.toLowerCase().replace(/\.+$/, '')
+  .replace(/^\[::ffff:([\da-f]+):([\da-f]+)\]$/, (_match, high, low) => [parseInt(high, 16) >> 8, parseInt(high, 16) & 255, parseInt(low, 16) >> 8, parseInt(low, 16) & 255].join('.'));
+/** http(s) on this computer or its network: what the local AI bridge may reach. */
+const isLocalWebUrl = (address) => {
+  try { return /^https?:$/.test(new URL(address).protocol) && (isLoopback(hostNameOf(address)) || Boolean(networkHost(address))); } catch { return false; }
+};
+
+/** The computer of a web address when it is on the local network, or ''. A public name that leads there is not seen. */
+const networkHost = (address) => {
+  try {
+    if (!/^(https?|wss?):$/.test(new URL(address).protocol)) return '';
+    const name = hostNameOf(address);
+    return !isLoopback(name) && isPrivateHost(name) ? name : '';
+  } catch { return ''; }
+};
+
 /** Another computer this text points to, or ''. Only text that is an address from its first character. */
 const otherComputer = (text, platform) => {
   // Browsers drop control characters and spaces before an address, and tabs and line breaks inside it.
@@ -55,12 +79,7 @@ const otherComputer = (text, platform) => {
   if (/^data:/i.test(start)) return '';
   const address = start.replace(/[\t\r\n]/g, '');
   let host = '';
-  if (/^https?:/i.test(address)) {
-    try {
-      const name = new URL(address).hostname.toLowerCase().replace(/\.+$/, '');
-      return !isLoopback(name) && isPrivateHost(name) ? name : '';
-    } catch { return ''; }
-  }
+  if (/^(https?|wss?):/i.test(address)) return networkHost(address);
   if (platform !== 'win32') return '';
   // An address the parser refuses may still be opened as a path, so its computer is read from the text.
   if (/^file:/i.test(address)) host = (parseFileUrl(address) || { host: hostOfPath(`//${decode(address.slice(5)).replace(/^[\\/]+/, '')}`) }).host;
@@ -71,8 +90,9 @@ const otherComputer = (text, platform) => {
 
 const NOT_A_COMPUTER = /^[.;]/; // a device (\\.\pipe) or a redirector that hides the computer (\\;LanmanRedirector\server)
 
-const PRIVATE_FOLDERS = /\/(\.(ssh|aws|gnupg|kube|docker|azure|config|claude|codex|gemini|antigravity|mozilla|thunderbird|password-store|ai-video-production-editor|local|gcloud|cargo|m2|gradle|nuget|npm|cursor|vscode|terraform\.d|huggingface|kaggle|composer)|library\/(preferences|cookies|safari|accounts|mail|messages|containers|group containers)|keychains|keyrings|appdata|application data|local settings|application support)\//i;
-const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json)$/i;
+const PRIVATE_FOLDERS = /\/(\.(ssh|aws|gnupg|kube|docker|azure|config|claude|codex|gemini|antigravity|mozilla|thunderbird|password-store|ai-video-production-editor|local|gcloud|cargo|m2|gradle|nuget|npm|cursor|vscode|terraform\.d|huggingface|kaggle|composer)|library\/(preferences|cookies|safari|accounts|mail|messages|containers|group containers)|keychains|keyrings|appdata|application data|local settings|application support|launchagents|launchdaemons|(windows)?powershell)\//i;
+const SYSTEM_FOLDERS = /^\/(private\/)?(proc|sys|dev|etc)\//;
+const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json|allowed-programs\.json)$/i;
 // CODEX~1, VAULT~1.KDB: another name of the same folder or file. Not media (take~1.mp4), which is requested on every seek.
 const SHORT_NAME = /\/[^/.]{1,6}~\d{1,6}(\.(?!(mp4|mov|m4v|mkv|avi|mxf|mts|mp3|wav|m4a|aac|ogg|aif|png|jpg|gif|bmp|tif|exr|hdr)$)[^/.]{0,3})?(\/|$)/;
 /** Letters some disks take for another one (ſ for s). */
@@ -103,37 +123,62 @@ const isPrivatePath = (path, roots) => {
   for (const folder of roots) if (folder.length > root.length && path.startsWith(`${folder}/`)) root = folder;
   const below = path.slice(root.length);
   const name = path.slice(path.lastIndexOf('/') + 1);
-  if (PRIVATE_NAMES.test(fold(name)) || PRIVATE_FOLDERS.test(fold(below))) return true;
+  if (PRIVATE_NAMES.test(fold(name)) || PRIVATE_FOLDERS.test(fold(below)) || (!root && SYSTEM_FOLDERS.test(path))) return true;
   // No extension (id_rsa, hosts, Cookies): only media in a folder the user works in.
   return !name.includes('.') && (!root || PRIVATE_FOLDERS.test(fold(path)));
 };
 
+/** Windows opens "a.mp4::$DATA", "a.mp4." and "a.mp4 " as a.mp4, but cannot tell where they lead. */
+const isOddWindowsName = (path) => /:|[^\\/. ][. ]+([\\/]|$)/.test(path.replace(/^[\\/]{2}[?.][\\/]/, '').replace(/^[\\/]?[a-z]:/i, ''));
+/** Files with these names are the app's own: the note that stops an export, and a render in progress. */
+const OWN_FILE = /^\.(cancel-|tmp-base-)[^/]*$/;
+const WEB = 'web:';
+
 const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = process.platform }) => {
+  const nativePath = platform === 'win32' ? win32 : posix;
   const trusted = new Set();
   const roots = new Set();
   try { for (const host of JSON.parse(fs.readFileSync(storePath, 'utf8'))) if (typeof host === 'string' && !NOT_A_COMPUTER.test(host)) trusted.add(host); } catch { /* none yet */ }
 
-  const realPath = (path) => { try { return fs.realpathSync.native(path); } catch { return ''; } };
+  const realPath = (path) => {
+    try { return fs.realpathSync.native(path); } catch { /* missing, or a drive that cannot tell */ }
+    try { return fs.realpathSync(path); } catch { return ''; }
+  };
   const addRoot = (folder) => { const root = canonicalPath(folder, platform); if (root !== '/') roots.add(root); };
   for (const folder of openRoots) { addRoot(folder); const real = realPath(folder); if (real) addRoot(real); }
 
-  const trust = (hosts) => {
-    const added = hosts.filter((host) => host && !NOT_A_COMPUTER.test(host) && !LOCAL_HOSTS.has(host) && !trusted.has(host));
+  /** `web`: only for web requests. A yes to a ComfyUI server does not open the shared folders of that computer. */
+  const trust = (hosts, { web = false } = {}) => {
+    const added = hosts.filter((host) => host && !NOT_A_COMPUTER.test(host) && !LOCAL_HOSTS.has(host)).map((host) => (web ? WEB + host : host)).filter((entry) => !trusted.has(entry));
     if (!added.length) return;
-    added.forEach((host) => trusted.add(host));
+    added.forEach((entry) => trusted.add(entry));
     try { fs.writeFileSync(storePath, JSON.stringify([...trusted], null, 2)); } catch { /* asked again next time */ }
   };
   const isTrusted = (host) => LOCAL_HOSTS.has(host) || trusted.has(host);
+  const isTrustedForWeb = (host) => isTrusted(host) || trusted.has(WEB + host);
   const assertKnownComputer = (path) => {
     const host = hostOfPath(path);
     if (!isTrusted(host)) throw new Error(`The app has no permission to use files on "${host}". Open that folder in the app first.`);
   };
+  /** Where a link leads. A project copied from someone else can hold one named clip.mp4 that opens a key. */
+  const leadsToPrivate = (path, real) => {
+    const clean = canonicalPath(real, platform);
+    return clean !== canonicalPath(path, platform) && isPrivatePath(clean, roots);
+  };
   const isPrivate = (path) => {
+    if (platform === 'win32' && isOddWindowsName(path)) return true;
     const clean = canonicalPath(path, platform);
     if (isPrivatePath(clean, roots)) return true;
     if (platform !== 'win32' || !SHORT_NAME.test(clean) || [...roots].some((root) => clean.startsWith(`${root}/`) && !SHORT_NAME.test(clean.slice(root.length)))) return false;
     const real = realPath(path);
     return !real || isPrivatePath(canonicalPath(real, platform), roots);
+  };
+
+  /** The disk path of a file request. */
+  const requestPath = (url) => {
+    const file = parseFileUrl(url);
+    if (!file) return null;
+    return { host: file.host, path: file.host && file.host !== 'localhost' && !hostOfPath(file.path) ? `//${file.host}${file.path}` : file.path };
   };
 
   return {
@@ -143,7 +188,7 @@ const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = p
       const queue = [project];
       while (queue.length) {
         const value = queue.pop();
-        if (typeof value === 'string') { const host = otherComputer(value, platform); if (host && !isTrusted(host)) found.add(host); }
+        if (typeof value === 'string') { const host = otherComputer(value, platform); if (host && !(networkHost(value) === host ? isTrustedForWeb(host) : isTrusted(host))) found.add(host); }
         else if (value && typeof value === 'object') for (const key of Object.keys(value)) queue.push(value[key]);
       }
       return [...found].sort();
@@ -156,23 +201,48 @@ const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = p
     },
     trust,
     /** A folder the user picked or opened: its computer is known, and its files may be read. */
-    allowFolder: (folder) => { if (typeof folder === 'string' && folder) { addRoot(folder); trust([hostOfPath(folder)]); } },
+    allowFolder: (folder) => {
+      if (typeof folder !== 'string' || !folder) return;
+      trust([hostOfPath(folder)]);
+      addRoot(folder);
+      const real = realPath(folder);
+      if (real) addRoot(real);
+    },
     /** For the request filter: true for anything that is not a file. */
     requestAllowed: (url) => {
       if (!/^file:/i.test(url)) return true;
-      const file = parseFileUrl(url);
-      if (!file || !isTrusted(file.host)) return false;
-      return !isPrivate(file.host && file.host !== 'localhost' && !hostOfPath(file.path) ? `//${file.host}${file.path}` : file.path);
+      const file = requestPath(url);
+      return Boolean(file) && isTrusted(file.host) && !isPrivate(file.path);
     },
+    /** The second check of a file request: where its links lead. Not blocking, since a video asks on every seek. */
+    linkAllowed: async (url) => {
+      const file = requestPath(url);
+      if (!file) return false;
+      try { return !leadsToPrivate(file.path, await realPathOf(file.path, fs)); } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; } // missing: the request fails by itself
+    },
+    /** The computer of a web request when it is on the local network and the user has not allowed it, or ''. */
+    unknownNetworkHost: (url) => { const host = networkHost(url); return isTrustedForWeb(host) ? '' : host; },
     /** For a folder: throws when it is on a computer the user has not allowed. */
     assertKnownComputer,
     assertReadable: (path) => {
       if (typeof path !== 'string' || !path || path.includes('\0')) throw new Error('A file path is required.');
-      if (!(platform === 'win32' ? win32 : posix).isAbsolute(path)) throw new Error('A full file path is required.');
+      if (!nativePath.isAbsolute(path)) throw new Error('A full file path is required.');
       assertKnownComputer(path);
-      if (isPrivate(path)) throw new Error('This file may hold keys or sign-in data, so the app does not read it.');
+      const real = realPath(path);
+      if (isPrivate(path) || (real && leadsToPrivate(path, real))) throw new Error('This file may hold keys or sign-in data, so the app does not read it.');
+    },
+    /** Before a write or a delete: never in a private folder, by its own path or through a linked folder. */
+    assertWritable: (path) => {
+      if (typeof path !== 'string' || !nativePath.isAbsolute(path) || path.includes('\0')) throw new Error('A full file path is required.');
+      assertKnownComputer(path);
+      let folder = nativePath.dirname(path);
+      let real = realPath(folder);
+      while (!real && nativePath.dirname(folder) !== folder) { folder = nativePath.dirname(folder); real = realPath(folder); }
+      const own = OWN_FILE.test(nativePath.basename(path));
+      const targets = [path, ...(real ? [nativePath.join(real, nativePath.relative(folder, path))] : [])].map((target) => (own ? nativePath.join(nativePath.dirname(target), 'own.tmp') : target));
+      if (targets.some((target) => isPrivatePath(canonicalPath(target, platform), roots) || (platform === 'win32' && isOddWindowsName(target)))) throw new Error('This is a private folder or file, or a link to one, so the app does not write there.');
     },
   };
 };
 
-module.exports = { createFileAccess, filePathOfUrl, hostOfPath };
+module.exports = { createFileAccess, realPathOf, filePathOfUrl, hostOfPath, isLocalWebUrl };

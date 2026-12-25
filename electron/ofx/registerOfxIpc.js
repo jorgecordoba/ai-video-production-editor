@@ -8,6 +8,7 @@
 
 const path = require('node:path');
 const { OfxHostClient } = require('./ofxHostClient');
+const { replaceLink } = require('../project-paths');
 
 function defaultFfmpegPath() {
   try {
@@ -60,13 +61,28 @@ function errorResult(err) {
   };
 }
 
+/** What a bake takes from the page: the host puts some values in ffmpeg's command line, so nothing else goes through. */
+const BAKE_NUMBERS = ['width', 'height', 'fps', 'startTime', 'duration', 'crf', 'bitDepth', 'temporalRadius'];
+const BAKE_CODECS = ['prores_hq', 'prores_422', 'prores_lt', 'prores_proxy', 'prores_4444', 'h264', 'hevc'];
+const bakeOptions = (payload) => ({
+  input: payload.input,
+  output: payload.output,
+  ...Object.fromEntries(BAKE_NUMBERS.filter((name) => Number.isFinite(payload[name])).map((name) => [name, payload[name]])),
+  ...(BAKE_CODECS.includes(payload.codec) ? { codec: payload.codec } : {}),
+  ...(typeof payload.audio === 'boolean' ? { audio: payload.audio } : {}),
+  chain: Array.isArray(payload.chain) ? payload.chain.map(withoutBundle) : payload.chain,
+});
+
+/** Plug-ins are native code: the page names one by id, and its file comes from the scan of the standard folders (#20). */
+const withoutBundle = ({ bundlePath: _ignored, ...rest }) => rest;
+
 /**
  * Registers `ofx:scan`, `ofx:render`, `ofx:bake`, `ofx:bake-cancel`, `ofx:status`,
  * `ofx:destroy-instance` and `ofx:frames-needed`.
  * Returns { client, dispose }.
  */
 function registerOfxIpc(ipcMain, options = {}) {
-  const { getFfmpegPath, clientOptions = {}, logger = console } = options;
+  const { getFfmpegPath, fileGuard = null, clientOptions = {}, logger = console } = options;
   const appPaths = electronAppPaths();
   const client = options.client || new OfxHostClient({ ...appPaths, logger: null, ...clientOptions });
   const bakes = new Map(); // jobId -> AbortController
@@ -86,12 +102,12 @@ function registerOfxIpc(ipcMain, options = {}) {
 
   ipcMain.handle('ofx:scan', async (_event, payload = {}) => {
     try {
-      const { paths, force = false, refresh = false, filter } = payload || {};
-      if (!force && !refresh && !paths && !filter && client.lastScan) {
+      const { force = false, refresh = false, filter } = payload || {};
+      if (!force && !refresh && !filter && client.lastScan) {
         return { ok: true, cached: true, scannedAt: client.lastScanAt, ...client.lastScan };
       }
       if (!scanPromise) {
-        scanPromise = client.scanPlugins(paths, { filter, refresh: Boolean(refresh) }).finally(() => {
+        scanPromise = client.scanPlugins(undefined, { filter, refresh: Boolean(refresh) }).finally(() => {
           scanPromise = null;
         });
       }
@@ -109,7 +125,7 @@ function registerOfxIpc(ipcMain, options = {}) {
       const frames = Array.isArray(payload.frames)
         ? payload.frames.map((f) => ({ time: f.time, pixels: toNodeBuffer(f.pixels) }))
         : [];
-      const result = await client.renderFrame({ ...payload, pixels, frames });
+      const result = await client.renderFrame({ ...withoutBundle(payload), pixels, frames });
       const { pixels: out, id, ok, binarySize, ...meta } = result;
       // Uint8Array survives structured cloning; the renderer can wrap it as Float32Array
       // (new Float32Array(px.buffer, px.byteOffset, px.byteLength / 4)) for rgba32f.
@@ -150,8 +166,16 @@ function registerOfxIpc(ipcMain, options = {}) {
       }
     };
     try {
-      const ffmpegPath = payload.ffmpegPath || (typeof getFfmpegPath === 'function' ? getFfmpegPath() : null) || defaultFfmpegPath();
-      const { jobId: _ignored, ...opts } = payload;
+      // Never a program named by the page.
+      const ffmpegPath = (typeof getFfmpegPath === 'function' ? getFfmpegPath() : null) || defaultFfmpegPath();
+      const opts = bakeOptions(payload);
+      if (typeof opts.output !== 'string' || !/\.(mov|mp4)$/i.test(opts.output)) throw new Error('ofx:bake: the output must be a .mov or .mp4 file');
+      if (fileGuard) {
+        fileGuard.assertReadable(opts.input);
+        fileGuard.assertReadable(opts.output);
+        fileGuard.assertWritable(opts.output);
+      }
+      await replaceLink(opts.output);
       send({ status: 'started' });
       const result = await client.bakeVideo({ ...opts, ffmpegPath }, (progress) => send({ status: 'progress', ...progress }), {
         signal: controller.signal,

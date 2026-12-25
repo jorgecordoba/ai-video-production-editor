@@ -125,3 +125,53 @@ test('hostOfPath', () => {
   assert.equal(hostOfPath('\\\\.\\pipe\\x'), '.');
   assert.equal(hostOfPath('C:\\x'), '');
 });
+
+test('a link in a project does not open a private file (#20)', { skip: process.platform === 'win32' }, async (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avs-links-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const project = path.join(home, 'film');
+  for (const dir of ['film/media', '.ssh', 'nas']) fs.mkdirSync(path.join(home, dir), { recursive: true });
+  for (const file of ['.ssh/id', 'nas/8f3a', 'server.pem', 'nas/take2.mp4', 'film/media/real.mp4']) fs.writeFileSync(path.join(home, file), 'x');
+  const link = (to, name) => fs.symlinkSync(path.join(home, to), path.join(project, 'media', name));
+  link('.ssh/id', 'key.mp4'); link('server.pem', 'cert.png'); link('nas/8f3a', 'bare.mp4'); link('nas/take2.mp4', 'take.mp4'); link('.ssh', 'folder'); link('nas', 'shared'); link('gone', 'gone.mp4'); fs.symlinkSync('/proc/self/environ', path.join(project, 'media/env.mp4'));
+  const access = createFileAccess({ storePath: path.join(home, 'known.json') });
+  access.allowFolder(project);
+  const file = (name) => path.join(project, 'media', name);
+  const url = (name) => `file://${file(name)}`;
+  for (const name of ['key.mp4', 'cert.png', 'bare.mp4', ...(process.platform === 'linux' ? ['env.mp4'] : []), 'folder/id.mp4']) {
+    if (name === 'folder/id.mp4') fs.writeFileSync(path.join(home, '.ssh/id.mp4'), 'x');
+    assert.equal(await access.linkAllowed(url(name)), false, name);
+    assert.throws(() => access.assertReadable(file(name)), /keys or sign-in/, name);
+  }
+  for (const name of ['real.mp4', 'take.mp4', 'gone.mp4']) {
+    assert.equal(await access.linkAllowed(url(name)), true, name);
+    assert.doesNotThrow(() => access.assertReadable(file(name)), name);
+  }
+  for (const name of ['folder/a.png', 'folder/new/deep/a.png']) assert.throws(() => access.assertWritable(file(name)), /private folder/, name);
+  for (const name of ['a.png', 'new/deep/a.png', 'shared/a.png', '.cancel-job1', 'shared/.cancel-job1']) assert.doesNotThrow(() => access.assertWritable(file(name)), name);
+  for (const target of ['.ssh/authorized_keys', '.ssh/a.png', '.config/x/allowed-programs.json', '.bashrc', 'film/allowed-programs.json', 'Library/LaunchAgents/a.plist', 'Documents/WindowsPowerShell/x.ps1', '.ssh/.cancel-x']) assert.throws(() => access.assertWritable(path.join(home, target)), /private folder/, target);
+  assert.doesNotThrow(() => access.assertWritable(path.join(home, 'new film/project.json')), 'a new project');
+});
+
+test('a project opened through a link keeps working', { skip: process.platform === 'win32' }, async (t) => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avs-linked-')));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(home, '.local/share/films'), { recursive: true });
+  fs.writeFileSync(path.join(home, '.local/share/films/a.mp4'), 'x');
+  fs.symlinkSync(path.join(home, '.local/share/films'), path.join(home, 'films'));
+  const access = createFileAccess({ storePath: path.join(home, 'known.json') });
+  access.allowFolder(path.join(home, 'films'));
+  assert.equal(await access.linkAllowed(`file://${home}/films/a.mp4`), true);
+  assert.doesNotThrow(() => access.assertReadable(path.join(home, 'films/a.mp4')));
+  assert.doesNotThrow(() => access.assertWritable(path.join(home, 'films/new/b.mp4')));
+});
+
+test('Windows: names it opens as another file, and writes to an unknown computer', (t) => {
+  const { access } = make(t);
+  access.allowFolder('C:\\film');
+  for (const name of ['a.mp4::$DATA', 'a.mp4.', 'a.mp4%20', 'dir./a.mp4']) assert.equal(access.requestAllowed(`file:///C:/film/${name}`), false, name);
+  for (const name of ['a.mp4', '../film/a.mp4', 'take 1.2/a b.mp4']) assert.equal(access.requestAllowed(`file:///C:/film/${name}`), true, name);
+  assert.throws(() => access.assertWritable('\\\\evil\\share\\a.png'), /no permission/);
+  assert.throws(() => access.assertWritable('C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.mp4'), /private/);
+  assert.doesNotThrow(() => access.assertWritable('C:\\film\\exports\\a.mp4'));
+});
