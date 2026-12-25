@@ -8,7 +8,7 @@ import { isGeminiVeoModel } from './geminiVeo.ts';
 import { FAL_VIDEO_CATALOG } from '../services/falVideoCatalog.ts';
 import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
 import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
-import { GEMINI_OMNI_ASPECT_RATIOS, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_RESOLUTIONS, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo.ts';
+import { GEMINI_OMNI_ASPECT_RATIOS, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_RESOLUTIONS, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo.ts';
 
 export type FilmingModelSettings = {
   videoModel: string;
@@ -89,6 +89,8 @@ const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
   'seedance-2.5-omni-fal': 9,
   'minimax-h3-reference-fal': 9,
   'pixverse-c1-reference-fal': 4,
+  // Frames included (#71).
+  [GEMINI_OMNI_FLASH_MODEL]: GEMINI_OMNI_MAX_IMAGES,
   ...Object.fromEntries(RUNWAY_FILMING_MODEL_IDS
     .filter((model) => runwaySpec(model).maxReferences > 0)
     .map((model) => [model, Math.min(RUNWAY_FILMING_REFERENCE_CAP, runwaySpec(model).maxReferences)])),

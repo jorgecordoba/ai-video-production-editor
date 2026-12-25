@@ -5,7 +5,7 @@ import { registerModelList } from '../services/modelToggles';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithGeminiOmni, generateVideoWithVeo } from '../services/geminiService';
-import { geminiOmniAudioWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { geminiOmniAudioWarning, geminiOmniImagesText, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { generateVideoWithGrok } from '../services/xaiService';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
@@ -779,7 +779,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const supportsVeoElements = modelId === 'veo-fast' || modelId === 'veo';
   const supportsKlingAdvanced = modelId === 'kling-o3-pro-fal' || modelId === 'kling-v3-pro-i2v-fal' || modelId === 'kling-v3-pro-t2v-fal';
   const runwayImages = useRunwayImageMode(modelId);
-  const supportsStoryboardRefs = modelId === 'seedance' || isSeedanceI2V(modelId) || isSeedanceOmni(modelId) || modelId === 'pixverse-c1-ref-fal' || runwayImages.usesReferences;
+  const supportsStoryboardRefs = modelId === 'seedance' || isSeedanceI2V(modelId) || isSeedanceOmni(modelId) || modelId === 'pixverse-c1-ref-fal' || modelId === 'gemini-omni-flash' || runwayImages.usesReferences;
   const usesStoryboardCollageFallback = modelId === 'seedance' || isSeedanceI2V(modelId);
   const supportsElements = supportsVeoElements || supportsKlingAdvanced;
   const needsMotionRef = modelId === 'kling-motion' || (modelId === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3);
@@ -834,7 +834,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     ? 4 - (startFrameTakesSlot ? 1 : 0)
     : (modelId === 'seedance' || isSeedanceI2V(modelId))
       ? 9 - (startFrameTakesSlot ? 1 : 0)
-      : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
+      : modelId === 'gemini-omni-flash'
+        ? GEMINI_OMNI_MAX_IMAGES - (startFrameTakesSlot ? 1 : 0) - (hasEndFrame ? 1 : 0)
+        : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
   // Runway image tasks share the project's task list but are collected in Images, into the Library (#35).
   const videoPendingTasks = useMemo(() => runwayPendingTasks?.filter((task) => task.kind !== 'image'), [runwayPendingTasks]);
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: videoPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
@@ -1249,7 +1251,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     // The other reference models cut the list to what they send; say so instead (the cap drops when
     // a start frame is set or the model changes after the list was filled).
     if (supportsStoryboardRefs && !runwayImages.usesReferences && runwayPickedImages.referenceCount > storyboardReferenceCap) {
-      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ' next to the start frame' : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
+      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ` next to the start${modelId === 'gemini-omni-flash' && hasEndFrame ? ' and end frames' : ' frame'}` : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
       return;
     }
     // Reference audio that would not be sent: refused before paying instead of filming without it.
@@ -1435,12 +1437,21 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         case 'gemini-omni-flash': {
           // The end frame goes only beside a start frame (the Gemini API takes no end frame alone).
           const omniEnd = reference ? endFrameReference : undefined;
-          item = await generateVideoWithGeminiOmni(shapedPrompt, {
+          // References beside the frames (#71): the added text says which image is which.
+          const omniReferences = storyboardSourceItems
+            .map((source, index) => ({ source, payload: storyboardReferencePayloads[index] }))
+            .filter(({ source }) => source.url !== primaryReferenceSourceUrl);
+          const omniImagesText = geminiOmniImagesText([
+            ...(reference ? [{ label: 'start frame', purpose: '', isStartFrame: true }] : []),
+            ...omniReferences.map(({ source }) => ({ label: source.name, purpose: 'reference for its look' })),
+          ], Boolean(omniEnd));
+          item = await generateVideoWithGeminiOmni([shapedPrompt, omniImagesText].filter(Boolean).join('\n\n'), {
             aspectRatio: geminiOmniAspectOrDefault(aspectRatio),
             resolution: omniResolution,
             durationSeconds: geminiOmniDuration(normalizedDurationSeconds, Boolean(omniEnd)),
             startFrame: reference,
             endFrame: omniEnd,
+            references: omniReferences.map(({ payload }) => payload),
           }, (message) => setStatus(message));
           break;
         }
@@ -2326,6 +2337,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <p className="text-[11px] text-gray-500">
                   {usesStoryboardCollageFallback
                     ? 'Add multiple library frames to auto-build a storyboard collage for Seedance multi-shot prompting.'
+                    : modelId === 'gemini-omni-flash'
+                      ? `Sent to Gemini as reference images (cast, location, props), up to ${GEMINI_OMNI_MAX_IMAGES} images with the frames. A line saying what each image is, by its name here, is added to the prompt.`
                     : isRunwayVideoModel(modelId)
                       ? 'Sent to Runway as reference images (cast, location, props).'
                       : isSeedanceOmni(modelId)
@@ -2880,6 +2893,13 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   <div role="alert" className="rounded border border-amber-400/60 p-2 text-xs text-amber-300 space-y-2" data-testid="video-gemini-omni-audio-warning">
                     <div>{omniAudioWarning}</div>
                     {hasAudioTrack && <button type="button" className="app-button app-secondary text-xs" onClick={() => setAudioFile(null)}>Remove the audio track</button>}
+                  </div>
+                )}
+                {/* References can be left from another model, and their list may be collapsed (#71). */}
+                {modelId === 'gemini-omni-flash' && runwayPickedImages.referenceCount > 0 && (
+                  <div className="rounded border border-gray-600 p-2 text-[11px] text-gray-300 space-y-2" data-testid="video-gemini-omni-references-note">
+                    <div>Reference images that will be sent: {storyboardReferenceAssets.filter((item) => item.url && item.url !== (referenceFile ? null : referenceUrl)).map((item) => item.name).join(', ')}.{hasStartFrame ? ` ${GEMINI_OMNI_MIX_NOTE}` : ''}</div>
+                    <button type="button" className="app-button app-secondary text-xs" onClick={() => setStoryboardReferenceAssets([])}>Remove the references</button>
                   </div>
                 )}
                 <button

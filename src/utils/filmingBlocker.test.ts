@@ -55,7 +55,8 @@ test('Gemini Omni Flash (#22): films from text alone, takes an end frame, offers
   const flags = filmingModelFlags('gemini-omni-1.2-flash');
   assert.equal(flags.usesEndFrame, true);
   assert.equal(flags.usesStartFrame, true);
-  assert.equal(flags.referenceImageLimit, 0, 'no reference images: the Gemini API docs do not say how to mark one');
+  assert.equal(flags.referenceImageLimit, 6, 'reference images (#71), frames included');
+  assert.equal(filmingBlocker({ ...base, model: 'gemini-omni-1.2-flash', hasStartFrame: false, burstReferenceCount: 2 }), null, 'a references-only Burst Frame films');
   assert.equal(flags.filmsFromEndFrameAlone, false);
   assert.deepEqual(filmingSettingControls('gemini-omni-1.2-flash').map((control) => control.key), ['geminiOmniAspectRatio', 'geminiOmniResolution']);
   const merged = mergeFilmingSettings({ videoModel: 'auto', geminiOmniResolution: '720p' } as never, { geminiOmniResolution: '4k' });

@@ -142,7 +142,7 @@ export const withTakeRecords = (
 };
 
 /** `credits`: Runway credits; `usd`: a US$ list price (Gemini Omni Flash on the Gemini key, #22). */
-export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null; usd?: number | null };
+export type FilmingBatchLine = { shotLabel: string; modelLabel: string; durationSeconds: number; credits?: number | null; usd?: number | null; references?: string[] };
 
 /** "Film all": one confirmation listing every shot, with the known Runway credits and US$ prices. */
 export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: number) => {
@@ -163,7 +163,7 @@ export const filmingBatchSummary = (lines: FilmingBatchLine[], extraPasses: numb
   return {
     headline,
     cost,
-    lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel} · ${line.durationSeconds} s${typeof line.credits === 'number' ? ` · ${line.credits} credits` : typeof line.usd === 'number' ? ` · about US$ ${line.usd.toFixed(2)}` : ''}`),
+    lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel} · ${line.durationSeconds} s${typeof line.credits === 'number' ? ` · ${line.credits} credits` : typeof line.usd === 'number' ? ` · about US$ ${line.usd.toFixed(2)}` : ''}${line.references?.length ? ` · reference images: ${line.references.join(', ')}` : ''}`),
   };
 };
 
@@ -207,7 +207,7 @@ export const takeRecordFor = (records: Record<string, FilmingTakeRecord> | undef
   (records && url && Object.prototype.hasOwnProperty.call(records, url) ? records[url] : undefined);
 
 /** A saved path stays inside the project folder: relative, no "..", no scheme. */
-const isProjectRelativePath = (path: string) => Boolean(path)
+export const isProjectRelativePath = (path: string) => Boolean(path)
   && !/^[a-z][a-z0-9+.-]*:/i.test(path) && !path.startsWith('/') && !path.startsWith('\\')
   && !path.split(/[\\/]/).includes('..');
 

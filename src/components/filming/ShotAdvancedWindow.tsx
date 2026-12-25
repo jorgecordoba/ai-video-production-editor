@@ -414,7 +414,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
           </div>
           <div className="text-[10px] text-gray-400">
             {flags.referenceImageLimit > 0
-              ? `${modelLabel} takes up to ${flags.referenceImageLimit} reference images${flags.runwayChoosesImageMode ? ' in references mode' : ''}. The label and purpose tell the model what each image is for.`
+              ? `${modelLabel} takes up to ${flags.referenceImageLimit} reference images${flags.runwayChoosesImageMode ? ' in references mode' : ''}${settings.videoModel === GEMINI_OMNI_FLASH_MODEL ? ', the start and end frames included' : ''}. The label and purpose tell the model what each image is for.`
               : flags.runwayChoosesImageMode
                 ? 'Keyframes mode: references are not sent. Switch Images to References above to send them.'
                 : `${modelLabel} does not take separate reference images; the list is kept for models that do.`}

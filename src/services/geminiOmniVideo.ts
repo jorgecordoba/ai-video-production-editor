@@ -11,8 +11,12 @@
  * - 360p, 720p (native), 1080p and 4K (both upscaled); 16:9 or 9:16;
  * - native audio, no switch to turn it off;
  * - the video comes back as base64 in `steps[].content[]` (type 'video').
- * Reference images are left out: the docs do not say how a reference is marked in `input`.
+ * Images (#71, read 2026-12-25): up to 6 references, sent as the same image items. Nothing in the item
+ * says what it is for: the prompt does, in plain words (tags like <FIRST_FRAME> are deprecated).
+ * `task: 'image_to_video'` makes one or two images the first and last frame. Mixing frames and
+ * references is not documented, nor whether frames count in the 6 (here they do).
  */
+import { numberFilmingImages, type LabelledFilmingImage } from '../utils/filmingShotReferences.ts';
 
 export const GEMINI_OMNI_FLASH_MODEL = 'gemini-omni-1.2-flash';
 export const GEMINI_OMNI_LABEL = 'Gemini Omni Flash 1.2';
@@ -27,6 +31,8 @@ export const GEMINI_OMNI_DURATIONS: readonly number[] = [3, 4, 5, 6, 7, 8, 9, 10
 /** Longest clip between a first and a last frame. */
 export const GEMINI_OMNI_KEYFRAME_MAX_SECONDS = 10;
 export const GEMINI_OMNI_DEFAULT_DURATION = 8;
+/** Images in one request, start and end frame included. */
+export const GEMINI_OMNI_MAX_IMAGES = 6;
 
 /** Output tokens per second of video, by resolution (pricing footnote), at US$ 12 per million. */
 const OUTPUT_TOKENS_PER_SECOND: Record<GeminiOmniResolution, number> = { '360p': 1931, '720p': 5792, '1080p': 8688, '4k': 17376 };
@@ -67,11 +73,15 @@ export type GeminiOmniRequestInput = {
     durationSeconds: number;
     startFrame?: GeminiOmniImage;
     endFrame?: GeminiOmniImage;
+    /** Cast, location and prop images; sent between the start and the end frame. */
+    references?: GeminiOmniImage[];
 };
 
 const IMAGE_MIME = /^image\/(png|jpeg|jpg|webp)$/i;
 /** About 20 MB of image as base64 (the app's upload cap). */
 const GEMINI_OMNI_MAX_IMAGE_BASE64 = Math.ceil(20 * 1024 * 1024 * 4 / 3);
+/** All the images of one request together, about 50 MB: the body is built in memory several times over. */
+const GEMINI_OMNI_MAX_TOTAL_BASE64 = Math.ceil(50 * 1024 * 1024 * 4 / 3);
 
 const imageItem = (image: GeminiOmniImage, which: string) => {
     const mimeType = (image.mimeType || '').trim().toLowerCase();
@@ -101,10 +111,15 @@ export const buildGeminiOmniRequest = (input: GeminiOmniRequestInput) => {
             ? `${GEMINI_OMNI_LABEL} makes 3 to 10 seconds between a start and an end frame. Nothing was sent.`
             : `${GEMINI_OMNI_LABEL} makes 3 to 15 seconds. Nothing was sent.`);
     }
+    const references = input.references || [];
+    const count = references.length + (input.startFrame ? 1 : 0) + (input.endFrame ? 1 : 0);
+    if (count > GEMINI_OMNI_MAX_IMAGES) throw new Error(`${GEMINI_OMNI_LABEL} takes up to ${GEMINI_OMNI_MAX_IMAGES} images, frames included; this has ${count}. Nothing was sent.`);
     const images = [
         ...(input.startFrame ? [imageItem(input.startFrame, 'start frame')] : []),
+        ...references.map((image, index) => imageItem(image, `reference image ${index + 1}`)),
         ...(input.endFrame ? [imageItem(input.endFrame, 'end frame')] : []),
     ];
+    if (images.reduce((sum, image) => sum + image.data.length, 0) > GEMINI_OMNI_MAX_TOTAL_BASE64) throw new Error('The images of this request are larger than about 50 MB together. Remove or shrink some. Nothing was sent.');
     return {
         model: GEMINI_OMNI_FLASH_MODEL,
         input: images.length ? [...images, { type: 'text', text: prompt }] : prompt,
@@ -114,11 +129,36 @@ export const buildGeminiOmniRequest = (input: GeminiOmniRequestInput) => {
             resolution: input.resolution,
             duration: `${seconds}s`,
         },
+        // Only frames: without the task, Omni may take the start frame as a mere reference.
+        ...(images.length && !references.length ? { generation_config: { video_config: { task: 'image_to_video' as const } } } : {}),
         background: false,
         store: false,
         stream: false,
     };
 };
+
+/**
+ * What each image is for, in the order they are sent (start frame, references, end frame). Empty
+ * without references: then the request's task already says the images are the frames.
+ */
+export const geminiOmniImagesText = (images: Array<Pick<LabelledFilmingImage, 'label' | 'purpose' | 'isStartFrame'>>, hasEndFrame: boolean): string => {
+    // Names come from project files: without punctuation or image numbers they cannot pass for a role.
+    const nameOnly = (value: string) => value.replace(/\bimage\s*\d+\b/gi, ' ').replace(/[.:=()[\]{}<>"“”]+/g, ' ').replace(/\s+/g, ' ').trim();
+    const numbered = numberFilmingImages(images).map((image) => ({ ...image, label: nameOnly(image.label) || 'Reference', purpose: nameOnly(image.purpose) }));
+    const references = numbered.filter((image) => !image.isStartFrame);
+    if (!references.length) return '';
+    const start = numbered.find((image) => image.isStartFrame);
+    return [
+        'IMAGES:',
+        ...(start ? [`${start.id} is the start frame: the video begins exactly on it.`] : []),
+        `Reference images: ${references.map((image) => `${image.id} = ${image.label}${image.purpose ? ` (${image.purpose})` : ''}`).join('; ')}.`,
+        'They only show how the people, places and things look: keep that look, never show a reference image as a frame of the video.',
+        ...(start && hasEndFrame ? [`Image ${numbered.length + 1} is the end frame: the video ends exactly on it.`] : []),
+    ].join(' ');
+};
+
+/** Shown before paying when frames and references go together. */
+export const GEMINI_OMNI_MIX_NOTE = 'Google does not document sending a start frame together with reference images: the video may not begin exactly on the start frame.';
 
 export type GeminiOmniVideo = { data: string; mimeType: string } | { uri: string; mimeType: string };
 

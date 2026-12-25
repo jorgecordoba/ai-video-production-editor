@@ -730,7 +730,7 @@ const omniInteraction = async (url: string, init: RequestInit, timeoutMs: number
  */
 export const generateVideoWithGeminiOmni = (
     prompt: string,
-    options: { aspectRatio: GeminiOmniAspect; resolution: GeminiOmniResolution; durationSeconds: number; startFrame?: GeminiOmniImage; endFrame?: GeminiOmniImage },
+    options: { aspectRatio: GeminiOmniAspect; resolution: GeminiOmniResolution; durationSeconds: number; startFrame?: GeminiOmniImage; endFrame?: GeminiOmniImage; references?: GeminiOmniImage[] },
     onProgress: (message: string) => void = () => {},
 ): Promise<MediaItem> => {
     // Built first: input that cannot work is refused before a task or a request exists.

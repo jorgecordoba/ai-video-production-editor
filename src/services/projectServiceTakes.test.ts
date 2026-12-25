@@ -737,3 +737,10 @@ test('a hand-edited project cannot point a reference audio clip at a file outsid
   const [loaded] = await load('/pX');
   assert.deepEqual(loaded.filmingAudioReferences!.map((clip) => clip.id), ['ok']);
 });
+
+test('a reference list the user emptied stays empty after saving and reopening (#71)', async () => {
+  await saveProjectToFolder('/pE', snapshot([shot({ shot: 1, filmingReferences: [] }), shot({ shot: 2 })]));
+  const [emptied, automatic] = await load('/pE');
+  assert.deepEqual(emptied.filmingReferences, []);
+  assert.equal(automatic.filmingReferences, undefined, 'a shot never edited keeps the automatic list');
+});

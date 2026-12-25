@@ -69,3 +69,44 @@ test('isOfferableLibraryAudioUrl: inline audio yes, other inline data no, file r
   assert.equal(isOfferableLibraryAudioUrl('file:///home/me/p/media/line.mp3', 'current'), true);
   assert.equal(isOfferableLibraryAudioUrl('file://server/share/line.mp3', 'current'), false);
 });
+
+test('reference images sent to Omni (#71): project media and public https only', async () => {
+  const { isSendableReferenceImageUrl } = await import('./libraryImages.ts');
+  for (const url of ['data:image/png;base64,AAAA', 'blob:file:///1', 'file:///home/me/project/a.png', 'https://cdn.example.com/a.png']) {
+    assert.equal(isSendableReferenceImageUrl(url, '/home/me/project'), true, url);
+  }
+  for (const url of ['http://192.168.1.20/a.png', 'https://127.0.0.1/a.png', ' https://127.0.0.1/a.png', '\thttps://nas.local/a.png', 'file://server/share/a.png', ' file:///home/me/a.png', 'data:image/svg+xml,<svg/>', '']) {
+    assert.equal(isSendableReferenceImageUrl(url, '/home/me/project'), false, url);
+  }
+});
+
+test('saved reference lists (#71): what points outside the project comes back unticked', async () => {
+  const { filmingReferencesFromSave } = await import('./libraryImages.ts');
+  const load = (list: unknown) => filmingReferencesFromSave(list, (path) => (/^https:/.test(path) ? path : `file:///home/me/project/${path}`), '/home/me/project');
+  assert.equal(load([{ id: '0', label: 'Old', path: 'https://cdn.example.com/b.png' }])![0].enabled, undefined, 'an older project saved the link as the path');
+  const loaded = load([
+    { id: '1', label: 'Own', path: 'media/a.png' },
+    { id: '2', label: 'Escapes', path: '../../secret.png' },
+    { id: '3', label: 'Outside', url: 'file:///home/me/Pictures/id.png', enabled: true },
+    { id: '4', label: 'LAN', url: 'http://192.168.1.20/a.png' },
+    { id: '5', label: 'Web', url: 'https://cdn.example.com/a.png' },
+    { id: '6', label: 'Off', url: 'data:image/png;base64,AAAA', enabled: false },
+    null, 'x',
+  ])!;
+  assert.deepEqual(loaded.map((ref) => [ref.label, ref.enabled !== false]), [['Own', true], ['Escapes', false], ['Outside', false], ['LAN', false], ['Web', true], ['Off', false]]);
+  assert.equal(loaded[2].url, 'file:///home/me/Pictures/id.png', 'kept in the list, so the user can tick it');
+  assert.equal(load({}), undefined);
+  assert.equal(load(undefined), undefined);
+  assert.deepEqual(load([]), [], 'an emptied list stays empty');
+  assert.equal(load([{ id: '7', label: 5, url: 7 }])![0].url, '');
+});
+
+test('reference images of a project on a network share (#71): its own folder only', async () => {
+  const { isSendableReferenceImageUrl } = await import('./libraryImages.ts');
+  const { projectFileUrl } = await import('./fileUrl.ts');
+  const share = '\\\\nas\\films\\Prologue';
+  assert.equal(isSendableReferenceImageUrl(projectFileUrl(share, 'media/a b.png'), share), true);
+  for (const url of ['file://nas/films/Other/a.png', 'file://nas/films/Prologue/../Other/a.png', 'file://nas/films/Prologue/..%2fOther/a.png', 'file://evil/films/Prologue/a.png']) {
+    assert.equal(isSendableReferenceImageUrl(url, share), false, url);
+  }
+});

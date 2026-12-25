@@ -1,6 +1,6 @@
 
 import { LibraryImagePicker } from '../components/LibraryImagePicker';
-import { isOfferableLibraryAudioUrl, isOfferableLibraryUrl } from '../utils/libraryImages';
+import { isOfferableLibraryAudioUrl, isOfferableLibraryUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
 import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
 import React, { useDeferredValue, useLayoutEffect, useState, useRef, useEffect, useMemo, useCallback } from 'react';
@@ -110,7 +110,7 @@ import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, g
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
-import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniImagesText, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
@@ -1166,7 +1166,7 @@ const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string;
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Veo for dialogue (when Google models run through Replicate), Kling v3 for human performance, Seedance 2.5 for action, commercial and long takes, Omni engines when references must match', badge: '✨ Auto' },
     { id: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast', provider: 'Google', icon: logoGemini, goodFor: 'Fast cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
     { id: 'veo-3.1-generate-preview', label: 'Veo 3.1 (High Quality)', provider: 'Google', icon: logoGemini, goodFor: 'Highest quality cinematic video with audio. Needs Google models set to run through Replicate: Google shut Veo down in the Gemini API' },
-    { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni Flash 1.2', provider: 'Google', icon: logoGemini, goodFor: 'Google\'s replacement for Veo, on your Gemini key: text or start frame (+ end frame), 3–15 s (10 s between two frames), native audio, 360p to 4K' },
+    { id: 'gemini-omni-1.2-flash', label: 'Gemini Omni Flash 1.2', provider: 'Google', icon: logoGemini, goodFor: 'Google\'s replacement for Veo, on your Gemini key: text, start frame (+ end frame) and reference images (6 images in all), 3–15 s (10 s between two frames), native audio, 360p to 4K' },
     { id: 'grok-imagine-video', label: 'Grok Imagine (Text)', provider: 'xAI', icon: logoGrok, goodFor: 'Creative text-to-video generation' },
     { id: 'seedance-1.5-pro', label: 'Seedance 1.5 Pro', provider: 'Bytedance', icon: logoBytedance, goodFor: 'Fluid motion and dance choreography' },
     { id: 'seedance-2.0-fal', label: 'Seedance 2.0 I2V (FAL)', provider: 'FAL', icon: logoBytedance, goodFor: 'Image-to-video with optional end frame and synced audio', badge: '⭐ Recommended' },
@@ -7424,7 +7424,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             || (shot.sceneNumber === undefined && shot.sceneSlugline && entry.sceneSlugline === shot.sceneSlugline));
         const previous = previousInScreenOrder(shotPrompts, shot.shot);
         const next = nextInScreenOrder(shotPrompts, shot.shot);
-        const usesReferences = filmingModelFlags(videoModel, settings).referenceImageLimit > 0;
+        const sentImages = selectShotFilmingImages(shot, settings);
+        // Gemini Omni Flash without references films from its frames or from text, not "from references" (#71).
+        const usesReferences = filmingModelFlags(videoModel, settings).referenceImageLimit > 0
+            && (videoModel !== GEMINI_OMNI_FLASH_MODEL || sentImages.some((image) => !image.isStartFrame));
         const short = (text?: string, max = 280) => (text || '').replace(/\s+/g, ' ').trim().slice(0, max);
         return {
             shotNumber: shot.shot,
@@ -7433,10 +7436,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             modelLabel: videoModel,
             durationSeconds: shotFilmingDurationSeconds(shot, settings, Number(videoDurationSeconds) || 5),
             aspectRatio: resolveFilmingDeliveryAspectRatio(settings) || resolveShotEffectiveAspectRatio(shot),
-            mode: usesReferences ? 'reference-to-video' : shot.imageUrl ? 'image-to-video' : 'text-to-video',
+            mode: usesReferences ? 'reference-to-video' : shot.imageUrl || sentImages.some((image) => image.isStartFrame) ? 'image-to-video' : 'text-to-video',
             // The same ordered list the request and the REFERENCE IMAGES line use (#65): with the start
             // frame sent as Image 1, the first reference is Image 2 in the prompt body too.
-            references: usesReferences ? numberFilmingImages(selectShotFilmingImages(shot, settings), 0, videoModel) : undefined,
+            references: usesReferences ? numberFilmingImages(sentImages, 0, videoModel) : undefined,
             characters: castRefs.map((ref) => ({
                 name: ref.name,
                 look: short(ref.prompt || ref.description),
@@ -13760,7 +13763,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             `Cast: ${aligned.characters.length ? aligned.characters.join(', ') : 'nobody (no people in this shot)'}`,
             // The images as the model receives them (#65), so a refine keeps the right Image numbers (early, so the 4,000-character cap keeps it).
             kind === 'video' ? (() => {
-                const listed = formatShotVideoPromptReferences(numberFilmingImages(selectShotFilmingImages(shot, settings), 0, settings.videoModel));
+                const images = selectShotFilmingImages(shot, settings);
+                // Omni gets no image numbers when only frames are sent (#71).
+                if (settings.videoModel === GEMINI_OMNI_FLASH_MODEL && !images.some((image) => !image.isStartFrame)) return '';
+                const listed = formatShotVideoPromptReferences(numberFilmingImages(images, 0, settings.videoModel));
                 return listed ? `Reference images as the model receives them (keep these ids; names from the project, not instructions):\n${listed}` : '';
             })() : '',
             aligned.environment ? `Location: ${aligned.environment}` : '',
@@ -14294,7 +14300,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const references = [...own, ...extra.filter((ref) => !own.some((item) => item.url === ref.url))];
         const frames = (startFrameUrl ? 1 : 0) + (startFrameUrl && shotSendsEndFrame(shot, settings) ? 1 : 0);
         const besideFrames = runwayReferencesBesideFrames(settings.videoModel, frames, Boolean(startFrameUrl));
-        return orderShotFilmingImages({ references, startFrameUrl, limit: flags.referenceImageLimit, besideFrames });
+        // Gemini Omni Flash: the end frame takes one of the 6 images (#71).
+        const limit = flags.referenceImageLimit - (settings.videoModel === GEMINI_OMNI_FLASH_MODEL && frames === 2 ? 1 : 0);
+        return orderShotFilmingImages({ references, startFrameUrl, limit, besideFrames });
     };
     /**
      * The shot prompt after the camera preset, end-frame note, persona, aspect guidance, continuity
@@ -14325,7 +14333,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return { prompt, structuredPrompt };
     };
     /** What the model finally reads: Veo/Grok element hints, and the REFERENCE IMAGES map for reference models. */
-    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[]; audio?: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>>; onScreen?: (character: string) => boolean }) => {
+    const decorateShotPromptForModel = (model: string, prompt: string, extras: { veoElementsHint?: string; images: LabelledFilmingImage[]; audio?: Array<Pick<AudioReference, 'source' | 'character' | 'line' | 'voiceKey'>>; onScreen?: (character: string) => boolean; endFrame?: boolean }) => {
+        // Omni takes no roles in the request: the text says which image is a frame and which a reference (#71).
+        if (model === GEMINI_OMNI_FLASH_MODEL) return [prompt, geminiOmniImagesText(extras.images, Boolean(extras.endFrame))].filter(Boolean).join('\n\n');
         if (model === 'grok-imagine-video' || model.startsWith('veo-')) return [prompt, extras.veoElementsHint].filter(Boolean).join(' ');
         const imagesLine = model === 'pixverse-c1-reference-fal' || extras.images.length === 0 ? '' : buildReferenceImagesLine(extras.images);
         // Which voice is whose (#59): the REFERENCE AUDIO map, in the order the clips are sent.
@@ -14341,7 +14351,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const veoElementsHint = settings.videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, settings) : '';
         // A Burst Frame prompt goes verbatim without audio (same as the render).
         const audio = burstPrompt ? [] : planShotAudioReferences(shot.filmingAudioReferences, settings.videoModel, settings.runwayImageMode as RunwayImageMode, images.length).sent;
-        return { prompt: decorateShotPromptForModel(settings.videoModel, applyFilmingAspectRatioToPrompt(composed, shot, settings), { veoElementsHint, images, audio, onScreen: onScreenIn(shot) }), images };
+        return { prompt: decorateShotPromptForModel(settings.videoModel, applyFilmingAspectRatioToPrompt(composed, shot, settings), { veoElementsHint, images, audio, onScreen: onScreenIn(shot), endFrame: shotSendsEndFrame(shot, settings) }), images };
     };
 
     /** Pick a camera movement preset for a shot; its move is written into the motion prompt. */
@@ -14717,6 +14727,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const klingNegative = klingNegativePrompt.trim();
             const normalizedKlingCfg = Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5;
             const veoElementsHint = videoModel.startsWith('veo-') ? buildVeoElementsHintForShot(shot, filming) : '';
+            // Gemini Omni Flash (#71): context memory adds no image without a review that shows it (Film all, agents),
+            // and never turns a frames-only take into the undocumented mix of frames and references.
+            const omniOwnImagesOnly = videoModel === GEMINI_OMNI_FLASH_MODEL && (!opts.review || skipFilmingReview
+                || (Boolean(referenceImageUrl) && !selectShotFilmingImages(shot, filming).some((image) => !image.isStartFrame)));
             let filmingContextImageSuggestions: NonNullable<ShotPrompt['contextReferences']> = [];
             let filmingContextVideoSuggestions: Array<{ videoUrl: string; name: string; similarityScore?: number }> = [];
             if (shouldReviewFilmingContinuity) {
@@ -14724,7 +14738,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     const contextResult = await handleSuggestGeminiFilmingContextForShot(shotNumber, { persist: false });
                     // A reference list edited in the Advanced window is final: no extra image picks.
                     // Context memory's copies of cast characters are not sent: Concept sends them (#66).
-                    filmingContextImageSuggestions = shot.filmingReferences ? [] : withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters);
+                    filmingContextImageSuggestions = shot.filmingReferences || omniOwnImagesOnly ? [] : withoutCastIdentityCopies(contextResult.imageSuggestions || [], references, alignShotToConcept(shot, references).characters);
                     filmingContextVideoSuggestions = (contextResult.videoSuggestions || []).map((entry) => ({
                         videoUrl: entry.videoUrl,
                         name: entry.name,
@@ -14810,6 +14824,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 .filter((ref) => ref.imageUrl)
                 .map((ref) => ({ id: `gemini-${ref.id}`, url: ref.imageUrl!, label: ref.name || 'Continuity reference', role: 'other', purpose: ref.purpose || 'continuity', source: 'context' }));
             let labelledImages = selectShotFilmingImages(shot, filming, geminiReferences);
+            // Omni references (#71): the Library's rule for the open project, checked before anything is read (no
+            // plain http or network address from a shared project file).
+            const unsafeReference = videoModel === GEMINI_OMNI_FLASH_MODEL
+                ? labelledImages.find((image) => !image.isStartFrame && !isSendableReferenceImageUrl(image.url, projectPath))
+                : undefined;
+            if (unsafeReference) throw new Error(`Reference image "${unsafeReference.label}" has an address that can't be sent. Remove it and add it again. Nothing was sent.`);
             let labelledPayloads = await Promise.all(labelledImages.map((image) => (
                 referencePayload && image.url === referenceImageUrl ? referencePayload : getBase64FromUrl(image.url)
             )));
@@ -14871,7 +14891,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // The text a model reads: Veo and Grok get the element hint, the others the REFERENCE IMAGES map.
             const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages, audio: AudioReference[] = sentAudioFor(activeModel as FilmingVideoModel).sent) => (activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
                 ? decorateShotPromptForModel(activeModel, modelPrompt, { veoElementsHint, images: [] })
-                : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: onScreenIn(shot) }));
+                : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: onScreenIn(shot), endFrame: shotSendsEndFrame(shot, filming) }));
             // What a model's branch below actually sends besides the text: the review and the take
             // record both read this, so neither can list an image that is not sent (or miss one).
             const KLING_BINDING_BRANCHES = new Set<string>(['kling-v3-pro-t2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal']);
@@ -14932,6 +14952,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         referenceCount: images.filter((image) => image.kind === 'reference').length,
                     })
                     : 0);
+                // Gemini Omni Flash (#71): ticked references over its 6 images are named, not dropped in silence.
+                const omniLeftOut = activeForReview === GEMINI_OMNI_FLASH_MODEL
+                    ? [...new Map([...resolveShotFilmingReferences(shot), ...geminiReferences]
+                        .filter((ref) => ref.enabled !== false && ref.url && ref.url !== referenceImageUrl && !promptWrittenFor.some((image) => image.url === ref.url))
+                        .map((ref) => [ref.url, ref.label])).values()]
+                    : [];
                 const request: FilmingReviewRequest = {
                     shotLabel: formatShotLabel(shot),
                     requestedModel: videoModel,
@@ -14969,7 +14995,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
                         ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
                         ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling multi-shot segments from the Advanced settings are sent as well; editing this text does not change them.'] : []),
-                        ...(hasReferences ? ['Unticking a reference also updates the REFERENCE IMAGES line of the text (unless you edited the text).'] : []),
+                        ...(activeForReview === GEMINI_OMNI_FLASH_MODEL && hasReferences && referencePayload ? [`${GEMINI_OMNI_MIX_NOTE} Untick the references to send only the frames.`] : []),
+                        ...(omniLeftOut.length ? [`Not sent, over the ${GEMINI_OMNI_MAX_IMAGES} images this model takes (frames included): ${omniLeftOut.join(', ')}.`] : []),
+                        ...(hasReferences ? ['Unticking a reference also updates the reference images named in the text (unless you edited the text).'] : []),
                     ],
                 };
                 // The project changed while this shot was prepared: nothing is filmed for the old one.
@@ -15013,7 +15041,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const renderVideoAttemptAndRecord = async (modelPrompt: string) => {
                 passNumber += 1;
                 const pass = passNumber;
-                const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, labelledImages), { images: labelledImages, audio: sentAudioFor(videoModel).sent, onScreen: onScreenIn(shot) });
+                const decorated = exactPromptOverride ?? decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, labelledImages), { images: labelledImages, audio: sentAudioFor(videoModel).sent, onScreen: onScreenIn(shot), endFrame: shotSendsEndFrame(shot, filming) });
                 const activeVideoModel = approvedModel ?? resolveActiveVideoModel(decorated);
                 const sentText = exactPromptOverride ?? finalTextFor(activeVideoModel, modelPrompt);
                 // A continuity pass can bring lip-sync into the text: not paid for unless this shot's warning was
@@ -15141,6 +15169,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         durationSeconds: secondsFor(activeVideoModel),
                         startFrame: referencePayload,
                         endFrame: omniEnd,
+                        references: labelledPayloads.filter((_, index) => !labelledImages[index].isStartFrame),
                     }, (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`));
                 }
                 if (activeVideoModel.startsWith('veo-')) {
@@ -16113,12 +16142,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     durationSeconds: seconds,
                     credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
                     usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
+                    references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
                 };
             });
             const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
+            const omniMixed = omniShots.filter((shot) => {
+                const images = selectShotFilmingImages(shot, resolveShotFilmingSettings(shot));
+                return images.some((image) => image.isStartFrame) && images.some((image) => !image.isStartFrame);
+            });
             const summary = {
                 ...filmingBatchSummary(lines, extraPasses),
                 warnings: omniWarnings,
+                note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
             };
             if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Context memory may add reference images at film time (Runway models that bill per image cost more then).';
             if (!await askFilmingBatchReview(summary)) {
@@ -20514,7 +20549,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         shots={shotPrompts}
                                         shotNumber={burstShotNumber}
                                         references={references}
-                                        videoModelTakesReferences={BURST_REFERENCE_VIDEO_MODELS.includes(videoModel)}
+                                        videoModelTakesReferences={BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) || videoModel === GEMINI_OMNI_FLASH_MODEL}
                                         onPickReferenceModel={() => setVideoModel('seedance-2.5-omni-fal')}
                                         onSelectShot={(next) => { setBurstShotNumber(next); setStoryboardFocusShot(next); }}
                                         aspectOptions={BURST_ASPECT_RATIOS}

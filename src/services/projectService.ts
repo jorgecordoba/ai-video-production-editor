@@ -1,6 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
-import { isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
+import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
@@ -1564,7 +1564,8 @@ export const saveProjectToFolder = async (
       // Filming references (Advanced window): uploads were base64 inside project.json and Library
       // picks absolute paths outside the folder, which broke on move or Save As. A reference already
       // in this folder keeps its file; others are copied in. One that cannot be read stays by URL.
-      if (filmingReferences?.length) {
+      // An emptied list is saved too: without it the automatic references would come back and be sent (#71).
+      if (Array.isArray(filmingReferences)) {
         record.filmingReferences = [];
         for (const ref of filmingReferences) {
           const { url, ...refRest } = ref;
@@ -1931,10 +1932,7 @@ export const loadProjectFromFolder = async (folderPath: string) => {
             ...ctx,
             imageUrl: resolveAssetUrl(ctx.imagePath || null) || undefined,
           })),
-          filmingReferences: shot.filmingReferences?.map(({ path, url, ...ref }) => ({
-            ...ref,
-            url: resolveAssetUrl(path || null) || url || '',
-          })),
+          filmingReferences: filmingReferencesFromSave(shot.filmingReferences, (path) => resolveAssetUrl(path), resolvedFolderPath),
           // A clip may only point into this project folder (or be inline audio): a hand-edited file
           // must not make a save or a take read any file on this computer (#58).
           filmingAudioReferences: Array.isArray(shot.filmingAudioReferences) ? sanitizeAudioReferences(shot.filmingAudioReferences

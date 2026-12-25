@@ -215,3 +215,12 @@ test('Film all: Gemini Omni Flash shots show their US$ list price beside Runway 
   assert.equal(summary.cost, 'Known cost: 60 Runway credits for 1 shot and about US$ 0.70 on your Gemini key for 1 shot; 1 shot on models without a price in the app.');
   assert.equal(summary.lines[1], 'Shot 2 · Gemini Omni Flash 1.2 · 10 s · about US$ 0.70');
 });
+
+test('Film all names the reference images of a shot (#71)', () => {
+  const { lines } = filmingBatchSummary([
+    { shotLabel: 'Shot 1A', modelLabel: 'Omni', durationSeconds: 8, usd: 0.5, references: ['Mara', 'Dock'] },
+    { shotLabel: 'Shot 1B', modelLabel: 'Omni', durationSeconds: 8, usd: 0.5, references: [] },
+  ], 0);
+  assert.equal(lines[0], 'Shot 1A · Omni · 8 s · about US$ 0.50 · reference images: Mara, Dock');
+  assert.equal(lines[1], 'Shot 1B · Omni · 8 s · about US$ 0.50');
+});
