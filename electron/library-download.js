@@ -26,12 +26,14 @@ function checkUrl(value) {
   try { url = new URL(String(value || '')); } catch { throw new Error('Invalid URL.'); }
   if (url.protocol !== 'https:') throw new Error('Only https:// downloads are allowed.');
   if (url.username || url.password) throw new Error('URLs with credentials are not allowed.');
-  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const ipv6 = host.includes(':');
   if (
     host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')
     || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^169\.254\./.test(host)
     || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^0\./.test(host)
-    || host === '::1' || host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe80')
+    || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) || !(ipv6 || host.includes('.')) // carrier NAT; a bare name is a machine on this network
+    || (ipv6 && /^(::1?$|::ffff:|f[cd]|fe[89ab])/.test(host))
   ) throw new Error('Downloads from local or private addresses are not allowed.');
   return url;
 }

@@ -29,6 +29,16 @@ the agent wants something else (write a file, run a command), the adapter sends
 `session/request_permission`; the assistant shows the options (Allow once / Always /
 Reject) and answers. Unanswered requests time out after ten minutes as `cancelled`.
 
+## Environment
+
+An agent does not inherit everything the app was started with: it gets the system variables it needs to run
+plus its own settings (`ANTHROPIC_*`, `CLAUDE_*`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `GOOGLE_*`), so a token
+exported for another tool does not reach it (`electron/agent-env.js`). To pass more, for example a key named by
+`env_key` in Codex's config or a token one of your MCP servers reads, list the names before starting the app:
+`AVS_AGENT_ENV="MY_KEY,GITHUB_TOKEN"`. Claude Code on Bedrock, Vertex or Foundry gets the `AWS_*`, `GOOGLE_*` or
+`AZURE_*` variables when `CLAUDE_CODE_USE_BEDROCK` (or its Vertex or Foundry name) is set in the same environment; if you set it
+in `~/.claude/settings.json` instead, list the names here too.
+
 ## Verified
 
 `initialize` against `@agentclientprotocol/claude-agent-acp` 0.93.0 and

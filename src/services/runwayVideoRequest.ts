@@ -7,6 +7,7 @@
  * 2026-12-18). Re-check the spec when
  * Runway changes a model.
  */
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 
 export type RunwayVideoModel =
   | 'gen4.5' | 'seedance2_5' | 'kling_4' | 'kling_4_5' | 'hailuo3' | 'wan3' | 'wan3_prime'
@@ -283,6 +284,8 @@ export const toRunwayImageUri = (image: RunwayImageInput, what = 'image'): strin
   }
   if (/^https:\/\//i.test(uri)) {
     if (uri.length > 2048) throw new Error(`Runway ${what} URL is longer than 2048 characters.`);
+    // Runway downloads it: a private address, or a link whose query lets anyone open the file, is not handed over (#20).
+    if (!isPublicHttpsUrl(uri) || /[?#]/.test(uri)) throw new Error(`Runway ${what} has a private address or one with access data (anything after "?" or "#"). Add the image itself instead. Nothing was sent.`);
     return uri;
   }
   if (!/^data:image\//i.test(uri)) throw new Error(`Runway ${what} must be an HTTPS URL or an image data URI.`);
@@ -311,6 +314,8 @@ export const toRunwayAudioUri = (input: RunwayAudioInput['audio'], what = 'audio
   uri = uri.replace(/^(data:audio\/[\w.+-]+)(?:;\s*[\w.+-]+=[\w.+-]+)+;base64,/i, '$1;base64,');
   if (/^https:\/\//i.test(uri)) {
     if (uri.length > 2048) throw new Error(`Runway ${what} URL is longer than 2048 characters.`);
+    // A voice sample's own address can carry a query, so only private ones are refused (#20).
+    if (!isPublicHttpsUrl(uri)) throw new Error(`Runway ${what} has a private address. Add the clip itself instead. Nothing was sent.`);
     return uri;
   }
   if (!/^data:audio\/[\w.+-]+;base64,/i.test(uri)) throw new Error(`Runway ${what} must be an HTTPS URL or an audio data URI.`);

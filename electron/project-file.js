@@ -1,6 +1,7 @@
 // project.json on disk: atomic writes and the backup used when project.json cannot be read.
 const path = require('path');
 const fsPromises = require('fs/promises');
+const { replaceLink } = require('./project-paths');
 
 const PROJECT_FILE_NAME = 'project.json';
 const PROJECT_FILE_BACKUP_NAME = 'project.backup.json';
@@ -49,6 +50,8 @@ const writeProjectJsonAtomic = async (rootPath, project, fs = fsPromises) => {
   } catch {
     previous = null;
   }
+  await replaceLink(backupPath, fs);
+  await replaceLink(tempPath, fs);
   const hadBackup = await fs.access(backupPath).then(() => true, () => false);
   if (previous !== null) await fs.writeFile(backupPath, previous, 'utf8');
   try {

@@ -14,6 +14,7 @@ const { promisify } = require('util');
 const { BrowserWindow } = require('electron');
 const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
+const { agentEnv } = require('./agent-env');
 const { stopProcessTree, runShortCommand, treeSpawnOptions } = require('./process-tree');
 
 const execFileAsync = promisify(execFile);
@@ -76,7 +77,7 @@ const findBinary = (name) => agentUtils.findBinary(name, { extraPaths: EXTRA_PAT
 const readVersion = async (binary) => {
   const shell = agentUtils.needsShell(binary);
   // A probe that hangs is stopped with everything it started (review 4, L7).
-  const stdout = await runShortCommand(shell ? `"${binary}"` : binary, ['--version'], { timeoutMs: 8000, shell, env: { ...process.env, PATH: pathWithExtras() } });
+  const stdout = await runShortCommand(shell ? `"${binary}"` : binary, ['--version'], { timeoutMs: 8000, shell, env: { ...agentEnv(null), PATH: pathWithExtras() } });
   return stdout === null ? null : String(stdout).trim().split('\n')[0];
 };
 
@@ -86,7 +87,7 @@ const antigravityTextOnlyArgs = async (binary) => {
   if (!binary) return [];
   if (!antigravityHelp.has(binary)) {
     const shell = agentUtils.needsShell(binary);
-    antigravityHelp.set(binary, runShortCommand(shell ? `"${binary}"` : binary, ['acp', '--help'], { timeoutMs: 8000, shell, env: { ...process.env, PATH: pathWithExtras() } }));
+    antigravityHelp.set(binary, runShortCommand(shell ? `"${binary}"` : binary, ['acp', '--help'], { timeoutMs: 8000, shell, env: { ...agentEnv(null), PATH: pathWithExtras() } }));
   }
   return agentUtils.antigravityTextOnlyFlags(await antigravityHelp.get(binary));
 };
@@ -191,7 +192,7 @@ class AcpConnection {
   }
 
   start(cwd) {
-    const env = { ...process.env, PATH: pathWithExtras() };
+    const env = { ...agentEnv(this.id), PATH: pathWithExtras() };
     // The SDK starts this without a shell: an npm claude.cmd is replaced by the script it runs (review 4, #18).
     if (this.id === 'claude-code' && this.binaryPath) {
       env.CLAUDE_CODE_EXECUTABLE = agentUtils.directExecutable(this.binaryPath);

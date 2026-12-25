@@ -5,6 +5,7 @@
  * handlers. (The folder itself is still the renderer's choice.)
  */
 const path = require('path');
+const fsPromises = require('fs/promises');
 
 const resolveProjectTarget = (folderPath, relativePath) => {
   if (typeof folderPath !== 'string' || !folderPath.trim()) throw new Error('A project folder is required.');
@@ -24,4 +25,14 @@ const resolveProjectTarget = (folderPath, relativePath) => {
   return { base, target, normalized };
 };
 
-module.exports = { resolveProjectTarget };
+/**
+ * Before a write: a link at that name, symbolic or hard (a copied project folder can hold one), is removed, so the write makes
+ * a file in the project instead of changing the file the link points to (#20). Linked folders are left alone.
+ */
+const replaceLink = async (target, fs = fsPromises) => {
+  // Only a missing file is fine: any other failure stops the write instead of risking the link.
+  const stats = await fs.lstat(target).catch((error) => { if (error && error.code === 'ENOENT') return null; throw error; });
+  if (stats && (stats.isSymbolicLink() || (stats.isFile() && stats.nlink > 1))) await fs.unlink(target);
+};
+
+module.exports = { resolveProjectTarget, replaceLink };

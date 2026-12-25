@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildRunwayVideoRequest, runwayDropsLoneEndFrame, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
+import { toRunwayAudioUri, buildRunwayVideoRequest, runwayDropsLoneEndFrame, runwayInputImageCount, runwayUsageModelKey, toRunwayImageUri } from './runwayVideoRequest.ts';
 import { estimateRunwayCost } from './runwayVideoModels.ts';
 
 const PNG = { base64: 'iVBORw0KGgo=', mimeType: 'image/png' };
@@ -238,4 +238,13 @@ test('reference audio types with codec parameters are sent without them (#58)', 
   const { toRunwayAudioUri } = await import('./runwayVideoRequest.ts');
   assert.equal(toRunwayAudioUri({ base64: 'T2dn', mimeType: 'audio/ogg; codecs=opus' }), 'data:audio/ogg;base64,T2dn');
   assert.equal(toRunwayAudioUri('data:audio/webm;codecs=opus;base64,GkXf'), 'data:audio/webm;base64,GkXf');
+});
+
+test('a private or signed image address is not handed to Runway (#20)', () => {
+  assert.equal(toRunwayImageUri('https://example.com/a.png'), 'https://example.com/a.png');
+  for (const uri of ['https://192.168.1.4/a.png', 'https://localhost/a.png', 'https://bucket.s3.amazonaws.com/a.png?X-Amz-Signature=1', 'https://example.com/a.png#token=1', 'https://nas.home.arpa/a.png']) {
+    assert.throws(() => toRunwayImageUri(uri), /private address or one with access data/, uri);
+  }
+  assert.throws(() => toRunwayAudioUri('https://192.168.1.4/a.mp3'), /private address/);
+  assert.equal(toRunwayAudioUri('https://example.com/a.mp3?v=1'), 'https://example.com/a.mp3?v=1');
 });

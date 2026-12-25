@@ -12,7 +12,8 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { registerFxBakeIpc } = require('./fx-bake');
-const { resolveProjectTarget } = require('./project-paths');
+const { resolveProjectTarget, replaceLink } = require('./project-paths');
+const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
@@ -84,6 +85,23 @@ const toFileUrl = (rootPath, relativePath) => {
   return pathToFileURL(path.join(rootPath, relativePath)).toString();
 };
 
+// In development Electron loads the Vite dev server; the packaged app loads its own files.
+const devServerCandidates = [
+  process.env.ELECTRON_START_URL,
+  process.env.VITE_DEV_SERVER_URL,
+  'http://localhost:5173/studio.html',
+  'http://127.0.0.1:5173/studio.html',
+  'http://localhost:5174/studio.html',
+  'http://127.0.0.1:5174/studio.html',
+].filter(Boolean);
+
+const openInBrowser = (url) => shell.openExternal(url).catch((error) => console.error('Could not open the link:', error));
+
+/** The pages that get the bridge (app-pages.js). */
+const appPageBases = () => (app.isPackaged
+  ? [pathToFileURL(path.join(__dirname, '../dist') + path.sep).href]
+  : devServerCandidates.flatMap((url) => { try { return [new URL('./', url).href]; } catch { return []; } }));
+
 function createWindow() {
   const win = new BrowserWindow({
     width: 1400,
@@ -101,6 +119,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      additionalArguments: [appPagesArgument(appPageBases())],
       webSecurity: false, // Disabled to allow direct calls to Replicate API from localhost/file protocol
     },
   });
@@ -137,15 +156,6 @@ function createWindow() {
   // In production, load the built index.html
   // In development, load the Vite dev server
   const isDev = !app.isPackaged;
-
-  const devServerCandidates = [
-    process.env.ELECTRON_START_URL,
-    process.env.VITE_DEV_SERVER_URL,
-    'http://localhost:5173/studio.html',
-    'http://127.0.0.1:5173/studio.html',
-    'http://localhost:5174/studio.html',
-    'http://127.0.0.1:5174/studio.html',
-  ].filter(Boolean);
 
   let devServerIndex = 0;
   const showDevServerHelp = (reason) => {
@@ -195,11 +205,22 @@ function createWindow() {
 
   // Open external links (like Gumroad) in the default browser, not the app window
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith('https:')) {
-      shell.openExternal(url);
-      return { action: 'deny' };
-    }
-    return { action: 'allow' };
+    const where = popupFor(url);
+    if (where === 'browser') openInBrowser(url);
+    return { action: where === 'app' ? 'allow' : 'deny' };
+  });
+
+  // The main window stays on the app: a dropped file or link would replace it, with web security off.
+  win.webContents.on('will-navigate', (event, url) => {
+    const where = navigationFor(url, appPageBases(), { signIn: isDev });
+    if (where === 'app') return;
+    event.preventDefault();
+    if (where === 'browser') openInBrowser(url);
+  });
+  // A new window shows the app's own content (its first load counts as a page change) and never a web page.
+  win.webContents.on('did-create-window', (child) => {
+    child.webContents.on('will-navigate', (event, url) => { if (popupFor(url) !== 'app') event.preventDefault(); });
+    child.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   });
 
   mainWindows.add(win);
@@ -304,6 +325,7 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
     for (const asset of assets) {
       const { target: targetPath } = resolveProjectTarget(folderPath, asset.relativePath);
       await fs.mkdir(path.dirname(targetPath), { recursive: true });
+      await replaceLink(targetPath);
       if (typeof asset.data === 'string') {
         await fs.writeFile(targetPath, asset.data, asset.encoding || 'utf8');
       } else {
@@ -332,7 +354,8 @@ ipcMain.handle('project:load', async (_event, { folderPath }) => {
       recoveredFromBackup = true;
       recoveryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
       // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
-      await fs.copyFile(primaryPath, path.join(folderPath, 'project.unreadable.json')).catch(() => undefined);
+      const unreadablePath = path.join(folderPath, 'project.unreadable.json');
+      await replaceLink(unreadablePath).then(() => fs.copyFile(primaryPath, unreadablePath)).catch(() => undefined);
       await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
     } catch (backupError) {
       const primaryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
@@ -407,6 +430,7 @@ ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relative
     return { ok: true };
   }
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
+  await replaceLink(targetPath);
   await fs.writeFile(targetPath, data, resolvedEncoding);
   return { ok: true };
 });
@@ -506,7 +530,7 @@ ipcMain.handle('project:exportVideo', async (event, { folderPath, project, setti
 });
 
 ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defaultFileName, html }) => {
-  let tempHtmlPath = null;
+  let tempFolder = null;
   let pdfWindow = null;
 
   try {
@@ -534,7 +558,8 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
       return { ok: false, canceled: true };
     }
 
-    tempHtmlPath = path.join(app.getPath('temp'), `storyboard-export-${Date.now()}.html`);
+    tempFolder = await fs.mkdtemp(path.join(app.getPath('temp'), 'avs-storyboard-'));
+    const tempHtmlPath = path.join(tempFolder, 'storyboard.html');
     await fs.writeFile(tempHtmlPath, html, 'utf8');
 
     pdfWindow = new BrowserWindow({
@@ -543,12 +568,13 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
       height: 1024,
       backgroundColor: '#ffffff',
       webPreferences: {
-        sandbox: false,
+        sandbox: true,
         contextIsolation: true,
-        webSecurity: false,
       },
     });
 
+    pdfWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    pdfWindow.webContents.on('will-navigate', (event) => event.preventDefault());
     await pdfWindow.loadFile(tempHtmlPath);
     await pdfWindow.webContents.executeJavaScript(`
       Promise.resolve()
@@ -582,8 +608,8 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
     if (pdfWindow && !pdfWindow.isDestroyed()) {
       pdfWindow.close();
     }
-    if (tempHtmlPath) {
-      await fs.unlink(tempHtmlPath).catch(() => undefined);
+    if (tempFolder) {
+      await fs.rm(tempFolder, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 });

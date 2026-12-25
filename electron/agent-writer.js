@@ -13,6 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const { app, BrowserWindow } = require('electron');
 const agentUtils = require('./agent-utils');
+const { agentEnv } = require('./agent-env');
 const { untilRendererResets } = require('./renderer-lifecycle');
 const { AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, pathWithExtras, antigravityTextOnlyArgs, list } = require('./local-agents');
 const { deleteCodexThread } = require('./codex-thread-cleanup');
@@ -161,7 +162,7 @@ const writeText = async ({ agent: id, text, requestId }, { totalMs = WRITER_TIME
     // codex-acp saves every thread; a script-writing turn is not a session the user should find in
     // ~/.codex/sessions or `codex resume`. Deleted in the background once the adapter is gone.
     if (id === 'codex' && connection.sessionId) {
-      void deleteCodexThread({ binary: connection.codexPath || binary, threadId: connection.sessionId, env: { ...process.env, PATH: pathWithExtras() } });
+      void deleteCodexThread({ binary: connection.codexPath || binary, threadId: connection.sessionId, env: { ...agentEnv('codex'), PATH: pathWithExtras() } });
     }
   }
 };

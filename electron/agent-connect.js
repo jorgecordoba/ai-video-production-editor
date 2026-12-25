@@ -5,6 +5,7 @@
 
 const fs = require('fs');
 const os = require('os');
+const { agentEnv } = require('./agent-env');
 const path = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
@@ -40,7 +41,7 @@ const findBinary = (name) => {
   return null;
 };
 
-const execEnv = () => ({ ...process.env, PATH: [...EXTRA_PATHS, process.env.PATH || ''].join(path.delimiter) });
+const execEnv = (agentId) => ({ ...agentEnv(agentId), PATH: [...EXTRA_PATHS, process.env.PATH || ''].join(path.delimiter) });
 
 /** Copy the bridge next to the discovery file: a stable path outside the app bundle (and outside app.asar). */
 const installBridge = () => {
@@ -100,16 +101,16 @@ const connect = async ({ client }) => {
   if (client === 'claude-code') {
     const claude = findBinary('claude');
     if (!claude) throw new Error('Claude Code is not installed (no `claude` on PATH).');
-    await execFileAsync(claude, ['mcp', 'remove', SERVER_NAME, '--scope', 'user'], { env: execEnv() }).catch(() => undefined);
-    await execFileAsync(claude, ['mcp', 'add-json', SERVER_NAME, JSON.stringify({ type: 'stdio', ...spec }), '--scope', 'user'], { env: execEnv() });
+    await execFileAsync(claude, ['mcp', 'remove', SERVER_NAME, '--scope', 'user'], { env: execEnv('claude-code') }).catch(() => undefined);
+    await execFileAsync(claude, ['mcp', 'add-json', SERVER_NAME, JSON.stringify({ type: 'stdio', ...spec }), '--scope', 'user'], { env: execEnv('claude-code') });
     return { ok: true, hint: 'Start a new Claude Code session; the tools appear as mcp__ai-video-studio__*.' };
   }
   if (client === 'codex') {
     const codex = findBinary('codex');
     if (!codex) throw new Error('Codex is not installed (no `codex` on PATH).');
-    await execFileAsync(codex, ['mcp', 'remove', SERVER_NAME], { env: execEnv() }).catch(() => undefined);
+    await execFileAsync(codex, ['mcp', 'remove', SERVER_NAME], { env: execEnv('codex') }).catch(() => undefined);
     const envArgs = Object.entries(spec.env).flatMap(([key, value]) => ['--env', `${key}=${value}`]);
-    await execFileAsync(codex, ['mcp', 'add', SERVER_NAME, ...envArgs, '--', spec.command, ...spec.args], { env: execEnv() });
+    await execFileAsync(codex, ['mcp', 'add', SERVER_NAME, ...envArgs, '--', spec.command, ...spec.args], { env: execEnv('codex') });
     return { ok: true, hint: 'Start a new Codex session to load the editor tools.' };
   }
   if (client === 'claude-desktop') {
@@ -126,12 +127,12 @@ const connect = async ({ client }) => {
 const disconnect = async ({ client }) => {
   if (client === 'claude-code') {
     const claude = findBinary('claude');
-    if (claude) await execFileAsync(claude, ['mcp', 'remove', SERVER_NAME, '--scope', 'user'], { env: execEnv() }).catch(() => undefined);
+    if (claude) await execFileAsync(claude, ['mcp', 'remove', SERVER_NAME, '--scope', 'user'], { env: execEnv('claude-code') }).catch(() => undefined);
     return { ok: true };
   }
   if (client === 'codex') {
     const codex = findBinary('codex');
-    if (codex) await execFileAsync(codex, ['mcp', 'remove', SERVER_NAME], { env: execEnv() }).catch(() => undefined);
+    if (codex) await execFileAsync(codex, ['mcp', 'remove', SERVER_NAME], { env: execEnv('codex') }).catch(() => undefined);
     return { ok: true };
   }
   if (client === 'claude-desktop') {

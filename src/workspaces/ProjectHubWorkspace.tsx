@@ -16743,6 +16743,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             <html lang="en">
                 <head>
                     <meta charset="utf-8" />
+                    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file: data: blob: https:; style-src 'unsafe-inline'" />
                     <title>${escapeHtml(projectTitle)} Storyboard</title>
                     <style>
                         @page {

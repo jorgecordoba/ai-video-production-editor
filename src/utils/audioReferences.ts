@@ -4,7 +4,10 @@
  */
 import { runwayAudioProblem, runwayUsesReferenceAudio, RUNWAY_VIDEO_SPECS, type RunwayAudioInput, type RunwayImageMode, type RunwayVideoModel } from '../services/runwayVideoRequest.ts';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoOptions.ts';
+import { isPublicHttpsUrl } from './publicUrl.ts';
 import { lineKeyPart, voiceKeyLinePart } from './shotCast.ts';
+
+export { isPublicHttpsUrl };
 
 export type AudioReference = {
   id: string;
@@ -253,17 +256,6 @@ export const safeSpeakerName = (name: string) =>
 /** A voice from a project file is only spoken when it is well formed (#59): a known provider and a plain id. */
 export const isSafeVoiceForSample = (voice: { provider?: unknown; id?: unknown }) =>
   (voice.provider === 'runway' || voice.provider === 'elevenlabs') && typeof voice.id === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(voice.id);
-
-/** An https address on a public host name (no IP literals, localhost or .local/.internal names). */
-export const isPublicHttpsUrl = (url: string) => {
-  let parsed: URL;
-  try { parsed = new URL(url); } catch { return false; }
-  if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
-  if (parsed.port && parsed.port !== '443') return false;
-  if (!host.includes('.') || host.startsWith('[') || /^[\d.]+$/.test(host)) return false;
-  return !/(^|\.)(localhost|local|internal|lan|home|corp)$/.test(host);
-};
 
 /**
  * A voice sample copied in as a data: URL (#59), so the project keeps the sound and never a path

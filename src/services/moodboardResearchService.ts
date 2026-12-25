@@ -1,3 +1,5 @@
+import { providerFetch } from './providerFetch.ts';
+
 export type MoodboardResearchImage = {
   url: string;
   title?: string;
@@ -8,15 +10,6 @@ export type MoodboardResearchImage = {
 };
 
 const COMMONS_API_URL = 'https://commons.wikimedia.org/w/api.php';
-
-const isElectronRuntime = () =>
-  typeof navigator !== 'undefined' &&
-  navigator.userAgent.toLowerCase().includes(' electron/');
-
-const proxyUrl = (url: string) => {
-  if (isElectronRuntime()) return url;
-  return `https://corsproxy.io/?${encodeURIComponent(url)}`;
-};
 
 const clamp = (value: number, min: number, max: number) =>
   Math.min(max, Math.max(min, value));
@@ -105,7 +98,7 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
     };
   }
 
-  const response = await fetch(proxyUrl(url), {
+  const response = await providerFetch(url, {
     headers: { Accept: 'text/html,application/xhtml+xml' },
   });
   if (!response.ok) {
@@ -179,7 +172,7 @@ export const extractFramesFromVideoUrl = async (
   }
 
   const count = clamp(Math.floor(frameCount || 3), 1, 6);
-  const response = await fetch(proxyUrl(url));
+  const response = await providerFetch(url);
   if (!response.ok) {
     throw new Error(`Could not fetch video (${response.status}): ${url}`);
   }

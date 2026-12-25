@@ -36,3 +36,21 @@ test('an unreadable project.json is not copied over a good backup', async () => 
     fs.rmSync(folder, { recursive: true, force: true });
   }
 });
+
+test('saving never writes through a linked backup or temp file (#20)', async (t) => {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avs-links-'));
+  t.after(() => fs.promises.rm(dir, { recursive: true, force: true }));
+  const outside = path.join(dir, 'outside.txt');
+  const folder = path.join(dir, 'project');
+  await fs.promises.mkdir(folder);
+  await fs.promises.writeFile(outside, 'mine');
+  await fs.promises.writeFile(path.join(folder, 'project.json'), '{"v":1}');
+  try {
+    await fs.promises.symlink(outside, path.join(folder, 'project.backup.json'));
+    await fs.promises.symlink(outside, path.join(folder, 'project.json.tmp'));
+  } catch { t.skip('links are not allowed here'); return; }
+  await writeProjectJsonAtomic(folder, { v: 2 });
+  assert.equal(await fs.promises.readFile(outside, 'utf8'), 'mine');
+  assert.equal(JSON.parse(await fs.promises.readFile(path.join(folder, 'project.json'), 'utf8')).v, 2);
+  assert.equal(JSON.parse(await fs.promises.readFile(path.join(folder, 'project.backup.json'), 'utf8')).v, 1);
+});

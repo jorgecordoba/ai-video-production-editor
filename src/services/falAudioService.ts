@@ -13,6 +13,7 @@
  * storage first when a fal key is set; without one (team BYOK proxy) they go
  * as data URLs, which Mirelo does not accept.
  */
+import { providerFetch } from './providerFetch.ts';
 import type { MediaItem } from '../types';
 import { recordUsage } from '../utils/usageTracker';
 import { runFalQueue, toDataUri } from './falAiService';
@@ -46,11 +47,6 @@ const getFalKey = () => (typeof localStorage !== 'undefined' ? localStorage.getI
 
 /** True when fal calls can run: own key, or the team proxy in the browser. */
 export const hasFalAudioAccess = (): boolean => Boolean(getFalKey()) || shouldUseByokProxy('fal');
-
-const proxyUrl = (url: string) => {
-  const isElectron = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes(' electron/');
-  return isElectron ? url : `https://corsproxy.io/?${encodeURIComponent(url)}`;
-};
 
 const base64ToBlob = (payload: FalAudioPayload): Blob => {
   const match = payload.base64.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);
@@ -96,7 +92,7 @@ export const uploadToFalStorage = async (blob: Blob, fileName?: string): Promise
   let lastError: unknown = null;
   for (const host of ['https://rest.alpha.fal.ai', 'https://rest.fal.ai']) {
     try {
-      const response = await fetch(proxyUrl(`${host}/storage/upload/initiate?storage_type=fal-cdn-v3`), {
+      const response = await providerFetch(`${host}/storage/upload/initiate?storage_type=fal-cdn-v3`, {
         method: 'POST',
         headers: { Authorization: `Key ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ content_type: contentType, file_name: name }),

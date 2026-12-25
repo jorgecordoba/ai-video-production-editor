@@ -1,3 +1,4 @@
+const { agentEnv } = require('./agent-env');
 const { spawn } = require('child_process');
 const path = require('path');
 
@@ -48,7 +49,7 @@ class McpClient {
                 // The test script used: ["uv", "tool", "run", "--from", "notebooklm-mcp-server", "notebooklm-mcp"]
                 this.process = spawn('uv', ['tool', 'run', '--from', 'notebooklm-mcp-server', 'notebooklm-mcp'], {
                     stdio: ['pipe', 'pipe', 'pipe'],
-                    env: process.env // Inherit env (useful for auth tokens if needed)
+                    env: agentEnv('notebooklm') // A third-party package: the system variables and its own, no other tool's tokens (#20)
                 });
             } catch (err) {
                 fail(err);

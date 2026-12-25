@@ -25,3 +25,32 @@ test('resolveProjectTarget: a filesystem root as the project folder still works'
   const fsRoot = path.parse(process.cwd()).root;
   assert.equal(resolveProjectTarget(fsRoot, 'media/a.png').normalized, 'media/a.png');
 });
+
+test('writing over a link makes a file in the project; the file it points to is not changed (#20)', async (t) => {
+  const fs = require('fs/promises');
+  const { replaceLink } = require('./project-paths');
+  const dir = await fs.mkdtemp(path.join(require('os').tmpdir(), 'avs-link-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const outside = path.join(dir, 'outside.txt');
+  const target = path.join(dir, 'a.png');
+  await fs.writeFile(outside, 'mine');
+  try { await fs.symlink(outside, target); } catch { t.skip('links are not allowed here'); return; }
+  await replaceLink(target);
+  await fs.writeFile(target, 'new');
+  assert.equal(await fs.readFile(outside, 'utf8'), 'mine');
+  assert.equal(await fs.readFile(target, 'utf8'), 'new');
+  await replaceLink(target);
+  assert.equal(await fs.readFile(target, 'utf8'), 'new', 'a plain file stays');
+  await replaceLink(path.join(dir, 'missing.png'));
+  const hard = path.join(dir, 'b.png');
+  await fs.link(outside, hard);
+  await replaceLink(hard);
+  await fs.writeFile(hard, 'new');
+  assert.equal(await fs.readFile(outside, 'utf8'), 'mine', 'a hard link too');
+});
+
+test('a link that cannot be inspected stops the write', async () => {
+  const { replaceLink } = require('./project-paths');
+  const failing = { lstat: async () => { throw Object.assign(new Error('io'), { code: 'EIO' }); } };
+  await assert.rejects(replaceLink('/x', failing), /io/);
+});

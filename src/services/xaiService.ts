@@ -1,3 +1,4 @@
+import { providerFetch } from './providerFetch.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
@@ -9,10 +10,6 @@ import type { RunwayPendingTask } from '../types';
 const XAI_BASE_URL = 'https://api.x.ai/v1';
 export const GROK_IMAGE_MODEL = 'grok-2-image';
 export const GROK_VIDEO_MODEL = 'grok-imagine-video';
-
-const isElectron = typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes(' electron/');
-
-const proxyUrl = (url: string) => (isElectron ? url : `https://corsproxy.io/?${encodeURIComponent(url)}`);
 
 const getXaiKeyOptional = () => localStorage.getItem('xai_api_key');
 
@@ -62,7 +59,7 @@ const xaiFetch = async (
     throw new Error('xAI API key is missing. Please add it in Settings.');
   }
 
-  const url = proxyUrl(`${XAI_BASE_URL}${path}`);
+  const url = `${XAI_BASE_URL}${path}`;
   const headers = new Headers(options.headers);
   headers.set('Authorization', `Bearer ${key}`);
   if (!headers.has('Content-Type') && options.body) {
@@ -70,7 +67,7 @@ const xaiFetch = async (
   }
   headers.set('Accept', 'application/json');
 
-  const response = await fetch(url, { ...options, headers });
+  const response = await providerFetch(url, { ...options, headers });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     const message = body || response.statusText;

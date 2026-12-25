@@ -1,4 +1,5 @@
 
+import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
 import { assertProviderOn } from './modelToggles.ts';
@@ -147,21 +148,6 @@ const buildReplicateUsage = (model: string, input: Record<string, any> | undefin
     };
 };
 
-// Helper to proxy requests if running in browser to avoid CORS.
-// If running in Electron, we can skip the proxy if webSecurity is disabled or handled in main process.
-const proxyUrl = (url: string) => {
-    // Check if running in Electron via user agent or window object check
-    const isElectron = navigator.userAgent.toLowerCase().indexOf(' electron/') > -1;
-
-    if (isElectron) {
-        return url;
-    }
-
-    // In standard browser environment, Replicate API blocks direct calls.
-    // We use a CORS proxy for demonstration purposes.
-    return `https://corsproxy.io/?${encodeURIComponent(url)}`;
-};
-
 const pickBestImageUrl = (output: any): string => {
     if (!output) return '';
     if (typeof output === 'string') return output;
@@ -299,7 +285,7 @@ const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: bo
         }
         headers['Authorization'] = `Bearer ${localKey}`;
     }
-    const response = await fetch(proxyUrl(url), { headers });
+    const response = await providerFetch(url, { headers });
 
     if (!response.ok) {
         const body = await response.text().catch(() => '');
@@ -397,7 +383,7 @@ const getPrediction = async (url: string, token: string | null): Promise<any> =>
             meta: { billable: false, note: 'Replicate prediction polling' },
         });
     }
-    const response = await fetch(proxyUrl(url), {
+    const response = await providerFetch(url, {
         headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
@@ -477,7 +463,7 @@ const createPrediction = async (model: string, input: any, token: string | null)
         const body = version
             ? JSON.stringify({ version, input })
             : JSON.stringify({ input });
-        const predictionResponse = await fetch(proxyUrl(apiUrl), {
+        const predictionResponse = await providerFetch(apiUrl, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
@@ -3189,7 +3175,7 @@ const requestReplicateTraining = async (
     if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
     }
-    const response = await fetch(proxyUrl(url), {
+    const response = await providerFetch(url, {
         method,
         headers: {
             'Authorization': `Bearer ${token}`,

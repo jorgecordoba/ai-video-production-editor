@@ -43,3 +43,18 @@ test('library3d: requests carry the app User-Agent and only allowed headers', as
   assert.equal(cache.path, path.join(dir, 'library3d-cache'));
   assert.ok(fs.existsSync(cache.path));
 });
+
+test('library3d: a private IPv4 written as IPv6 and carrier addresses are refused (#20)', async () => {
+  const ipc = makeIpc();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'library3d-'));
+  let calls = 0;
+  registerLibrary3dIpc(ipc, { getPath: () => dir, version: '1', fetchImpl: async () => { calls += 1; throw new Error('not reached'); } });
+  for (const url of ['https://[::ffff:127.0.0.1]/a', 'https://[::]/a', 'https://100.64.0.1/a', 'https://localhost./a', 'https://printer.local./a', 'https://metadata/a', 'https://[fe90::1]/a', 'https://[fd00::1]/a']) {
+    const result = await ipc.invoke('library3d:fetchJson', { url }).catch((error) => ({ ok: false, error: error.message }));
+    assert.equal(result.ok, false, url);
+    assert.match(String(result.error), /private/, url);
+  }
+  assert.equal(calls, 0);
+  await ipc.invoke('library3d:fetchJson', { url: 'https://fc-assets.example.com/a' }).catch(() => undefined);
+  assert.equal(calls, 1, 'a public name starting with fc is not an IPv6 address');
+});

@@ -1,3 +1,4 @@
+import { providerFetch } from './providerFetch.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
@@ -77,11 +78,6 @@ export const FAL_MODEL_IDS = MODELS;
 
 const getFalKeyOptional = () => {
     return localStorage.getItem('fal_api_key');
-};
-
-const proxyFalUrl = (url: string) => {
-    const isElectron = navigator.userAgent.toLowerCase().includes(' electron/');
-    return isElectron ? url : `https://corsproxy.io/?${encodeURIComponent(url)}`;
 };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -264,7 +260,7 @@ const runFalInner = async (model: string, input: Record<string, any>) => {
         throw new Error('FAL API key is missing. Add it in Settings.');
     }
 
-    const response = await fetch(proxyFalUrl(url), {
+    const response = await providerFetch(url, {
         method: 'POST',
         headers: {
             'Authorization': `Key ${token}`,
@@ -313,7 +309,7 @@ const runFalQueueInner = async (
     const url = `https://queue.fal.run/${model}`;
     const start = token
         ? (await (async () => {
-            const response = await fetch(proxyFalUrl(url), {
+            const response = await providerFetch(url, {
                 method: 'POST',
                 headers: {
                     'Authorization': `Key ${token}`,
@@ -379,7 +375,7 @@ const runFalQueueInner = async (
         try {
         statusBody = token
             ? (await (async () => {
-                const statusResponse = await fetch(proxyFalUrl(statusUrl), {
+                const statusResponse = await providerFetch(statusUrl, {
                     headers: {
                         'Authorization': `Key ${token}`,
                     },
@@ -449,7 +445,7 @@ const runFalQueueInner = async (
             });
         }
 
-        const resultResponse = await fetch(proxyFalUrl(resultUrl), {
+        const resultResponse = await providerFetch(resultUrl, {
             headers: {
                 'Authorization': `Key ${token}`,
             },
@@ -493,7 +489,7 @@ export const runFalQueue = async (
             cancelled = true;
             const token = getFalKeyOptional();
             if (cancelUrl && token) {
-                fetch(proxyFalUrl(cancelUrl), { method: 'PUT', headers: { Authorization: `Key ${token}` } }).catch(() => undefined);
+                providerFetch(cancelUrl, { method: 'PUT', headers: { Authorization: `Key ${token}` } }).catch(() => undefined);
             }
         },
     });
@@ -537,7 +533,7 @@ const falQueueGet = async (url: string, note: string) => {
         if (!shouldUseByokProxy('fal')) throw new Error('FAL API key is missing. Add it in Settings.');
         return byokProxyJson<any>({ provider: 'fal', url, method: 'GET', usage: { kind: 'other', model: note, units: 1 }, meta: { billable: false, note } });
     }
-    const response = await fetch(proxyFalUrl(url), { headers: { Authorization: `Key ${token}` } });
+    const response = await providerFetch(url, { headers: { Authorization: `Key ${token}` } });
     if (!response.ok) {
         const errorText = await response.text().catch(() => '');
         throw new Error(`FAL Queue error (${response.status}): ${errorText || response.statusText}`);

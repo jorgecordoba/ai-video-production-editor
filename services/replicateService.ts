@@ -26,12 +26,6 @@ const getReplicateKey = () => {
   return key;
 };
 
-const proxyUrl = (url: string) => {
-  const isElectron = navigator.userAgent.toLowerCase().indexOf(' electron/') > -1;
-  if (isElectron) return url;
-  return `https://corsproxy.io/?${encodeURIComponent(url)}`;
-};
-
 const pickBestImageUrl = (output: any): string => {
   if (!output) return '';
   if (typeof output === 'string') return output;
@@ -77,7 +71,7 @@ const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: bo
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(proxyUrl(url), { headers });
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     throw new Error(`Replicate file download failed (${response.status}): ${body || response.statusText}`);
@@ -109,7 +103,7 @@ const aspectRatioToSize = (aspectRatio: string, longSide: number) => {
 const waitForPrediction = async (url: string, token: string): Promise<any> => {
   let attempts = 0;
   while (attempts < 60) {
-    const response = await fetch(proxyUrl(url), {
+    const response = await fetch(url, {
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
@@ -143,7 +137,7 @@ const runReplicate = async (model: string, input: any): Promise<any> => {
   const [owner, name] = model.split('/');
   const apiUrl = `https://api.replicate.com/v1/models/${owner}/${name}/predictions`;
 
-  const predictionResponse = await fetch(proxyUrl(apiUrl), {
+  const predictionResponse = await fetch(apiUrl, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -172,7 +166,7 @@ export const getReplicateKeyPreview = (): string | null => {
 export const validateReplicateApiKey = async (): Promise<{ ok: true } | { ok: false; message: string }> => {
   try {
     const token = getReplicateKey();
-    const response = await fetch(proxyUrl('https://api.replicate.com/v1/models?limit=1'), {
+    const response = await fetch('https://api.replicate.com/v1/models?limit=1', {
       headers: {
         Authorization: `Bearer ${token}`,
       },
