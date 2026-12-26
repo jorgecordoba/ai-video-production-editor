@@ -55,7 +55,7 @@ import { isOfferableLibraryAudioUrl } from '../utils/libraryImages';
 import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
 import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
 import { LibraryAsset, useLibraryAssets } from '../hooks/useLibraryAssets';
-import { estimateGenerationCost, formatUnitSummary, formatUsd } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickVideoModel } from '../utils/modelAutoSelect';
 import { runLocalModel } from '../services/localModelService';
@@ -187,6 +187,7 @@ type ModelOption = {
 type GenerationReadinessItem = {
   label: string;
   detail: string;
+  title?: string;
   state: 'ready' | 'needed' | 'optional';
 };
 
@@ -1013,6 +1014,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         detail: (billingMode === 'byok' || isRunwayVideoModel(modelId))
           ? `${formatUsd(generationCostEstimate.providerUsd)} provider`
           : `${generationCostEstimate.credits} credits`,
+        title: rateTitle(generationCostEstimate.rate),
         state: 'ready',
       });
     } else {
@@ -2101,7 +2103,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <div className="text-sm font-semibold text-gray-100">{modelOption?.label || 'Unknown model'}</div>
                   </div>
                   {generationCostEstimate && (
-                    <div className="text-right text-xs text-gray-400">
+                    <div className="text-right text-xs text-gray-400" title={rateTitle(generationCostEstimate.rate)} data-automation-id="video-gen.cost">
                       {(billingMode === 'byok' || isRunwayVideoModel(modelId))
                         ? `${formatUsd(generationCostEstimate.providerUsd)} est.`
                         : `${generationCostEstimate.credits} credits est.`}
@@ -2156,7 +2158,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
               </div>
               {generationCostEstimate && (
-                <div className="rounded-xl border border-white/8 bg-black/10 px-3 py-2 text-sm text-gray-300">
+                <div className="rounded-xl border border-white/8 bg-black/10 px-3 py-2 text-sm text-gray-300" title={rateTitle(generationCostEstimate.rate)}>
                   {(billingMode === 'byok' || isRunwayVideoModel(modelId))
                     ? `Estimated provider cost: ${formatUsd(generationCostEstimate.providerUsd)}`
                     : `Estimated cost: ${generationCostEstimate.credits} credits`}
@@ -2886,7 +2888,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                         <span className="generation-readiness-dot" />
                         <div className="min-w-0">
                           <div className="generation-readiness-item__label">{item.label}</div>
-                          <div className="generation-readiness-item__detail">{item.detail}</div>
+                          <div className="generation-readiness-item__detail" title={item.title}>{item.detail}</div>
                         </div>
                       </div>
                     ))}
@@ -2926,11 +2928,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   {generationCostEstimate ? (
                     <>
                       {(billingMode === 'byok' || isRunwayVideoModel(modelId)) ? (
-                        <div className="mt-2 text-sm text-white">
+                        <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
                           Provider price: {formatUsd(generationCostEstimate.providerUsd)}
                         </div>
                       ) : (
-                        <div className="mt-2 text-sm text-white">
+                        <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
                           This generation: {generationCostEstimate.credits} credits ({formatUsd(generationCostEstimate.hostedUsd)})
                         </div>
                       )}

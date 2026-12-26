@@ -2,7 +2,7 @@
 import { readIncomingUpdate } from './utils/incomingUpdate';
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
-import { GEMINI_OMNI_RESOLUTIONS, geminiOmniRateModel, geminiOmniUsdPerSecond } from './services/geminiOmniVideo';
+import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from './services/geminiOmniVideo';
 import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
 import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
@@ -165,7 +165,10 @@ import {
     summarizeStudioAgentTask,
 } from './services/studioAgentTaskService';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, matchesShortcut } from './utils/shortcuts';
-import { estimateGenerationCost, formatUnitSummary, mergeSavedCostRates } from './utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, mergeSavedCostRates, rateTitle, withProviderPrices } from './utils/generationPricing';
+import { usePricesVersion } from './hooks/usePricesVersion';
+import { loadSavedPrices } from './services/priceUpdateService';
+import { PriceUpdateStatusBar } from './components/PriceUpdateStatusBar';
 import { repointReviewShots, repointStageShots } from './utils/mergedShotReferences';
 import {
     generateVideoWithVeo,
@@ -539,7 +542,7 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'gemini-veo-fast', provider: 'gemini', model: 'veo-3.1-fast-generate-preview', kind: 'video', unitCost: withMargin(0.15), unitLabel: 'second', label: 'Veo 3.1 Fast' },
     { id: 'gemini-veo-hq', provider: 'gemini', model: 'veo-3.1-generate-preview', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ' },
     // Gemini Omni Flash 1.2 (#22): Google bills video output tokens, so the price per second depends on the resolution.
-    ...GEMINI_OMNI_RESOLUTIONS.map((resolution) => ({ id: `gemini-omni-flash-${resolution}`, provider: 'gemini' as const, model: geminiOmniRateModel(resolution), kind: 'video' as const, unitCost: withMargin(geminiOmniUsdPerSecond(resolution)), unitLabel: 'second' as const, label: `Gemini Omni Flash 1.2 (${resolution === '4k' ? '4K' : resolution})` })),
+    ...GEMINI_OMNI_RESOLUTIONS.map((resolution) => ({ id: `gemini-omni-flash-${resolution}`, provider: 'gemini' as const, model: geminiOmniRateModel(resolution), kind: 'video' as const, unitCost: withMargin(geminiOmniDefaultUsdPerSecond(resolution)), unitLabel: 'second' as const, label: `Gemini Omni Flash 1.2 (${resolution === '4k' ? '4K' : resolution})` })),
     { id: 'gemini-tts', provider: 'gemini', model: 'gemini-2.5-flash-preview-tts', kind: 'audio', unitCost: withMargin(0.02), unitLabel: 'minute', label: 'Gemini TTS (estimated/min)' },
 
     // xAI
@@ -585,6 +588,7 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'byteplus-seedream-55', provider: 'byteplus', model: 'dola-seedream-5-5-261028', kind: 'image', unitCost: withMargin(0.035), unitLabel: 'image', label: 'BytePlus Seedream 5.5' },
     { id: 'byteplus-seedream-55-edit', provider: 'byteplus', model: 'dola-seedream-5-5-261028', kind: 'edit', unitCost: withMargin(0.045), unitLabel: 'image', label: 'BytePlus Seedream 5.5 Edit' },
     { id: 'byteplus-seedream-50-pro', provider: 'byteplus', model: 'dola-seedream-5-0-pro-260628', kind: 'image', unitCost: withMargin(0.09), unitLabel: 'image', label: 'BytePlus Seedream 5.0 Pro' },
+    { id: 'byteplus-seedream-50-pro-edit', provider: 'byteplus', model: 'dola-seedream-5-0-pro-260628', kind: 'edit', unitCost: withMargin(0.09), unitLabel: 'image', label: 'BytePlus Seedream 5.0 Pro Edit' },
     { id: 'byteplus-seedance-25', provider: 'byteplus', model: 'dreamina-seedance-2-5-260628', kind: 'video', unitCost: withMargin(0.23), unitLabel: 'second', label: 'BytePlus Seedance 2.5 (720p; 4K ≈ $0.91/s)' },
     { id: 'fal-seedream-v55-t2i', provider: 'fal', model: 'bytedance/seedream/v5.5/text-to-image', kind: 'image', unitCost: withMargin(0.0675), unitLabel: 'image', label: 'FAL Seedream 5.5 T2I' },
     { id: 'fal-seedream-v55-edit', provider: 'fal', model: 'bytedance/seedream/v5.5/edit', kind: 'edit', unitCost: withMargin(0.0675), unitLabel: 'request', label: 'FAL Seedream 5.5 Edit' },
@@ -700,6 +704,8 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     // Sonauto audio
     { id: 'sonauto-v3', provider: 'sonauto', model: 'v3-preview', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'clip', label: 'Sonauto v3 (estimated/track)' },
 ];
+
+loadSavedPrices();
 
 const INITIAL_USAGE_LEDGER: UsageLedger = {
     entries: [],
@@ -1116,6 +1122,7 @@ function App() {
     const [namingTemplates, setNamingTemplates] = useState<NamingTemplate[]>([]);
     const [usageLedger, setUsageLedger] = useState<UsageLedger>(INITIAL_USAGE_LEDGER);
     const [costSettings, setCostSettings] = useState<CostSettings>(DEFAULT_COST_SETTINGS);
+    const currentPrices = usePricesVersion();
     // Runway tasks started in the Video workspace whose result is not collected yet.
     const [videoRunwayPendingTasks, setVideoRunwayPendingTasks] = useState<RunwayPendingTask[]>([]);
     // fal video jobs, from any workspace, go to the Video tasks list while they run, and stay
@@ -8372,10 +8379,11 @@ function App() {
         isHostedPlan && typeof creditBalance === 'number' && creditBalance <= 0;
     const blockForBilling =
         !isElectron && (trialExpired || creditsExhausted);
-    const effectiveCostRates =
-        costSettings.rates && costSettings.rates.length > 0
-            ? costSettings.rates
-            : DEFAULT_COST_SETTINGS.rates;
+    // The provider's price read last, except where the project has its own rate (#73).
+    const effectiveCostRates = useMemo(() => withProviderPrices(
+        costSettings.rates && costSettings.rates.length > 0 ? costSettings.rates : DEFAULT_COST_SETTINGS.rates,
+        DEFAULT_COST_SETTINGS.rates,
+    ), [costSettings.rates, currentPrices]);
     const isByokMode =
         isElectron ||
         billingStatus?.mode === 'byo' ||
@@ -8412,6 +8420,7 @@ function App() {
             provider: opts.provider,
             kind: opts.kind,
             model: opts.model,
+            title: rateTitle(estimate.rate),
         };
     };
 
@@ -10196,6 +10205,7 @@ function App() {
                     onClose={() => setShowPricing(false)}
                     usageLedger={usageLedger}
                     costSettings={costSettings}
+                    effectiveRates={effectiveCostRates}
                     onUpdateCostSettings={setCostSettings}
                     projectName={projectName || storyBible.title || 'Untitled Project'}
                     canView={canViewPricing}
@@ -10260,6 +10270,7 @@ function App() {
                 />
             )}
 
+            <PriceUpdateStatusBar />
             <AgentActivityWindow open={agentActivityOpen} onOpenChange={setAgentActivityOpen} />
         </div>
     );

@@ -13,7 +13,7 @@ import { mediaInputSchema, pickMediaUrl } from '../mediaInput.ts';
 import { createServiceLoader } from '../serviceLoader.ts';
 import { numArg, registerStudioToolModule, type JsonSchema, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 import { splitScriptIntoScenes } from '../../utils/directorScenes.ts';
-import { BURST_MODELS, DEFAULT_BURST_MODEL_ID, getBurstModel, nearestBurstDuration, type BurstModelProfile } from '../../services/burstModels.ts';
+import { BURST_MODELS, burstCost, DEFAULT_BURST_MODEL_ID, getBurstModel, nearestBurstDuration, type BurstModelProfile } from '../../services/burstModels.ts';
 import {
   applyBurstStills,
   defaultBurstSource,
@@ -178,7 +178,7 @@ export const STORYBOARD_BURST_TOOL_MODULE: StudioToolModule = guardPaidTools({
             return {
               id: model.id, label: model.label, provider: model.provider, family: model.family,
               burstSeconds: durationSeconds, secondsPerShot: Number((durationSeconds / 20).toFixed(3)), aspectRatios: model.aspectRatios,
-              promptLimit: model.promptLimit ?? null, estimatedUsd: model.usdPerSecond ? Math.round(model.usdPerSecond * durationSeconds * 100) / 100 : null,
+              promptLimit: model.promptLimit ?? null, estimatedUsd: burstCost(model, durationSeconds)?.usd ?? null,
               keyReady: key ? key.ready : null, keyHint: key?.hint ?? null, note: model.note ?? null,
             };
           }),

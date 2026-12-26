@@ -5,6 +5,8 @@
  * so the review shows what reaches the model. generateReferenceImage receives only the ticked
  * images.
  */
+import { imagesTotal, imagePriceTitle, type ImagePrice } from './imagePrices.ts';
+
 export type ConceptInputModel = string;
 
 /** Models that read only the text. */
@@ -70,11 +72,18 @@ export const conceptInputProblem = (model: ConceptInputModel, sent: readonly str
 export const conceptBatchSummary = (
   items: Array<{ type: string; name: string; needsPrompt: boolean }>,
   modelLabel: string,
+  /** What one image costs with the images it sends; null when the app does not know it (#39). */
+  price: ImagePrice | null = null,
 ) => {
+  const total = imagesTotal(items.map(() => price));
+  const priceText = !price
+    ? 'The app has no price for this model here; the provider bills each image.'
+    : total && items.length > 1 ? `Cost per image: ${price.label}; ${total} in all.` : `Cost per image: ${price.label}.`;
   const writing = items.filter((item) => item.needsPrompt).length;
   return {
     headline: `${items.length} concept image${items.length === 1 ? '' : 's'} will be generated with ${modelLabel}, one paid image each.`,
-    cost: `The app has no price for this model here; the provider bills each image.${writing ? ` ${writing} reference${writing === 1 ? ' has' : 's have'} no prompt yet: the AI text step writes it first.` : ''}`,
+    costTitle: imagePriceTitle(price),
+    cost: `${priceText}${writing ? ` ${writing} reference${writing === 1 ? ' has' : 's have'} no prompt yet: the AI text step writes it first.` : ''}`,
     lines: items.map((item) => `${item.type} · ${item.name || 'Untitled'}${item.needsPrompt ? ' · prompt written with AI' : ''}`),
     note: 'Each reference uses its own prompt (character base references on a plain backdrop). Use Generate on a single card to review and change what it sends.',
   };

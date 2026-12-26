@@ -6,6 +6,7 @@ export { };
 declare global {
     interface Window {
         electron: {
+            prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
             fx?: {
                 bakeDir: (payload: { folderPath: string; name: string; extension?: string }) => Promise<{ ok: boolean; dir?: string; path?: string; url?: string; error?: string }>;
                 resolveSource: (payload: { folderPath: string; media: unknown }) => Promise<{ ok: boolean; path?: string; error?: string }>;

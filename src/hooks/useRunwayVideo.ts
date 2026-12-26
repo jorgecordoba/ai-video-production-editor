@@ -4,6 +4,7 @@ import { type RunwayResolution } from '../services/runwayService';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
 import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
+import { usePricesVersion } from './usePricesVersion';
 import { RUNWAY_VIDEO_SPECS, runwayDropsLoneEndFrame, runwayImageModes, runwayInputImageCount, runwayUsesEndFrame, runwayUsesReferences, type RunwayImageMode } from '../services/runwayVideoRequest';
 import {
   RUNWAY_API_MODEL,
@@ -84,6 +85,7 @@ export const useRunwayVideo = ({
   };
   const [pickedResolution, setResolution] = useState<RunwayResolution>('720p');
   const [draft, setDraft] = useState(false);
+  const currentPrices = usePricesVersion();
   const [audio, setAudio] = useState(true);
   const runwayModel = isRunwayVideoModel(modelId) ? modelId : null;
   // One picked resolution is kept across models; each model uses it if it can, else its default.
@@ -99,7 +101,7 @@ export const useRunwayVideo = ({
     () => (runwayModel
       ? estimateRunwayCost(runwayModel, settings, durationSeconds, runwayInputImageCount(RUNWAY_API_MODEL[runwayModel], images.mode, pickedImages || {}))
       : null),
-    [durationSeconds, runwayModel, settings, images.mode, pickedImages?.hasStart, pickedImages?.hasEnd, pickedImages?.referenceCount],
+    [durationSeconds, runwayModel, settings, images.mode, pickedImages?.hasStart, pickedImages?.hasEnd, pickedImages?.referenceCount, currentPrices],
   );
   const costDetail = (unitSummary: string) => (runwayModel ? runwayCostDetail(runwayModel, settings, unitSummary) : null);
 

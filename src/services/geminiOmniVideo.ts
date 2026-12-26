@@ -16,6 +16,7 @@
  * `task: 'image_to_video'` makes one or two images the first and last frame. Mixing frames and
  * references is not documented, nor whether frames count in the 6 (here they do).
  */
+import { omniUsdPerSecond } from '../utils/providerPrices.ts';
 import { numberFilmingImages, type LabelledFilmingImage } from '../utils/filmingShotReferences.ts';
 
 export const GEMINI_OMNI_FLASH_MODEL = 'gemini-omni-1.2-flash';
@@ -38,8 +39,13 @@ export const GEMINI_OMNI_MAX_IMAGES = 6;
 const OUTPUT_TOKENS_PER_SECOND: Record<GeminiOmniResolution, number> = { '360p': 1931, '720p': 5792, '1080p': 8688, '4k': 17376 };
 const USD_PER_OUTPUT_TOKEN = 12 / 1_000_000;
 
-/** What Google charges per second of video at `resolution` (before the app's margin). */
-export const geminiOmniUsdPerSecond = (resolution: GeminiOmniResolution): number =>
+/** What Google charges per second of video at `resolution`: the price read last (#73). */
+export const geminiOmniUsdPerSecond = (resolution: GeminiOmniResolution): number => omniUsdPerSecond(resolution).usd;
+/** The day that price was read. */
+export const geminiOmniPriceDate = (resolution: GeminiOmniResolution): string => omniUsdPerSecond(resolution).date;
+
+/** The price written in the app: the default cost rate, which does not change with the pages. */
+export const geminiOmniDefaultUsdPerSecond = (resolution: GeminiOmniResolution): number =>
     OUTPUT_TOKENS_PER_SECOND[resolution] * USD_PER_OUTPUT_TOKEN; // full precision; rounded only when shown
 
 /** The model name usage and cost rows use, one per resolution (the price differs). */

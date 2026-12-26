@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import { Columns2, FlaskConical, Square, SquareSplitHorizontal } from 'lucide-react';
 import type { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt, UsageProvider } from '../types';
 import { useLibraryAssets, type LibraryAsset } from '../hooks/useLibraryAssets';
-import { estimateGenerationCost, formatUsd } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUsd, rateTitle } from '../utils/generationPricing';
 import { RUNWAY_RUBY_OUTPUT_FORMATS, hasRunwayApiKey } from '../services/runwayService';
 import { useUpscaleAiLiveCommands } from './upscale-pro/useUpscaleAiLiveCommands';
 import { startTask, type TaskHandle } from '../services/taskCenter';
@@ -182,11 +182,15 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     });
   }, [ioFor]);
 
-  const stepCost = useCallback((step: PipelineStep): number | null => {
-    if (!step.provider || !step.costKind) return null;
-    const estimate = estimateGenerationCost({ rates, provider: step.provider as UsageProvider, kind: step.costKind, model: step.providerModel, units: step.units });
-    return estimate ? estimate.hostedUsd : null;
-  }, [rates]);
+  const stepEstimate = useCallback((step: PipelineStep) => (step.provider && step.costKind
+    ? estimateGenerationCost({ rates, provider: step.provider as UsageProvider, kind: step.costKind, model: step.providerModel, units: step.units })
+    : null), [rates]);
+  const stepCost = useCallback((step: PipelineStep): number | null => stepEstimate(step)?.hostedUsd ?? null, [stepEstimate]);
+  /** Hover text of a cost: one line per paid step, with the day its price was read (#73). */
+  const costTitleFor = useCallback((steps: PipelineStep[] | undefined) => (steps || [])
+    .filter((step) => step.paid)
+    .map((step) => `${step.label}: ${rateTitle(stepEstimate(step)?.rate) ?? 'no price in the app'}`)
+    .join('\n') || undefined, [stepEstimate]);
 
   const estimateInput = useCallback((input: QueueInput, s: UpscaleSettings, range?: Range | null) => {
     const plan = planFor(input, s, range);
@@ -366,12 +370,12 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     const job: UpscaleJob = {
       id, inputId: input.id, name: `${input.name} · ${label}`, kind: input.kind, purpose,
       range: frameTime !== undefined ? { start: frameTime, end: frameTime + 1 / (input.fps || 24) } : range,
-      status: 'queued', progress: 0, stepLabel: 'Queued', createdAt: Date.now(), estimatedUsd: estimate, mock,
+      status: 'queued', progress: 0, stepLabel: 'Queued', createdAt: Date.now(), estimatedUsd: estimate, costTitle: costTitleFor(frameTime !== undefined ? previewEstimate?.plan.steps : plan.steps), mock,
     };
     jobContextRef.current.set(id, { input, settings: s, plan, frameTime });
     dispatch({ type: 'add', job });
     return job;
-  }, [planFor, stepCost, previewEstimate, previewLength, mock]);
+  }, [planFor, stepCost, costTitleFor, previewEstimate, previewLength, mock]);
 
   const exportInput = useCallback((input: QueueInput, s: UpscaleSettings = settingsRef.current) => {
     if (input.status !== 'ready') throw new Error('Input is not ready yet.');
@@ -734,6 +738,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
           previewSpan={previewSpan}
           canPreview={canPreview}
           previewHint={previewHint}
+          previewHintTitle={mock ? undefined : costTitleFor(previewEstimate?.plan.steps)}
           onTime={setTime}
           onPlaying={setPlaying}
           onIo={setIo}
@@ -750,6 +755,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         plan={activeEstimate?.plan ?? null}
         sizeLabel={activeEstimate ? formatBytes(activeEstimate.bytes) : null}
         costLabel={costLabel(activeEstimate?.cost)}
+        costTitle={mock ? undefined : costTitleFor(activeEstimate?.plan.steps)}
         rangeLabel={rangeLabel}
         canExport={canExport}
         blockedReason={exportBlocked}

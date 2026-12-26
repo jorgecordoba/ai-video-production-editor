@@ -9,6 +9,7 @@
  * the MachGen-hosted MiniMax models are treated the same way. Kling takes 2500.
  * Models without a documented limit get none.
  */
+import { ratePrice } from '../utils/providerPrices.ts';
 import { BURST_FRAME_SETTINGS, fitBurstFramePrompt, nearestAspectRatio, type BurstFit, type BurstFrameInput, type BurstNumbering } from './burstFrame.ts';
 
 export type BurstModelFamily = 'seedance' | 'kling' | 'wan' | 'minimax';
@@ -34,6 +35,8 @@ export type BurstModelProfile = {
   leadIn?: string;
   /** Rough USD per output second (for the cost hint). */
   usdPerSecond?: number;
+  /** The cost rate with the provider's price (utils/providerPrices.ts), used instead when there is one. */
+  rateId?: string;
   note?: string;
 };
 
@@ -55,19 +58,19 @@ export const BURST_MODELS: BurstModelProfile[] = [
   },
   {
     id: 'kling-v3-std-fal', label: 'Kling 3.0 Standard (FAL)', provider: 'FAL', family: 'kling', runner: 'fal-catalog', target: 'kling-v3-std-fal',
-    durations: range(3, 15), aspectRatios: ['16:9', '9:16', '1:1'], promptLimit: 2500, usdPerSecond: 0.1,
+    durations: range(3, 15), aspectRatios: ['16:9', '9:16', '1:1'], promptLimit: 2500, rateId: 'burst-kling-v3-std-silent',
   },
   {
     id: 'wan-3.0-fal', label: 'Wan 3.0 (FAL)', provider: 'FAL', family: 'wan', runner: 'fal-catalog', target: 'wan-3.0-fal',
-    durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'], usdPerSecond: 0.2,
+    durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'], rateId: 'fal-catalog-wan-3.0-fal-image-to-video',
   },
   {
     id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)', provider: 'FAL', ...MINIMAX, runner: 'fal-catalog', target: 'minimax-h3-fal',
-    durations: [4, 5, 6, 8, 10], aspectRatios: ['16:9', '9:16', '1:1'], usdPerSecond: 0.08,
+    durations: [4, 5, 6, 8, 10], aspectRatios: ['16:9', '9:16', '1:1'], rateId: 'fal-catalog-minimax-h3-fal-image-to-video',
   },
   {
     id: 'hailuo-2.3-fal', aliases: ['hailuo-23-fal'], label: 'MiniMax Hailuo 2.3 (FAL)', provider: 'FAL', ...MINIMAX, runner: 'fal-catalog', target: 'hailuo-2.3-fal',
-    durations: [6, 10], aspectRatios: ['16:9'], usdPerSecond: 0.045,
+    durations: [6, 10], aspectRatios: ['16:9'], rateId: 'fal-catalog-hailuo-2.3-fal-image-to-video',
     note: 'Hailuo 2.3 renders 6 or 10 s: the burst runs 6 s (0.3 s per shot).',
   },
   {
@@ -107,6 +110,14 @@ export type BurstParams = {
   leadIn?: string;
   /** Rough cost in USD, when known. */
   estimatedUsd?: number;
+  /** The day the provider's price was read (#73). */
+  priceDate?: string;
+};
+
+/** Cost of a burst of this length: the provider's price, or the app's own estimate (no date). */
+export const burstCost = (model: BurstModelProfile, durationSeconds: number): { usd: number; date?: string } | null => {
+  const price: { usd: number; date?: string } | null = model.rateId ? ratePrice(model.rateId) : model.usdPerSecond ? { usd: model.usdPerSecond } : null;
+  return price && { ...price, usd: Math.round(price.usd * durationSeconds * 100) / 100 };
 };
 
 /** Settings for a burst on this model: 5 s (or the nearest valid length), audio off, aspect of the start frame. */
@@ -121,6 +132,7 @@ export function resolveBurstParams(modelId: string, source: { width?: number; he
       : source.aspectRatio && /^\d+(\.\d+)?:\d+$/.test(source.aspectRatio)
         ? nearestAspectRatio(Number(source.aspectRatio.split(':')[0]) * 1000, Number(source.aspectRatio.split(':')[1]) * 1000, model.aspectRatios)
         : model.aspectRatios.includes('16:9') ? '16:9' : model.aspectRatios[0];
+  const cost = burstCost(model, durationSeconds);
   return {
     modelId: model.id,
     durationSeconds,
@@ -131,7 +143,8 @@ export function resolveBurstParams(modelId: string, source: { width?: number; he
     promptLimit: model.promptLimit,
     numbering: model.numbering ?? 'brackets',
     leadIn: model.leadIn,
-    estimatedUsd: model.usdPerSecond ? Math.round(model.usdPerSecond * durationSeconds * 100) / 100 : undefined,
+    estimatedUsd: cost?.usd,
+    priceDate: cost?.date,
   };
 }
 

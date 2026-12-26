@@ -4,6 +4,7 @@
  * establishing wide, a context reference) names that image's URL, so unticking the image in the
  * review also drops its sentence.
  */
+import { imagesTotal, imagePriceTitles, type ImagePrice } from './imagePrices.ts';
 import { isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, type RunwayImageModelId } from '../services/runwayImageRequest.ts';
 
 /** A sentence of the prompt; `url` ties it to the reference image it describes. */
@@ -41,23 +42,28 @@ export const keptReferenceUrls = (urls: readonly string[], excludedUrls: readonl
 export const previousShotChoice = (previousShotUrl: string | undefined, offered: boolean, excludedUrls: readonly string[]) =>
   (offered && previousShotUrl ? !excludedUrls.includes(previousShotUrl) : undefined);
 
-/** `price`: the model's list price per image when the app knows it (Runway, #34). */
-export type StoryboardBatchLine = { shotLabel: string; modelLabel: string; price?: string };
+/** `price`: what one image costs without references, when the app knows it (#34, #39). */
+export type StoryboardBatchLine = { shotLabel: string; modelLabel: string; price?: ImagePrice | null };
 
 /** "Generate all": one confirmation listing every shot and the paid images it may cost. */
 export const storyboardBatchSummary = (lines: StoryboardBatchLine[], extraPasses: number, geminiHelpers: boolean) => {
   const count = lines.length;
   const headline = `${count} shot${count === 1 ? '' : 's'} will get a new image, one paid image each${extraPasses > 0 ? `, plus up to ${extraPasses} extra paid image${extraPasses === 1 ? '' : 's'} per shot for continuity self-refine` : ''}.`;
-  const priced = lines.filter((line) => line.price).length;
+  const billed = lines.filter((line) => line.price?.source).length;
+  const unknown = lines.filter((line) => !line.price).length;
+  const total = imagesTotal(lines.map((line) => line.price));
   const cost = [
-    priced === 0
-      ? 'The app has no image prices in Project Hub; the providers bill them.'
-      : priced === lines.length
-        ? 'Prices are the provider\'s list price per image without references; references can add to it.'
-        : 'Prices are the provider\'s list price per image without references; models without a price are billed by their providers.',
+    total ? `From ${total} in all.` : '',
+    billed > 0 ? 'Prices are the provider\'s list price per image without references; references can add to it.' : '',
+    unknown > 0 ? 'The app has no price for this model here; the provider bills each image.' : '',
     geminiHelpers ? 'Gemini also checks each shot first (previous-shot continuity, context memory): small text and embedding calls on your Gemini key.' : '',
   ].filter(Boolean).join(' ');
-  return { headline, cost, lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel}${line.price ? ` · from ${line.price}` : ''}`) };
+  return {
+    headline,
+    cost,
+    costTitle: imagePriceTitles(lines.map((line) => line.price)),
+    lines: lines.map((line) => `${line.shotLabel} · ${line.modelLabel}${line.price ? ` · ${line.price.source ? 'from ' : ''}${line.price.label}` : ''}`),
+  };
 };
 
 /** A shot's image generation outcome: generated, cancelled in the review, or failed with a reason. */

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { imagePrice } from './imagePrices.ts';
 import {
   composeStoryboardPrompt,
   countGenerated,
@@ -124,7 +125,23 @@ test('storyboardSentInputs: Runway models send up to their limit, Gen-4 Turbo se
 });
 
 test('storyboardBatchSummary shows Runway list prices when every shot has one (#34)', () => {
-  const summary = storyboardBatchSummary([{ shotLabel: 'Shot 1', modelLabel: 'Gen-4 Image (Runway)', price: '8 Runway credits (≈ $0.08)' }], 0, false);
+  const price = imagePrice('gen4-image-runway', { imageSize: '2K', aspectRatio: '16:9', images: 0 });
+  const summary = storyboardBatchSummary([{ shotLabel: 'Shot 1', modelLabel: 'Gen-4 Image (Runway)', price }], 0, false);
   assert.deepEqual(summary.lines, ['Shot 1 · Gen-4 Image (Runway) · from 8 Runway credits (≈ $0.08)']);
   assert.match(summary.cost, /list price per image without references/);
+});
+
+test('storyboardBatchSummary shows prices and the total for other providers, and says when there is none (#39)', () => {
+  const at = (model: string) => imagePrice(model, { imageSize: '1K', aspectRatio: '16:9', images: 0 });
+  const line = (model: string) => ({ shotLabel: 'Shot 1', modelLabel: model, price: at(model) });
+  const google = storyboardBatchSummary([line('nano'), line('nano')], 0, false);
+  assert.deepEqual(google.lines, ['Shot 1 · nano · from $0.067', 'Shot 1 · nano · from $0.067']);
+  assert.match(google.cost, /^From \$0\.13 in all\./);
+  assert.match(google.costTitle || '', /Google's list price\. Price updated on \d{1,2} [A-Z][a-z]{2} \d{4}/);
+  const auto = storyboardBatchSummary([line('auto')], 0, false);
+  assert.deepEqual(auto.lines, ['Shot 1 · auto']);
+  assert.match(auto.cost, /no price for this model here/);
+  const local = storyboardBatchSummary([line('z-image-turbo-local')], 0, false);
+  assert.deepEqual(local.lines, ['Shot 1 · z-image-turbo-local · free (runs on your computer)']);
+  assert.equal(local.cost, '');
 });

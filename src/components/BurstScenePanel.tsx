@@ -8,6 +8,8 @@
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import type { MediaItem, ReferenceItem, ShotPrompt } from '../types';
+import { usePricesVersion } from '../hooks/usePricesVersion';
+import { rateTitle } from '../utils/generationPricing';
 import type { BurstLighting, BurstSubjectKind } from '../services/burstFrame';
 import { BURST_MODELS, DEFAULT_BURST_MODEL_ID, getBurstModel } from '../services/burstModels';
 import { applyBurstStills, defaultBurstSource, sceneCoverageLines, sceneShots, shotFrameUrl, shotHasFrame, type BurstApplyChange, type BurstApplySkip, type BurstAssignment } from '../services/burstStoryboard';
@@ -92,13 +94,14 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
   const model = getBurstModel(modelId)!;
   const keyStatus = burstModelKeyStatus(model);
   const planned = useMemo(() => sceneCoverageLines(shotPrompts, sceneNumber, source?.shot ?? null), [shotPrompts, sceneNumber, source?.shot]);
+  const currentPrices = usePricesVersion();
   const preview = useMemo(() => {
     try {
       return prepareBurstPrompt({ sceneNumber, modelId, plannedLines: planned, subjectKind, lighting, continuity: continuity.trim() || undefined, promptOverride: editPrompt ? promptText : undefined, ...sourceSize });
     } catch {
       return null;
     }
-  }, [sceneNumber, modelId, planned, subjectKind, lighting, continuity, editPrompt, promptText, sourceSize]);
+  }, [sceneNumber, modelId, planned, subjectKind, lighting, continuity, editPrompt, promptText, sourceSize, currentPrices]);
 
   const running = Boolean(job && RUNNING.has(job.status));
   const emptyShots = shots.filter((shot) => !shotHasFrame(shot));
@@ -219,7 +222,7 @@ const BurstScenePanel: React.FC<Props> = ({ sceneNumber, scenes, onChangeScene, 
               <p className="text-[11px] text-gray-400" data-automation-id="burst-scene.settings">
                 {preview.params.durationSeconds} s · 20 shots · {Number(preview.params.secondsPerShot.toFixed(3))} s each · audio off · {preview.params.aspectRatio}
                 {preview.params.promptLimit ? ` · prompt ≤ ${preview.params.promptLimit} characters` : ''}
-                {preview.params.estimatedUsd ? ` · about $${preview.params.estimatedUsd.toFixed(2)}` : ''}
+                {preview.params.estimatedUsd ? <span title={rateTitle({ priceDate: preview.params.priceDate })}>{` · about $${preview.params.estimatedUsd.toFixed(2)}`}</span> : ''}
               </p>
             )}
             {model.note && <p className="text-[11px] text-gray-500">{model.note}</p>}

@@ -44,6 +44,9 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
   voice: {
     sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),
   },
+  prices: {
+    fetchPages: () => ipcRenderer.invoke('prices:fetchPages'),
+  },
   library3d: {
     fetchJson: (payload) => ipcRenderer.invoke('library3d:fetchJson', payload),
     fetchBytes: (payload) => ipcRenderer.invoke('library3d:fetchBytes', payload),

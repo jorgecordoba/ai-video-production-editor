@@ -16,6 +16,7 @@ type Props = {
   plan: PipelinePlan | null;
   sizeLabel: string | null;
   costLabel: string | null;
+  costTitle?: string;
   rangeLabel: string | null;
   canExport: boolean;
   blockedReason: string | null;
@@ -81,7 +82,7 @@ const Seg = <T extends string | number>({ value, options, onChange, id }: { valu
 );
 
 const SettingsPanel: React.FC<Props> = ({
-  settings, update, kind, sourceLabel, plan, sizeLabel, costLabel, rangeLabel, canExport, blockedReason, mock, electron,
+  settings, update, kind, sourceLabel, plan, sizeLabel, costLabel, costTitle, rangeLabel, canExport, blockedReason, mock, electron,
   rubyFormats, runwayKey, onExport, onChooseFolder,
 }) => {
   const isVideo = kind === 'video';
@@ -275,7 +276,7 @@ const SettingsPanel: React.FC<Props> = ({
           <dt>Output</dt><dd data-automation-id="upscale-summary-size">{target ? `${target.width}×${target.height}` : '–'}{isVideo && plan ? ` · ${formatFps(plan.outputFps)} fps` : ''}</dd>
           {isVideo && <><dt>Range</dt><dd>{rangeLabel ?? '–'}</dd></>}
           <dt>File size approx.</dt><dd data-automation-id="upscale-summary-bytes">{sizeLabel ?? '–'}</dd>
-          <dt>Cost approx.</dt><dd data-automation-id="upscale-summary-cost">{costLabel ?? '–'}</dd>
+          <dt>Cost approx.</dt><dd data-automation-id="upscale-summary-cost" title={costTitle}>{costLabel ?? '–'}</dd>
         </dl>
         {plan?.errors.map((message) => <div key={message} className="ups-msg is-err"><CircleAlert /> {message}</div>)}
         {plan?.warnings.map((message) => <div key={message} className="ups-msg is-warn"><TriangleAlert /> {message}</div>)}

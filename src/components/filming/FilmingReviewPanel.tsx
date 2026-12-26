@@ -97,7 +97,7 @@ export const FilmingReviewPanel: React.FC<{
         {isImage
           ? <div><div className={LABEL}>Output</div><div data-testid="filming-review.output">{request.outputFor ? request.outputFor(excluded) : request.output}</div></div>
           : <div><div className={LABEL}>Duration</div><div>{request.durationSeconds} s</div></div>}
-        <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost">{cost || 'No price in the app; the provider bills it'}</div></div>
+        <div><div className={LABEL}>{isImage ? 'Cost per image' : 'Cost per take'}</div><div data-testid="filming-review.cost" title={cost ? request.costTitle : undefined}>{cost || 'No price in the app; the provider bills it'}</div></div>
         <div><div className={LABEL}>{isImage ? 'Paid images' : 'Paid takes'}</div><div data-testid="filming-review.passes">{request.extraPasses > 0 ? `1, up to ${1 + request.extraPasses} with continuity self-refine` : '1'}</div></div>
       </div>
 
@@ -194,7 +194,7 @@ export const FilmingReviewPanel: React.FC<{
 
 /** "Film all": one confirmation for the whole batch. */
 export const FilmingBatchReviewPanel: React.FC<{
-  summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] };
+  summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] };
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
@@ -214,7 +214,7 @@ export const FilmingBatchReviewPanel: React.FC<{
     >
       <div className="text-sm text-white">{summary.headline}</div>
       {summary.warnings?.map((warning) => <div key={warning} role="alert" className="rounded border border-amber-400/60 p-2 text-xs font-semibold text-amber-300" data-testid="filming-batch-review.warning">{warning}</div>)}
-      <div className="text-[11px] text-gray-300" data-testid="filming-batch-review.cost">{summary.cost}</div>
+      <div className="text-[11px] text-gray-300" data-testid="filming-batch-review.cost" title={summary.costTitle}>{summary.cost}</div>
       <ul className="space-y-0.5 font-mono text-[11px] text-gray-300">
         {summary.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
       </ul>

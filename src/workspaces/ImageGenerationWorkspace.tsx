@@ -72,7 +72,12 @@ import { PresetMiniTiles } from './imageGen/PresetMiniTiles';
 import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTray';
 import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio } from './imageGen/imageGenModelUtils';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
-import { estimateGenerationCost, formatUnitSummary, formatUsd } from '../utils/generationPricing';
+import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle, resolveCostRate } from '../utils/generationPricing';
+import { BYTEPLUS_MODELS } from '../services/byteplusService';
+import { imagePrice, imagePriceTitle } from '../utils/imagePrices';
+import { ratePrice } from '../utils/providerPrices';
+import { imageWorkspacePrice } from '../utils/imageWorkspacePrice';
+import { usePricesVersion } from '../hooks/usePricesVersion';
 import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes, type RunwayImageModelId } from '../services/runwayImageRequest';
 import { generateImageWithRunway } from '../services/runwayService';
 import { providerJobs } from '../services/providerTasks';
@@ -245,7 +250,7 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
   { id: 'qwen', label: 'Qwen Image 2512', provider: 'Replicate', icon: logoQwen, goodFor: 'Strong multilingual support and diverse aesthetic styles' },
   { id: 'qwen-max-fal-t2i', label: 'Qwen Image Max (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'Maximum quality multilingual generation and nuances' },
   { id: 'qwen-max-fal-edit', label: 'Qwen Image Max Edit (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'High fidelity and detailed image editing workflows' },
-  { id: 'qwen-21-fal', label: 'Qwen Image 2.1 (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'Compact Qwen with strong text and layouts, up to 2K, $0.02/MP' },
+  { id: 'qwen-21-fal', label: 'Qwen Image 2.1 (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'Compact Qwen with strong text and layouts, up to 2K' },
   { id: 'qwen-21-fal-edit', label: 'Qwen Image 2.1 Edit (FAL)', provider: 'FAL', icon: logoQwen, goodFor: 'Edits and combines up to 10 ordered reference images following the prompt' },
   { id: 'gpt-image-2-fal', label: 'GPT Image 2 (FAL)', provider: 'FAL', icon: logoOpenai, goodFor: 'High-end text rendering, prompt adherence, and detailed photoreal generation' },
   { id: 'gpt-image-2-fal-edit', label: 'GPT Image 2 Edit (FAL)', provider: 'FAL', icon: logoOpenai, goodFor: 'Fine-grained multi-image edits with strong prompt adherence' },
@@ -480,6 +485,37 @@ const IMAGE_MODEL_PRICING: Partial<Record<ImageModelId, ImageModelPricing>> = {
   'z-image': { provider: 'replicate', kind: 'image', model: 'prunaai/z-image' },
   'z-turbo': { provider: 'replicate', kind: 'image', model: 'prunaai/z-image-turbo' },
   'z-turbo-img2img': { provider: 'replicate', kind: 'image', model: 'prunaai/z-image-turbo-img2img' },
+};
+
+/** The cost rate of the host that really runs the model: Seedream may go to BytePlus, Gemini 3 Pro to Replicate. */
+const imagePricingOn = (modelId: ImageModelId, host: string | undefined): ImageModelPricing | undefined => {
+  const onReplicate = replicatePricingForGoogleImage(modelId, host, '1K');
+  if (onReplicate) return { provider: onReplicate.provider, kind: onReplicate.kind, model: onReplicate.model };
+  if (host !== 'byteplus') return IMAGE_MODEL_PRICING[modelId];
+  const kind = modelId.endsWith('-edit') ? 'edit' : 'image';
+  if (modelId.startsWith('seedream-v55')) return { provider: 'byteplus', kind, model: BYTEPLUS_MODELS.SEEDREAM_55 };
+  if (modelId.startsWith('seedream-v5-pro')) return { provider: 'byteplus', kind, model: BYTEPLUS_MODELS.SEEDREAM_50_PRO };
+  return IMAGE_MODEL_PRICING[modelId];
+};
+
+const AUTO_PRICE_NOTE = 'Auto picks the model when you create the image: this is the price of Seedream 5.0 Pro, and the picked model can cost more or less.';
+
+/** Size factors of the models whose price the app does not read by size. */
+const fallbackSizeUnits = (modelId: string, imageSize: string) => {
+  // $0.02 per output megapixel, rounded up: ~1 MP at 1K, ~2.4 MP (billed 3) at 2K.
+  if (modelId === 'qwen-21-fal' || modelId === 'qwen-21-fal-edit') return imageSize === '1K' ? 1 : 3;
+  return 1;
+};
+
+/**
+ * Cost of one image: the provider's price for this request when there is one, in units of the cost
+ * rate (so usage records and a rate the user typed follow the size too); if not, the rate by size.
+ */
+const imageCostEstimate = (rates: CostRate[], pricing: ImageModelPricing, listUsd: number | undefined, fallbackUnits: number) => {
+  const rate = resolveCostRate({ rates, ...pricing });
+  const base = rate && (ratePrice(rate.id)?.usd ?? (rate.priceDate === 'user' ? undefined : rate.unitCost));
+  const units = listUsd && base ? listUsd / base : fallbackUnits;
+  return estimateGenerationCost({ rates, ...pricing, units });
 };
 
 const SMART_ROUTER_GOAL_PRESETS = [
@@ -1237,8 +1273,8 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const shownImageSize = isRunwayImageModel(modelId) ? runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio) : imageSize;
   // The references the send really attaches: the tray plus characters tagged with @Name, deduplicated
   // and cut to the model's limit (as in the generate handler), so Runway's per-reference price counts them (#34).
-  const runwaySentReferenceCount = useMemo(() => {
-    if (!isRunwayImageModel(modelId)) return 0;
+  const sentReferenceCount = useMemo(() => {
+    if (!supportsReferences) return 0;
     const tags = new Set((finalPrompt.match(/@[\w-]+/g) || []).map((tag) => tag.toLowerCase()));
     const urls = new Set(activeReferences.map((ref) => ref.url));
     characterReferences.forEach((char) => {
@@ -1246,69 +1282,45 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     });
     return Math.min(urls.size, referenceLimit);
   }, [modelId, finalPrompt, activeReferences, characterReferences, referenceLimit]);
+  const currentPrices = usePricesVersion();
+  const imageHost = resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host;
+  // The provider's price for this size and these references (#73); null: the cost rate below is used.
+  const providerPrice = useMemo(
+    () => imageWorkspacePrice(modelId, { imageSize, aspectRatio: effectiveAspectRatio, images: sentReferenceCount, host: imageHost, lora: Boolean(supportsLora && loraUrl.trim()) }),
+    [modelId, imageSize, effectiveAspectRatio, sentReferenceCount, imageHost, supportsLora, loraUrl, currentPrices],
+  );
   const generationCostEstimate = useMemo(() => {
-    // The host that will really run it (Gemini 3 Pro may go through Replicate).
-    const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
-    if (onReplicate) {
-      return estimateGenerationCost({ rates: costRates, provider: onReplicate.provider, kind: onReplicate.kind, model: onReplicate.model, units: onReplicate.units });
-    }
     // Runway: its list price in credits (references can add to it; #34).
     if (isRunwayImageModel(modelId)) {
-      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, runwaySentReferenceCount);
+      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, sentReferenceCount);
       return estimateGenerationCost({ rates: costRates, provider: 'runway', kind: 'image', model: RUNWAY_CREDITS_USAGE_MODEL, units: runway.credits });
     }
-    const pricing = IMAGE_MODEL_PRICING[modelId];
+    const pricing = imagePricingOn(modelId, imageHost);
     if (!pricing) return null;
-    let units = 1;
-    if (modelId === 'gemini-flash') {
-      units = imageSize === '4K' ? 16 : imageSize === '2K' ? 4 : 1;
-    } else if (modelId === 'nano-banana-2-fal' || modelId === 'nano-banana-2-fal-edit') {
-      units = imageSize === '4K' ? 2 : imageSize === '2K' ? 1.5 : 1;
-    } else if (modelId === 'gemini-nano-3') {
-      // Google list price: $0.0336 at 1K, $0.0504 at 2K, $0.113 at 4K.
-      units = imageSize === '4K' ? 3.36 : imageSize === '2K' ? 1.5 : 1;
-    } else if (modelId === 'gemini-pro') {
-      units = imageSize === '4K' ? 1.6 : imageSize === '2K' ? 1.3 : 1;
-    } else if (modelId === 'seedream') {
-      units = imageSize === '4K' ? 1.5 : 1;
-    } else if (modelId === 'wan-v27-image-pro-replicate') {
-      units = imageSize === '4K' ? 1.8 : imageSize === '2K' ? 1.25 : 1;
-    } else if (modelId === 'qwen-21-fal' || modelId === 'qwen-21-fal-edit') {
-      // $0.02 per output megapixel, rounded up: ~1 MP at 1K, ~2.4 MP (billed 3) at 2K.
-      units = imageSize === '1K' ? 1 : 3;
-    } else if (modelId === 'flux-3-fal' || modelId === 'flux-3-fal-edit') {
-      // $0.048 at 1K, $0.10 at 2K, $0.607 at 4K (per image).
-      units = imageSize === '4K' ? 12.6 : imageSize === '2K' ? 2.1 : 1;
-    } else if (modelId === 'flux-3-klein-fal' || modelId === 'flux-3-klein-fal-edit') {
-      units = imageSize === '4K' ? 4 : imageSize === '2K' ? 1.55 : 1;
-    }
-    return estimateGenerationCost({
-      rates: costRates,
-      provider: pricing.provider,
-      kind: pricing.kind,
-      model: pricing.model,
-      units,
-    });
-  }, [modelId, imageSize, costRates, effectiveAspectRatio, runwaySentReferenceCount]);
+    // With a LoRA these run on another model, whose price the app does not know.
+    if ((modelId === 'z-image' || modelId === 'z-turbo') && loraUrl.trim()) return null;
+    return imageCostEstimate(costRates, pricing, providerPrice?.usd, fallbackSizeUnits(modelId, imageSize));
+  }, [modelId, imageSize, costRates, effectiveAspectRatio, sentReferenceCount, imageHost, providerPrice, loraUrl, currentPrices]);
+  // Whose price it is and the day it was read (#73).
+  const generationPriceNote = isRunwayImageModel(modelId)
+    ? imagePriceTitle(imagePrice(modelId, { imageSize, aspectRatio: effectiveAspectRatio, images: sentReferenceCount }))
+    : modelId === 'auto'
+      ? AUTO_PRICE_NOTE
+      : providerPrice && generationCostEstimate?.rate.priceDate !== 'user' ? imagePriceTitle(providerPrice) : rateTitle(generationCostEstimate?.rate);
   const generationCostDetail = useMemo(() => {
     if (modelId === 'comfyui' || LOCAL_IMAGE_MODEL_IDS.has(modelId)) return 'Runs on your computer; not billed. Download the model in Local AI first.';
     if (isRunwayImageModel(modelId)) {
-      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, runwaySentReferenceCount);
-      return `Runway list price: ${runway.label} for ${runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio)}${runwaySentReferenceCount ? `, ${runwaySentReferenceCount} reference${runwaySentReferenceCount === 1 ? '' : 's'}` : ''}. Runway reports the final charge.`;
+      const runway = estimateRunwayImageCost(modelId, imageSize, effectiveAspectRatio, sentReferenceCount);
+      return `Runway list price: ${runway.label} for ${runwayImageOutputLabel(modelId, imageSize, effectiveAspectRatio)}${sentReferenceCount ? `, ${sentReferenceCount} reference${sentReferenceCount === 1 ? '' : 's'}` : ''}. Runway reports the final charge.`;
     }
     if (!generationCostEstimate) return 'No price mapping found for the selected model.';
     if (modelId === 'firered') return 'FireRed is a reference-first edit model and needs at least one context or moodboard image.';
-    if (modelId === 'gemini-flash' && imageSize !== '1K') return `${imageSize} render applies a large output-token multiplier for Nano Banana 2.`;
-    if ((modelId === 'nano-banana-2-fal' || modelId === 'nano-banana-2-fal-edit') && imageSize !== '1K') {
-      return `${imageSize} render applies higher FAL compute pricing than 1K.`;
-    }
     if (modelId === 'wan-v27-image-pro-replicate' && imageSize === '4K') {
       return 'WAN 2.7 Image Pro supports 4K for text-to-image; reference-guided edits may fall back to 2K.';
     }
-    if (modelId === 'seedream' && imageSize === '4K') return '4K generation uses higher compute than 2K.';
-    if (modelId === 'gemini-pro' && imageSize !== '1K') return `${imageSize} render applies a higher compute multiplier.`;
+    if (providerPrice) return `For one ${supportsSize ? `${imageSize} ` : ''}image${sentReferenceCount ? ` with ${sentReferenceCount} reference${sentReferenceCount === 1 ? '' : 's'}` : ''}.`;
     return `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
-  }, [generationCostEstimate, imageSize, modelId]);
+  }, [generationCostEstimate, imageSize, modelId, effectiveAspectRatio, sentReferenceCount, providerPrice, supportsSize]);
 
   const isLocalModel = (id: ImageModelId) => id === 'comfyui' || LOCAL_IMAGE_MODEL_IDS.has(id);
   const generationCostLabel = isLocalModel(modelId)
@@ -1318,11 +1330,19 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         ? `~${formatUsd(generationCostEstimate.providerUsd)} per image`
         : `${generationCostEstimate.credits} credits per image`
       : 'Price unknown';
+  /** The picker's price: one 1K image without references. */
+  const modelPrice = (id: string) => {
+    const { host } = resolveImageModelHost(id, liveImageModelEnv({ geminiReplicateFallback: true }));
+    const pricing = imagePricingOn(id as ImageModelId, host);
+    if (!pricing || isLocalModel(id as ImageModelId)) return null;
+    const listPrice = imageWorkspacePrice(id, { imageSize: '1K', aspectRatio: '16:9', images: 0, host });
+    const estimate = imageCostEstimate(costRates, pricing, listPrice?.usd, 1);
+    return estimate && { estimate, title: listPrice && estimate.rate.priceDate !== 'user' ? imagePriceTitle(listPrice) : rateTitle(estimate.rate) };
+  };
+  const modelPriceTitle = (id: string) => (id === 'auto' ? AUTO_PRICE_NOTE : modelPrice(id)?.title);
   const modelPriceHint = (id: string) => {
     if (isLocalModel(id as ImageModelId)) return 'free';
-    const pricing = IMAGE_MODEL_PRICING[id as ImageModelId];
-    if (!pricing) return null;
-    const estimate = estimateGenerationCost({ rates: costRates, provider: pricing.provider, kind: pricing.kind, model: pricing.model, units: 1 });
+    const estimate = modelPrice(id)?.estimate;
     if (!estimate) return null;
     return billingMode === 'byok' ? `~${formatUsd(estimate.providerUsd)}` : `${estimate.credits} cr`;
   };
@@ -2540,14 +2560,13 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     }
     // Runway and MachGen run only on the user's own key, also in the hosted build.
     if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && !isRunwayImageModel(modelId) && onValidateHostedGeneration) {
-      const onReplicate = replicatePricingForGoogleImage(modelId, resolveImageModelHost(modelId, liveImageModelEnv({ geminiReplicateFallback: true })).host, imageSize);
-      const pricing = onReplicate || IMAGE_MODEL_PRICING[modelId];
+      const pricing = imagePricingOn(modelId, imageHost);
       if (pricing) {
         const validation = await onValidateHostedGeneration({
           provider: pricing.provider,
           kind: pricing.kind,
           model: pricing.model,
-          units: onReplicate ? onReplicate.units : generationCostEstimate?.units || 1,
+          units: generationCostEstimate?.units || 1,
           credits: generationCostEstimate?.credits,
         });
         if (!validation.ok) {
@@ -3650,6 +3669,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           referenceLimits={MODEL_REFERENCE_LIMITS}
                           referenceCount={contextReferences.length}
                           priceHint={modelPriceHint}
+                          priceTitle={modelPriceTitle}
                           hostGroup={(list, selected) => groupImageModelsByHost(list, selected, liveImageModelEnv({ geminiReplicateFallback: true }))}
                         />
                         {selectedModelOption?.goodFor && (
@@ -3807,7 +3827,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         >
                           {activeJobs.length > 0 ? `Create Image (${activeJobs.length} running)` : 'Create Image'}
                         </button>
-                        <div className="flex items-center gap-2 text-sm text-gray-200" title={generationCostDetail} data-automation-id="image-gen.cost">
+                        <div className="flex items-center gap-2 text-sm text-gray-200" title={[generationCostDetail, isLocalModel(modelId) ? undefined : generationPriceNote].filter(Boolean).join('\n')} data-automation-id="image-gen.cost">
                           <span className="font-medium">{generationCostLabel}</span>
                           {currentModelEta && <span className="text-xs text-gray-500">· ETA {currentModelEta}</span>}
                           {billingMode === 'byok' && <span className="px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[10px]">BYOK</span>}

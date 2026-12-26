@@ -2223,6 +2223,10 @@ export type CostRate = {
   unitCost: number;
   unitLabel: UsageUnit;
   label?: string;
+  /** Typed by the user in Usage & Cost: provider prices never replace it (#73). */
+  custom?: boolean;
+  /** Not saved: the day the provider's price was read, or 'user' for a rate the user typed (#73). */
+  priceDate?: string;
 };
 
 export type CostLineItem = {

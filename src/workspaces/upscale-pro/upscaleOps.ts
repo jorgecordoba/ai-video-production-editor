@@ -619,6 +619,8 @@ export type UpscaleJob = {
   savedPath?: string;
   error?: string;
   estimatedUsd?: number;
+  /** Hover text of the cost: the day each price was read. */
+  costTitle?: string;
   mock?: boolean;
 };
 

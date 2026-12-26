@@ -1,6 +1,6 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { normalizeModelForRateLookup } from '../utils/generationPricing';
+import { normalizeModelForRateLookup, rateTitle } from '../utils/generationPricing';
 import { CostLineItem, CostRate, CostSettings, SubscriptionPlan, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
 import { LockIcon } from './icons';
 import { STRIPE_PLANS } from '../config/stripe';
@@ -11,6 +11,8 @@ interface PricingScreenProps {
     onClose?: () => void;
     usageLedger?: UsageLedger;
     costSettings?: CostSettings;
+    /** The rates with the providers' prices read last (#73); shown and used here, never saved. */
+    effectiveRates?: CostRate[];
     onUpdateCostSettings?: (settings: CostSettings) => void;
     projectName?: string;
     canView?: boolean;
@@ -49,6 +51,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     onClose,
     usageLedger,
     costSettings,
+    effectiveRates,
     onUpdateCostSettings,
     projectName,
     canView = true,
@@ -67,6 +70,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     }, [onClose]);
 
     const settings = costSettings || DEFAULT_SETTINGS;
+    const rates = effectiveRates || settings.rates;
     const entries = usageLedger?.entries || [];
     const [selectedModel, setSelectedModel] = useState('');
     const [newItemLabel, setNewItemLabel] = useState('');
@@ -81,7 +85,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     const summary = useMemo(() => {
         const rateByModel = new Map<string, CostRate>();
         const rateByProvider = new Map<string, CostRate>();
-        settings.rates.forEach((rate) => {
+        rates.forEach((rate) => {
             if (rate.model) {
                 rateByModel.set(`${rate.provider}:${normalizeModelForRateLookup(rate.model)}:${rate.kind}`, rate);
             } else {
@@ -119,7 +123,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
         });
         const usageTotal = lines.reduce((sum, line) => sum + line.cost, 0);
         return { lines, usageTotal };
-    }, [entries, settings.rates]);
+    }, [entries, rates]);
 
     const extraItems = settings.extraLineItems || [];
     const extrasTotal = extraItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
@@ -128,8 +132,8 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     const canEdit = activeRole === 'director';
     const canSeeDetails = canView || canEdit;
 
-    const modelRates = settings.rates.filter((rate) => rate.model);
-    const fallbackRates = settings.rates.filter((rate) => !rate.model);
+    const modelRates = rates.filter((rate) => rate.model);
+    const fallbackRates = rates.filter((rate) => !rate.model);
 
     const observedModels = useMemo(() => {
         const map = new Map<string, { provider: UsageProvider; kind: UsageKind; unitLabel: UsageUnit }>();
@@ -162,7 +166,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
 
     const handleRateUpdate = (id: string, value: number) => {
         const nextRates = settings.rates.map((rate) =>
-            rate.id === id ? { ...rate, unitCost: fromDisplayCurrency(value) } : rate,
+            rate.id === id ? { ...rate, unitCost: fromDisplayCurrency(value), custom: true } : rate,
         );
         updateSettings({ rates: nextRates });
     };
@@ -566,10 +570,10 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
 
                         <div className="mt-6 app-card p-5">
                             <h3 className="text-sm font-semibold">Model Rates</h3>
-                            <p className="mt-1 text-xs text-gray-400">Defaults follow public pricing ranges (midpoints). Adjust to match your billing.</p>
+                            <p className="mt-1 text-xs text-gray-400">The providers' list prices, read when the app starts; hover to see the date. A rate you change here is used instead.</p>
                             <div className="mt-3 grid gap-2">
                                 {modelRates.map((rate) => (
-                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300">
+                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
                                         <div className="flex-1">
                                             <div className="font-semibold">{rate.label || rate.model || `${rate.provider} ${rate.kind}`}</div>
                                             <div className="text-[10px] text-gray-500">{rate.model || '-'} · {rate.kind}</div>
@@ -641,7 +645,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                             <p className="mt-1 text-xs text-gray-400">Used when a model has no specific rate (average defaults).</p>
                             <div className="mt-3 grid gap-2">
                                 {fallbackRates.map((rate) => (
-                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300">
+                                    <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>
                                         <div className="flex-1">
                                             <div className="font-semibold">{rate.label || `${rate.provider} ${rate.kind}`}</div>
                                             <div className="text-[10px] text-gray-500">{rate.provider} · {rate.kind}</div>

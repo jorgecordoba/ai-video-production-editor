@@ -22,6 +22,7 @@ const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
 const { registerLibrary3dIpc } = require('./library-download');
+const { registerPricePagesIpc } = require('./price-pages');
 const {
   ensureAudioMasteringEnvironment,
   probeAudioMasteringEnvironment,
@@ -619,6 +620,7 @@ registerPlaybackCacheIpc(ipcMain, {
   assertReadable: fileAccess.assertReadable,
 });
 // 3D libraries (Poly Haven, ambientCG, Sketchfab, Smithsonian): downloads with an app User-Agent, cache without a project.
+registerPricePagesIpc(ipcMain);
 registerLibrary3dIpc(ipcMain, { getPath: (name) => app.getPath(name), version: app.getVersion() });
 
 ipcMain.handle('project:exportVideo', async (event, { folderPath, project, settings }) => {

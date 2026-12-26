@@ -1,5 +1,6 @@
 import type { CostRate } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
+import { livePrice } from '../utils/providerPrices.ts';
 import { RUNWAY_AUDIO_PRICED_MODELS, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, type RunwayResolution, type RunwayVideoModel } from './runwayVideoRequest.ts';
 
 /**
@@ -12,6 +13,9 @@ import { RUNWAY_AUDIO_PRICED_MODELS, RUNWAY_VIDEO_SPECS, runwayUsageModelKey, ty
  * sends no reference video to these models.
  */
 export const RUNWAY_USD_PER_CREDIT = 0.01;
+
+/** The day the prices below were read, for the ones not read again on this start (#73). */
+const RUNWAY_VIDEO_PRICES_DATE = '2026-12-19';
 
 /**
  * Usage records for what Runway actually charged: units are credits, read from the finished
@@ -82,10 +86,30 @@ const CREDITS_PER_IMAGE: Partial<Record<RunwayVideoModel, number>> = {
 
 const label = (model: RunwayVideoModel) => RUNWAY_VIDEO_SPECS[model].label;
 
+const hasAudioPrice = (model: RunwayVideoModel, resolution: RunwayResolution, audio: boolean) =>
+  audio && RUNWAY_AUDIO_PRICED_MODELS.has(model) && RUNWAY_AUDIO_CREDITS_PER_SECOND[model]?.[resolution] !== undefined;
+/** The key the price read on start has (utils/livePrices.ts). */
+const priceKey = (model: RunwayVideoModel, resolution: RunwayResolution, audio: boolean) =>
+  `runway:${model}:${resolution}${hasAudioPrice(model, resolution, audio) ? ':audio' : ''}`;
+
+/** The list price written in the app. */
+const builtInCredits = (model: RunwayVideoModel, resolution: RunwayResolution, audio = true) =>
+  (hasAudioPrice(model, resolution, audio) ? RUNWAY_AUDIO_CREDITS_PER_SECOND[model]?.[resolution] : undefined)
+  ?? RUNWAY_CREDITS_PER_SECOND[model][resolution];
+
 /** Credits per second at this resolution, with the audio rate where audio changes the price. */
 const creditsPerSecond = (model: RunwayVideoModel, resolution: RunwayResolution, audio = true) =>
-  (audio && RUNWAY_AUDIO_PRICED_MODELS.has(model) ? RUNWAY_AUDIO_CREDITS_PER_SECOND[model]?.[resolution] : undefined)
-  ?? RUNWAY_CREDITS_PER_SECOND[model][resolution];
+  livePrice(priceKey(model, resolution, audio))?.values[0] ?? builtInCredits(model, resolution, audio);
+
+/** The provider's price for one of the Runway video cost rates, by its usage model key; null for other rates. */
+export const runwayRatePrice = (usageModel: string | undefined): { usd: number; date: string } | null => {
+  const [model, resolution, audio] = (usageModel === 'gen4.5' ? 'gen4.5:720p' : usageModel || '').split(':') as [RunwayVideoModel, RunwayResolution, string?];
+  if (!RUNWAY_CREDITS_PER_SECOND[model]?.[resolution]) return null;
+  return {
+    usd: creditsPerSecond(model, resolution, audio === 'audio')! * RUNWAY_USD_PER_CREDIT,
+    date: livePrice(priceKey(model, resolution, audio === 'audio'))?.date ?? RUNWAY_VIDEO_PRICES_DATE,
+  };
+};
 
 /** Resolutions with a listed price, in the order shown in the UI. */
 export const runwayPricedResolutions = (model: RunwayVideoModel): RunwayResolution[] =>
@@ -114,6 +138,7 @@ export const estimateRunwayVideoCost = (
       model: key,
       kind: 'video',
       unitCost: rate * RUNWAY_USD_PER_CREDIT,
+      priceDate: livePrice(priceKey(model, billedResolution, opts.audio !== false))?.date ?? RUNWAY_VIDEO_PRICES_DATE,
       unitLabel: 'second',
     },
     units,
@@ -156,7 +181,7 @@ export const runwayVideoCostRates = (withMargin: (usd: number) => number): CostR
           provider: 'runway' as const,
           model: key,
           kind: 'video' as const,
-          unitCost: withMargin(creditsPerSecond(model, resolution, audio)! * RUNWAY_USD_PER_CREDIT),
+          unitCost: withMargin(builtInCredits(model, resolution, audio)! * RUNWAY_USD_PER_CREDIT),
           unitLabel: 'second' as const,
           label: name,
         };

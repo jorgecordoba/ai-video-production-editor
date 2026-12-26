@@ -16,7 +16,23 @@
  *   credits for a square image at 1K / 2K / 4K and at most 8 / 11 / 15 for other ratios; plus 1 credit
  *   per reference image. Other ratios are priced at that upper bound here ("up to").
  */
+import { livePrice } from '../utils/providerPrices.ts';
 import { toRunwayImageUri, type RunwayImageInput } from './runwayVideoRequest.ts';
+
+/** The day the prices above were read. */
+export const RUNWAY_IMAGE_PRICES_DATE = '2026-12-15';
+
+/** Credits at 1K, 2K and 4K (Gen-4: 720p, 1080p; Seedream 5.5: 1K, 2K, each reference). Read again on each start (#73). */
+export const RUNWAY_IMAGE_CREDITS = {
+  'seedream5.5': [2, 4, 0.8],
+  'nano_banana_2.1': [4, 6, 12],
+  gemini_image3_pro: [20, 20, 40],
+  'gemini_image3.1_flash': [7, 11, 16],
+  gen4_image: [5, 8],
+  gen4_image_turbo: [2],
+} as const satisfies Record<string, readonly number[]>;
+const creditRow = (model: keyof typeof RUNWAY_IMAGE_CREDITS): readonly number[] => livePrice(`runway:${model}`)?.values ?? RUNWAY_IMAGE_CREDITS[model];
+const SIZE_INDEX = { '1K': 0, '2K': 1, '4K': 2 } as const;
 
 export const RUNWAY_IMAGE_MODEL_IDS = [
   'seedream-v55-runway',
@@ -95,7 +111,10 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
       '1K': ['1024:1024', '1152:864', '864:1152', '1424:800', '800:1424', '1248:832', '832:1248', '1568:672'],
       '2K': ['2048:2048', '2368:1776', '1776:2368', '2816:1584', '1584:2816', '2496:1664', '1664:2496', '3136:1344'],
     },
-    credits: (size, references) => ({ credits: Math.ceil((size === '1K' ? 2 : 4) + references * 0.8 - 1e-9) }),
+    credits: (size, references) => {
+      const row = creditRow('seedream5.5');
+      return { credits: Math.ceil((size === '1K' ? row[0] : row[1]) + references * row[2] - 1e-9) };
+    },
   },
   'nano-banana-21-runway': {
     apiModel: 'nano_banana_2.1',
@@ -105,7 +124,7 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
     minReferences: 0,
     maxReferences: 14,
     ratios: { '1K': ONE_K_GEMINI, '2K': TWO_K_GEMINI, '4K': FOUR_K_GEMINI },
-    credits: (size) => ({ credits: { '1K': 4, '2K': 6, '4K': 12 }[size] }),
+    credits: (size) => ({ credits: creditRow('nano_banana_2.1')[SIZE_INDEX[size]] }),
   },
   'gemini-3-pro-runway': {
     apiModel: 'gemini_image3_pro',
@@ -116,7 +135,7 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
     // 14 in the schema, but "up to nine … `subject: \"object\"`" (the default; no subject is sent).
     maxReferences: 9,
     ratios: { '1K': ONE_K_GEMINI_PRO, '2K': TWO_K_GEMINI, '4K': FOUR_K_GEMINI },
-    credits: (size) => ({ credits: size === '4K' ? 40 : 20 }),
+    credits: (size) => ({ credits: creditRow('gemini_image3_pro')[SIZE_INDEX[size]] }),
   },
   'gemini-31-flash-runway': {
     apiModel: 'gemini_image3.1_flash',
@@ -131,7 +150,7 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
       '2K': TWO_K_GEMINI,
       '4K': FOUR_K_GEMINI,
     },
-    credits: (size) => ({ credits: { '1K': 7, '2K': 11, '4K': 16 }[size] }),
+    credits: (size) => ({ credits: creditRow('gemini_image3.1_flash')[SIZE_INDEX[size]] }),
   },
   'gen4-image-runway': {
     apiModel: 'gen4_image',
@@ -142,7 +161,7 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
     maxReferences: 3,
     ratios: { '1K': GEN4_720P, '2K': GEN4_1080P },
     sizeLabel: { '1K': '720p', '2K': '1080p' },
-    credits: (size) => ({ credits: size === '1K' ? 5 : 8 }),
+    credits: (size) => ({ credits: creditRow('gen4_image')[size === '1K' ? 0 : 1] }),
   },
   'gen4-image-turbo-runway': {
     apiModel: 'gen4_image_turbo',
@@ -153,11 +172,14 @@ export const RUNWAY_IMAGE_SPECS: Record<RunwayImageModelId, RunwayImageSpec> = {
     maxReferences: 3,
     ratios: { '1K': GEN4_720P, '2K': GEN4_1080P },
     sizeLabel: { '1K': '720p', '2K': '1080p' },
-    credits: () => ({ credits: 2 }),
+    credits: () => ({ credits: creditRow('gen4_image_turbo')[0] }),
   },
   'gpt-image-26-sunburst-runway': gptImage26('gpt_image_2_6_sunburst', 'GPT Image 2.6 Sunburst (Runway)', 'GPT Image 2.6 on your Runway key, quality high: up to 16 references, up to 4K'),
   'gpt-image-26-flare-runway': gptImage26('gpt_image_2_6_flare', 'GPT Image 2.6 Flare (Runway)', 'GPT Image 2.6 on your Runway key, quality high: up to 16 references, up to 4K'),
 };
+
+/** The day this model's price was read. */
+export const runwayImagePriceDate = (model: RunwayImageModelId) => livePrice(`runway:${RUNWAY_IMAGE_SPECS[model].apiModel}`)?.date ?? RUNWAY_IMAGE_PRICES_DATE;
 
 export const isRunwayImageModel = (model: string | null | undefined): model is RunwayImageModelId =>
   Boolean(model) && (RUNWAY_IMAGE_MODEL_IDS as readonly string[]).includes(model!);

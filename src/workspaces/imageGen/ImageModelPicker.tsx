@@ -14,6 +14,8 @@ type Props<T extends ImageModelPickerOption> = {
   referenceCount: number;
   /** Short price hint per model, e.g. "~$0.04" or "local". */
   priceHint?: (id: string) => string | null;
+  /** Hover text of the price: whose it is and the day it was read. */
+  priceTitle?: (id: string) => string | undefined;
   /**
    * Groups by the provider that runs each model and hides providers that cannot run (no key), like
    * the shared ModelPicker. Without it, models are grouped by family and all are listed.
@@ -33,7 +35,7 @@ const ModelIcon: React.FC<{ option: ImageModelPickerOption; size: 'sm' | 'md' }>
 };
 
 /** Searchable, grouped model picker for the Images page. */
-export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, hostGroup }: Props<T>) {
+export function ImageModelPicker<T extends ImageModelPickerOption>({ options, value, onChange, referenceLimits, referenceCount, priceHint, priceTitle, hostGroup }: Props<T>) {
   const [open, setOpen] = useState(false);
   useModelTogglesVersion(); // re-render when Settings → Models changes
   const [query, setQuery] = useState('');
@@ -185,7 +187,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-sm font-medium">{option.label}</span>
                           {referenceBadge(option.id)}
-                          {price && <span className="text-[10px] text-gray-500">{price}</span>}
+                          {price && <span className="text-[10px] text-gray-500" title={priceTitle?.(option.id)}>{price}</span>}
                           {isSelected && <span className="text-[10px] text-indigo-300">✓</span>}
                         </div>
                         {option.goodFor && <div className="text-[11px] text-gray-400 leading-snug line-clamp-2">{option.goodFor}</div>}

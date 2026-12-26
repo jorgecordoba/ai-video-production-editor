@@ -1,4 +1,6 @@
 import type { CostRate, UsageKind, UsageProvider, UsageUnit } from '../types';
+import { priceUpdatedText, ratePrice } from './providerPrices.ts';
+import { runwayRatePrice } from '../services/runwayVideoPricing.ts';
 
 /**
  * Upstream: 1.02, a 2% margin of its hosted version with managed keys. This fork charges nothing on
@@ -17,7 +19,7 @@ export const withoutUpstreamMargin = (rates: CostRate[], defaults: CostRate[]): 
   const byId = new Map(defaults.map((rate) => [rate.id, rate]));
   return rates.map((rate) => {
     const fallback = byId.get(rate.id);
-    if (!fallback || rate.unitCost === fallback.unitCost) return rate;
+    if (!fallback || rate.custom || rate.unitCost === fallback.unitCost) return rate;
     const upstreamDefault = Number((fallback.unitCost * UPSTREAM_MARGIN_MULTIPLIER).toFixed(6));
     return Math.abs(rate.unitCost - upstreamDefault) < 1e-9 ? { ...rate, unitCost: fallback.unitCost } : rate;
   });
@@ -33,6 +35,29 @@ export const mergeSavedCostRates = (saved: CostRate[], defaults: CostRate[]): Co
     rate.model && RETIRED_MODEL_IDS[rate.model] ? { ...rate, model: RETIRED_MODEL_IDS[rate.model] } : rate);
   const savedIds = new Set(saved.map((rate) => rate.id));
   return [...kept, ...defaults.filter((rate) => !savedIds.has(rate.id))];
+};
+
+/**
+ * The rates to calculate with (#73): a rate the user never changed gets the provider's price read
+ * last, with its date; one the user typed stays as it is. The result is not saved.
+ */
+export const withProviderPrices = (rates: CostRate[], defaults: CostRate[]): CostRate[] => {
+  const byId = new Map(defaults.map((rate) => [rate.id, rate]));
+  return rates.map((rate) => {
+    const fallback = byId.get(rate.id);
+    if (!fallback || rate.custom || Math.abs(rate.unitCost - fallback.unitCost) > 1e-9) return { ...rate, priceDate: 'user' };
+    const price = rate.provider === 'runway' && rate.kind === 'video' ? runwayRatePrice(rate.model) : ratePrice(rate.id);
+    return price ? { ...rate, unitCost: price.usd, priceDate: price.date } : rate;
+  });
+};
+
+/** Hover text of a price calculated with this rate. */
+export const rateTitle = (rate: Pick<CostRate, 'priceDate'> | null | undefined): string | undefined => {
+  if (!rate) return undefined;
+  if (rate.priceDate === 'user') return 'Rate saved in this project (Usage & Cost), used instead of the provider\'s price';
+  return rate.priceDate
+    ? `${priceUpdatedText(rate.priceDate)} from the provider's list price. The provider bills the final amount.`
+    : 'Estimate kept in the app: its price is not read from the provider\'s page';
 };
 
 const roundUsd = (value: number): number => {

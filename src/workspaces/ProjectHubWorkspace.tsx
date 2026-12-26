@@ -27,8 +27,11 @@ import { PromptRefiner, VideoPromptHints } from '../components/filming/PromptRef
 import { VideoModelPicker } from '../components/filming/VideoModelPicker';
 import { ModelPicker } from '../components/ModelPicker';
 import { HostGroupedSelect } from '../components/HostGroupedSelect';
-import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate } from '../utils/imageModelHosts';
+import { AUTO_IMAGE_FALLBACKS, autoImageModelPool, groupImageModelsByHost, imageModelBlockReason, isAutoImageCandidate, resolveImageModelHost } from '../utils/imageModelHosts';
 import { liveImageModelEnv, liveVideoHostEnv } from '../services/modelAvailability';
+import { imagePrice, imagePriceTitle } from '../utils/imagePrices';
+import { priceUpdatedText } from '../utils/providerPrices';
+import { usePricesVersion } from '../hooks/usePricesVersion';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
 import { establishingShotOf, nextInScreenOrder, previousInScreenOrder, screenOrder, shotsBeforeInScreenOrder } from '../utils/shotOrder';
 import { characterAngleViews, viewText } from '../utils/characterAngleViews';
@@ -110,7 +113,7 @@ import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, g
 import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
-import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniImagesText, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniImagesText, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniPriceDate, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { useScriptWriter } from '../hooks/useScriptWriter';
 import { ScriptWriterProviderSelect, ScriptWriterStatus } from '../components/ScriptWriterControls';
 import {
@@ -988,7 +991,7 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'Picks Nano Banana / GPT Image 2 for people, Krea 2 for creatures and stylised art, Seedream 5 Pro for environments, Ideogram for typography', badge: '✨ Auto' },
     { id: 'imagen', label: 'Imagen 4', provider: 'Google', icon: logoGemini, goodFor: 'Cinematic quality and stylized artistic renders' },
     { id: 'gemini-pro', label: 'Gemini 3 Pro', provider: 'Google', icon: logoGemini, goodFor: 'Prompt adherence and complex reasoning' },
-    { id: 'nano-3', label: 'Nano Banana 3', provider: 'Google', icon: logoNanabanana, goodFor: 'Newest Nano Banana: up to 14 references, up to 4K; needs a paid Gemini key (from $0.034 per 1K image)', badge: '🆕 New' },
+    { id: 'nano-3', label: 'Nano Banana 3', provider: 'Google', icon: logoNanabanana, goodFor: 'Newest Nano Banana: up to 14 references, up to 4K; needs a paid Gemini key', badge: '🆕 New' },
     { id: 'nano-21', label: 'Nano Banana 2.1', provider: 'Google', icon: logoNanabanana, goodFor: 'Newest Nano Banana: conversational editing, up to 14 references, up to 4K', badge: '🆕 New' },
     { id: 'nano', label: 'Nano Banana 2', provider: 'Banana', icon: logoNanabanana, goodFor: 'Speed, photorealism and detailed context', badge: '⭐ Recommended' },
     { id: 'wan-2.7-image-pro', label: 'WAN 2.7 Image Pro', provider: 'Replicate', icon: logoBytedance, goodFor: '4K-capable generation and multi-image editing in one model' },
@@ -1036,7 +1039,7 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'machgen-flux2-dev', label: 'FLUX.2 dev (MachGen)', provider: 'MachGen', goodFor: 'Open-weights FLUX.2 on your MachGen key; edits from up to 4 concept refs' },
     { id: 'machgen-hidream-o1', label: 'HiDream O1 (MachGen)', provider: 'MachGen', goodFor: 'Open-weights HiDream O1 on your MachGen key; text-to-image only' },
     // Runway's text_to_image models on the Runway key (#34); prices from Runway's list.
-    ...RUNWAY_IMAGE_MODEL_IDS.map((id) => ({ id, label: RUNWAY_IMAGE_SPECS[id].label, provider: 'Runway', goodFor: `${RUNWAY_IMAGE_SPECS[id].goodFor} (${estimateRunwayImageCost(id, '1K', '16:9', 0).label.replace(/^up to /, 'up to ')} per 1K image)` })),
+    ...RUNWAY_IMAGE_MODEL_IDS.map((id) => ({ id, label: RUNWAY_IMAGE_SPECS[id].label, provider: 'Runway', goodFor: RUNWAY_IMAGE_SPECS[id].goodFor })),
 ];
 registerModelList('Concept & Storyboard', 'image', REFERENCE_MODEL_OPTIONS); // Settings → Models lists it
 
@@ -4687,7 +4690,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
     const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
-    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
     // Reviews open one at a time (a second Film click waits for the first panel), each with its own
     // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
     // also before the panel opened, cancels it so the shot is not left locked.
@@ -4723,21 +4726,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         { approved: false },
         () => setFilmingReview(null),
     );
-    const askFilmingBatchReview = (summary: { headline: string; cost: string; lines: string[]; note?: string; warnings?: string[] }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
+    const askFilmingBatchReview = (summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
         (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle, variant }),
         false,
         () => setFilmingBatchReview(null),
     );
-    /** Credits per take for Runway models (the only ones with a price table in Filming). */
-    const filmingTakeCredits = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): number | null => {
+    usePricesVersion(); // prices read after the start are shown at once (#73)
+    /** Cost per take for Runway models (the only ones with a price table in Filming). */
+    const filmingRunwayEstimate = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean) => {
         if (!isRunwayVideoModel(model)) return null;
-        const estimate = estimateRunwayCost(model as RunwayVideoModelId, {
+        return estimateRunwayCost(model as RunwayVideoModelId, {
             resolution: filming.runwayResolution,
             draft: filming.runwayDraft,
             audio: !burst && filming.runwayAudio !== false,
         } as Parameters<typeof estimateRunwayCost>[1], seconds, imageCount);
-        return estimate?.credits ?? null;
     };
+    const filmingTakeCredits = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): number | null =>
+        filmingRunwayEstimate(model, filming, seconds, imageCount, burst)?.credits ?? null;
     const filmingCostLabel = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean): string | null => {
         if (model === GEMINI_OMNI_FLASH_MODEL) {
             const resolution = geminiOmniResolutionOrDefault(filming.geminiOmniResolution);
@@ -4745,6 +4750,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
         const credits = filmingTakeCredits(model, filming, seconds, imageCount, burst);
         return credits === null ? null : `about ${credits} Runway credits (~US$ ${(credits * 0.01).toFixed(2)})`;
+    };
+    /** Hover text of a filming price: whose it is and the day it was read (#73). */
+    const filmingPriceTitle = (model: string, filming: FilmingModelSettings, burst: boolean): string | undefined => {
+        if (model === GEMINI_OMNI_FLASH_MODEL) return `Google's list price. ${priceUpdatedText(geminiOmniPriceDate(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)))}. Google bills the final amount.`;
+        const estimate = filmingRunwayEstimate(model, filming, 5, 0, burst);
+        return estimate?.rate.priceDate ? `Runway's list price. ${priceUpdatedText(estimate.rate.priceDate)}. Runway reports the final charge.` : undefined;
     };
     const [geminiContextShotId, setGeminiContextShotId] = useState<number | null>(null);
     const [geminiFilmingContextShotId, setGeminiFilmingContextShotId] = useState<number | null>(null);
@@ -5564,6 +5575,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
     const useFalMultiAngle = referenceImageModel === 'qwen-multiangle-fal';
     const referenceModelLabel = REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel;
+    /** What one image costs with these settings, on the host that will run it (#39). */
+    const projectImagePrice = (model: string, aspectRatio: AspectRatioOption, images: number) => imagePrice(model, {
+        imageSize,
+        aspectRatio,
+        images,
+        host: resolveImageModelHost(model, liveImageModelEnv()).host,
+        lora: Boolean(referenceLoraUrl.trim()),
+    });
     const isReferenceModelMultiAngleMode = useCallback((model: ReferenceImageModel) => (
         model === 'qwen-multiangle' || model === 'qwen-multiangle-fal'
     ), []);
@@ -9638,6 +9657,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const approved = await askFilmingBatchReview(conceptBatchSummary(
                 pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: !ref.prompt })),
                 referenceModelLabel,
+                // These cards have no image yet: only the moodboard goes along.
+                projectImagePrice(referenceImageModel, referenceAspectRatio, conceptSentInputs(referenceImageModel, undefined, moodboardItems.map((item) => item.url), {
+                    runwayMax: isRunwayImageModel(referenceImageModel) ? RUNWAY_IMAGE_SPECS[referenceImageModel].maxReferences : null,
+                }).length),
             ), 'image');
             if (!approved || !sameProject()) return { generatedCount: 0, error: 'Cancelled.' };
         }
@@ -9997,7 +10020,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     ...moodUrls.map((url, index) => ({ url, kind: 'reference' as const, label: `Moodboard ${index + 1}`, purpose: 'Style', source: 'Moodboard' })),
                 ];
                 const outputFor = (list: readonly string[]) => `${referenceAspectRatio} · ${storyboardOutputSize(model, imageSize, sentFor(list).length > 0, referenceAspectRatio)} · 1 image`;
-                const runwayCost = (list: readonly string[]) => (isRunwayImageModel(model) ? estimateRunwayImageCost(model, imageSize, referenceAspectRatio, sentFor(list).length).label : null);
+                const priceFor = (list: readonly string[]) => projectImagePrice(model, referenceAspectRatio, sentFor(list).length);
                 const request: FilmingReviewRequest = {
                     variant: 'image',
                     subject: options?.subjectLabel || `${reference.type} · ${reference.name || 'Untitled'}`,
@@ -10016,8 +10039,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     motionReferences: [],
                     boundElements: [],
                     extraPasses: 0,
-                    costPerTake: runwayCost(excluded),
-                    costFor: isRunwayImageModel(model) ? (list) => runwayCost(list) : undefined,
+                    costPerTake: priceFor(excluded)?.label ?? null,
+                    costFor: (list) => priceFor(list)?.label ?? null,
+                    costTitle: imagePriceTitle(priceFor(excluded)),
                     problemFor: (list, typed) => inputProblem(list) || (isRunwayImageModel(model)
                         ? runwayImageRequestProblem({ model: model as RunwayImageModelId, prompt: typed, referenceCount: sentFor(list).length })
                         : null),
@@ -13054,6 +13078,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (opts.review && !opts.carried && !skipImageReview) {
                 const plan = planFor([]);
                 const images: FilmingReviewImage[] = [...compositionItems, ...reviewReferences];
+                const priceFor = (excluded: readonly string[]) => projectImagePrice(pinnedModel, effectiveAspectRatio, planFor(excluded).sent.length);
                 const suggestedCount = reviewReferences.filter((image) => /suggested by Gemini/.test(image.source || '')).length;
                 const request: FilmingReviewRequest = {
                     variant: 'image',
@@ -13071,13 +13096,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     motionReferences: [],
                     boundElements: [],
                     extraPasses: selfRefineAvailable ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
-                    // Runway's list price (#34): per image, plus what its references add.
-                    costPerTake: isRunwayImageModel(pinnedModel) ? estimateRunwayImageCost(pinnedModel, imageSize, effectiveAspectRatio, plan.sent.length).label : null,
+                    // The provider's list price (#34, #39): per image, plus what its references add.
+                    costPerTake: priceFor([])?.label ?? null,
+                    costTitle: imagePriceTitle(priceFor([])),
                     // What Runway would refuse (too long, no reference for Gen-4 Turbo) stops here (#34).
                     problemFor: isRunwayImageModel(pinnedModel)
                         ? (excluded, text) => runwayImageRequestProblem({ model: pinnedModel as RunwayImageModelId, prompt: text, referenceCount: planFor(excluded).sent.length })
                         : undefined,
-                    costFor: isRunwayImageModel(pinnedModel) ? (excluded) => estimateRunwayImageCost(pinnedModel as RunwayImageModelId, imageSize, effectiveAspectRatio, planFor(excluded).sent.length).label : undefined,
+                    costFor: (excluded) => priceFor(excluded)?.label ?? null,
                     notes: [
                         plan.limitNote || '',
                         // Fixed text the app adds between the images (generateImageWithReferences).
@@ -13681,7 +13707,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 shotsToGenerate.map((shot) => ({
                     shotLabel: `Shot ${formatShotLabel(shot)}`,
                     modelLabel,
-                    price: isRunwayImageModel(referenceImageModel) ? estimateRunwayImageCost(referenceImageModel, imageSize, referenceAspectRatio, 0).label : undefined,
+                    price: projectImagePrice(referenceImageModel, referenceAspectRatio, 0),
                 })),
                 selfRefine ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
                 useGeminiContextMemory && isGeminiEmbedding2Configured(),
@@ -14990,6 +15016,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     boundElements: [],
                     extraPasses: shouldAutoRefineFilmingContinuity ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
                     costPerTake: filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages), Boolean(burstPrompt)),
+                    costTitle: filmingPriceTitle(activeForReview, filming, Boolean(burstPrompt)),
                     costFor: (excludedUrls) => filmingCostLabel(activeForReview, filming, secondsFor(activeForReview), runwayImageCount(reviewImages.filter((image) => image.kind !== 'reference' || !excludedUrls.includes(image.url))), Boolean(burstPrompt)),
                     notes: [
                         ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
@@ -16141,6 +16168,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
                     durationSeconds: seconds,
                     credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
+                    priceTitle: filmingPriceTitle(model, filming, burst),
                     usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
                     references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
                 };
@@ -16152,6 +16180,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
             const summary = {
                 ...filmingBatchSummary(lines, extraPasses),
+                costTitle: [...new Set(lines.map((line) => line.priceTitle).filter(Boolean))].join('\n') || undefined,
                 warnings: omniWarnings,
                 note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
             };
@@ -19207,6 +19236,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             />
                                             {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                                                 <select
+                                                    title={imagePriceTitle(projectImagePrice(referenceImageModel, referenceAspectRatio, 0))}
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
                                                     className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
@@ -20694,6 +20724,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700 mr-2">
                                             {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                                                 <select
+                                                    title={imagePriceTitle(projectImagePrice(referenceImageModel, referenceAspectRatio, 0))}
                                                     value={imageSize}
                                                     onChange={(e) => setImageSize(e.target.value as any)}
                                                     className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"

@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { imagePrice } from './imagePrices.ts';
 import { conceptBatchSummary, conceptInputProblem, conceptSentInputs } from './conceptImageInputs.ts';
 
 const mood = ['m1', 'm2', 'm3', 'm4', 'm5'];
@@ -36,6 +37,14 @@ test('Generate All summary: one line per reference, and says which prompts the A
   assert.match(summary.headline, /^2 concept images will be generated with Nano Banana 3/);
   assert.match(summary.cost, /1 reference has no prompt yet/);
   assert.deepEqual(summary.lines, ['character · Marta · prompt written with AI', 'prop · Untitled']);
+});
+
+test('Generate All summary: the price per image and the total, or that there is none (#39)', () => {
+  const items = [{ type: 'prop', name: 'A', needsPrompt: false }, { type: 'prop', name: 'B', needsPrompt: false }];
+  const priced = conceptBatchSummary(items, 'Nano Banana 3', imagePrice('nano-3', { imageSize: '2K', aspectRatio: '1:1', images: 2 }));
+  assert.equal(priced.cost, 'Cost per image: $0.0504; $0.10 in all.');
+  assert.match(priced.costTitle || '', /Price updated on/);
+  assert.match(conceptBatchSummary(items, 'Imagen 4', null).cost, /no price for this model/);
 });
 
 // Neon review: the services cut these lists, and some models refuse instead of cutting.

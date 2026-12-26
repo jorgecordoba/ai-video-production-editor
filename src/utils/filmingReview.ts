@@ -56,6 +56,8 @@ export type FilmingReviewRequest = {
   extraPasses: number;
   /** Price of one take, when the app knows it ("12 Runway credits (≈ $0.12)"). */
   costPerTake: string | null;
+  /** Hover text of the cost: whose price it is and the day it was read (#39). */
+  costTitle?: string;
   /** The price with some references unticked (Runway models that bill per image). */
   costFor?: (excludedUrls: string[]) => string | null;
   notes: string[];

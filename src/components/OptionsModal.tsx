@@ -32,6 +32,8 @@ export type PricingResult = {
     units?: number;
     unitLabel?: string;
     detail?: string;
+    /** Hover text: whose price and the day it was read (#73). */
+    title?: string;
     provider?: UsageProvider;
     kind?: UsageKind;
     model?: string;
@@ -236,7 +238,7 @@ const OptionsModal: React.FC<OptionsModalProps> = ({ isOpen, config, onClose, on
                         </div>
                     )}
                     {pricing && (
-                        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100">
+                        <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100" title={pricing.title}>
                             <div className="flex items-center justify-between text-[10px] uppercase tracking-wide">
                                 <span>{config.pricing?.label || 'Estimated Cost'}</span>
                                 <span>{pricing.mode === 'byok' ? 'BYOK' : pricing.mode === 'hosted' ? 'Hosted' : 'Mixed'}</span>

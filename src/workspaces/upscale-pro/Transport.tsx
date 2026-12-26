@@ -12,6 +12,7 @@ type Props = {
   previewSpan: Range | null;
   canPreview: boolean;
   previewHint: string | null;
+  previewHintTitle?: string;
   onTime: (time: number) => void;
   onPlaying: (playing: boolean) => void;
   onIo: (range: Range) => void;
@@ -27,7 +28,7 @@ const PREVIEW_LENGTHS = [
 ];
 
 const Transport: React.FC<Props> = ({
-  input, time, playing, io, previewLength, previewSpan, canPreview, previewHint,
+  input, time, playing, io, previewLength, previewSpan, canPreview, previewHint, previewHintTitle,
   onTime, onPlaying, onIo, onPreviewLength, onRenderPreview,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -102,7 +103,7 @@ const Transport: React.FC<Props> = ({
             {PREVIEW_LENGTHS.map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}
           </select>
         )}
-        {previewHint && <span className="ups-faint" data-automation-id="upscale-preview-hint">{previewHint}</span>}
+        {previewHint && <span className="ups-faint" data-automation-id="upscale-preview-hint" title={previewHintTitle}>{previewHint}</span>}
         <button type="button" className="ups-btn" disabled={!canPreview} onClick={onRenderPreview} data-automation-id="upscale-render-preview">
           <Sparkles /> Render preview
         </button>
