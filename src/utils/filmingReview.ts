@@ -71,6 +71,23 @@ export type FilmingReviewRequest = {
   editNote?: string;
   /** The same line once the user has edited the text. */
   editedNote?: string;
+  /** Why the text cannot be edited here; it is then shown read-only (#38). */
+  lockedText?: string;
+  /** The window opens after a wait: Cancel has the focus, so a key typed elsewhere does not pay (#38). */
+  focusCancel?: boolean;
+};
+
+/** One confirmation for several renders ("Film all", "Generate all"). */
+export type FilmingBatchSummary = {
+  headline: string;
+  cost: string;
+  costTitle?: string;
+  lines: string[];
+  /** The text each line sends, in the same order (#38). */
+  texts?: string[];
+  note?: string;
+  warnings?: string[];
+  focusCancel?: boolean;
 };
 
 export type FilmingReviewDecision =

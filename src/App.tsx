@@ -3724,6 +3724,11 @@ function App() {
             isCurrent,
             getLiveShots: () => (isCurrent() ? liveShotsRef.current : null),
             getScriptScenes: () => (isCurrent() ? scriptScenesRef.current : []),
+            /** A result for a project that is no longer open is not written into this one (copies share ids, #38). */
+            setReferences: ((value) => {
+                if (isCurrent()) setReferences(value);
+                else console.warn('[project] a reference change for a project that is no longer open was not added here');
+            }) as React.Dispatch<React.SetStateAction<ReferenceItem[]>>,
             setShotPrompts: ((value) => (isCurrent() ? setShotPrompts(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsWithoutHistory: ((value) => (isCurrent() ? setShotPromptsWithoutHistory(value) : lateShots(value))) as React.Dispatch<React.SetStateAction<ShotPrompt[]>>,
             setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
@@ -3747,7 +3752,7 @@ function App() {
                 else console.warn(`[project] "${item.name}" was made for a project that is no longer open, so it was not added here`);
             },
         };
-    }, [projectSession, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems, setMediaItemsInWholeHistory]);
+    }, [projectSession, setReferences, setShotPrompts, setShotPromptsWithoutHistory, setShotPromptsInWholeHistory, setMediaItems, setMediaItemsInWholeHistory]);
     videoTaskWritersRef.current.set(projectSession, sessionWriters.setVideoRunwayPendingTasks);
     /** Library → shot (#50): the shots are one undo step; what it replaced stays archived. */
     const restoreLibraryItem = (itemId: string, target: number | 'new'): string => {
@@ -9459,7 +9464,7 @@ function App() {
                         mediaItems={mediaItems}
                         setMediaItems={setMediaItems}
                         references={references}
-                        setReferences={setReferences}
+                        setReferences={sessionWriters.setReferences}
                         recentProjects={recentProjects}
                         onOpenRecentProject={handleOpenRecentProject}
                         onOpenProjectPicker={() => { void openProjectSafely(); }}

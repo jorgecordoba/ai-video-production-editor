@@ -63,7 +63,7 @@ export const conceptSentInputs = (
 
 /** Why the model would refuse these images, or null (shown in the review; Generate is disabled). */
 export const conceptInputProblem = (model: ConceptInputModel, sent: readonly string[]): string | null => {
-  if (NEEDS_AN_IMAGE.has(model) && sent.length === 0) return 'This model needs at least one image: tick the previous version or a moodboard image, or pick another model.';
+  if (NEEDS_AN_IMAGE.has(model) && sent.length === 0) return 'This model needs at least one image: tick one, or pick another model.';
   if (GEMINI_MODELS.has(model) && sent.length > GEMINI_MAX) return `This model takes up to ${GEMINI_MAX} images: untick ${sent.length - GEMINI_MAX}.`;
   return null;
 };

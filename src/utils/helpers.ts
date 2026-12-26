@@ -86,7 +86,10 @@ export const encode = (bytes: Uint8Array): string => {
 
 export const getBase64FromUrl = async (url: string): Promise<{ base64: string; mimeType: string; }> => {
   const response = await fetch(url);
+  // An error page is not an image: it would be sent to the model.
+  if (response.status >= 400) throw new Error(`The image could not be loaded (HTTP ${response.status}).`);
   const blob = await response.blob();
+  if (blob.type.startsWith('text/html')) throw new Error('The image could not be loaded: its address returned a web page.');
   // Use the existing fileToBase64 helper
   const base64 = await fileToBase64(new File([blob], "reference", { type: blob.type }));
   return { base64, mimeType: blob.type };

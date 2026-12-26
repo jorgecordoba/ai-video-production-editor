@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { FilmingReviewDecision, FilmingReviewRequest, FilmingTakeRecord } from '../../utils/filmingReview';
+import type { FilmingBatchSummary, FilmingReviewDecision, FilmingReviewRequest, FilmingTakeRecord } from '../../utils/filmingReview';
 
 const LABEL = 'text-[10px] uppercase tracking-wider text-gray-500';
 
@@ -30,13 +30,26 @@ const trapTab = (event: React.KeyboardEvent<HTMLDivElement>) => {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 };
 
+/** For half a second after the window opens, Enter and Space do nothing: they were meant for what was there before. */
+const useKeyShield = () => {
+  const openedAt = useRef(performance.now());
+  return (event: React.KeyboardEvent) => {
+    if ((event.key === 'Enter' || event.key === ' ') && (event.repeat || performance.now() - openedAt.current < 500) && !(event.target instanceof HTMLTextAreaElement)) event.preventDefault();
+  };
+};
+
+const ShellFrame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
+  const shield = useKeyShield();
+  return <div role="dialog" aria-modal="true" aria-label={title} onKeyDownCapture={shield} onKeyDown={trapTab} className="flex max-h-[90vh] w-[min(92vw,860px)] flex-col rounded-lg border border-gray-700 bg-gray-900 shadow-2xl">{children}</div>;
+};
+
 const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode; footer: React.ReactNode }> = ({ title, testId, children, footer }) => createPortal(
   <div className="fixed inset-0 z-[220] flex items-center justify-center bg-black/70 p-4" data-testid={testId}>
-    <div role="dialog" aria-modal="true" aria-label={title} onKeyDown={trapTab} className="flex max-h-[90vh] w-[min(92vw,860px)] flex-col rounded-lg border border-gray-700 bg-gray-900 shadow-2xl">
+    <ShellFrame title={title}>
       <div className="border-b border-gray-700 px-4 py-2 text-sm font-semibold text-white">{title}</div>
       <div className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-xs text-gray-200">{children}</div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-gray-700 px-4 py-2">{footer}</div>
-    </div>
+    </ShellFrame>
   </div>,
   document.body,
 );
@@ -61,7 +74,7 @@ export const FilmingReviewPanel: React.FC<{
   const problem = !empty && request.problemFor ? request.problemFor(excluded, prompt) : null;
   const warning = request.warningFor?.(prompt) || null;
   // With a warning, Enter must not pay: Cancel has the focus.
-  useEffect(() => { (warning ? cancelButton : filmButton).current?.focus(); }, []);
+  useEffect(() => { (warning || request.focusCancel ? cancelButton : filmButton).current?.focus(); }, []);
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
@@ -107,10 +120,12 @@ export const FilmingReviewPanel: React.FC<{
           {edited && <button type="button" className="text-[10px] font-semibold text-indigo-300 hover:text-indigo-200" onClick={() => setPrompt(null)}>Undo my edits</button>}
         </div>
         <textarea className="w-full rounded border border-gray-700 bg-gray-950 p-2 font-mono text-[11px] text-gray-100 focus:border-indigo-500" rows={8}
-          value={prompt} data-testid="filming-review.prompt" onChange={(event) => setPrompt(event.target.value)} />
+          readOnly={Boolean(request.lockedText)} value={prompt} data-testid="filming-review.prompt" onChange={(event) => setPrompt(event.target.value)} />
         <div className="text-[10px] text-gray-500">
           {empty
             ? 'The text is empty. Type a prompt or undo your edits.'
+            : request.lockedText
+            ? request.lockedText
             : edited && request.editedNote
             ? request.editedNote
             : edited
@@ -194,7 +209,7 @@ export const FilmingReviewPanel: React.FC<{
 
 /** "Film all": one confirmation for the whole batch. */
 export const FilmingBatchReviewPanel: React.FC<{
-  summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] };
+  summary: FilmingBatchSummary;
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
@@ -207,8 +222,8 @@ export const FilmingBatchReviewPanel: React.FC<{
       testId={isImage ? 'image-batch-review' : 'filming-batch-review'}
       footer={(
         <>
-          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={Boolean(summary.warnings?.length)}>Cancel</button>
-          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!summary.warnings?.length}>{isImage ? 'Generate all' : 'Film all'}</button>
+          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={Boolean(summary.warnings?.length || summary.focusCancel)}>Cancel</button>
+          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!summary.warnings?.length && !summary.focusCancel}>{isImage ? 'Generate all' : 'Film all'}</button>
         </>
       )}
     >
@@ -216,7 +231,17 @@ export const FilmingBatchReviewPanel: React.FC<{
       {summary.warnings?.map((warning) => <div key={warning} role="alert" className="rounded border border-amber-400/60 p-2 text-xs font-semibold text-amber-300" data-testid="filming-batch-review.warning">{warning}</div>)}
       <div className="text-[11px] text-gray-300" data-testid="filming-batch-review.cost" title={summary.costTitle}>{summary.cost}</div>
       <ul className="space-y-0.5 font-mono text-[11px] text-gray-300">
-        {summary.lines.map((line, index) => <li key={`${index}-${line}`}>{line}</li>)}
+        {summary.lines.map((line, index) => (
+          <li key={`${index}-${line}`}>
+            {line}
+            {summary.texts?.[index] && (
+              <details data-testid="filming-batch-review.text">
+                <summary className="cursor-pointer text-[10px] text-indigo-300">Text sent</summary>
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded bg-gray-950 p-2 text-[10px]">{summary.texts[index]}</pre>
+              </details>
+            )}
+          </li>
+        ))}
       </ul>
       <div className="text-[10px] text-gray-500">{summary.note ? summary.note : isImage
         ? 'Each shot uses the storyboard model and its composed prompt, with the suggested references applied. Generate a single shot to review and change what it sends.'

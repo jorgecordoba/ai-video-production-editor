@@ -442,7 +442,8 @@ const disconnect = async () => {
 const DEFAULT_PARAMS = '--v 8.2 --style raw';
 
 // Everything Midjourney accepts after "--". Anything else typed into the params field is dropped, not sent.
-const KNOWN_FLAGS = new Set(['ar', 'aspect', 'v', 'version', 'style', 's', 'stylize', 'c', 'chaos', 'w', 'weird', 'q', 'quality', 'seed', 'stop', 'tile', 'no', 'niji', 'sref', 'sw', 'sv', 'cref', 'cw', 'oref', 'ow', 'iw', 'p', 'personalize', 'raw', 'exp', 'draft', 'fast', 'relax', 'turbo', 'video', 'motion', 'r', 'repeat', 'hd']);
+// --repeat is left out on purpose: a project's saved parameters must not multiply paid jobs (#38).
+const KNOWN_FLAGS = new Set(['ar', 'aspect', 'v', 'version', 'style', 's', 'stylize', 'c', 'chaos', 'w', 'weird', 'q', 'quality', 'seed', 'stop', 'tile', 'no', 'niji', 'sref', 'sw', 'sv', 'cref', 'cw', 'oref', 'ow', 'iw', 'p', 'personalize', 'raw', 'exp', 'draft', 'fast', 'relax', 'turbo', 'video', 'motion', 'hd']);
 const sanitizeParams = (text) => {
   const tokens = String(text || '').trim().split(/\s+(?=--)/).filter(Boolean);
   const kept = [];
@@ -456,7 +457,7 @@ const sanitizeParams = (text) => {
 };
 
 // How many words each flag takes; 'many' runs until the next flag. Extra words are description, not a value.
-const FLAG_ARITY = { ar: 1, aspect: 1, v: 1, version: 1, style: 1, s: 1, stylize: 1, c: 1, chaos: 1, w: 1, weird: 1, q: 1, quality: 1, seed: 1, stop: 1, iw: 1, sw: 1, sv: 1, cw: 1, ow: 1, p: 1, personalize: 1, r: 1, repeat: 1, motion: 1, exp: 1, niji: 1, sref: 'many', cref: 'many', oref: 'many', no: 'many', raw: 0, tile: 0, draft: 0, fast: 0, relax: 0, turbo: 0, hd: 0, video: 0 };
+const FLAG_ARITY = { ar: 1, aspect: 1, v: 1, version: 1, style: 1, s: 1, stylize: 1, c: 1, chaos: 1, w: 1, weird: 1, q: 1, quality: 1, seed: 1, stop: 1, iw: 1, sw: 1, sv: 1, cw: 1, ow: 1, p: 1, personalize: 1, motion: 1, exp: 1, niji: 1, sref: 'many', cref: 'many', oref: 'many', no: 'many', raw: 0, tile: 0, draft: 0, fast: 0, relax: 0, turbo: 0, hd: 0, video: 0 };
 const OPTIONAL_VALUE_FLAGS = new Set(['p', 'personalize', 'niji']);
 
 /**
@@ -476,6 +477,7 @@ const normalizePromptParams = (text) => {
     const flag = match[1].toLowerCase();
     const words = match[2].trim().split(/\s+/).filter(Boolean);
     const arity = FLAG_ARITY[flag];
+    if (flag === 'r' || flag === 'repeat') { body.push(words.slice(1).join(' ')); continue; } // one job per approved image (#38)
     if (arity === undefined) { console.warn('[jeff] dropping unknown flag', flag); body.push(words.join(' ')); continue; }
     if (arity === 'many') { flags.set(flag, words.join(' ').replace(/[,;.]+$/, '')); continue; }
     let take = arity;
@@ -506,7 +508,10 @@ const buildPrompt = ({ prompt, aspectRatio, characterRefUrls, styleRefUrls, imag
     const flag = token.slice(2).split(/\s+/)[0];
     if (flag && !new RegExp(`--${flag}(\\s|$)`).test(everything)) params.push(token);
   }
-  return normalizePromptParams(`${parts.join(' ')} ${params.join(' ')}`);
+  // {a, b} makes Midjourney run one job per option, in the parameters too: sent as plain text (#38).
+  // A long dash before a word is read as "--", so "—repeat 4" is caught too.
+  const onePrompt = (text) => normalizePromptParams(text.replace(/\{/g, '(').replace(/\}/g, ')').replace(/(^|\s)[\u2013\u2014](?=[a-z])/gi, '$1--'));
+  return onePrompt(`${parts.join(' ')} ${params.join(' ')}`);
 };
 
 let fileGuard = null;
@@ -1016,4 +1021,4 @@ const dispose = () => {
 };
 
 module.exports = {
-  setFileGuard, status, connect, disconnect, generate, cancel, setOptions, listJobs, toggleWindow, onEvent, dispose };
+  buildPrompt, setFileGuard, status, connect, disconnect, generate, cancel, setOptions, listJobs, toggleWindow, onEvent, dispose };

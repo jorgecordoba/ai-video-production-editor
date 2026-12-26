@@ -181,7 +181,7 @@ import ShotFrameActions from '../components/storyboard/ShotFrameActions';
 import RowLimitedGrid from '../components/filming/RowLimitedGrid';
 import { runFilmingAttempts } from '../utils/filmingAttempts';
 import { runwayInputImageCount, type RunwayImageMode } from '../services/runwayVideoRequest';
-import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary, filmingTakeRecord, reviewPromptOverride, takeRecordFor, withTakeRecords, withoutExcluded, type FilmingReviewDecision, type FilmingReviewImage, type FilmingReviewRequest, type FilmingTakeRecord } from '../utils/filmingReview';
+import { createReviewQueue, excludableUrls, shotsStillReady, filmingBatchSummary, filmingTakeRecord, reviewPromptOverride, takeRecordFor, withTakeRecords, withoutExcluded, type FilmingBatchSummary, type FilmingReviewDecision, type FilmingReviewImage, type FilmingReviewRequest, type FilmingTakeRecord } from '../utils/filmingReview';
 import { FilmingBatchReviewPanel, FilmingReviewPanel, TakeSentDetails } from '../components/filming/FilmingReviewPanel';
 import MergeShotsDialog from '../components/storyboard/MergeShotsDialog';
 import { ScriptLinkDialog, ShotScriptBlock, ShotScriptLines } from '../components/storyboard/ScriptLinks';
@@ -200,6 +200,8 @@ import { isGeminiEmbedding2Configured, reviewGeminiContinuityForRenderedShots, s
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 import { redactSecrets } from '../utils/rejectionBar';
 import { BASE_REQUIRED, conceptBatchSummary, conceptInputProblem, conceptSentInputs } from '../utils/conceptImageInputs';
+import { cleanReviewText, directImageBatchSummary, directImageRequest, editSentInputs } from '../utils/directImageReview';
+import { baseOutfitForMinor, isLikelyChildReference, MINOR_BODY_BASE_NOTE } from '../utils/characterAge';
 import { composeStoryboardPrompt, countGenerated, keptReferenceUrls, isGeminiStoryboardModel, previousShotChoice, storyboardBatchSummary, storyboardOutputSize, storyboardPromptSuffix, storyboardSentInputs, type StoryboardImageOutcome, type StoryboardPromptBit, type StoryboardSuffixKind } from '../utils/storyboardImageReview';
 
 // Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
@@ -1129,6 +1131,16 @@ const pickAutoReferenceModel = (context: { prompt: string; hasReferences: boolea
  * Throws before anything is sent when an image model cannot run with the saved keys and routes
  * (the same check the pickers show as "⚠ no key" / "⚠ cannot run").
  */
+/** Paid image work going on, by key, per project session. Kept outside the component: leaving Project Hub and coming back does not allow a second run (#38). */
+const paidImageRuns = new WeakMap<object, Set<string>>();
+const noProjectSession = {};
+const paidImageRunsOf = (session: object | undefined) => {
+    const owner = session || noProjectSession;
+    const runs = paidImageRuns.get(owner) || new Set<string>();
+    paidImageRuns.set(owner, runs);
+    return runs;
+};
+
 const assertImageModelCanRun = (modelId: string, label?: string) => {
     const reason = imageModelBlockReason(modelId, liveImageModelEnv(), REFERENCE_MODEL_OPTIONS.map((option) => option.id));
     if (reason) throw new Error(`${label || modelId} cannot run: ${reason}. Nothing was sent.`);
@@ -1802,18 +1814,22 @@ const composeReferencePrompt = (reference: ReferenceItem, opts?: { includeCamera
  */
 const OUTFIT_BASE_HINT_REGEX = /\b(creature|monster|beast|alien|dragon|robot|android|droid|mech|cyborg|animal|dog|cat|wolf|horse|bird|fish|insect|demon|ghost|zombie|skeleton|golem|elemental|spirit|soldier|trooper|knight|samurai|warrior|armou?r|armored|uniform|police|officer|firefighter|astronaut|spacesuit|space suit|pilot|nurse|doctor|surgeon|priest|monk|nun|mascot|costume|superhero|kreatur|monster|tier|soldat|ritter|rüstung|uniform|polizist|astronaut)\b/i;
 const resolveBaseReferenceMode = (reference: ReferenceItem): 'neutral' | 'outfit' => {
-    if (reference.baseReferenceMode && reference.baseReferenceMode !== 'auto') return reference.baseReferenceMode;
+    // Before the user's own choice: the neutral base asks for underwear or swimwear.
     if (isLikelyChildReference(reference)) return 'outfit';
+    if (reference.baseReferenceMode && reference.baseReferenceMode !== 'auto') return reference.baseReferenceMode;
     const text = [reference.name, reference.description, reference.prompt, ...(reference.tags || [])].filter(Boolean).join(' ');
     return OUTFIT_BASE_HINT_REGEX.test(text) ? 'outfit' : 'neutral';
 };
 
 const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, opts?: { includeCamera?: boolean }) => {
     const mode = resolveBaseReferenceMode(reference);
-    const firstOutfit = reference.outfits?.[0];
+    const minor = isLikelyChildReference(reference);
+    const firstOutfit = minor ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
     const outfitLine = firstOutfit
         ? `wearing their first outfit: ${[firstOutfit.name, firstOutfit.description || firstOutfit.prompt].filter(Boolean).join(' — ')}`
-        : 'wearing their signature outfit exactly as described, complete and consistent';
+        : minor
+            ? 'fully dressed in simple age-appropriate everyday clothing'
+            : 'wearing their signature outfit exactly as described, complete and consistent';
     const enforcedBase: ReferenceItem = {
         ...reference,
         characterBackground: 'white',
@@ -1831,53 +1847,6 @@ const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, opts?: { 
         'clean studio reference look, full body visible',
         'straight standing full-body t-pose, arms extended horizontally, neutral expression'
     ].filter(Boolean).join('. ');
-};
-
-const CHILD_HINT_REGEX = /\b(child|kid|minor|teen|teenager|toddler|preteen|boy|girl|schoolboy|schoolgirl|kind|kinder|junge|maedchen|jugendlich|minderjaehrig)\b/i;
-const ADULT_HINT_REGEX = /\b(adult|grown-up|grownup|man|woman|middle-aged|elderly|senior)\b/i;
-const AGE_HINT_PATTERNS = [
-    /\b(\d{1,2})\s*[- ]?\s*(?:year|yr)s?[- ]?old\b/gi,
-    /\b(\d{1,2})\s*(?:yo|y\/o)\b/gi,
-    /\bage\s*[:=]?\s*(\d{1,2})\b/gi,
-    /\balter\s*[:=]?\s*(\d{1,2})\b/gi,
-    /\b(\d{1,2})\s*jahre?\s*alt\b/gi,
-];
-
-const extractAgeHint = (text: string): number | null => {
-    const normalized = String(text || '').toLowerCase();
-    for (const pattern of AGE_HINT_PATTERNS) {
-        const match = pattern.exec(normalized);
-        pattern.lastIndex = 0;
-        if (match?.[1]) {
-            const parsed = Number.parseInt(match[1], 10);
-            if (Number.isFinite(parsed) && parsed > 0 && parsed < 120) {
-                return parsed;
-            }
-        }
-    }
-    return null;
-};
-
-const isLikelyChildReference = (reference: ReferenceItem): boolean => {
-    const mergedText = [
-        reference.name,
-        reference.description,
-        reference.prompt,
-        reference.designNotes,
-        reference.backstory,
-        reference.personalityNotes,
-        (reference.tags || []).join(' '),
-    ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-    const age = extractAgeHint(mergedText);
-    if (typeof age === 'number') {
-        return age < 18;
-    }
-    const hasChildHint = CHILD_HINT_REGEX.test(mergedText);
-    const hasAdultHint = ADULT_HINT_REGEX.test(mergedText);
-    return hasChildHint && !hasAdultHint;
 };
 
 const convertBlobUrlToDataUrl = async (url: string) => {
@@ -2229,7 +2198,7 @@ const ReferenceCard: React.FC<{
                         <span className="pk-label">Base wardrobe{(reference.baseReferenceMode || 'auto') === 'auto' ? ` · auto → ${resolvedBaseMode}` : ''}</span>
                         <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
                             {([['auto', 'Auto'], ['neutral', 'Neutral'], ['outfit', 'Outfit']] as const).map(([mode, label]) => (
-                                <button key={mode} type="button" aria-pressed={(reference.baseReferenceMode || 'auto') === mode} onClick={() => onUpdate(reference.id, { baseReferenceMode: mode })}>{label}</button>
+                                <button key={mode} type="button" disabled={mode === 'neutral' && isLikelyChildReference(reference)} title={mode === 'neutral' && isLikelyChildReference(reference) ? 'Not for characters under 18' : undefined} aria-pressed={(reference.baseReferenceMode || 'auto') === mode} onClick={() => onUpdate(reference.id, { baseReferenceMode: mode })}>{label}</button>
                             ))}
                         </div>
                     </div>
@@ -3223,7 +3192,7 @@ const CharacterSheetModal: React.FC<{
                                                         This base is combined with outfit references to generate a clean outfit reference in white studio background and T-pose.
                                                     </div>
                                                     <div className="text-[10px] text-gray-500">
-                                                        Auto model routing: Nano Banana 2 (default) -&gt; Seedream v5 Lite for child profiles.
+                                                        {isLikelyChildReference(character) ? MINOR_BODY_BASE_NOTE : 'The AI base is made with Nano Banana 2.'}
                                                     </div>
                                                     <div className="flex flex-wrap items-center gap-2">
                                                         <label className="text-[10px] bg-gray-800 text-gray-200 px-2 py-1 rounded cursor-pointer">
@@ -3251,7 +3220,7 @@ const CharacterSheetModal: React.FC<{
                                                                 Use Current Character
                                                             </button>
                                                         )}
-                                                        {character.imageUrl && (
+                                                        {character.imageUrl && !isLikelyChildReference(character) && (
                                                             <button
                                                                 type="button"
                                                                 onClick={() => onGenerateSwimsuitBase(character.id)}
@@ -4690,7 +4659,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [skipFilmingReview, setSkipFilmingReview] = useState<boolean>(() => storedUiPrefs.skipFilmingReview ?? false);
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
     const [filmingReview, setFilmingReview] = useState<{ key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null>(null);
-    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] }; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
+    const [filmingBatchReview, setFilmingBatchReview] = useState<{ key: number; summary: FilmingBatchSummary; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null>(null);
     // Reviews open one at a time (a second Film click waits for the first panel), each with its own
     // panel instance. An open or waiting review holds its shot's filming guard: leaving the workspace,
     // also before the panel opened, cancels it so the shot is not left locked.
@@ -4717,6 +4686,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setSyncSceneKey(null);
         setDeletingScene(null);
         setRevisionsOpen(false);
+        // Work of the previous project does not cover this one with its loading message (#38).
+        setIsLoading(false);
         filmingReviewQueue.cancelAll();
         filmingReviewQueue.reopen();
     }, [reviewScopeKey, filmingReviewQueue]);
@@ -4726,7 +4697,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         { approved: false },
         () => setFilmingReview(null),
     );
-    const askFilmingBatchReview = (summary: { headline: string; cost: string; costTitle?: string; lines: string[]; note?: string; warnings?: string[] }, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
+    const askFilmingBatchReview = (summary: FilmingBatchSummary, variant: 'video' | 'image' = 'video') => queueFilmingReview<boolean>(
         (settle) => setFilmingBatchReview({ key: ++filmingReviewSeq.current, summary, resolve: settle, variant }),
         false,
         () => setFilmingBatchReview(null),
@@ -7596,7 +7567,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleError = (e: unknown) => {
-        const msg = e instanceof Error ? e.message : String(e);
+        const msg = redactSecrets(e instanceof Error ? e.message : String(e));
         setError(msg);
         // A "no image" outcome quotes the model's own text; it says nothing about the key (#32).
         if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED') || msg.includes('permission'))) {
@@ -7688,6 +7659,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             exactPrompt?: boolean;
             /** Text the user edited in the review: Midjourney reports a block instead of softening it (#54). */
             keepPrompt?: boolean;
+            /** Midjourney: the style references left ticked in the review (#38). Default: the project's. */
+            midjourneyStyles?: MidjourneyReference[];
         },
     ): Promise<MediaItem> => {
         const moodUrls = opts?.moodboardUrls ?? moodboardItems.map((item) => item.url);
@@ -7717,7 +7690,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             // Concept renders are fresh takes: only the style references go along — unless the caller derives from the base (ages, outfits).
             const mjRefs: MidjourneyReference[] = [
                 ...(opts?.keepBaseAsIdentity && baseImageUrl ? [{ url: baseImageUrl, name: 'identity.png', role: 'character' as const }] : []),
-                ...midjourneyStyleRefs(),
+                ...(opts?.midjourneyStyles ?? midjourneyStyleRefs()),
             ];
             const images = await generateImagesWithMidjourney(prompt, { aspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: opts?.keepPrompt });
             if (!images.length) throw new Error('Midjourney returned no images.');
@@ -7829,7 +7802,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
             }
             const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage, { useFal: selectedReferenceModel === 'qwen-multiangle-fal' });
+            const images = await editMultiAngleImages(prompt, baseImage, { numOutputs: 1, useFal: selectedReferenceModel === 'qwen-multiangle-fal' });
             image = images[0];
         } else if (selectedReferenceModel === 'qwen') {
             if (!baseImageUrl) {
@@ -9860,41 +9833,249 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const setAgeVariantState = (referenceId: string, variantId: string, updates: Partial<CharacterAgeVariant>) => {
         setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, ageVariants: (ref.ageVariants || []).map((v) => v.id === variantId ? { ...v, ...updates } : v) } : ref));
     };
-    /** Renders the character at another age from the base reference: same identity, same studio setup, age-appropriate everything else. */
-    const generateAgeVariant = async (referenceId: string, variantId: string) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        const variant = reference?.ageVariants?.find((v) => v.id === variantId);
-        if (!reference || !variant) return;
-        if (!reference.imageUrl) { setError(`Generate a base reference for ${reference.name} first — ages are derived from it.`); return; }
-        setAgeVariantState(referenceId, variantId, { isGenerating: true });
+    /** The references as they are now, for work that outlives a render of this component. */
+    const latestReferencesRef = useRef(references);
+    latestReferencesRef.current = references;
+    /**
+     * Runs a click's paid images once (#38): a second click while it plans, asks or renders does
+     * nothing. An error after another project was opened stays in the console.
+     */
+    const runPaidImages = async (keys: string | string[], task: (sameProject: () => boolean) => Promise<void>, options?: { /** Agents get an error instead of a message. */ throwWhenBusy?: boolean }) => {
+        const busy = paidImageRunsOf(isProjectSessionCurrent);
+        const wanted = Array.isArray(keys) ? keys : [keys];
+        if (wanted.some((key) => busy.has(key))) {
+            if (options?.throwWhenBusy) throw new Error('This is already being generated.');
+            pushUiStatus('This is already being generated; wait until it finishes.');
+            return;
+        }
+        wanted.forEach((key) => busy.add(key));
+        const sameProject = conceptSessionGuard();
         try {
-            const baseAge = reference.baseAge ? ` (the reference shows them at about ${reference.baseAge})` : '';
-            const minor = variant.age < 18;
-            const wardrobe = minor
-                ? 'fully dressed in simple age-appropriate everyday clothing'
-                : resolveBaseReferenceMode(reference) === 'outfit' ? 'wearing the same outfit as the reference, adjusted to fit' : 'wearing the same plain neutral base layer as the reference';
-            const agePrompt = [
-                stylePrompt,
-                composeReferencePrompt(reference),
-                `The exact same person as in the reference image${baseAge}, now ${variant.age} years old`,
-                'Identical identity: same eye colour, bone structure, skin tone, distinctive marks and hair colour, aged naturally — face, hair, skin texture, build and posture appropriate for that age',
-                wardrobe,
-                'same neutral studio setup, same seamless backdrop, same framing and full-body T-pose as the reference',
-            ].filter(Boolean).join('. ');
-            const image = await generateReferenceImage(agePrompt, referenceAspectRatio, reference.imageUrl, undefined, { keepBaseAsIdentity: true });
-            const stableUrl = await stabilizeReferenceImageUrl(reference, image.url);
-            const extra = (image.imageVersions || []).filter((url) => url && url !== image.url);
-            setAgeVariantState(referenceId, variantId, { imageUrl: stableUrl, imageVersions: [stableUrl, ...extra], isGenerating: false, generatedBy: referenceModelLabel });
+            await task(sameProject);
         } catch (error) {
-            setAgeVariantState(referenceId, variantId, { isGenerating: false });
-            handleError(error);
+            if (sameProject()) handleError(error);
+            else console.warn('An image failed after another project was opened.', redactSecrets(error instanceof Error ? error.message : String(error)));
+        } finally {
+            wanted.forEach((key) => busy.delete(key));
         }
     };
-    const generateAllAgeVariants = async (referenceId: string) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        for (const variant of reference?.ageVariants || []) {
-            if (!variant.imageUrl) await generateAgeVariant(referenceId, variant.id);
+    const projectSwitched = () => new Error('Another project was opened; the rest was not generated.');
+
+    /**
+     * The review of one paid image outside Storyboard and Concept cards (#38). Null = cancelled (or
+     * another project was opened meanwhile). Agents and the items of an approved batch never call it.
+     */
+    const reviewDirectImage = async (request: FilmingReviewRequest, options?: { /** Asks also after "Don't ask again". */ always?: boolean }): Promise<{ text: string; excluded: string[]; edited: boolean } | null> => {
+        if (skipImageReview && !options?.always) {
+            const problem = request.problemFor?.([], request.prompt);
+            if (problem) throw new Error(problem);
+            return { text: request.prompt, excluded: [], edited: false };
         }
+        const sameProject = conceptSessionGuard();
+        const decision = await askFilmingReview(request);
+        if (!decision.approved || !sameProject()) return null;
+        if (decision.dontAskAgain) setSkipImageReview(true);
+        const excluded = excludableUrls(request, decision.excludedUrls);
+        const override = request.lockedText ? null : reviewPromptOverride(request, decision);
+        return { text: override ?? request.promptFor?.(excluded) ?? request.prompt, excluded, edited: override !== null };
+    };
+
+    /** The parameters the project adds to every Midjourney job. */
+    const midjourneyParamsNote = () => `Parameters added to the text: ${cleanReviewText(storyBible.midjourneyParams ?? DEFAULT_MIDJOURNEY_PARAMS, 1000) || 'none'} (Concept → Midjourney settings). --repeat is never sent, and {braces} go as parentheses: one job per image.`;
+
+    /** One image through generateReferenceImage: what it will send, and the render of what was approved (#38). */
+    const planReferenceRender = (input: {
+        subject: string;
+        /** The text for the images that are sent. */
+        prompt: (sent: readonly string[]) => string;
+        aspectRatio: AspectRatioOption;
+        model?: ReferenceImageModel;
+        base?: { url: string; label: string; purpose: string; /** Always sent: the image is made from it. */ fixed?: boolean };
+        ownText: string;
+        lockedText?: string;
+    }) => {
+        const requested = input.model || referenceImageModel;
+        assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested]);
+        const base = input.base;
+        const model: ReferenceImageModel = requested === 'auto'
+            ? pickAutoReferenceModel({ prompt: input.prompt(base ? [base.url] : []), hasReferences: Boolean(base) })
+            : requested;
+        const modelLabel = REFERENCE_MODEL_LABELS[model] || model;
+        assertImageModelCanRun(model, modelLabel);
+        const baseRequired = BASE_REQUIRED.has(model);
+        if (baseRequired && !base) throw new Error(`${modelLabel} edits an existing image, and this one starts from text only. Pick another model.`);
+        const fixed = Boolean(base?.fixed) || baseRequired;
+        const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
+        // Midjourney gets the project's style references instead of the moodboard (at most 5).
+        const styleRefs = model === 'midjourney' ? midjourneyStyleRefs().filter((ref, index, all) => ref.url !== base?.url && all.findIndex((entry) => entry.url === ref.url) === index) : [];
+        const stylesFor = (excluded: readonly string[]) => styleRefs.filter((ref) => !excluded.includes(ref.url)).slice(0, 5);
+        const moodUrls = model === 'midjourney' ? [] : [...new Set(moodboardItems.map((item) => item.url).filter((url) => url && url !== base?.url))];
+        const baseFor = (excluded: readonly string[]) => (base && (fixed || !excluded.includes(base.url)) ? base.url : undefined);
+        const moodFor = (excluded: readonly string[]) => moodUrls.filter((url) => !excluded.includes(url));
+        const sentFor = (excluded: readonly string[]) => {
+            const baseUrl = baseFor(excluded);
+            if (model === 'midjourney') return [...(baseUrl ? [baseUrl] : []), ...stylesFor(excluded).map((ref) => ref.url)];
+            return conceptSentInputs(model, baseUrl, moodFor(excluded), {
+                runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
+                textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
+                isLocal: localCanEdit,
+            });
+        };
+        const request = directImageRequest({
+            subject: input.subject,
+            requestedModel: requested,
+            model,
+            modelLabel,
+            aspectRatio: input.aspectRatio,
+            imageSize,
+            images: [
+                ...(base ? [{ url: base.url, kind: (fixed ? 'composition' : 'reference') as FilmingReviewImage['kind'], label: base.label, purpose: base.purpose }] : []),
+                ...moodUrls.map((url, index) => ({ url, kind: 'reference' as const, label: `Moodboard ${index + 1}`, purpose: 'Style', source: 'Moodboard' })),
+                ...styleRefs.map((ref) => ({ url: ref.url, kind: 'reference' as const, label: cleanReviewText(ref.name.replace(/\.png$/, '')), purpose: 'Style', source: 'Style references' })),
+            ],
+            sentFor,
+            textFor: (excluded) => adaptPromptForModel(model, input.prompt(sentFor(excluded)), { kind: 'image', aspectRatio: input.aspectRatio, hasReferences: Boolean(baseFor(excluded)) }),
+            priceFor: (sentCount) => projectImagePrice(model, input.aspectRatio, sentCount),
+            problemFor: (excluded, text) => conceptInputProblem(model, sentFor(excluded)) || (isRunwayImageModel(model)
+                ? runwayImageRequestProblem({ model: model as RunwayImageModelId, prompt: text, referenceCount: sentFor(excluded).length })
+                : null),
+            notes: [
+                base && !sentFor([]).includes(base.url) ? `${modelLabel} reads only the text: it will not see "${base.label}". Pick a model that takes images to keep the look.` : '',
+                model === 'midjourney' ? midjourneyParamsNote() : '',
+                model === 'midjourney' ? 'If Midjourney blocks the text, the block is reported: nothing else is sent.' : '',
+            ].filter(Boolean),
+            ownText: input.ownText,
+            lockedText: input.lockedText,
+        });
+        return {
+            request,
+            /** `soften`: an agent's render, where Midjourney may retry with a softened text. After a review only the approved text is sent. */
+            render: (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => generateReferenceImage(approved.text, input.aspectRatio, baseFor(approved.excluded), model, {
+                keepBaseAsIdentity: true,
+                moodboardUrls: moodFor(approved.excluded),
+                midjourneyStyles: model === 'midjourney' ? stylesFor(approved.excluded) : undefined,
+                exactPrompt: true,
+                keepPrompt: !options?.soften,
+            }),
+        };
+    };
+
+    /** One image through an edit model (outfits, garments, angles): what it will send (#38). */
+    const editImageReview = (input: {
+        subject: string;
+        requestedModel: string;
+        model: Exclude<AngleImageModel, 'same'>;
+        aspectRatio?: AspectRatioOption;
+        images: FilmingReviewImage[];
+        prompt: (excluded: readonly string[]) => string;
+        ownText: string;
+        lockedText?: string;
+        warning?: string;
+        focusCancel?: boolean;
+    }) => {
+        const aspectRatio = input.aspectRatio || referenceAspectRatio;
+        assertImageModelCanRun(input.model, angleModelLabel(input.model));
+        const sentFor = (excluded: readonly string[]) => editModelInputs(input.model, input.images.map((image) => image.url).filter((url) => !excluded.includes(url)));
+        return directImageRequest({
+            subject: input.subject,
+            requestedModel: input.requestedModel,
+            model: input.model,
+            modelLabel: angleModelLabel(input.model),
+            aspectRatio,
+            imageSize,
+            images: input.images,
+            sentFor,
+            textFor: input.prompt,
+            priceFor: (sentCount) => projectImagePrice(input.model, aspectRatio, sentCount),
+            problemFor: (excluded) => (sentFor(excluded).length === 0 ? 'This model edits images: tick at least one.' : conceptInputProblem(input.model, sentFor(excluded))),
+            ownText: input.ownText,
+            lockedText: input.lockedText,
+            warning: input.warning,
+            focusCancel: input.focusCancel,
+        });
+    };
+    /** The images an edit model receives; a local workflow takes as many as it has inputs. */
+    const editModelInputs = (model: string, urls: readonly string[]) => {
+        const local = model !== 'draw-things' && isLocalImageModel(model) ? getLocalModel(model) : undefined;
+        return editSentInputs(model, urls, local ? Math.max(1, local.workflows.edit?.bindings.images?.length || 0) : undefined);
+    };
+
+    /** Renders the character at another age from the base reference: same identity, same studio setup, age-appropriate everything else. */
+    const planAgeVariant = (reference: ReferenceItem, variant: CharacterAgeVariant) => {
+        const baseAge = reference.baseAge ? ` (the reference shows them at about ${reference.baseAge})` : '';
+        const minor = variant.age < 18;
+        const wardrobe = minor
+            ? 'fully dressed in simple age-appropriate everyday clothing'
+            : resolveBaseReferenceMode(reference) === 'outfit' ? 'wearing the same outfit as the reference, adjusted to fit' : 'wearing the same plain neutral base layer as the reference';
+        const agePrompt = [
+            stylePrompt,
+            composeReferencePrompt(reference),
+            `The exact same person as in the reference image${baseAge}, now ${variant.age} years old`,
+            'Identical identity: same eye colour, bone structure, skin tone, distinctive marks and hair colour, aged naturally — face, hair, skin texture, build and posture appropriate for that age',
+            wardrobe,
+            'same neutral studio setup, same seamless backdrop, same framing and full-body T-pose as the reference',
+        ].filter(Boolean).join('. ');
+        return planReferenceRender({
+            subject: `${reference.name || 'Character'} · ${variant.age} years old`,
+            prompt: () => agePrompt,
+            aspectRatio: referenceAspectRatio,
+            base: { url: reference.imageUrl!, label: 'Base reference', purpose: 'The person', fixed: true },
+            ownText: 'The character\'s own prompt',
+            lockedText: variant.age < 18 ? 'This text cannot be edited: for a minor, the line about being fully dressed always goes.' : undefined,
+        });
+    };
+    const generateAgeVariant = async (referenceId: string, variantId: string, approvedPlan?: ReturnType<typeof planReferenceRender>) => {
+        await runPaidImages(`age:${variantId}`, async (sameProject) => {
+            const reference = references.find(ref => ref.id === referenceId);
+            const variant = reference?.ageVariants?.find((v) => v.id === variantId);
+            if (!reference || !variant) return;
+            if (!reference.imageUrl) { setError(`Generate a base reference for ${reference.name} first — ages are derived from it.`); return; }
+            setAgeVariantState(referenceId, variantId, { isGenerating: true });
+            try {
+                const plan = approvedPlan ?? planAgeVariant(reference, variant);
+                const approved = approvedPlan
+                    ? { text: plan.request.prompt, excluded: [] }
+                    : await reviewDirectImage(plan.request);
+                if (!approved) { setAgeVariantState(referenceId, variantId, { isGenerating: false }); return; }
+                const image = await plan.render(approved);
+                const stableUrl = await stabilizeReferenceImageUrl(reference, image.url);
+                const extra = (image.imageVersions || []).filter((url) => url && url !== image.url);
+                setAgeVariantState(referenceId, variantId, { imageUrl: stableUrl, imageVersions: [stableUrl, ...extra], isGenerating: false, generatedBy: plan.request.modelLabel });
+            } catch (error) {
+                setAgeVariantState(referenceId, variantId, { isGenerating: false });
+                throw error;
+            }
+        });
+    };
+    const generateAllAgeVariants = async (referenceId: string) => {
+        await runPaidImages(`ages:${referenceId}`, async (sameProject) => {
+            const reference = references.find(ref => ref.id === referenceId);
+            const pending = (reference?.ageVariants || []).filter((variant) => !variant.imageUrl && !variant.isGenerating);
+            if (!reference?.imageUrl || pending.length === 0) return;
+            if (pending.length === 1) { await generateAgeVariant(referenceId, pending[0].id); return; }
+            const plans = pending.map((variant) => ({ variant, plan: planAgeVariant(reference, variant) }));
+            const problem = plans.map(({ plan }) => plan.request.problemFor?.([], plan.request.prompt)).find(Boolean);
+            if (problem) throw new Error(problem);
+            const approved = await askFilmingBatchReview(directImageBatchSummary({
+                what: 'age image',
+                modelLabel: [...new Set(plans.map(({ plan }) => plan.request.modelLabel))].join(', '),
+                lines: plans.map(({ variant, plan }) => ({
+                    label: `${reference.name || 'Character'} · ${variant.age} years old`,
+                    price: projectImagePrice(plan.request.model, referenceAspectRatio, plan.request.sentFor!([]).length),
+                    text: plan.request.prompt,
+                })),
+                warnings: [...new Set(plans.flatMap(({ plan }) => plan.request.notes.filter((note) => note.includes('reads only the text'))))],
+                note: ['Each age is made from the base reference, with the project\'s style images when the model takes them. Use Generate on a single age to review and change what it sends.',
+                    ...new Set(plans.flatMap(({ plan }) => plan.request.notes.filter((note) => !note.includes('reads only the text'))))].join(' '),
+            }), 'image');
+            if (!approved) return;
+            for (const { variant, plan } of plans) {
+                if (!sameProject()) return;
+                // Removed or made on its own meanwhile: not paid.
+                const now = latestReferencesRef.current.find((ref) => ref.id === referenceId)?.ageVariants?.find((entry) => entry.id === variant.id);
+                if (now && !now.imageUrl) await generateAgeVariant(referenceId, variant.id, plan);
+            }
+        });
     };
 
     /**
@@ -10048,6 +10229,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     editNote: 'Edit it to send your text for this image. The reference\'s own prompt is not changed.',
                     editedNote: 'Your edited text is sent as written, for this image only. The reference\'s own prompt is not changed.',
                     notes: [
+                        model === 'midjourney' ? midjourneyParamsNote() : '',
                         model === 'midjourney' ? 'Midjourney gets the project\'s style references, not these images. If it blocks the text, it is softened and sent again (up to 2 more times); an edited text is never changed, the block is reported instead.' : '',
                         isGeminiStoryboardModel(model) ? 'When images are sent, Gemini also reads a fixed label before them: "Use the following images as Style/Character/Environment/Product References:".' : '',
                     ].filter(Boolean),
@@ -10477,74 +10659,39 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return fallback;
     };
 
-    const generateEnvironmentCoverageAngles = async (reference: ReferenceItem) => {
+    /** One paid view: its text, and the camera preset when the view has one. */
+    type AngleJob = { label: string; prompt: string; preset?: { id: string; label: string; prompt?: string; yaw?: number; pitch?: number } };
+
+    /** The views "Generate Angles" makes for a reference, before anything is paid (#38). Environments ask the text AI for the list. */
+    const planReferenceAngles = async (reference: ReferenceItem): Promise<AngleJob[]> => {
         if (!reference.imageUrl) {
-            throw new Error(`Add a base image before generating coverage angles for ${reference.name}.`);
+            throw new Error(`Add a base image before generating ${reference.type === 'environment' ? 'coverage ' : ''}angles for ${reference.name}.`);
         }
-        const baseImage = await getBase64FromUrl(reference.imageUrl);
-        const coveragePrompts = await buildEnvironmentCoveragePrompts(reference);
-        const generated: Array<{
-            preset: { id: string; label: string; prompt: string; yaw?: number; pitch?: number };
-            image: MediaItem;
-        }> = [];
-
-        for (const preset of coveragePrompts) {
-            const prompt = [
-                stylePrompt,
-                composeReferencePrompt(reference, { includeCamera: false }),
-                typeof preset.yaw === 'number' && typeof preset.pitch === 'number'
-                    ? formatCameraAngleHintFromAngles(preset.yaw, preset.pitch)
-                    : '',
-                preset.prompt,
-                'same exact environment identity and layout as base reference',
-                'preserve architecture, furniture placement, materials, and lighting logic',
-                'cinematic still, only change camera position or focus zone'
-            ].filter(Boolean).join('. ');
-            try {
-                const images = await editAngleImages(prompt, baseImage, { numOutputs: 1 });
-                if (images[0]) {
-                    generated.push({ preset, image: images[0] });
-                }
-            } catch (error) {
-                console.error(`Environment angle generation failed for ${reference.name} (${preset.label})`, error);
-            }
-        }
-
-        if (generated.length === 0) {
-            throw new Error('No environment coverage angles were generated. Try again or adjust the base reference.');
-        }
-
-        const cropped = await applyCinemascopeCropToImages(generated.map((item) => item.image), referenceAspectRatio);
-        const rawMeta: AngleMetadata[] = generated.flatMap((item, index) => {
-            const url = cropped[index]?.url;
-            if (!url) return [];
-            return [{
-                id: item.preset.id,
-                angleId: item.preset.id,
-                label: item.preset.label,
-                yaw: item.preset.yaw,
-                pitch: item.preset.pitch,
-                url,
-            }];
-        });
-        const finalImage = await finalizeReferenceImage(reference, cropped[0], rawMeta.map((item) => item.url));
-        const resolvedUrls = finalImage.multiAngleUrls || rawMeta.map((item) => item.url);
-        const angleMeta = rawMeta.map((item, index) => ({ ...item, url: resolvedUrls[index] || item.url }));
-        return { finalImage, angleMeta };
-    };
-
-    const generateAnglesForReference = async (reference: ReferenceItem) => {
+        // Before the text AI is paid for the list.
+        assertImageModelCanRun(resolveAngleModel(), angleModelLabel(resolveAngleModel()));
         if (reference.type === 'environment') {
-            return generateEnvironmentCoverageAngles(reference);
+            const coveragePrompts = await buildEnvironmentCoveragePrompts(reference);
+            return coveragePrompts.map((preset) => ({
+                label: preset.label,
+                preset,
+                prompt: [
+                    stylePrompt,
+                    composeReferencePrompt(reference, { includeCamera: false }),
+                    typeof preset.yaw === 'number' && typeof preset.pitch === 'number'
+                        ? formatCameraAngleHintFromAngles(preset.yaw, preset.pitch)
+                        : '',
+                    preset.prompt,
+                    'same exact environment identity and layout as base reference',
+                    'preserve architecture, furniture placement, materials, and lighting logic',
+                    'cinematic still, only change camera position or focus zone'
+                ].filter(Boolean).join('. '),
+            }));
         }
-        if (!reference.imageUrl) {
-            throw new Error(`Add a base image before generating angles for ${reference.name}.`);
-        }
-        const baseImage = await getBase64FromUrl(reference.imageUrl);
         if (!isQwenAngleModel(resolveAngleModel())) {
-            const generatedViews: Array<{ preset: AnglePresetSelection; image: MediaItem }> = [];
-            for (const preset of PROP_VIEW_PRESETS) {
-                const viewPrompt = buildAngleEditPrompt({
+            return PROP_VIEW_PRESETS.map((preset) => ({
+                label: preset.label,
+                preset,
+                prompt: buildAngleEditPrompt({
                     cameraHint: formatCameraAngleHintFromAngles(preset.yaw, preset.pitch),
                     framing: [
                         `${preset.label.toLowerCase()} view of the same object`,
@@ -10552,40 +10699,91 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         'clean product-style framing',
                     ],
                     locks: reference.consistencyLocks,
-                });
-                try {
-                    const [image] = await editAngleImages(viewPrompt, baseImage, { numOutputs: 1 });
-                    if (image) generatedViews.push({ preset, image });
-                } catch (error) {
-                    console.error(`Prop angle generation failed for ${reference.name} (${preset.label})`, error);
-                }
-            }
-            if (generatedViews.length === 0) {
-                throw new Error('No prop angles were generated. Try another angle model.');
-            }
-            const croppedViews = await applyCinemascopeCropToImages(generatedViews.map((item) => item.image), referenceAspectRatio);
-            const finalViewImage = await finalizeReferenceImage(reference, croppedViews[0], croppedViews.map(img => img.url));
-            const viewUrls = finalViewImage.multiAngleUrls || croppedViews.map(img => img.url);
-            return { finalImage: finalViewImage, angleMeta: buildAngleMetaFromPresets(generatedViews.map((item) => item.preset), viewUrls) };
+                }),
+            }));
         }
-        const prompt = buildAngleEditPrompt({
-            cameraHint: formatCameraAngleHint(reference),
-            framing: ['multi-angle turntable, keep same subject identity'],
-            locks: reference.consistencyLocks,
+        return [{
+            label: 'Turntable view',
+            prompt: buildAngleEditPrompt({
+                cameraHint: formatCameraAngleHint(reference),
+                framing: ['multi-angle turntable, keep same subject identity'],
+                locks: reference.consistencyLocks,
+            }),
+        }];
+    };
+
+    const generateAnglesForReference = async (reference: ReferenceItem, planned?: AngleJob[]) => {
+        const sameProject = conceptSessionGuard();
+        const jobs = planned ?? await planReferenceAngles(reference);
+        const baseImage = await getBase64FromUrl(reference.imageUrl!);
+        if (!sameProject()) throw projectSwitched();
+        if (jobs.length === 1 && !jobs[0].preset) {
+            const images = await editAngleImages(jobs[0].prompt, baseImage, { numOutputs: 1 });
+            const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
+            const finalImage = await finalizeReferenceImage(reference, cropped[0], cropped.map(img => img.url));
+            return { finalImage, angleMeta: buildAngleMetaFromUrls(finalImage.multiAngleUrls || cropped.map(img => img.url)) };
+        }
+        const generated: Array<{ job: AngleJob; image: MediaItem }> = [];
+        for (const job of jobs) {
+            if (!sameProject()) throw projectSwitched();
+            try {
+                const [image] = await editAngleImages(job.prompt, baseImage, { numOutputs: 1 });
+                if (image) generated.push({ job, image });
+            } catch (error) {
+                console.error(`Angle generation failed for ${reference.name} (${job.label})`, error);
+            }
+        }
+        if (generated.length === 0) {
+            throw new Error(reference.type === 'environment'
+                ? 'No environment coverage angles were generated. Try again or adjust the base reference.'
+                : 'No prop angles were generated. Try another angle model.');
+        }
+        const cropped = await applyCinemascopeCropToImages(generated.map((item) => item.image), referenceAspectRatio);
+        const finalImage = await finalizeReferenceImage(reference, cropped[0], cropped.map((image) => image.url));
+        const urls = finalImage.multiAngleUrls || cropped.map((image) => image.url);
+        const angleMeta: AngleMetadata[] = generated.flatMap(({ job }, index) => {
+            const url = urls[index] || cropped[index]?.url;
+            return url ? [{ id: job.preset!.id, angleId: job.preset!.id, label: job.label, yaw: job.preset!.yaw, pitch: job.preset!.pitch, url }] : [];
         });
-        const images = await editAngleImages(prompt, baseImage);
-        const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
-        const finalImage = await finalizeReferenceImage(reference, cropped[0], cropped.map(img => img.url));
-        const angleUrls = finalImage.multiAngleUrls || cropped.map(img => img.url);
-        const angleMeta = buildAngleMetaFromUrls(angleUrls);
         return { finalImage, angleMeta };
     };
 
+    /**
+     * Asks before paid angles (#38): one view opens the full review, several open one list with the
+     * total. Returns the approved views (the text as approved), or null when cancelled.
+     */
+    const reviewAngles = async <T extends { name: string; baseUrl: string; jobs: AngleJob[] }>(items: T[]): Promise<T[] | null> => {
+        const sameProject = conceptSessionGuard();
+        const model = resolveAngleModel();
+        assertImageModelCanRun(model, angleModelLabel(model));
+        const jobs = items.flatMap((item) => item.jobs.map((job) => ({ item, job })));
+        if (jobs.length === 0) return null;
+        if (jobs.length === 1) {
+            const { item, job } = jobs[0];
+            const approved = await reviewDirectImage(editImageReview({
+                subject: `${item.name} · ${job.label}`,
+                requestedModel: angleImageModel,
+                model,
+                images: [{ url: item.baseUrl, label: 'Image to turn', purpose: 'The angle is made from it', kind: 'composition' }],
+                prompt: () => job.prompt,
+                ownText: 'The reference\'s own prompt',
+            }));
+            return approved ? items.map((entry) => (entry === item ? { ...entry, jobs: [{ ...job, prompt: approved.text }] } : entry)) : null;
+        }
+        const approved = await askFilmingBatchReview(directImageBatchSummary({
+            what: 'angle',
+            modelLabel: angleModelLabel(model),
+            lines: jobs.map(({ item, job }) => ({ label: `${item.name} · ${job.label}`, price: projectImagePrice(model, referenceAspectRatio, 1), text: job.prompt })),
+            note: 'Each angle sends one image (the current one of its reference) and its text. For locations, the AI writes the list of views from your script and zones.',
+        }), 'image');
+        return approved && sameProject() ? items : null;
+    };
+
     /** Generates and stores angles for one reference; returns how many angles it now has. */
-    const generateAndStoreReferenceAngles = async (reference: ReferenceItem) => {
+    const generateAndStoreReferenceAngles = async (reference: ReferenceItem, planned?: AngleJob[]) => {
         setReferences(prev => prev.map(ref => ref.id === reference.id ? { ...ref, isGeneratingAngles: true } : ref));
         try {
-            const { finalImage, angleMeta } = await generateAnglesForReference(reference);
+            const { finalImage, angleMeta } = await generateAnglesForReference(reference, planned);
             setReferences(prev => prev.map(ref => ref.id === reference.id ? {
                 ...ref,
                 // The views are stored as views: the main image stays (it was replaced by the first view, #66).
@@ -10600,31 +10798,62 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleGenerateReferenceAngles = async (referenceId: string) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        if (!reference) return;
-        try {
-            await generateAndStoreReferenceAngles(reference);
-        } catch (error) {
-            handleError(error);
-        }
+        await runPaidImages(`angles:${referenceId}`, async (sameProject) => {
+            const reference = references.find(ref => ref.id === referenceId);
+            if (!reference) return;
+            const setBusy = (busy: boolean) => setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGeneratingAngles: busy } : ref));
+            setBusy(true);
+            try {
+                const jobs = await planReferenceAngles(reference);
+                const approved = sameProject() ? await reviewAngles([{ name: reference.name, baseUrl: reference.imageUrl!, jobs }]) : null;
+                if (!approved) { setBusy(false); return; }
+                await generateAndStoreReferenceAngles(reference, approved[0].jobs);
+            } catch (error) {
+                setBusy(false);
+                throw error;
+            }
+        });
     };
 
     const handleGenerateAllReferenceAngles = async (referenceType: ReferenceItem['type']) => {
-        const refsOfType = references.filter(ref => ref.type === referenceType);
-        if (refsOfType.length === 0) {
-            setError(`No ${referenceType} references available to generate angles.`);
-            return;
-        }
-        setIsLoading(`Generating angles for all ${referenceType} references with ${angleModelLabel(resolveAngleModel())}...`);
-        for (const reference of refsOfType) {
-            if (!reference.imageUrl) continue;
-            try {
-                await generateAndStoreReferenceAngles(reference);
-            } catch (error) {
-                console.error(`Angle generation failed for ${reference.name}`, error);
+        await runPaidImages(references.filter((ref) => ref.type === referenceType).map((ref) => `angles:${ref.id}`), async (sameProject) => {
+            const refsOfType = references.filter(ref => ref.type === referenceType);
+            if (refsOfType.length === 0) {
+                setError(`No ${referenceType} references available to generate angles.`);
+                return;
             }
-        }
-        setIsLoading(false);
+            const withImage = refsOfType.filter((reference) => reference.imageUrl);
+            if (withImage.length === 0) {
+                setError(`Add a base image to a ${referenceType} reference before generating angles.`);
+                return;
+            }
+            let approved: Array<{ name: string; baseUrl: string; jobs: AngleJob[]; reference: ReferenceItem }> | null = null;
+            setIsLoading(`Planning angles for all ${referenceType} references...`);
+            try {
+                const items: Array<{ name: string; baseUrl: string; jobs: AngleJob[]; reference: ReferenceItem }> = [];
+                for (const reference of withImage) {
+                    items.push({ name: reference.name, baseUrl: reference.imageUrl!, jobs: await planReferenceAngles(reference), reference });
+                    if (!sameProject()) return;
+                }
+                // The window opens over a page that is not covered by the loading message.
+                setIsLoading(false);
+                approved = await reviewAngles(items);
+            } catch (error) {
+                if (sameProject()) setIsLoading(false);
+                throw error;
+            }
+            if (!approved) return;
+            setIsLoading(`Generating angles for all ${referenceType} references with ${angleModelLabel(resolveAngleModel())}...`);
+            for (const { reference, jobs } of approved) {
+                if (!sameProject()) break;
+                try {
+                    await generateAndStoreReferenceAngles(reference, jobs);
+                } catch (error) {
+                    console.error(`Angle generation failed for ${reference.name}`, error);
+                }
+            }
+            if (sameProject()) setIsLoading(false);
+        });
     };
 
     const fileToDataUrl = async (file: File) => {
@@ -10764,13 +10993,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return Array.from(new Set(urls)).slice(0, 8);
     };
 
-    const resolveImageReferencePayloads = async (urls: string[]) => {
+    /** `strict`: images approved in the review must all load; otherwise a broken one is skipped. */
+    const resolveImageReferencePayloads = async (urls: string[], strict = false) => {
         const payloads: Array<{ base64: string; mimeType: string }> = [];
         for (const url of urls) {
             try {
                 payloads.push(await getBase64FromUrl(url));
             } catch (error) {
-                console.warn('Skipping invalid outfit reference image:', url, error);
+                if (strict) throw new Error('An image you approved could not be loaded, so nothing was sent. Untick it or remove it, and try again.');
+                console.warn('Skipping an outfit reference image that could not be loaded:', redactSecrets(error instanceof Error ? error.message : String(error)));
             }
         }
         return payloads;
@@ -10809,7 +11040,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             'full body shot to show outfit',
             'same character identity and face, consistent hair, proportions, skin tone, and body type',
             hasSwimsuitBase
-                ? 'use swimsuit base reference as base body guide, then dress the same character with the target outfit'
+                ? 'use the body base reference as body guide, then dress the same character with the target outfit'
                 : 'keep body silhouette consistent and dress the same character with the target outfit',
             garmentSlotCount > 0
                 ? `apply all selected garment slots and accessory props consistently (${garmentSlotCount} slot${garmentSlotCount === 1 ? '' : 's'})`
@@ -10826,7 +11057,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             'never replace the base character identity with any person from outfit references',
             'straight standing full-body t-pose, arms extended horizontally, neutral expression',
             'no camera tilt or dramatic perspective, centered subject framing',
-            'final image must show the character wearing the complete outfit, not only swimwear',
+            'final image must show the character wearing the complete outfit',
             stylePrompt ? `rendering look (lighting and colour only): ${stylePrompt}` : '',
         ].filter(Boolean).join('. ');
     };
@@ -10966,12 +11197,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
-    const renderWithOutfitModel = (
-        prompt: string,
-        refs: Array<{ base64: string; mimeType: string }>,
-        modelAspectRatio: ModelAspectRatio,
-    ) => renderWithEditModel(resolveOutfitModel(), prompt, refs, modelAspectRatio);
-
     /** Qwen Image 2.1 on FAL: edits from up to 10 refs, text-to-image without any. */
     const renderQwenImage21 = async (
         prompt: string,
@@ -11038,55 +11263,106 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         outfitId: string,
         category: GarmentCategory
     ) => {
-        const character = references.find(ref => ref.id === characterId);
-        const outfit = character?.outfits?.find(item => item.id === outfitId);
-        if (!character || !outfit) return;
-        const piece = (outfit.garmentPieces || []).find(item => item.category === category);
-        const categoryLabel = getGarmentCategoryLabel(category);
-        upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: true });
-        try {
-            const textPrompt = (piece?.prompt || '').trim();
-            const imagePrompt = [
-                stylePrompt,
-                `Garment category: ${categoryLabel}`,
-                textPrompt || `${categoryLabel} for ${character.name}, matching outfit style`,
-                outfit.prompt,
-                'single garment product shot, full item visible, clear textile details',
-                'no human, no model, no mannequin, no body parts, no face, and not worn by a person',
-                'isolated garment only, plain white or neutral studio background'
-            ].filter(Boolean).join('. ');
-            const refs = await resolveImageReferencePayloads(((piece?.referenceUrls || []).filter(Boolean)).slice(0, 4));
-            const modelAspectRatio = resolveModelAspectRatio(referenceAspectRatio);
-            let pieceImage: MediaItem;
-            if (refs.length > 0) {
-                pieceImage = await renderWithOutfitModel(imagePrompt, refs, modelAspectRatio);
-            } else {
-                pieceImage = await generateReferenceImage(imagePrompt, referenceAspectRatio);
+        await runPaidImages(`garment:${outfitId}:${category}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            const outfit = character?.outfits?.find(item => item.id === outfitId);
+            if (!character || !outfit) return;
+            const piece = (outfit.garmentPieces || []).find(item => item.category === category);
+            const categoryLabel = getGarmentCategoryLabel(category);
+            upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: true });
+            try {
+                const textPrompt = (piece?.prompt || '').trim();
+                const imagePrompt = [
+                    stylePrompt,
+                    `Garment category: ${categoryLabel}`,
+                    textPrompt || `${categoryLabel} for ${character.name}, matching outfit style`,
+                    outfit.prompt,
+                    'single garment product shot, full item visible, clear textile details',
+                    'no human, no model, no mannequin, no body parts, no face, and not worn by a person',
+                    'isolated garment only, plain white or neutral studio background'
+                ].filter(Boolean).join('. ');
+                const pieceUrls = [...new Set((piece?.referenceUrls || []).filter(Boolean))].slice(0, 4);
+                const subject = `${character.name} · ${outfit.name} · ${categoryLabel}`;
+                const ownText = 'The garment\'s own prompt';
+                let finalPieceImage: MediaItem;
+                if (pieceUrls.length > 0) {
+                    const model = resolveOutfitModel();
+                    const approved = await reviewDirectImage(editImageReview({
+                        subject,
+                        requestedModel: outfitImageModel,
+                        model,
+                        images: pieceUrls.map((url, index) => ({ url, label: `${categoryLabel} ${index + 1}`, purpose: 'Garment', kind: 'reference' })),
+                        prompt: () => imagePrompt,
+                        ownText,
+                    }));
+                    if (!approved) { upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false }); return; }
+                    const refs = await resolveImageReferencePayloads(editModelInputs(model, pieceUrls.filter((url) => !approved.excluded.includes(url))), true);
+                    finalPieceImage = await applyCinemascopeCrop(await renderWithEditModel(model, approved.text, refs, resolveModelAspectRatio(referenceAspectRatio)), referenceAspectRatio);
+                } else {
+                    const plan = planReferenceRender({ subject, prompt: () => imagePrompt, aspectRatio: referenceAspectRatio, ownText });
+                    const approved = await reviewDirectImage(plan.request);
+                    if (!approved) { upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false }); return; }
+                    finalPieceImage = await plan.render(approved);
+                }
+                const pieceNow = latestReferencesRef.current.find((ref) => ref.id === characterId)?.outfits?.find((item) => item.id === outfitId)?.garmentPieces?.find((item) => item.category === category);
+                const nextUrls = Array.from(new Set([...((pieceNow || piece)?.referenceUrls || []), finalPieceImage.url]));
+                upsertOutfitGarmentPiece(characterId, outfitId, category, {
+                    imageUrl: finalPieceImage.url,
+                    referenceUrls: nextUrls,
+                    selectedReferenceIndex: Math.max(0, nextUrls.length - 1),
+                    isGenerating: false,
+                });
+            } catch (error) {
+                upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false });
+                throw error;
             }
-            const finalPieceImage = refs.length > 0
-                ? await applyCinemascopeCrop(pieceImage, referenceAspectRatio)
-                : pieceImage;
-            const nextUrls = Array.from(new Set([...(piece?.referenceUrls || []), finalPieceImage.url]));
-            upsertOutfitGarmentPiece(characterId, outfitId, category, {
-                imageUrl: finalPieceImage.url,
-                referenceUrls: nextUrls,
-                selectedReferenceIndex: Math.max(0, nextUrls.length - 1),
-                isGenerating: false,
-            });
-        } catch (error) {
-            upsertOutfitGarmentPiece(characterId, outfitId, category, { isGenerating: false });
-            handleError(error);
-        }
+        });
     };
 
-    const generateOutfitImage = async (character: ReferenceItem, outfit: CharacterOutfit, outfitPrompt: string) => {
-        const referenceUrls = collectOutfitReferenceUrls(character, outfit);
+    const generateOutfitImage = async (
+        character: ReferenceItem,
+        outfit: CharacterOutfit,
+        outfitPrompt: string,
+        /** What the review approved: exactly these images and this model. */
+        approved?: { urls: string[]; model: Exclude<OutfitImageModel, 'same'> },
+    ) => {
+        const referenceUrls = approved?.urls ?? collectOutfitReferenceUrls(character, outfit);
         if (referenceUrls.length === 0) throw new Error('At least one character reference image is required.');
-        const referencePayloads = await resolveImageReferencePayloads(referenceUrls);
+        const referencePayloads = await resolveImageReferencePayloads(referenceUrls, Boolean(approved));
         if (referencePayloads.length === 0) throw new Error('Could not load character/outfit reference images.');
         const modelAspectRatio = resolveModelAspectRatio(referenceAspectRatio);
-        const imageMedia = await renderWithOutfitModel(outfitPrompt, referencePayloads, modelAspectRatio);
+        const imageMedia = await renderWithEditModel(approved?.model ?? resolveOutfitModel(), outfitPrompt, referencePayloads, modelAspectRatio);
         return applyCinemascopeCrop(imageMedia, referenceAspectRatio);
+    };
+
+    /** The outfit's prompt for the images that are sent: it counts and describes only those (#38). */
+    const outfitPromptFor = (character: ReferenceItem, outfit: CharacterOutfit, sentUrls: readonly string[]) => {
+        const sent = new Set(sentUrls);
+        const basePrompt = composeReferencePrompt({ ...character, characterPerspective: 'full_body' }, { includeCamera: false });
+        const contextNotes = character.designNotes ? `Design notes: ${character.designNotes}` : '';
+        return buildOutfitRenderPrompt(
+            { ...character, swimsuitBaseUrl: character.swimsuitBaseUrl && sent.has(character.swimsuitBaseUrl.trim()) ? character.swimsuitBaseUrl : undefined },
+            {
+                ...outfit,
+                clothingReferenceUrls: (outfit.clothingReferenceUrls || []).filter((url) => typeof url === 'string' && sent.has(url.trim())),
+                garmentPieces: (outfit.garmentPieces || []).filter(Boolean).map((piece) => {
+                    const selected = getGarmentPieceSelectedReference(piece);
+                    return { ...piece, referenceUrls: selected && sent.has(selected.trim()) ? [selected] : [], selectedReferenceIndex: 0 };
+                }),
+            },
+            basePrompt,
+            contextNotes,
+        );
+    };
+    /** Each image of an outfit render with what it is for. */
+    const outfitReviewImages = (character: ReferenceItem, outfit: CharacterOutfit): FilmingReviewImage[] => {
+        const pieces = (outfit.garmentPieces || []).filter(Boolean);
+        return collectOutfitReferenceUrls(character, outfit).map((url) => {
+            if (url === character.imageUrl?.trim()) return { url, kind: 'composition', label: character.name || 'Character', purpose: 'Identity', source: 'Base reference' };
+            if (url === character.swimsuitBaseUrl?.trim()) return { url, kind: 'reference', label: 'Body base', purpose: 'Body guide', source: 'Character' };
+            const piece = pieces.find((item) => getGarmentPieceSelectedReference(item)?.trim() === url);
+            return { url, kind: 'reference', label: piece ? getGarmentCategoryLabel(piece.category) : 'Clothing reference', purpose: 'Garment', source: outfit.name };
+        });
     };
 
     const handleGenerateCharacterProfile = async (characterId: string) => {
@@ -11108,32 +11384,50 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleGenerateCharacterSwimsuitBase = async (characterId: string) => {
-        const character = references.find(ref => ref.id === characterId);
-        if (!character) return;
-        if (!character.imageUrl) {
-            setError('Upload or generate a character image before generating a swimsuit base.');
-            return;
-        }
+        await runPaidImages(`body:${characterId}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            if (!character) return;
+            if (!character.imageUrl) {
+                setError('Upload or generate a character image before generating a swimsuit base.');
+                return;
+            }
+            if (isLikelyChildReference(character)) {
+                setError(MINOR_BODY_BASE_NOTE);
+                return;
+            }
 
-        updateCharacterReference(characterId, { isGeneratingSwimsuitBase: true });
-        try {
-            const modelAspectRatio = resolveModelAspectRatio(referenceAspectRatio);
-            const childReference = isLikelyChildReference(character);
-            const basePrompt = composeCharacterBaseReferencePrompt(character, { includeCamera: false });
-            const safetyPrompt = childReference
-                ? 'age-appropriate child-safe swimwear only (simple one-piece or rash guard with swim shorts), fully non-sexualized, modest coverage'
-                : 'plain studio swimsuit reference outfit, neutral and non-sexualized';
-            const finalPrompt = [
-                stylePrompt,
-                basePrompt,
-                safetyPrompt,
-                'single character only, no additional people, no props, no scene background elements'
-            ].filter(Boolean).join('. ');
+            updateCharacterReference(characterId, { isGeneratingSwimsuitBase: true });
+            try {
+                const modelAspectRatio = resolveModelAspectRatio(referenceAspectRatio);
+                const basePrompt = composeCharacterBaseReferencePrompt(character, { includeCamera: false });
+                const safetyPrompt = 'plain studio swimsuit reference outfit, neutral and non-sexualized';
+                const finalPrompt = [
+                    stylePrompt,
+                    basePrompt,
+                    safetyPrompt,
+                    'single character only, no additional people, no props, no scene background elements'
+                ].filter(Boolean).join('. ');
 
-            let imageMedia: MediaItem;
-            if (childReference) {
-                imageMedia = await generateImageWithFalSeedreamV5Lite(finalPrompt, { aspectRatio: modelAspectRatio });
-            } else {
+                const model = 'nano-banana-2-fal';
+                const modelLabel = REFERENCE_MODEL_LABELS[model] || model;
+                assertImageModelCanRun(model, modelLabel);
+                const sentUrls = [character.imageUrl];
+                const approved = await reviewDirectImage(directImageRequest({
+                    subject: `${character.name || 'Character'} · Body base`,
+                    requestedModel: model,
+                    model,
+                    modelLabel,
+                    aspectRatio: referenceAspectRatio,
+                    imageSize,
+                    images: sentUrls.map((url) => ({ url, kind: 'composition', label: 'Character image', purpose: 'Identity' })),
+                    sentFor: () => sentUrls,
+                    textFor: () => finalPrompt,
+                    priceFor: (sentCount) => projectImagePrice(model, referenceAspectRatio, sentCount),
+                    ownText: 'The character\'s own prompt',
+                    lockedText: 'This text cannot be edited: its lines about coverage always go.',
+                }));
+                if (!approved) { updateCharacterReference(characterId, { isGeneratingSwimsuitBase: false }); return; }
+
                 const baseImage = await getBase64FromUrl(character.imageUrl);
                 const edited = await editImageWithFalNanoBanana2(finalPrompt, baseImage, {
                     aspectRatio: modelAspectRatio,
@@ -11143,18 +11437,17 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (!edited.length) {
                     throw new Error('FAL Nano Banana 2 edit returned no images.');
                 }
-                imageMedia = edited[0];
-            }
 
-            const finalImage = await applyCinemascopeCrop(imageMedia, referenceAspectRatio);
-            updateCharacterReference(characterId, {
-                swimsuitBaseUrl: finalImage.url,
-                isGeneratingSwimsuitBase: false,
-            });
-        } catch (error) {
-            updateCharacterReference(characterId, { isGeneratingSwimsuitBase: false });
-            handleError(error);
-        }
+                const finalImage = await applyCinemascopeCrop(edited[0], referenceAspectRatio);
+                updateCharacterReference(characterId, {
+                    swimsuitBaseUrl: finalImage.url,
+                    isGeneratingSwimsuitBase: false,
+                });
+            } catch (error) {
+                updateCharacterReference(characterId, { isGeneratingSwimsuitBase: false });
+                throw error;
+            }
+        });
     };
 
     const inferCharacterOutfitCountFromScript = useCallback((character: ReferenceItem) => {
@@ -11162,107 +11455,165 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return looks.length > 0 ? looks.length : 1;
     }, [extractCharacterWardrobeMomentsFromScript]);
 
-    const handleGenerateCharacterOutfits = async (characterId: string, options?: { count?: number }) => {
-        const character = references.find(ref => ref.id === characterId);
-        if (!character) return;
-        if (!character.imageUrl) {
-            setError('Generate a base character image before creating outfits.');
-            return;
-        }
-        const requestedCount = Math.max(1, Math.min(options?.count ?? 4, 8));
+    /** Outfits planned from the script (one text call); nothing is stored or rendered yet. */
+    const planCharacterOutfits = async (character: ReferenceItem, count?: number): Promise<CharacterOutfit[]> => {
+        // Before the text AI is paid for the plan.
+        assertImageModelCanRun(resolveOutfitModel(), outfitModelLabel(resolveOutfitModel()));
+        const requestedCount = Math.max(1, Math.min(count ?? 4, 8));
         const wardrobeMoments = extractCharacterWardrobeMomentsFromScript(character);
         const inferredCount = inferCharacterOutfitCountFromScript(character);
         const desiredCount = inferredCount
             ? Math.max(1, Math.min(Math.min(requestedCount, inferredCount), 8))
             : requestedCount;
-        setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingOutfits: true } : ref));
-        try {
-            const basePrompt = composeReferencePrompt({ ...character, characterPerspective: 'full_body' }, { includeCamera: false });
-            const outfitPlan = await generateCharacterOutfitPlan({
-                name: character.name,
-                description: character.description || character.prompt,
-                basePrompt,
-                script: storyBible.script,
-                count: desiredCount,
-                wardrobeMoments,
-            });
+        const outfitPlan = await generateCharacterOutfitPlan({
+            name: character.name,
+            description: character.description || character.prompt,
+            basePrompt: composeReferencePrompt({ ...character, characterPerspective: 'full_body' }, { includeCamera: false }),
+            script: storyBible.script,
+            count: desiredCount,
+            wardrobeMoments,
+        });
+        return outfitPlan.slice(0, desiredCount).map((outfit) => ({
+            id: `outfit-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
+            name: outfit.name,
+            description: outfit.description,
+            prompt: outfit.prompt,
+            imageUrl: undefined,
+            clothingReferenceUrls: [],
+            isGenerating: true,
+            multiAngleUrls: undefined,
+            cameraYaw: 0,
+            cameraPitch: 0,
+            isGeneratingAngles: false
+        }));
+    };
 
-            const outfits = outfitPlan.slice(0, desiredCount).map((outfit) => ({
-                id: `outfit-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`,
-                name: outfit.name,
-                description: outfit.description,
-                prompt: outfit.prompt,
-                imageUrl: undefined,
-                clothingReferenceUrls: [],
-                isGenerating: true,
-                multiAngleUrls: undefined,
-                cameraYaw: 0,
-                cameraPitch: 0,
-                isGeneratingAngles: false
-            }));
-
-            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, outfits } : ref));
-
-            for (const outfit of outfits) {
-                try {
-                    const contextNotes = [
-                        character.designNotes ? `Design notes: ${character.designNotes}` : '',
-                    ].filter(Boolean).join('. ');
-                    const outfitPrompt = buildOutfitRenderPrompt(character, outfit, basePrompt, contextNotes);
-                    const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt);
-                    updateCharacterOutfit(characterId, outfit.id, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined });
-                } catch (error) {
-                    updateCharacterOutfit(characterId, outfit.id, { isGenerating: false });
-                    console.error('Outfit generation failed:', error);
-                }
-            }
-        } catch (e) {
-            handleError(e);
-        } finally {
-            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingOutfits: false } : ref));
+    type ApprovedOutfit = { urls: string[]; model: Exclude<OutfitImageModel, 'same'>; prompt: string };
+    /** Asks for the planned outfits (#38): one opens the full review, several one list. Returns what to send per outfit id, or null. */
+    const confirmPlannedOutfits = async (plans: Array<{ character: ReferenceItem; outfits: CharacterOutfit[] }>): Promise<Map<string, ApprovedOutfit> | null> => {
+        const model = resolveOutfitModel();
+        assertImageModelCanRun(model, outfitModelLabel(model));
+        const items = plans.flatMap(({ character, outfits }) => outfits.map((outfit) => {
+            const urls = editModelInputs(model, collectOutfitReferenceUrls(character, outfit));
+            return { character, outfit, urls, prompt: outfitPromptFor(character, outfit, urls) };
+        }));
+        const warnings = plans.flatMap(({ character, outfits }) => {
+            const count = latestReferencesRef.current.find((ref) => ref.id === character.id)?.outfits?.length || 0;
+            return outfits.length > 0 && count > 0
+                ? [`${cleanReviewText(character.name)}'s ${count === 1 ? 'current outfit is' : `${count} current outfits are`} replaced by the new ${outfits.length === 1 ? 'one' : 'ones'}.`]
+                : [];
+        });
+        if (items.length === 1) {
+            const [{ character, outfit, urls, prompt }] = items;
+            const approved = await reviewDirectImage(editImageReview({
+                subject: `${character.name} · ${outfit.name}`,
+                requestedModel: outfitImageModel,
+                model,
+                images: outfitReviewImages(character, outfit),
+                prompt: () => prompt,
+                ownText: 'The planned outfit',
+                warning: warnings[0],
+                focusCancel: true,
+            }), { always: warnings.length > 0 });
+            return approved ? new Map([[outfit.id, { urls, model, prompt: approved.text }]]) : null;
         }
+        const approved = await askFilmingBatchReview(directImageBatchSummary({
+            what: 'outfit image',
+            modelLabel: outfitModelLabel(model),
+            lines: items.map(({ character, outfit, urls, prompt }) => ({
+                label: `${character.name} · ${outfit.name}`,
+                price: projectImagePrice(model, referenceAspectRatio, urls.length),
+                text: prompt,
+            })),
+            note: 'Each outfit sends the character\'s base image and its text, planned by the AI from the script. Use Regenerate on a single outfit to review and change what it sends.',
+            warnings,
+        }), 'image');
+        return approved ? new Map(items.map(({ outfit, urls, prompt }) => [outfit.id, { urls, model, prompt }])) : null;
+    };
+
+    /** Stores the planned outfits and renders them; `approved` is missing when an agent asked. */
+    const renderPlannedOutfits = async (character: ReferenceItem, outfits: CharacterOutfit[], stillCurrent: () => boolean, approved?: Map<string, ApprovedOutfit>) => {
+        setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, outfits } : ref));
+        const failed: string[] = [];
+        for (const outfit of outfits) {
+            if (!stillCurrent()) return;
+            try {
+                const plan = approved?.get(outfit.id);
+                const outfitPrompt = plan?.prompt ?? outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit));
+                const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt, plan);
+                updateCharacterOutfit(character.id, outfit.id, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined });
+            } catch (error) {
+                updateCharacterOutfit(character.id, outfit.id, { isGenerating: false });
+                console.error('Outfit generation failed:', error);
+                failed.push(cleanReviewText(outfit.name));
+            }
+        }
+        if (failed.length > 0 && stillCurrent()) pushUiStatus(`${failed.length} outfit image${failed.length === 1 ? '' : 's'} of ${cleanReviewText(character.name)} failed: ${failed.join(', ')}.`);
+    };
+
+    const handleGenerateCharacterOutfits = async (characterId: string, options?: { count?: number; /** false: an agent asked. */ review?: boolean }) => {
+        await runPaidImages(`outfits:${characterId}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            if (!character) return;
+            if (!character.imageUrl) {
+                setError('Generate a base character image before creating outfits.');
+                return;
+            }
+            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingOutfits: true } : ref));
+            try {
+                const outfits = await planCharacterOutfits(character, options?.count);
+                if (!sameProject()) return;
+                if (options?.review === false) { await renderPlannedOutfits(character, outfits, sameProject); return; }
+                if (outfits.length === 0) throw new Error(`No outfits were planned for ${character.name}.`);
+                const approved = await confirmPlannedOutfits([{ character, outfits }]);
+                if (!approved || !sameProject()) return;
+                await renderPlannedOutfits(character, outfits, sameProject, approved);
+            } finally {
+                setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingOutfits: false } : ref));
+            }
+        }, { throwWhenBusy: options?.review === false });
     };
 
     const handleRegenerateOutfitImage = async (characterId: string, outfitId: string) => {
-        const character = references.find(ref => ref.id === characterId);
-        const outfit = character?.outfits?.find(item => item.id === outfitId);
-        if (!character || !outfit) return;
-        updateCharacterOutfit(characterId, outfitId, { isGenerating: true });
-        try {
-            const basePrompt = composeReferencePrompt({ ...character, characterPerspective: 'full_body' }, { includeCamera: false });
-            const contextNotes = [
-                character.designNotes ? `Design notes: ${character.designNotes}` : '',
-            ].filter(Boolean).join('. ');
-            const outfitPrompt = buildOutfitRenderPrompt(character, outfit, basePrompt, contextNotes);
-            const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt);
-            updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined });
-        } catch (error) {
-            updateCharacterOutfit(characterId, outfitId, { isGenerating: false });
-            console.error('Outfit regeneration failed:', error);
-        }
-    };
-
-    const buildCharacterAnglePrompt = (character: ReferenceItem, angle?: AnglePreset) => {
-        // Angles come from the base image alone: no visual style or description (see utils/anglePrompt).
-        if (angle) {
-            const isFaceCloseup = angle.id === 'face-closeup';
-            return buildAngleEditPrompt({
-                cameraHint: formatCameraAngleHintFromAngles(angle.yaw, angle.pitch),
-                framing: [
-                    isFaceCloseup
-                        ? 'tight close-up portrait of the face (head and shoulders only), neutral expression, keep facial structure exact'
-                        : 'full-body framing, keep full silhouette visible',
-                    'single still image',
-                ],
-                locks: character.consistencyLocks,
-            });
-        }
-        return buildAngleEditPrompt({
-            cameraHint: formatCameraAngleHint(character),
-            framing: ['multi-angle turntable, consistent character identity'],
-            locks: character.consistencyLocks,
+        await runPaidImages(`outfit:${outfitId}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            const outfit = character?.outfits?.find(item => item.id === outfitId);
+            if (!character || !outfit) return;
+            updateCharacterOutfit(characterId, outfitId, { isGenerating: true });
+            try {
+                const model = resolveOutfitModel();
+                const images = outfitReviewImages(character, outfit);
+                const kept = (excluded: readonly string[]) => images.map((image) => image.url).filter((url) => !excluded.includes(url));
+                const approved = await reviewDirectImage(editImageReview({
+                    subject: `${character.name} · ${outfit.name}`,
+                    requestedModel: outfitImageModel,
+                    model,
+                    images,
+                    // The character's own image always goes: the text dresses that person.
+                    prompt: (excluded) => outfitPromptFor(character, outfit, editModelInputs(model, kept(excluded))),
+                    ownText: 'The outfit\'s own prompt',
+                }));
+                if (!approved) { updateCharacterOutfit(characterId, outfitId, { isGenerating: false }); return; }
+                const imageMedia = await generateOutfitImage(character, outfit, approved.text, { urls: editModelInputs(model, kept(approved.excluded)), model });
+                updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined });
+            } catch (error) {
+                updateCharacterOutfit(characterId, outfitId, { isGenerating: false });
+                throw error;
+            }
         });
     };
+
+    // Angles come from the base image alone: no visual style or description (see utils/anglePrompt).
+    const buildCharacterAnglePrompt = (character: ReferenceItem, angle: AnglePreset) => buildAngleEditPrompt({
+        cameraHint: formatCameraAngleHintFromAngles(angle.yaw, angle.pitch),
+        framing: [
+            angle.id === 'face-closeup'
+                ? 'tight close-up portrait of the face (head and shoulders only), neutral expression, keep facial structure exact'
+                : 'full-body framing, keep full silhouette visible',
+            'single still image',
+        ],
+        locks: character.consistencyLocks,
+    });
 
     const buildOutfitAnglePrompt = (character: ReferenceItem, outfit: CharacterOutfit) =>
         buildAngleEditPrompt({
@@ -11271,44 +11622,41 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             locks: character.consistencyLocks,
         });
 
-    const generateAnglesForCharacter = async (character: ReferenceItem, angles?: AnglePreset[]) => {
+    /** The views asked for (the default set without a choice), each with its text (#38). */
+    const planCharacterAngles = (character: ReferenceItem, angles?: AnglePreset[]): AngleJob[] => {
         if (!character.imageUrl) {
             throw new Error(`Add a base image before generating angles for ${character.name}.`);
         }
-        const baseImage = await getBase64FromUrl(character.imageUrl);
-        const selectedAngles = (angles && angles.length > 0)
+        const selected = angles && angles.length > 0
             ? angles
             : CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id));
-        if (selectedAngles.length > 0) {
-            const results: MediaItem[] = [];
-            const successfulAngles: AnglePreset[] = [];
-            for (const angle of selectedAngles) {
-                try {
-                    const prompt = buildCharacterAnglePrompt(character, angle);
-                    const images = await editAngleImages(prompt, baseImage, { numOutputs: 1 });
-                    if (images[0]) {
-                        results.push(images[0]);
-                        successfulAngles.push(angle);
-                    }
-                } catch (error) {
-                    console.error(`Angle generation failed for ${character.name} (${angle.label})`, error);
+        return selected.map((preset) => ({ label: preset.label, preset, prompt: buildCharacterAnglePrompt(character, preset) }));
+    };
+
+    const generateAnglesForCharacter = async (character: ReferenceItem, jobs: AngleJob[]) => {
+        const sameProject = conceptSessionGuard();
+        const baseImage = await getBase64FromUrl(character.imageUrl!);
+        const results: MediaItem[] = [];
+        const successfulAngles: AnglePreset[] = [];
+        for (const job of jobs) {
+            if (!sameProject()) throw projectSwitched();
+            try {
+                const images = await editAngleImages(job.prompt, baseImage, { numOutputs: 1 });
+                if (images[0]) {
+                    results.push(images[0]);
+                    successfulAngles.push(job.preset as AnglePreset);
                 }
+            } catch (error) {
+                console.error(`Angle generation failed for ${character.name} (${job.label})`, error);
             }
-            if (results.length === 0) {
-                throw new Error('No angles were generated. Try a different selection.');
-            }
-            const cropped = await applyCinemascopeCropToImages(results, referenceAspectRatio);
-            const finalImage = await finalizeReferenceImage(character, cropped[0], cropped.map(img => img.url));
-            const angleUrls = finalImage.multiAngleUrls || cropped.map(img => img.url);
-            const angleMeta = buildAngleMetaFromPresets(successfulAngles, angleUrls);
-            return { finalImage, angleUrls, angleMeta };
         }
-        const prompt = buildCharacterAnglePrompt(character);
-        const images = await editAngleImages(prompt, baseImage);
-        const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
+        if (results.length === 0) {
+            throw new Error('No angles were generated. Try a different selection.');
+        }
+        const cropped = await applyCinemascopeCropToImages(results, referenceAspectRatio);
         const finalImage = await finalizeReferenceImage(character, cropped[0], cropped.map(img => img.url));
         const angleUrls = finalImage.multiAngleUrls || cropped.map(img => img.url);
-        const angleMeta = buildAngleMetaFromUrls(angleUrls);
+        const angleMeta = buildAngleMetaFromPresets(successfulAngles, angleUrls);
         return { finalImage, angleUrls, angleMeta };
     };
 
@@ -11321,31 +11669,49 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         setReferences((prev) => prev.map((ref) => (ref.id === id ? { ...ref, ...(typeof updates === 'function' ? updates(ref) : updates) } : ref)));
 
     /** Three-view sheet: full-body front (face hidden), full-body back, front close-up. Returns the stored URL. */
-    const renderCharacterSheet = async (reference: ReferenceItem, modelChoice: string = sheetImageModel): Promise<string> => {
+    const planCharacterSheet = (reference: ReferenceItem, modelChoice: string = sheetImageModel) => {
         const firstOutfit = reference.outfits?.[0];
-        const prompt = buildCharacterSheetPrompt({
+        const baseUrl = reference.imageUrl || undefined;
+        const prompt = (sent: readonly string[]) => buildCharacterSheetPrompt({
             name: reference.name,
             identity: [reference.prompt || reference.description, reference.consistencyNotes].filter(Boolean).join('. '),
             outfit: resolveBaseReferenceMode(reference) === 'outfit' ? (firstOutfit?.description || firstOutfit?.prompt || '') : '',
             locks: reference.consistencyLocks,
-            hasBaseImage: Boolean(reference.imageUrl),
+            hasBaseImage: Boolean(baseUrl && sent.includes(baseUrl)),
         });
         const model = (modelChoice === 'project' ? referenceImageModel : modelChoice) as ReferenceImageModel;
-        const image = await generateReferenceImage(prompt, '16:9', reference.imageUrl || undefined, model, { keepBaseAsIdentity: true });
+        return planReferenceRender({
+            subject: `${reference.name || 'Character'} · Character sheet`,
+            prompt,
+            aspectRatio: '16:9',
+            model,
+            base: baseUrl ? { url: baseUrl, label: 'Base reference', purpose: 'Identity' } : undefined,
+            ownText: 'The character\'s own prompt',
+        });
+    };
+    /** Agents: no window. */
+    const renderCharacterSheet = async (reference: ReferenceItem, modelChoice: string = sheetImageModel): Promise<string> => {
+        const plan = planCharacterSheet(reference, modelChoice);
+        const image = await plan.render({ text: plan.request.prompt, excluded: [] }, { soften: true });
         return stabilizeReferenceImageUrl(reference, image.url);
     };
 
     const handleGenerateCharacterSheet = async (characterId: string) => {
-        const reference = references.find((ref) => ref.id === characterId);
-        if (!reference) return;
-        patchReference(characterId, { isGeneratingSheet: true });
-        try {
-            const url = await renderCharacterSheet(reference);
-            patchReference(characterId, (ref) => ({ isGeneratingSheet: false, characterSheetUrl: url, characterSheetVersions: [...(ref.characterSheetVersions || []), url] }));
-        } catch (error) {
-            patchReference(characterId, { isGeneratingSheet: false });
-            handleError(error);
-        }
+        await runPaidImages(`sheet:${characterId}`, async (sameProject) => {
+            const reference = references.find((ref) => ref.id === characterId);
+            if (!reference) return;
+            patchReference(characterId, { isGeneratingSheet: true });
+            try {
+                const plan = planCharacterSheet(reference);
+                const approved = await reviewDirectImage(plan.request);
+                if (!approved) { patchReference(characterId, { isGeneratingSheet: false }); return; }
+                const url = await stabilizeReferenceImageUrl(reference, (await plan.render(approved)).url);
+                patchReference(characterId, (ref) => ({ isGeneratingSheet: false, characterSheetUrl: url, characterSheetVersions: [...(ref.characterSheetVersions || []), url] }));
+            } catch (error) {
+                patchReference(characterId, { isGeneratingSheet: false });
+                throw error;
+            }
+        });
     };
 
     /**
@@ -11438,22 +11804,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         characterId: string,
         options?: { angles?: AnglePreset[]; replaceAngleIds?: string[] }
     ) => {
-        const character = references.find(ref => ref.id === characterId);
-        if (!character) return;
-        setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: true } : ref));
-        try {
-            const replaceIds = options?.replaceAngleIds?.filter(Boolean) || [];
-            if (replaceIds.length > 0) {
+        await runPaidImages(`angles:${characterId}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            if (!character) return;
+            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: true } : ref));
+            try {
+                const replaceIds = options?.replaceAngleIds?.filter(Boolean) || [];
                 const existingMeta = getReferenceAngleMeta(character);
-                if (existingMeta.length === 0) {
-                    const { finalImage, angleMeta } = await generateAnglesForCharacter(character, options?.angles);
-                    setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                        ...ref,
-                        ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
-                        isGeneratingAngles: false
-                    } : ref));
-                    return;
-                }
                 const fallbackAngles = existingMeta
                     .filter((meta) => replaceIds.includes(meta.id))
                     .map((meta) => ({
@@ -11462,120 +11819,174 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         yaw: typeof meta.yaw === 'number' ? meta.yaw : 0,
                         pitch: typeof meta.pitch === 'number' ? meta.pitch : 0,
                     }));
-                const { angleMeta } = await generateAnglesForCharacter(character, options?.angles || fallbackAngles);
-                const existingById = new Map(existingMeta.map((meta) => [meta.id, meta]));
-                const replacementMap = new Map<string, AngleMetadata>();
-                angleMeta.forEach((replacement) => {
-                    const id = replacement.id;
-                    if (!replaceIds.includes(id)) return;
-                    const existing = existingById.get(id);
-                    replacementMap.set(id, {
-                        ...replacement,
-                        id,
-                        label: existing?.label ?? replacement.label,
-                    });
-                });
-                const mergedMeta = existingMeta.map((meta) => replacementMap.get(meta.id) || meta);
-                const mergedUrls = mergedMeta.map((meta) => meta.url);
-                let nextImageUrl = character.imageUrl || null;
-                if (character.imageUrl) {
-                    const replacedId = replaceIds.find((id) => existingById.get(id)?.url === character.imageUrl);
-                    const replacement = replacedId ? replacementMap.get(replacedId) : undefined;
-                    if (replacement?.url) {
-                        nextImageUrl = replacement.url;
-                    }
+                const approved = await reviewAngles([{
+                    name: character.name,
+                    baseUrl: character.imageUrl || '',
+                    jobs: planCharacterAngles(character, options?.angles || (fallbackAngles.length > 0 ? fallbackAngles : undefined)),
+                }]);
+                if (!approved) {
+                    setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
+                    return;
                 }
+                const jobs = approved[0].jobs;
+                if (replaceIds.length > 0) {
+                    if (existingMeta.length === 0) {
+                        const { finalImage, angleMeta } = await generateAnglesForCharacter(character, jobs);
+                        setReferences(prev => prev.map(ref => ref.id === characterId ? {
+                            ...ref,
+                            ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
+                            isGeneratingAngles: false
+                        } : ref));
+                        return;
+                    }
+                    const { angleMeta } = await generateAnglesForCharacter(character, jobs);
+                    const existingById = new Map(existingMeta.map((meta) => [meta.id, meta]));
+                    const replacementMap = new Map<string, AngleMetadata>();
+                    angleMeta.forEach((replacement) => {
+                        const id = replacement.id;
+                        if (!replaceIds.includes(id)) return;
+                        const existing = existingById.get(id);
+                        replacementMap.set(id, {
+                            ...replacement,
+                            id,
+                            label: existing?.label ?? replacement.label,
+                        });
+                    });
+                    const mergedMeta = existingMeta.map((meta) => replacementMap.get(meta.id) || meta);
+                    const mergedUrls = mergedMeta.map((meta) => meta.url);
+                    let nextImageUrl = character.imageUrl || null;
+                    if (character.imageUrl) {
+                        const replacedId = replaceIds.find((id) => existingById.get(id)?.url === character.imageUrl);
+                        const replacement = replacedId ? replacementMap.get(replacedId) : undefined;
+                        if (replacement?.url) {
+                            nextImageUrl = replacement.url;
+                        }
+                    }
+                    setReferences(prev => prev.map(ref => ref.id === characterId ? {
+                        ...ref,
+                        ...applyReferenceVersion(ref, nextImageUrl, mergedUrls, referenceModelLabel, mergedMeta),
+                        // Some views were redone: the others are as current (or stale) as before (#66).
+                        multiAngleStale: ref.multiAngleStale,
+                        isGeneratingAngles: false
+                    } : ref));
+                    return;
+                }
+                const { finalImage, angleMeta } = await generateAnglesForCharacter(character, jobs);
                 setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                    ...ref,
-                    ...applyReferenceVersion(ref, nextImageUrl, mergedUrls, referenceModelLabel, mergedMeta),
-                    // Some views were redone: the others are as current (or stale) as before (#66).
-                    multiAngleStale: ref.multiAngleStale,
-                    isGeneratingAngles: false
-                } : ref));
-                return;
-            }
-            const { finalImage, angleMeta } = await generateAnglesForCharacter(character, options?.angles);
-            setReferences(prev => prev.map(ref => ref.id === characterId ? {
-                ...ref,
-                ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
-                isGeneratingAngles: false
-            } : ref));
-        } catch (error) {
-            setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
-            handleError(error);
-        }
-    };
-
-    const handleGenerateOutfitAngles = async (characterId: string, outfitId: string) => {
-        const character = references.find(ref => ref.id === characterId);
-        const outfit = character?.outfits?.find(item => item.id === outfitId);
-        if (!character || !outfit) return;
-        if (!outfit.imageUrl) {
-            setError('Generate an outfit image before creating angles.');
-            return;
-        }
-        updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: true });
-        try {
-            const baseImage = await getBase64FromUrl(outfit.imageUrl);
-            const prompt = buildOutfitAnglePrompt(character, outfit);
-            const images = await editAngleImages(prompt, baseImage);
-            const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
-            updateCharacterOutfit(characterId, outfitId, {
-                imageUrl: cropped[0].url,
-                multiAngleUrls: cropped.map(img => img.url),
-                multiAngleMeta: buildAngleMetaFromUrls(cropped.map(img => img.url)),
-                isGeneratingAngles: false
-            });
-        } catch (error) {
-            updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: false });
-            handleError(error);
-        }
-    };
-
-    const handleGenerateSceneWallOutfits = async () => {
-        const characters = references.filter((ref) => ref.type === 'character');
-        const withBaseImages = characters.filter((ref) => Boolean(ref.imageUrl));
-        if (withBaseImages.length === 0) {
-            setError('Generate at least one character base image before running outfit generation.');
-            return;
-        }
-        setIsLoading(`Generating outfits for ${withBaseImages.length} character(s)...`);
-        try {
-            for (const character of withBaseImages) {
-                await handleGenerateCharacterOutfits(character.id);
-            }
-            onBuildSceneWallFromContext?.();
-        } catch (e) {
-            handleError(e);
-        } finally {
-            setIsLoading(false);
-        }
-    };
-
-    const handleGenerateAllCharacterAngles = async () => {
-        const characters = references.filter(ref => ref.type === 'character');
-        if (characters.length === 0) {
-            setError('No characters available to generate angles.');
-            return;
-        }
-        const requiredAngles = CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id));
-        setIsLoading('Generating required character angles (left/right/back/face close-up)...');
-        for (const character of characters) {
-            if (!character.imageUrl) continue;
-            try {
-                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: true } : ref));
-                const { finalImage, angleMeta } = await generateAnglesForCharacter(character, requiredAngles);
-                setReferences(prev => prev.map(ref => ref.id === character.id ? {
                     ...ref,
                     ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
                     isGeneratingAngles: false
                 } : ref));
             } catch (error) {
-                setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: false } : ref));
-                console.error(`Angle generation failed for ${character.name}`, error);
+                setReferences(prev => prev.map(ref => ref.id === characterId ? { ...ref, isGeneratingAngles: false } : ref));
+                throw error;
             }
-        }
-        setIsLoading(false);
+        });
+    };
+
+    const handleGenerateOutfitAngles = async (characterId: string, outfitId: string) => {
+        await runPaidImages(`outfit-angles:${outfitId}`, async (sameProject) => {
+            const character = references.find(ref => ref.id === characterId);
+            const outfit = character?.outfits?.find(item => item.id === outfitId);
+            if (!character || !outfit) return;
+            if (!outfit.imageUrl) {
+                setError('Generate an outfit image before creating angles.');
+                return;
+            }
+            updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: true });
+            try {
+                const approved = await reviewAngles([{
+                    name: `${character.name} · ${outfit.name}`,
+                    baseUrl: outfit.imageUrl,
+                    jobs: [{ label: 'Turntable view', prompt: buildOutfitAnglePrompt(character, outfit) }],
+                }]);
+                if (!approved) { updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: false }); return; }
+                const baseImage = await getBase64FromUrl(outfit.imageUrl);
+                const images = await editAngleImages(approved[0].jobs[0].prompt, baseImage, { numOutputs: 1 });
+                const cropped = await applyCinemascopeCropToImages(images, referenceAspectRatio);
+                updateCharacterOutfit(characterId, outfitId, {
+                    imageUrl: cropped[0].url,
+                    multiAngleUrls: cropped.map(img => img.url),
+                    multiAngleMeta: buildAngleMetaFromUrls(cropped.map(img => img.url)),
+                    isGeneratingAngles: false
+                });
+            } catch (error) {
+                updateCharacterOutfit(characterId, outfitId, { isGeneratingAngles: false });
+                throw error;
+            }
+        });
+    };
+
+    const handleGenerateSceneWallOutfits = async () => {
+        await runPaidImages(references.filter((ref) => ref.type === 'character').map((ref) => `outfits:${ref.id}`), async (sameProject) => {
+            const characters = references.filter((ref) => ref.type === 'character');
+            const withBaseImages = characters.filter((ref) => Boolean(ref.imageUrl));
+            if (withBaseImages.length === 0) {
+                setError('Generate at least one character base image before running outfit generation.');
+                return;
+            }
+            assertImageModelCanRun(resolveOutfitModel(), outfitModelLabel(resolveOutfitModel()));
+            setIsLoading(`Planning outfits for ${withBaseImages.length} character(s)...`);
+            try {
+                const plans: Array<{ character: ReferenceItem; outfits: CharacterOutfit[] }> = [];
+                for (const character of withBaseImages) {
+                    // One character's failed plan does not stop the others.
+                    try {
+                        plans.push({ character, outfits: await planCharacterOutfits(character) });
+                    } catch (error) {
+                        if (withBaseImages.length === 1) throw error;
+                        if (sameProject()) pushUiStatus(`The outfits of ${cleanReviewText(character.name)} could not be planned: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 160)}`);
+                    }
+                    if (!sameProject()) return;
+                }
+                const planned = plans.filter((plan) => plan.outfits.length > 0);
+                if (planned.length === 0) throw new Error('No outfits were planned.');
+                setIsLoading(false);
+                const approved = await confirmPlannedOutfits(planned);
+                if (!approved || !sameProject()) return;
+                setIsLoading(`Generating outfits for ${planned.length} character(s)...`);
+                for (const { character, outfits } of planned) {
+                    await renderPlannedOutfits(character, outfits, sameProject, approved);
+                    if (!sameProject()) return;
+                }
+                onBuildSceneWallFromContext?.();
+            } finally {
+                if (sameProject()) setIsLoading(false);
+            }
+        });
+    };
+
+    const handleGenerateAllCharacterAngles = async () => {
+        await runPaidImages(references.filter((ref) => ref.type === 'character').map((ref) => `angles:${ref.id}`), async (sameProject) => {
+            const characters = references.filter(ref => ref.type === 'character');
+            if (characters.length === 0) {
+                setError('No characters available to generate angles.');
+                return;
+            }
+            const requiredAngles = CHARACTER_ANGLE_PRESETS.filter((preset) => DEFAULT_CHARACTER_ANGLE_IDS.has(preset.id));
+            const items = characters.filter((character) => character.imageUrl)
+                .map((character) => ({ name: character.name, baseUrl: character.imageUrl!, jobs: planCharacterAngles(character, requiredAngles), character }));
+            if (items.length === 0) throw new Error('Add a base image to a character before generating angles.');
+            const approved = await reviewAngles(items);
+            if (!approved) return;
+            setIsLoading('Generating required character angles (left/right/back/face close-up)...');
+            for (const { character, jobs } of approved) {
+                if (!sameProject()) break;
+                try {
+                    setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: true } : ref));
+                    const { finalImage, angleMeta } = await generateAnglesForCharacter(character, jobs);
+                    setReferences(prev => prev.map(ref => ref.id === character.id ? {
+                        ...ref,
+                        ...applyReferenceVersion(ref, ref.imageUrl || finalImage.imageUrl, finalImage.multiAngleUrls, ref.imageUrl ? undefined : referenceModelLabel, angleMeta),
+                        isGeneratingAngles: false
+                    } : ref));
+                } catch (error) {
+                    setReferences(prev => prev.map(ref => ref.id === character.id ? { ...ref, isGeneratingAngles: false } : ref));
+                    console.error(`Angle generation failed for ${character.name}`, error);
+                }
+            }
+            if (sameProject()) setIsLoading(false);
+        });
     };
 
     // --- Storyboard Phase Logic ---
@@ -13640,47 +14051,61 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
 
     const handleRegenerateShotAngle = async (shotNumber: number) => {
-        const shot = shotPrompts.find(s => s.shot === shotNumber);
-        if (!shot?.imageUrl) {
-            setError('Generate or upload a storyboard frame before adjusting the angle.');
-            return;
-        }
-        setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: true } : s));
-        try {
-            const baseImage = await getBase64FromUrl(shot.imageUrl);
-            const cameraPreset = CAMERA_PRESETS.find(preset => preset.id === (shot.cameraPresetId || cameraPresetId));
-            const lensPreset = LENS_PRESETS.find(preset => preset.id === (shot.lensPresetId || lensPresetId));
-            const effectiveAspectRatio = lensPreset?.aspectRatioOverride || referenceAspectRatio;
-            const aspectRatioHint = buildAspectRatioPromptHint(effectiveAspectRatio, lensPreset?.aspectRatioHint);
-            const cameraLensPrompt = [cameraPreset?.prompt, lensPreset?.prompt].filter(Boolean).join(', ');
-            const yaw = shot.cameraYaw ?? 0;
-            const pitch = shot.cameraPitch ?? 0;
-            const angleHint = formatCameraAngleHintFromAngles(yaw, pitch);
-            const keepEverything = shot.angleKeepEverything ?? true;
-            const preservationHint = keepEverything
-                ? 'Use the input image as the base. Preserve subject identity, wardrobe, lighting, background, and props. Only change the camera angle and framing.'
-                : 'Use the input image as the base. Match the new camera angle while keeping the main subject recognizable. You may adapt background and framing as needed.';
-            const anglePrompt = [
-                stylePrompt,
-                shot.prompt,
-                cameraLensPrompt,
-                aspectRatioHint,
-                angleHint,
-                preservationHint
-            ].filter(Boolean).join('. ');
+        await runPaidImages(`shot-angle:${shotNumber}`, async (sameProject) => {
+            const shot = shotPrompts.find(s => s.shot === shotNumber);
+            if (!shot?.imageUrl) {
+                setError('Generate or upload a storyboard frame before adjusting the angle.');
+                return;
+            }
+            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: true } : s));
+            try {
+                const cameraPreset = CAMERA_PRESETS.find(preset => preset.id === (shot.cameraPresetId || cameraPresetId));
+                const lensPreset = LENS_PRESETS.find(preset => preset.id === (shot.lensPresetId || lensPresetId));
+                const effectiveAspectRatio = lensPreset?.aspectRatioOverride || referenceAspectRatio;
+                const aspectRatioHint = buildAspectRatioPromptHint(effectiveAspectRatio, lensPreset?.aspectRatioHint);
+                const cameraLensPrompt = [cameraPreset?.prompt, lensPreset?.prompt].filter(Boolean).join(', ');
+                const yaw = shot.cameraYaw ?? 0;
+                const pitch = shot.cameraPitch ?? 0;
+                const angleHint = formatCameraAngleHintFromAngles(yaw, pitch);
+                const keepEverything = shot.angleKeepEverything ?? true;
+                const preservationHint = keepEverything
+                    ? 'Use the input image as the base. Preserve subject identity, wardrobe, lighting, background, and props. Only change the camera angle and framing.'
+                    : 'Use the input image as the base. Match the new camera angle while keeping the main subject recognizable. You may adapt background and framing as needed.';
+                const anglePrompt = [
+                    stylePrompt,
+                    shot.prompt,
+                    cameraLensPrompt,
+                    aspectRatioHint,
+                    angleHint,
+                    preservationHint
+                ].filter(Boolean).join('. ');
 
-            assertImageModelCanRun('qwen-multiangle-fal', 'Qwen Image Max Edit (multi-angle)');
-            const images = await editImageWithFalQwenMultiAngle(anglePrompt, baseImage, { numOutputs: 1 });
-            const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);
-            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
-                ...s,
-                ...applyShotVersion(s, updated.url, referenceModelLabel),
-                isAngleGenerating: false
-            } : s));
-        } catch (e) {
-            setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: false } : s));
-            handleError(e);
-        }
+                const approved = await reviewDirectImage(editImageReview({
+                    subject: `Shot ${formatShotLabel(shot)} · new camera angle`,
+                    requestedModel: 'qwen-multiangle-fal',
+                    model: 'qwen-multiangle-fal',
+                    aspectRatio: effectiveAspectRatio,
+                    images: [{ url: shot.imageUrl, label: 'Storyboard frame', purpose: 'The angle is made from it', kind: 'composition' }],
+                    prompt: () => anglePrompt,
+                    ownText: 'The shot\'s frame prompt',
+                }));
+                if (!approved) {
+                    setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: false } : s));
+                    return;
+                }
+                const baseImage = await getBase64FromUrl(shot.imageUrl);
+                const images = await editImageWithFalQwenMultiAngle(approved.text, baseImage, { numOutputs: 1 });
+                const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);
+                setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
+                    ...s,
+                    ...applyShotVersion(s, updated.url, angleModelLabel('qwen-multiangle-fal')),
+                    isAngleGenerating: false
+                } : s));
+            } catch (e) {
+                setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: false } : s));
+                throw e;
+            }
+        });
     };
 
     const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { review?: boolean } = {}) => {
@@ -16353,8 +16778,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     storyboardOptionsRef.current = { autoRefine: useStoryboardContinuityAutoRefine };
     const continuityAgentRef = useRef({ reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, creatureStepModels, buildShotVideoPromptContext, shotPrompts });
     continuityAgentRef.current = { reviewShotFrameVisually, generateReferenceAngleForYaw, references, renderCharacterSheet, runCreatureStep, creatureStepModels, buildShotVideoPromptContext, shotPrompts };
-    const agentHandlersRef = useRef({ handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, buildOutfitRenderPrompt, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline });
-    agentHandlersRef.current = { handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, buildOutfitRenderPrompt, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline };
+    const agentHandlersRef = useRef({ handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, outfitPromptFor, collectOutfitReferenceUrls, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline });
+    agentHandlersRef.current = { handleGenerateShotImage, handleGenerateShotVideo, regenerateReferenceImage, referenceImageModel, videoModel, referenceAspectRatio, outfitImageModel, resolveOutfitModel, references, generateOutfitImage, outfitPromptFor, collectOutfitReferenceUrls, updateCharacterOutfit, handleGenerateCharacterOutfits, logline: storyBible.logline };
     const videoReviewAgentRef = useRef({ reviewShotVideoTakes });
     videoReviewAgentRef.current = { reviewShotVideoTakes };
 
@@ -16478,11 +16903,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (!character.imageUrl) throw new Error(`${character.name} has no base reference image yet; render it first.`);
                 handlers.updateCharacterOutfit(characterId, outfitId, { isGenerating: true });
                 try {
-                    const basePrompt = composeReferencePrompt({ ...character, characterPerspective: 'full_body' }, { includeCamera: false });
-                    const contextNotes = [
-                        character.designNotes ? `Design notes: ${character.designNotes}` : '',
-                    ].filter(Boolean).join('. ');
-                    const outfitPrompt = handlers.buildOutfitRenderPrompt(character, outfit, basePrompt, contextNotes);
+                    const outfitPrompt = handlers.outfitPromptFor(character, outfit, handlers.collectOutfitReferenceUrls(character, outfit));
                     const imageMedia = await handlers.generateOutfitImage(character, outfit, outfitPrompt);
                     handlers.updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined });
                 } catch (error) {
@@ -16492,7 +16913,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 return { detail: `${outfit.name} rendered from ${character.name}'s base reference with ${outfitModelLabel(handlers.resolveOutfitModel())}.` };
             },
             planOutfits: async ({ characterId, count }) => {
-                await runReportingErrors(() => agentHandlersRef.current.handleGenerateCharacterOutfits(characterId, { count }));
+                await runReportingErrors(() => agentHandlersRef.current.handleGenerateCharacterOutfits(characterId, { count, review: false }));
                 return { detail: 'Outfits planned from the script and rendered.' };
             },
             generateReferenceImage: async ({ referenceId, instruction }) => {
@@ -19209,7 +19630,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="phase-bar__tools">
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
-                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, angles, ages and sheets are not covered yet. The same setting as in Storyboard.">
+                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets and angles ask the same way; several images from one click always ask once. Creature Workshop does not ask yet. The same setting as in Storyboard.">
                                             <input
                                                 type="checkbox"
                                                 checked={!skipImageReview}
@@ -19841,7 +20262,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             Use Character Ref
                                                                         </button>
                                                                     )}
-                                                                    {ref.imageUrl && (
+                                                                    {ref.imageUrl && !isLikelyChildReference(ref) && (
                                                                         <button
                                                                             type="button"
                                                                             onClick={() => handleGenerateCharacterSwimsuitBase(ref.id)}
@@ -19871,7 +20292,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     </button>
                                                                 )}
                                                                 <div className="text-[10px] text-gray-500">
-                                                                    Auto model routing: Nano Banana 2 (default) -&gt; Seedream v5 Lite for child profiles.
+                                                                    {isLikelyChildReference(ref) ? MINOR_BODY_BASE_NOTE : 'The AI base is made with Nano Banana 2.'}
                                                                 </div>
                                                             </div>
                                                             <div className="space-y-3">

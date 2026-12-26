@@ -2689,7 +2689,7 @@ ${wardrobeMoments.length > 0 ? `Detected wardrobe beats:\n- ${wardrobeMoments.jo
 
 Script (context): ${payload.script.substring(0, 4000)}
 
-Return JSON with an array "outfits" (name, description, prompt). The description must include when/why the outfit appears (scene/setting/time/occasion). The prompt should describe the outfit on the same character, preserving identity, and be compatible with a try-on workflow where the character starts from a neutral swimsuit/base body and is then dressed with the target garments.`;
+Return JSON with an array "outfits" (name, description, prompt). The description must include when/why the outfit appears (scene/setting/time/occasion). The prompt should describe the outfit on the same character, preserving identity, and be compatible with a try-on workflow where the character starts from a plain base body image and is then dressed with the target garments.`;
 
     if (shouldUseReplicateForGoogleModels()) {
         try {
