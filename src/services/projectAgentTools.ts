@@ -862,6 +862,8 @@ export type ProjectAgentAutomation = {
   reviewContinuity: (payload: { shots: number[] }) => Promise<Array<{ shot: number; error?: string; review?: { score: number; status: string; summary: string; issues: Array<{ category?: string; severity: string; message: string }>; promptFix?: string; reverseAngle?: { yaw: number; reason?: string }; comparedShot?: number } }>>;
   generateReferenceAngle: (payload: { referenceId: string; yaw: number; note?: string }) => Promise<{ url: string }>;
   generateCharacterSheet: (payload: { referenceId: string; model?: string }) => Promise<{ url: string }>;
+  /** A step of this creature is running (from a button or another agent call). */
+  isCreatureBusy?: (referenceId: string) => boolean;
   runCreatureStep: (payload: { referenceId: string; creature: CreatureWorkshop; step: 'clay' | 'claySheet' | 'face' | 'material' | 'combine'; materialId?: string }) => Promise<Partial<CreatureWorkshop>>;
   /**
    * The image model each creature step will run (#9 of the fork). Throws, before anything is paid,
@@ -1486,13 +1488,23 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       const assertSameProject = () => {
         if (!isSameProject()) throw new Error('Another project was opened; the rest was not generated.');
       };
-      const save = () => {
+      /** Only what changed, on the latest creature: edits made while a step ran stay. A new swatch goes on its material. */
+      const save = (changes: Partial<CreatureWorkshop>, swatchOf?: string) => {
         assertSameProject();
-        ctx.setReferences((prev) => prev.map((entry) => (entry.id === ref.id ? { ...entry, creature: { ...creature } } : entry)));
+        ctx.setReferences((prev) => prev.map((entry) => {
+          if (entry.id !== ref.id) return entry;
+          const materials = swatchOf && entry.creature?.materials
+            ? entry.creature.materials.map((item) => (item.id === swatchOf ? { ...item, url: changes.materials?.find((made) => made.id === swatchOf)?.url ?? item.url } : item))
+            : changes.materials;
+          return { ...entry, creature: { ...(entry.creature || {}), ...changes, ...(materials ? { materials } : {}) } };
+        }));
       };
-      save();
       const steps = Array.isArray(args.steps) && args.steps.length ? (args.steps as string[]) : ['claySheet', 'face', 'materials', 'combine'];
       const automation = await ctx.automation('concept');
+      // Before the texts are changed: the running step used the current ones.
+      if (automation.isCreatureBusy?.(ref.id)) throw new Error(`${ref.name} is already being generated; wait until it finishes. Nothing was changed.`);
+      const { clayUrl: _clay, claySheetUrl: _sheet, faceUrl: _face, finalUrl: _final, ...texts } = creature;
+      save(texts);
       // Every step's model is checked before the first paid step: a refused clay model must not
       // come after paid face and material photos (#9 review). The result names the models used.
       let models: { clay: string; photo: string; combine: string } | undefined;
@@ -1509,7 +1521,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
             assertSameProject();
             const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: 'material', materialId: material.id });
             creature = { ...creature, ...updates };
-            save();
+            save(updates, material.id);
           }
           done.push(`materials (${(creature.materials || []).length})`);
           continue;
@@ -1518,12 +1530,13 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         assertSameProject();
         const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: step as 'clay' | 'claySheet' | 'face' | 'combine' });
         creature = { ...creature, ...updates };
-        save();
+        save(updates);
         done.push(step);
       }
       const useAs = args.useAs === 'main' || args.useAs === 'none' || args.useAs === 'sheet' ? args.useAs : creature.claySheetUrl ? 'sheet' : 'main';
       if (creature.finalUrl && useAs !== 'none') {
         const finalUrl = creature.finalUrl;
+        assertSameProject();
         ctx.setReferences((prev) => prev.map((entry) => (entry.id !== ref.id ? entry : useAs === 'sheet'
           ? { ...entry, characterSheetUrl: finalUrl, characterSheetVersions: [...(entry.characterSheetVersions || []), finalUrl] }
           : { ...entry, imageUrl: finalUrl, imageVersions: [...(entry.imageVersions || []).filter((v) => v !== finalUrl), finalUrl], selectedVersionIndex: undefined })));

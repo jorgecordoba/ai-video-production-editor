@@ -511,10 +511,10 @@ const buildPrompt = ({ prompt, aspectRatio, characterRefUrls, styleRefUrls, imag
   }
   // {a, b} makes Midjourney run one job per option, in the parameters too: sent as plain text (#38).
   const onePrompt = (text) => normalizePromptParams(text
-    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ')
+    .replace(/[\p{Cf}\p{Variation_Selector}]/gu, '').replace(/\s+/g, ' ')
     .replace(/[{\uFF5B]/g, '(').replace(/[}\uFF5D]/g, ')')
     // "--repeat 4" wherever it is, also with long dashes; other long dashes are the user's punctuation.
-    .replace(/(?<![-\u2013-\u2015])(?:[-\u2013-\u2015]{2,}|[\u2013-\u2015])(?:repeat|r)\b[ =:]*\d+/gi, ' '));
+    .replace(/(?<![-\u2010-\u2015\u2212\uFE63\uFF0D])(?:(?:[-\u2010-\u2015\u2212\uFE63\uFF0D]{2,}|[\u2012-\u2015])(?:repeat|r)\b[ =:]*)+\d*/gi, (match) => (/\d$/.test(match) ? ' ' : match)));
   return onePrompt(`${parts.join(' ')} ${params.join(' ')}`);
 };
 

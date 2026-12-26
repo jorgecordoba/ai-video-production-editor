@@ -12,11 +12,13 @@ import { SparklesIcon, TrashIcon, DownloadIcon, LandscapeIcon } from './icons';
 
 interface ExtraAssetsSectionProps {
     extraAssets: ExtraAssetsState | null;
-    onChange: (next: ExtraAssetsState) => void;
+    /** Applied to the latest assets, not to the ones on screen: an image may finish meanwhile. */
+    onChange: (update: (latest: ExtraAssetsState) => ExtraAssetsState) => void;
     references?: ReferenceItem[];
     shotPrompts?: ShotPrompt[];
     storyTitle?: string;
-    onGenerateAsset?: (asset: ExtraAsset) => Promise<string | null>;
+    /** Asks, renders and stores the image. */
+    onGenerateAsset?: (assetId: string) => void;
     apiKeyReady?: boolean;
 }
 
@@ -40,9 +42,9 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
 
     const updateAssets = useCallback(
         (update: (prev: ExtraAsset[]) => ExtraAsset[]) => {
-            onChange({ ...state, assets: update(state.assets) });
+            onChange((latest) => ({ ...latest, assets: update(latest.assets) }));
         },
-        [state, onChange]
+        [onChange]
     );
 
     const addAsset = useCallback(
@@ -93,35 +95,6 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
             reader.readAsDataURL(file);
         },
         [updateAsset]
-    );
-
-    const handleGenerate = useCallback(
-        async (assetId: string) => {
-            if (!onGenerateAsset) return;
-            const asset = state.assets.find((a) => a.id === assetId);
-            if (!asset) return;
-
-            updateAsset(assetId, { isGenerating: true });
-
-            try {
-                const newUrl = await onGenerateAsset(asset);
-                if (newUrl) {
-                    const versions = [...(asset.imageVersions || []), newUrl];
-                    updateAsset(assetId, {
-                        imageUrl: newUrl,
-                        imageVersions: versions,
-                        selectedVersionIndex: versions.length - 1,
-                        isGenerating: false,
-                    });
-                } else {
-                    updateAsset(assetId, { isGenerating: false });
-                }
-            } catch (error) {
-                console.error('Failed to generate asset:', error);
-                updateAsset(assetId, { isGenerating: false });
-            }
-        },
-        [state, onGenerateAsset, updateAsset]
     );
 
     const selectVersion = useCallback(
@@ -262,13 +235,13 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
                                     {ASPECT_RATIO_PRESETS.map((preset) => (
                                         <button
                                             key={preset.id}
-                                            className={`aspect-btn ${selectedAsset.aspectRatio === preset.id
+                                            className={`aspect-btn ${selectedAsset.aspectRatio === preset.ratio || selectedAsset.aspectRatio === preset.id
                                                 ? 'active'
                                                 : ''
                                                 }`}
                                             onClick={() =>
                                                 updateAsset(selectedAsset.id, {
-                                                    aspectRatio: preset.id,
+                                                    aspectRatio: preset.ratio,
                                                 })
                                             }
                                         >
@@ -403,6 +376,7 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
                                 />
                                 <button
                                     className="action-btn upload"
+                                    disabled={selectedAsset.isGenerating}
                                     onClick={() => fileInputRef.current?.click()}
                                 >
                                     <DownloadIcon className="w-4 h-4" />
@@ -412,7 +386,7 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
                                 {onGenerateAsset && apiKeyReady && (
                                     <button
                                         className="action-btn generate"
-                                        onClick={() => handleGenerate(selectedAsset.id)}
+                                        onClick={() => onGenerateAsset(selectedAsset.id)}
                                         disabled={selectedAsset.isGenerating}
                                     >
                                         <SparklesIcon className="w-4 h-4" />
@@ -424,6 +398,8 @@ const ExtraAssetsSection: React.FC<ExtraAssetsSectionProps> = ({
 
                                 <button
                                     className="action-btn delete"
+                                    disabled={selectedAsset.isGenerating}
+                                    title={selectedAsset.isGenerating ? 'Its image is being generated' : undefined}
                                     onClick={() => removeAsset(selectedAsset.id)}
                                 >
                                     <TrashIcon className="w-4 h-4" />

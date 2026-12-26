@@ -3018,3 +3018,22 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews (all four, system prompts passed):** Sol's CRITICAL (project switch in the agent tool) and HIGHs, Neon's HIGH (repeated images) and Alt's HIGHs fixed, with tests. Security (Claude) ran the `security-review` skill; its automatic diff only had part 1, so it read part 2 by hand: nothing High, three Medium, fixed. Not changed: a reference address the user saved in the Midjourney parameters is sent (the window shows it as text).
 - **Tests:** `npm test` 2187: 2183 pass, 0 fail, 4 skipped; `tsc` clean. The test that checks every button fails on the old code.
 - **QA (Personal - QA, packaged build, Electron under xvfb, nothing paid):** PASS on all 5 points, on the build before the review fixes: the five windows and their Cancel, Combine without the face (one request with the window's text and images), double click, project switch with the window open, and the rule for characters under 18 in both places. Seen once and not reproduced: a blocked request to midjourney.com on the first start of a new profile. The final build is checked with part 3.
+
+## 2026-12-26: #38 part 3, review window for Marketing images
+
+- **Done:** "Generate with AI" in Marketing opens the "what will be sent" window before the paid image. `planMarketingImage` describes it, `renderMarketingImage` renders what was approved, and `src/utils/marketingImageInputs.ts` says which images each model takes. The project's characters (three), location and shot can be unticked, and the text names only the ticked ones.
+- **Bugs fixed on the way:**
+  - A finished image was written on the list of assets from the moment of the click: two at once, or an edit meanwhile, lost work, and after a project switch it went into the other project. Changes now apply to the latest assets (`ExtraAssetsSection`), and a late result is reported, not written.
+  - Errors only reached the console; the status bar shows them now.
+  - Text-only models were told to "use the reference images" they never got.
+  - A model without its own branch fell back to Nano Banana silently; now it refuses (#32).
+- **Lost images (older bug, found by QA):** Marketing, sheet and creature images were written to `project.json` with a `blob:` address, dead after a restart. New ones are stored as data URLs. Saving them as files is #77. Images already lost cannot be recovered.
+- **Removed:** `handleCreatePoster` and `generateMoviePoster`. Nothing called them, and they paid without asking.
+- **Reviews:** all four; Security (Claude) ran the `security-review` skill, whose automatic diff only had the commits, so it read part 3 by hand. All findings fixed, with tests where the logic can be tested. Main ones:
+  - Format: each model gets a ratio it accepts, and the image is cropped to the asset's when needed; the window says so.
+  - Images load before the last project check (`imageLoader`), so nothing paid goes out after a project switch; Marketing's multi-angle models ask for one image, as the window says.
+  - Midjourney: nested or unusual dashes (`—r—r 4 4`) could still leave a `--repeat`; the filter is now one linear pass.
+  - Agent tool: refuses to change a creature that is generating, and checks the project before its last write. Ages: relatives ("her 40-year-old mother"), German and unaccented Spanish numbers.
+  - Upload and Delete are disabled while an asset generates.
+- **Tests:** `npm test` 2195: 2191 pass, 0 fail, 4 skipped; `tsc` clean. The test that checks every button covers Marketing and fails on the old code.
+- **QA (Personal - QA, final packaged build, Electron under xvfb, nothing paid):** PASS. Window and crop note, one request with the base image and the ticked references, text-only model, Upload/Delete while generating, project switch while the base image loads (nothing sent), one creature step and a smoke test. It found that a generated Marketing image was dead after reopening the project; after the fix, Marketing (with and without crop) and a creature image survive save, quit and start. Not tried in the app: a character sheet after a restart (same code, covered by a test).

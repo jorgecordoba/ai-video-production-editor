@@ -8154,8 +8154,6 @@ function App() {
     closeProjectRef.current = handleCloseProject;
     const resetReferencesRef = useRef(resetReferences);
     resetReferencesRef.current = resetReferences;
-    const sessionWritersRef = useRef(sessionWriters);
-    sessionWritersRef.current = sessionWriters;
     const projectAgentExecutor = useMemo(() => createProjectAgentExecutor({
         getState: () => projectAgentStateRef.current as ProjectAgentState,
         setStoryBible: (update) => setStoryBible(update),
@@ -8171,7 +8169,10 @@ function App() {
         },
         automation: (phase) => ensureProjectHubAutomationRef.current(phase),
         settle: async () => { await nextPaint(); await nextPaint(); },
-        projectSession: () => sessionWritersRef.current.isCurrent,
+        projectSession: () => {
+            const session = projectSessionRef.current;
+            return () => session === projectSessionRef.current;
+        },
         saveProject: async (folderPath, name) => {
             const result = await saveProjectAtRef.current(folderPath, { name, throwOnError: true });
             if (!result) throw new Error('The project was not saved.');

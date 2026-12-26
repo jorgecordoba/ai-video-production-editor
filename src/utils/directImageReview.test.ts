@@ -71,8 +71,18 @@ test('Midjourney gets one job per approved image: no --repeat, no {permutations}
   assert.ok(!/(--|\u2014)r(epeat)?\b/.test(sent), sent);
   assert.ok(!/[{}]/.test(sent), sent);
   assert.match(sent, /--ar 16:9/);
-  for (const text of ['a coat (--repeat 10)', 'a coat--repeat 10', 'a coat \u2014-repeat 10', 'a coat \u2015repeat 10', 'a coat --\u200Brepeat 5']) {
+  for (const text of ['a coat (--repeat 10)', 'a coat--repeat 10', 'a coat \u2014-repeat 10', 'a coat \u2015repeat 10', 'a coat --\u200Brepeat 5', 'a coat --\u200Erepeat 5', 'a coat --\uFE0Frepeat 5', 'a coat \u2212\u2212repeat 5']) {
     assert.doesNotMatch(buildPrompt({ prompt: text }), /repeat|\d0\b/, text);
+  }
+  // A long run without a number stays fast (one pass, no backtracking).
+  const start = performance.now();
+  buildPrompt({ prompt: `${'\u2014r '.repeat(40000)}x` });
+  assert.ok(performance.now() - start < 1500, 'slow');
+  // Removing one never leaves another behind.
+  for (const text of ['\u2014r\u2014r 4 4', '\u2014repeat\u2014r 4 4', '\u2014r \u2014r 4 \u2014r 4 4']) {
+    for (const request of [{ prompt: `a cat ${text}` }, { prompt: 'a cat', defaultParams: `--v 8.2 ${text}` }]) {
+      assert.doesNotMatch(buildPrompt(request), /[-\u2010-\u2015]r(epeat)?\b/, text);
+    }
   }
   assert.doesNotMatch(buildPrompt({ prompt: 'a \uFF5Bred, blue\uFF5D coat' }), /[\uFF5B\uFF5D]/);
   // Saved parameters: nothing past what the window shows, and never over the image's own.
@@ -99,7 +109,7 @@ test('character and reference tools ask before a paid image (#38)', () => {
     'generateAgeVariant', 'generateAllAgeVariants', 'handleGenerateReferenceAngles', 'handleGenerateAllReferenceAngles',
     'handleGenerateOutfitGarmentPiece', 'handleGenerateCharacterSwimsuitBase', 'handleGenerateCharacterOutfits', 'handleRegenerateOutfitImage',
     'handleGenerateCharacterSheet', 'handleGenerateCharacterAngles', 'handleGenerateOutfitAngles', 'handleGenerateSceneWallOutfits',
-    'handleGenerateAllCharacterAngles', 'handleRegenerateShotAngle', 'handleCreatureStep',
+    'handleGenerateAllCharacterAngles', 'handleRegenerateShotAngle', 'handleCreatureStep', 'handleGenerateMarketingAsset',
   ]) {
     const text = body(name);
     const asks = text.search(/await (reviewDirectImage|reviewAngles|confirmPlannedOutfits|askFilmingBatchReview)\(/);
@@ -108,5 +118,16 @@ test('character and reference tools ask before a paid image (#38)', () => {
     assert.ok(renders > asks, `${name} renders before asking`);
     assert.match(text.slice(asks, renders), /if \(!approved[^)]*\)*\s*(\{[^}]*(\{[^}]*\}[^}]*)*return|return)/, `${name} ignores a cancel`);
     assert.match(text, /await runPaidImages\(/, `${name} can run twice at once`);
+  }
+});
+
+test('Marketing, sheet and creature images are stored with an address that survives a restart (#38)', () => {
+  const source = readFileSync(new URL('../workspaces/ProjectHubWorkspace.tsx', import.meta.url), 'utf8');
+  for (const [name, count] of [['planMarketingImage', 1], ['renderCharacterSheet', 1], ['handleGenerateCharacterSheet', 1], ['planCreatureStep', 2]] as const) {
+    const start = source.indexOf(`    const ${name} = `);
+    assert.ok(start > 0, name);
+    const body = source.slice(start, source.indexOf('\n    };\n', start));
+    assert.equal(body.split('convertBlobUrlToDataUrl(').length - 1, count, name);
+    assert.doesNotMatch(body, /stabilizeReferenceImageUrl/, name); // only converts products
   }
 });

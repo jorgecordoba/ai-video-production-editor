@@ -21,7 +21,8 @@ test('a character is under 18 by age, by words or by the age of the image', () =
     for (const description of [
         'a little girl holding the hand of a woman', 'a teen girl, daughter of a 40-year-old mother', "a schoolgirl in a man's coat",
         'a twelve-year-old with a cap', '14 years of age', 'sixteen year old skater', '16-year\u2011old', 'un chico de quince años',
-        'a high school student', 'a 9th grader', 'a baby', 'ein 12-jähriger Junge', "a teenage boy wearing a man's coat",
+        'a high school student', 'a 9th grader', 'a baby', 'ein 12-jähriger Junge', 'a girl next to her 40-year-old mother', 'a boy with his father, 45 years old',
+        'aged twelve', 'age: twelve', '12 y.o.', 'fünfzehn Jahre alt', 'a 17 -year- old', "a teenage boy wearing a man's coat",
     ]) assert.equal(isLikelyChildReference(character({ description })), true, description);
     for (const description of [
         'a 25-year-old girl', 'a twenty-five-year-old singer', 'una mujer de treinta y cinco años', 'a high school teacher, 40 years old',

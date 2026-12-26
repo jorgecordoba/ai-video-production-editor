@@ -65,7 +65,6 @@ import {
     suggestNextPlotPoints,
     suggestVisualStyles,
     reviewCinematography,
-    generateMoviePoster,
     analyzeScriptQuality,
     applyScriptDoctorImprovements,
     shouldUsePreviousShotContext,
@@ -201,6 +200,7 @@ import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 import { redactSecrets } from '../utils/rejectionBar';
 import { BASE_REQUIRED, conceptBatchSummary, conceptInputProblem, conceptSentInputs } from '../utils/conceptImageInputs';
 import { cleanReviewText, directImageBatchSummary, directImageRequest, editSentInputs } from '../utils/directImageReview';
+import { marketingAspect, marketingSizeLabel, marketingImageSize, marketingInputs, type MarketingReference } from '../utils/marketingImageInputs';
 import { baseOutfitForMinor, isLikelyChildReference, MINOR_BODY_BASE_NOTE } from '../utils/characterAge';
 import { composeStoryboardPrompt, countGenerated, keptReferenceUrls, isGeminiStoryboardModel, previousShotChoice, storyboardBatchSummary, storyboardOutputSize, storyboardPromptSuffix, storyboardSentInputs, type StoryboardImageOutcome, type StoryboardPromptBit, type StoryboardSuffixKind } from '../utils/storyboardImageReview';
 
@@ -265,6 +265,8 @@ export type ProjectHubStudioAutomationBindings = {
     generateReferenceAngle: (payload: { referenceId: string; yaw: number; note?: string }) => Promise<{ url: string }>;
     generateCharacterSheet: (payload: { referenceId: string; model?: string }) => Promise<{ url: string }>;
     getShotVideoPromptContext: (payload: { shot: number }) => ShotVideoPromptRequest | null;
+    /** A step of this creature is running (from a button or another agent call). */
+    isCreatureBusy?: (referenceId: string) => boolean;
     runCreatureStep: (payload: { referenceId: string; creature: CreatureWorkshop; step: 'clay' | 'claySheet' | 'face' | 'material' | 'combine'; materialId?: string }) => Promise<Partial<CreatureWorkshop>>;
     /** The image model of each creature step; throws when the clay model cannot run (#9 of the fork). */
     creatureStepModels?: () => { clay: string; photo: string; combine: string };
@@ -1849,6 +1851,7 @@ const composeCharacterBaseReferencePrompt = (reference: ReferenceItem, opts?: { 
     ].filter(Boolean).join('. ');
 };
 
+/** For images the project file keeps as they are (Marketing, sheets, creatures): a blob: address is dead after a restart. */
 const convertBlobUrlToDataUrl = async (url: string) => {
     if (!url.startsWith('blob:')) return url;
     try {
@@ -7663,12 +7666,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             midjourneyStyles?: MidjourneyReference[];
         },
     ): Promise<MediaItem> => {
+        const loadImage = imageLoader();
         const moodUrls = opts?.moodboardUrls ?? moodboardItems.map((item) => item.url);
         const loadMood = async (base?: string) => [
-            ...(base ? [await getBase64FromUrl(base)] : []),
-            ...(await Promise.all(moodUrls.map((url) => getBase64FromUrl(url)))),
+            ...(base ? [await loadImage(base)] : []),
+            ...(await Promise.all(moodUrls.map((url) => loadImage(url)))),
         ];
-        const moodFallback = async () => (moodUrls[0] ? getBase64FromUrl(moodUrls[0]) : undefined);
+        const moodFallback = async () => (moodUrls[0] ? loadImage(moodUrls[0]) : undefined);
         // The project open when this started (before references load): a Runway task is kept there (#35 review).
         const jobScope = providerJobs.scope();
         const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
@@ -7703,7 +7707,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const refUrls = [baseImageUrl, ...moodUrls].filter((url): url is string => Boolean(url));
             const maxRefs = RUNWAY_IMAGE_SPECS[selectedReferenceModel].maxReferences;
             if (refUrls.length > maxRefs) pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${maxRefs} reference images: the first ${maxRefs} of ${refUrls.length} (base image, then moodboard) are sent.`);
-            const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => getBase64FromUrl(url)));
+            const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => loadImage(url)));
             image = await generateImageWithRunway({ model: selectedReferenceModel, prompt, aspectRatio: modelAspectRatio, size: imageSize, references: refs, scope: jobScope });
         } else if (selectedReferenceModel === 'imagen') {
             image = await generateImageWithImagen(prompt, modelAspectRatio);
@@ -7778,7 +7782,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } else if (selectedReferenceModel === 'machgen-flux2-dev' || selectedReferenceModel === 'machgen-hidream-o1') {
             image = await renderMachgenImage(selectedReferenceModel, prompt, await loadMood(baseImageUrl), modelAspectRatio);
         } else if (isLocalImageModel(selectedReferenceModel)) {
-            const baseRef = baseImageUrl ? [await getBase64FromUrl(baseImageUrl)] : [];
+            const baseRef = baseImageUrl ? [await loadImage(baseImageUrl)] : [];
             image = await generateWithLocalImageModel(selectedReferenceModel, prompt, modelAspectRatio, baseRef);
         } else if (selectedReferenceModel === 'nano' || selectedReferenceModel === 'nano-21' || selectedReferenceModel === 'nano-3') {
             const nanoModel = selectedReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : selectedReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
@@ -7793,7 +7797,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 )
                 : await generateImageWithNano(prompt, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
         } else if (selectedReferenceModel === 'qwen-2512') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
+            const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
             image = await generateImageWithQwenImage(prompt, modelAspectRatio, baseImage);
         } else if (selectedReferenceModel === 'qwen-max-fal') {
             image = await generateImageWithFalQwenImageMax(prompt, { aspectRatio: modelAspectRatio });
@@ -7801,24 +7805,24 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (!baseImageUrl) {
                 throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
             }
-            const baseImage = await getBase64FromUrl(baseImageUrl);
+            const baseImage = await loadImage(baseImageUrl);
             const images = await editMultiAngleImages(prompt, baseImage, { numOutputs: 1, useFal: selectedReferenceModel === 'qwen-multiangle-fal' });
             image = images[0];
         } else if (selectedReferenceModel === 'qwen') {
             if (!baseImageUrl) {
                 throw new Error('Qwen 2511 requires a base image. Upload or generate an image first.');
             }
-            const baseImage = await getBase64FromUrl(baseImageUrl);
+            const baseImage = await loadImage(baseImageUrl);
             image = await editImageWithQwen(prompt, baseImage, { aspectRatio: modelAspectRatio });
         } else if (selectedReferenceModel === 'z-turbo') {
             image = await generateImageWithZTurbo(prompt, modelAspectRatio, loraOptions);
         } else if (selectedReferenceModel === 'flux') {
             image = await generateImageWithFlux(prompt, modelAspectRatio, loraOptions);
         } else if (selectedReferenceModel === 'flux-klein') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
+            const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
             image = await generateImageWithFluxKlein(prompt, modelAspectRatio, baseImage, loraOptions);
         } else if (selectedReferenceModel === 'flux-2-turbo') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : await moodFallback();
+            const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
             image = await generateImageWithFlux2Turbo(prompt, modelAspectRatio, baseImage, loraOptions);
         } else if (selectedReferenceModel === 'gpt-image-2-fal') {
             const refs = await loadMood(baseImageUrl);
@@ -7904,120 +7908,165 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return await applyCinemascopeCrop(image, aspectRatio);
     };
 
-    const gatherMarketingReferences = async (asset: ExtraAsset) => {
-        const maxCharacterRefs = 3;
-        const maxEnvironmentRefs = 1;
-        const maxStoryboardRefs = 1;
-        const refs: { base64: string; mimeType: string }[] = [];
-
+    /** The project images a marketing asset can use: up to three characters, one location and one shot. */
+    const marketingReferences = (asset: ExtraAsset): MarketingReference[] => {
         const linkedRefs = asset.linkedConceptIds?.length
             ? references.filter(ref => asset.linkedConceptIds?.includes(ref.id))
             : references;
-
-        const characterRefs = linkedRefs.filter(ref => ref.type === 'character' && ref.imageUrl).slice(0, maxCharacterRefs);
-        const environmentRefs = linkedRefs.filter(ref => ref.type === 'environment' && ref.imageUrl).slice(0, maxEnvironmentRefs);
-
         const linkedShots = asset.linkedShotNumbers?.length
             ? shotPrompts.filter(shot => asset.linkedShotNumbers?.includes(shot.shot))
             : shotPrompts;
-        const storyboardRefs = linkedShots
-            .filter(shot => shot.imageUrl)
-            .slice(0, maxStoryboardRefs);
-
-        for (const ref of [...characterRefs, ...environmentRefs]) {
-            if (!ref.imageUrl) continue;
-            refs.push(await getBase64FromUrl(ref.imageUrl));
-        }
-        for (const shot of storyboardRefs) {
-            if (!shot.imageUrl) continue;
-            refs.push(await getBase64FromUrl(shot.imageUrl));
-        }
-
-        const characterNames = characterRefs.map(ref => ref.name);
-        const environmentNames = environmentRefs.map(ref => ref.name);
-        const storyboardNotes = storyboardRefs.map(shot => `Shot ${shot.shot}${shot.description ? `: ${shot.description}` : ''}`);
-
-        return {
-            refs,
-            characterNames,
-            environmentNames,
-            storyboardNotes,
-        };
+        return [
+            ...linkedRefs.filter(ref => ref.type === 'character' && ref.imageUrl).slice(0, 3).map(ref => ({ role: 'character' as const, url: ref.imageUrl!, name: ref.name })),
+            ...linkedRefs.filter(ref => ref.type === 'environment' && ref.imageUrl).slice(0, 1).map(ref => ({ role: 'environment' as const, url: ref.imageUrl!, name: ref.name })),
+            ...linkedShots.filter(shot => shot.imageUrl).slice(0, 1).map(shot => ({ role: 'shot' as const, url: shot.imageUrl!, name: `Shot ${shot.shot}${shot.description ? `: ${shot.description}` : ''}` })),
+        ];
     };
 
-    const generateMarketingImage = async (asset: ExtraAsset): Promise<MediaItem> => {
-        assertImageModelCanRun(marketingImageModel, MARKETING_MODEL_LABELS[marketingImageModel]);
-        const { refs, characterNames, environmentNames, storyboardNotes } = await gatherMarketingReferences(asset);
-        const contextLines: string[] = [];
-        if (characterNames.length > 0) {
-            contextLines.push(`Primary characters: ${characterNames.join(', ')}`);
-        }
-        if (environmentNames.length > 0) {
-            contextLines.push(`Primary environment: ${environmentNames.join(', ')}`);
-        }
-        if (storyboardNotes.length > 0) {
-            contextLines.push(`Storyboard reference: ${storyboardNotes.join(' | ')}`);
-        }
-
-        const prompt = buildExtraAssetPrompt(asset, {
+    /** What a marketing image will send, and the render of what was approved (#38). */
+    const planMarketingImage = (asset: ExtraAsset) => {
+        const model = marketingImageModel;
+        const modelLabel = MARKETING_MODEL_LABELS[model] || model;
+        assertImageModelCanRun(model, modelLabel);
+        const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
+        const inputs = marketingInputs(model, asset.imageUrl || undefined, marketingReferences(asset), { localCanEdit });
+        const promptFor = (excluded: readonly string[]) => buildExtraAssetPrompt(asset, {
             projectTitle: storyBible.title,
             logline: storyBible.logline,
             style: storyBible.selectedStyle,
             linkedCharacterNames: references
-                .filter(r => asset.linkedConceptIds?.includes(r.id))
+                .filter(r => asset.linkedConceptIds?.includes(r.id) && !(r.imageUrl && excluded.includes(r.imageUrl)))
                 .map(r => r.name),
         });
-        const enrichedPrompt = contextLines.length > 0
-            ? `${prompt}\n\nContext:\n${contextLines.map(line => `- ${line}`).join('\n')}\n\nUse the reference images to match characters, wardrobe, environment, and mood.`
-            : prompt;
-        const aspectRatio = (asset.aspectRatio || '16:9') as AspectRatioOption;
-        const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
-        const baseImageUrl = asset.imageUrl || undefined;
+        const aspect = marketingAspect(model, asset.aspectRatio);
+        const aspectRatio = aspect.sent as AspectRatioOption;
+        const size = marketingImageSize(model, imageSize);
+        const request = directImageRequest({
+            subject: `Marketing · ${asset.name || 'Asset'}`,
+            requestedModel: model,
+            model,
+            modelLabel,
+            aspectRatio,
+            imageSize: marketingSizeLabel(model, size),
+            images: inputs.images.map((image) => ({
+                url: image.url,
+                kind: image.fixed ? 'composition' as const : 'reference' as const,
+                label: cleanReviewText(image.label),
+                purpose: image.purpose,
+                source: image.source,
+            })),
+            sentFor: inputs.sentFor,
+            textFor: (excluded) => inputs.textFor(promptFor(excluded), excluded),
+            priceFor: (sentCount) => imagePrice(model, {
+                imageSize: size,
+                aspectRatio,
+                images: sentCount,
+                host: resolveImageModelHost(model, liveImageModelEnv()).host,
+            }),
+            problemFor: inputs.problemFor,
+            notes: !aspect.crop ? [] : [aspect.sent === aspect.wanted
+                ? `This model picks the format itself; the app crops the image to ${aspect.wanted}.`
+                : `This model does not make ${aspect.wanted}: it makes ${aspect.sent}, and the app crops the image to ${aspect.wanted}.`],
+            ownText: "The asset's own prompt",
+        });
+        return {
+            request,
+            render: async (approved: { text: string; excluded: string[] }) => {
+                const loadImage = imageLoader();
+                const { base, refs } = inputs.pick(approved.excluded);
+                const loaded = await Promise.all(refs.map((ref) => loadImage(ref.url)));
+                const image = await renderMarketingImage(model, approved.text, aspectRatio, base ? await loadImage(base) : undefined, loaded);
+                const url = aspect.crop ? await cropImageToAspectRatio(image.url, aspect.crop) : image.url;
+                return { ...image, url: await convertBlobUrlToDataUrl(url) };
+            },
+        };
+    };
 
-        if (marketingImageModel === 'nano-banana-pro') {
-            return generateImageWithNanoBananaPro(enrichedPrompt, modelAspectRatio, '1K', refs);
+    const handleGenerateMarketingAsset = async (assetId: string) => {
+        await runPaidImages(`marketing:${assetId}`, async (sameProject) => {
+            const asset = storyBible.extraAssets?.assets.find((item) => item.id === assetId);
+            if (!asset) return;
+            // On the latest assets: another one may finish, or be edited, while this one renders.
+            const patch = (update: (current: ExtraAsset) => Partial<ExtraAsset>) => {
+                if (!sameProject()) return;
+                setStoryBible((prev) => (prev.extraAssets ? {
+                    ...prev,
+                    extraAssets: { ...prev.extraAssets, assets: prev.extraAssets.assets.map((item) => (item.id === assetId ? { ...item, ...update(item) } : item)) },
+                } : prev));
+            };
+            const plan = planMarketingImage(asset);
+            patch(() => ({ isGenerating: true }));
+            try {
+                const approved = await reviewDirectImage(plan.request);
+                if (!approved) return;
+                const image = await plan.render(approved);
+                if (!sameProject()) {
+                    pushUiStatus(`The image for ${cleanReviewText(asset.name) || 'the asset'} was made after another project was opened, so it was not added here.`);
+                    return;
+                }
+                patch((current) => {
+                    const versions = [...(current.imageVersions || []), image.url];
+                    return { imageUrl: image.url, imageVersions: versions, selectedVersionIndex: versions.length - 1 };
+                });
+            } finally {
+                patch(() => ({ isGenerating: false }));
+            }
+        });
+    };
+
+    const renderMarketingImage = async (
+        model: MarketingImageModel,
+        text: string,
+        aspectRatio: AspectRatioOption,
+        base: { base64: string; mimeType: string } | undefined,
+        refs: { base64: string; mimeType: string }[],
+    ): Promise<MediaItem> => {
+        const modelAspectRatio = aspectRatio as ModelAspectRatio; // already one this model makes (marketingAspect)
+
+        if (model === 'nano-banana-pro') {
+            return generateImageWithNanoBananaPro(text, modelAspectRatio, marketingImageSize(model, imageSize), refs);
         }
 
-        if (marketingImageModel === 'imagen') {
-            return generateImageWithImagen(enrichedPrompt, modelAspectRatio);
+        if (model === 'imagen') {
+            return generateImageWithImagen(text, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'gemini-pro') {
+        if (model === 'gemini-pro') {
             if (isReplicateGoogleProvider()) {
-                return generateImageWithGemini3ProReplicateOnly(enrichedPrompt, modelAspectRatio, imageSize, refs);
+                return generateImageWithGemini3ProReplicateOnly(text, modelAspectRatio, imageSize, refs);
             }
             if (refs.length > 0) {
                 return generateImageWithReferences(
-                    enrichedPrompt,
+                    text,
                     refs,
                     undefined,
                     'gemini-3-pro-image',
                     { aspectRatio: modelAspectRatio, imageSize }
                 );
             }
-            return generateImageWithGemini3Pro(enrichedPrompt, modelAspectRatio, imageSize);
+            return generateImageWithGemini3Pro(text, modelAspectRatio, imageSize);
         }
 
-        if (marketingImageModel === 'grok-image') {
-            return generateImageWithGrok(enrichedPrompt);
+        if (model === 'grok-image') {
+            return generateImageWithGrok(text);
         }
 
-        if (marketingImageModel === 'grok-image-fal') {
-            return generateImageWithFalGrokImagine(enrichedPrompt, { aspectRatio: modelAspectRatio });
+        if (model === 'grok-image-fal') {
+            return generateImageWithFalGrokImagine(text, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'wan-2.7-image-pro') {
+        if (model === 'wan-2.7-image-pro') {
             return generateImageWithWan27ImagePro(
-                enrichedPrompt,
+                text,
                 modelAspectRatio,
                 imageSize,
                 refs.length > 0 ? refs : undefined
             );
         }
 
-        if (marketingImageModel === 'wan-2.7-pro-fal') {
+        if (model === 'wan-2.7-pro-fal') {
             if (refs.length > 0) {
-                const edited = await editImageWithFalWanV27Pro(enrichedPrompt, refs.slice(0, 4), {
+                const edited = await editImageWithFalWanV27Pro(text, refs.slice(0, 4), {
                     aspectRatio: modelAspectRatio,
                     numOutputs: 1,
                 });
@@ -8026,13 +8075,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 return edited[0];
             }
-            return generateImageWithFalWanV27Pro(enrichedPrompt, { aspectRatio: modelAspectRatio });
+            return generateImageWithFalWanV27Pro(text, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'nano-banana-2-fal' || marketingImageModel === 'nano-banana-21-fal') {
-            const version = marketingImageModel === 'nano-banana-21-fal' ? '2.1' : '2';
+        if (model === 'nano-banana-2-fal' || model === 'nano-banana-21-fal') {
+            const version = model === 'nano-banana-21-fal' ? '2.1' : '2';
             if (refs.length > 0) {
-                const edited = await editImageWithFalNanoBanana2(enrichedPrompt, refs, {
+                const edited = await editImageWithFalNanoBanana2(text, refs, {
                     aspectRatio: modelAspectRatio,
                     resolution: imageSize,
                     numOutputs: 1,
@@ -8043,125 +8092,125 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 return edited[0];
             }
-            return generateImageWithFalNanoBanana2(enrichedPrompt, {
+            return generateImageWithFalNanoBanana2(text, {
                 aspectRatio: modelAspectRatio,
                 resolution: imageSize,
                 version,
             });
         }
 
-        if (marketingImageModel === 'firered') {
-            const fireRedInputs = baseImageUrl
-                ? [await getBase64FromUrl(baseImageUrl), ...refs]
+        if (model === 'firered') {
+            const fireRedInputs = base
+                ? [base, ...refs]
                 : refs;
             if (fireRedInputs.length === 0) {
                 throw new Error('FireRed Edit requires a base image or at least one linked reference image.');
             }
-            return editImageWithFireRed(enrichedPrompt, fireRedInputs, { aspectRatio: modelAspectRatio });
+            return editImageWithFireRed(text, fireRedInputs, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'z-image') {
-            return generateImageWithZImage(enrichedPrompt, modelAspectRatio);
+        if (model === 'z-image') {
+            return generateImageWithZImage(text, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'qwen-image-21-fal') {
-            return renderQwenImage21(enrichedPrompt, refs, modelAspectRatio);
+        if (model === 'qwen-image-21-fal') {
+            return renderQwenImage21(text, refs, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'machgen-flux2-dev' || marketingImageModel === 'machgen-hidream-o1') {
-            return renderMachgenImage(marketingImageModel, enrichedPrompt, refs, modelAspectRatio);
+        if (model === 'machgen-flux2-dev' || model === 'machgen-hidream-o1') {
+            return renderMachgenImage(model, text, refs, modelAspectRatio);
         }
 
-        if (isLocalImageModel(marketingImageModel)) {
-            const baseRef = baseImageUrl ? [await getBase64FromUrl(baseImageUrl)] : [];
-            return generateWithLocalImageModel(marketingImageModel, enrichedPrompt, modelAspectRatio, baseRef);
+        if (isLocalImageModel(model)) {
+            const baseRef = base ? [base] : [];
+            return generateWithLocalImageModel(model, text, modelAspectRatio, baseRef);
         }
 
-        if (marketingImageModel === 'nano' || marketingImageModel === 'nano-21' || marketingImageModel === 'nano-3') {
-            const nanoModel = marketingImageModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : marketingImageModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
+        if (model === 'nano' || model === 'nano-21' || model === 'nano-3') {
+            const nanoModel = model === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : model === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
             if (refs.length > 0) {
                 return generateImageWithReferences(
-                    enrichedPrompt,
+                    text,
                     refs,
                     undefined,
                     nanoModel,
                     { aspectRatio: modelAspectRatio, imageSize }
                 );
             }
-            return generateImageWithNano(enrichedPrompt, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
+            return generateImageWithNano(text, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
         }
 
-        if (marketingImageModel === 'qwen-2512') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : undefined;
-            return generateImageWithQwenImage(enrichedPrompt, modelAspectRatio, baseImage);
+        if (model === 'qwen-2512') {
+            const baseImage = base;
+            return generateImageWithQwenImage(text, modelAspectRatio, baseImage);
         }
 
-        if (marketingImageModel === 'qwen-max-fal') {
-            return generateImageWithFalQwenImageMax(enrichedPrompt, { aspectRatio: modelAspectRatio });
+        if (model === 'qwen-max-fal') {
+            return generateImageWithFalQwenImageMax(text, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'qwen-multiangle') {
-            if (!baseImageUrl) {
+        if (model === 'qwen-multiangle') {
+            if (!base) {
                 throw new Error('Qwen Multi-Angle requires a base image. Upload an image first.');
             }
-            const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage, { useFal: false });
+            const baseImage = base;
+            const images = await editMultiAngleImages(text, baseImage, { useFal: false, numOutputs: 1 });
             return images[0];
         }
 
-        if (marketingImageModel === 'qwen-multiangle-fal') {
-            if (!baseImageUrl) {
+        if (model === 'qwen-multiangle-fal') {
+            if (!base) {
                 throw new Error('Qwen Image Max Edit (FAL) requires a base image. Upload an image first.');
             }
-            const baseImage = await getBase64FromUrl(baseImageUrl);
-            const images = await editMultiAngleImages(prompt, baseImage, { useFal: true });
+            const baseImage = base;
+            const images = await editMultiAngleImages(text, baseImage, { useFal: true, numOutputs: 1 });
             return images[0];
         }
 
-        if (marketingImageModel === 'qwen') {
-            if (!baseImageUrl) {
+        if (model === 'qwen') {
+            if (!base) {
                 throw new Error('Qwen 2511 requires a base image. Upload an image first.');
             }
-            const baseImage = await getBase64FromUrl(baseImageUrl);
-            return editImageWithQwen(enrichedPrompt, baseImage, { aspectRatio: modelAspectRatio });
+            const baseImage = base;
+            return editImageWithQwen(text, baseImage, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'z-turbo') {
-            return generateImageWithZTurbo(enrichedPrompt, modelAspectRatio);
+        if (model === 'z-turbo') {
+            return generateImageWithZTurbo(text, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'flux') {
-            return generateImageWithFlux(enrichedPrompt, modelAspectRatio);
+        if (model === 'flux') {
+            return generateImageWithFlux(text, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'flux-klein') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : undefined;
-            return generateImageWithFluxKlein(enrichedPrompt, modelAspectRatio, baseImage);
+        if (model === 'flux-klein') {
+            const baseImage = base;
+            return generateImageWithFluxKlein(text, modelAspectRatio, baseImage);
         }
 
-        if (marketingImageModel === 'flux-2-turbo') {
-            const baseImage = baseImageUrl ? await getBase64FromUrl(baseImageUrl) : undefined;
-            return generateImageWithFlux2Turbo(enrichedPrompt, modelAspectRatio, baseImage);
+        if (model === 'flux-2-turbo') {
+            const baseImage = base;
+            return generateImageWithFlux2Turbo(text, modelAspectRatio, baseImage);
         }
 
-        if (marketingImageModel === 'gpt-image-1.5') {
-            return generateImageWithGptImage15(enrichedPrompt, modelAspectRatio);
+        if (model === 'gpt-image-1.5') {
+            return generateImageWithGptImage15(text, modelAspectRatio);
         }
 
-        if (marketingImageModel === 'seedream-v5-lite-fal') {
-            return generateImageWithFalSeedreamV5Lite(enrichedPrompt, { aspectRatio: modelAspectRatio });
+        if (model === 'seedream-v5-lite-fal') {
+            return generateImageWithFalSeedreamV5Lite(text, { aspectRatio: modelAspectRatio });
         }
 
-        if (marketingImageModel === 'seedream') {
+        if (model === 'seedream') {
             if (refs.length > 0) {
-                return generateImageWithSeedreamReferences(enrichedPrompt, refs, modelAspectRatio, seedreamSize);
+                return generateImageWithSeedreamReferences(text, refs, modelAspectRatio, seedreamSize);
             }
-            return generateImageWithSeedream(enrichedPrompt, modelAspectRatio, seedreamSize);
+            return generateImageWithSeedream(text, modelAspectRatio, seedreamSize);
         }
 
-        if (marketingImageModel === 'gpt-image-2-fal' || marketingImageModel === 'gpt-image-2-fal-t2i') {
-            if (marketingImageModel === 'gpt-image-2-fal' && refs.length > 0) {
-                const edited = await editImageWithFalGptImage2(enrichedPrompt, refs.slice(0, 4), {
+        if (model === 'gpt-image-2-fal' || model === 'gpt-image-2-fal-t2i') {
+            if (model === 'gpt-image-2-fal' && refs.length > 0) {
+                const edited = await editImageWithFalGptImage2(text, refs.slice(0, 4), {
                     aspectRatio: modelAspectRatio,
                     numOutputs: 1,
                     quality: 'high',
@@ -8172,7 +8221,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 return edited[0];
             }
-            return generateImageWithFalGptImage2(enrichedPrompt, {
+            return generateImageWithFalGptImage2(text, {
                 aspectRatio: modelAspectRatio,
                 numOutputs: 1,
                 quality: 'high',
@@ -8180,53 +8229,54 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             });
         }
 
-        if (marketingImageModel === 'seedream-v5-pro-fal' || marketingImageModel === 'seedream-v5-pro-edit-fal' || marketingImageModel === 'seedream-v55-fal' || marketingImageModel === 'seedream-v55-edit-fal') {
-            if ((marketingImageModel === 'seedream-v5-pro-edit-fal' || marketingImageModel === 'seedream-v55-edit-fal') && refs.length > 0) {
-                const edited = await editImageWithFalSeedreamV5Pro(enrichedPrompt, refs.slice(0, 10), { version: seedreamVersionOf(marketingImageModel), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
+        if (model === 'seedream-v5-pro-fal' || model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-fal' || model === 'seedream-v55-edit-fal') {
+            if ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && refs.length > 0) {
+                const edited = await editImageWithFalSeedreamV5Pro(text, refs.slice(0, 10), { version: seedreamVersionOf(model), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
                 if (!edited.length) {
                     throw new Error('Seedream Edit returned no images.');
                 }
                 return edited[0];
             }
-            return generateImageWithFalSeedreamV5Pro(enrichedPrompt, { version: seedreamVersionOf(marketingImageModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
+            return generateImageWithFalSeedreamV5Pro(text, { version: seedreamVersionOf(model), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
         }
 
-        if (marketingImageModel === 'krea-2-large-fal' || marketingImageModel === 'krea-2-turbo-fal') {
-            return generateImageWithFalKrea2(enrichedPrompt, {
-                variant: marketingImageModel === 'krea-2-large-fal' ? 'large' : 'turbo',
+        if (model === 'krea-2-large-fal' || model === 'krea-2-turbo-fal') {
+            return generateImageWithFalKrea2(text, {
+                variant: model === 'krea-2-large-fal' ? 'large' : 'turbo',
                 aspectRatio: modelAspectRatio === '3:4' ? '4:5' : modelAspectRatio,
-                styleReferences: marketingImageModel === 'krea-2-large-fal' && refs.length > 0 ? refs.slice(0, 3) : undefined,
+                styleReferences: model === 'krea-2-large-fal' && refs.length > 0 ? refs.slice(0, 3) : undefined,
             });
         }
 
-        if (marketingImageModel === 'ideogram-v4-fal') {
-            return generateImageWithFalIdeogramV4(enrichedPrompt, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
+        if (model === 'ideogram-v4-fal') {
+            return generateImageWithFalIdeogramV4(text, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
         }
 
-        if (marketingImageModel === 'krea-3-fal' || marketingImageModel === 'krea-3-edit-fal') {
+        if (model === 'krea-3-fal' || model === 'krea-3-edit-fal') {
             const krea3Options = { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' as const : 'berry' as const };
-            if (marketingImageModel === 'krea-3-edit-fal' && refs.length > 0) {
-                const edited = await editImageWithFalKrea3(enrichedPrompt, refs.slice(0, 8), krea3Options);
+            if (model === 'krea-3-edit-fal' && refs.length > 0) {
+                const edited = await editImageWithFalKrea3(text, refs.slice(0, 8), krea3Options);
                 if (!edited.length) {
                     throw new Error('FAL Krea 3 Edit returned no images.');
                 }
                 return edited[0];
             }
-            return generateImageWithFalKrea3(enrichedPrompt, krea3Options);
+            return generateImageWithFalKrea3(text, krea3Options);
         }
 
-        if (marketingImageModel === 'flux-3-fal' || marketingImageModel === 'flux-3-edit-fal') {
-            if (marketingImageModel === 'flux-3-edit-fal' && refs.length > 0) {
-                const edited = await editImageWithFalFlux3(enrichedPrompt, refs.slice(0, 10), toFlux3Options(aspectRatio, imageSize));
+        if (model === 'flux-3-fal' || model === 'flux-3-edit-fal') {
+            if (model === 'flux-3-edit-fal' && refs.length > 0) {
+                const edited = await editImageWithFalFlux3(text, refs.slice(0, 10), toFlux3Options(aspectRatio, imageSize));
                 if (!edited.length) {
                     throw new Error('FAL FLUX.3 Edit returned no images.');
                 }
                 return edited[0];
             }
-            return generateImageWithFalFlux3(enrichedPrompt, toFlux3Options(aspectRatio, imageSize));
+            return generateImageWithFalFlux3(text, toFlux3Options(aspectRatio, imageSize));
         }
 
-        return generateImageWithNano(enrichedPrompt, { aspectRatio: modelAspectRatio, imageSize });
+        // Never another paid model instead of the picked one (#32).
+        throw new Error(`${MARKETING_MODEL_LABELS[model] || model} cannot make marketing images here. Pick another model. Nothing was sent.`);
     };
 
     const finalizeReferenceImage = async (
@@ -9858,6 +9908,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } finally {
             wanted.forEach((key) => busy.delete(key));
         }
+    };
+    /** Loads the images of one paid request; after a project switch meanwhile it throws, so nothing is sent (#38). */
+    const imageLoader = () => {
+        const sameProject = conceptSessionGuard();
+        return async (url: string) => {
+            const data = await getBase64FromUrl(url);
+            if (!sameProject()) throw projectSwitched();
+            return data;
+        };
     };
     const projectSwitched = () => new Error('Another project was opened; the rest was not generated.');
 
@@ -11693,7 +11752,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const renderCharacterSheet = async (reference: ReferenceItem, modelChoice: string = sheetImageModel): Promise<string> => {
         const plan = planCharacterSheet(reference, modelChoice);
         const image = await plan.render({ text: plan.request.prompt, excluded: [] }, { soften: true });
-        return stabilizeReferenceImageUrl(reference, image.url);
+        return convertBlobUrlToDataUrl(image.url);
     };
 
     const handleGenerateCharacterSheet = async (characterId: string) => {
@@ -11705,7 +11764,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const plan = planCharacterSheet(reference);
                 const approved = await reviewDirectImage(plan.request);
                 if (!approved) { patchReference(characterId, { isGeneratingSheet: false }); return; }
-                const url = await stabilizeReferenceImageUrl(reference, (await plan.render(approved)).url);
+                const url = await convertBlobUrlToDataUrl((await plan.render(approved)).url);
                 patchReference(characterId, (ref) => ({ isGeneratingSheet: false, characterSheetUrl: url, characterSheetVersions: [...(ref.characterSheetVersions || []), url] }));
             } catch (error) {
                 patchReference(characterId, { isGeneratingSheet: false });
@@ -11735,7 +11794,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     ): {
         request: FilmingReviewRequest;
         /** `soften`: only for an agent's render, see planReferenceRender. */
-        render: (approved: { text: string; excluded: string[] }, sameProject: () => boolean, options?: { soften?: boolean }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
+        render: (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
     } => {
         const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
         const name = reference.name || 'Creature';
@@ -11744,9 +11803,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const plan = planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText });
             return {
                 request: plan.request,
-                render: async (approved: { text: string; excluded: string[] }, _sameProject: () => boolean, options?: { soften?: boolean }) => {
+                render: async (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => {
                     const image = await plan.render(approved, options);
-                    return store(await stabilizeReferenceImageUrl(reference, image.url));
+                    return store(await convertBlobUrlToDataUrl(image.url));
                 },
             };
         };
@@ -11791,13 +11850,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         });
         return {
             request,
-            render: async (approved, sameProject) => {
+            render: async (approved) => {
                 assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
-                const refs = await Promise.all(imagesFor(approved.excluded).map((image) => getBase64FromUrl(image.url)));
-                if (!sameProject()) throw projectSwitched(); // nothing paid yet
+                const refs = await Promise.all(imagesFor(approved.excluded).map((image) => image.url).map(imageLoader()));
                 const [image] = await editImageWithFalSeedreamV5Pro(approved.text, refs, { version: '5.5', aspectRatio, numOutputs: 1, outputFormat: 'png' });
                 if (!image) throw new Error('Seedream 5.5 returned no image.');
-                return { finalUrl: await stabilizeReferenceImageUrl(reference, image.url) };
+                return { finalUrl: await convertBlobUrlToDataUrl(image.url) };
             },
         };
     };
@@ -11811,10 +11869,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         let updates: Partial<NonNullable<ReferenceItem['creature']>> = {};
         let failure: unknown;
         // The same guard as the buttons: an agent and a click never pay for the same creature at once.
-        await runPaidImages(`creature:${reference.id}`, async (sameProject) => {
+        await runPaidImages(`creature:${reference.id}`, async () => {
             try {
                 const plan = planCreatureStep(reference, creature, step, opts);
-                updates = await plan.render({ text: plan.request.prompt, excluded: [] }, sameProject, { soften: true });
+                updates = await plan.render({ text: plan.request.prompt, excluded: [] }, { soften: true });
             } catch (error) {
                 failure = error; // for the agent, not for the status bar
             }
@@ -11832,9 +11890,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             try {
                 const approved = await reviewDirectImage(plan.request);
                 if (!approved) return;
-                const updates = await plan.render(approved, sameProject);
+                const updates = await plan.render(approved);
                 if (!sameProject()) {
-                    pushUiStatus(`The image for ${reference.name || 'the creature'} was made after another project was opened, so it was not added here.`);
+                    pushUiStatus(`The image for ${cleanReviewText(reference.name) || 'the creature'} was made after another project was opened, so it was not added here.`);
                     return;
                 }
                 patchReference(characterId, (ref) => ({
@@ -16932,6 +16990,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 if (!reference) throw new Error('Unknown reference.');
                 return continuityAgentRef.current.runCreatureStep(reference, creature, step, { materialId });
             },
+            isCreatureBusy: (referenceId) => paidImageRunsOf(isProjectSessionCurrent).has(`creature:${referenceId}`),
             creatureStepModels: () => continuityAgentRef.current.creatureStepModels(),
             getStoryboardOptions: () => ({ ...storyboardOptionsRef.current }),
             setStoryboardOptions: ({ autoRefine }) => {
@@ -17605,14 +17664,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         } finally {
             setIsLoading(false);
         }
-    };
-
-    const handleCreatePoster = async () => {
-        setIsLoading("Designing Movie Poster...");
-        try {
-            const poster = await generateMoviePoster(storyBible, references, stylePrompt);
-            updateBible({ posterUrl: poster.url });
-        } catch (e) { handleError(e); } finally { setIsLoading(false); }
     };
 
     const phases = phaseCatalog.filter((phase) => allowedPhaseIds.includes(phase.id) && (teamMode || phase.kind === 'step'));
@@ -19681,7 +19732,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="phase-bar__tools">
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
-                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets, angles and Creature Workshop ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
+                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
                                             <input
                                                 type="checkbox"
                                                 checked={!skipImageReview}
@@ -24171,20 +24222,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                 </div>
                                 <ExtraAssetsSection
                                     extraAssets={storyBible.extraAssets || null}
-                                    onChange={(next) => setStoryBible((prev) => ({ ...prev, extraAssets: next }))}
+                                    onChange={(update) => setStoryBible((prev) => ({ ...prev, extraAssets: update(prev.extraAssets || { assets: [] }) }))}
                                     references={references}
                                     shotPrompts={shotPrompts}
                                     storyTitle={storyBible.title}
                                     apiKeyReady={apiKeyReady || isReplicateGoogleProvider() || marketingImageModel === 'nano-banana-pro'}
-                                    onGenerateAsset={async (asset) => {
-                                        try {
-                                            const mediaItem = await generateMarketingImage(asset);
-                                            return mediaItem.url;
-                                        } catch (error) {
-                                            console.error('Failed to generate asset:', error);
-                                            return null;
-                                        }
-                                    }}
+                                    onGenerateAsset={(assetId) => { void handleGenerateMarketingAsset(assetId); }}
                                 />
                             </div>
                         )}

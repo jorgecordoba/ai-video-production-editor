@@ -537,3 +537,34 @@ test('project_creature_workshop stops paying and writes nothing after a project 
   assert.deepEqual(runs, ['face']);
   assert.equal(writesAfterSwitch, 0);
 });
+
+test('project_creature_workshop refuses a busy creature untouched, and keeps edits made while a step ran (#38)', async () => {
+  let references = [{ id: 'c1', name: 'Grak', type: 'character', description: 'Troll', creature: { concept: 'a troll', bodyCovering: 'moss' } } as any];
+  let busy = true;
+  const executor = createProjectAgentExecutor({
+    getState: () => ({
+      storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+      references, shotPrompts: [], projectPath: null, projectName: 'Test', activePhase: 'concept', activeWorkspace: 'PROJECT',
+    }) as ProjectAgentState,
+    setStoryBible: () => undefined, setShotPrompts: () => undefined,
+    setReferences: (update: any) => { references = typeof update === 'function' ? update(references) : update; },
+    openPhase: async () => undefined,
+    automation: async () => ({
+      isCreatureBusy: () => busy,
+      runCreatureStep: async () => {
+        references = references.map((ref) => ({ ...ref, creature: { ...ref.creature, bodyCovering: 'edited meanwhile' } }));
+        return { faceUrl: 'face' };
+      },
+    }) as any,
+    settle: async () => undefined,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined, openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  await assert.rejects(executor.project_creature_workshop({ referenceId: 'c1', concept: 'an ogre', steps: ['face'], wait: true }), /already being generated/);
+  assert.equal(references[0].creature.concept, 'a troll');
+  busy = false;
+  await executor.project_creature_workshop({ referenceId: 'c1', concept: 'an ogre', steps: ['face'], wait: true });
+  assert.deepEqual(references[0].creature, { concept: 'an ogre', bodyCovering: 'edited meanwhile', faceUrl: 'face' });
+});
