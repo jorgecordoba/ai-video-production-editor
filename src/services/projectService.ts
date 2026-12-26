@@ -1,4 +1,5 @@
 import type { PrevisState } from '../previs/types.ts';
+import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
@@ -1843,7 +1844,8 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
 
   // One damaged entry must not stop the whole project from opening.
   const entries = <T,>(list: T[] | undefined): T[] => (Array.isArray(list) ? list : []).filter((item) => Boolean(item) && typeof item === 'object');
-  project.references = entries(project.references);
+  project.references = clearBusyFlags(entries(project.references));
+  if (project.storyBible?.extraAssets) project.storyBible.extraAssets = clearBusyFlags(project.storyBible.extraAssets);
   if (project.projectHub) project.projectHub.shotPrompts = entries(project.projectHub.shotPrompts);
 
   const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({

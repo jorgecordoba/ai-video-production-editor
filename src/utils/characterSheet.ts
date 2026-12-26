@@ -151,6 +151,54 @@ export const buildCreatureCombinePrompt = (input: CreatureCombineInput): string 
   ].filter(Boolean).join('\n');
 };
 
+export type CreatureCombineImage = { role: 'shape' | 'face' | 'material'; url: string; label: string };
+
+/**
+ * The images Combine sends, in order, and its text for them: with one unticked the rest are numbered
+ * again, so "image 3" is always the third one sent. The shape always goes.
+ */
+export const creatureCombineInputs = (creature: CreatureWorkshop, concept: string) => {
+  const shapeUrl = creature.claySheetUrl || creature.clayUrl || '';
+  // One swatch used for two parts goes once, and the text names both. A swatch without a name has no job in the text.
+  const named = [...(creature.materials || []).filter((item) => item.url && (clean(item.part) || clean(item.material)))
+    .reduce((byUrl, item) => {
+      const same = byUrl.get(item.url!);
+      const join = (a?: string, b?: string) => [...new Set([clean(a), clean(b)].filter(Boolean))].join(' and ');
+      return byUrl.set(item.url!, same ? { ...same, part: join(same.part, item.part), material: join(same.material, item.material) } : item);
+    }, new Map<string, CreatureMaterial>()).values()];
+  const pick = (excluded: readonly string[], limit = true) => {
+    const kept = (url?: string): url is string => Boolean(url) && url !== shapeUrl && !excluded.includes(url!);
+    const faceUrl = kept(creature.faceUrl) ? creature.faceUrl : undefined;
+    // Seedream takes at most 10 images: clay, face, then as many swatches as fit.
+    const materials = named.filter((item) => kept(item.url) && item.url !== creature.faceUrl);
+    return { faceUrl, materials: limit ? materials.slice(0, faceUrl ? 8 : 9) : materials };
+  };
+  const list = ({ faceUrl, materials }: ReturnType<typeof pick>): CreatureCombineImage[] => [
+    { role: 'shape', url: shapeUrl, label: creature.claySheetUrl ? 'Clay turnaround' : 'Clay sculpture' },
+    ...(faceUrl ? [{ role: 'face' as const, url: faceUrl, label: 'Face' }] : []),
+    ...materials.map((item) => ({ role: 'material' as const, url: item.url!, label: clean(item.part) || clean(item.material) })),
+  ];
+  return {
+    /** Every candidate, also past the limit: unticking one lets the next in. */
+    images: list(pick([], false)),
+    imagesFor: (excluded: readonly string[]) => list(pick(excluded)),
+    promptFor: (excluded: readonly string[]) => {
+      const { faceUrl, materials } = pick(excluded);
+      return buildCreatureCombinePrompt({
+        concept,
+        shapeDetails: creature.shapeDetails,
+        claySheet: Boolean(creature.claySheetUrl),
+        hasFace: Boolean(faceUrl),
+        faceSource: creature.faceSource,
+        bodyCovering: creature.bodyCovering,
+        materials,
+        extraParts: creature.extraParts,
+        photoStyle: creature.photoStyle,
+      });
+    },
+  };
+};
+
 /** Locations skip clay and go straight to a cinematic still model. */
 export const buildCreatureLocationNote = () =>
   'Locations skip the clay step: a sculpted room comes out too clean and centred. Generate them directly with a film-still model (Soul Cinema).';

@@ -106,7 +106,7 @@ import { startTask } from '../services/taskCenter';
 import { DOP_ENTRY, HIGGSFIELD_IMAGE_MODELS, generateImageWithHiggsfield, hasHiggsfieldApiKey, higgsfieldHostsVideoModel, isHiggsfieldImageModel } from '../services/higgsfieldService';
 import { CreatureWorkshopTab, ReferenceSheetTab, type CreatureStep } from '../components/CharacterSheetTabs';
 import { formatShotVideoPromptReferences, isStructuredShotPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
-import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt, buildCreatureCombinePrompt, buildCreatureFacePrompt, buildMaterialSwatchPrompt, isCreatureReference, creatureClayModel } from '../utils/characterSheet';
+import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt, buildCreatureFacePrompt, buildMaterialSwatchPrompt, isCreatureReference, creatureClayModel, creatureCombineInputs } from '../utils/characterSheet';
 import { pickImageModel, pickVideoModel } from '../utils/modelAutoSelect';
 import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFromText, getWorldAssetUrls, hasWorldLabsApiKey, MarbleModel } from '../services/worldLabsService';
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
@@ -11670,7 +11670,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
     /** Three-view sheet: full-body front (face hidden), full-body back, front close-up. Returns the stored URL. */
     const planCharacterSheet = (reference: ReferenceItem, modelChoice: string = sheetImageModel) => {
-        const firstOutfit = reference.outfits?.[0];
+        const firstOutfit = isLikelyChildReference(reference) ? baseOutfitForMinor(reference.outfits) : reference.outfits?.[0];
         const baseUrl = reference.imageUrl || undefined;
         const prompt = (sent: readonly string[]) => buildCharacterSheetPrompt({
             name: reference.name,
@@ -11726,78 +11726,129 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         assertImageModelCanRun(clay, clay);
         return { clay, photo: creaturePhotoModel(), combine: 'seedream-v55-edit-fal' };
     };
+    /** What one step will send, and the render of what was approved (#38). */
+    const planCreatureStep = (
+        reference: ReferenceItem,
+        creature: NonNullable<ReferenceItem['creature']>,
+        step: CreatureStep,
+        opts?: { materialId?: string },
+    ): {
+        request: FilmingReviewRequest;
+        /** `soften`: only for an agent's render, see planReferenceRender. */
+        render: (approved: { text: string; excluded: string[] }, sameProject: () => boolean, options?: { soften?: boolean }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
+    } => {
+        const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
+        const name = reference.name || 'Creature';
+        const ownText = 'The text in the workshop';
+        const fromText = (label: string, prompt: string, aspectRatio: AspectRatioOption, model: ReferenceImageModel, store: (url: string) => Partial<NonNullable<ReferenceItem['creature']>>) => {
+            const plan = planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText });
+            return {
+                request: plan.request,
+                render: async (approved: { text: string; excluded: string[] }, _sameProject: () => boolean, options?: { soften?: boolean }) => {
+                    const image = await plan.render(approved, options);
+                    return store(await stabilizeReferenceImageUrl(reference, image.url));
+                },
+            };
+        };
+        if (step === 'clay' || step === 'claySheet') {
+            // The picked model or an error, never a silent swap (#9 of the fork).
+            const clayModel = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()) as ReferenceImageModel;
+            return step === 'clay'
+                ? fromText('Clay bust', buildClaySculptPrompt(concept, creature.shapeDetails), '3:4', clayModel, (url) => ({ clayUrl: url }))
+                : fromText('Clay turnaround', buildClaySheetPrompt(concept, creature.shapeDetails), '16:9', clayModel, (url) => ({ claySheetUrl: url }));
+        }
+        // Soul 2 is the real-photo model; without a Higgsfield key Seedream 5.5 stands in (the buttons say so).
+        const photoModel = creaturePhotoModel();
+        if (step === 'face') {
+            const prompt = buildCreatureFacePrompt(creature.faceSource || `a real animal whose face suits ${concept}`, concept);
+            return fromText('Face', prompt, '1:1', photoModel, (url) => ({ faceUrl: url }));
+        }
+        if (step === 'material') {
+            const material = (creature.materials || []).find((item) => item.id === opts?.materialId);
+            if (!material) throw new Error('No such material on this creature.');
+            if (!(material.material || material.part || '').trim()) throw new Error('Describe the material or the body part first.');
+            return fromText(`Material · ${material.part || material.material}`, buildMaterialSwatchPrompt(material.material || material.part), '1:1', photoModel,
+                (url) => ({ materials: (creature.materials || []).map((item) => (item.id === material.id ? { ...item, url } : item)) }));
+        }
+        const shapeUrl = creature.claySheetUrl || creature.clayUrl;
+        if (!shapeUrl) throw new Error(`Sculpt or upload the clay for ${reference.name} first.`);
+        const { images, imagesFor, promptFor } = creatureCombineInputs(creature, concept);
+        const aspectRatio: AspectRatioOption = creature.claySheetUrl ? '16:9' : '3:4';
+        const request = editImageReview({
+            subject: `${name} · Combine`,
+            requestedModel: 'seedream-v55-edit-fal',
+            model: 'seedream-v55-edit-fal',
+            aspectRatio,
+            images: images.map((image) => ({
+                url: image.url,
+                kind: image.role === 'shape' ? 'composition' as const : 'reference' as const,
+                label: cleanReviewText(image.label),
+                purpose: image.role === 'shape' ? 'Shape' : image.role === 'face' ? 'Face' : 'Material',
+                source: 'Creature Workshop',
+            })),
+            prompt: promptFor,
+            ownText,
+        });
+        return {
+            request,
+            render: async (approved, sameProject) => {
+                assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
+                const refs = await Promise.all(imagesFor(approved.excluded).map((image) => getBase64FromUrl(image.url)));
+                if (!sameProject()) throw projectSwitched(); // nothing paid yet
+                const [image] = await editImageWithFalSeedreamV5Pro(approved.text, refs, { version: '5.5', aspectRatio, numOutputs: 1, outputFormat: 'png' });
+                if (!image) throw new Error('Seedream 5.5 returned no image.');
+                return { finalUrl: await stabilizeReferenceImageUrl(reference, image.url) };
+            },
+        };
+    };
+    /** For agents: no window. */
     const runCreatureStep = async (
         reference: ReferenceItem,
         creature: NonNullable<ReferenceItem['creature']>,
         step: CreatureStep,
         opts?: { materialId?: string },
     ): Promise<Partial<NonNullable<ReferenceItem['creature']>>> => {
-        const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
-        // Soul 2 is the real-photo model; without a Higgsfield key Seedream 5.5 stands in (the buttons say so).
-        const photoModel = creaturePhotoModel();
-        if (step === 'clay' || step === 'claySheet') {
-            // The picked model or an error, never a silent swap (#9 of the fork).
-            const clayModel = creatureClayModel(clayImageModel, referenceImageModel, hasHiggsfieldApiKey()) as ReferenceImageModel;
-            const prompt = step === 'clay' ? buildClaySculptPrompt(concept, creature.shapeDetails) : buildClaySheetPrompt(concept, creature.shapeDetails);
-            const image = await generateReferenceImage(prompt, step === 'clay' ? '3:4' : '16:9', undefined, clayModel);
-            const url = await stabilizeReferenceImageUrl(reference, image.url);
-            return step === 'clay' ? { clayUrl: url } : { claySheetUrl: url };
-        }
-        if (step === 'face') {
-            const prompt = buildCreatureFacePrompt(creature.faceSource || `a real animal whose face suits ${concept}`, concept);
-            const image = await generateReferenceImage(prompt, '1:1', undefined, photoModel);
-            return { faceUrl: await stabilizeReferenceImageUrl(reference, image.url) };
-        }
-        if (step === 'material') {
-            const material = (creature.materials || []).find((item) => item.id === opts?.materialId);
-            if (!material) throw new Error('No such material on this creature.');
-            const image = await generateReferenceImage(buildMaterialSwatchPrompt(material.material || material.part), '1:1', undefined, photoModel);
-            const url = await stabilizeReferenceImageUrl(reference, image.url);
-            return { materials: (creature.materials || []).map((item) => (item.id === material.id ? { ...item, url } : item)) };
-        }
-        const shapeUrl = creature.claySheetUrl || creature.clayUrl;
-        if (!shapeUrl) throw new Error(`Sculpt or upload the clay for ${reference.name} first.`);
-        const hasFace = Boolean(creature.faceUrl);
-        // Seedream takes at most 10 images: clay, face, then as many swatches as fit.
-        const materials = (creature.materials || []).filter((item) => item.url).slice(0, hasFace ? 8 : 9);
-        const urls = [shapeUrl, ...(hasFace ? [creature.faceUrl!] : []), ...materials.map((item) => item.url!)];
-        const refs = await Promise.all(urls.map((url) => getBase64FromUrl(url)));
-        const prompt = buildCreatureCombinePrompt({
-            concept,
-            shapeDetails: creature.shapeDetails,
-            claySheet: Boolean(creature.claySheetUrl),
-            hasFace,
-            faceSource: creature.faceSource,
-            bodyCovering: creature.bodyCovering,
-            materials,
-            extraParts: creature.extraParts,
-            photoStyle: creature.photoStyle,
-        });
-        assertImageModelCanRun('seedream-v55-edit-fal', 'Seedream 5.5 Edit');
-        const [image] = await editImageWithFalSeedreamV5Pro(prompt, refs, { version: '5.5', aspectRatio: creature.claySheetUrl ? '16:9' : '3:4', numOutputs: 1, outputFormat: 'png' });
-        if (!image) throw new Error('Seedream 5.5 returned no image.');
-        return { finalUrl: await stabilizeReferenceImageUrl(reference, image.url) };
+        let updates: Partial<NonNullable<ReferenceItem['creature']>> = {};
+        let failure: unknown;
+        // The same guard as the buttons: an agent and a click never pay for the same creature at once.
+        await runPaidImages(`creature:${reference.id}`, async (sameProject) => {
+            try {
+                const plan = planCreatureStep(reference, creature, step, opts);
+                updates = await plan.render({ text: plan.request.prompt, excluded: [] }, sameProject, { soften: true });
+            } catch (error) {
+                failure = error; // for the agent, not for the status bar
+            }
+        }, { throwWhenBusy: true });
+        if (failure) throw failure;
+        return updates;
     };
 
     const handleCreatureStep = async (characterId: string, step: CreatureStep, opts?: { materialId?: string }) => {
-        const reference = references.find((ref) => ref.id === characterId);
-        if (!reference) return;
-        patchReference(characterId, { creatureBusyStep: step === 'material' ? `material:${opts?.materialId}` : step });
-        try {
-            const updates = await runCreatureStep(reference, reference.creature || {}, step, opts);
-            patchReference(characterId, (ref) => ({
-                creature: {
-                    ...(ref.creature || {}),
-                    ...updates,
-                    // Keep text edits made while the step ran; take only the new swatch URL.
-                    ...(updates.materials ? { materials: (ref.creature?.materials || []).map((item) => ({ ...item, url: updates.materials!.find((m) => m.id === item.id)?.url ?? item.url })) } : {}),
-                },
-            }));
-        } catch (error) {
-            handleError(error);
-        } finally {
-            patchReference(characterId, { creatureBusyStep: null });
-        }
+        await runPaidImages(`creature:${characterId}`, async (sameProject) => {
+            const reference = references.find((ref) => ref.id === characterId);
+            if (!reference) return;
+            const plan = planCreatureStep(reference, reference.creature || {}, step, opts);
+            patchReference(characterId, { creatureBusyStep: step === 'material' ? `material:${opts?.materialId}` : step });
+            try {
+                const approved = await reviewDirectImage(plan.request);
+                if (!approved) return;
+                const updates = await plan.render(approved, sameProject);
+                if (!sameProject()) {
+                    pushUiStatus(`The image for ${reference.name || 'the creature'} was made after another project was opened, so it was not added here.`);
+                    return;
+                }
+                patchReference(characterId, (ref) => ({
+                    creature: {
+                        ...(ref.creature || {}),
+                        ...updates,
+                        // Keep text edits made while the step ran; take only the new swatch URL.
+                        ...(updates.materials ? { materials: (ref.creature?.materials || []).map((item) => (item.id === opts?.materialId ? { ...item, url: updates.materials!.find((m) => m.id === item.id)?.url ?? item.url } : item)) } : {}),
+                    },
+                }));
+            } finally {
+                if (sameProject()) patchReference(characterId, { creatureBusyStep: null });
+            }
+        });
     };
 
     const handleGenerateCharacterAngles = async (
@@ -19630,7 +19681,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="phase-bar__tools">
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
                                         {styleRefsButton}
-                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets and angles ask the same way; several images from one click always ask once. Creature Workshop does not ask yet. The same setting as in Storyboard.">
+                                        <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets, angles and Creature Workshop ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
                                             <input
                                                 type="checkbox"
                                                 checked={!skipImageReview}

@@ -1,44 +1,63 @@
 import type { ReferenceItem } from '../types';
 
-// "kind" and "minor" alone are everyday English ("kind eyes", "a minor scar").
-const CHILD_HINT_REGEX = /\b(child|children|kid|kids|(?:is|as) an? minor|underage|teen|teens|teenager|teenage|adolescent|toddler|baby|infant|tween|preteen|pre-teen|boy|girl|schoolboy|schoolgirl|schoolchild|(?:ein|das|kleines|junges) kind|kinder|junge|maedchen|mädchen|jugendlich|jugendliche|jugendlicher|minderjaehrig|minderjährig|niño|niña|menor de edad|adolescente)\b/i;
-const ADULT_HINT_REGEX = /\b(adult|grown-up|grownup|man|woman|middle-aged|elderly|senior|mann|frau|hombre|mujer|adulto|adulta|anciano|anciana)\b/i;
-const AGE_HINT_PATTERNS = [
-    /\b(\d{1,2})\s*[- ]?\s*(?:year|yr)s?[- ]?old\b/gi,
-    /\b(\d{1,2})\s*(?:yo|y\/o)\b/gi,
-    /\b(?:age|aged)\s*(?:of|is)?\s*[:=]?\s*(\d{1,2})\b/gi,
-    /\b(\d{1,2})\s*años\b(?!\s+de\s+(?!edad))/gi,
-    /\bedad\s*[:=]?\s*(\d{1,2})\b/gi,
-    /\balter\s*[:=]?\s*(\d{1,2})\b/gi,
-    /\b(\d{1,2})\s*jahre?\s*alt\b/gi,
-];
+/**
+ * Whether a character is under 18, from the project's texts (English, German, Spanish). A doubt
+ * counts as under 18: the cost is a missing button, and Base age (Concept → Ages) settles it.
+ */
 
-const agesIn = (text: string): number[] => AGE_HINT_PATTERNS
+/** Nobody calls an adult this. "kind" and "minor" alone are everyday English ("kind eyes", "a minor scar"). */
+const CHILD_REGEX = /\b(child|children|kid|kids|(?:is|as|he's|she's) an? minor|underage|teen|teens|teenager|teenagers|teenage|adolescent|toddler|infant|tween|preteen|pre-teen|schoolboy|schoolgirl|schoolchild|(?:high|middle|elementary|primary) school(?:er| student| pupil| boy| girl)|\d{1,2}(?:st|nd|rd|th)[ -]grader|(?:ein|das|kleines|junges) kind|kinder|kleinkind|schulkind|maedchen|mädchen|jugendlich|jugendliche|jugendlicher|minderjaehrig|minderjährig|niño|niña|niños|niñas|menor de edad|adolescente|colegial|colegiala)\b/;
+/** Also said of adults: an adult age decides ("a 25-year-old girl"). */
+const YOUNG_REGEX = /\b(boy|girl|baby(?! (?:blue|pink|face|doll|bump))|junge(?! (?:frau|dame|leute|erwachsene))|chico|chica)\b/;
+const ADULT_REGEX = /\b(adult|grown-up|grownup|man|woman|middle-aged|elderly|senior|mann|frau|hombre|mujer|adulto|adulta|anciano|anciana)\b/;
+
+const UNITS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const UNIDADES = ['un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve'];
+// "twenty-five" and "treinta y cinco" first, so their last word is not read as the age.
+const TENS_REGEX = new RegExp(`\\b(?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[- ](?:${UNITS.slice(0, 9).join('|')}))?\\b|\\b(?:veinte|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa)(?: y (?:${UNIDADES.slice(0, 9).join('|')}|uno))?\\b`, 'g');
+const UNIT_REGEX = new RegExp(`\\b(${[...UNITS, ...UNIDADES].join('|')})(?=[- ](?:years?|yrs?|años?)\\b)`, 'g');
+
+/** One space at most between words, so no pattern below can be slow on a long run of them. */
+const plain = (parts: Array<string | undefined>) => parts.filter(Boolean).join(' . ').slice(0, 20_000)
+    .replace(/[\u2010-\u2015\u2212]/g, '-').replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ').toLowerCase()
+    .replace(TENS_REGEX, '20')
+    .replace(UNIT_REGEX, (word) => String((UNITS.indexOf(word) + 1) || (UNIDADES.indexOf(word) + 1)));
+
+const AGE_PATTERNS = [
+    /\b(\d{1,2})[- ]?(?:years?|yrs?)[- ]?(?:old|of age)\b/g,
+    /\b(\d{1,2}) ?(?:yo|y\/o)\b/g,
+    /\b(?:age|aged)(?: of| is)? ?[:=]? ?(\d{1,2})\b/g,
+    /\b(\d{1,2}) ?años?\b(?! de (?!edad))/g,
+    /\b(?:edad|alter) ?[:=]? ?(\d{1,2})\b/g,
+    /\b(\d{1,2}) ?jahre? ?alt\b/g,
+    /\b(\d{1,2})[- ]?(?:jährig|jaehrig)/g,
+];
+const agesIn = (text: string): number[] => AGE_PATTERNS
     .flatMap((pattern) => [...text.matchAll(pattern)].map((match) => Number.parseInt(match[1], 10)))
     .filter((age) => age > 0);
 
-/** True or false when the text says so, null when it says nothing. */
-const saysMinor = (parts: Array<string | undefined>): boolean | null => {
-    const text = parts.filter(Boolean).join(' ').toLowerCase();
+/** The texts about the character: a relative's age or "a man's coat" does not make a child an adult. */
+const saysMinor = (text: string): boolean | null => {
     const ages = agesIn(text);
-    if (ages.length > 0) return ages.some((age) => age < 18);
-    if (ADULT_HINT_REGEX.test(text)) return false;
-    return CHILD_HINT_REGEX.test(text) ? true : null;
+    if (ages.some((age) => age < 18) || CHILD_REGEX.test(text)) return true;
+    if (ages.length > 0) return false;
+    if (YOUNG_REGEX.test(text)) return true;
+    return ADULT_REGEX.test(text) ? false : null;
 };
 
-/**
- * Under 18 by the age of the image, or by an age or a word such as "teen" in the texts. The texts
- * about the character go first: a backstory also names relatives, so it only counts when they say nothing.
- */
+/** A backstory tells an adult's childhood and names relatives, so it only counts when nothing in it is adult. */
+const backstorySaysMinor = (text: string): boolean => agesIn(text).every((age) => age < 18)
+    && !ADULT_REGEX.test(text)
+    && (agesIn(text).length > 0 || CHILD_REGEX.test(text) || YOUNG_REGEX.test(text));
+
 export const isLikelyChildReference = (reference: ReferenceItem): boolean => {
-    if (typeof reference.baseAge === 'number' && reference.baseAge > 0 && reference.baseAge < 18) return true;
-    return saysMinor([reference.name, reference.description, reference.prompt, reference.designNotes, reference.consistencyNotes, ...(reference.tags || [])])
-        ?? saysMinor([reference.backstory, reference.personalityNotes])
-        ?? false;
+    if (typeof reference.baseAge === 'number' && reference.baseAge > 0) return reference.baseAge < 18;
+    return saysMinor(plain([reference.name, reference.description, reference.prompt, reference.designNotes, reference.consistencyNotes, ...(reference.tags || [])]))
+        ?? backstorySaysMinor(plain([reference.backstory, reference.personalityNotes]));
 };
 
 /** No body base is made for them: it shows the character in swimwear. */
-export const MINOR_BODY_BASE_NOTE = 'No AI body base for characters under 18. Outfits use the character image instead.';
+export const MINOR_BODY_BASE_NOTE = 'No AI body base: this character reads as under 18. Outfits use the character image. An adult? Set Base age in Ages.';
 
 const UNDRESS_REGEX = /\b(swim\w*|bikini|bathing suit|bathers|beachwear|trunks|underwear|undergarments?|lingerie|bra|panties|briefs|boxers|base[- ]layer|leotard|nude|naked|topless|shirtless|badeanzug|badehose|unterwäsche|bañador|traje de baño|ropa interior)\b/i;
 /** The first outfit a character under 18 may wear on the studio base: never swimwear or underwear. */

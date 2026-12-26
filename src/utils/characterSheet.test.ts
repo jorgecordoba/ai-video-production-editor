@@ -76,3 +76,32 @@ test('the clay step never swaps a picked Soul 2 for another model (#9)', async (
   assert.throws(() => creatureClayModel('project', 'soul-2-hf', false), /Soul 2 needs a Higgsfield key/);
   assert.equal(creatureClayModel('seedream-v55-fal', 'x', false), 'seedream-v55-fal');
 });
+
+test('Combine numbers its images again when one is unticked, and the shape always goes (#38)', async () => {
+  const { creatureCombineInputs } = await import('./characterSheet.ts');
+  const inputs = creatureCombineInputs({
+    clayUrl: 'clay', faceUrl: 'face', faceSource: 'black bear',
+    materials: [{ id: 'a', part: 'horns', material: 'antler', url: 'm1' }, { id: 'b', part: '', material: '', url: 'm2' }, { id: 'c', part: 'plate', material: 'iron', url: 'm3' }],
+  }, 'a demon');
+  assert.deepEqual(inputs.imagesFor([]).map((image) => image.url), ['clay', 'face', 'm1', 'm3']);
+  assert.match(inputs.promptFor([]), /plate is made of real iron copied from image 4/);
+  assert.deepEqual(inputs.imagesFor(['face', 'clay']).map((image) => image.url), ['clay', 'm1', 'm3']);
+  assert.match(inputs.promptFor(['face']), /plate is made of real iron copied from image 3/);
+  assert.doesNotMatch(inputs.promptFor(['face']), /is the face/);
+  // One swatch for two parts: one image, both named.
+  const shared = creatureCombineInputs({ clayUrl: 'clay', materials: [{ id: 'a', part: 'skulls', material: 'bone', url: 'm' }, { id: 'b', part: 'tusks', material: 'bone', url: 'm' }] }, 'a demon');
+  assert.deepEqual(shared.imagesFor([]).map((image) => image.url), ['clay', 'm']);
+  assert.match(shared.promptFor([]), /Image 2 is the real material for the skulls and tusks\./);
+  // The clay used as its own face or material is sent once.
+  assert.deepEqual(creatureCombineInputs({ clayUrl: 'clay', faceUrl: 'clay' }, 'a demon').imagesFor([]).map((image) => image.url), ['clay']);
+});
+
+test('Combine sends ten images at most; the next one enters when one is unticked (#38)', async () => {
+  const { creatureCombineInputs } = await import('./characterSheet.ts');
+  const materials = Array.from({ length: 10 }, (_, index) => ({ id: `${index}`, part: `part ${index}`, material: 'bone', url: `m${index}` }));
+  const inputs = creatureCombineInputs({ claySheetUrl: 'sheet', faceUrl: 'face', materials }, 'a demon');
+  assert.equal(inputs.images.length, 12);
+  assert.equal(inputs.imagesFor([]).length, 10);
+  assert.deepEqual(inputs.imagesFor(['m0']).slice(-1)[0].url, 'm8');
+  assert.match(inputs.promptFor(['m0']), /Image 10 is the real material for the part 8/);
+});

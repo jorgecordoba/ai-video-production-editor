@@ -504,13 +504,17 @@ const buildPrompt = ({ prompt, aspectRatio, characterRefUrls, styleRefUrls, imag
   }
   if (extraParams) params.push(...sanitizeParams(extraParams));
   const everything = `${prompt} ${params.join(' ')}`;
-  for (const token of sanitizeParams(defaultParams ?? DEFAULT_PARAMS)) {
+  // Only what the review window shows of them (its note has room for 1000 characters).
+  for (const token of sanitizeParams(String(defaultParams ?? DEFAULT_PARAMS).slice(0, 1000))) {
     const flag = token.slice(2).split(/\s+/)[0];
-    if (flag && !new RegExp(`--${flag}(\\s|$)`).test(everything)) params.push(token);
+    if (flag && !new RegExp(`--${flag}(\\s|$)`, 'i').test(everything)) params.push(token);
   }
   // {a, b} makes Midjourney run one job per option, in the parameters too: sent as plain text (#38).
-  // A long dash before a word is read as "--", so "—repeat 4" is caught too.
-  const onePrompt = (text) => normalizePromptParams(text.replace(/\{/g, '(').replace(/\}/g, ')').replace(/(^|\s)[\u2013\u2014](?=[a-z])/gi, '$1--'));
+  const onePrompt = (text) => normalizePromptParams(text
+    .replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').replace(/\s+/g, ' ')
+    .replace(/[{\uFF5B]/g, '(').replace(/[}\uFF5D]/g, ')')
+    // "--repeat 4" wherever it is, also with long dashes; other long dashes are the user's punctuation.
+    .replace(/(?<![-\u2013-\u2015])(?:[-\u2013-\u2015]{2,}|[\u2013-\u2015])(?:repeat|r)\b[ =:]*\d+/gi, ' '));
   return onePrompt(`${parts.join(' ')} ${params.join(' ')}`);
 };
 

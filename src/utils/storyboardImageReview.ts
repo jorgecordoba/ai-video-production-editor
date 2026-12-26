@@ -191,6 +191,8 @@ export const storyboardSentInputs = <T>(
  */
 export const storyboardOutputSize = (model: string, imageSize: string, sendsImages: boolean, aspectRatio = '16:9'): string => {
   if (isRunwayImageModel(model)) return runwayImageOutputLabel(model, imageSize, aspectRatio);
+  // Higgsfield is always asked for 1080p (generateImageWithHiggsfield).
+  if (/^soul-.*-hf$/.test(model)) return '1080p';
   if (model === 'seedream-v5-pro-fal' || model === 'seedream-v55-fal'
     || ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && !sendsImages)) {
     return imageSize === '1K' ? '1K' : imageSize === '2K' ? '2K' : `2K (Seedream text-to-image goes up to 2K here; ${imageSize} is not sent)`;

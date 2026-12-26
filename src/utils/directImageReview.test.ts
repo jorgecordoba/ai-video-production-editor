@@ -71,6 +71,18 @@ test('Midjourney gets one job per approved image: no --repeat, no {permutations}
   assert.ok(!/(--|\u2014)r(epeat)?\b/.test(sent), sent);
   assert.ok(!/[{}]/.test(sent), sent);
   assert.match(sent, /--ar 16:9/);
+  for (const text of ['a coat (--repeat 10)', 'a coat--repeat 10', 'a coat \u2014-repeat 10', 'a coat \u2015repeat 10', 'a coat --\u200Brepeat 5']) {
+    assert.doesNotMatch(buildPrompt({ prompt: text }), /repeat|\d0\b/, text);
+  }
+  assert.doesNotMatch(buildPrompt({ prompt: 'a \uFF5Bred, blue\uFF5D coat' }), /[\uFF5B\uFF5D]/);
+  // Saved parameters: nothing past what the window shows, and never over the image's own.
+  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', defaultParams: `--no ${'x '.repeat(600)}--turbo` }), /turbo/);
+  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', aspectRatio: '3:4', defaultParams: '--AR 1:1' }), /1:1/);
+  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', styleRefUrls: ['https://a/ok.png'], defaultParams: '--v 8.2 \u2014sref https://b/other.png' }), /--sref https:\/\/b/);
+  // The user's own dashes stay as approved.
+  for (const text of ['a man \u2014old, tired\u2014 walks in the rain', 'a knight \u2014tall and strong\u2014 walks in the rain, blue light', 'a girl \u2014no hat\u2014 in a field, sunset']) {
+    assert.ok(buildPrompt({ prompt: text }).startsWith(text), text);
+  }
   assert.match(sent, /--style raw/);
 });
 
@@ -87,7 +99,7 @@ test('character and reference tools ask before a paid image (#38)', () => {
     'generateAgeVariant', 'generateAllAgeVariants', 'handleGenerateReferenceAngles', 'handleGenerateAllReferenceAngles',
     'handleGenerateOutfitGarmentPiece', 'handleGenerateCharacterSwimsuitBase', 'handleGenerateCharacterOutfits', 'handleRegenerateOutfitImage',
     'handleGenerateCharacterSheet', 'handleGenerateCharacterAngles', 'handleGenerateOutfitAngles', 'handleGenerateSceneWallOutfits',
-    'handleGenerateAllCharacterAngles', 'handleRegenerateShotAngle',
+    'handleGenerateAllCharacterAngles', 'handleRegenerateShotAngle', 'handleCreatureStep',
   ]) {
     const text = body(name);
     const asks = text.search(/await (reviewDirectImage|reviewAngles|confirmPlannedOutfits|askFilmingBatchReview)\(/);

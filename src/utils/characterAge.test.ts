@@ -18,6 +18,17 @@ test('a character is under 18 by age, by words or by the age of the image', () =
     assert.equal(isLikelyChildReference(character({ description: 'a shy child', backstory: 'raised by her 40-year-old mother' })), true);
     assert.equal(isLikelyChildReference(character({ description: 'a teenage skater', personalityNotes: 'lives with an elderly woman' })), true);
     assert.equal(isLikelyChildReference(character({ description: 'a tired woman', backstory: 'has a 6-year-old son' })), false);
+    for (const description of [
+        'a little girl holding the hand of a woman', 'a teen girl, daughter of a 40-year-old mother', "a schoolgirl in a man's coat",
+        'a twelve-year-old with a cap', '14 years of age', 'sixteen year old skater', '16-year\u2011old', 'un chico de quince años',
+        'a high school student', 'a 9th grader', 'a baby', 'ein 12-jähriger Junge', "a teenage boy wearing a man's coat",
+    ]) assert.equal(isLikelyChildReference(character({ description })), true, description);
+    for (const description of [
+        'a 25-year-old girl', 'a twenty-five-year-old singer', 'una mujer de treinta y cinco años', 'a high school teacher, 40 years old',
+        'a pilot in a baby blue jacket', 'a grizzled detective',
+    ]) assert.equal(isLikelyChildReference(character({ description })), false, description);
+    // Base age is the user's own answer.
+    assert.equal(isLikelyChildReference(character({ baseAge: 30, description: 'the girl next door' })), false);
     assert.equal(isLikelyChildReference(character({ description: 'with her 40-year-old mother, age: 12' })), true);
     for (const text of ['Age: 15', 'aged 17', '17 años', 'edad: 9', 'una niña con gafas', 'she is a minor']) {
         assert.equal(isLikelyChildReference(character({ consistencyNotes: text })), true, text);
@@ -25,6 +36,12 @@ test('a character is under 18 by age, by words or by the age of the image', () =
     for (const text of ['kind eyes and a minor scar', 'a doctor with 10 años de experiencia', '45 años', 'eine junge Frau']) {
         assert.equal(isLikelyChildReference(character({ consistencyNotes: text })), false, text);
     }
+});
+
+test('a long run of spaces does not freeze the window', () => {
+    const started = performance.now();
+    for (const word of ['age', '12', 'edad', 'baby', 'high']) isLikelyChildReference(character({ description: `${word}${' '.repeat(50_000)}x` }));
+    assert.ok(performance.now() - started < 500);
 });
 
 test('the studio base of a character under 18 never takes a swimwear or underwear outfit', () => {

@@ -891,6 +891,8 @@ export type ProjectAgentContext = {
   newProject: () => Promise<void>;
   /** Resolve after React has rendered the latest state updates (and the hub has re-bound its handlers). */
   settle: () => Promise<void>;
+  /** Whether the project open now stays open (Save As keeps it): a long paid run stops and writes nothing after a switch. */
+  projectSession?: () => () => boolean;
   /** Image URL → base64 JPEG (downscaled), for project_view_image. */
   loadImage: (url: string, maxSize: number) => Promise<{ base64: string; mimeType: string }>;
   /** Highest shot number the project has ever used (deleted shots included); new shots go above it. */
@@ -1479,7 +1481,15 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
           return previous || { id: `mat-${Date.now().toString(36)}-${index}`, part, material };
         });
       }
-      const save = () => ctx.setReferences((prev) => prev.map((entry) => (entry.id === ref.id ? { ...entry, creature: { ...creature } } : entry)));
+      const isSameProject = ctx.projectSession?.() ?? (() => true);
+      // Before each paid step and each write: the same character id may exist in the project opened meanwhile.
+      const assertSameProject = () => {
+        if (!isSameProject()) throw new Error('Another project was opened; the rest was not generated.');
+      };
+      const save = () => {
+        assertSameProject();
+        ctx.setReferences((prev) => prev.map((entry) => (entry.id === ref.id ? { ...entry, creature: { ...creature } } : entry)));
+      };
       save();
       const steps = Array.isArray(args.steps) && args.steps.length ? (args.steps as string[]) : ['claySheet', 'face', 'materials', 'combine'];
       const automation = await ctx.automation('concept');
@@ -1496,6 +1506,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
       for (const step of steps) {
         if (step === 'materials') {
           for (const material of creature.materials || []) {
+            assertSameProject();
             const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: 'material', materialId: material.id });
             creature = { ...creature, ...updates };
             save();
@@ -1504,6 +1515,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
           continue;
         }
         if (!['clay', 'claySheet', 'face', 'combine'].includes(step)) continue;
+        assertSameProject();
         const updates = await automation.runCreatureStep({ referenceId: ref.id, creature, step: step as 'clay' | 'claySheet' | 'face' | 'combine' });
         creature = { ...creature, ...updates };
         save();

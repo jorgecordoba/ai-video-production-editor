@@ -507,3 +507,33 @@ test('project_creature_workshop checks the clay model before any paid step (#9 o
   const result = await makeExecutor(false).project_creature_workshop({ referenceId: 'c1', steps: ['face'], wait: true }) as any;
   assert.equal(result.models.photo, 'seedream-v55-fal');
 });
+
+test('project_creature_workshop stops paying and writes nothing after a project switch (#38)', async () => {
+  const state: ProjectAgentState = {
+    storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
+    references: [{ id: 'c1', name: 'Grak', type: 'character', description: 'Troll' } as any],
+    shotPrompts: [],
+    projectPath: null, projectName: 'Test', activePhase: 'concept', activeWorkspace: 'PROJECT',
+  };
+  const runs: string[] = [];
+  let open = true;
+  let writesAfterSwitch = 0;
+  const executor = createProjectAgentExecutor({
+    getState: () => state,
+    setStoryBible: () => undefined, setShotPrompts: () => undefined,
+    setReferences: () => { if (!open) writesAfterSwitch += 1; },
+    openPhase: async () => undefined,
+    automation: async () => ({
+      runCreatureStep: async ({ step }: { step: string }) => { runs.push(step); open = false; return { faceUrl: 'paid' }; },
+    }) as any,
+    settle: async () => undefined,
+    projectSession: () => () => open,
+    saveProject: async () => ({ folderPath: '/tmp/x', savedAt: 'now', name: 'Test' }),
+    saveProjectAs: async () => ({ folderPath: '/tmp/y', savedAt: 'now', name: 'Test' }),
+    newProject: async () => undefined, openProject: async () => undefined,
+    loadImage: async () => ({ base64: '', mimeType: 'image/jpeg' }),
+  });
+  await assert.rejects(executor.project_creature_workshop({ referenceId: 'c1', steps: ['face', 'combine'], wait: true }), /Another project was opened/);
+  assert.deepEqual(runs, ['face']);
+  assert.equal(writesAfterSwitch, 0);
+});
