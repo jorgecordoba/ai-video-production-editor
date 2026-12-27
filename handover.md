@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27, #75 (Usage & Cost keeps what each generation cost) done and pushed. Upstream merged locally up to `9fb4244` (Meshy 7.5); ask the user before pushing the merge. Nothing else in progress.
+Updated: 2026-12-27, #75 (Usage & Cost keeps what each generation cost) done and pushed. Upstream merged up to `9fb4244` (Meshy 7.5) and pushed. Nothing else in progress.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -180,7 +180,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Omni Flash reference images (#71 done):** up to 6 images per request, start and end frame included (`GEMINI_OMNI_MAX_IMAGES`), each one's role written in the prompt (`geminiOmniImagesText`). Frames only = `task: image_to_video`; references, alone or with frames, go without a task. Mixing frames and references is not in Google's docs: the review, Film all and Video say so, and context memory adds nothing the user did not see. Every model: saved references outside the project (local files, LAN addresses) load unticked, and an emptied list stays empty. Leftovers: the mix not checked against Google live (most shots with characters and a start frame use it; first paid test: one short, low-resolution shot); image numbers inside a saved refined prompt can be out of date (from #65); two copies of one picture can make the review say another does not fit; images are read whole before the size check.
 - **Omni Flash audio warning (#70 done):** Omni takes no audio, so attached audio or a prompt asking for lip-sync/ElevenLabs shows a warning (review, Film all, Advanced, Video) and forces the review; a shot whose warning nobody saw (batch, continuity pass, agents) is not sent (`geminiOmniUnseenWarning`). Leftovers: the prompt check is a wording heuristic; a Burst Frame shot with audio also warns, though no model gets audio there; a non-object entry in `filmingAudioReferences` still breaks the review (pre-existing).
 - **Hardening after the #67/#68 audit (#69 done):** budgeted voiceover check, line numbers instead of script words for agents, nearby shots' text cleaned. Leftovers: the target shot's own fields in the video prompt request are not cleaned.
-- **Bugs (older):** #90 damaged change request leaves the app stuck, #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback (#9 done). #9 leftover: a refused creature step shows its error in Project Hub, behind the workshop window.
+- **Bugs (older):** #91 3D generation shows no price before paying, #90 damaged change request leaves the app stuck, #10 ComfyUI `url`/`baseUrl`, #11 Outfits "same" fallback (#9 done). #9 leftover: a refused creature step shows its error in Project Hub, behind the workshop window.
 - **Release:** #12 choose version + notes file in the workflow, #13 test the installer on Windows and publish.
 - **Runway:** #14 models without a price, #15 video-to-video, #16 other endpoints.
 - **Audio (#58, #59 done):** no live Runway/fal call with audio was made. Leftovers: the price estimate ignores audio; "Film all" summary does not list audio; Runway presets with a custom model or settings use the default-model sample.
