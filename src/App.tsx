@@ -213,6 +213,8 @@ import {
 } from './services/projectService';
 import { describeSkippedTakes, removeShotTakes, takesOf, takesToRetry, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
 import { clipsAtTrackEnd, describeTimelineHandoff, describeTimelineReplace, earlierTakeMediaIds, libraryItemsForTakes, replaceClipsMedia, shotsWithEarlierTakesOnTimeline, withLibraryItems, type ShotTakeForTimeline, type ShotTakeUrls } from './utils/takesToTimeline';
+import { ProjectNotice } from './components/ProjectNotice';
+import { newerProjectVersion, readOnlyMessage, recoveredMessage } from './utils/projectVersion';
 import { OpenedProjectDialog } from './components/OpenedProjectDialog';
 import { showable } from './utils/showable';
 import { changeCloudLink, describeCloudLink, isKnownCloudLink, ownCloudLink, rememberCloudLink, withCloudResult } from './utils/cloudLink';
@@ -259,7 +261,7 @@ import {
     toProjectSnapshot,
 } from './services/collaborativeProjectService';
 import { loginWithEmail, loginWithProvider, logoutStudio, onStudioAuthChange, resolveStudioUser } from './services/studioAuth';
-import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, findSameNameCopy, isCloudLinked, openCloudCopy, uploadProjectJsonToCloud } from './services/cloudSyncService';
+import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, findSameNameCopy, isCloudLinked, openCloudCopy, uploadProjectJsonToCloud, assertCloudNotNewer } from './services/cloudSyncService';
 import { describeBytes, pullFiles, pushFiles, StoppedError } from './services/cloudCopyFiles';
 import { collectAssetPathsFromProjectJson, type CopyFailure } from './services/projectAssetService';
 import { createDefaultCategorizedMoodboard } from './data/moodboardTypes';
@@ -1223,6 +1225,14 @@ function App() {
         setOpenedOutsideFiles((prev) => [...prev, ...fresh]);
     };
     const [openedCloudLink, setOpenedCloudLink] = useState<{ sync: ProjectSyncConfig; name: string } | null>(null);
+    /** The format of the open project when it is newer than this app's: it is only read (#96). The ref is for what runs later. */
+    const [readOnlyVersion, setReadOnlyVersionState] = useState<number | null>(null);
+    const readOnlyVersionRef = useRef<number | null>(null);
+    const [projectNotice, setProjectNotice] = useState<{ title: string; text: string } | null>(null);
+    const setReadOnlyVersion = (version: number | null) => {
+        readOnlyVersionRef.current = version;
+        setReadOnlyVersionState(version);
+    };
     const unreadableIssue = (unreadable: Array<{ url: string; reason: string }>) => (unreadable.length
         ? {
             label: `${unreadable.length} file${unreadable.length === 1 ? '' : 's'} not saved`,
@@ -3364,12 +3374,15 @@ function App() {
             clearOpenedQuestions();
             if (askCloud) setOpenedCloudLink({ sync: opened.sync, name: opened.name });
             askAboutOutsideFiles(project.outsideFiles);
-            const recoveredNote = project.recoveredFromBackup
-                ? `project.json could not be read (${project.recoveryReason || 'unknown error'}), so the previous save was opened; changes saved after it are not in it. The unreadable file was kept as project.unreadable.json.`
-                : '';
-            if (recoveredNote) console.warn('[project]', recoveredNote);
-            setProjectSyncStatus(recoveredNote
-                ? { state: 'idle', message: recoveredNote }
+            setReadOnlyVersion(project.newerVersion);
+            const notes = [
+                ...(project.newerVersion !== null ? [{ title: 'Read-only project', text: readOnlyMessage(project.newerVersion) }] : []),
+                ...(project.recoveredFromBackup ? [{ title: 'The previous save was opened', text: recoveredMessage(project.recoveryReason, project.unreadableKept) }] : []),
+            ];
+            // A pull or a reload of the same project says it again: it is about what is on disk now.
+            setProjectNotice(notes.length ? { title: notes.map((note) => note.title).join('. '), text: notes.map((note) => note.text).join(' ') } : null);
+            setProjectSyncStatus(project.newerVersion !== null
+                ? { state: 'idle', message: 'Read-only.' }
                 : project.journalRestoredCount > 0
                 ? { state: 'idle', message: `${project.journalRestoredCount} result${project.journalRestoredCount === 1 ? '' : 's'} delivered after the last save came back from pending-tasks.json. Save the project to keep ${project.journalRestoredCount === 1 ? 'it' : 'them'}.` }
                 : { state: 'idle' });
@@ -3406,7 +3419,7 @@ function App() {
             setPlayheadPosition(0);
             setIsPlaying(false);
             // Results of the journal, takes not saved yet and a recovered project still need a save.
-            openedAsSavedRef.current = !project.journalRestoredCount && !project.pendingTakeCount && !project.recoveredFromBackup;
+            openedAsSavedRef.current = project.newerVersion !== null || !project.journalRestoredCount && !project.pendingTakeCount && !project.recoveredFromBackup;
             setProjectPath(folderPath);
             setProjectName(opened.name);
             setLastSavedAt(opened.savedAt);
@@ -3448,7 +3461,12 @@ function App() {
                     return;
                 }
                 // Starting here instead would replace that project at the first save (review 4, L8).
-                if (!window.confirm(`${otherProjectInFolderMessage(folderPath)}\n\nStart the current project in this folder anyway?`)) return;
+                if (readOnlyVersionRef.current === null && !window.confirm(`${otherProjectInFolderMessage(folderPath)}\n\nStart the current project in this folder anyway?`)) return;
+            }
+            // The new folder would get what is on screen in this app's older format.
+            if (readOnlyVersionRef.current !== null) {
+                alert(readOnlyMessage(readOnlyVersionRef.current));
+                return;
             }
             const isWanted = await openRequestsRef.current.during(async (request) => {
                 await initializeProjectFolder(folderPath);
@@ -3465,6 +3483,7 @@ function App() {
             // Its shots and references stay, and so does what they keep outside.
             setOpenedCloudLink(null);
             setCloudIssue(null);
+            setProjectNotice(null);
             setProjectSyncStatus({ state: 'idle' });
             setUsageLedger(INITIAL_USAGE_LEDGER);
             setCostSettings(DEFAULT_COST_SETTINGS);
@@ -3501,9 +3520,11 @@ function App() {
     };
     const saveBeforeLeavingRef = useRef(saveBeforeLeaving);
     saveBeforeLeavingRef.current = saveBeforeLeaving;
+    const mayLeaveReadOnly = () => !changedSinceSave() || window.confirm('This project is read-only: what you changed or generated in it is not saved. Lose it?');
     const leaveCurrentProject = async (): Promise<boolean> => {
         if (!confirmLeavingRunningWork()) return false;
         if (!latestProjectStateRef.current.path) return true;
+        if (readOnlyVersionRef.current !== null) return mayLeaveReadOnly();
         // The project being left: if another one is opened meanwhile (an agent), this leave is over.
         const folder = latestProjectStateRef.current.path;
         let session = projectSessionRef.current;
@@ -3651,6 +3672,8 @@ function App() {
             showStatus({ state: 'checking', message: 'Comparing with the cloud copy...' });
             const cloud = await openCloudCopy(provider, link, cloudName, true);
             if (isStopped()) return;
+            await assertCloudNotNewer(provider, cloud.sync, cloudName);
+            if (isStopped()) return;
             // Into the state, and into the current project.json (a save may have written it meanwhile).
             const writeLink = async (nextSync: ProjectSyncConfig) => {
                 rememberCloudLink(nextSync, projectName, folderPath);
@@ -3680,6 +3703,8 @@ function App() {
             // Without its files, a new project.json would leave the other computers with a broken project.
             if (left) throw new Error(`The upload stopped after several failures in a row (${failed[failed.length - 1].reason.slice(0, 200)}). The next one goes on from here.`);
             if (isStopped()) return;
+            await assertCloudNotNewer(provider, cloud.sync, cloudName); // the files may have taken long
+            if (isStopped()) return;
             const { sync: nextSync } = await uploadProjectJsonToCloud(provider, cloud.sync, cloudName, raw);
             await writeLink(nextSync);
             // Another project was opened meanwhile: this is not about it.
@@ -3702,6 +3727,10 @@ function App() {
     /** Runs in the background. Of several requests while another one runs, only the last is done. */
     const pushProjectToCloud = useCallback((folderPath: string, { byHand = false } = {}) => {
         if (!projectSync.provider) return;
+        if (readOnlyVersionRef.current !== null) {
+            if (byHand) alert(readOnlyMessage(readOnlyVersionRef.current));
+            return;
+        }
         const session = projectSessionRef.current;
         const name = getProjectDisplayName();
         void cloudQueueRef.current.run(pushKey(folderPath), () => pushNowRef.current(folderPath, session, projectSync, name, byHand));
@@ -3723,6 +3752,8 @@ function App() {
             if (!isCurrent()) return;
             const pulled: unknown = JSON.parse(download.content);
             if (!pulled || typeof pulled !== 'object' || Array.isArray(pulled)) throw new Error('The file in the cloud is not a project. Nothing was changed.');
+            const newerVersion = newerProjectVersion(pulled);
+            if (newerVersion !== null) throw new Error(`The project in the cloud was saved by a newer version of this app (project format ${newerVersion}). Nothing was changed. Update the app to pull it.`);
             const conflictStamp = new Date().toISOString().replace(/[:.]/g, '-');
             const cloud = await openCloudCopy(sync.provider, download.sync, projectName, false);
             const freeBytes = await staging.clear();
@@ -3773,6 +3804,10 @@ function App() {
 
     const pullProjectFromCloud = () => {
         if (!projectPath || !projectSync.provider || pullWantedRef.current === projectPath) return;
+        if (readOnlyVersionRef.current !== null) {
+            alert(readOnlyMessage(readOnlyVersionRef.current));
+            return;
+        }
         // Asked before anything is written: the project is replaced at the end.
         if (!confirmLeavingRunningWork()) return;
         const session = projectSessionRef.current;
@@ -3820,6 +3855,7 @@ function App() {
 
     const handleReloadProject = async () => {
         if (!projectPath) return;
+        if (readOnlyVersionRef.current !== null && !mayLeaveReadOnly()) return;
         await handleLoadProject(projectPath);
     };
 
@@ -4005,7 +4041,7 @@ function App() {
     const runwayJournalSignature = JSON.stringify(buildRunwayTaskJournal(shotPrompts, videoRunwayPendingTasks, unsavedResults));
     const runwayJournalWrittenRef = useRef<{ path: string | null; signature: string }>({ path: null, signature: '' });
     useEffect(() => {
-        if (!projectPath || isProjectLoading) return;
+        if (!projectPath || isProjectLoading || readOnlyVersionRef.current !== null) return;
         const last = runwayJournalWrittenRef.current;
         if (last.path !== projectPath) {
             runwayJournalWrittenRef.current = { path: projectPath, signature: runwayJournalSignature };
@@ -4037,6 +4073,12 @@ function App() {
         ? openRequestsRef.current.during((request) => saveProjectInFolder(targetFolder, { ...opts, request })) // it is reopened from the new folder
         : saveProjectInFolder(targetFolder, opts));
     const saveProjectInFolder = async (targetFolder?: string, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; request?: number }) => {
+        if (readOnlyVersionRef.current !== null) {
+            const message = readOnlyMessage(readOnlyVersionRef.current);
+            if (opts?.throwOnError) throw new Error(message);
+            alert(message);
+            return null;
+        }
         // asNew: "Save as" — write the current project into targetFolder and keep working there.
         // The folder is picked before queueing (the dialog must not wait for an autosave).
         let folderPath = opts?.asNew ? null : projectPath;
@@ -4189,6 +4231,8 @@ function App() {
         setChangesAfterSave(false);
         setSaveIssue(null);
         clearOpenedQuestions();
+        setReadOnlyVersion(null);
+        setProjectNotice(null);
         forgetOutsideFiles();
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
@@ -4242,7 +4286,7 @@ function App() {
     };
 
     const runAutoSave = useCallback(async () => {
-        if (!autosaveSettings.enabled) return;
+        if (!autosaveSettings.enabled || readOnlyVersionRef.current !== null) return;
         if (!projectPath || isProjectSaving || isProjectLoading || isAutoSaving) return;
         // Another save is running or queued: it re-requests an autosave if state changed meanwhile.
         if (saveRunnerRef.current.isBusy()) return;
@@ -10129,7 +10173,7 @@ function App() {
             : isAutoSaving
                 ? { label: 'Auto-saving', tone: 'busy' }
                 : projectPath
-                    ? { label: 'Saved', tone: 'ready' }
+                    ? readOnlyVersion !== null ? { label: 'Read-only', tone: 'attention' } : { label: 'Saved', tone: 'ready' }
                     : { label: 'Choose a folder', tone: 'attention' };
 
     return (
@@ -10157,7 +10201,7 @@ function App() {
                 } : {})}
                 pendingTakeCount={pendingTakeCount}
                 hasUnsavedChanges={changesAfterSave}
-                saveIssue={saveIssue ?? cloudIssue}
+                saveIssue={readOnlyVersion !== null ? { label: 'Read-only', detail: readOnlyMessage(readOnlyVersion) } : saveIssue ?? cloudIssue}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
                 user={user}
@@ -10281,6 +10325,9 @@ function App() {
                                 ))}
                             </div>
                         </div>
+                    )}
+                    {projectNotice && (
+                        <ProjectNotice {...projectNotice} onOpenFolder={() => { void handleOpenProjectFolder(); }} onClose={() => setProjectNotice(null)} />
                     )}
                     <main className={`app-main-surface ${blockForBilling ? 'pointer-events-none opacity-45' : ''}`}>
                         {renderWorkspace()}

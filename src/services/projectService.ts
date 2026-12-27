@@ -1,4 +1,5 @@
 import type { PrevisState } from '../previs/types.ts';
+import { newerProjectVersion, SUPPORTED_PROJECT_VERSION } from '../utils/projectVersion.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
@@ -2010,7 +2011,7 @@ export const saveProjectToFolder = async (
 
   const projectFile: ProjectFile = {
     ...snapshot.keptFields?.project,
-    version: 2,
+    version: SUPPORTED_PROJECT_VERSION,
     name: projectName,
     savedAt,
     storyBible,
@@ -2181,10 +2182,10 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
+  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
     // Electron puts its own words before the message of the main process.
     throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
-  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string };
+  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean };
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
@@ -2441,10 +2442,13 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     journalTaskCount: withJournal.added,
     /**
      * project.json could not be read and the previous save (project.backup.json) was opened
-     * instead; the unreadable file is kept as project.unreadable.json (review 6, L2).
+     * instead; the unreadable file is kept as project.unreadable.json if `unreadableKept` (review 6, L2).
      */
     recoveredFromBackup: Boolean(recoveredFromBackup),
     recoveryReason: recoveryReason || null,
+    unreadableKept: Boolean(unreadableKept),
+    /** Its format when it is newer than this app's: the project is only read (#96). */
+    newerVersion: newerProjectVersion(loaded),
     /** Takes, Library items and tasks put back from results delivered after the last save. */
     journalRestoredCount: delivered.restored,
     /** What of it is still unsaved: the app keeps it in the journal until the next save. */

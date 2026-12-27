@@ -2,11 +2,18 @@
 const path = require('path');
 const fsPromises = require('fs/promises');
 const { replaceLink, resolveProjectTarget } = require('./project-paths');
-const { realPathOf } = require('./file-access');
+const { fold, realPathOf } = require('./file-access');
 
 const PROJECT_FILE_NAME = 'project.json';
 const PROJECT_FILE_BACKUP_NAME = 'project.backup.json';
 const PROJECT_FILE_TEMP_NAME = 'project.json.tmp';
+/** The project as it was before its first save in format 3: written once and never replaced (#96). */
+const PRE_V3_BACKUP_NAME = 'project.pre-v3.backup.json';
+/** The format this app reads and writes. The page has the same number in src/utils/projectVersion.ts. */
+const SUPPORTED_PROJECT_VERSION = 3;
+
+/** More than the longest text the app could read. */
+const MAX_OWN_FILE = 512 * 1024 * 1024;
 
 const projectFilePath = (rootPath) => path.join(rootPath, PROJECT_FILE_NAME);
 const projectBackupFilePath = (rootPath) => path.join(rootPath, PROJECT_FILE_BACKUP_NAME);
@@ -57,8 +64,10 @@ const readOwnFile = async (rootPath, name, fs = fsPromises) => {
   await assertLinksStay(rootPath, filePath);
   const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(filePath)]);
   if (path.dirname(real) !== folder) throw new Error(`${name} is a link to a file outside the project folder.`);
+  const stats = await fs.stat(real);
   // Reading a pipe never ends.
-  if (!(await fs.stat(real)).isFile()) throw new Error(`${name} is not a file.`);
+  if (!stats.isFile()) throw new Error(`${name} is not a file.`);
+  if (stats.size > MAX_OWN_FILE) throw Object.assign(new Error(`${name} is too large.`), { code: 'too large' });
   return fs.readFile(real);
 };
 
@@ -91,30 +100,141 @@ const assertBinaryTarget = (normalizedPath) => {
   if (/\.json[. ]*(::?\$.*)?$/i.test(path.posix.basename(normalizedPath))) throw new Error(`Refusing to write ${normalizedPath} as binary data.`);
 };
 
+/** 0 for a project without a version: older than all. A text ("4.1") counts by its first number. */
+const projectVersionOf = (project) => {
+  const version = typeof project?.version === 'string' ? Number.parseFloat(project.version) : project?.version;
+  return typeof version === 'number' && version > 0 ? version : 0;
+};
+
+/**
+ * A project file of the folder: its bytes, and its content or null when it is damaged. Null when it is missing, or leads
+ * out of the folder. A disk that does not answer now is an error: the file may be fine, and must not be replaced.
+ */
+const readSaved = async (rootPath, name = PROJECT_FILE_NAME, fs = fsPromises) => {
+  let raw;
+  try {
+    raw = await readOwnFile(rootPath, name, fs);
+  } catch (error) {
+    if (error?.code && error.code !== 'ENOENT' && error.code !== 'ELOOP') throw new Error(`${name} cannot be read now (${error.code}). Nothing was changed.`);
+    return null;
+  }
+  try {
+    return { raw, project: parseProjectJson(raw.toString('utf8'), name) };
+  } catch {
+    return { raw, project: null };
+  }
+};
+
+/** The same, only when it is good. */
+const readCurrentProject = async (rootPath, name = PROJECT_FILE_NAME, fs = fsPromises) => {
+  const saved = await readSaved(rootPath, name, fs);
+  return saved?.project ? saved : null;
+};
+
+const assertSupported = (project, what) => {
+  const version = projectVersionOf(project);
+  if (version > SUPPORTED_PROJECT_VERSION) throw new Error(`${what} was saved by a newer version of this app (project format ${version}; this one writes ${SUPPORTED_PROJECT_VERSION}). Nothing was written. Update the app to change it.`);
+};
+
+/**
+ * Refuses to write over a project of a newer format, or to write one: this app would drop or misread what it does not
+ * know (#96). Without `project`, only the one in the folder is looked at. When project.json is damaged or missing, its
+ * backup tells the format. `known` is the one of the two that can be read.
+ */
+const assertMayReplaceProject = async (rootPath, project, fs = fsPromises) => {
+  assertSupported(project, 'This project');
+  const current = await readCurrentProject(rootPath, PROJECT_FILE_NAME, fs);
+  const known = current ?? await readCurrentProject(rootPath, PROJECT_FILE_BACKUP_NAME, fs);
+  if (known) assertSupported(known.project, 'The project in this folder');
+  return { current, known };
+};
+
+/** The same for a single file of the folder. Imports write many: project.json is read again only when it changed. */
+const checkedFiles = new Map();
+const assertFolderNotNewer = async (rootPath) => {
+  const stats = await fsPromises.stat(projectFilePath(rootPath)).catch(() => null);
+  const state = stats && `${stats.ino} ${stats.mtimeMs} ${stats.size}`;
+  if (state && checkedFiles.get(rootPath) === state) return;
+  await assertMayReplaceProject(rootPath);
+  if (state) checkedFiles.set(rootPath, state);
+};
+
+/** What the app keeps next to project.json. */
+const UNREADABLE_NAME = 'project.unreadable.json';
+const PENDING_TASKS_NAME = 'pending-tasks.json';
+const KEPT_NAMES = [PROJECT_FILE_BACKUP_NAME, PROJECT_FILE_TEMP_NAME, PRE_V3_BACKUP_NAME, `${PRE_V3_BACKUP_NAME}.tmp`, UNREADABLE_NAME];
+
+/**
+ * The page, and the agents through it, write project.json and the pending tasks by their own name, and never the copies
+ * the app keeps. In any folder, as one may be a link back to the project; Windows ignores dots and spaces at the end of
+ * a name, and has a short one for each file (PROJEC~1.JSO).
+ */
+const assertOwnName = (normalizedPath) => {
+  const name = fold(path.posix.basename(normalizedPath)).toLowerCase().replace(/[. ]*(::?\$.*)?$/, '');
+  const isOwn = name === PROJECT_FILE_NAME || name === PENDING_TASKS_NAME;
+  if (KEPT_NAMES.includes(name) || /~\d+\.jso$/.test(name) || (isOwn && normalizedPath !== name)) throw new Error(`${normalizedPath} is a file of the app and is not written or deleted this way.`);
+};
+
+/**
+ * Keeps the bytes of a project of an older format, once, before anything of a save is written. A failure stops the save.
+ * `known`: from assertMayReplaceProject; it can be the backup, when that is all there is.
+ */
+const keepPreV3Backup = async (rootPath, known, fs = fsPromises) => {
+  if (!known || projectVersionOf(known.project) >= 3) return;
+  const target = path.join(rootPath, PRE_V3_BACKUP_NAME);
+  // A link would follow the file it leads to. One with several names on the disk (a copy of the folder) stays.
+  const stats = await fs.lstat(target).catch((error) => { if (error?.code === 'ENOENT') return null; throw error; });
+  if (stats?.isSymbolicLink()) await fs.unlink(target);
+  else if (stats) {
+    const kept = (await readCurrentProject(rootPath, PRE_V3_BACKUP_NAME, fs))?.project;
+    if (kept && Object.keys(kept).length && projectVersionOf(kept) < 3) return;
+  }
+  // Missing, damaged, or no such copy: written aside first, so that a half-written copy never counts as the backup.
+  const temp = `${target}.tmp`;
+  try {
+    await safeUnlink(temp, fs); // left by a crash
+    await fs.writeFile(temp, known.raw, { flag: 'wx' });
+    await fs.rename(temp, target);
+  } catch (error) {
+    await safeUnlink(temp, fs).catch(() => undefined);
+    throw new Error(`The copy of the project before the new format (${PRE_V3_BACKUP_NAME}) could not be written, so nothing was saved: ${error instanceof Error ? error.message : String(error)}`);
+  }
+};
+
+/** One save of a folder at a time: its files and its project.json belong together. Not inside another turn: it would wait for itself. */
+const turns = new Map();
+const inTurn = async (rootPath, write) => {
+  const key = path.resolve(rootPath);
+  const turn = (turns.get(key) ?? Promise.resolve()).then(write, write);
+  turns.set(key, turn);
+  try { return await turn; } finally { if (turns.get(key) === turn) turns.delete(key); }
+};
+
+/** Before the files of a save or a pull: whether it may go on, and the copy from before format 3. */
+const prepareProjectSave = async (rootPath, project) => keepPreV3Backup(rootPath, (await assertMayReplaceProject(rootPath, project)).known);
+
 /**
  * Replace project.json through a temp file and rename. The backup holds the PREVIOUS project.json
  * (review 4, L8): it used to be written with the new content, so it could never bring back what a
  * save replaced. An unreadable previous file is not copied over a good backup; the first save of a
  * folder writes the backup with the new content, so a torn first write still has a copy.
  */
-const writeProjectJsonAtomic = async (rootPath, project, fs = fsPromises) => {
-  const payload = JSON.stringify(project, null, 2);
+const writeProjectJsonNow = async (rootPath, project, fs = fsPromises) => {
+  const { current, known } = await assertMayReplaceProject(rootPath, project, fs);
+  // An older copy (one pulled from the cloud) does not take the format back.
+  const version = projectVersionOf(known?.project);
+  const payload = JSON.stringify(version > projectVersionOf(project) ? { ...project, version } : project, null, 2);
   const tempPath = projectTempFilePath(rootPath);
   const primaryPath = projectFilePath(rootPath);
   const backupPath = projectBackupFilePath(rootPath);
-  let previous = null;
-  try {
-    previous = (await readOwnFile(rootPath, PROJECT_FILE_NAME, fs)).toString('utf8');
-    parseProjectJson(previous);
-  } catch {
-    previous = null;
-  }
+  const previous = current ? current.raw.toString('utf8') : null;
+  await keepPreV3Backup(rootPath, known, fs);
   await replaceLink(backupPath, fs);
-  await replaceLink(tempPath, fs);
+  await safeUnlink(tempPath, fs); // left by a crash
   const hadBackup = await fs.access(backupPath).then(() => true, () => false);
   if (previous !== null) await fs.writeFile(backupPath, previous, 'utf8');
   try {
-    await fs.writeFile(tempPath, payload, 'utf8');
+    await fs.writeFile(tempPath, payload, { encoding: 'utf8', flag: 'wx' });
     await fs.rename(tempPath, primaryPath);
   } finally {
     await safeUnlink(tempPath, fs).catch(() => undefined);
@@ -122,10 +242,60 @@ const writeProjectJsonAtomic = async (rootPath, project, fs = fsPromises) => {
   if (previous === null && !hadBackup) await fs.writeFile(backupPath, payload, 'utf8');
   return payload;
 };
+/** For whoever has no turn yet. */
+const writeProjectJsonAtomic = (rootPath, project, fs) => inTurn(rootPath, () => writeProjectJsonNow(rootPath, project, fs));
+
+/**
+ * The project of a folder, or its previous save (`recovered`) when project.json is damaged or missing. Writes nothing:
+ * the Library and the update check open projects too, and the user would then find it repaired and never know (#84).
+ */
+const openProjectFile = async (folderPath) => {
+  const current = await readSaved(folderPath);
+  if (current?.project) return { project: current.project, recovered: null };
+  const damaged = current?.raw ?? null;
+  // Not the words of the parser: they quote the file, which can come from someone else.
+  const reason = damaged ? 'it is damaged' : 'it is missing, or a link out of the project folder';
+  const backup = await readCurrentProject(folderPath, PROJECT_FILE_BACKUP_NAME);
+  if (!backup) throw new Error(`Failed to load project JSON: ${PROJECT_FILE_NAME} cannot be used (${reason}), and there is no good ${PROJECT_FILE_BACKUP_NAME}.`);
+  return { project: backup.project, recovered: { reason, damaged } };
+};
+
+/**
+ * The user opened a project from its backup: the damaged file is kept next to it, and the previous save takes its place
+ * (review 6, L2). True when the damaged file was kept. One of a newer format is only read, so it stays as it is.
+ */
+const repairProjectFile = (folderPath, { project, recovered }) => inTurn(folderPath, async () => {
+  if (projectVersionOf(project) > SUPPORTED_PROJECT_VERSION) return false;
+  // The questions before opening take their time, and on a shared folder somebody may have put it right.
+  const now = (await readSaved(folderPath))?.raw;
+  if (now ? !recovered.damaged?.equals(now) : recovered.damaged) throw new Error('The project changed while it was being opened. Open it again.');
+  if (recovered.damaged) {
+    const target = path.join(folderPath, UNREADABLE_NAME);
+    try {
+      await replaceLink(target);
+      await fsPromises.writeFile(target, recovered.damaged);
+    } catch {
+      return false; // without its copy, the damaged file stays where it is
+    }
+  }
+  await writeProjectJsonNow(folderPath, project).catch(() => undefined);
+  return Boolean(recovered.damaged);
+});
 
 module.exports = {
   PROJECT_FILE_NAME,
   PROJECT_FILE_BACKUP_NAME,
+  PRE_V3_BACKUP_NAME,
+  SUPPORTED_PROJECT_VERSION,
+  PENDING_TASKS_NAME,
+  assertMayReplaceProject,
+  assertOwnName,
+  assertFolderNotNewer,
+  prepareProjectSave,
+  inTurn,
+  writeProjectJsonNow,
+  openProjectFile,
+  repairProjectFile,
   projectFilePath,
   projectBackupFilePath,
   parseProjectJson,

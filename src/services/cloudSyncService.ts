@@ -1,3 +1,4 @@
+import { newerProjectVersion } from '../utils/projectVersion.ts';
 import type { ProjectSyncConfig, ProjectSyncProvider } from '../types';
 import { getValidCloudAuth } from './cloudAuthService.ts';
 import { limitedFetch } from '../utils/limitedFetch.ts';
@@ -360,6 +361,19 @@ export const downloadProjectJsonFromCloud = async (
     sync: { ...fileResult.sync, remoteModifiedAt: meta.modifiedTime },
     modifiedAt: meta.modifiedTime,
   };
+};
+
+/** Before an upload: a cloud copy that a newer app saved is not replaced with this older format (#96). */
+export const assertCloudNotNewer = async (provider: ProjectSyncProvider, sync: ProjectSyncConfig, projectName: string) => {
+  let content: string;
+  try { content = (await downloadProjectJsonFromCloud(provider, sync, projectName)).content; } catch (error) {
+    if (/not[_ ]found/i.test(String(error))) return; // not there yet
+    throw error;
+  }
+  let saved: unknown;
+  try { saved = JSON.parse(content); } catch { return; } // damaged: the upload puts it right
+  const version = newerProjectVersion(saved);
+  if (version !== null) throw new Error(`The project in the cloud was saved by a newer version of this app (project format ${version}). It was not replaced. Update the app to sync it.`);
 };
 
 /** Media files up to this size: they pass through memory. */

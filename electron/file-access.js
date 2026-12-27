@@ -268,4 +268,4 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   };
 };
 
-module.exports = { createFileAccess, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl };
+module.exports = { createFileAccess, fold, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl };

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath } = require('./project-file');
+const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath, PRE_V3_BACKUP_NAME, SUPPORTED_PROJECT_VERSION, assertMayReplaceProject, assertFolderNotNewer, assertOwnName, inTurn, prepareProjectSave, openProjectFile, repairProjectFile } = require('./project-file');
 
 const tempFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-project-file-'));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -104,4 +104,176 @@ test('a project.json with something else in it counts as unreadable, so the back
   const { parseProjectJson } = require('./project-file');
   for (const raw of ['null', '[]', '"x"', '7']) assert.throws(() => parseProjectJson(raw), /not a project/);
   assert.deepEqual(parseProjectJson('{"name":"A"}'), { name: 'A' });
+});
+
+/** A folder with these files, removed at the end. */
+const folderWith = (t, files) => {
+  const folder = tempFolder();
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), text);
+  return { folder, read: (name) => fs.readFileSync(path.join(folder, name), 'utf8'), names: () => fs.readdirSync(folder).sort() };
+};
+
+test('the project from before format 3 is kept once, byte by byte (#96)', async (t) => {
+  const original = '\uFEFF{ "version": 2,\r\n "name":"old" }\n';
+  const { folder, read, names } = folderWith(t, { 'project.json': original });
+  for (const name of ['first', 'second', 'third']) await writeProjectJsonAtomic(folder, { version: 3, name });
+  assert.equal(read(PRE_V3_BACKUP_NAME), original);
+  assert.equal(JSON.parse(read('project.json')).name, 'third');
+  assert.deepEqual(names(), ['project.backup.json', 'project.json', PRE_V3_BACKUP_NAME]);
+  // An older version of the app saved it again: the first copy stays.
+  fs.writeFileSync(projectFilePath(folder), '{"version":2,"name":"older app"}');
+  await writeProjectJsonAtomic(folder, { version: 3, name: 'fourth' });
+  assert.equal(read(PRE_V3_BACKUP_NAME), original);
+});
+
+test('a new project, or one already in format 3, gets no copy; one without a version does', async (t) => {
+  const made = folderWith(t, {});
+  await writeProjectJsonAtomic(made.folder, { version: 3 });
+  await writeProjectJsonAtomic(made.folder, { version: 3 });
+  assert.equal(made.names().includes(PRE_V3_BACKUP_NAME), false);
+  const bare = folderWith(t, { 'project.json': '{"name":"bare"}' });
+  await writeProjectJsonAtomic(bare.folder, { version: 3 });
+  assert.equal(bare.read(PRE_V3_BACKUP_NAME), '{"name":"bare"}');
+});
+
+test('without the copy nothing is saved, and one cut short is written again', async (t) => {
+  const { folder, read } = folderWith(t, { 'project.json': '{"version":2}', [PRE_V3_BACKUP_NAME]: '{"vers' });
+  const full = { ...fs.promises, writeFile: async (target, ...rest) => { if (String(target).includes('pre-v3')) throw new Error('ENOSPC'); return fs.promises.writeFile(target, ...rest); } };
+  await assert.rejects(writeProjectJsonAtomic(folder, { version: 3 }, full), /nothing was saved: ENOSPC/);
+  assert.equal(read('project.json'), '{"version":2}');
+  await writeProjectJsonAtomic(folder, { version: 3 });
+  assert.equal(read(PRE_V3_BACKUP_NAME), '{"version":2}');
+});
+
+test('a project of a newer format is never written over, nor taken back to an older one', async (t) => {
+  const newer = `{"version":${SUPPORTED_PROJECT_VERSION + 1}}`;
+  const { folder, read, names } = folderWith(t, { 'project.json': newer });
+  await assert.rejects(writeProjectJsonAtomic(folder, { version: 3 }), /newer version of this app/);
+  await assert.rejects(assertMayReplaceProject(folder), /newer version of this app/);
+  assert.equal(read('project.json'), newer);
+  assert.deepEqual(names(), ['project.json']);
+  // Its project.json cannot be read: the backup tells.
+  const torn = folderWith(t, { 'project.json': '{"ver', 'project.backup.json': newer });
+  await assert.rejects(writeProjectJsonAtomic(torn.folder, { version: 3 }), /newer version of this app/);
+  const current = folderWith(t, { 'project.json': '{"version":3}' });
+  await assert.rejects(writeProjectJsonAtomic(current.folder, JSON.parse(newer)), /newer version of this app/);
+  await writeProjectJsonAtomic(current.folder, { version: 2, name: 'pulled' });
+  assert.deepEqual(JSON.parse(current.read('project.json')), { version: 3, name: 'pulled' });
+});
+
+test('the copy is also of the backup, when that is all there is, and of a folder copied with hard links', async (t) => {
+  const old = '{ "version": 2, "name": "only here" }';
+  const { folder, read } = folderWith(t, { 'project.json': '{"torn', 'project.backup.json': old });
+  await repairProjectFile(folder, await openProjectFile(folder));
+  await writeProjectJsonAtomic(folder, { version: 3 });
+  assert.equal(read(PRE_V3_BACKUP_NAME), old, 'byte by byte, although the repair wrote project.json again');
+  fs.linkSync(path.join(folder, PRE_V3_BACKUP_NAME), path.join(folder, 'snapshot.json'));
+  fs.writeFileSync(projectFilePath(folder), '{"version":2,"name":"older app"}');
+  await writeProjectJsonAtomic(folder, { version: 3 });
+  assert.equal(read(PRE_V3_BACKUP_NAME), old);
+});
+
+test('the copy is made before the files of a save', async (t) => {
+  const { folder, read } = folderWith(t, { 'project.json': '{"version":2}' });
+  await prepareProjectSave(folder, { version: 3 });
+  assert.equal(read(PRE_V3_BACKUP_NAME), '{"version":2}');
+  const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
+  const save = main.slice(main.indexOf("ipcMain.handle('project:save'"));
+  assert.ok(save.indexOf('prepareProjectSave(') > 0 && save.indexOf('prepareProjectSave(') < save.indexOf('writeFile('));
+});
+
+test('a file the disk does not give now is not taken for a damaged one', async (t) => {
+  const { folder, read } = folderWith(t, { 'project.json': '{"version":4}', 'project.backup.json': '{"version":3}' });
+  const busy = { ...fs.promises, readFile: async (file, ...rest) => { if (String(file).endsWith('project.json')) throw Object.assign(new Error('EIO'), { code: 'EIO' }); return fs.promises.readFile(file, ...rest); } };
+  await assert.rejects(writeProjectJsonAtomic(folder, { version: 3 }, busy), /cannot be read now \(EIO\)/);
+  assert.equal(read('project.json'), '{"version":4}');
+});
+
+test('only a repair writes, and the damaged file is kept (#84)', async (t) => {
+  const { folder, read, names } = folderWith(t, { 'project.json': '{"torn', 'project.backup.json': '{"version":3,"name":"before"}' });
+  const opened = await openProjectFile(folder);
+  assert.equal(opened.project.name, 'before');
+  assert.equal(opened.recovered.reason, 'it is damaged', 'without a word of the file');
+  assert.deepEqual(names(), ['project.backup.json', 'project.json'], 'the Library only looks');
+  assert.equal(await repairProjectFile(folder, opened), true);
+  assert.equal(read('project.unreadable.json'), '{"torn');
+  assert.equal(JSON.parse(read('project.json')).name, 'before');
+  assert.equal((await openProjectFile(folder)).recovered, null);
+  // Somebody put it right while the user was being asked.
+  await assert.rejects(repairProjectFile(folder, opened), /changed while it was being opened/);
+  fs.rmSync(projectFilePath(folder));
+  const missing = await openProjectFile(folder);
+  assert.match(missing.recovered.reason, /missing/);
+  assert.equal(await repairProjectFile(folder, missing), false);
+  assert.equal(JSON.parse(read('project.json')).name, 'before');
+});
+
+test('a damaged project of a newer format is left as it is', async (t) => {
+  const { folder, names } = folderWith(t, { 'project.json': '{"torn', 'project.backup.json': '{"version":4}' });
+  assert.equal(await repairProjectFile(folder, await openProjectFile(folder)), false);
+  assert.deepEqual(names(), ['project.backup.json', 'project.json']);
+});
+
+test('two writes of a folder at once do not take each other\'s temp file', async (t) => {
+  const { folder, read, names } = folderWith(t, { 'project.json': '{"version":2}' });
+  await Promise.all(Array.from({ length: 8 }, (_, name) => writeProjectJsonAtomic(folder, { version: 3, name })));
+  assert.equal(JSON.parse(read('project.json')).name, 7);
+  assert.deepEqual(names(), ['project.backup.json', 'project.json', PRE_V3_BACKUP_NAME]);
+});
+
+test('the files the app keeps are not written or deleted by name, in any folder', () => {
+  for (const name of [PRE_V3_BACKUP_NAME, 'Project.Pre-V3.Backup.JSON', `${PRE_V3_BACKUP_NAME}. `, `${PRE_V3_BACKUP_NAME}::$DATA`, `media/back/${PRE_V3_BACKUP_NAME}`, 'project.backup.json', 'PROJEC~1.JSO', 'project.jſon', 'Project.JSON',
+    'media/back/project.json', 'project.json.', 'project.json::$DATA', 'media/back/pending-tasks.json', 'pending-tasks.json ']) assert.throws(() => assertOwnName(name), /is a file of the app/, name);
+  for (const name of ['media/images/a.png', 'project.json', 'pending-tasks.json', 'runway-tasks.json', 'conflicts/project_conflict_1.json']) assertOwnName(name);
+});
+
+test('a pipe, an old temp file or a planted copy in the folder does not stop a save', { skip: process.platform !== 'linux' }, async (t) => {
+  const old = '{"version":2,"name":"mine"}';
+  const { folder, read, names } = folderWith(t, { 'project.json': old, 'project.json.tmp': 'crash', [PRE_V3_BACKUP_NAME]: '{}' });
+  // Sockets: like pipes, they are not files, and the tests may make them.
+  for (const name of [`${PRE_V3_BACKUP_NAME}.tmp`, 'project.backup.json']) {
+    const server = require('net').createServer();
+    await new Promise((done) => { server.listen(path.join(folder, name), done); });
+    t.after(() => server.close());
+  }
+  await writeProjectJsonAtomic(folder, { version: 3 });
+  assert.equal(read(PRE_V3_BACKUP_NAME), old);
+  assert.deepEqual(names(), ['project.backup.json', 'project.json', PRE_V3_BACKUP_NAME]);
+});
+
+test('a file put back between two reads is not taken for the damaged one', async (t) => {
+  const { folder, read } = folderWith(t, { 'project.backup.json': '{"version":3,"name":"old"}' });
+  const opened = await openProjectFile(folder);
+  assert.equal(opened.recovered.damaged, null);
+  fs.writeFileSync(projectFilePath(folder), '{"version":3,"name":"synced"}');
+  await assert.rejects(repairProjectFile(folder, opened), /changed while it was being opened/);
+  assert.equal(JSON.parse(read('project.json')).name, 'synced');
+});
+
+test('a whole save is one turn, and a failed one does not stop the next', async () => {
+  const order = [];
+  const save = (name, fail) => inTurn('/made-up', async () => {
+    order.push(`${name} files`);
+    await new Promise((done) => { setTimeout(done, 5); });
+    if (fail) throw new Error('full');
+    order.push(`${name} project`);
+  });
+  const [first] = await Promise.allSettled([save('a', true), save('b'), save('c')]);
+  assert.equal(first.status, 'rejected');
+  assert.deepEqual(order, ['a files', 'b files', 'b project', 'c files', 'c project']);
+});
+
+test('a folder is looked at again when its project.json changes', async (t) => {
+  const { folder } = folderWith(t, { 'project.json': '{"version":3}' });
+  await assertFolderNotNewer(folder);
+  await assertFolderNotNewer(folder);
+  fs.writeFileSync(projectFilePath(folder), '{"version":4,"name":"synced"}');
+  await assert.rejects(assertFolderNotNewer(folder), /newer version of this app/);
+});
+
+test('the page and the main process read the same project format', async () => {
+  const page = await import('../src/utils/projectVersion.ts');
+  assert.equal(page.SUPPORTED_PROJECT_VERSION, SUPPORTED_PROJECT_VERSION);
+  assert.deepEqual([{ version: 2 }, {}, null, { version: 3 }, { version: 4 }, { version: '5.0.1' }, { version: 'x' }, { version: Infinity }].map(page.newerProjectVersion), [null, null, null, null, 4, 5, null, Infinity]);
 });

@@ -201,7 +201,13 @@ const pending = () => {
   return { files, project };
 };
 
-export const FIXTURES = { large, legacy, moved, pending };
+/** Saved by a version of the app that does not exist yet. */
+const future = () => {
+  const { files, project } = projectOf('Future fixture', 1, 2);
+  return { files, project: { ...project, version: 4, projectHub: { ...project.projectHub, takesInAnotherPlace: [1, 2] } } };
+};
+
+export const FIXTURES = { large, legacy, moved, pending, future };
 
 /** Writes the project in `folder` and returns its path. Only in a new or empty one: it could be somebody's project. */
 export const makeProject = (kind, folder) => {
@@ -218,6 +224,6 @@ export const makeProject = (kind, folder) => {
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const [kind, folder] = process.argv.slice(2);
-  if (!folder) { console.error('Usage: node tests/fixtures/make-projects.mjs <large|legacy|moved|pending> <folder>'); process.exit(1); }
+  if (!folder) { console.error('Usage: node tests/fixtures/make-projects.mjs <large|legacy|moved|pending|future> <folder>'); process.exit(1); }
   console.log(makeProject(kind, resolve(folder)));
 }

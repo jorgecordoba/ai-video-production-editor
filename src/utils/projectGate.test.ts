@@ -43,7 +43,7 @@ test('startupProjectPath: the crashed project, else the latest opened, else none
   assert.equal(newProjectFolderProblem('/f/P', { exists: false }), null);
   assert.deepEqual(parseRecentProjects('not json'), []);
   assert.deepEqual(parseRecentProjects(JSON.stringify([{ path: '' }, { path: '/x', name: 'X', lastOpened: '' }])).map((entry) => entry.path), ['/x']);
-  assert.deepEqual(newProjectFile('  ', '2026-12-14T00:00:00Z'), { version: 2, name: 'Untitled Project', savedAt: '2026-12-14T00:00:00Z' });
+  assert.deepEqual(newProjectFile('  ', '2026-12-14T00:00:00Z'), { version: 3, name: 'Untitled Project', savedAt: '2026-12-14T00:00:00Z' });
 });
 
 test('a Save As copy is not linked to the original cloud file (#31 review)', () => {

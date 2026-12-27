@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done: #93, #94, #95. Next: #96.
+Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done: Epic 1 (#93, #94, #95, #96). Next: #98 (Epic 2).
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -52,6 +52,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
 ## State
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
+- **Project format 3 (#96):** saves write `version: 3`; the bytes from before are kept once in `project.pre-v3.backup.json`; a project of a newer version opens read-only and the main process refuses writes into its folder, except exports (`electron/project-file.js`, `src/utils/projectVersion.ts`). What is generated in a read-only project cannot be saved.
 - **Upstream base:** detached on 2026-12-27 (#93). Last commit taken: `9fb4244`, merged in `46644b6`, tag `upstream-last-sync`. Models wanted later are ported by hand; one for the Video workspace also needs its `VIDEO_ENGINE_ENTRIES` row.
 - **Model pickers grouped by provider, everywhere:** Filming, Concept, Storyboard, Marketing, the Images and Video workspaces, and the outfit/angle/sheet/clay selects group models by the provider that really runs them and hide providers without an API key.
   - Host logic: `src/utils/modelHosts.ts` (shared), `videoModelHosts.ts`, `imageModelHosts.ts`; live keys and routes: `src/services/modelAvailability.ts`.
@@ -153,7 +154,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Projects and timeline:** #4, #31 (start-up dialog, project menu) and #30 (replace on timeline) done.
 - **Language:** #6 multi-language app UI (#5, English everywhere, is done).
 - **Storyboard and script (current work, in this order):** #43 archive replaced media (done), #44 reliable scenes (done; leftover #52: live collaboration does not share the script), #45 link shots to script (done), #46 scene view (done), #47 Sync with script (done), #48 its AI analysis (done), #49 Scenes | Shots tabs (done), #50 Library tags and restore (done), #51 Library folders (done). Final QA done; waiting for the user's own test. Leftover: #53 undo does not cover the script.
-- **Security:** #78, #79, #80, #81, #82, #85 and #86 done. Leftovers: #87 smaller cases of links and output folders, #83 screenshots that ask about Library files not on screen. Also #84: no visible notice when a project is opened from its backup.
+- **Security:** #78, #79, #80, #81, #82, #85 and #86 done. Leftovers: #87 smaller cases of links and output folders, #83 screenshots that ask about Library files not on screen.
 - **Shots:** #42 (easier deletion) done. Leftover: undo/redo that keeps a working shot does not say so on screen.
 - **Images (user's order A → B → C):** #32 (Nano Banana 3, no silent swaps), #33 (review window before a shot image) and #34 (Runway image models) done. Leftovers are issues (#35 done): #36 more Runway image models and pickers, #37 GPT Image 2.6 quality and Gemini person/object references, #38 review window in Concept/Marketing/outfits (Concept cards and Generate All done in #54; outfits, garments, angles, ages and sheets done in part 1; creature steps in part 2, Marketing in part 3: #38 done), #39 image prices in Project Hub (done), #74 Upscale prices by output size (done), #75 past spending kept at its price (done), #89 settings of the print windows, #76 models that providers removed (done), #88 Replicate models called without a version, #77 (done), #40 storyboard review leftovers (agent self-refine, Imagen reference lines, late image after a project switch), #41 Gemini leftovers (Nano Banana 2.1 web rate, Nano Banana 3 8K); the `toRunwayImageUri` https pass-through is noted on #20.
 - **Models and pickers:** #7 pickers not grouped by provider, #8 Library picker for the remaining upload-only slots, #18 Settings → Models leftovers, #19 Library picker leftovers.

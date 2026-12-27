@@ -2,6 +2,7 @@
  * Projects always live in a folder on disk (#31): the start-up dialog opens one or creates one,
  * and the app is not used without one. Pure helpers for that flow.
  */
+import { SUPPORTED_PROJECT_VERSION } from './projectVersion.ts';
 import type { RecentProject } from '../types';
 
 /** Characters Windows, macOS or Linux refuse in a folder name, and control characters. */
@@ -42,7 +43,7 @@ export const joinProjectFolder = (parent: string, folderName: string): string =>
 };
 
 /** The project.json of a new, empty project (the loader fills every missing part with its default). */
-export const newProjectFile = (name: string, savedAt: string) => ({ version: 2, name: name.trim() || 'Untitled Project', savedAt });
+export const newProjectFile = (name: string, savedAt: string) => ({ version: SUPPORTED_PROJECT_VERSION, name: name.trim() || 'Untitled Project', savedAt });
 
 /**
  * The project to reopen at start-up: the one a crash interrupted, else the most recently opened.

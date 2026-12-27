@@ -2,7 +2,7 @@ import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { pullFiles, pushFiles, StoppedError } from './cloudCopyFiles.ts';
-import { dropboxArg, fetchCloudProjectMeta, findSameNameCopy, openCloudCopy } from './cloudSyncService.ts';
+import { assertCloudNotNewer, dropboxArg, fetchCloudProjectMeta, findSameNameCopy, openCloudCopy } from './cloudSyncService.ts';
 import { collectAssetPathsFromProjectJson } from './projectAssetService.ts';
 
 const realFetch = globalThis.fetch;
@@ -35,6 +35,7 @@ const fakeDropbox = (files: Record<string, Uint8Array> = {}) => {
     }
     if (endpoint === 'get_metadata' && Object.keys(files).some((path) => path.startsWith(`${arg.path.toLowerCase()}/`))) return json({ '.tag': 'folder' });
     if (endpoint === 'get_metadata') return files[arg.path.toLowerCase()] ? json(entry(arg.path.toLowerCase())) : json({ error_summary: 'path/not_found/' }, 409);
+    if (endpoint === 'download' && !files[arg.path.toLowerCase()]) return json({ error_summary: 'path/not_found/' }, 409);
     if (endpoint === 'download') return new Response(files[arg.path.toLowerCase()] as BodyInit);
     if (endpoint === 'upload') files[arg.path.toLowerCase()] = body.slice();
     if (endpoint === 'upload_session/start') { sessions.set('s', [body.slice()]); return json({ session_id: 's' }); }
@@ -187,4 +188,13 @@ test('a file that is not the size of the listing is refused (#79)', async () => 
   await assert.rejects(cloud.download('media/a.png'), /changed in the cloud/);
   files[`${root}media/a.png`] = new Uint8Array(100 * 1024);
   await assert.rejects(cloud.download('media/a.png'), /larger than/);
+});
+
+test('an upload does not replace a cloud copy of a newer format (#96)', async () => {
+  const check = async (text?: string) => {
+    fakeDropbox({ [`${root}media/a.png`]: bytes('a'), ...(text === undefined ? {} : { [`${root}project.json`]: bytes(text) }) });
+    await assertCloudNotNewer('dropbox', dropbox, 'My Film');
+  };
+  for (const text of [undefined, '{"version":3}', '{"version":2}', '{"ver']) await check(text);
+  await assert.rejects(check('{"version":4}'), /newer version of this app \(project format 4\)\. It was not replaced/);
 });

@@ -48,12 +48,15 @@ const save = async (page, folder) => {
 const work = tempFolder('smoke');
 const AUTOSAVE_OFF = { autosave_settings_v1: JSON.stringify({ enabled: false, minIntervalMs: 60000, debounceMs: 5000, recoverOnCrash: false }) };
 
+mkdirSync(join(ROOT, 'test-results'), { recursive: true });
+
 const checks = {
   'open, edit, generate, save and open again': async () => {
     const folder = makeProject('legacy', join(work, 'legacy'));
     const original = readProject(folder);
     original.reviewData.changeRequests.push({ id: 'damaged', type: 'environment', targetName: 7, note: 5 });
     writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
+    const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
     const picture = png(4242);
     const asked = [];
@@ -70,7 +73,6 @@ const checks = {
       await automation(first.page, 'image-gen.status').getByText('added to your project').waitFor();
       await save(first.page, folder);
       assert.deepEqual(first.errors, []);
-      mkdirSync(join(ROOT, 'test-results'), { recursive: true });
       await first.page.screenshot({ path: join(ROOT, 'test-results/smoke-saved.png') });
     } finally {
       await first.close();
@@ -104,6 +106,8 @@ const checks = {
       await second.close();
     }
     assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'saving again writes no media');
+    assert.equal(readProject(folder).version, 3);
+    assert.equal(keptBackup(), JSON.stringify(original), 'the project from before format 3, after three saves (#96)');
     assert.deepEqual(readProject(folder).nodeGraph.edges, [], 'no connections the project did not have');
     assert.deepEqual(lostFields(original, readProject(folder)), []);
   },
@@ -133,6 +137,48 @@ const checks = {
       const shot = saved.projectHub.shotPrompts.find((entry) => entry.shot === 2);
       assert.deepEqual([ids(shot.runwayPendingTasks), ids(saved.videoRunwayPendingTasks)], [['00000000-0000-4000-8000-000000000001'], ['00000000-0000-4000-8000-000000000002']]);
     }
+  },
+
+  'a project of a newer app is only read, and a damaged one says so': async () => {
+    const newer = makeProject('future', join(work, 'future'));
+    const damaged = makeProject('moved', join(work, 'damaged'));
+    const good = readFileSync(join(damaged, 'project.json'), 'utf8');
+    writeFileSync(join(damaged, 'project.backup.json'), good);
+    writeFileSync(join(damaged, 'project.json'), good.slice(0, 500));
+    const files = () => readdirSync(newer, { recursive: true }).sort().filter((name) => statSync(join(newer, name)).isFile()).map((name) => [name, readFileSync(join(newer, name), 'base64')]);
+    const before = files();
+    const session = await startApp({ localStorage: { autosave_settings_v1: JSON.stringify({ enabled: true, minIntervalMs: 0, debounceMs: 100, recoverOnCrash: false }) } });
+    const said = [];
+    session.page.on('dialog', (dialog) => { said.push(dialog.message()); void dialog.accept(); });
+    try {
+      const { page } = session;
+      const notice = page.getByRole('alert').filter({ hasText: 'project folder' });
+      await openProject(session, newer);
+      await notice.getByText('Read-only project').waitFor();
+      await page.screenshot({ path: join(ROOT, 'test-results/smoke-read-only.png') });
+      await goToPhase(page, 'script');
+      await page.getByPlaceholder(LOGLINE).fill('Not to be saved.');
+      await page.waitForTimeout(1000); // the autosave is due after 100 ms
+      await page.keyboard.press('Control+s');
+      await notice.getByRole('button', { name: 'Close' }).click();
+      await notice.waitFor({ state: 'detached' });
+      assert.ok(said.some((text) => text.includes('project format 4')), `Ctrl+S says why: ${said}`);
+      assert.deepEqual(files(), before, 'not a byte changed');
+    } finally {
+      await session.close();
+    }
+    const second = await startApp({ localStorage: AUTOSAVE_OFF });
+    try {
+      await openProject(second, damaged);
+      await second.page.getByRole('alert').getByText('The previous save was opened').waitFor();
+      await second.page.getByRole('alert').getByText('project.unreadable.json').waitFor();
+      await second.page.screenshot({ path: join(ROOT, 'test-results/smoke-recovered.png') });
+      assert.deepEqual(second.errors, []);
+    } finally {
+      await second.close();
+    }
+    assert.equal(readFileSync(join(damaged, 'project.unreadable.json'), 'utf8'), good.slice(0, 500));
+    assert.deepEqual(readProject(damaged), JSON.parse(good));
   },
 
   'an address outside is refused and fails the run': async () => {

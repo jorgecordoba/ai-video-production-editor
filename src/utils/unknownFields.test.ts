@@ -125,7 +125,8 @@ test('the legacy project keeps every value it had, and no media is written again
     if (old && typeof old === 'object' && now && typeof now === 'object') for (const key of Object.keys(old)) compare(old[key], now[key], `${at}.${key}`);
     else if (old !== now) lost.push(`${at}: ${JSON.stringify(old)} → ${JSON.stringify(now)}`);
   };
-  compare({ ...before, savedAt: '' }, { ...saved['/old'], savedAt: '' }, 'project');
+  assert.equal(saved['/old'].version, 3); // the format of this app (#96)
+  compare({ ...before, version: 3, savedAt: '' }, { ...saved['/old'], savedAt: '' }, 'project');
   assert.deepEqual(lost, []);
   assert.deepEqual(written, []);
 });

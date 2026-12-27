@@ -32,7 +32,8 @@ const resolveProjectTarget = (folderPath, relativePath) => {
 const replaceLink = async (target, fs = fsPromises) => {
   // Only a missing file is fine: any other failure stops the write instead of risking the link.
   const stats = await fs.lstat(target).catch((error) => { if (error && error.code === 'ENOENT') return null; throw error; });
-  if (stats && (stats.isSymbolicLink() || (stats.isFile() && stats.nlink > 1))) await fs.unlink(target);
+  // A pipe too: writing to one waits for ever (#96). A folder stays: the write fails and says so.
+  if (stats && !stats.isDirectory() && (!stats.isFile() || stats.nlink > 1)) await fs.unlink(target);
 };
 
 module.exports = { resolveProjectTarget, replaceLink };

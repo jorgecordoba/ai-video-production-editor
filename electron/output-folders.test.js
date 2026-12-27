@@ -114,7 +114,7 @@ test('a project is found by its file on the disk, also as a link that leads nowh
   assert.equal(await holdsProject(project, ['project.json', 'project.backup.json']), true);
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
   const load = main.slice(main.indexOf("ipcMain.handle('project:load'"));
-  assert.ok(load.indexOf('allowUncheckedLinks(') > 0 && load.indexOf('allowUncheckedLinks(') < load.indexOf('readOwnFile('));
+  assert.ok(load.indexOf('allowUncheckedLinks(') > 0 && load.indexOf('allowUncheckedLinks(') < load.indexOf('openProjectFile('));
 });
 
 test('on Windows a link says which computer it leads to; one that hides it is refused', (t) => {

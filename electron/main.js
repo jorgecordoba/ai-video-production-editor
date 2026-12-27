@@ -93,6 +93,15 @@ const {
   readProjectFile,
   assertBinaryTarget,
   writeProjectJsonAtomic,
+  PENDING_TASKS_NAME,
+  assertMayReplaceProject,
+  assertOwnName,
+  assertFolderNotNewer,
+  prepareProjectSave,
+  inTurn,
+  writeProjectJsonNow,
+  openProjectFile,
+  repairProjectFile,
 } = require('./project-file');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
@@ -235,7 +244,7 @@ const networkAllowed = createNetworkGate({
 });
 
 /** The task journals hold addresses too. The page gets the ones checked here: on a shared folder the files can change. */
-const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all(['pending-tasks.json', 'runway-tasks.json'].map(async (name) => {
+const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all([PENDING_TASKS_NAME, 'runway-tasks.json'].map(async (name) => {
   try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
 })));
 
@@ -481,17 +490,20 @@ ipcMain.handle('project:probe', async (_event, { folderPath }) => {
 
 ipcMain.handle('project:init', async (_event, { folderPath }) => {
   fileAccess.assertWritable(projectFilePath(folderPath));
+  await assertMayReplaceProject(folderPath);
   await ensureProjectFolders(folderPath);
   return { ok: true };
 });
 
-ipcMain.handle('project:save', async (event, { folderPath, project, assets }) => {
+ipcMain.handle('project:save', (event, { folderPath, project, assets }) => inTurn(folderPath, async () => {
   fileAccess.assertWritable(projectFilePath(folderPath));
+  await prepareProjectSave(folderPath, project); // before its files
   await ensureProjectFolders(folderPath);
 
   if (Array.isArray(assets)) {
     for (const asset of assets) {
       const { target: targetPath, normalized } = resolveProjectTarget(folderPath, asset.relativePath);
+      assertOwnName(normalized);
       assertBinaryTarget(normalized); // project.json goes through writeProjectJsonAtomic
       fileAccess.assertWritable(targetPath);
       // The script is in project.json too: without this copy the project is still whole.
@@ -506,9 +518,9 @@ ipcMain.handle('project:save', async (event, { folderPath, project, assets }) =>
     }
   }
 
-  await writeProjectJsonAtomic(folderPath, project);
+  await writeProjectJsonNow(folderPath, project);
   return { ok: true };
-});
+}));
 
 /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
 ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
@@ -519,44 +531,22 @@ ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
   await allowComputers(event, computersOf(links.links, fileAccess), { ask, what: 'project' });
   if (isProject && links.incomplete) await allowUncheckedLinks(event, folderPath, { ask });
   const hasLinksOutside = await someLeaves(folderPath, links);
-  let project;
-  let unreadable = null;
-  let recoveredFromBackup = false;
-  let recoveryReason;
-  try {
-    const raw = await readOwnFile(folderPath, PROJECT_FILE_NAME);
-    unreadable = raw; // until it is parsed
-    project = parseProjectJson(raw.toString('utf8'), PROJECT_FILE_NAME);
-  } catch (primaryError) {
-    try {
-      const backupRaw = (await readOwnFile(folderPath, PROJECT_FILE_BACKUP_NAME)).toString('utf8');
-      project = parseProjectJson(backupRaw, PROJECT_FILE_BACKUP_NAME);
-      recoveredFromBackup = true;
-      recoveryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
-    } catch (backupError) {
-      const primaryReason = primaryError instanceof Error ? primaryError.message : String(primaryError);
-      const backupReason = backupError instanceof Error ? backupError.message : String(backupError);
-      throw new Error(`Failed to load project JSON. Primary: ${primaryReason}. Backup: ${backupReason}.`);
-    }
-  }
-
+  const opened = await openProjectFile(folderPath);
+  const { project, recovered } = opened;
   const taskJournals = await readTaskJournals(folderPath);
   await allowComputers(event, fileAccess.unknownComputers([project, taskJournals]), { ask, what: 'project' });
   fileAccess.allowFolder(folderPath);
-  if (recoveredFromBackup) {
-    // The unreadable file is kept next to it before the previous save replaces it (review 6, L2).
-    const unreadablePath = path.join(folderPath, 'project.unreadable.json');
-    if (unreadable) await replaceLink(unreadablePath).then(() => fs.writeFile(unreadablePath, unreadable)).catch(() => undefined);
-    await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
-  }
+  // The questions above come before the first write.
+  const unreadableKept = Boolean(recovered && ask) && await repairProjectFile(folderPath, opened);
 
   // As it is on disk: the page turns its paths into addresses, and copes with a damaged one (#80).
   return {
     project,
     taskJournals,
     hasLinksOutside,
-    recoveredFromBackup,
-    recoveryReason,
+    recoveredFromBackup: Boolean(recovered),
+    recoveryReason: recovered?.reason,
+    unreadableKept,
   };
 });
 
@@ -600,12 +590,16 @@ ipcMain.handle('project:applyPull', async (_event, { folderPath, relativePaths, 
   for (const relativePath of relativePaths) {
     for (const name of [relativePath, `conflicts/assets_${stamp}/${relativePath}`]) fileAccess.assertWritable(resolveProjectTarget(folderPath, name).target);
   }
-  return applyPulledFiles(folderPath, relativePaths, stamp);
+  return inTurn(folderPath, async () => {
+    await prepareProjectSave(folderPath); // before its media are replaced
+    return applyPulledFiles(folderPath, relativePaths, stamp);
+  });
 });
 
 ipcMain.handle('project:writeProjectFile', async (event, { folderPath, relativePath, data, encoding, isOutput }) => {
   const { target: targetPath, normalized: normalizedRelativePath } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertWritable(targetPath);
+  assertOwnName(normalizedRelativePath);
   const resolvedEncoding = encoding || 'utf8';
   if (resolvedEncoding !== 'utf8' && resolvedEncoding !== 'base64') throw new Error(`Unsupported encoding: ${resolvedEncoding}`);
   if (typeof data !== 'string') throw new Error('Project files are written as text or base64.');
@@ -615,6 +609,8 @@ ipcMain.handle('project:writeProjectFile', async (event, { folderPath, relativeP
     await writeProjectJsonAtomic(folderPath, parsedProject);
     return { ok: true };
   }
+  // Nothing is added to a project of a newer format, except what is exported (#96).
+  if (!isOutput && !normalizedRelativePath.startsWith('exports/')) await assertFolderNotNewer(folderPath);
   if (isOutput) await outputFolders.allow(folderPath, event.sender);
   // A media folder linked to another disk is a normal way to work (#20).
   if (isOutput || !isMediaPath(normalizedRelativePath)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
@@ -627,6 +623,8 @@ ipcMain.handle('project:writeProjectFile', async (event, { folderPath, relativeP
 ipcMain.handle('project:deleteProjectFile', async (event, { folderPath, relativePath }) => {
   const { target: targetPath, normalized } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertWritable(targetPath);
+  assertOwnName(normalized);
+  await assertFolderNotNewer(folderPath); // nor are its files deleted
   if (!isMediaPath(normalized)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
   try {
     await fs.unlink(targetPath);

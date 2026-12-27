@@ -694,7 +694,7 @@ test('createProjectInFolder makes a subfolder with an empty project and refuses 
   assert.equal(folder, '/films/Puerto noche');
   assert.deepEqual(inits, ['/films/Puerto noche']);
   assert.equal(writes[0].relativePath, 'project.json');
-  assert.deepEqual(JSON.parse(writes[0].data), { version: 2, name: 'Puerto: noche', savedAt: '2026-12-14T00:00:00.000Z' });
+  assert.deepEqual(JSON.parse(writes[0].data), { version: 3, name: 'Puerto: noche', savedAt: '2026-12-14T00:00:00.000Z' });
   await assert.rejects(createProjectInFolder('/films', 'Taken'), /already exists/);
   await assert.rejects(createProjectInFolder('/films', ' ?? '), /Give the project a name/);
 });
