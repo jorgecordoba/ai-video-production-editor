@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27, #75 (Usage & Cost keeps what each generation cost) done and committed locally; ask the user before pushing it. Nothing else in progress.
+Updated: 2026-12-27, #75 (Usage & Cost keeps what each generation cost) done and pushed. Upstream merged locally up to `9fb4244` (Meshy 7.5); ask the user before pushing the merge. Nothing else in progress.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 

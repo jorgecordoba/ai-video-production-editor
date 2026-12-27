@@ -3157,3 +3157,10 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 2370: 2366 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA:** Personal - QA, packaged builds, Electron under xvfb, no network, fake keys, nothing paid. PASS on saved amounts, Recalculate and Undo, invoice, JSON, Requests report, damaged projects, a 4K image, an upscaled frame and a video with a typed rate. On the last package: saved amounts and Recalculate, invoice, JSON, Requests report, damaged records and the 4K image. On the first package only: older records, "Unknown price" and exact prices. Not tried: a real paid run, a price that is slow or fails, and measuring in Nodes.
 - **Known:** Recalculate on an "Unknown price" line uses the provider's average when there is one. The invoice shows the rate's label where the screen shows the model's name.
+
+## 2026-12-27: upstream merged (Meshy 7.5)
+
+- **From upstream (5 commits, up to `9fb4244`):** Meshy 7.5 image-to-3D through fal, in Set Design, Environments and the agents' tools; small documentation changes. No text conflicts.
+- **Adapted to the fork:** its price ($1.20 with 2K textures) is read from fal's page on every start, like the others; checked against the real page. Upstream's new test expected calls through a public proxy, which the fork removed: it now expects the direct call to fal.
+- **Tests:** `npm test` 2371: 2367 pass, 0 fail, 4 skipped; `tsc` clean; the app builds. No review agents and no QA for this merge. Not tried: a real Meshy run.
+- **Known, not changed:** the 3D buttons (all engines) do not show a price before paying.

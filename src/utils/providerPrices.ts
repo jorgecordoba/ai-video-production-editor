@@ -111,6 +111,7 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'fal-grok-i2v': 0.07,
   'fal-hunyuan3d-v3': 0.3,
   'fal-rodin-v25': 0.4,
+  'fal-meshy-v75': 1.2, // with the 2K textures the app asks for
   'xai-grok-video': 0.05,
   'replicate-veo-fast': 0.15,
   'replicate-veo-hq': 0.4,

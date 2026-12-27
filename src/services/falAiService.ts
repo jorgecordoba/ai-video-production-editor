@@ -74,6 +74,7 @@ const MODELS = {
     HUNYUAN3D_V3_IMAGE_TO_3D: 'fal-ai/hunyuan3d-v3/image-to-3d',
     TRELLIS_2_IMAGE_TO_3D: 'fal-ai/trellis-2',
     RODIN_V25_IMAGE_TO_3D: 'fal-ai/hyper3d/rodin/v2.5',
+    MESHY_V75_IMAGE_TO_3D: 'meshy/v7.5/image-to-3d',
 };
 
 export const FAL_MODEL_IDS = MODELS;
@@ -193,6 +194,7 @@ const collectFalVideoUrls = (payload: any): string[] => {
 
 const inferFalKind = (model: string): 'video' | 'edit' | 'image' => {
     const normalized = (model || '').toLowerCase();
+    if (normalized === MODELS.MESHY_V75_IMAGE_TO_3D) return 'edit';
     if (
         normalized.includes('video')
         || normalized.includes('kling')
@@ -2778,10 +2780,10 @@ export const editImageWithFalFlux3Klein = async (
 };
 
 // ---------------------------------------------------------------------------
-// Image-to-3D (blockouts): Hunyuan3D v3, Trellis 2, Rodin 2.5
+// Image-to-3D (blockouts)
 // ---------------------------------------------------------------------------
 
-export type FalImageTo3dEngine = 'hunyuan3d-v3' | 'trellis-2' | 'rodin-v2.5';
+export type FalImageTo3dEngine = 'hunyuan3d-v3' | 'trellis-2' | 'rodin-v2.5' | 'meshy-v7.5';
 
 export type FalImageTo3dResult = MediaItem & {
     meshUrl: string;
@@ -2900,6 +2902,23 @@ export const generate3dWithFalRodinV25 = async (
     if (typeof opts?.seed === 'number') input.seed = opts.seed;
     const output = await runFalQueue(MODELS.RODIN_V25_IMAGE_TO_3D, input, { pollIntervalMs: 5000, maxChecks: 240 });
     return finalizeFalMesh(output, 'rodin-v2.5', MODELS.RODIN_V25_IMAGE_TO_3D, 'Rodin 2.5 image-to-3D', opts?.name || 'rodin_blockout');
+};
+
+export const generate3dWithFalMeshyV75 = async (
+    image: { base64: string; mimeType: string },
+    opts?: { name?: string }
+): Promise<FalImageTo3dResult> => {
+    const model = MODELS.MESHY_V75_IMAGE_TO_3D;
+    const output = await runFalQueue(model, {
+        image_url: toDataUri(image),
+        should_texture: true,
+        texture_resolution: '2k',
+        // Without a remesh, Meshy 7.5 returns its full high-poly mesh, which is heavy for a set.
+        should_remesh: true,
+        target_polycount: 30000,
+        target_formats: ['glb'],
+    }, { pollIntervalMs: 5000, maxChecks: 240 });
+    return finalizeFalMesh(output, 'meshy-v7.5', model, 'Meshy 7.5 image-to-3D', opts?.name || 'meshy_blockout');
 };
 
 /* ─── GPT Image 2.5 / 2.6 (Flare / Sunburst) ─── */

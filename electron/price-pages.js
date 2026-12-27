@@ -77,6 +77,7 @@ const FAL_MODELS = [
   'krea/v2/large/text-to-image',
   'krea/v3/edit',
   'lightricks/ltx-2.5/image-to-video/pro',
+  'meshy/v7.5/image-to-3d',
   'minimax/h3/image-to-video',
   'minimax/h3/text-to-video',
   'xai/grok-imagine-image',

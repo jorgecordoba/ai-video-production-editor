@@ -245,6 +245,7 @@ export const PRICE_RULES: Rule[] = [
   ...rate(['fal-grok-i2v'], 'fal:xai/grok-imagine-video/image-to-video', 'at 720p, every second costs $'),
   ...rate(['fal-hunyuan3d-v3'], 'fal:fal-ai/hunyuan3d-v3/image-to-3d', '$ for Geometry'),
   ...rate(['fal-rodin-v25'], 'fal:fal-ai/hyper3d/rodin/v2.5', '$ per generation'),
+  ...rate(['fal-meshy-v75'], 'fal:meshy/v7.5/image-to-3d', '2K or 4K textures brings the total to $'),
   ...rate(['xai-grok-video'], 'xai', '\\| grok-imagine-video \\| $ / sec'),
 
   replicate('rate:replicate-veo-fast', 'google/veo-3.1-fast', 'second of output video', 'with_audio'),
