@@ -31,7 +31,6 @@ export const WORKSPACE_TOOL_PREFIXES: Partial<Record<Workspace, string[]>> = {
   EDIT: ['timeline_', 'effect_controls_', 'keyframe_', 'fx_', 'ofx_'],
   PHOTO: ['photo_'],
   UPSCALE: ['upscale_'],
-  COMPOSITING: ['fusion_', 'ae_', 'nuke_'],
   TRIM: ['cut_'],
   POST: ['color_'],
   ANALYSIS: ['analysis_'],

@@ -20,7 +20,6 @@ import {
 import { activeRenderReason, cancelRenderJob, refreshCacheIndex, renderJobRunning, renderSections } from '../playback/renderCacheRunner';
 import { usePlaybackStore } from '../playback/usePlaybackStore';
 import { DEFAULT_TIMELINE_FPS } from '../utils/timecode';
-import { exrPreviewUrl, exrUrlOf, isExrMedia } from '../media/exr/exrLoader';
 
 export interface PreviewPlayerHandle {
     getCanvas: () => HTMLCanvasElement | null;
@@ -193,12 +192,7 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
             } else if (item.type === 'image') {
                 const img = new Image();
                 img.crossOrigin = "anonymous";
-                if (isExrMedia(item)) {
-                    // OpenEXR: the browser cannot decode it, show the sRGB preview.
-                    exrPreviewUrl(exrUrlOf(item)).then((url) => { img.src = url; }, () => requestRedraw());
-                } else {
-                    img.src = item.url;
-                }
+                img.src = item.url;
                 img.onload = () => requestRedraw();
                 img.onerror = () => requestRedraw();
                 mediaElementsRef.current.set(item.id, img);

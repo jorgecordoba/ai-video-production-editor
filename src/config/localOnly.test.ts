@@ -24,3 +24,12 @@ test('no account, billing or shared-session service is left in the studio (#103)
     }
   }
 });
+
+/** Parts taken out (Epic 3). Their data in old projects is kept by every save (#95). */
+test('the parts taken out do not come back', () => {
+  const gone = /CompositingWorkspace|\/fusion-(?:ae|nuke|pro|shared)\/|\/exr\/|corridor-?key|surface-?map|compositingNodeStudio|natronCompositorGraph|(?:ae|fusion|compositingAi)Tools/i;
+  const left = ['src', 'electron', 'scripts'].flatMap((dir) => readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' }).map((file) => `${dir}/${file.replaceAll('\\', '/')}`)).filter((file) => gone.test(file));
+  assert.deepEqual(left, []);
+  assert.doesNotMatch(readFileSync(new URL('src/types.ts', root), 'utf8'), /'(?:COMPOSITING|TEAM)'/);
+  assert.doesNotMatch(readFileSync(new URL('electron/preload.js', root), 'utf8'), /corridorKey|surfaceMaps/);
+});

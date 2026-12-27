@@ -134,16 +134,15 @@ import VoiceWorkspace from './workspaces/VoiceWorkspace';
 import AnalysisWorkspace from './workspaces/AnalysisWorkspace';
 import ReviewWorkspace from './workspaces/ReviewWorkspace';
 import RequestsWorkspace from './workspaces/RequestsWorkspace';
-import CompositingWorkspace from './workspaces/CompositingWorkspace';
 
 /** Pages that edit the shared sequence and therefore share the editor shortcuts. */
-const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM', 'POST', 'COMPOSITING'];
+const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM', 'POST'];
 import MoodboardWorkspace from './workspaces/MoodboardWorkspace';
 import NotebookLMWorkspace from './workspaces/NotebookLMWorkspace';
 import MicrodramaWorkspace from './workspaces/MicrodramaWorkspace';
 import PluginsWorkspace from './workspaces/PluginsWorkspace';
 import LocalAiWorkspace from './workspaces/LocalAiWorkspace';
-import PostPageBar, { POST_PAGES, isPostPage } from './components/PostPageBar';
+import PostPageBar, { isPostPage, postPageForKey } from './components/PostPageBar';
 import CloudSyncWorkspace from './workspaces/CloudSyncWorkspace';
 import PricingScreen from './components/PricingScreen';
 import OptionsModal, { EstimateResult, OptionsModalConfig, PricingResult } from './components/OptionsModal';
@@ -1109,7 +1108,6 @@ function App() {
     const [analysisResult, setAnalysisResult] = useState<NeurocinematicsAnalysisResult | null>(null);
     const [videoGenSeed, setVideoGenSeed] = useState<MediaItem | null>(null);
     const [photoSeedImage, setPhotoSeedImage] = useState<string | null>(null);
-    const [compositingSeedVideo, setCompositingSeedVideo] = useState<string | null>(null);
     const [apiKeyReady, setApiKeyReady] = useState(false);
     const [isLiveVisible, setIsLiveVisible] = useState(false);
     const [modalConfig, setModalConfig] = useState<OptionsModalConfig | null>(null);
@@ -6383,17 +6381,8 @@ function App() {
                 return;
             }
 
-            if (/^[1-7]$/.test(key)) {
-                const stageMap: Record<string, Workspace> = {
-                    '1': 'IMPORT',
-                    '2': 'TRIM',
-                    '3': 'EDIT',
-                    '4': 'COMPOSITING',
-                    '5': 'POST',
-                    '6': 'SOUND',
-                    '7': 'EXPORT',
-                };
-                const target = stageMap[key];
+            if (postPageForKey(event.code) && !event.shiftKey) {
+                const target = postPageForKey(event.code);
                 if (target && canAccessWorkspace(target)) {
                     event.preventDefault();
                     setActiveWorkspace(target);
@@ -8067,11 +8056,11 @@ function App() {
             if (event.key === '\\' && !isTyping) {
                 event.preventDefault();
                 setSidebarCollapsed((value) => !value);
-            } else if (event.shiftKey && !isTyping && /^[1-8]$/.test(event.key)) {
-                const page = POST_PAGES[Number(event.key) - 1];
+            } else if (event.shiftKey && !isTyping && postPageForKey(event.code)) {
+                const page = postPageForKey(event.code);
                 if (page) {
                     event.preventDefault();
-                    setActiveWorkspace(page.id);
+                    setActiveWorkspace(page);
                 }
             } else if (event.key === ',' && !event.shiftKey) {
                 event.preventDefault();
@@ -8986,11 +8975,6 @@ function App() {
                         setPhotoSeedImage(asset.url);
                         setActiveWorkspace('PHOTO');
                     }}
-                    onEditVideo={(asset) => {
-                        if (!asset.url) return;
-                        setCompositingSeedVideo(asset.url);
-                        setActiveWorkspace('COMPOSITING');
-                    }}
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
                     onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onImportFiles={handleAddMedia}
@@ -9197,23 +9181,6 @@ function App() {
             case 'AVATAR': return <AvatarWorkspace avatars={avatars} onUpdateAvatars={setAvatars} onAddGeneratedMedia={sessionWriters.addGeneratedMedia} />;
             case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'POST': return <PostWorkspace {...commonProps} onUpdateFilters={updateClipFilters} storyBible={storyBible} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
-            case 'COMPOSITING': return (
-                <CompositingWorkspace
-                    {...commonProps}
-                    apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    onAddToTimeline={(item) => {
-                        setMediaItems(prev => (prev.some(entry => entry.id === item.id) ? prev : [...prev, item]));
-                        appendMediaToTimeline(item, { startTime: playheadPosition });
-                    }}
-                    onSwitchToEdit={() => setActiveWorkspace('EDIT')}
-                    seedVideoUrl={compositingSeedVideo}
-                    onConsumeSeed={() => setCompositingSeedVideo(null)}
-                    currentProjectPath={projectPath}
-                    compositionsExtra={mcpExtras.compositions}
-                    onCompositionsChange={(store) => setMcpExtras(prev => ({ ...prev, compositions: store }))}
-                />
-            );
             case 'ANALYSIS': return (
                 <AnalysisWorkspace
                     onBack={() => setActiveWorkspace('PROJECT')}

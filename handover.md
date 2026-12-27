@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done and closed: Epics 1 and 2 (#92, #97; small leftovers in #148) and #103 of Epic 3. Next in Epic 3: #105, #106, #107, then #104 (its `src/fx` is used by what those three remove), #108. To try or test anything without paying, use the mock mode (`docs/MOCK_MODE.md`).
+Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done and closed: Epics 1 and 2 (#92, #97; small leftovers in #148) and #103 of Epic 3. and #105. Next in Epic 3: #106, #107, then #104 (its `src/fx` is used by what those three remove), #108. To try or test anything without paying, use the mock mode (`docs/MOCK_MODE.md`).
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 

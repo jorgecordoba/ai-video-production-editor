@@ -27,7 +27,7 @@ test('a program runs only after a yes, remembered for exactly that text (#20)', 
   const later = make(false);
   await later('ComfyUI', command); // after a restart
   for (const other of [[['Command', 'python main.py; rm x'], command[1]], [command[0], ['Folder', '/other']]]) await assert.rejects(later('ComfyUI', other), /did not allow/);
-  await assert.rejects(later('CorridorKey', command), /did not allow/);
+  await assert.rejects(later('Other', command), /did not allow/);
 });
 
 test('text the dialog cannot show as it is never gets asked', async (t) => {

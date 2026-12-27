@@ -28,6 +28,7 @@ import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
 import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
 import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
 import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, EditIcon, UploadIcon, XIcon, GridIcon, ListIcon, FolderIcon } from '../components/icons';
+import MediaImage, { isExrMedia } from '../components/MediaImage';
 
 /**
  * Library — browse everything the studio has made or collected. Modelled on
@@ -80,7 +81,6 @@ interface AssetLibraryWorkspaceProps {
   shotPrompts: ShotPrompt[];
   recentProjects: RecentProject[];
   onEditImage?: (asset: LibraryAsset) => void;
-  onEditVideo?: (asset: LibraryAsset) => void;
   onAddStockImage?: (item: MediaItem) => void;
   /** Adds a generated image to the current project (the same path as every generated image). */
   onAddGeneratedMedia?: (item: MediaItem) => void;
@@ -196,7 +196,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   shotPrompts,
   recentProjects,
   onEditImage,
-  onEditVideo,
   onAddStockImage,
   onAddGeneratedMedia,
   onImportFiles,
@@ -487,6 +486,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   }, [filteredAssets, onAddGeneratedMedia, quickLook, selected, selectedId]);
 
   const renderPreview = (asset: LibraryAsset) => {
+    if (isExrMedia(asset)) return <div className="lib-card__placeholder"><ImageIcon className="w-7 h-7" /><span>EXR</span></div>;
     if ((asset.kind === 'image' || asset.kind === 'reference') && asset.url && !isArchiveAsset(asset) && isLikelyImageUrl(asset.url)) {
       return <img src={asset.url} className="lib-card__media" alt="" loading="lazy" draggable={false} />;
     }
@@ -744,7 +744,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
           <div className="lib-toolbar__controls">
             {onImportFiles && (
               <>
-                <input ref={mediaImportInputRef} type="file" multiple accept="video/*,image/*,audio/*,.exr" className="hidden" data-testid="library-import-input" onChange={(e) => { void importFiles(e.target.files); e.target.value = ''; }} />
+                <input ref={mediaImportInputRef} type="file" multiple accept="video/*,image/*,audio/*" className="hidden" data-testid="library-import-input" onChange={(e) => { void importFiles(e.target.files); e.target.value = ''; }} />
                 <button type="button" className="app-button app-secondary text-xs" data-testid="library-import-button" disabled={isImporting} onClick={() => mediaImportInputRef.current?.click()} title="Import video, image or audio files into this project (or drop them on the library)">
                   <UploadIcon className="w-3.5 h-3.5" /> {isImporting ? 'Importing…' : 'Import media'}
                 </button>
@@ -820,7 +820,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
                           {asset.origin === 'recent' && <span className="lib-card__origin">{asset.projectName}</span>}
                           <div className="lib-card__hover">
                             {(asset.kind === 'image' || asset.kind === 'reference') && asset.url && onEditImage && <button type="button" className="lib-card__action" onClick={(e) => { e.stopPropagation(); onEditImage(asset); }} title="Edit in Photo"><EditIcon className="w-3.5 h-3.5" /></button>}
-                            {asset.kind === 'video' && asset.url && !isArchiveAsset(asset) && onEditVideo && <button type="button" className="lib-card__action" onClick={(e) => { e.stopPropagation(); onEditVideo(asset); }} title="Open in Edit"><EditIcon className="w-3.5 h-3.5" /></button>}
                             {asset.url && isLinkableUrl(asset.url) && <a href={asset.url} download className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
                           </div>
                         </div>
@@ -879,7 +878,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {(selected.kind === 'image' || selected.kind === 'reference') && selected.url && onEditImage && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditImage(selected)}>Edit in Photo</button>}
-              {selected.kind === 'video' && selected.url && !isArchiveAsset(selected) && onEditVideo && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditVideo(selected)}>Open in Edit</button>}
               {selected.url && isLinkableUrl(selected.url) && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
             </div>
           </div>
@@ -908,7 +906,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               <button type="button" className="toolbar-button toolbar-button--icon" onClick={() => setQuickLook(null)} aria-label="Close"><XIcon className="w-4 h-4" /></button>
             </div>
             <div className="lib-quicklook__body">
-              {quickLook.kind === 'video' ? <video ref={quickLookVideoRef} src={quickLook.url} controls autoPlay /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <img src={quickLook.url} alt="" />}
+              {quickLook.kind === 'video' ? <video ref={quickLookVideoRef} src={quickLook.url} controls autoPlay /> : quickLook.kind === 'audio' ? <audio src={quickLook.url} controls /> : <MediaImage item={quickLook} alt={quickLook.name} />}
             </div>
           </div>
         </div>

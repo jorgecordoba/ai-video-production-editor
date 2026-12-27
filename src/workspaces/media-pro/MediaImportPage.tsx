@@ -18,9 +18,9 @@ import {
 import type { BinAssignments, BrowserEntry, KindFilter, PendingImport, SelectionState, SortKey } from './mediaBrowserModel';
 import { loadBins, loadPrefs, projectBinKey, saveBins, savePrefs } from './mediaStore';
 import type { MediaPagePrefs } from './mediaStore';
-import { EntryThumb, ExrThumb, MediaCard, MediaRow, Waveform, entryKindLabel } from './MediaCard';
+import { EntryThumb, MediaCard, MediaRow, Waveform, entryKindLabel } from './MediaCard';
 import type { EntryMeta } from './MediaCard';
-import { isExrName } from '../../media/exr/exrLoader';
+import MediaImage, { isExrName } from '../../components/MediaImage';
 import { registerLiveCommands } from '../../mcp/liveCommands';
 import './mediaPro.css';
 
@@ -166,7 +166,7 @@ const FocusPreview: React.FC<{ entry: BrowserEntry | null; onMeta: (id: string, 
                     onLoadedMetadata={(event) => onMeta(entry.id, { duration: event.currentTarget.duration, width: event.currentTarget.videoWidth, height: event.currentTarget.videoHeight })}
                 />
             )}
-            {entry.kind === 'image' && entry.url && isExrName(entry.name) && <ExrThumb key={entry.id} entry={entry} onMeta={onMeta} onFail={() => undefined} />}
+            {entry.kind === 'image' && entry.url && isExrName(entry.name) && <MediaImage key={entry.id} item={entry} alt="" />}
             {entry.kind === 'image' && entry.url && !isExrName(entry.name) && (
                 <img key={entry.id} src={entry.url} alt={entry.name} draggable={false} onLoad={(event) => onMeta(entry.id, { width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
             )}

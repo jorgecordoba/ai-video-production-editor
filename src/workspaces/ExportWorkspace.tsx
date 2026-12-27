@@ -42,6 +42,7 @@ import PremiereExportView from './export-pro/PremiereExportView';
 import DavinciDeliverView from './export-pro/DavinciDeliverView';
 import './export-pro/exportPro.css';
 import { enabledClips } from './edit-pro/clipEnable';
+import { isExrMedia } from '../components/MediaImage';
 
 interface ExportWorkspaceProps {
     mediaItems: MediaItem[];
@@ -208,10 +209,18 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         return file.note;
     };
 
+    /** What the browser records is what the player shows, and it cannot show OpenEXR. */
+    const assertShowable = (start: number, end: number) => {
+        const { timelineClips: clips, mediaItems: media } = live.current;
+        const hidden = clips.map((clip) => (clip.start <= end && clip.end > start ? media.find((item) => item.id === clip.mediaId) : undefined)).find((item) => isExrMedia(item));
+        if (hidden) throw new Error(`"${hidden.name}" is an OpenEXR image, which the browser cannot show. Use the FFmpeg export in the desktop app.`);
+    };
+
     /** "Quick (browser)": real-time MediaRecorder capture of the preview canvas (WebM, no audio). */
     const recordInBrowser = async (job: ExportJob, onProgress: (percent: number, detail: string) => void) => {
         const quickFormat = getQuickExportFormat();
         if (!quickFormat) throw new Error('This browser cannot record WebM. Please use the FFmpeg export in the desktop app.');
+        assertShowable(job.range.start, job.range.start + job.range.duration);
         const video = constrainVideo(job.settings.video);
         setPreviewPlaying(false);
         setRecordingSize({ width: video.width, height: video.height });
@@ -265,6 +274,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
     /** Browser fallback for still frames: PNG straight from the preview canvas. */
     const snapshotInBrowser = async (job: ExportJob) => {
         if (job.settings.still.format !== 'png') throw new Error('EXR, TIFF and DPX are only available in the desktop app (FFmpeg).');
+        assertShowable(job.stillTime, job.stillTime);
         const video = constrainVideo(job.settings.video);
         setPreviewPlaying(false);
         setRecordingSize({ width: video.width, height: video.height });

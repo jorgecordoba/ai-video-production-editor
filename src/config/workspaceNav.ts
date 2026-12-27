@@ -94,7 +94,6 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
       { id: 'EDIT', name: 'Timeline', description: 'Assemble the main timeline', icon: EditIcon },
       { id: 'PHOTO', name: 'Photo', description: 'Retouch and prepare stills', icon: ApertureIcon },
       { id: 'UPSCALE', name: 'Upscale', description: 'Improve resolution and detail', icon: SparklesIcon },
-      { id: 'COMPOSITING', name: 'Composite', description: 'Layer, key, and blend shots', icon: LayersIcon },
       { id: 'TRIM', name: 'Trim', description: 'Tighten selected clips', icon: TrimIcon },
       { id: 'POST', name: 'Color', description: 'Grade and polish the look', icon: ColorIcon },
     ],

@@ -50,7 +50,7 @@ first, then come back here when you want code pointers.
 | Image Generation, Video Generation | Generate stills and video clips with provider adapters. |
 | Node Space | Build graph-style creative pipelines and production chains. |
 | Scene Wall, Scene Map, Set Design, World Generation | Plan scenes, spaces, worlds, and set logic. |
-| Edit, Trim, Grading, Compositing, Sound | Assemble and polish the production. |
+| Edit, Trim, Grading, Sound | Assemble and polish the production. |
 | Review, Requests, Analysis | Run QA, collect feedback, and track director requests. |
 | Export | Package timelines, handoff manifests, and final outputs. |
 
@@ -61,7 +61,7 @@ first, then come back here when you want code pointers.
 | OpenTimelineIO-style export/import | Timeline interchange helpers. | `src/utils/openTimelineIOExport.ts`, `src/utils/openTimelineIOImport.ts` |
 | FCPXML export | Export helper for Final Cut Pro-style workflows. | `src/utils/fcpxmlExport.ts` |
 | VFX handoff manifest | Structured manifest for shot handoff, warnings, and downstream comp. | `src/utils/vfxHandoffManifest.ts` |
-| Nuke/Natron script export | Generates application scripts from VFX handoff data. | `src/utils/vfxScriptExport.ts`, `src/utils/natronCompositorGraph.ts` |
+| Nuke/Natron script export | Generates application scripts from VFX handoff data. | `src/utils/vfxScriptExport.ts` |
 | OCIO/color utilities | Color and handoff support for grading/export workflows. | `src/utils/openColorIO.ts`, `src/utils/colorGrading.ts`, `src/utils/lut.ts` |
 
 ## Contributor Entry Points

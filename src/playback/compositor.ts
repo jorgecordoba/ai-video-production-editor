@@ -760,7 +760,7 @@ export function createCompositor() {
                 }
             } else if (media.type === 'image') {
                 const imgEl = element as HTMLImageElement;
-                if (imgEl.complete) {
+                if (imgEl.complete && imgEl.naturalWidth > 0) {
                     const ratio = imgEl.width / imgEl.height;
                     const canvasRatio = W / H;
 
@@ -1028,7 +1028,7 @@ export function createCompositor() {
                         }
                     } else if (nextMedia.type === 'image') {
                         const nextImage = nextElement as HTMLImageElement;
-                        if (nextImage.complete) {
+                        if (nextImage.complete && nextImage.naturalWidth > 0) {
                             const ratio = nextImage.width / nextImage.height;
                             const canvasRatio = W / H;
                             if (ratio > canvasRatio) {

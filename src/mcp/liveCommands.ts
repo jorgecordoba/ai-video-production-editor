@@ -1,6 +1,6 @@
 /**
  * Live commands: page components register handlers for UI-local state (an
- * export queue, the Fusion comp being edited, the photo layer stack …) while
+ * export queue, the photo layer stack …) while
  * they are mounted. MCP tools invoke them by name; if the page is not open,
  * the tool opens it and waits briefly for the handler to appear.
  */

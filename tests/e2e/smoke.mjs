@@ -59,6 +59,7 @@ const checks = {
     original.collaboration.chatThreads = [{ id: 'c1', title: 'Notes', messages: [{ id: 'm1', author: 'Reviewer', text: 'Darker, please.' }] }];
     original.collaboration.meetingLinks = [{ id: 'l1', title: 'Weekly', url: 'https://example.com/meet' }];
     original.collaboration.storageLinks = [{ id: 's1', label: 'Rushes', url: 'https://example.com/rushes' }];
+    original.moduleExtras.compositions = { version: 1, comps: [{ id: 'c1', name: 'Title', nodes: [{ id: 'n1', type: 'text3d', params: { text: 'Hi' } }] }] };
     writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
     const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
@@ -86,6 +87,7 @@ const checks = {
     const saved = readProject(folder);
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
     assert.deepEqual(lostFields(original, saved), []);
+    assert.deepEqual(saved.moduleExtras.compositions, original.moduleExtras.compositions, 'compositions of the page removed in #105');
     for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
     assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');
@@ -101,6 +103,13 @@ const checks = {
       await goToWorkspace(second.page, 'edit');
       await second.page.locator('.tl-clip').first().waitFor();
       await second.page.waitForTimeout(500);
+      const bar = second.page.locator('.post-pagebar__page');
+      for (let index = 0, pages = await bar.count(); index < pages; index += 1) {
+        if ((await bar.nth(index).innerText()).trim() === 'Color') continue; // it cannot open this old project; it goes in #104
+        await second.page.keyboard.press(`Control+Shift+Digit${index + 1}`);
+        await second.page.locator(`.post-pagebar__page:nth-child(${index + 1})[aria-selected="true"]`).waitFor();
+        assert.match(await bar.nth(index).getAttribute('title'), new RegExp(`Shift \\+ ${index + 1}\\)$`));
+      }
       await goToWorkspace(second.page, 'nodes');
       await second.page.locator('.react-flow__node').first().waitFor();
       await second.page.waitForTimeout(500); // it writes its graph 300 ms later

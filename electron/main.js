@@ -39,16 +39,6 @@ const {
   probeMatcheringEnvironment,
   runAudioRemasterProcess,
 } = require('./audio-remaster-runtime');
-const {
-  probeCorridorKeyEnvironment,
-  runCorridorKeyProcess,
-  setupCorridorKeyEnvironment,
-} = require('./corridor-key-runtime');
-const {
-  probeSurfaceMapEnvironment,
-  runSurfaceMapProcess,
-  setupSurfaceMapEnvironment,
-} = require('./surface-map-runtime');
 const fontList = require('font-list');
 const midjourneyAgent = require('./midjourney-agent');
 const localAgents = require('./local-agents');
@@ -876,32 +866,10 @@ ipcMain.handle('audioMastering:process', async (_event, payload) => {
   return runAudioMasteringProcess(payload);
 });
 
-ipcMain.handle('corridorKey:status', async (_event, payload) => {
-  return probeCorridorKeyEnvironment(payload);
-});
-
-/** These run code found in the folder. Without one there is nothing to run, and the runtime says so. */
-const allowToolFolder = async (event, kind, payload) => {
-  const typed = String((payload && payload.repoPath) || '').trim();
-  if (!typed) return payload;
-  fileAccess.assertKnownComputer(typed);
-  const repoPath = await realFolder(typed);
-  await allowProgram(kind, [['Folder', repoPath]], event.sender);
-  return { ...payload, repoPath };
-};
 /** The folder itself, not a link to it: it is shown, remembered and used. */
 const realFolder = (folder) => fs.realpath(path.resolve(folder)).catch(() => { throw new Error(`This folder does not exist: ${folder}`); });
 /** The runtimes make their own file names; the folder they go to may be a link. */
 const allowOutput = (payload, ...folder) => { if (payload && payload.projectPath) fileAccess.assertWritable(path.join(payload.projectPath, ...folder, 'output.png')); };
-
-ipcMain.handle('corridorKey:setup', async (event, payload) => {
-  return setupCorridorKeyEnvironment(await allowToolFolder(event, 'CorridorKey', payload));
-});
-
-ipcMain.handle('corridorKey:process', async (event, payload) => {
-  allowOutput(payload, 'media', 'videos', 'corridorkey');
-  return runCorridorKeyProcess(await allowToolFolder(event, 'CorridorKey', payload));
-});
 
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
 localAi.register(ipcMain, { networkAllowed: (url, sender) => providerMode.staysHere(url) && networkAllowed(url, sender), fileAccess, openFolder, refuse: providerMode.refuse });
@@ -931,19 +899,6 @@ midjourneyAgent.onEvent((event) => {
   for (const window of BrowserWindow.getAllWindows()) {
     if (!window.isDestroyed()) window.webContents.send('midjourney:event', event);
   }
-});
-
-ipcMain.handle('surfaceMaps:status', async (_event, payload) => {
-  return probeSurfaceMapEnvironment(payload);
-});
-
-ipcMain.handle('surfaceMaps:setup', async (event, payload) => {
-  return setupSurfaceMapEnvironment(await allowToolFolder(event, 'Depth Anything V2', payload));
-});
-
-ipcMain.handle('surfaceMaps:process', async (event, payload) => {
-  allowOutput(payload, 'media', 'images', 'surface_maps');
-  return runSurfaceMapProcess(payload, { allowRepo: async (repoPath) => (await allowToolFolder(event, 'Depth Anything V2', { repoPath })).repoPath });
 });
 
 

@@ -22,7 +22,6 @@ export type Workspace =
   | 'VOICE'
   | 'TRIM'
   | 'POST'
-  | 'COMPOSITING'
   | 'EXPORT'
   | 'AVATAR'
   | 'ANALYSIS'

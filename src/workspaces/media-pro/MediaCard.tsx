@@ -2,30 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Folder, FileQuestion } from 'lucide-react';
 import type { BrowserEntry } from './mediaBrowserModel';
 import { formatBytes, formatDate, formatDuration } from './mediaBrowserModel';
-import { isExrName } from '../../media/exr/exrLoader';
-import { useExr } from '../../media/exr/useExr';
+import MediaImage, { isExrName } from '../../components/MediaImage';
 
 export type EntryMeta = { duration?: number; width?: number; height?: number; fps?: number };
-
-/** OpenEXR thumbnail: decodes the file, shows its sRGB preview and reports the size. */
-export const ExrThumb: React.FC<{ entry: BrowserEntry; onMeta: (id: string, meta: EntryMeta) => void; onFail: () => void }> = ({ entry, onMeta, onFail }) => {
-    const { loaded, error } = useExr(entry.url);
-    const [src, setSrc] = useState('');
-    useEffect(() => {
-        if (error) onFail();
-    }, [error, onFail]);
-    useEffect(() => {
-        if (!loaded) return;
-        let alive = true;
-        onMeta(entry.id, { width: loaded.file.width, height: loaded.file.height });
-        loaded.previewUrl().then((url) => alive && setSrc(url), () => alive && onFail());
-        return () => {
-            alive = false;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [loaded, entry.id]);
-    return src ? <img src={src} alt="" draggable={false} /> : null;
-};
 
 type CardProps = {
     entry: BrowserEntry;
@@ -111,7 +90,7 @@ export const EntryThumb: React.FC<{ entry: BrowserEntry; onMeta: CardProps['onMe
     } else if (!inView) {
         body = null;
     } else if (entry.kind === 'image' && isExrName(entry.name)) {
-        body = <ExrThumb entry={entry} onMeta={onMeta} onFail={() => setFailed(true)} />;
+        body = <MediaImage item={entry} alt="" />;
     } else if (entry.kind === 'image') {
         body = (
             <img

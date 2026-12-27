@@ -3,8 +3,7 @@ import { MediaItem, RecentProject, ReferenceItem, ShotPrompt, TimelineClip, Time
 import { libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
 import { useLibraryAssets, LibraryAsset, LibraryAssetKind } from '../hooks/useLibraryAssets';
 import { UploadIcon, VideoIcon, ImageIcon, AudioIcon, DownloadIcon, BoxIcon, SearchIcon, FolderIcon } from './icons';
-import { isExrMedia } from '../media/exr/exrLoader';
-import MediaImage from '../media/exr/MediaImage';
+import MediaImage, { isExrMedia } from './MediaImage';
 
 interface MediaBinProps {
   mediaItems: MediaItem[];
@@ -135,7 +134,7 @@ const isLikelyImageUrl = (url: string) => {
   return /\.(png|jpe?g|webp|gif|bmp|svg)$/i.test(url.split('?')[0]);
 };
 
-// Single OpenEXR images are regular images (decoded preview); ZIPs (e.g. EXR sequences from the upscaler) stay archives.
+// Single OpenEXR images are regular images; ZIPs (e.g. EXR sequences from the upscaler) stay archives.
 const isArchiveMedia = (value: { url?: string | null; sourceUrl?: string | null; name?: string; type?: string; generatedBy?: string }) =>
   !isExrMedia(value) &&
   (Boolean(value.url && /\.(zip|exr)(?:$|[?#])/i.test(value.url)) ||
@@ -1057,7 +1056,7 @@ const MediaBin: React.FC<MediaBinProps> = ({
         className="hidden"
         onChange={handleFileChange}
         multiple
-        accept="video/*,image/*,audio/*,.exr"
+        accept="video/*,image/*,audio/*"
       />
       <button
         onClick={handleUploadClick}

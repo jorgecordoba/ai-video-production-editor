@@ -61,7 +61,6 @@ const MODE_WORKSPACES: Record<UIMode, Workspace[]> = {
         'EDIT',
         'PHOTO',
         'UPSCALE',
-        'COMPOSITING',
         'TRIM',
         'POST',
         'ANALYSIS',
@@ -93,7 +92,6 @@ const MODE_WORKSPACES: Record<UIMode, Workspace[]> = {
         'EDIT',
         'PHOTO',
         'UPSCALE',
-        'COMPOSITING',
         'TRIM',
         'POST',
         'ANALYSIS',
@@ -119,7 +117,6 @@ const BEGINNER_LABELS: Partial<Record<Workspace, string>> = {
 const ADVANCED_LABELS: Partial<Record<Workspace, string>> = {
     IMAGE_GEN: 'Img Gen',
     VIDEO_GEN: 'Vid Gen',
-    COMPOSITING: 'Comp',
     ANALYSIS: 'QC',
 };
 

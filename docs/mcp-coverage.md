@@ -128,7 +128,6 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Timeline (EDIT) | `timeline_` (20), `effect_controls_`/`keyframe_` (8), `fx_`/`ofx_` (8) | Editor, Pakete E1/E2 | ✅ für Timeline, Effekteinstellungen, FX. ✗ für alte App-Panels, siehe Lückenliste A |
 | Photo (PHOTO) | `photo_` (21) | Editor, Paket P | ◐ siehe C |
 | Upscale (UPSCALE) | `upscale_` (10) | Editor, Paket U | ◐ siehe D |
-| Composite (COMPOSITING) | `fusion_`/`nuke_` (14), `ae_` (12) | Editor, Pakete F1/F2 | ◐ siehe B |
 | Trim (TRIM) | `cut_` (13) | Editor, Paket T | ✅ Modul vorhanden |
 | Color (POST) | `color_` (18) | Editor, Paket C | ◐ siehe E |
 
@@ -192,12 +191,6 @@ Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands 
 | A Edit | AutoCut: Analyse **$**, lokale Erkennung, Auswahl, Anwenden | ✗ | ✅ | `edit_autocut_*` (8), Panel öffnen mit `edit_open_panel` (nur Pro-Layouts) |
 | A Edit | Lookbook | ◐ | ◐ | nur lesend über `project_list_references`; die Panel-Aktionen sind in der App leer |
 | A Edit | Smart Fill (Veo) | – | – | in der Edit-Seite nicht erreichbar (Button wird nicht übergeben) |
-| B Composite | Werkzeug wählen, Eingaben (Media-Bin, URL/Pfad, Timeline-Clip) | ✗ | ✅ | `compositing_ai_open_tool`, `compositing_ai_set_input` |
-| B Composite | Merge, CorridorKey vorbereiten/ausführen | ✗ | ✅ | `compositing_ai_composite`, `_corridorkey_prepare`, `_corridorkey_run` |
-| B Composite | OpenPose, Wan Animate Replace, Luma Reframe, Kling Bridge **$** | ✗ | ✅ | `compositing_ai_openpose/_animate_replace/_reframe/_kling_bridge` |
-| B Composite | Ergebnis an Timeline | ✗ | ✅ | `compositing_ai_add_result_to_timeline` |
-| B Composite | Relight: Quelle, Guide, Presets, Depth/Normal (lokal), Export | ✗ | ✅ | `compositing_relight_*` (10) |
-| B Composite | Node Studio: Effekte, Parameter, AI-Nodes, Still rendern | ✗ | ✅ | `compositing_nodes_*` (8) |
 | C Photo | Generative Füllung mit Modell und Auflösung, Reparatur **$** | ◐ (`photo_generative_fill`, feste 2K) | ✅ | `photo_ai_inpaint` |
 | C Photo | Arbeitsfläche erweitern (ohne KI), Erweitern+Füllen **$** | ◐ | ✅ | `photo_ai_expand_canvas`, `photo_ai_expand_and_fill` |
 | C Photo | Neural Looks (Gemini **$**; Dunst/Haut lokal), Referenz | ✗ | ✅ | `photo_ai_neural_look`, `photo_ai_set_neural_reference` |

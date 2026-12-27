@@ -3286,3 +3286,13 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Neon, Sol, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt).
 - **Tests:** `npm test` 2483: 2479 pass, 0 fail, 4 skipped; `tsc` clean; E2E 10/10, one of them the build in a window without the bridge, straight into the studio.
 - **QA:** Personal - QA: start, menu, every sidebar entry in three modes, Usage & Costs, Cloud Sync, the seven phases, a take in mock, old collaboration data kept, a hostile job address never asked. Mock work adds nothing to Usage & Costs, as written in `docs/MOCK_MODE.md`.
+
+## 2026-12-28: #105, no compositing
+
+- **Gone (about 31,000 lines):** the Composite page with its Fusion, After Effects and Nuke views, the relight panel, the node studio, CorridorKey, surface maps, the OpenEXR decoder, their IPC and MCP tools, the Nuke tutorial, and the packages `onnxruntime-web` and `react-markdown`. It goes before #104 because its views were built on `src/fx`.
+- **Kept:** compositions saved in a project (`moduleExtras`), on every save. An EXR of an old project shows "EXR" in place of a picture; FFmpeg exports still read it, and the browser exports refuse it by name instead of leaving it out.
+- **Page keys:** the bar, `Ctrl/⌘ + Shift + number` and the plain number now follow one list (`postPageForKey`), by key position, so they work on every keyboard.
+- **Player:** a picture that could not be read made every draw fail when the clip had a LUT; it is left out now.
+- **Reviews:** Neon, Sol, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt).
+- **Tests:** `npm test` 2352: 2348 pass, 0 fail, 4 skipped; `tsc` clean; E2E 10/10, now with the page keys; `npm run test:handoff` passes.
+- **QA:** Personal - QA: no way in is left, an EXR in the bin, on the timeline and in an MP4 export, compositions kept byte for byte, the other pages open. It also saw the shifted page keys and the missing EXR label in the Library; both were fixed after its round, the keys with a test.

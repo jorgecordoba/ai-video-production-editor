@@ -11,7 +11,7 @@ export type TrimMode = 'normal' | 'ripple' | 'roll' | 'slip' | 'slide';
 
 /**
  * Everything a page needs to show and edit the one shared sequence.
- * Edit, Trim, Color and Fusion all receive the same object from App so the
+ * Edit, Trim and Color all receive the same object from App so the
  * timeline, playhead and selection stay in sync between pages.
  */
 export interface SharedSequenceProps {
@@ -43,7 +43,7 @@ export interface SharedSequenceProps {
     projectName?: string | null;
 }
 
-export type EditorPageId = 'trim' | 'color' | 'fusion' | 'fairlight';
+export type EditorPageId = 'trim' | 'color' | 'fairlight';
 
 interface EditorPageShellProps extends SharedSequenceProps {
     page: EditorPageId;
@@ -53,7 +53,7 @@ interface EditorPageShellProps extends SharedSequenceProps {
     toolbarEnd?: React.ReactNode;
     left?: React.ReactNode;
     right?: React.ReactNode;
-    /** Replaces the program viewer with page content (Color, Fusion). */
+    /** Replaces the program viewer with page content (Color). */
     main?: React.ReactNode;
     /** Rendered under the program viewer (Trim editor). */
     belowViewer?: React.ReactNode;

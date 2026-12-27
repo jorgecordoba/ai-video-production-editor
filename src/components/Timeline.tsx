@@ -34,7 +34,7 @@ import { registerLiveCommands } from '../mcp/liveCommands';
 import { EDIT_LIVE } from '../mcp/modules/timelineTools';
 import { clipSourceShift, clipTimelineSpan, clipTimelineTimeAtLocal, hasSpeedRamp, sampleClipSpeedCurve } from '../playback/speedRamp';
 import './speedRamp.css';
-import MediaImage from '../media/exr/MediaImage';
+import MediaImage from './MediaImage';
 import { beginTimelineGesture } from '../hooks/timelineGesture';
 
 /** Editing tools of the pro layout's tool strip (see workspaces/edit-pro). */

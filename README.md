@@ -47,7 +47,7 @@ filmmakers and developers find it.
 | --- | --- |
 | **One production loop** | Script → Director pass → Concept & casting → Storyboard → Filming → Review → Edit → Color → Deliver, with a Studio Agent that can run phases for you. |
 | **Best model per shot** | Pick a model, or choose **Auto** and let the studio route people to Nano Banana / GPT Image 2, creatures to Krea 2, environments to Seedream 5 Pro, typography to Ideogram, dialogue to Veo 3.1, performance to Kling v3, action and long takes to Seedance 2.5. |
-| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Fusion, Color, Fairlight, Deliver), colour wheels baked into 3D LUTs, waveform and histogram scopes, a GPU effects engine (film emulation, optics, AI photorealizer, ACES 1.3) that looks the same in preview and export, a Photoshop-style photo editor with layer masks, speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
+| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Color, Fairlight, Deliver), colour wheels baked into 3D LUTs, waveform and histogram scopes, a GPU effects engine (film emulation, optics, AI photorealizer, ACES 1.3) that looks the same in preview and export, a Photoshop-style photo editor with layer masks, speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
 | **3D previs** | Turn a reference image into a 3D blockout (Hunyuan3D v3, Trellis 2, Rodin 2.5, Meshy 7.5), keyframe camera moves, render them as motion references for video generation. Scene maps flip into 3D with prefab houses, cameras, lights and characters. |
 | **Boards and research** | PureRef/Miro-style infinite moodboard with sticky notes and connectors, a knowledge graph over your research sources, an Apple Photos-style library across projects. |
 | **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects, colour, photo editor, sound, 3D and export, with screenshots of any page so the agent can check its own work. |
@@ -103,15 +103,6 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 
 ## What is new (November – December 2026)
 
-**OpenEXR**
-- Read EXR plates and render passes everywhere images go (media bin, timeline,
-  viewer, colour page, media page): scanline and tiled, multipart (Blender
-  multilayer), half/float/uint, NONE, RLE, ZIP(S), PIZ, PXR24, DWAA/DWAB.
-- The comp keeps the real float values: pick a layer/AOV per Read node, values
-  above 1 stay intact through the Nuke-view node graph.
-- **Write EXR** (and the MCP tool `fusion_render_exr`) writes a frame as
-  scene-linear half or float EXR.
-
 **Photo editor**
 - Generative fill is non-destructive: the result lands on its own layer with an
   editable layer mask (white reveals, black hides) that you can paint and refine
@@ -140,10 +131,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 - Dialog Pro: a local film dialogue chain with a loudness target in the export.
 - SAM Audio separation by text prompt, Mirelo sound effects generated from video.
 
-**Compositing and 3D**
-- 3D compositing in the Fusion / Nuke / After Effects views (3D text, cards,
-  cameras, a renderer with occlusion) and local depth estimation with Depth
-  Anything V2.
+**3D**
 - 3D previs: storyboard to animated 3D scenes with a camera per shot, animatic,
   Mixamo retargeting and Trellis props; an agentic 3D builder for Set Design.
 
@@ -162,8 +150,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
   pages, single UI elements or regions, and list UI elements.
 - Tool calls and screenshots go to the window that registered the tools, not
   whichever window is in front.
-- New tool areas include photo selection and paint, playback, 3D compositing
-  and depth, timeline clip listing and selection.
+- New tool areas include photo selection and paint, playback, timeline clip listing and selection.
 
 ## Earlier (October 2026)
 
@@ -272,11 +259,6 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
   Project Hub with the Rainline demo script, the seven production steps, edit and
   export. Made with the scripted pipeline in
   [`tutorials/first-10-minutes`](tutorials/first-10-minutes/README.md).
-
-- **[Advanced compositing in the Nuke view](tutorials/nuke-compositing/README.md)** (German, text):
-  premultiplied alpha, merge math, the Grade formula, keying, linear light and
-  lens looks, with nine hands-on exercises that are also built into the app
-  (Properties Bin → Lernen).
 
 - Short product overview for a fast first impression.
 - Full Mac walkthrough: keys, script, storyboards, video generation, editing,

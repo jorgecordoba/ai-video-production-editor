@@ -6647,7 +6647,7 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 .wb-menu__sep { height: 1px; margin: 0.25rem 0; background: var(--wb-hairline); }
 
 /* ------------------------------------------------------------------ */
-/* Editor page shell (Trim, Color, Fusion share the Edit sequence)     */
+/* Editor page shell (Trim, Color share the Edit sequence)     */
 /* ------------------------------------------------------------------ */
 
 .page-shell {
@@ -6910,26 +6910,6 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 .trim-field__nudge { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.15rem; }
 .trim-field__nudge .edit-icon-btn { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.66rem; }
 .trim-field__nudge--wide input[type="range"] { flex: 1; accent-color: var(--app-accent); }
-
-/* fusion page */
-
-.fusion-source {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  flex-wrap: wrap;
-  padding: 0.6rem 0.85rem;
-  border: 1px solid rgb(var(--app-accent-rgb) / 0.35);
-  border-radius: 0.7rem;
-  background: rgb(var(--app-accent-rgb) / 0.08);
-}
-
-.fusion-source--empty { border-style: dashed; border-color: var(--edit-hairline-strong); background: transparent; color: var(--app-muted); font-size: 0.78rem; justify-content: flex-start; }
-.fusion-source__text { display: flex; align-items: center; gap: 0.5rem; min-width: 0; font-size: 0.8rem; color: var(--app-muted); }
-.fusion-source__text strong { color: var(--app-text); font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fusion-source__text small { font-size: 0.68rem; }
-.fusion-source__actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
 
 /* ─── Fairlight page (browser · program · mixer · tall timeline) ─── */
 
@@ -7547,44 +7527,6 @@ body[data-theme="light"] .settings select { color-scheme: light; }
 .edit-browser__content .bg-indigo-600, .edit-browser__content .bg-indigo-600\/80 { background: var(--app-accent); color: #fff; }
 .edit-browser__content .hover\:bg-indigo-500:hover { background: var(--app-accent-strong); }
 .edit-browser__content .text-indigo-300, .edit-browser__content .text-indigo-400, .edit-browser__content .text-indigo-200 { color: var(--app-accent-strong); }
-
-/* ─── Fusion page (DaVinci-style: tools · dual viewer · work area) ─── */
-
-.fusion-tools { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-.fusion-tools__header { display: flex; align-items: center; justify-content: space-between; padding: 0.55rem 0.75rem; border-bottom: 1px solid var(--edit-hairline); font-size: 0.72rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--app-muted); }
-.fusion-tools__header small { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 0.62rem; opacity: 0.6; }
-.fusion-tools__list { flex: 1; min-height: 0; overflow-y: auto; padding: 0.35rem; display: flex; flex-direction: column; gap: 2px; }
-.fusion-tools__item { display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.45rem 0.55rem; border: 1px solid transparent; border-radius: 0.5rem; background: transparent; color: var(--app-text); text-align: left; cursor: pointer; transition: background 120ms ease, border-color 120ms ease; }
-.fusion-tools__item:hover { background: var(--edit-control-bg); }
-.fusion-tools__item--active { background: var(--edit-accent-soft); border-color: rgb(var(--app-accent-rgb) / 0.35); }
-.fusion-tools__icon { display: inline-flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.7rem; flex: none; border-radius: 0.4rem; background: var(--edit-control-bg); color: var(--app-muted); }
-.fusion-tools__item--active .fusion-tools__icon { background: rgb(var(--app-accent-rgb) / 0.22); color: var(--app-accent-strong); }
-.fusion-tools__text { display: flex; flex-direction: column; min-width: 0; gap: 1px; }
-.fusion-tools__text strong { font-size: 0.78rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fusion-tools__text small { font-size: 0.66rem; color: var(--app-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fusion-tools__notice { margin: 0.35rem; padding: 0.5rem 0.6rem; border-radius: 0.5rem; background: rgb(245 158 11 / 0.12); border: 1px solid rgb(245 158 11 / 0.35); color: var(--app-warm); font-size: 0.68rem; line-height: 1.45; }
-
-.fusion-page { display: flex; flex-direction: column; gap: 0.5rem; flex: 1 1 0%; min-height: 0; }
-.fusion-page__viewers { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; flex: 0 0 auto; height: clamp(11rem, 32vh, 20rem); }
-@media (max-width: 1100px) { .fusion-page__viewers { grid-template-columns: 1fr; height: auto; } }
-.fusion-page__work { display: flex; flex-direction: column; flex: 1 1 0%; }
-.fusion-page__work-bar { display: flex; align-items: center; gap: 0.5rem; padding: 0.45rem 0.85rem; border-bottom: 1px solid var(--edit-hairline); background: var(--edit-surface); color: var(--app-accent-strong); position: sticky; top: 0; z-index: 2; }
-.fusion-page__work-bar strong { color: var(--app-text); font-size: 0.8rem; font-weight: 650; }
-.fusion-page__work-bar small { color: var(--app-muted); font-size: 0.68rem; }
-.fusion-page__work-body { padding: 0.85rem; display: flex; flex-direction: column; gap: 1rem; }
-
-.fusion-viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 1px solid var(--edit-hairline); border-radius: var(--edit-radius); background: var(--edit-surface); box-shadow: var(--edit-shadow); overflow: hidden; }
-.fusion-viewer__bar, .fusion-viewer__foot { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.35rem 0.6rem; font-size: 0.68rem; color: var(--app-muted); flex: none; }
-.fusion-viewer__bar { border-bottom: 1px solid var(--edit-hairline); }
-.fusion-viewer__foot { border-top: 1px solid var(--edit-hairline); min-height: 2rem; }
-.fusion-viewer__foot strong, .fusion-viewer__foot span { color: var(--app-text); font-size: 0.7rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.fusion-viewer__label { font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--app-text); }
-.fusion-viewer__meta { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-.fusion-viewer__stage { position: relative; flex: 1 1 0%; min-height: 0; background: #000; display: flex; align-items: center; justify-content: center; overflow: hidden; }
-.fusion-viewer__stage img, .fusion-viewer__stage video { width: 100%; height: 100%; object-fit: contain; }
-.fusion-viewer__stage--program > * { width: 100%; height: 100%; }
-.fusion-viewer__empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.35rem; color: rgb(255 255 255 / 0.5); font-size: 0.72rem; text-align: center; padding: 1rem; pointer-events: none; }
-.fusion-viewer__actions { display: flex; gap: 0.3rem; flex: none; }
 
 /* Colour viewer inside the page shell: fill the stage regardless of percentage-height resolution. */
 .page-shell .color-viewer__image { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
