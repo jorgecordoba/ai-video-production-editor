@@ -1,6 +1,10 @@
 > **AI Video Studio** is an independent fork of AI Video Production Editor, based on AI Video Production Editor by Ludwig Maximillian Kienle
 > ([official project](https://github.com/LudwigKienle/ai-video-production-editor)). It is not the official release. Fork downloads:
 > [releases of this fork](https://github.com/jorgecordoba/ai-video-production-editor/releases/latest). See [NOTICE](NOTICE).
+>
+> Since 2026-12-27 the fork follows its own road and no longer merges the original project; the last commit taken from it is tagged
+> `upstream-last-sync`. Its history, licence (GPL-3.0-or-later) and credit stay. Where it is going:
+> [Web Studio migration plan](docs/plans/web-studio-migration-plan.md).
 
 <h1 align="center">AI Video Production Editor</h1>
 

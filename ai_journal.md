@@ -3164,3 +3164,12 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Adapted to the fork:** its price ($1.20 with 2K textures) is read from fal's page on every start, like the others; checked against the real page. Upstream's new test expected calls through a public proxy, which the fork removed: it now expects the direct call to fal.
 - **Tests:** `npm test` 2371: 2367 pass, 0 fail, 4 skipped; `tsc` clean; the app builds. No review agents and no QA for this merge. Not tried: a real Meshy run.
 - **Known, not changed:** the 3D buttons (all engines) do not show a price before paying.
+
+## 2026-12-27: #93, detached from upstream, baselines before the migration
+
+- **Upstream:** the fork no longer merges `upstream/main`. Last commit taken: `9fb4244` (merge `46644b6`), tag `upstream-last-sync`. Licence, `NOTICE`, history and credit stay.
+- **Baselines (`docs/plans/performance-baseline.md`):** tests, size and speed on a made-up project of 60 scenes and 300 shots, with budgets. The heaviest: a key in Filming's video prompt runs 1,089 components again and takes 38 ms; opening Storyboard takes 294 ms.
+- **Tools:** `tests/fixtures/make-projects.mjs` (large, legacy, moved, pending; it refuses a folder that is not empty), `tests/e2e/lib.mjs` (starts the built app with its own home, no keys, no programs of the user and no network, not even local ports) and `npm run test:perf`.
+- **Reviews:** Sol, Neon, Security (Claude, `security-review` applied by hand); Security (Alt) was stopped before its report, its questions were already covered. No CRITICAL. HIGH fixed: gaps of the network block (proxy, look-alike addresses, programs the app starts), the user's home on Windows (Linux only now), overwriting a project, a measurement that finished before Concept showed.
+- **Tests:** 3 new tests for the fixtures. **QA:** PASS (speed run, the four projects open with their images, user folders untouched), on the version before the review fixes; afterwards the speed run was repeated.
+- **Known:** the app asks Google Fonts and unsplash.com for a font and a picture on every start (blocked in the tests; removed in #94).

@@ -65,6 +65,8 @@
 
 ## 4. Regression Test Plan
 
+Baselines and performance budgets (#93): [performance-baseline.md](performance-baseline.md).
+
 | Layer | What is verified | Cadence |
 |---|---|---|
 | **Types & boundaries** | `npx tsc -p tsconfig.build.json --noEmit` + `strict` on new folders + CI import-boundary check (#108). | Every PR |

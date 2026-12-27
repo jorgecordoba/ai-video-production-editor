@@ -34,8 +34,9 @@ When a task or an upstream feature runs against this goal, point it out to the u
   3. Update `ai_journal.md` and this file.
   4. Commit locally.
   5. Report, and end with "¿Subo `<hash>` a la rama main de tu fork y sigo con …?".
-- **Commit and push only when the user asks.** Pushes go to `git push fork main`. If the user only answers "si", push and continue with the next item. Never amend, rebase or force-push.
+- **Commit and push only when the user asks.** Pushes go to the fork's `main` (`git push origin main` where `origin` is the fork). If the user only answers "si", push and continue with the next item. Never amend, rebase or force-push.
   - **Exception (user, 2026-12-16), only for #43-#51:** run the nine parts in order and push each one to `main` without asking. QA tests every part, and a thorough QA run closes the plan; then tell the user, who will do their own in-depth test.
+  - **Exception (user, 2026-12-27), for the epics #92, #97, #102, #109, #115, #121:** one child issue at a time, in the plan's order, with every step (reviews, QA, journal); then commit, push to `main` and close the issue without waiting for the user, except when a decision is theirs. If Sol runs out of allowance, go on without it, but always with at least one code reviewer, one security reviewer and one QA. After each epic, a second QA with Gemini 4 Neon (thinking medium) next to Personal - QA. At the end, a test plan and an overall review of everything.
 - **Upstream detachment (decided by the user, 2026-12-27):** stop periodic `git merge upstream/main` (formalized in #93); port desired models by hand. Keep full Git history, GPL-3.0 licence, `NOTICE`, and upstream attribution.
 - **Remote branches:** don't delete or change them without asking.
 - **Tokens:** never read or copy the CLIs' OAuth tokens. Agents sign in through their own CLI login (see docs/local-agents.md). From Codex's config, read only `config.toml`, and only for MCP server names.
@@ -51,7 +52,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
 ## State
 
 - **Name:** the fork ships as **AI Video Studio**: package `ai-video-studio`, appId `com.aivideostudio.app`, data folder `%APPDATA%\ai-video-studio`. It installs next to upstream's AI Video Production Editor. On its first start it copies the old data folder once (`electron/user-data-migration.js`). Credit to upstream is in NOTICE, README and the About dialog. The licence is GPL-3.0-or-later.
-- **Upstream base:** last merge of `upstream/main` at `6542dac` (2026-12-14: HappyWan on fal/Higgsfield, `src/services/higgsfieldVideoModels.ts`). Upstream's Video workspace still has its old `<select>`; ours uses `VIDEO_ENGINE_ENTRIES` + `ModelPicker`, so a model upstream adds there must be added to `VIDEO_ENGINE_ENTRIES` by hand when merging.
+- **Upstream base:** detached on 2026-12-27 (#93). Last commit taken: `9fb4244`, merged in `46644b6`, tag `upstream-last-sync`. Models wanted later are ported by hand; one for the Video workspace also needs its `VIDEO_ENGINE_ENTRIES` row.
 - **Model pickers grouped by provider, everywhere:** Filming, Concept, Storyboard, Marketing, the Images and Video workspaces, and the outfit/angle/sheet/clay selects group models by the provider that really runs them and hide providers without an API key.
   - Host logic: `src/utils/modelHosts.ts` (shared), `videoModelHosts.ts`, `imageModelHosts.ts`; live keys and routes: `src/services/modelAvailability.ts`.
   - UI: `src/components/ModelPicker.tsx` (dropdown with chips), `HostGroupedSelect.tsx` (native select), `filming/VideoModelPicker.tsx` (wrapper), and the `hostGroup` prop of `imageGen/ImageModelPicker.tsx`.
@@ -204,6 +205,7 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Linux E2E:** `xvfb-run -a -s "-screen 0 1920x1080x24" node_modules/electron/dist/electron . --user-data-dir=/tmp/avpe-e2e-profile --remote-debugging-port=9333 --no-sandbox`, and drive it with playwright-core `connectOverCDP`.
 - **Reviews:** paseo profiles "Personal - Reviewer (Neon)", "(Sol)", "Personal - Security (Claude)", "(Alt)" and "Personal - QA" (list them with paseo `list_profiles`). They are read-only; answer their permission requests for read-only commands.
 - **Checks:**
+  - Speed (#93): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:perf`; numbers and budgets in `docs/plans/performance-baseline.md`. `tests/e2e/lib.mjs` starts the built app without network or keys, and `tests/fixtures/make-projects.mjs` makes the test projects.
   - Tests: `npm test`. On Windows there are 81 known upstream failures and 1 skipped test, which are platform-specific. On Linux (CI) everything passes. Compare the failing set, not only the count. An OFX sidecar test sometimes adds one more failure.
   - Typecheck: `npx tsc -p tsconfig.build.json --noEmit`.
 - **E2E (needs a display):**
