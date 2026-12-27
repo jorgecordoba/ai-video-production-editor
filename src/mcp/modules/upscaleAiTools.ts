@@ -32,7 +32,7 @@ export const UPSCALE_AI_TOOL_MODULE = createLivePageModule({
         keepEnhance: { type: 'boolean' },
       },
     },
-    { name: 'set_output_folder', description: 'Also save results into this folder (empty: media bin only).', parameters: { path: { type: 'string' } } },
+    { name: 'set_output_folder', description: 'Also save results into this folder (full path; empty: media bin only). For a folder the user has not opened, the app asks them first.', parameters: { path: { type: 'string' } } },
     {
       name: 'add_input_url',
       description: 'Add an input from a URL or local file (image or video), like dropping a file.',

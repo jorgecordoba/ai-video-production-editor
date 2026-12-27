@@ -3,6 +3,7 @@
  * effect, keyframeable view), view maths and Spherical Video V2 metadata for
  * exported MP4/MOV files.
  */
+import { bytesToBase64 } from '../../shotdesigner/raster.ts';
 import { createFxInstance, resolveParams } from '../../fx/registry.ts';
 import { clipLocalTime, fxTrackKey, getTrackPoints, setValueAtTime } from '../../fx/clipAnimation.ts';
 import { VR360_REFRAME, VR360_REFRAME_ID, reframeSettings } from '../../fx/effects/vr360Reframe/index.ts';
@@ -46,15 +47,20 @@ const describe = (clip: TimelineClip, instance: FxInstance) => ({
   keyframes: Object.fromEntries(VIEW_PARAMS.map((key) => [key, getTrackPoints(clip, fxTrackKey(instance.id, key)).map(({ time, value, easing }) => ({ time, value, easing }))])),
 });
 
+/** The app writes files from a base64 text, and a text cannot be longer than 512 MB. */
+const MAX_WRITE_BYTES = 380 * 1024 * 1024;
+
 type FileApi = {
   readFile?: (payload: { filePath: string }) => Promise<Uint8Array>;
-  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<{ ok: boolean }>;
+  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding: 'base64' }) => Promise<{ ok: boolean }>;
 };
 const fileApi = (): FileApi | undefined => (globalThis as { window?: { electron?: { project?: FileApi } } }).window?.electron?.project;
 
+/** The main process has checked this full path, so it is cut where it does: at "/", or at "\\" on Windows. The folder keeps the root ("/", "C:\\"). */
 const splitPath = (filePath: string) => {
-  const index = Math.max(filePath.lastIndexOf('/'), filePath.lastIndexOf('\\'));
-  return { folder: filePath.slice(0, index), name: filePath.slice(index + 1) };
+  const index = filePath.lastIndexOf(filePath.startsWith('/') ? '/' : '\\');
+  const folder = filePath.slice(0, index);
+  return { folder: /^([a-z]:)?$/i.test(folder) ? filePath.slice(0, index + 1) : folder, name: filePath.slice(index + 1) };
 };
 
 export const VR_TOOL_MODULE: StudioToolModule = {
@@ -187,7 +193,7 @@ export const VR_TOOL_MODULE: StudioToolModule = {
         type: 'object',
         properties: {
           inputPath: { type: 'string', description: 'Absolute path of the exported file.' },
-          outputPath: { type: 'string', description: 'Absolute output path (must differ from the input).' },
+          outputPath: { type: 'string', description: 'Absolute output path (must differ from the input). In a folder the user has not opened, the app asks them first.' },
           stereo: { type: 'string', enum: STEREO_MODES },
           yaw: { type: 'number', description: 'Initial view yaw in degrees.' },
           pitch: { type: 'number' },
@@ -215,8 +221,9 @@ export const VR_TOOL_MODULE: StudioToolModule = {
           pitch: typeof args.pitch === 'number' ? args.pitch : 0,
           roll: typeof args.roll === 'number' ? args.roll : 0,
         });
+        if (out.length > MAX_WRITE_BYTES) throw new Error('This video is too large for this tool (about 380 MB at most).');
         const { folder, name } = splitPath(outputPath);
-        await api.writeProjectFile({ folderPath: folder, relativePath: name, data: out });
+        await api.writeProjectFile({ folderPath: folder, relativePath: name, data: bytesToBase64(out), encoding: 'base64' });
         return { outputPath, bytes: out.length, metadata: readSphericalMetadata(out) };
       },
     },

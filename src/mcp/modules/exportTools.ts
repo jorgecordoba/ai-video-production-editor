@@ -109,7 +109,7 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
                 properties: {
                     presetId: { type: 'string', description: 'Preset id from export_presets_list.' },
                     filename: { type: 'string', description: 'File name stem (extension is chosen by the format).' },
-                    outputDirectory: { type: 'string', description: 'Absolute output folder; empty string resets to project/exports.' },
+                    outputDirectory: { type: 'string', description: 'Absolute output folder; empty string resets to project/exports. For a folder the user has not opened, the app asks them first.' },
                     engine: { type: 'string', enum: ['ffmpeg', 'browser'] },
                     destinations: { type: 'object', description: 'Destination kind → enabled, e.g. {"audio": true}.' },
                     selectedDestination: { type: 'string', enum: DESTINATION_KINDS },

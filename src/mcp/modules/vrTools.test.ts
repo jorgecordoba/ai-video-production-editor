@@ -65,3 +65,40 @@ test('vr tools: add reframe, aim it, keyframe a camera move, look-at maths', asy
     mcp.dispose();
   }
 });
+
+test('vr_spherical_metadata writes the file as base64, the only form of bytes the app takes (#81)', async () => {
+  const box = (type: string, ...parts: Buffer[]) => {
+    const body = Buffer.concat(parts);
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(8 + body.length, 0);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, body]);
+  };
+  const zeros = (size: number) => Buffer.alloc(size);
+  const stsd = box('stsd', Buffer.from([0, 0, 0, 0, 0, 0, 0, 1]), box('avc1', zeros(70), box('avcC', Buffer.from([1, 2, 3]))));
+  const hdlr = box('hdlr', zeros(8), Buffer.from('vide'), zeros(18));
+  const video = Buffer.concat([box('ftyp', Buffer.from('isom'), zeros(4)), box('moov', box('trak', box('mdia', hdlr, box('minf', box('stbl', stsd, box('stco', zeros(8))))))), box('mdat', Buffer.from('FRAMES'))]);
+  const written: Array<Record<string, string>> = [];
+  const holder = globalThis as { window?: unknown };
+  const before = holder.window;
+  const mcp = await createMcpHarness(createTestContext({}).ctx);
+  holder.window = Object.assign(Object.create((before as object) ?? null), { electron: { project: {
+    readFile: async () => new Uint8Array(video),
+    writeProjectFile: async (payload: Record<string, string>) => { written.push(payload); return { ok: true }; },
+  } } });
+  try {
+    const result = await mcp.call('vr_spherical_metadata', { inputPath: '/v/a.mp4', stereo: 'top-bottom' });
+    assert.equal(result.ok, true, String(result.message));
+    assert.equal(`${written[0].folderPath}/${written[0].relativePath}`, '/v/a_360.mp4');
+    assert.equal(written[0].encoding, 'base64');
+    assert.equal(typeof written[0].data, 'string');
+    for (const [outputPath, folder, name] of [['C:\\b.mp4', 'C:\\', 'b.mp4'], ['C:\\v\\b.mp4', 'C:\\v', 'b.mp4'], ['/b.mp4', '/', 'b.mp4'], ['/v/..\\b.mp4', '/v', '..\\b.mp4']]) {
+      await mcp.call('vr_spherical_metadata', { inputPath: '/v/a.mp4', outputPath });
+      assert.deepEqual([written.at(-1)!.folderPath, written.at(-1)!.relativePath], [folder, name]);
+    }
+    assert.equal(Buffer.from(written[0].data, 'base64').length, result.bytes);
+  } finally {
+    holder.window = before;
+    mcp.dispose();
+  }
+});

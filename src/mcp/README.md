@@ -30,6 +30,9 @@ Before a tool runs, `electron/studio-mcp-server.js` looks for files named anywhe
 outside the project and the folders the user opened asks them first (`createFileConsent` in
 `electron/consent.js`), so a tool does not need its own question. One that lists a folder calls `allowAgentFolder` first, and one that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
 
+A tool that writes where the agent says must be in `OUTPUT_ARGS` (`electron/agent-file-args.js`): the user is
+asked about that folder, apart from the files the agent may read.
+
 ## Writing a module
 
 ```ts

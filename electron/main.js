@@ -163,6 +163,17 @@ const allowAgentFiles = createFileConsent({
   },
 });
 
+/** The folders where an agent wants files written (#81). Apart from the ones it may read: a yes to one is not a yes to the other. */
+const allowAgentOutput = createFileConsent({
+  isOpened: ({ path: folder, real }) => [folder, real].every((name) => fileAccess.isOpened(name, { isFolder: true })),
+  ask: ({ lines }, { sender, by }) => askUser(sender, {
+    buttons: ['Cancel', 'Use this folder'],
+    title: 'An agent wants to choose where files are saved',
+    message: 'Let the app save files in this folder?',
+    detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\nIt is outside the project and the folders you opened. A file there with the same name can be replaced. For Export and Upscale, it stays set as your output folder until you change it, also after a restart. If you did not ask for this, cancel.`,
+  }),
+});
+
 /** Every web request of the page, redirects included, and those of the local AI bridge. */
 const networkAllowed = createNetworkGate({
   unknownHost: (url) => { const host = fileAccess.unknownNetworkHost(url); return devServerHosts().has(host) ? '' : host; },
@@ -181,7 +192,7 @@ const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.
 })));
 
 setFileGuard(fileAccess);
-studioMcp.setFileGuard(fileAccess, allowAgentFiles);
+studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput);
 
 // In development Electron loads the Vite dev server; the packaged app loads its own files.
 const devServerCandidates = [

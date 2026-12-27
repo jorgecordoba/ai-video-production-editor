@@ -149,10 +149,12 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
     try { return fs.realpathSync.native(path); } catch { /* missing, or a drive that cannot tell */ }
     try { return fs.realpathSync(path); } catch { return ''; }
   };
+  /** On macOS and Linux "\" is a letter of a name: read as "/", like canonicalPath does, it would be another folder. */
+  const hasOddLetter = (path) => platform !== 'win32' && path.includes('\\');
   const addRoot = (folder, isOpened) => {
     for (const path of [folder, realPath(folder)]) {
       const root = path ? canonicalPath(path, platform) : '/';
-      if (root === '/') continue;
+      if (root === '/' || hasOddLetter(path)) continue;
       roots.add(root);
       if (isOpened) opened.add(root);
     }
@@ -221,7 +223,7 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
     },
     /** A file of a folder the user opened or picked, also after following its links (#80). */
     isOpened: (path, { isFolder = false } = {}) => {
-      const isInside = (name) => isBelow(`${canonicalPath(name, platform)}${isFolder ? '/' : ''}`, opened);
+      const isInside = (name) => !hasOddLetter(name) && isBelow(`${canonicalPath(name, platform)}${isFolder ? '/' : ''}`, opened);
       if (!isInside(path)) return false; // before the disk, or another computer, is touched
       const real = realPath(path);
       return !real || isInside(real);

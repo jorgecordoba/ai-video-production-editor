@@ -15,7 +15,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { app, ipcMain, BrowserWindow } = require('electron');
-const { resolveFileArgs, filesNamedIn, folderToList, assertNewProjectFolder } = require('./agent-file-args');
+const { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertNewProjectFolder } = require('./agent-file-args');
 
 const DEFAULT_PORT = 47820;
 const CALL_TIMEOUT_MS = 15 * 60 * 1000;
@@ -78,8 +78,9 @@ const waitForTools = () => (tools.length > 0
 
 let fileGuard;
 let allowFiles;
+let allowOutput;
 /** main.js sets which files and computers an agent may name (file-access.js), and how the user is asked about the others. */
-const setFileGuard = (guard, allow) => { fileGuard = guard; allowFiles = allow; };
+const setFileGuard = (guard, allow, allowWrites) => { fileGuard = guard; allowFiles = allow; allowOutput = allowWrites; };
 
 const broadcast = (event) => {
   for (const window of BrowserWindow.getAllWindows()) {
@@ -96,13 +97,14 @@ const recordActivity = (entry) => {
 const callTool = async (name, args, source = 'agent', client = null) => {
   const asking = editorWindow();
   if (!asking) throw new Error('No editor window to run the tool in.');
-  const resolvedArgs = resolveFileArgs(args || {}, fileGuard);
+  const { args: resolvedArgs, reads, folder: outputFolder } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
   assertNewProjectFolder(name, resolvedArgs.folderPath);
   if (name === 'project_open' && resolvedArgs.folderPath && !fs.existsSync(path.join(resolvedArgs.folderPath, 'project.json'))) {
     throw new Error(`No project.json in ${resolvedArgs.folderPath}.`);
   }
-  const named = await filesNamedIn(resolvedArgs, fileGuard);
-  await allowFiles(named, { sender: asking.webContents, by: `${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)} (${String(name).slice(0, 60)})` });
+  const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
+  await allowFiles(await filesNamedIn(reads, fileGuard), context);
+  if (outputFolder) await allowOutput([outputFolder], context);
   const target = editorWindow(); // the answer may have taken a while
   if (!target) throw new Error('No editor window to run the tool in.');
   return sendCall(target, name, resolvedArgs, source, client);
@@ -163,7 +165,7 @@ const INSTRUCTIONS = [
   'These tools operate the AI Video Studio editor that is open on this machine. Everything you change is saved in the open project and shows up in the editor immediately, so the user can watch and take over.',
   'Start with project_get_overview. Project Space tools (project_*) read and write the script, story bible, world, cast/locations/props (references) and storyboard shots; project_open_phase shows a phase to the user.',
   'The open project belongs to the user: if it already has content and they did not ask you to change it, start your own with project_new (it saves and closes theirs first).',
-  'To attach media you made elsewhere, pass an https URL, a data URL or a local file path (imagePath / videoPath). For a file outside the project and the folders the user opened, the app asks the user first, and the call waits for the answer.',
+  'To attach media you made elsewhere, pass an https URL, a data URL or a local file path (imagePath / videoPath). For a file outside the project and the folders the user opened, the app asks the user first, and the call waits for the answer. The same for an output folder.',
   'Generation tools spend the user\'s provider credits; say what you are about to generate before large batches.',
   'Prefer these tools over editing project files on disk.',
 ].join(' ');

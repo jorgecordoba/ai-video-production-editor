@@ -15,6 +15,9 @@ const resolved = (value) => {
 };
 const expandHome = (value) => resolved(value.replace(/^~(?=$|\/)/, os.homedir()));
 
+/** On macOS and Linux "\" is a letter of a name, but the page and the list of opened folders take it for the start of another folder. */
+const assertNoBackslash = (value) => { if (path.sep === '/' && value.includes('\\')) throw new Error('This path cannot have a "\\".'); };
+
 /** Local media files become file:// URLs the renderer can load (the page is a file:// one, or runs with webSecurity off in development); folders get ~ expanded. */
 const resolveFileArgs = (args, guard) => {
   if (!args || typeof args !== 'object') return args || {};
@@ -26,6 +29,7 @@ const resolveFileArgs = (args, guard) => {
       if (!fs.existsSync(absolute)) throw new Error(`File not found: ${absolute}`);
       out[key] = pathToFileURL(absolute).href;
     } else if (typeof value === 'string' && value && FOLDER_KEY.test(key)) {
+      assertNoBackslash(value);
       const folder = expandHome(value.trim());
       if (folder !== folder.trim()) throw new Error('A folder name cannot start or end with a space.'); // the page would take another one
       guard.assertKnownComputer(folder);
@@ -141,6 +145,64 @@ const folderToList = async (folder, guard) => {
   return { path: full, real, isFolder: true };
 };
 
+/** The argument with which a tool chooses where files are written, and whether it names the file instead of the folder. A new tool that writes where an agent says goes here (#81). */
+const OUTPUT_ARGS = {
+  upscale_ai_set_output_folder: { key: 'path' },
+  export_settings_set: { key: 'outputDirectory' },
+  vr_spherical_metadata: { key: 'outputPath', isFile: true, readsOnly: 'inspectOnly' },
+};
+/** Every folder of it is looked up on disk, one by one. */
+const MAX_OUTPUT_PATH = 4096;
+
+/** Whether both names are one file: by its name in other letters (A.mp4 and a.mp4), or through a link. */
+const isSameFile = async (first, second, guard) => {
+  try {
+    for (const name of [first, second]) guard.assertReadable(name);
+    const [a, b] = await Promise.all([first, second].map((name) => fs.promises.stat(name, { bigint: true })));
+    return a.dev === b.dev && a.ino === b.ino;
+  } catch { return false; } // one of them does not exist, or is not read
+};
+
+/** Where a folder leads, also one that does not exist yet: through the nearest one that does. */
+const realFolderOf = async (folder) => {
+  let known = folder;
+  for (;;) {
+    const real = await realPathOf(known).catch(() => null);
+    if (real) return path.join(real, path.relative(known, folder));
+    if (await fs.promises.lstat(known).catch(() => null)) throw new Error(`${known} leads to a place that cannot be found.`);
+    if (path.dirname(known) === known) return folder;
+    known = path.dirname(known);
+  }
+};
+
+/** For a tool that chooses where files are written: its arguments with the full path, that folder, and the arguments that name files to read. */
+const outputOf = async (tool, args, guard) => {
+  const output = Object.hasOwn(OUTPUT_ARGS, tool) ? OUTPUT_ARGS[tool] : null;
+  if (!output || !args || (output.readsOnly && args[output.readsOnly])) return { args, reads: args, folder: null };
+  const out = { ...args };
+  const fullPath = (value) => {
+    const text = value.trim();
+    if (!path.isAbsolute(text) && !/^~(?=$|\/)/.test(text)) throw new Error('Pass a full path, not a relative one.');
+    assertNoBackslash(text);
+    if (text.length > MAX_OUTPUT_PATH) throw new Error('This path is too long.');
+    const full = expandHome(text);
+    if (full !== full.trim()) throw new Error('A folder name cannot start or end with a space.');
+    return full;
+  };
+  const input = output.isFile && typeof out.inputPath === 'string' && out.inputPath.trim() ? fullPath(out.inputPath) : null;
+  if (input) out.inputPath = input; // the page reads the one that is compared here
+  let target = out[output.key];
+  const { [output.key]: _output, ...reads } = out;
+  if (typeof target === 'string' && target.trim()) target = out[output.key] = fullPath(target);
+  else if (input) target = input; // written next to it
+  else return { args: out, reads: out, folder: null }; // back to the project
+  if (input && target === out[output.key] && await isSameFile(target, input, guard)) throw new Error('The output must be another file than the input.');
+  const folder = output.isFile ? path.dirname(target) : target;
+  // A private folder, or name, is not even asked about.
+  guard.assertWritable(output.isFile && target !== input ? target : path.join(folder, 'any.mp4'));
+  return { args: out, reads, folder: { path: folder, real: await realFolderOf(folder), isFolder: true } };
+};
+
 const FOLDER_NOTES = new Set(['.DS_Store', '.localized', 'desktop.ini', 'Thumbs.db']);
 /** Tools that write a project: into an empty folder, or the files already there would count as the user's choice (#80). */
 const assertNewProjectFolder = (tool, folder) => {
@@ -155,4 +217,4 @@ const assertNewProjectFolder = (tool, folder) => {
   if (names.some((name) => !FOLDER_NOTES.has(name))) throw new Error(`${folder} is not empty. Pick a new folder.`);
 };
 
-module.exports = { resolveFileArgs, filesNamedIn, folderToList, assertNewProjectFolder };
+module.exports = { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertNewProjectFolder };
