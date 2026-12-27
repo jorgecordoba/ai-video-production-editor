@@ -14,7 +14,7 @@ import { applyCubeLutToImageData } from '../utils/lut';
 import { buildStyleFilterForEffect, getClipEffectLayers, hasOverlayRenderer, mergeFilterChunk } from '../utils/effects';
 import { applyFxStack } from '../fx/preview';
 import { interpolateKeyframes } from '../fx/keyframes';
-import { clipLocalSourceTime, clipSourceTimeAt, clipSpeedAt, hasSpeedRamp } from './speedRamp';
+import { clipLocalSourceTime, clipSourceTimeAt, clipSpeedAt, hasSpeedRamp, stillTimeOf } from './speedRamp';
 
 export type MediaElement = HTMLVideoElement | HTMLImageElement | HTMLAudioElement;
 
@@ -404,8 +404,31 @@ export function createCompositor() {
         ctx.restore();
     };
 
+    /** What each clip asked of an element at this playhead: two clips of one file share its element. */
+    const askedTimes = new WeakMap<HTMLMediaElement, { playhead: number; times: Map<string, number> }>();
+    /**
+     * `drift`: how far a playing file may be. Stopped (null), every new time is asked for, however near: a step of a
+     * slowed clip is shorter than a picture. Once each: two clips that want one element at different times, or a file
+     * that never lands exactly there, would ask for ever.
+     */
+    const seekTo = (el: HTMLMediaElement, clipId: string, playhead: number, time: number, drift: number | null) => {
+        const distance = Math.abs(el.currentTime - time);
+        if (drift !== null) {
+            askedTimes.delete(el);
+            if (distance > drift) el.currentTime = time;
+            return;
+        }
+        let asked = askedTimes.get(el);
+        if (asked?.playhead !== playhead) askedTimes.set(el, asked = { playhead, times: new Map() });
+        if (asked!.times.get(clipId) === time && (distance <= 0.02 || asked!.times.size > 1)) return;
+        asked!.times.set(clipId, time);
+        el.currentTime = time;
+    };
+
     const draw = (env: CompositeEnv): CompositeReport => {
-        const { ctx, playhead, isPlaying } = env;
+        const { ctx, isPlaying } = env;
+        // Clip times are saved with six decimals and the playhead adds up steps: at a cut, a hair before is already the next clip.
+        const playhead = env.playhead + 0.0002;
         const W = env.width;
         const H = env.height;
         const bypass = env.bypassEffects;
@@ -473,7 +496,7 @@ export function createCompositor() {
             const speed = ramped ? clipSpeedAt(clip, playhead) : Math.max(0.05, clip.speed || 1);
             const sourceIn = clip.sourceIn ?? 0;
             const sourceOut = clip.sourceOut ?? (sourceIn + clip.duration);
-            const clipTime = clipSourceTimeAt(clip, playhead);
+            const clipTime = clipSourceTimeAt(clip, Math.max(clip.start, env.playhead));
             const keyframeTime = Math.max(0, clipLocalSourceTime(clip, Math.max(clip.start, playhead)));
             const sourceRange = Math.max(0.001, sourceOut - sourceIn);
             const progress = (clipTime - sourceIn) / sourceRange;
@@ -507,10 +530,8 @@ export function createCompositor() {
                 }
 
                 // Sync Check
-                const drift = Math.abs(mediaEl.currentTime - clipTime);
-                if ((isPlaying && drift > 0.3) || (!isPlaying && drift > 0.02)) {
-                    mediaEl.currentTime = clipTime;
-                }
+                const seekTime = stillTimeOf(clipTime, mediaEl.duration, sourceOut);
+                seekTo(mediaEl, clip.id, playhead, seekTime, isPlaying ? 0.3 : null);
 
                 if (isPlaying && mediaEl.paused) {
                     mediaEl.play().catch(() => { });
@@ -718,7 +739,7 @@ export function createCompositor() {
                 if (videoEl.readyState < 2) {
                     // Keep seeking while paused so the current frame appears once decoded.
                     if (!isPlaying && Number.isFinite(clipTime) && Math.abs(videoEl.currentTime - clipTime) > 0.04) {
-                        try { videoEl.currentTime = clipTime; } catch {
+                        try { videoEl.currentTime = stillTimeOf(clipTime, videoEl.duration, sourceOut); } catch {
                             // Ignore seek errors for not-yet-ready media.
                         }
                     }
@@ -998,10 +1019,8 @@ export function createCompositor() {
                             Math.min(nextSourceOut, nextSourceIn + clipLocalSourceTime(nextTransitionClip, playhead)),
                         );
                         if (nextVideo.readyState >= 2) {
-                            const drift = Math.abs(nextVideo.currentTime - nextClipTime);
-                            if (drift > (offline ? 0.02 : 0.08)) {
-                                nextVideo.currentTime = nextClipTime;
-                            }
+                            const nextSeekTime = stillTimeOf(nextClipTime, nextVideo.duration, nextSourceOut);
+                            seekTo(nextVideo, nextTransitionClip.id, playhead, nextSeekTime, isPlaying && !offline ? 0.08 : null);
                             if (offline && (nextVideo.seeking || Math.abs(nextVideo.currentTime - nextClipTime) > 0.021)) report.pending.push(nextVideo);
                             nextDrawW = W;
                             nextDrawH = nextDrawW / (nextVideo.videoWidth / nextVideo.videoHeight);
@@ -1076,7 +1095,7 @@ export function createCompositor() {
                 if (!upcoming || activeIds.has(upcoming.mediaId)) return;
                 const el = env.elements.get(upcoming.mediaId);
                 if (!(el instanceof HTMLVideoElement) || !el.paused || el.seeking) return;
-                const target = upcoming.sourceIn ?? 0;
+                const target = stillTimeOf(upcoming.sourceIn ?? 0, el.duration);
                 if (Math.abs(el.currentTime - target) > 0.05) {
                     try { el.currentTime = target; } catch { /* not ready yet */ }
                 }

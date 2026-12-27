@@ -10,7 +10,8 @@ const pad = (value: number, size = 2) => Math.floor(Math.max(0, value)).toString
 export const formatTimecode = (seconds: number | null | undefined, fps = DEFAULT_TIMELINE_FPS): string => {
     if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) return '--:--:--:--';
     const safe = Math.max(0, seconds);
-    const totalFrames = Math.round(safe * fps);
+    // The frame on screen at that time: between two it is the first, as the player shows (#125).
+    const totalFrames = Math.floor(safe * fps + 0.01);
     const frames = totalFrames % fps;
     const totalSeconds = Math.floor(totalFrames / fps);
     const hours = Math.floor(totalSeconds / 3600);
