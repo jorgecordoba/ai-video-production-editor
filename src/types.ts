@@ -2208,7 +2208,21 @@ export type UsageEntry = {
   unitLabel: UsageUnit;
   createdAt: string;
   note?: string;
+  /** Dollars, as estimated when it was generated (#75); null: no price was known. Missing in older records. */
+  usd?: number | null;
+  /** The day that price was read, or 'user' for a rate the user typed. */
+  priceDate?: string;
+  /** Priced for this very request (its size, references…), not with the model's rate. */
+  exact?: boolean;
+  /** Units of the model's rate that this request is worth, when its size or references change the price. */
+  rateUnits?: number;
 };
+
+/** The provider's price for one request; `date`: the day it was read. */
+export type ListedPrice = { usd: number; date?: string };
+
+/** What a service reports. `listed`: its price, when it depends on the request; null when it does and is not known. */
+export type UsageRecord = UsageEntry & { listed?: ListedPrice | null };
 
 export type UsageLedger = {
   entries: UsageEntry[];

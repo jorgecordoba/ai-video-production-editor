@@ -21,7 +21,7 @@ import {
 import { toLtxVideoUri, upscaleVideoToAcesHdrWithLtx } from '../../services/ltxService';
 import { convertVideoToHdrWithRunwayRuby, type RunwayRubyOutputFormat } from '../../services/runwayService';
 import { fileToBase64, getBase64FromUrl } from '../../utils/helpers';
-import type { UpscaleOptions } from '../../utils/upscaleRequest.ts';
+import { upscaledOutput, type UpscaleOptions } from '../../utils/upscaleRequest.ts';
 import { FxRenderer } from '../../fx/renderer';
 import { createFxInstance } from '../../fx/registry';
 import { OPTICS_LAB } from '../../fx/effects/opticsLab/index';
@@ -458,7 +458,11 @@ export const runUpscaleJob = async (req: RunRequest): Promise<RunResult> => {
           await sleep(1200);
           resultItem = { id: `mock-upscale-${Date.now()}`, name: `mock_${model.id}`, type: currentKind, url: currentUrl, source: 'generated' };
         } else {
-          resultItem = await runEnhance(modelId, await ensurePayload(), opts);
+          resultItem = await runEnhance(modelId, await ensurePayload(), {
+            ...opts,
+            // The step is the video model's; a single frame runs, and is priced with, the image model.
+            output: isFramePreview ? { ...upscaledOutput(model.providerModel, sourceSize, target), fps: 0, seconds: 0 } : step.output,
+          });
         }
         outputSize = { width: target.width, height: target.height };
         usedLimits = model.limits;

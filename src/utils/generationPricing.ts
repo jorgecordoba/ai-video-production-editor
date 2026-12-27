@@ -32,7 +32,7 @@ export const withoutUpstreamMargin = (rates: CostRate[], defaults: CostRate[]): 
  */
 export const mergeSavedCostRates = (saved: CostRate[], defaults: CostRate[]): CostRate[] => {
   const kept = withoutUpstreamMargin(saved, defaults).map((rate) =>
-    rate.model && RETIRED_MODEL_IDS[rate.model] ? { ...rate, model: RETIRED_MODEL_IDS[rate.model] } : rate);
+    rate.model && RETIRED_MODEL_IDS.has(rate.model) ? { ...rate, model: RETIRED_MODEL_IDS.get(rate.model) } : rate);
   const savedIds = new Set(saved.map((rate) => rate.id));
   return [...kept, ...defaults.filter((rate) => !savedIds.has(rate.id))];
 };
@@ -66,14 +66,15 @@ const roundUsd = (value: number): number => {
 };
 
 /** Google retired these image ids; saved rates are moved to the stable id they became (#32). */
-const RETIRED_MODEL_IDS: Record<string, string> = {
-  'gemini-3-pro-image-preview': 'gemini-3-pro-image',
-  'gemini-3.1-flash-image-preview': 'gemini-3.1-flash-image',
-};
+const RETIRED_MODEL_IDS = new Map([
+  ['gemini-3-pro-image-preview', 'gemini-3-pro-image'],
+  ['gemini-3.1-flash-image-preview', 'gemini-3.1-flash-image'],
+]);
 
 export const normalizeModelForRateLookup = (model?: string | null): string => {
   if (!model) return '';
-  if (RETIRED_MODEL_IDS[model]) return RETIRED_MODEL_IDS[model];
+  const stable = RETIRED_MODEL_IDS.get(model);
+  if (stable) return stable;
   if (model.startsWith('prunaai/z-image:')) return 'prunaai/z-image';
   if (model.startsWith('prunaai/firered-image-edit:')) return 'prunaai/firered-image-edit';
   return model;

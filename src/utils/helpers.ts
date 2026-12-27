@@ -19,6 +19,7 @@ export const fileToBase64 = (file: File): Promise<string> => {
   });
 };
 
+/** The length of a video. It fails after 30 s: a file already paid for must not wait for ever on a browser that answers nothing. */
 export const getVideoDuration = (fileOrUrl: File | string): Promise<number> => {
   return new Promise((resolve, reject) => {
     const isFile = fileOrUrl instanceof File;
@@ -26,20 +27,15 @@ export const getVideoDuration = (fileOrUrl: File | string): Promise<number> => {
 
     const video = document.createElement('video');
     video.preload = 'metadata';
-
-    video.onloadedmetadata = () => {
-      if (isFile) {
-        window.URL.revokeObjectURL(url);
-      }
-      resolve(video.duration);
+    const finish = (settle: () => void) => {
+      clearTimeout(timer);
+      if (isFile) window.URL.revokeObjectURL(url);
+      settle();
     };
+    const timer = setTimeout(() => finish(() => reject(new Error('The video did not report its length.'))), 30_000);
 
-    video.onerror = () => {
-      if (isFile) {
-        window.URL.revokeObjectURL(url);
-      }
-      reject(new Error("Failed to load video metadata. The file may be invalid or unsupported."));
-    };
+    video.onloadedmetadata = () => finish(() => resolve(video.duration));
+    video.onerror = () => finish(() => reject(new Error("Failed to load video metadata. The file may be invalid or unsupported.")));
 
     video.src = url;
   });

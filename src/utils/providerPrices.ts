@@ -219,14 +219,15 @@ export const omniUsdPerSecond = (resolution: string): { usd: number; date: strin
 export const ratePrice = (rateId: string): { usd: number; date: string } | null => {
   const omni = /^gemini-omni-flash-(360p|720p|1080p|4k)$/.exec(rateId);
   if (omni) return omniUsdPerSecond(omni[1]);
-  const row = RATE_ROWS[rateId];
+  // A rate id can come from a project file: "toString" is not a price.
+  const row = Object.hasOwn(RATE_ROWS, rateId) ? RATE_ROWS[rateId] : undefined;
   if (row) {
     const { values, date } = priceRow(row[0]);
     return { usd: values[row[1]] * (row[2] ?? 1), date };
   }
   const read = live.get(`rate:${rateId}`);
   if (read) return { usd: read.values[0], date: read.date };
-  const builtIn = BUILT_IN_RATE_PRICES[rateId];
+  const builtIn = Object.hasOwn(BUILT_IN_RATE_PRICES, rateId) ? BUILT_IN_RATE_PRICES[rateId] : undefined;
   return builtIn === undefined ? null : { usd: builtIn, date: BUILT_IN_PRICES_DATE };
 };
 

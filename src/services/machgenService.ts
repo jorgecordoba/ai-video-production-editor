@@ -2,6 +2,7 @@ import type { MediaItem, RunwayPendingTask } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { recordUsage } from '../utils/usageTracker';
+import { listedImages } from '../utils/usagePrice.ts';
 import { startTask } from './taskCenter';
 import { MACHGEN_VIDEO_MODELS, buildMachgenVideoInput, machgenReferenceLimit, type MachgenImageModelId, type MachgenVideoModelId } from './machgenModels';
 
@@ -271,7 +272,8 @@ export const generateImageWithMachgen = async (
   }
   const state = await runMachgenTask(input, `${model} ${input.task_type}`, 'image');
   const url = await downloadAsset(state, 'image');
-  recordUsage({ provider: 'machgen', model, kind: input.task_type === 'I2I' ? 'edit' : 'image', units: 1, unitLabel: 'image', note: `MachGen ${model} ${input.task_type}` });
+  recordUsage({ provider: 'machgen', model, kind: input.task_type === 'I2I' ? 'edit' : 'image', units: 1, unitLabel: 'image', note: `MachGen ${model} ${input.task_type}`,
+    listed: listedImages(model === 'FLUX.2-dev' ? 'machgen-flux2-dev' : 'machgen-hidream-o1', { imageSize: opts.imageSize || '1K', aspectRatio: opts.aspectRatio || '16:9' }) });
   return {
     id: `machgen-${model.toLowerCase()}-${Date.now()}`,
     name: `machgen_${model.toLowerCase().replace(/[^a-z0-9]+/g, '_')}_${prompt.slice(0, 16) || 'image'}.jpg`,

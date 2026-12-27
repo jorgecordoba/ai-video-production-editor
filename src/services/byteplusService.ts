@@ -3,6 +3,7 @@ import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
+import { listedImages } from '../utils/usagePrice.ts';
 import { startTask } from './taskCenter';
 
 /**
@@ -132,7 +133,8 @@ export const generateImageWithBytePlusSeedream = async (
       throw new Error(`BytePlus ${label} returned no image${reason ? `: ${reason}` : '.'}`);
     }
     task.complete();
-    recordUsage({ provider: 'byteplus', model, kind: refs.length > 0 ? 'edit' : 'image', units: urls.length, unitLabel: 'image', note: `${label} via BytePlus` });
+    recordUsage({ provider: 'byteplus', model, kind: refs.length > 0 ? 'edit' : 'image', units: urls.length, unitLabel: 'image', note: `${label} via BytePlus`,
+      listed: listedImages(`seedream-${version === '5.5' ? 'v55' : 'v5-pro'}${refs.length ? '-edit' : ''}-fal`, { host: 'byteplus', imageSize: opts?.resolution === '1K' ? '1K' : '2K', images: refs.length }, urls.length) });
     const stamp = Date.now();
     return urls.map((url, index) => ({
       id: `byteplus-seedream-${version.replace('.', '')}-${stamp}-${index}`,

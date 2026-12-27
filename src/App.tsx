@@ -49,6 +49,7 @@ import {
     ReviewData,
     ReviewFeedback,
     NamingTemplate,
+    UsageEntry,
     UsageLedger,
     CostSettings,
     RunwayPendingTask,
@@ -241,6 +242,7 @@ import {
     type OpenTimelineIOImportMode,
 } from './utils/openTimelineIOImport';
 import { subscribeUsage } from './utils/usageTracker';
+import { priceUsage } from './utils/usagePrice';
 import { FunctionDeclaration, Type } from '@google/genai';
 import { EFFECT_STACK_PRESETS, TRANSITIONS } from './constants';
 import { handleCloudOAuthCallback } from './services/cloudAuthService';
@@ -1113,6 +1115,8 @@ function App() {
     const [reviewData, setReviewData] = useState<ReviewData>(INITIAL_REVIEW_DATA);
     const [namingTemplates, setNamingTemplates] = useState<NamingTemplate[]>([]);
     const [usageLedger, setUsageLedger] = useState<UsageLedger>(INITIAL_USAGE_LEDGER);
+    /** The rates a new generation is priced with; set on every render, where they are calculated. */
+    const effectiveCostRatesRef = useRef<CostRate[]>([]);
     const [costSettings, setCostSettings] = useState<CostSettings>(DEFAULT_COST_SETTINGS);
     const currentPrices = usePricesVersion();
     // Runway tasks started in the Video workspace whose result is not collected yet.
@@ -2722,8 +2726,12 @@ function App() {
     }, []);
 
     useEffect(() => {
-        const unsubscribe = subscribeUsage((entry) => {
-            setUsageLedger((prev) => ({ entries: [...prev.entries, entry] }));
+        const unsubscribe = subscribeUsage((record) => {
+            // Its amount is saved now: a price read later must not change what was already spent (#75).
+            const { listed: _listed, ...entry } = record;
+            let priced: UsageEntry = { ...entry, usd: null };
+            try { priced = priceUsage(record, effectiveCostRatesRef.current); } catch (error) { console.error('Usage price failed', error); }
+            setUsageLedger((prev) => ({ ...prev, entries: [...prev.entries, priced] }));
             // Runway runs on the user's own key: never charged to the hosted balance (review 4, #13).
             if (!isElectron && teamId && !usesOwnKeyOnly(entry.provider)) {
                 (async () => {
@@ -8641,6 +8649,7 @@ function App() {
         costSettings.rates && costSettings.rates.length > 0 ? costSettings.rates : DEFAULT_COST_SETTINGS.rates,
         DEFAULT_COST_SETTINGS.rates,
     ), [costSettings.rates, currentPrices]);
+    effectiveCostRatesRef.current = effectiveCostRates;
     const isByokMode =
         isElectron ||
         billingStatus?.mode === 'byo' ||
@@ -10479,6 +10488,7 @@ function App() {
                     costSettings={costSettings}
                     effectiveRates={effectiveCostRates}
                     onUpdateCostSettings={setCostSettings}
+                    onUpdateUsage={(update) => setUsageLedger((prev) => ({ ...prev, entries: update(prev.entries) }))}
                     projectName={projectName || storyBible.title || 'Untitled Project'}
                     canView={canViewPricing}
                     activeRole={activeRole}

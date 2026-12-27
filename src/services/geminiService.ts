@@ -10,6 +10,7 @@ import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmSe
 import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, AudioScoreRequest, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, AudioPsychoacousticsResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
+import { listedGeminiImage } from '../utils/usagePrice.ts';
 import { geminiVeoShutdownMessage, isGeminiVeoModel } from '../utils/geminiVeo';
 import { buildGeminiOmniRequest, GEMINI_OMNI_ENDPOINT, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_REPLY_BYTES, geminiOmniPollableId, geminiOmniRateModel, geminiOmniReplyTooLarge, geminiOmniUriTakesKey, readGeminiOmniInteraction, type GeminiOmniAspect, type GeminiOmniImage, type GeminiOmniResolution } from './geminiOmniVideo';
 import { batchDirectorChunks, numberShotList, orderDirectorShots, placeBatchShots, readGeneratedShot, shotListBatches, splitScenesForDirector, splitScriptIntoScenes, targetShotCount } from '../utils/directorScenes';
@@ -855,6 +856,7 @@ export const generateImageWithNano = async (
                     units: geminiImageUsageUnits(model, config?.imageSize || '1K'),
                     unitLabel: 'image',
                     note: model === GEMINI_NANO_BANANA_3_IMAGE_MODEL ? 'Nano Banana 3 image generation' : model === GEMINI_NANO_BANANA_21_IMAGE_MODEL ? 'Nano Banana 2.1 image generation' : 'Nano Banana 2 image generation',
+                    listed: listedGeminiImage(model, config?.imageSize || '1K', config?.aspectRatio || '1:1', 0),
                 });
                 return item;
             }
@@ -904,6 +906,7 @@ export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: s
                     units: 1,
                     unitLabel: 'image',
                     note: 'Gemini 3 Pro image generation',
+                    listed: listedGeminiImage(model, imageSize, aspectRatio, 0),
                 });
                 return item;
             }
@@ -4004,6 +4007,7 @@ export const generateImageWithReferences = async (
                     units: geminiImageUsageUnits(model, config?.imageSize || '1K'),
                     unitLabel: 'image',
                     note: 'Reference-guided image generation',
+                    listed: listedGeminiImage(model, config?.imageSize || '1K', config?.aspectRatio || '16:9', referenceImages.length + (sketchImage ? 1 : 0)),
                 });
                 return item;
             }

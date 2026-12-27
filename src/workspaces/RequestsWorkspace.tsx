@@ -49,6 +49,7 @@ const RequestsWorkspace: React.FC<RequestsWorkspaceProps> = ({
     const html = buildRequestsReportHtml(storyBible.title, requestSummaries);
     const popup = window.open('', '_blank');
     if (!popup) return;
+    popup.opener = null; // nothing written there may reach the app
     popup.document.write(html);
     popup.document.close();
     popup.focus();

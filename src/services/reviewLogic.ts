@@ -231,8 +231,9 @@ export function missingShotAssets(shot: ShotPrompt | undefined): Array<'image' |
   return missing;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] as string));
+/** Any value: the reviews of a project file can hold something else than text. */
+const escapeHtml = (value: unknown) =>
+  (typeof value === 'string' || typeof value === 'number' ? String(value) : '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char] as string));
 
 /** JSON export of the Requests page. */
 export const buildRequestsExport = (projectTitle: string | undefined, summaries: RequestSummary[], now = new Date().toISOString()) => ({
@@ -250,7 +251,7 @@ export function buildRequestsReportHtml(projectTitle: string | undefined, summar
                   <div class="request">
                     <strong>${escapeHtml(request.type)}</strong> · <strong>${escapeHtml(request.targetName)}</strong> · ${escapeHtml(request.action)}<br/>
                     ${request.note ? `<em>${escapeHtml(request.note)}</em><br/>` : ''}
-                    <div class="shots">${shots}</div>
+                    <div class="shots">${escapeHtml(shots)}</div>
                   </div>
                 `;
     })
@@ -258,6 +259,7 @@ export function buildRequestsReportHtml(projectTitle: string | undefined, summar
   return `
       <html>
         <head>
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
           <title>Director Requests</title>
           <style>
             body { font-family: Arial, sans-serif; padding: 24px; }

@@ -9,7 +9,9 @@ import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
-import { upscaleInput, type UpscaleOptions } from '../utils/upscaleRequest.ts';
+import { topazVideoFps, upscaleInput, type UpscaleOptions } from '../utils/upscaleRequest.ts';
+import { listedImages, listedUpscale } from '../utils/usagePrice.ts';
+import { measureMedia } from '../utils/measureMedia.ts';
 
 // Models
 const MODELS = {
@@ -1063,6 +1065,7 @@ export const generateImageWithFluxKlein = async (
         units: 1,
         unitLabel: 'image',
         note: 'Flux 2 Klein generation',
+        listed: listedImages('flux-klein', { images: image ? 1 : 0 }),
     });
     return item;
 };
@@ -1398,6 +1401,7 @@ export const generateImageWithNanoBananaPro = async (
         units: input.resolution === '4K' ? 2 : 1,
         unitLabel: 'image',
         note: `Nano Banana Pro image generation (Replicate, ${String(input.resolution)})`,
+        listed: listedImages('nano-banana-pro', { imageSize: input.resolution as '1K' | '2K' | '4K' }),
     });
     return item;
 };
@@ -1615,6 +1619,7 @@ export const inpaintWithNanoBanana = async (
         units: 1,
         unitLabel: 'image',
         note: 'Nano Banana inpaint',
+        listed: listedImages('nano-banana-pro', { imageSize: resolution }),
     });
     return item;
 };
@@ -1730,6 +1735,7 @@ export const upscaleImageWithCrystal = async (
         units: 1,
         unitLabel: 'image',
         note: 'Crystal image upscale',
+        listed: listedUpscale(MODELS.CRYSTAL_UPSCALER, opts?.output ?? await measureMedia(imageUrl, 'image')),
     });
     return item;
 };
@@ -1784,9 +1790,13 @@ export const upscaleImageWithTopaz = async (
         units: 1,
         unitLabel: 'image',
         note: 'Topaz image upscale',
+        listed: listedUpscale(MODELS.TOPAZ_UPSCALER, opts?.output ?? await measureMedia(imageUrl, 'image')),
     });
     return item;
 };
+
+/** The seconds the Upscale window priced, so a rate the user typed gives the amount it showed (#75). */
+const pricedSeconds = (opts?: UpscaleOptions) => (opts?.output ? Math.max(1, Math.ceil(opts.output.seconds)) : undefined);
 
 export const upscaleVideoWithCrystal = async (
     video: { base64: string; mimeType: string },
@@ -1817,9 +1827,10 @@ export const upscaleVideoWithCrystal = async (
         provider: 'replicate',
         model: MODELS.CRYSTAL_VIDEO_UPSCALER,
         kind: 'edit',
-        units: duration || 5,
+        units: pricedSeconds(opts) ?? (duration || 5),
         unitLabel: 'second',
         note: 'Crystal video upscale',
+        listed: listedUpscale(MODELS.CRYSTAL_VIDEO_UPSCALER, opts?.output ?? (opts?.fps ? await measureMedia(videoUrl, 'video', opts.fps) : null)),
     });
     return item;
 };
@@ -1854,9 +1865,10 @@ export const upscaleVideoWithTopaz = async (
         provider: 'replicate',
         model: MODELS.TOPAZ_VIDEO_UPSCALER,
         kind: 'edit',
-        units: duration || 5,
+        units: pricedSeconds(opts) ?? (duration || 5),
         unitLabel: 'second',
         note: 'Topaz video upscale',
+        listed: listedUpscale(MODELS.TOPAZ_VIDEO_UPSCALER, opts?.output ?? await measureMedia(videoUrl, 'video', topazVideoFps(opts?.fps))),
     });
     return item;
 };

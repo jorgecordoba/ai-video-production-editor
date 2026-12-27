@@ -22,6 +22,21 @@ const open = async (project: unknown) => {
 };
 afterEach(() => { delete (globalThis as any).window; });
 
+test('damaged or hostile cost settings are read as safe values (#75)', () => {
+  const settings = normalizeCostSettings({
+    currency: '<script>alert(1)</script>', usdToEurRate: 1e308, softwareLabel: {}, softwareFee: '1e500', invoiceNotes: {}, extraLineItems: [{ id: { toString: null }, label: {}, amount: { toString: null } }],
+    rates: [{ id: 'x', provider: 'local', kind: 'other', model: 5, unitCost: 1 }, { id: 'ok', provider: 'fal', kind: 'image', model: 'm', unitCost: 1, label: {}, priceDate: { toString: null }, custom: 'yes' }, { id: 'neg', provider: 'fal', kind: 'image', unitCost: -1 }],
+  } as never, defaults.costSettings);
+  assert.equal(settings.currency, 'USD');
+  assert.deepEqual([settings.rates[0].priceDate, settings.rates[0].custom], [undefined, undefined]);
+  assert.equal(settings.usdToEurRate, 0.9);
+  assert.equal(settings.invoiceNotes, '');
+  assert.equal(settings.softwareFee, 0);
+  assert.deepEqual(settings.extraLineItems, [{ id: 'item-0', label: '', amount: 0 }]);
+  assert.deepEqual(settings.rates.map((rate) => [rate.id, rate.label]), [['ok', undefined], ['r', 'r']]);
+  assert.equal(normalizeCostSettings({ currency: 'EUR' } as never, defaults.costSettings).currency, 'EUR');
+});
+
 test('a project whose lists have holes opens with the rest', async () => {
   const opened = await open({
     name: 'Film',

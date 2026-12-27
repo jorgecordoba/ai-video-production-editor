@@ -13,7 +13,13 @@ export const UPSCALERS = {
 } as const;
 
 /** `resolution`: "1080p", "4k" or "1920x1080" (Topaz Video). `fps`: only when the clip's own is known. */
-export type UpscaleOptions = { scale?: number; resolution?: string; fps?: number };
+export type UpscaleOptions = {
+  scale?: number;
+  resolution?: string;
+  fps?: number;
+  /** What the caller priced, for the usage record (#75); not sent. Without it the result is measured. */
+  output?: UpscaledOutput;
+};
 
 const TOPAZ_FACTORS = [2, 4, 6] as const;
 /** The factor Topaz Image is asked for: the smallest one that reaches the size. 1 enhances without enlarging. */

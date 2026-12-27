@@ -1,6 +1,6 @@
-import type { UsageEntry } from '../types';
+import type { UsageRecord } from '../types';
 
-type UsageListener = (entry: UsageEntry) => void;
+type UsageListener = (entry: UsageRecord) => void;
 
 const listeners = new Set<UsageListener>();
 
@@ -17,9 +17,9 @@ export const subscribeUsage = (listener: UsageListener) => {
 };
 
 export const recordUsage = (
-  entry: Omit<UsageEntry, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
+  entry: Omit<UsageRecord, 'id' | 'createdAt'> & { id?: string; createdAt?: string },
 ) => {
-  const normalized: UsageEntry = {
+  const normalized: UsageRecord = {
     id: entry.id || buildId(),
     createdAt: entry.createdAt || new Date().toISOString(),
     provider: entry.provider,
@@ -28,7 +28,11 @@ export const recordUsage = (
     units: entry.units,
     unitLabel: entry.unitLabel,
     note: entry.note,
+    ...(entry.listed !== undefined ? { listed: entry.listed } : {}),
   };
-  listeners.forEach((listener) => listener(normalized));
+  // Called between paying for a file and handing it over: a failure here must not lose the file.
+  listeners.forEach((listener) => {
+    try { listener(normalized); } catch (error) { console.error('Usage record failed', error); }
+  });
   return normalized;
 };

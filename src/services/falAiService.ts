@@ -1,9 +1,10 @@
 import { providerFetch } from './providerFetch.ts';
-import { MediaItem } from '../types';
+import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { assertNotRemoved } from '../utils/removedModels.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
+import { listedFalSeedream2K, listedImages } from '../utils/usagePrice.ts';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration } from './falVideoCatalog';
 import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
@@ -679,9 +680,11 @@ export const editImageWithFalGptImage2 = async (
         provider: 'fal',
         model: MODELS.GPT_IMAGE_2_EDIT,
         kind: 'edit',
-        units: 1,
+        units: urls.length,
         unitLabel: 'request',
         note: 'FAL GPT Image 2 edit',
+        // The list price is for high quality.
+        listed: input.quality === 'high' && opts?.aspectRatio ? listedImages('gpt-image-2-fal', { aspectRatio: opts.aspectRatio, images: imageUrls.length }, urls.length) : undefined,
     });
 
     return urls.map((url, index) => ({
@@ -723,9 +726,10 @@ export const generateImageWithFalGptImage2 = async (
         provider: 'fal',
         model: MODELS.GPT_IMAGE_2_T2I,
         kind: 'image',
-        units: 1,
+        units: urls.length,
         unitLabel: 'image',
         note: 'FAL GPT Image 2 text-to-image',
+        listed: input.quality === 'high' ? listedImages('gpt-image-2-fal-t2i', { aspectRatio: opts?.aspectRatio || '1:1' }, urls.length) : undefined,
     });
 
     return {
@@ -891,9 +895,10 @@ export const generateImageWithFalNanoBanana2 = async (
         provider: 'fal',
         model: endpoint,
         kind: 'image',
-        units: 1,
+        units: urls.length,
         unitLabel: 'image',
         note: `${label} text-to-image`,
+        listed: input.resolution === '0.5K' ? undefined : listedImages(version === '2.1' ? 'nano-banana-21-fal' : 'nano-banana-2-fal', { imageSize: input.resolution }, urls.length),
     });
 
     const slug = version === '2.1' ? 'nano_banana_2_1' : 'nano_banana_2';
@@ -954,9 +959,10 @@ export const editImageWithFalNanoBanana2 = async (
         provider: 'fal',
         model: endpoint,
         kind: 'edit',
-        units: 1,
+        units: urls.length,
         unitLabel: 'request',
         note: label,
+        listed: input.resolution === '0.5K' ? undefined : listedImages(version === '2.1' ? 'nano-banana-21-fal' : 'nano-banana-2-fal', { imageSize: input.resolution, images: imageUrls.length }, urls.length),
     });
 
     const slug = version === '2.1' ? 'nano_banana_2_1' : 'nano_banana_2';
@@ -2481,6 +2487,8 @@ const finalizeFalImages = (
     label: string,
     idPrefix: string,
     extension: 'png' | 'jpg' = 'png',
+    /** The price of one image, when it depends on the request (#75). */
+    priceEach?: ListedPrice,
 ): MediaItem[] => {
     const urls = Array.from(new Set(collectFalImageUrls(output)));
     if (urls.length === 0) {
@@ -2489,10 +2497,11 @@ const finalizeFalImages = (
     recordUsage({
         provider: 'fal',
         model,
-        kind: 'image',
+        kind: /\/edit(-image)?$/.test(model) ? 'edit' : 'image',
         units: urls.length,
         unitLabel: 'image',
         note: `FAL ${label}`,
+        listed: priceEach && { ...priceEach, usd: priceEach.usd * urls.length },
     });
     const stamp = Date.now();
     return urls.map((url, index) => ({
@@ -2529,7 +2538,7 @@ export const generateImageWithFalSeedreamV5Pro = async (
         output_format: opts?.outputFormat || 'png',
     };
     const output = await runFalQueue(endpoint.model, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} text-to-image`, `${endpoint.tag}-t2i`)[0];
+    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} text-to-image`, `${endpoint.tag}-t2i`, 'png', opts?.aspectRatio ? listedImages(opts.version === '5.5' ? 'seedream-v55-fal' : 'seedream-v5-pro-fal', {}) : opts?.resolution === '1K' ? undefined : listedFalSeedream2K(opts?.version, 0))[0];
 };
 
 export const editImageWithFalSeedreamV5Pro = async (
@@ -2553,7 +2562,7 @@ export const editImageWithFalSeedreamV5Pro = async (
         output_format: opts?.outputFormat || 'png',
     };
     const output = await runFalQueue(endpoint.model, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} edit`, `${endpoint.tag}-edit`);
+    return finalizeFalImages(output, endpoint.model, prompt, `${endpoint.label} edit`, `${endpoint.tag}-edit`, 'png', opts?.aspectRatio ? listedImages(opts.version === '5.5' ? 'seedream-v55-edit-fal' : 'seedream-v5-pro-edit-fal', { images: refs.length }) : listedFalSeedream2K(opts?.version, refs.length));
 };
 
 export type FalKrea2Variant = 'large' | 'turbo';
@@ -2601,7 +2610,7 @@ export const generateImageWithFalKrea2 = async (
         }));
     }
     const output = await runFalQueue(MODELS.KREA_2_LARGE_T2I, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, MODELS.KREA_2_LARGE_T2I, prompt, 'Krea 2 Large text-to-image', 'fal-krea-2-large')[0];
+    return finalizeFalImages(output, MODELS.KREA_2_LARGE_T2I, prompt, 'Krea 2 Large text-to-image', 'fal-krea-2-large', 'png', listedImages('krea-2-large-fal', { images: input.image_style_references?.length || 0 }))[0];
 };
 
 export type FalIdeogramRenderingSpeed = 'TURBO' | 'BALANCED' | 'QUALITY';
@@ -2626,7 +2635,7 @@ export const generateImageWithFalIdeogramV4 = async (
     };
     if (typeof opts?.seed === 'number') input.seed = opts.seed;
     const output = await runFalQueue(MODELS.IDEOGRAM_V4_T2I, input, { pollIntervalMs: 2500, maxChecks: 120 });
-    return finalizeFalImages(output, MODELS.IDEOGRAM_V4_T2I, prompt, 'Ideogram 4 text-to-image', 'fal-ideogram-v4')[0];
+    return finalizeFalImages(output, MODELS.IDEOGRAM_V4_T2I, prompt, 'Ideogram 4 text-to-image', 'fal-ideogram-v4', 'png', input.rendering_speed === 'BALANCED' ? undefined : listedImages('ideogram-v4-fal', { imageSize: input.rendering_speed === 'TURBO' ? '1K' : '2K' }))[0];
 };
 
 // ---------------------------------------------------------------------------
@@ -2672,7 +2681,7 @@ export const editImageWithFalKrea3 = async (
     };
     if (typeof opts?.seed === 'number') input.seed = opts.seed;
     const output = await runFalQueue(MODELS.KREA_3_EDIT, input, { pollIntervalMs: 2500, maxChecks: 180 });
-    return finalizeFalImages(output, MODELS.KREA_3_EDIT, prompt, 'Krea 3 edit', 'fal-krea-3-edit');
+    return finalizeFalImages(output, MODELS.KREA_3_EDIT, prompt, 'Krea 3 edit', 'fal-krea-3-edit', 'png', listedImages('krea-3-edit-fal', { images: refs.length }));
 };
 
 export type FalFlux3AspectRatio = 'auto' | '21:9' | '2:1' | '16:9' | '3:2' | '7:5' | '4:3' | '5:4' | '1:1' | '4:5' | '3:4' | '5:7' | '2:3' | '9:16' | '1:2';
@@ -2696,6 +2705,9 @@ type FalFlux3ImageOptions = {
     safetyTolerance?: number;
 };
 
+const listedFlux3 = (resolution: FalFlux3Resolution) =>
+    (resolution.endsWith('sq') ? undefined : listedImages('flux-3-fal', { imageSize: resolution.toUpperCase() as '1K' | '2K' | '4K' }));
+
 const buildFlux3ImageInput = (prompt: string, opts?: FalFlux3ImageOptions) => ({
     prompt,
     aspect_ratio: opts?.aspectRatio || 'auto',
@@ -2709,7 +2721,7 @@ export const generateImageWithFalFlux3 = async (prompt: string, opts?: FalFlux3I
     const input = buildFlux3ImageInput(prompt, opts);
     // 4k renders can take several minutes.
     const output = await runFalQueue(MODELS.FLUX_3_T2I, input, { pollIntervalMs: 3000, maxChecks: input.resolution === '4k' ? 200 : 120 });
-    return finalizeFalImages(output, MODELS.FLUX_3_T2I, prompt, 'FLUX.3 text-to-image', 'fal-flux-3-t2i')[0];
+    return finalizeFalImages(output, MODELS.FLUX_3_T2I, prompt, 'FLUX.3 text-to-image', 'fal-flux-3-t2i', 'png', listedFlux3(input.resolution))[0];
 };
 
 /** Up to 10 references; the first one sets the aspect ratio when it is left on auto. */
@@ -2724,7 +2736,7 @@ export const editImageWithFalFlux3 = async (
     }
     const input = { ...buildFlux3ImageInput(prompt, opts), image_urls: refs.map((image) => toDataUri(image)) };
     const output = await runFalQueue(MODELS.FLUX_3_EDIT, input, { pollIntervalMs: 3000, maxChecks: input.resolution === '4k' ? 200 : 120 });
-    return finalizeFalImages(output, MODELS.FLUX_3_EDIT, prompt, 'FLUX.3 edit', 'fal-flux-3-edit');
+    return finalizeFalImages(output, MODELS.FLUX_3_EDIT, prompt, 'FLUX.3 edit', 'fal-flux-3-edit', 'png', listedFlux3(input.resolution));
 };
 
 /** FLUX.3 Klein: the small open-weights model, cheap and fast; prompt expansion is on by default. */

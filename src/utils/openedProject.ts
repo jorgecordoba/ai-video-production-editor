@@ -2,6 +2,7 @@
  * Opening a project (#80): everything the app shows is worked out here, before the open project is
  * touched, so a damaged project.json cannot leave half of itself in the project that was open.
  */
+import { openedUsage } from './usagePrice.ts';
 import type { AvatarProfile, CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ReviewData, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
 import type { loadProjectFromFolder } from '../services/projectService.ts';
 import { normalizeReviewData } from '../services/reviewLogic.ts';
@@ -26,17 +27,28 @@ export const normalizeShotPromptList = (shots?: ShotPrompt[], highest = 0) => {
   return uniqueShotNumbers(readShotTexts(shots), highest);
 };
 
+const textOr = <T,>(value: unknown, fallback: T): string | T => (typeof value === 'string' ? value : fallback);
+
+/** An amount the user typed; a discount can be negative. */
+const moneyOr0 = (value: unknown) => { const amount = typeof value === 'number' || typeof value === 'string' ? Number(value) : 0; return Math.abs(amount) <= 1e9 ? amount : 0; };
+
 export const normalizeCostSettings = (value: CostSettings | null | undefined, defaults: CostSettings): CostSettings => {
-  const rates = listOf<CostRate>(value?.rates);
+  // A rate that cannot be read is dropped: its default is used.
+  const rates = listOf<CostRate>(value?.rates).filter((rate) => [rate.id, rate.provider, rate.kind].every((field) => typeof field === 'string') && (rate.model == null || typeof rate.model === 'string') && typeof rate.unitCost === 'number' && rate.unitCost >= 0 && rate.unitCost <= 1e9)
+    // `priceDate` is worked out on every start, never read from the file.
+    .map((rate) => ({ ...rate, priceDate: undefined, custom: rate.custom === true || undefined, label: textOr(rate.label, undefined), unitLabel: textOr(rate.unitLabel, 'request') as CostRate['unitLabel'] }));
   return {
     ...defaults,
     ...value,
-    usdToEurRate: value?.usdToEurRate ?? defaults.usdToEurRate,
+    currency: value?.currency === 'USD' || value?.currency === 'EUR' ? value.currency : defaults.currency,
+    usdToEurRate: value && value.usdToEurRate >= 0.001 && value.usdToEurRate <= 1000 ? Number(value.usdToEurRate) : defaults.usdToEurRate,
+    softwareFee: moneyOr0(value?.softwareFee ?? defaults.softwareFee),
+    softwareLabel: textOr(value?.softwareLabel, defaults.softwareLabel),
     visibility: { ...defaults.visibility, ...recordOr(value?.visibility, {} as CostSettings['visibility']) },
     // Saved rates win; rates added later (new models, Runway's charged credits) are appended (#32).
     rates: rates.length > 0 ? mergeSavedCostRates(rates, defaults.rates) : defaults.rates,
-    extraLineItems: listOf(value?.extraLineItems),
-    invoiceNotes: value?.invoiceNotes ?? '',
+    extraLineItems: listOf(value?.extraLineItems).map((item, index) => ({ ...item, id: textOr(item.id, `item-${index}`), label: textOr(item.label, ''), amount: moneyOr0(item.amount) })),
+    invoiceNotes: textOr(value?.invoiceNotes, ''),
   };
 };
 
@@ -121,7 +133,7 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
     highestShotNumber: Math.max(savedHighest, 0, ...shotPrompts.map((shot) => shot.shot || 0)),
     reviewData,
     namingTemplates: listOf(project.namingTemplates),
-    usageLedger: isRecord(project.usageLedger) ? { ...project.usageLedger, entries: listOf(project.usageLedger.entries) } : defaults.usageLedger,
+    usageLedger: isRecord(project.usageLedger) ? { ...project.usageLedger, entries: openedUsage(listOf(project.usageLedger.entries)) } : defaults.usageLedger,
     costSettings: normalizeCostSettings(recordOr(project.costSettings, null as unknown as CostSettings), defaults.costSettings),
     videoRunwayPendingTasks: loadedTaskList(project.videoRunwayPendingTasks),
     mediaItems: listOf(project.mediaItems),

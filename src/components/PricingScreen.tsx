@@ -1,7 +1,8 @@
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { normalizeModelForRateLookup, rateTitle } from '../utils/generationPricing';
-import { CostLineItem, CostRate, CostSettings, SubscriptionPlan, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { rateTitle } from '../utils/generationPricing';
+import { recalculateUsage, summarizeUsage, undoRecalculation, type UsageLine } from '../utils/usagePrice';
+import { CostLineItem, CostRate, CostSettings, SubscriptionPlan, UsageEntry, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
 import { LockIcon } from './icons';
 import { STRIPE_PLANS } from '../config/stripe';
 import { subscriptionService } from '../services/subscriptionService';
@@ -14,6 +15,8 @@ interface PricingScreenProps {
     /** The rates with the providers' prices read last (#73); shown and used here, never saved. */
     effectiveRates?: CostRate[];
     onUpdateCostSettings?: (settings: CostSettings) => void;
+    /** Changes saved amounts; only from the Recalculate button and its undo (#75). */
+    onUpdateUsage?: (update: (entries: UsageEntry[]) => UsageEntry[]) => void;
     projectName?: string;
     canView?: boolean;
     activeRole?: 'artist' | 'director';
@@ -53,6 +56,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     costSettings,
     effectiveRates,
     onUpdateCostSettings,
+    onUpdateUsage,
     projectName,
     canView = true,
     activeRole = 'artist',
@@ -82,48 +86,9 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     const fromDisplayCurrency = (displayValue: number) =>
         settings.currency === 'EUR' ? displayValue / fxRate : displayValue;
 
-    const summary = useMemo(() => {
-        const rateByModel = new Map<string, CostRate>();
-        const rateByProvider = new Map<string, CostRate>();
-        rates.forEach((rate) => {
-            if (rate.model) {
-                rateByModel.set(`${rate.provider}:${normalizeModelForRateLookup(rate.model)}:${rate.kind}`, rate);
-            } else {
-                rateByProvider.set(`${rate.provider}:${rate.kind}`, rate);
-            }
-        });
-        const bucket = new Map<string, { provider: UsageProvider; kind: UsageKind; units: number; unitLabel: string; rate?: CostRate; model?: string }>();
-        entries.forEach((entry) => {
-            const modelKey = entry.model ? `${entry.provider}:${normalizeModelForRateLookup(entry.model)}:${entry.kind}` : null;
-            const rate = (modelKey && rateByModel.get(modelKey)) || rateByProvider.get(`${entry.provider}:${entry.kind}`);
-            const key = entry.model ? `model:${entry.model}:${entry.kind}` : `${entry.provider}:${entry.kind}`;
-            const existing = bucket.get(key);
-            if (!existing) {
-                bucket.set(key, {
-                    provider: entry.provider,
-                    kind: entry.kind,
-                    units: entry.units,
-                    unitLabel: entry.unitLabel,
-                    rate,
-                    model: entry.model,
-                });
-            } else {
-                existing.units += entry.units;
-            }
-        });
-        const lines = Array.from(bucket.values()).map((line) => {
-            const unitCost = line.rate?.unitCost || 0;
-            const cost = line.units * unitCost;
-            return {
-                ...line,
-                unitCost,
-                cost,
-                label: line.rate?.label || line.model || `${line.provider} ${line.kind}`,
-            };
-        });
-        const usageTotal = lines.reduce((sum, line) => sum + line.cost, 0);
-        return { lines, usageTotal };
-    }, [entries, rates]);
+    const summary = useMemo(() => summarizeUsage(entries, rates), [entries, rates]);
+    const recalculatedFrom = useRef<UsageEntry[] | null>(null);
+    const [recalculated, setRecalculated] = useState<{ text: string; changed: Map<UsageEntry, UsageEntry> } | null>(null);
 
     const extraItems = settings.extraLineItems || [];
     const extrasTotal = extraItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
@@ -136,6 +101,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     const fallbackRates = rates.filter((rate) => !rate.model);
 
     const observedModels = useMemo(() => {
+        const known = new Set(rates.map((rate) => rate.model));
         const map = new Map<string, { provider: UsageProvider; kind: UsageKind; unitLabel: UsageUnit }>();
         entries.forEach((entry) => {
             if (!entry.model) return;
@@ -148,9 +114,9 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
             }
         });
         return Array.from(map.entries())
-            .filter(([model]) => !modelRates.some((rate) => rate.model === model))
+            .filter(([model]) => !known.has(model))
             .map(([model, info]) => ({ model, ...info }));
-    }, [entries, modelRates]);
+    }, [entries, rates]);
 
     const updateSettings = (updates: Partial<CostSettings>) => {
         if (!onUpdateCostSettings) return;
@@ -169,6 +135,35 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
             rate.id === id ? { ...rate, unitCost: fromDisplayCurrency(value), custom: true } : rate,
         );
         updateSettings({ rates: nextRates });
+    };
+
+    const money = (usd: number) => formatCurrency(toDisplayCurrency(usd), settings.currency);
+    const rateText = (line: UsageLine) => (line.unitCost === null ? '-' : `${line.varies ? 'avg. ' : ''}${money(line.unitCost)}`);
+    const costText = (line: UsageLine) => [
+        ...(line.priced > 0 ? [`${line.approximate ? 'approx. ' : ''}${money(line.cost)}`] : []),
+        ...(line.unknown ? [line.priced > 0 ? `+ ${line.unknown} with unknown price` : 'Unknown price'] : []),
+    ].join(' ');
+    /** What the totals leave out or cannot be sure of; also on the invoice. */
+    const totalNotes = [
+        ...(summary.unknown ? [`Not in the total: ${summary.unknown} ${summary.unknown === 1 ? 'generation' : 'generations'} with unknown price.`] : []),
+        ...(summary.approximate ? [`Approximate: ${summary.approximate} ${summary.approximate === 1 ? 'generation was' : 'generations were'} recorded before the app saved amounts, so today's rate is used.`] : []),
+    ];
+
+    const handleRecalculate = (line: UsageLine) => {
+        // A second click before the screen shows the first one would leave nothing to undo.
+        if (!onUpdateUsage || recalculatedFrom.current === entries) return;
+        const { changed } = recalculateUsage(entries, line.key, rates);
+        if (!changed.size) return;
+        recalculatedFrom.current = entries;
+        const replacement = new Map([...changed].map(([today, saved]) => [saved, today]));
+        onUpdateUsage((current) => current.map((entry) => replacement.get(entry) ?? entry));
+        setRecalculated({ text: `${line.model || line.label}: ${money(line.cost)} → ${money(line.recalculatedCost)}`, changed });
+    };
+
+    const handleUndoRecalculate = () => {
+        if (!recalculated || !onUpdateUsage) return;
+        onUpdateUsage((current) => undoRecalculation(current, recalculated.changed));
+        setRecalculated(null);
     };
 
     const handleAddLineItem = () => {
@@ -200,14 +195,17 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                 model: line.model || null,
                 units: line.units,
                 unitLabel: line.unitLabel,
-                unitCost: toDisplayCurrency(line.unitCost),
-                total: toDisplayCurrency(line.cost),
+                unitCost: line.unitCost === null ? null : toDisplayCurrency(line.unitCost),
+                total: line.priced === 0 ? null : toDisplayCurrency(line.cost),
+                unknownPriceCount: line.unknown,
+                approximateCount: line.approximate,
             })),
             extras: extraItems.map((item) => ({ ...item, amount: toDisplayCurrency(Number(item.amount) || 0) })),
             softwareFee: settings.includeSoftwareFee
                 ? { label: settings.softwareLabel, amount: toDisplayCurrency(settings.softwareFee) }
                 : null,
             total: toDisplayCurrency(grandTotal),
+            totalNotes,
             notes: settings.invoiceNotes || '',
         };
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
@@ -220,9 +218,12 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
     };
 
     const handleExportPdf = () => {
+        // These texts come from the project file, which someone else may have written.
+        const escape = (text: unknown) => String(text ?? '').replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
         const html = `
           <html>
             <head>
+              <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
               <title>Project Invoice</title>
               <style>
                 body { font-family: Arial, sans-serif; padding: 24px; color: #111; }
@@ -234,7 +235,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
             </head>
             <body>
               <h1>Project Invoice</h1>
-              <p>Project: ${projectName || 'Untitled Project'}</p>
+              <p>Project: ${escape(projectName || 'Untitled Project')}</p>
               <table>
                 <thead>
                   <tr><th>Item</th><th>Units</th><th>Rate</th><th>Total</th></tr>
@@ -242,25 +243,26 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                 <tbody>
                   ${summary.lines
                 .map((line) => {
-                    const rateLabel = formatCurrency(toDisplayCurrency(line.unitCost), settings.currency);
-                    return `<tr><td>${line.label}</td><td>${line.units.toFixed(2)} ${line.unitLabel}</td><td>${rateLabel}</td><td>${formatCurrency(toDisplayCurrency(line.cost), settings.currency)}</td></tr>`;
+                    return `<tr><td>${escape(line.label)}</td><td>${line.units.toFixed(2)} ${escape(line.unitLabel)}</td><td>${escape(rateText(line))}</td><td>${escape(costText(line))}</td></tr>`;
                 })
                 .join('')}
                   ${extraItems
-                .map((item) => `<tr><td>${item.label}</td><td>-</td><td>-</td><td>${formatCurrency(toDisplayCurrency(Number(item.amount) || 0), settings.currency)}</td></tr>`)
+                .map((item) => `<tr><td>${escape(item.label)}</td><td>-</td><td>-</td><td>${escape(money(Number(item.amount) || 0))}</td></tr>`)
                 .join('')}
                   ${settings.includeSoftwareFee
-                ? `<tr><td>${settings.softwareLabel}</td><td>-</td><td>-</td><td>${formatCurrency(toDisplayCurrency(settings.softwareFee), settings.currency)}</td></tr>`
+                ? `<tr><td>${escape(settings.softwareLabel)}</td><td>-</td><td>-</td><td>${escape(money(settings.softwareFee))}</td></tr>`
                 : ''}
                 </tbody>
               </table>
-              <p class="total">Total: ${formatCurrency(toDisplayCurrency(grandTotal), settings.currency)}</p>
-              ${settings.invoiceNotes ? `<p>${settings.invoiceNotes}</p>` : ''}
+              <p class="total">Total: ${escape(money(grandTotal))}</p>
+              ${totalNotes.map((note) => `<p>${escape(note)}</p>`).join('')}
+              ${settings.invoiceNotes ? `<p>${escape(settings.invoiceNotes)}</p>` : ''}
             </body>
           </html>
         `;
         const popup = window.open('', '_blank');
         if (!popup) return;
+        popup.opener = null; // nothing written there may reach the app
         popup.document.write(html);
         popup.document.close();
         popup.focus();
@@ -366,7 +368,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                     <div className="flex items-center justify-between gap-3">
                         <div>
                             <h2 className="text-xl font-semibold">Project Usage & Costs</h2>
-                            <p className="text-xs text-gray-400">Model-based pricing with editable rates; token-based items may need manual rates.</p>
+                            <p className="text-xs text-gray-400">Each generation keeps the estimate from the day it was made. The provider's invoice has the final amount.</p>
                         </div>
                         <div className="flex items-center gap-2 text-xs text-gray-400">
                             <span>Role: {activeRole}</span>
@@ -415,17 +417,39 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                                             </tr>
                                         )}
                                         {summary.lines.map((line) => (
-                                            <tr key={`${line.provider}-${line.kind}-${line.model || 'fallback'}`} className="border-t border-gray-800">
+                                            <tr key={line.key} className="border-t border-gray-800" title={line.title}>
                                                 <td className="py-2">{line.provider}</td>
                                                 <td className="py-2">{line.model || line.kind}</td>
                                                 <td className="py-2">{line.units.toFixed(2)} {line.unitLabel}</td>
-                                                <td className="py-2">{formatCurrency(toDisplayCurrency(line.unitCost), settings.currency)}</td>
-                                                <td className="py-2 text-right">{formatCurrency(toDisplayCurrency(line.cost), settings.currency)}</td>
+                                                <td className="py-2">{rateText(line)}</td>
+                                                <td className="py-2 text-right">
+                                                    {costText(line)}
+                                                    {canEdit && onUpdateUsage && line.outdated > 0 && (
+                                                        <button
+                                                            type="button"
+                                                            className="ml-2 underline text-gray-400 hover:text-white"
+                                                            onClick={() => handleRecalculate(line)}
+                                                            title={`Replace ${line.outdated === 1 ? '1 saved amount' : `${line.outdated} saved amounts`} with today's rate. This line becomes ${money(line.recalculatedCost)}.`}
+                                                            aria-label={`Recalculate ${line.model || line.label} with today's rate`}
+                                                            data-automation-id="usage-recalculate"
+                                                        >
+                                                            Recalculate
+                                                        </button>
+                                                    )}
+                                                </td>
                                             </tr>
                                         ))}
                                     </tbody>
                                 </table>
                             </div>
+
+                            {recalculated && (
+                                <p className="mt-3 text-xs text-gray-300" role="status" data-automation-id="usage-recalculated">
+                                    Recalculated with today's rate. {recalculated.text}{' '}
+                                    <button type="button" className="underline hover:text-white" onClick={handleUndoRecalculate}>Undo</button>
+                                </p>
+                            )}
+                            {totalNotes.map((note) => <p key={note} className="mt-3 text-xs text-gray-400" data-automation-id="usage-note">{note}</p>)}
 
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-sm text-gray-200" aria-live="polite">
                                 <div>
@@ -570,7 +594,7 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
 
                         <div className="mt-6 app-card p-5">
                             <h3 className="text-sm font-semibold">Model Rates</h3>
-                            <p className="mt-1 text-xs text-gray-400">The providers' list prices, read when the app starts; hover to see the date. A rate you change here is used instead.</p>
+                            <p className="mt-1 text-xs text-gray-400">The providers' list prices, read when the app starts; hover to see the date. A rate you change here is used instead, for new generations; Recalculate applies it to past ones.</p>
                             <div className="mt-3 grid gap-2">
                                 {modelRates.map((rate) => (
                                     <div key={rate.id} className="flex items-center justify-between gap-4 text-xs text-gray-300" title={rateTitle(rate)}>

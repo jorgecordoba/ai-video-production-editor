@@ -3140,3 +3140,20 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 2346: 2342 pass, 0 fail, 4 skipped; `tsc` clean. The new tests of the services fail on the old code.
 - **QA:** Personal - QA, packaged build, Electron under xvfb, no network, fake keys, nothing paid. PASS on pickers, saved choices, refusals without a request, new defaults, effects, the angle button and old projects' rates. Its partial point was fixed afterwards, with a test: `image_gen_set` and `video_gen_set` now give the reason. Two texts too: no generic advice after a refusal, and one name for Qwen Image 2.1. The `https` check of results came after the QA package and has unit tests only. Not tried: a real call to the replacements, Marketing's Generate, the Storyboard model picker.
 - **Known, not changed:** "Generate all shots" and "Film all" say that a model is removed only after the review window is accepted (nothing is sent or paid).
+
+## 2026-12-27: #75, Usage & Cost keeps what each generation cost
+
+- **Saved amount:** each generation saves its estimated price and the day that price was read (`usd`, `priceDate`). A price that changes later no longer changes past spending.
+- **Which price (`src/utils/usagePrice.ts`):** first a rate the user typed, then the provider's price for that very request (size, references, upscale output: `listed`, given by the services), then the model's rate or its provider's average. A typed image rate follows the size, as in the Images window.
+- **Unknown price:** a generation without a rate says "Unknown price" and is left out of the total, with a note. Before, it counted as $0.
+- **Older records:** still at today's rate, marked "approx.", because their amount was never saved.
+- **Recalculate:** a button on a line whose saved amounts differ from today's rate, with Undo for the last one. A price of a given size only changes if the user typed a rate.
+- **Invoice and JSON:** same amounts and notes as the screen. The invoice escapes every text and amount of the project (a currency could carry a script, an older bug) and its window runs no scripts. The Requests report escapes its shots.
+- **Paid files:** a failure while counting, or a video that never reports its length (now 30 s at most), no longer loses a file that is already paid.
+- **Accepted:** Crystal Video in Nodes stays "Unknown price": its frame rate is not known there.
+- **Project files:** opening a project now checks its cost settings (currency, exchange rate, fees, rates, line items) and usage records. Damaged ones are cleaned instead of breaking the screen.
+- **New issues:** #89, settings of the print windows; #90, a damaged change request leaves the app stuck (older problem).
+- **Reviews:** Sol (three rounds), Neon, Security (Claude, `security-review` skill applied by hand to the uncommitted diff) and Security (Alt). No CRITICAL. Every HIGH is fixed; the last fixes (30 s limit for a video's length, stricter cost settings, print windows) have tests or QA checks but no further review round.
+- **Tests:** `npm test` 2370: 2366 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA:** Personal - QA, packaged builds, Electron under xvfb, no network, fake keys, nothing paid. PASS on saved amounts, Recalculate and Undo, invoice, JSON, Requests report, damaged projects, a 4K image, an upscaled frame and a video with a typed rate. On the last package: saved amounts and Recalculate, invoice, JSON, Requests report, damaged records and the 4K image. On the first package only: older records, "Unknown price" and exact prices. Not tried: a real paid run, a price that is slow or fails, and measuring in Nodes.
+- **Known:** Recalculate on an "Unknown price" line uses the provider's average when there is one. The invoice shows the rate's label where the screen shows the model's name.
