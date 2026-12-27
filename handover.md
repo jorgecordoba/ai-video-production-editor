@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done: #93, #94, #95, #96, #98, #99, #100. Next: #101, #125 (Epic 2), then #124 (the last part of Epic 1: it uses the file reader of #99), all before Epic 3.
+Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done: #93, #94, #95, #96, #98, #99, #100, #101, #125. Next: #124 (the last part of Epic 1: it uses the file reader of #99), all before Epic 3.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 

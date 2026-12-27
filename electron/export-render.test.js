@@ -273,9 +273,9 @@ test('speed ramp export is frame-accurate at 24p and keeps ramp audio in sync', 
     let worst = 0;
     for (let k = 0; k < Math.min(outMeans.length, expectedFrames) - 1; k += 1) {
         const shown = sourceFrameOf(outMeans[k]);
-        const expected = speedRamp.clipSourceTimeAt(clip, k / 24) * 24;
+        const expected = speedRamp.stillTimeOf(speedRamp.clipSourceTimeAt(clip, k / 24)) * 24;
         if (process.env.RAMP_DEBUG) console.log(k, shown, expected.toFixed(2));
-        // A player shows the last frame at or before the mapped time: floor, never ahead.
+        // The player shows the last frame at or before that time (stillTimeOf): floor, never ahead.
         assert.ok(shown <= expected + 1e-3 && shown > expected - 1, `frame ${k}: shows ${shown}, mapping says ${expected.toFixed(3)}`);
         worst = Math.max(worst, Math.abs(shown - expected));
     }

@@ -1206,17 +1206,23 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
             if (entry.decodeAlphaWithLibvpx) cmd.inputOptions(['-c:v libvpx-vp9']);
             const durationFilters = [holdAndCut];
             // Speed ramp: source-local T → timeline-local seconds, one knot per output frame.
+            // Source times are counted from the cut, wherever the pictures fall: the one before it can still be on
+            // screen there. They are read a millisecond early, as the player does (stillTimeOf): some files round the
+            // times of their pictures to one, and a picture just after its frame would come a frame late.
+            const local = `PTS-${formatSeconds(sourceIn + 0.001)}/TB`;
             const ptsFilter = rampClip
-                ? `setpts=PTS-STARTPTS,setpts='(${speedRamp.rampSetptsExpression(rampClip, fps, 400)})/TB',`
-                : `setpts=(PTS-STARTPTS)/${formatNumber(speed, 5)},`;
+                ? `setpts=${local},setpts='(${speedRamp.rampSetptsExpression(rampClip, fps, 400)})/TB',`
+                : `setpts=(${local})/${formatNumber(speed, 9)},`;
             complexFilter.push(
-                `[${inputIndex}:v]trim=start=${formatNumber(sourceIn, 5)}:end=${formatNumber(sourceOut, 5)},`
+                // A second before the cut, for the picture on screen there: fps drops the others (#101).
+                // Microseconds first: some files count whole pictures, and the cuts and sums below would round to them.
+                `[${inputIndex}:v]settb=AVTB,trim=start=${formatSeconds(Math.max(0, sourceIn - 1))}:end=${formatSeconds(sourceOut)},`
                 + ptsFilter
-                // Ramps: round=up keeps, per output frame, the last source frame at or before
-                // the mapped time — the frame a player shows at that moment (preview parity).
+                // round=up keeps, per output frame, the last source frame at or before its time:
+                // the frame a player shows at that moment (preview parity).
                 // eof_action=pass: a last source frame shorter than an output frame is kept, so a
                 // clip with one frame left still has a picture to hold.
-                + (rampClip ? `fps=${fps}:round=up:eof_action=pass,` : `fps=${fps}:eof_action=pass,`)
+                + `fps=${fps}:start_time=0:round=up:eof_action=pass,`
                 + `${durationFilters.length > 0 ? `${durationFilters.join(',')},` : ''}`
                 + `${fitFilter}[${currentLabel}]`,
             );

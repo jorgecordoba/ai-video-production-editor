@@ -447,3 +447,14 @@ export function rampAudioChunks(clip: RampClip, chunkSeconds = 0.2): Array<{ sou
   }
   return chunks;
 }
+
+/**
+ * Where to put a video so that it shows the picture of `sourceTime`. A time that falls on the edge between two pictures
+ * is cut down to microseconds by the browser, or was added up from steps, and then shows the one before (#125): a
+ * millisecond later is still the same picture. Never past the end of the clip, where the next picture starts.
+ */
+export const stillTimeOf = (sourceTime: number, fileLength?: number, sourceOut?: number): number => {
+  const inside = sourceTime + 0.001;
+  const time = sourceOut !== undefined && sourceOut > 0.0001 ? Math.min(inside, sourceOut - 0.0001) : inside;
+  return fileLength && fileLength > 0 && Number.isFinite(fileLength) ? Math.min(time, fileLength) : time;
+};

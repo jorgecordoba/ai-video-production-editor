@@ -3246,3 +3246,21 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Sol four rounds, Neon, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt) three rounds. All HIGH and MEDIUM fixed: a small file that could freeze the app, ids like "constructor", doubled or lost sound, tracks that were off and came back on.
 - **Tests:** `npm test` 2461: 2457 pass, 0 fail, 4 skipped; `tsc` clean. Read back by the official library at five rates, the same pictures as the FCPXML and the MP4 (that suite is #101).
 - **QA:** Personal - QA, built app under xvfb, two rounds: export at 24 and 29.97, folder there, import with Replace and Append, a file of the official library, a sound removed there, tracks and clips that are off, a file outside the project, broken files. The last comparison of volumes and file starts came after it and is covered by tests.
+
+## 2026-12-27: #101, the exports checked without DaVinci Resolve
+
+- **One film, every way out:** `tests/fixtures/same-film.mjs` makes three tracks of pictures and three of sounds, with gaps, trims, a still, a clip at 2x, one that covers another and one that is off. Every picture has its number drawn in bars and every sound its own tone, so a render tells where each came from.
+- **`npm run test:handoff`** (about 5 s, no network): at 23.976, 24, 25, 29.97 and 30, FCPXML against Apple's DTD, OTIO with the official library, MP4 picture by picture and beep by beep. Lengths and timecodes against ffprobe; every address whole and of a file that exists, for Linux, Windows, a network share and a container. `npm run test:handoff:tools` prepares the readers once in `.venv-handoff`; everything it brings is checked by hash. A CI job runs both; only the DTD is cached.
+- **It found real faults in the render, fixed here:** at 23.976 and 29.97 a clip at 2x was a picture ahead; a trim could lose its first picture; a cut inside a picture (24 fps file in a 30 fps film) started with the next one. The render now reads each source time as the player does.
+- **Reviews:** Sol five rounds, Neon, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt). They found that a first version of the fix lost a picture in files that count whole frames and on speed ramps, and that the suite did not look at the sound tracks of OTIO: all closed, and the suite was seen to fail with each fault put back.
+- **Not covered:** a real DaVinci Resolve. That is for the test plan of the user.
+
+## 2026-12-27: #125, the player shows what the exports say
+
+- **`tests/e2e/parity.mjs`** (part of `npm run test:e2e`) opens the same film in the built app and walks through it with the arrow key: the 150 pictures on the canvas are those of the FCPXML, the OTIO and the MP4.
+- **Fault found and fixed:** a stopped video often showed the picture before the right one, because the browser cuts times down to microseconds. The player now asks for a time a millisecond inside the picture (`stillTimeOf`), and asks once for each step, also for the steps of a slowed clip that are shorter than a picture.
+- **The timecode** names the picture on screen: with the playhead between two frames it rounded up and named the next one.
+- **At 24 fps:** the player steps at 24 for every project. The other rates are compared between FCPXML, OTIO and MP4.
+- **Reviews:** with those of #101; Sol also found a stopped player that would seek for ever when two clips share a file at different times.
+- **Tests:** `npm test` 2471: 2467 pass, 0 fail, 4 skipped; `tsc` clean; E2E 5/5.
+- **QA (#101 and #125):** Personal - QA: both suites; a real render of the film, 150 of 150 pictures and sound in step; 298 steps and a clip at 0.25x right; no seeking while stopped. The timecode came from its report and is covered by a test.

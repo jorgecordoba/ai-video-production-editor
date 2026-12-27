@@ -46,6 +46,7 @@ jobs:
         run: npm run build
 
       # The built desktop app, without keys or network: open, edit, generate with a made-up provider, save, open again.
+      # Then a film, picture by picture, against what the exports say (#125).
       - name: E2E smoke test
         timeout-minutes: 5
         run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
@@ -54,3 +55,34 @@ jobs:
       - name: Dependency audit (report only)
         continue-on-error: true
         run: npm audit --omit=dev --audit-level=high
+
+  # What other editors would find in our exports, without DaVinci Resolve (#101).
+  handoff:
+    name: Resolve handoff and MP4
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install ffprobe
+        run: command -v ffprobe || (sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg)
+
+      # Only Apple's DTD, whose hash is checked again: a cached program would run without being checked.
+      - uses: actions/cache@v4
+        with:
+          path: .venv-handoff/FCPXMLv1_10.dtd
+          key: fcpxml-dtd-${{ hashFiles('scripts/handoff-tools.mjs') }}
+
+      - name: Prepare the readers
+        run: npm run test:handoff:tools
+
+      - name: FCPXML, OTIO and MP4 of one film
+        run: npm run test:handoff

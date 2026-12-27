@@ -249,6 +249,9 @@ Checks before a release:
 
 ```bash
 npm test
+npm run test:e2e             # the built app, needs a display (npm run build first)
+npm run test:handoff:tools   # once: readers for the next one, needs Python 3.12 or 3.13
+npm run test:handoff         # FCPXML, OTIO and MP4 of one film, needs ffprobe
 npm run check:public-release
 npm run check:public-release:strict
 ```

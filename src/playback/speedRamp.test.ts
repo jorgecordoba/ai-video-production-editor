@@ -13,6 +13,7 @@ import {
   rampAudioChunks,
   rampFrameKnots,
   rampSetptsExpression,
+  stillTimeOf,
   rampSourceAfter,
   rampTimelineSpan,
   rippleTrackAfter,
@@ -180,4 +181,17 @@ test('timeline edit: ripple shifts the same track only, keep leaves neighbours a
   assert.deepEqual(kept.map((c) => [c.id, +c.start.toFixed(3), +c.end.toFixed(3)]), [['a', 0, 4], ['b', 4, 6], ['sfx', 3, 5]]);
   near(kept[0].sourceOut!, 2, 1e-6);
   assert.equal(applySpeedRampToTimeline(clips, 'nope', slow, media), null);
+});
+
+test('a stopped video is put inside its picture, not on the edge with the one before', () => {
+  for (const fps of [23.976, 24, 25, 29.97, 30, 59.94, 60, 120]) {
+    for (let picture = 0; picture < 200; picture += 7) {
+      const asTheBrowserKeepsIt = Math.floor(stillTimeOf(Number((picture / fps).toFixed(6)), 100) * 1e6) / 1e6;
+      assert.equal(Math.floor(asTheBrowserKeepsIt * fps), picture, `picture ${picture} at ${fps}`);
+    }
+  }
+  assert.equal(stillTimeOf(5, 5), 5);
+  near(stillTimeOf(5, NaN), 5.001, 1e-9);
+  assert.ok(stillTimeOf(0.999167, 10, 1) < 1, 'the picture after the cut is not of the clip');
+  assert.ok(stillTimeOf(1, 10, 1) < 1);
 });

@@ -258,3 +258,64 @@ test('export delivery: audio of a clip at the range edge is kept without a pictu
     }, () => {});
     assert.ok(fs.existsSync(out));
 });
+
+// Found by the handoff suite (#101): at 23.976 and 29.97 a clip at twice its speed was a picture ahead, and a trim
+// written with five decimals could lose its first picture. Every picture here has its own light.
+// The last two count their pictures in whole frames (time base 1/30) and in milliseconds.
+for (const [rate, fps, ...clock] of [['24000/1001', 23.976], ['30000/1001', 29.97], ['30', 30], ['30', 30, '-video_track_timescale', '30'], ['24', 24, '-f', 'matroska']]) {
+    test(`export: a trimmed clip at 1x and 2x shows the pictures the player shows (${[fps, ...clock].join(' ')})`, { skip: !hasFfmpeg, timeout: 120000 }, async () => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-cuts-'));
+        fixtures.push(dir);
+        fs.mkdirSync(path.join(dir, 'media'));
+        run(['-f', 'lavfi', '-i', `color=s=160x90:r=${rate},format=yuv420p,geq=lum='20+3*N':cb=128:cr=128`, '-frames:v', '70', '-c:v', 'libx264', '-crf', '8', ...clock, path.join(dir, 'media', 'steps.mp4')]);
+        const [num, den = 1] = rate.split('/').map(Number);
+        const first = clock.includes('30') ? 0 : 14;
+        const t = (frames) => Number(((frames * den) / num).toFixed(6));
+        const clip = (id, start, end, first, speed) => ({ id, mediaId: 'm', trackId: 'v', start: t(start), end: t(end), duration: t(end - start), speed, sourceIn: t(first), sourceOut: t(first + (end - start) * speed), effect: null });
+        const out = await renderTimeline(dir, {
+            mediaItems: [{ id: 'm', name: 'm', type: 'video', url: '', path: 'media/steps.mp4' }], timelineTracks: [{ id: 'v', type: 'video', name: 'V1' }],
+            timelineClips: [clip('one', 0, 25, first, 1), clip('two', 25, 45, 21, 2)],
+        }, { width: 160, height: 90, fps, bitrateKbps: 4000, gpuAcceleration: 'off', videoCodec: 'h264', container: 'mp4', bitDepth: 8, colorProfile: 'rec709', filename: 'steps-out.mp4' }, () => {});
+        const pictures = frameLumas(out).map((luma) => Math.round((luma - 20) / 3));
+        assert.deepEqual(pictures, Array.from({ length: 45 }, (_, frame) => (frame < 25 ? first + frame : 21 + (frame - 25) * 2)));
+    });
+}
+
+test('export: a speed ramp that stays at 1x repeats and loses no picture', { skip: !hasFfmpeg, timeout: 120000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-cuts-'));
+    fixtures.push(dir);
+    fs.mkdirSync(path.join(dir, 'media'));
+    run(['-f', 'lavfi', '-i', "color=s=160x90:r=24,format=yuv420p,geq=lum='20+3*N':cb=128:cr=128", '-frames:v', '60', '-c:v', 'libx264', '-crf', '8', path.join(dir, 'media', 'steps.mp4')]);
+    const out = await renderTimeline(dir, {
+        mediaItems: [{ id: 'm', name: 'm', type: 'video', url: '', path: 'media/steps.mp4' }], timelineTracks: [{ id: 'v', type: 'video', name: 'V1' }],
+        timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v', start: 0, end: 2, duration: 2, speed: 1, sourceIn: 0, sourceOut: 2, effect: null, speedRamp: { points: [{ source: 0, speed: 1 }, { source: 2, speed: 1 }], audio: 'mute', fit: 'keep' } }],
+    }, { width: 160, height: 90, fps: 24, bitrateKbps: 4000, gpuAcceleration: 'off', videoCodec: 'h264', container: 'mp4', bitDepth: 8, colorProfile: 'rec709', filename: 'ramp-out.mp4' }, () => {});
+    assert.deepEqual(frameLumas(out).map((luma) => Math.round((luma - 20) / 3)), Array.from({ length: 48 }, (_, frame) => frame));
+});
+
+test('export: a cut inside a picture starts with that picture, at any rate', { skip: !hasFfmpeg, timeout: 120000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-cuts-'));
+    fixtures.push(dir);
+    fs.mkdirSync(path.join(dir, 'media'));
+    run(['-f', 'lavfi', '-i', "color=s=160x90:r=24,format=yuv420p,geq=lum='20+3*N':cb=128:cr=128", '-frames:v', '60', '-c:v', 'libx264', '-crf', '8', path.join(dir, 'media', 'steps.mp4')]);
+    for (const [name, sourceIn, speed, speedRamp] of [['plain', 1 / 30, 1], ['slow', 1.02, 0.5], ['ramp', 1.02, 1, { points: [{ source: 0, speed: 1 }, { source: 1, speed: 1 }], audio: 'mute', fit: 'keep' }]]) {
+        const out = await renderTimeline(dir, {
+            mediaItems: [{ id: 'm', name: 'm', type: 'video', url: '', path: 'media/steps.mp4' }], timelineTracks: [{ id: 'v', type: 'video', name: 'V1' }],
+            timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v', start: 0, end: 1, duration: 1, speed, sourceIn, sourceOut: sourceIn + speed, effect: null, ...(speedRamp ? { speedRamp } : {}) }],
+        }, { width: 160, height: 90, fps: 30, bitrateKbps: 4000, gpuAcceleration: 'off', videoCodec: 'h264', container: 'mp4', bitDepth: 8, colorProfile: 'rec709', filename: `${name}.mp4` }, () => {});
+        const wanted = Array.from({ length: 30 }, (_, frame) => Math.floor((sourceIn + (frame / 30) * speed + 0.001) * 24));
+        assert.deepEqual(frameLumas(out).map((luma) => Math.round((luma - 20) / 3)), wanted, name);
+    }
+});
+
+test('export: a cut shorter than a picture still shows it, in a file that counts whole pictures', { skip: !hasFfmpeg, timeout: 120000 }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-cuts-'));
+    fixtures.push(dir);
+    fs.mkdirSync(path.join(dir, 'media'));
+    run(['-f', 'lavfi', '-i', "color=s=160x90:r=30,format=yuv420p,geq=lum='20+3*N':cb=128:cr=128", '-frames:v', '60', '-c:v', 'libx264', '-crf', '8', '-video_track_timescale', '30', path.join(dir, 'media', 'steps.mp4')]);
+    const out = await renderTimeline(dir, {
+        mediaItems: [{ id: 'm', name: 'm', type: 'video', url: '', path: 'media/steps.mp4' }], timelineTracks: [{ id: 'v', type: 'video', name: 'V1' }],
+        timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v', start: 0, end: 0.1, duration: 0.1, speed: 0.1, sourceIn: 1, sourceOut: 1.01, effect: null }],
+    }, { width: 160, height: 90, fps: 30, bitrateKbps: 4000, gpuAcceleration: 'off', videoCodec: 'h264', container: 'mp4', bitDepth: 8, colorProfile: 'rec709', filename: 'short.mp4' }, () => {});
+    assert.deepEqual(frameLumas(out).map((luma) => Math.round((luma - 20) / 3)), [30, 30, 30]);
+});
