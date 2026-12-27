@@ -120,7 +120,8 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
             name: 'timeline_marker_list',
             description: `List sequence markers (id, time in seconds, name, color, comment, duration). Colors: ${COLOR_IDS.join(', ')}.`,
             parameters: { type: 'object', properties: {} },
-            handler: (_args, ctx) => ({ fps: TIMELINE_FPS, markers: markersOf(ctx) }),
+            // Only what the app shows: a field of another version could hold hidden instructions (#95).
+            handler: (_args, ctx) => ({ fps: TIMELINE_FPS, markers: markersOf(ctx).map(({ id, time, name, color, comment, duration }) => ({ id, time, name, color, comment, duration })) }),
         },
         {
             name: 'timeline_marker_add',

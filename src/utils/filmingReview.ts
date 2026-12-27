@@ -203,10 +203,12 @@ export const sanitizeTakeRecord = (value: unknown): FilmingTakeRecord | null => 
   if (typeof record.durationSeconds !== 'number' || typeof record.pass !== 'number' || !Array.isArray(record.images)) return null;
   const images = record.images.flatMap((image): FilmingTakeRecord['images'] => {
     if (!image || typeof image !== 'object') return [];
-    const { label, purpose, kind } = image as Record<string, unknown>;
-    return isString(label) && isString(purpose) && (kind === 'start' || kind === 'end' || kind === 'reference' || kind === 'composition') ? [{ label, purpose, kind }] : [];
+    const { label, purpose, kind, ...rest } = image as Record<string, unknown>;
+    return isString(label) && isString(purpose) && (kind === 'start' || kind === 'end' || kind === 'reference' || kind === 'composition') ? [{ ...rest, label, purpose, kind }] : [];
   });
+  const { exactText: _exactText, variant: _variant, audio: _audio, ...rest } = record;
   return {
+    ...rest,
     at: record.at,
     model: record.model,
     modelLabel: record.modelLabel,

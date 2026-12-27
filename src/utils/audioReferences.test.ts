@@ -125,3 +125,8 @@ test('buildReferenceAudioLine: a speaker outside the picture is heard, not lip-s
   assert.doesNotMatch(off, /lip-sync Nolan's mouth/);
   assert.match(buildReferenceAudioLine([clip], (name) => name === 'Nolan'), /lip-sync Nolan's mouth/);
 });
+
+test('a clip from a collaborator cannot name a file of the project (#95)', () => {
+  const [clip] = sanitizeAudioReferences([{ id: 'a', url: 'data:audio/wav;base64,AAAA', label: 'x', source: 'upload', path: 'project.json', fromAnotherVersion: 1 }]) as Array<Record<string, unknown>>;
+  assert.deepEqual(['path' in clip, clip.fromAnotherVersion], [false, 1]);
+});

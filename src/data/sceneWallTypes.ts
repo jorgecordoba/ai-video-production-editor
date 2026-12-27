@@ -600,6 +600,7 @@ export const normalizeSceneWallState = (input: SceneWallState | null | undefined
 
   if (scenes.length === 0) {
     return {
+      ...input,
       ...createDefaultSceneWallState(
         (reels.length || DEFAULT_REEL_COUNT) * DEFAULT_SCENES_PER_REEL,
         reels.length || DEFAULT_REEL_COUNT,
@@ -615,6 +616,7 @@ export const normalizeSceneWallState = (input: SceneWallState | null | undefined
   }
 
   return {
+    ...input,
     enabled: input.enabled !== false,
     reels,
     scenes: scenes.map((scene, index) => {

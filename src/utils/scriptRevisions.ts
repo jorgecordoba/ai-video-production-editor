@@ -11,7 +11,9 @@ export const readScriptRevisions = (value: unknown): ScriptRevision[] => {
     let id = own || `version-${index}`;
     while (ids.has(id)) id = `${id}-${index}`;
     ids.add(id);
+    const { diff: _diff, summary: _summary, ...rest } = raw;
     return [{
+        ...rest,
         id,
         label: typeof raw.label === 'string' && line(raw.label, 80) ? line(raw.label, 80) : `Version ${index + 1}`,
         createdAt: typeof raw.createdAt === 'string' ? line(raw.createdAt, 64) : '',

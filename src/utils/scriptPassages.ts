@@ -1,3 +1,4 @@
+import { unknownFieldsOf } from './unknownFields.ts';
 import type { ReferenceItem, ScriptPassage, ShotPrompt } from '../types';
 import { isSceneHeading } from './directorScenes.ts';
 import { outdatedLineClipsUnticked } from './shotCast.ts';
@@ -85,14 +86,14 @@ export const samePassageList = (a: ScriptPassage[], b: ScriptPassage[]) => a.len
 
 const MAX_PASSAGES = 60;
 const cleanPassage = (text: string, max: number) => text.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').slice(0, max).trim();
-/** Passages from outside (a project file, a collaborator, a saved treatment); undefined when nothing in it can be read. */
-export const readPassages = (value: unknown): ScriptPassage[] | undefined => {
+/** Passages from outside (a project file, a collaborator, a saved treatment); undefined when nothing in it can be read. `keepUnknown`: from the project's own file, which another version may have written (#95). */
+export const readPassages = (value: unknown, keepUnknown = false): ScriptPassage[] | undefined => {
     if (!Array.isArray(value)) return undefined;
     const passages = value.slice(0, MAX_PASSAGES).flatMap((entry) => {
         if (!entry || typeof entry !== 'object' || typeof entry.text !== 'string' || (entry.speaker != null && typeof entry.speaker !== 'string')) return [];
         const text = cleanPassage(entry.text, 4000);
         if (!text) return [];
-        return [passageOf({ text, speaker: entry.speaker == null ? undefined : cleanPassage(entry.speaker, 80), nth: Number.isInteger(entry.nth) && entry.nth > 0 ? entry.nth : undefined })];
+        return [{ ...passageOf({ text, speaker: entry.speaker == null ? undefined : cleanPassage(entry.speaker, 80), nth: Number.isInteger(entry.nth) && entry.nth > 0 ? entry.nth : undefined }), ...(keepUnknown ? unknownFieldsOf(entry, ['text', 'speaker', 'nth']) : {}) }];
     });
     // Nothing readable in it is not the same as an insert.
     return value.length && !passages.length ? undefined : passages;

@@ -3,9 +3,9 @@
  * touched, so a damaged project.json cannot leave half of itself in the project that was open.
  */
 import { openedUsage } from './usagePrice.ts';
-import type { AvatarProfile, CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ReviewData, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
+import type { AvatarProfile, CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
 import type { loadProjectFromFolder } from '../services/projectService.ts';
-import { normalizeReviewData } from '../services/reviewLogic.ts';
+import { openReviewData } from '../services/reviewLogic.ts';
 import { normalizeSceneWallState } from '../data/sceneWallTypes.ts';
 import { normalizeSpeedRamp } from '../playback/speedRamp.ts';
 import { normalizeMarkers } from '../workspaces/edit-pro/markers.ts';
@@ -101,14 +101,15 @@ export type OpenedProjectDefaults = {
 export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedProjectDefaults) => {
   const storyBible = openStoryBible(project.storyBible, defaults.storyBible);
   const collaboration = recordOr(project.collaboration, defaults.collaboration);
-  const review = normalizeReviewData(recordOr(project.reviewData, {} as ReviewData));
-  const reviewData = Object.fromEntries(Object.entries(review).map(([key, list]) => [key, listOf(list as object[])])) as unknown as ReviewData;
+  const reviewData = openReviewData(project.reviewData);
   // Numbers still named by reviews, Scene Wall, Scene Map, Set Design, story bible assets or media provenance
   // count too: a project without lastShotNumber whose last shots were deleted would reissue
   // them, and the new shot would inherit the old one's notes and links (review 5, R5-6).
   const savedHighest = Math.max(
     project.projectHub?.lastShotNumber || 0,
-    highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems, storyBible.extraAssets, storyBible.sceneMap),
+    highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems, storyBible, project.collaboration, project.moduleExtras,
+      // Parts of the app that were removed, and fields of other versions (#95).
+      project.keptFields.project, project.keptFields.projectHub),
   );
   const shotPrompts = normalizeShotPromptList(project.projectHub?.shotPrompts, savedHighest);
   const timelineTracks = openTracks(project.timelineTracks, defaults.tracks);
@@ -116,6 +117,7 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
   const named = [project.name, storyBible.title].find((name) => typeof name === 'string' && name);
   return {
     name: named || 'Untitled Project',
+    keptFields: project.keptFields,
     savedAt: typeof project.savedAt === 'string' && project.savedAt ? project.savedAt : null,
     storyBible,
     collaboration: {

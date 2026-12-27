@@ -122,7 +122,7 @@ export const readFolders = (value: unknown): LibraryFolder[] | undefined => {
     for (const raw of value.slice(0, MAX_FOLDERS)) {
         const id = raw && typeof raw === 'object' && typeof raw.id === 'string' && /^[\w-]{1,64}$/.test(raw.id) ? raw.id : '';
         const name = cleanFolderName((raw as { name?: unknown } | null)?.name);
-        if (id && name && !folders.some((folder) => folder.id === id)) folders.push({ id, name });
+        if (id && name && !folders.some((folder) => folder.id === id)) folders.push({ ...raw, id, name });
     }
     return folders.length ? folders : undefined;
 };

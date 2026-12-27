@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeProject, png } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
@@ -20,6 +20,9 @@ const readProject = (folder) => JSON.parse(readFileSync(join(folder, 'project.js
 const mediaHashes = (folder) => readdirSync(join(folder, 'media'), { recursive: true })
   .map((name) => join(folder, 'media', name)).filter((file) => statSync(file).isFile())
   .map((file) => createHash('sha256').update(readFileSync(file)).digest('hex')).sort();
+/** The fields of the first project that the second does not have, at any depth (#95). */
+const lostFields = (before, after, at = 'project') => (before && typeof before === 'object'
+  ? Object.keys(before).flatMap((key) => (after && typeof after === 'object' && key in after ? lostFields(before[key], after[key], `${at}.${key}`) : [`${at}.${key}`])) : []);
 const automation = (page, id) => page.locator(`[data-automation-id="${id}"]`);
 
 /** Answers Gemini with a picture; `asked` gets each request. */
@@ -32,11 +35,12 @@ const fakeGemini = (page, asked, picture) => page.route(`https://${GEMINI}/**`, 
   });
 });
 
+/** The key does nothing while the save before it is still ending: it is pressed again. */
 const save = async (page, folder) => {
   const before = readProject(folder).savedAt;
-  await page.keyboard.press('Control+s');
   for (let tries = 0; readProject(folder).savedAt === before; tries += 1) {
     assert.ok(tries < 100, 'the project was not saved');
+    if (tries % 10 === 0) await page.keyboard.press('Control+s');
     await page.waitForTimeout(100);
   }
 };
@@ -47,6 +51,9 @@ const AUTOSAVE_OFF = { autosave_settings_v1: JSON.stringify({ enabled: false, mi
 const checks = {
   'open, edit, generate, save and open again': async () => {
     const folder = makeProject('legacy', join(work, 'legacy'));
+    const original = readProject(folder);
+    original.reviewData.changeRequests.push({ id: 'damaged', type: 'environment', targetName: 7, note: 5 });
+    writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
     const before = mediaHashes(folder);
     const picture = png(4242);
     const asked = [];
@@ -72,6 +79,7 @@ const checks = {
 
     const saved = readProject(folder);
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
+    assert.deepEqual(lostFields(original, saved), []);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
     assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');
     const added = createHash('sha256').update(picture).digest('hex');
@@ -82,12 +90,22 @@ const checks = {
       await openProject(second, folder);
       await goToPhase(second.page, 'script');
       assert.equal(await second.page.getByPlaceholder(LOGLINE).inputValue(), 'The storm passes at dawn.');
+      // Looking at a workspace writes its part again: nothing of it may be lost (compared below).
+      await goToWorkspace(second.page, 'edit');
+      await second.page.locator('.tl-clip').first().waitFor();
+      await second.page.waitForTimeout(500);
+      await goToWorkspace(second.page, 'nodes');
+      await second.page.locator('.react-flow__node').first().waitFor();
+      await second.page.waitForTimeout(500); // it writes its graph 300 ms later
+      await save(second.page, folder);
       await save(second.page, folder);
       assert.deepEqual(second.errors, []);
     } finally {
       await second.close();
     }
     assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'saving again writes no media');
+    assert.deepEqual(readProject(folder).nodeGraph.edges, [], 'no connections the project did not have');
+    assert.deepEqual(lostFields(original, readProject(folder)), []);
   },
 
   'moved folder and waiting tasks': async () => {

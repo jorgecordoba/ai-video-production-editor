@@ -1,3 +1,4 @@
+import { unknownFieldsOf } from './unknownFields.ts';
 import { samePassage } from './scriptPassages.ts';
 import type { MediaArchiveOrigin, MediaItem, ReferenceItem, ShotPrompt } from '../types';
 import { screenOrder } from './shotOrder.ts';
@@ -506,6 +507,7 @@ export const readArchiveOrigin = (value: unknown): MediaArchiveOrigin | undefine
     if (typeof reason !== 'string' || typeof slot !== 'string') return undefined;
     if (!Object.hasOwn(REASON_NAME, reason) || !Object.hasOwn(SLOT_NAME, slot) || !Number.isFinite(raw.shot)) return undefined;
     return {
+        ...unknownFieldsOf(raw, ['at', 'reason', 'shot', 'label', 'sceneNumber', 'scene', 'sceneId', 'slot', 'alreadyInLibrary']),
         at: new Date(typeof raw.at === 'string' ? Date.parse(raw.at.slice(0, 64)) || 0 : 0).toISOString(),
         reason: reason as MediaArchiveOrigin['reason'],
         shot: raw.shot as number,

@@ -2,6 +2,7 @@
  * Reference audio clips for Runway video models (#58): voice samples, dialogue or sound the video
  * should follow. Shared by Create → Video and Project Hub → Filming. Pure, except readAudioDuration.
  */
+import { unknownFieldsOf } from './unknownFields.ts';
 import { runwayAudioProblem, runwayUsesReferenceAudio, RUNWAY_VIDEO_SPECS, type RunwayAudioInput, type RunwayImageMode, type RunwayVideoModel } from '../services/runwayVideoRequest.ts';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoOptions.ts';
 import { isPublicHttpsUrl } from './publicUrl.ts';
@@ -173,6 +174,7 @@ export const sanitizeAudioReferences = (value: unknown, allowedUrl?: (url: strin
     if (allowedUrl && !allowedUrl(clip.url)) return [];
     const source = clip.source === 'library' || clip.source === 'voiceover' || clip.source === 'voice' ? clip.source : 'upload';
     return [{
+      ...unknownFieldsOf(clip, ['id', 'url', 'path', 'label', 'durationSecs', 'source', 'character', 'voiceKey', 'line', 'enabled']),
       id: clip.id.slice(0, 100),
       url: clip.url,
       label: typeof clip.label === 'string' ? cleanAudioLabel(clip.label) : 'Audio',

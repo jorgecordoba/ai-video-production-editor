@@ -13,7 +13,8 @@ const GROUPS = new Set(['storyBible', 'projectHub', 'reviewData', 'setDesign', '
 
 /** Takes the empty entries out of the lists of a project.json and of the lists one level down, and what is not a group where one goes. */
 export const dropEmptyEntries = <T extends object>(project: T): T => {
-  const clean = (value: unknown) => (Array.isArray(value) && value.some((entry) => entry === null) ? value.filter((entry) => entry !== null) : value);
+  // A list of texts or numbers is not one the app reads by record: a hole there keeps the place of the others (#95).
+  const clean = (value: unknown) => (Array.isArray(value) && value.some((entry) => entry === null) && value.every((entry) => entry === null || typeof entry === 'object') ? value.filter((entry) => entry !== null) : value);
   return Object.fromEntries(Object.entries(project).map(([key, value]) => {
     if (KEPT_AS_SAVED.has(key)) return [key, value];
     if (GROUPS.has(key) && !isRecord(value)) return [key, undefined];

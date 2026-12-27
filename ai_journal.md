@@ -3184,3 +3184,16 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** `npm test` 2378: 2374 pass, 0 fail, 4 skipped; `tsc` clean. The smoke test fails on the old code because of the font and the photo.
 - **QA:** Personal - QA, built app under xvfb: PASS on both test commands, no outside request, the guard, and the four projects; its one FAIL was the white heading, fixed afterwards and looked at again.
 - **Known:** ffmpeg is only checked for addresses in its arguments; a worker thread with its own environment, a script the test writes, or `cmd` on Windows could still get around the block; in the E2E the programs the app starts are not watched (the home and `PATH` are empty). The public web pages (`portal.html`, landing pages) still load Google Fonts; they are not part of the desktop app's start.
+
+## 2026-12-27: #95, a project keeps the fields this version does not know
+
+- **Problem:** saving rebuilt `project.json` from a fixed list. A test that puts an unknown field in every record of a full project found 24 places that lost it.
+- **Now:** unknown fields stay at every level through open, save, Save As and open again. The top level and `projectHub` go through `keptFields` (`src/utils/unknownFields.ts`); the readers of nested records keep the rest. A part of the app that is removed takes its field out of `PROJECT_FIELDS` in `projectService.ts` (the types ask for it) and its data stays in the project.
+- **Shot numbers:** the highest number is also looked for in kept fields, the whole story bible, collaboration and module data, so a number that a removed part names is not used again.
+- **Save As:** also copies the files that only Set Design or a kept field names. Set Design saved the full address of its models, which broke when the folder moved; it is a path of the project now.
+- **#90:** damaged change requests, feedback, comments and tasks are read as text or 0 and stay; the project opens. Also when they come from a collaborator.
+- **On purpose:** Save As does not take the cloud link of the original, unknown parts of it included. A take that waits to be read again keeps only its address and place.
+- **Reviews:** Sol, Neon, Security (Claude, `security-review` applied by hand to the uncommitted diff) and Security (Alt). No CRITICAL. HIGH fixed: files left behind by Save As, a collaborator's audio clip that could name a file of the project, numbers inside known records, holes in unknown lists.
+- **Found by the QA:** visiting Nodes lost the unknown data of its nodes and gave a graph without connections those of the example (`savedNodeGraph.ts`); the wave of a silent or very short sound was drawn with `NaN` (`waveformPeaks.ts`, older than this change). Both fixed.
+- **Tests:** 9 new in `unknownFields.test.ts` and `waveformPeaks.test.ts`, and more in `sceneIdentity` and `audioReferences`; `npm test` 2389: 2385 pass, 0 fail, 4 skipped; `tsc` clean. The smoke test compares every field of the project after editing, looking at Edit and Nodes, and saving three times.
+- **QA:** Personal - QA, built app under xvfb, two rounds: no field lost at any depth after visiting 12 workspaces, media unchanged, and a copy made with Save As opens without the original folder. The `NaN` was fixed after its second round; the smoke test covers it. Set Design cannot be looked at there (no WebGL).

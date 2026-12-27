@@ -113,8 +113,9 @@ import ImportWorkspace from './workspaces/ImportWorkspace';
 import EditWorkspace from './workspaces/EditWorkspace';
 import { normalizeMarkers, type SequenceMarker } from './workspaces/edit-pro/markers';
 import { mediaAddressesIn } from './mcp/storedFiles';
+import { NO_KEPT_FIELDS, type KeptProjectFields } from './utils/unknownFields';
 import { createOpenRequests, normalizeCostSettings, normalizeShotPromptList, prepareOpenedProject } from './utils/openedProject';
-import { normalizeReviewData } from './services/reviewLogic';
+import { openReviewData } from './services/reviewLogic';
 import { collectStudioTools, subscribeStudioToolModules, type StudioState, type StudioToolContext } from './mcp/toolModules';
 import type { AnalysisExtra } from './mcp/projectExtras';
 
@@ -1156,6 +1157,8 @@ function App() {
     const [previsState, setPrevisState] = useState<PrevisState | null>(null);
     const [sceneWallState, setSceneWallState] = useState<SceneWallState | null>(null);
     const [worldGenState, setWorldGenState] = useState<WorldGenerationState | null>(null);
+    /** What the open project has that this version does not know; every save writes it back (#95). */
+    const [keptFields, setKeptFields] = useState<KeptProjectFields>(NO_KEPT_FIELDS);
     const [analysisVideoFile, setAnalysisVideoFile] = useState<File | null>(null);
     const [analysisVideoUrl, setAnalysisVideoUrl] = useState<string | null>(null);
     const [analysisScriptText, setAnalysisScriptText] = useState('');
@@ -2489,7 +2492,7 @@ function App() {
             }
             keepOutsideFiles([nextShots, next], latestSaveStateRef.current);
             resetShotPrompts(keepSceneLinks(liveShotsRef.current, nextShots));
-            setReviewData(normalizeReviewData(next.reviewData));
+            setReviewData((prev) => ({ ...prev, ...openReviewData(next.reviewData) })) /* what only this project knows stays (#95) */;
             resetTimelineClips(next.timelineClips);
             setTimelineTracks(next.timelineTracks.length > 0 ? next.timelineTracks : INITIAL_TRACKS);
             setSelectedClipId(next.selectedClipId || null);
@@ -3396,6 +3399,7 @@ function App() {
             setPrevisState(opened.previs);
             setSceneWallState(opened.sceneWall);
             setWorldGenState(opened.worldGen);
+            setKeptFields(opened.keptFields);
             setVideoGenSeed(null);
             setLastAgentApplyBatch(null);
             setSelectedClipId(null);
@@ -3471,6 +3475,7 @@ function App() {
             setPrevisState(null);
             setSceneWallState(null);
             setWorldGenState(null);
+            setKeptFields(NO_KEPT_FIELDS);
             setVideoGenSeed(null);
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
@@ -3970,6 +3975,7 @@ function App() {
         previs: previsState,
         sceneWall: sceneWallState,
         worldGen: worldGenState,
+        keptFields,
         reviewData,
         namingTemplates,
         usageLedger,
@@ -4227,6 +4233,7 @@ function App() {
         setPrevisState(null);
         setSceneWallState(null);
         setWorldGenState(null);
+        setKeptFields(NO_KEPT_FIELDS);
         setVideoGenSeed(null);
         setPendingTakeCount(0);
         setRetryTakeCount(0);

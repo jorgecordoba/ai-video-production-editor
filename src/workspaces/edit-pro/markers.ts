@@ -151,6 +151,7 @@ export function normalizeMarkers(raw: unknown): SequenceMarker[] {
         if (seen.has(id)) id = createMarkerId();
         seen.add(id);
         out.push({
+            ...value,
             id,
             time,
             name: typeof value.name === 'string' ? value.name.slice(0, 200) : '',

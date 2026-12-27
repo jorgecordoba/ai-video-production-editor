@@ -1,4 +1,5 @@
 import { MAX_RETURNED_PIXELS, UPSCALERS, maxScaleFor, upscaledOutput } from '../utils/upscaleRequest';
+import { graphToShow, savedGraphEdge, savedGraphNode } from '../utils/savedNodeGraph';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
@@ -1337,8 +1338,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
   }, [buildNodeData, handleNodeDataChange]);
 
   useEffect(() => {
-    const graphNodes = nodeGraph?.nodes?.length ? nodeGraph.nodes : initialNodes;
-    const graphEdges = nodeGraph?.edges?.length ? nodeGraph.edges : initialEdges;
+    const { nodes: graphNodes, edges: graphEdges } = graphToShow(nodeGraph, { nodes: initialNodes as NodeGraphState['nodes'], edges: initialEdges as NodeGraphState['edges'] });
     const graphViewport = nodeGraph?.viewport;
     const serialized = JSON.stringify({ nodes: graphNodes, edges: graphEdges, viewport: graphViewport });
     if (serialized === lastEmittedGraphRef.current) return;
@@ -1370,30 +1370,8 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
 
   const buildGraphState = useCallback((currentNodes: Node<NodeData>[], currentEdges: Edge[], nextViewport: NodeGraphViewport) => {
     return {
-      nodes: currentNodes.map((node) => {
-        const { previewUrl, previewType, ...params } = node.data.params || {};
-        return {
-          id: node.id,
-          type: node.type,
-          position: node.position,
-          data: {
-            label: node.data.label,
-            value: node.data.value,
-            selected: node.data.selected,
-            options: node.data.options,
-            params,
-          },
-        };
-      }),
-      edges: currentEdges.map((edge) => ({
-        id: edge.id,
-        source: edge.source,
-        target: edge.target,
-        sourceHandle: edge.sourceHandle,
-        targetHandle: edge.targetHandle,
-        animated: edge.animated,
-        type: edge.type,
-      })),
+      nodes: currentNodes.map(savedGraphNode),
+      edges: currentEdges.map(savedGraphEdge),
       viewport: nextViewport,
     } as NodeGraphState;
   }, []);

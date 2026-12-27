@@ -327,3 +327,9 @@ test('review #44: shots an agent writes together with a new scene do not join th
     const { records: now, follow } = syncScenesWithScript(records, splitScriptIntoScenes(text), written, makeId);
     assert.deepEqual(follow(written).map((s) => [s.sceneNumber, (s as S).sceneId]), [[1, now[0].id]]);
 });
+
+test('what another version wrote in a scene follows it when the script changes, also when it is removed (#95)', () => {
+    const records = start().map((record) => ({ ...record, mood: `of ${record.id}` }));
+    const moods = (list: ScriptSceneRecord[]) => list.map((record) => (record as { mood?: string }).mood).sort();
+    assert.deepEqual(moods(run(records, script(PIER, KITCHEN))), ['of s1', 'of s2', 'of s3']);
+});

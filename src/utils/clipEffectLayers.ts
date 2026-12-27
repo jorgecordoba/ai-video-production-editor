@@ -11,6 +11,7 @@ export const normalizeEffectLayer = (layer: Partial<ClipEffectLayer> & Pick<Clip
   const intensity = clamp(Number(layer.intensity ?? 100), 0, 100);
   const rawId = typeof layer.id === 'string' ? layer.id.trim() : '';
   return {
+    ...layer,
     id: rawId || `fx-${layer.effect}-${fallbackIndex + 1}`,
     effect: layer.effect,
     intensity,

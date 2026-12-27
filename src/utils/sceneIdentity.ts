@@ -1,3 +1,4 @@
+import { unknownFieldsOf } from './unknownFields.ts';
 import type { ScriptSceneRecord, ShotPrompt } from '../types';
 import { isSceneHeading, type ScriptSceneBlock } from './directorScenes.ts';
 import { relabelScenes } from './shotEditing.ts';
@@ -9,6 +10,9 @@ import { relabelScenes } from './shotEditing.ts';
  */
 
 type SceneShot = Pick<ShotPrompt, 'shot' | 'sceneNumber' | 'sceneShotNumber' | 'shotLabel' | 'sceneSlugline' | 'sceneId' | 'multiFrameShotNumbers'>;
+
+/** What another version wrote in a scene's record follows the scene (#95). */
+const otherFields = (record?: ScriptSceneRecord) => unknownFieldsOf(record, ['id', 'number', 'slugline', 'text', 'mergedInto', 'lastNumber']);
 
 const flat = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 /** A slugline for comparing: case, punctuation and scene numbers in front do not count. */
@@ -112,7 +116,7 @@ export const reconcileScenes = (
         }
     }
 
-    const next: ScriptSceneRecord[] = blocks.map((block, index) => ({ id: matched.get(index)?.id || makeId(), number: block.sceneNumber, slugline: block.slugline, text: block.text }));
+    const next: ScriptSceneRecord[] = blocks.map((block, index) => ({ ...otherFields(matched.get(index)), id: matched.get(index)?.id || makeId(), number: block.sceneNumber, slugline: block.slugline, text: block.text }));
     const bodies = next.map((record) => ({ id: record.id, body: ` ${bodyOf(record.text)} ` }));
     const before = new Map(records.map((record) => [record.id, ` ${bodyOf(record.text)} `]));
     let spare = 0;
@@ -127,7 +131,7 @@ export const reconcileScenes = (
         // Once merged, editing the text there does not undo it.
         const holder = body.length >= 20 ? bodies.find((entry) => entry.id === record.mergedInto && stillIn(entry.body)) || bodies.find((entry) => entry.body.includes(` ${body} `)
             && (entry.id === record.mergedInto || !before.get(entry.id)?.includes(` ${body} `))) : undefined;
-        next.push({ id: record.id, number: null, slugline: record.slugline, text: record.text, lastNumber: record.number ?? record.lastNumber, ...(holder ? { mergedInto: holder.id } : {}) });
+        next.push({ ...otherFields(record), id: record.id, number: null, slugline: record.slugline, text: record.text, lastNumber: record.number ?? record.lastNumber, ...(holder ? { mergedInto: holder.id } : {}) });
     }
     return sameRecords(records, next) ? records : next;
 };
@@ -366,12 +370,12 @@ export const readSceneRecords = (value: unknown): ScriptSceneRecord[] | undefine
     const numbers = new Set<number>();
     return value.slice(0, MAX_RECORDS).flatMap((raw): ScriptSceneRecord[] => {
         if (!raw || typeof raw !== 'object') return [];
-        const { id, number, slugline, text, mergedInto, lastNumber } = raw as Record<string, unknown>;
+        const { id, number, slugline, text, mergedInto, lastNumber, ...rest } = raw as Record<string, unknown>;
         if (typeof id !== 'string' || !id || ids.has(id) || typeof slugline !== 'string' || typeof text !== 'string') return [];
         ids.add(id);
         const usable = typeof number === 'number' && Number.isInteger(number) && number > 0 && !numbers.has(number);
         if (usable) numbers.add(number);
-        return [{ id: id.slice(0, 128), number: usable ? number : null, slugline: slugline.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').slice(0, 200), text: text.slice(0, 200_000), ...(typeof mergedInto === 'string' ? { mergedInto } : {}), ...(Number.isInteger(lastNumber) ? { lastNumber: lastNumber as number } : {}) }];
+        return [{ ...rest, id: id.slice(0, 128), number: usable ? number : null, slugline: slugline.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ').slice(0, 200), text: text.slice(0, 200_000), ...(typeof mergedInto === 'string' ? { mergedInto } : {}), ...(Number.isInteger(lastNumber) ? { lastNumber: lastNumber as number } : {}) }];
     });
 };
 

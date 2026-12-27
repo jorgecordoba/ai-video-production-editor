@@ -12,6 +12,7 @@ import type {
   ShotPrompt,
   ShotTask,
 } from '../types';
+import { isRecord, listOf } from '../utils/savedLists.ts';
 
 export const DEFAULT_FEEDBACK_SCORE = 7;
 
@@ -26,6 +27,7 @@ export const clampScore = (value: number) => Math.min(10, Math.max(1, Math.round
 const normalize = (value: string) => value.trim().toLowerCase();
 
 export const normalizeReviewData = (value?: Partial<ReviewData> | null): ReviewData => ({
+  ...(isRecord(value) ? value : {}),
   reviewSets: value?.reviewSets ?? [],
   variants: value?.variants ?? [],
   comments: value?.comments ?? [],
@@ -36,6 +38,22 @@ export const normalizeReviewData = (value?: Partial<ReviewData> | null): ReviewD
   shotTasks: value?.shotTasks ?? [],
   shotAnnotations: value?.shotAnnotations ?? [],
 });
+
+const textOf = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+
+/** The review of a project file (#90): every page trims and compares these texts, so a damaged one is read as empty. The entry stays. */
+export const openReviewData = (value?: Partial<ReviewData> | null): ReviewData => {
+  const review = normalizeReviewData(isRecord(value) ? value : {});
+  for (const key of Object.keys(normalizeReviewData()) as Array<keyof ReviewData>) (review as Record<string, unknown>)[key] = listOf(review[key] as object[]);
+  review.changeRequests = review.changeRequests?.map((entry, index) => ({ ...entry, id: textOf(entry.id) || `request-${index}`, type: textOf(entry.type) as ChangeRequest['type'], action: textOf(entry.action) as ChangeRequest['action'], targetName: textOf(entry.targetName), note: textOf(entry.note) }));
+  review.directorFeedback = review.directorFeedback?.map((entry) => ({ ...entry, targetId: textOf(entry.targetId), note: textOf(entry.note) }));
+  review.comments = review.comments.map((entry) => ({ ...entry, body: textOf(entry.body) }));
+  review.tasks = review.tasks.map((entry) => ({ ...entry, title: textOf(entry.title) }));
+  const numberOf = (value: unknown) => (Number.isFinite(value) ? value as number : 0);
+  review.shotTasks = review.shotTasks?.map((entry) => ({ ...entry, status: textOf(entry.status) as ShotTask['status'], shotNumber: numberOf(entry.shotNumber) }));
+  review.shotAnnotations = review.shotAnnotations?.map((entry) => ({ ...entry, assetLabel: textOf(entry.assetLabel), shotNumber: numberOf(entry.shotNumber) }));
+  return review;
+};
 
 export function requestMatchesShot(request: Pick<ChangeRequest, 'type' | 'targetName'>, shot: ShotPrompt): boolean {
   const target = normalize(request.targetName);

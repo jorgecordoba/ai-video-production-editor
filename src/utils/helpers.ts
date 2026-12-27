@@ -1,3 +1,4 @@
+import { waveformPeaks } from './waveformPeaks.ts';
 
 export const fileToBase64 = (file: File): Promise<string> => {
   return new Promise((resolve, reject) => {
@@ -101,20 +102,7 @@ export const generateWaveformData = async (audioUrl: string): Promise<number[]> 
     const rawData = audioBuffer.getChannelData(0); // Get data from the first channel
     // ~10 points per second (200–6000) so long songs still show their structure.
     const samples = Math.max(200, Math.min(6000, Math.round(audioBuffer.duration * 10)));
-    const blockSize = Math.floor(rawData.length / samples);
-    const filteredData = [];
-    for (let i = 0; i < samples; i++) {
-      const blockStart = blockSize * i;
-      let sum = 0;
-      for (let j = 0; j < blockSize; j++) {
-        sum += Math.abs(rawData[blockStart + j]);
-      }
-      filteredData.push(sum / blockSize);
-    }
-
-    // Normalize the data
-    const multiplier = Math.pow(Math.max(...filteredData), -1);
-    return filteredData.map(n => n * multiplier);
+    return waveformPeaks(rawData, samples);
   } catch (e) {
     console.error("Error generating waveform data:", e);
     return []; // Return empty array on error

@@ -141,10 +141,13 @@ const legacy = () => {
     {
       id: 'c2', mediaId: 'm-still', trackId: 'v5', start: 2, end: 5, duration: 3, speed: 1.5, effect: 'blur',
       effects: [{ id: 'fx1', effect: 'blur', enabled: true, intensity: 0.5 }],
-      speedRamp: { points: [{ time: 0, speed: 1 }, { time: 2, speed: 2 }] },
+      speedRamp: { points: [{ source: 0, speed: 1 }, { source: 2, speed: 2 }], ease: 'smooth', audio: 'mute', fit: 'keep' },
       filters: { brightness: 1.1, contrast: 1, saturate: 0.8, hueRotate: 0, grain: 0.2, halation: 0, bloom: 0, vignette: 0.1, lut: 'kodak-2383' },
       fxStack: { nodes: [{ id: 'n1', effectId: 'film-grain', params: { amount: 0.4 } }] },
-      keyframes: { opacity: [{ time: 0, value: 0 }, { time: 1, value: 1 }] },
+      keyframes: [
+        { id: 'k1', time: 0, value: 0, property: 'opacity', easing: 'linear' },
+        { id: 'k2', time: 1, value: 1, property: 'opacity', easing: 'ease-in' },
+      ],
       futureClipField: 'kept',
     },
     { id: 'c3', mediaId: 'm-tone', trackId: 'a4', start: 0, end: 2, duration: 2, speed: 1, volume: 0.6, effect: null },

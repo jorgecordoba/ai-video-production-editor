@@ -67,7 +67,7 @@ export function normalizeSpeedRamp(raw: unknown): SpeedRamp | null {
   if (!raw || typeof raw !== 'object') return null;
   const input = raw as Partial<SpeedRamp>;
   const points = (Array.isArray(input.points) ? input.points : [])
-    .map((point) => ({ source: finite(point?.source, NaN), speed: clampRampSpeed(finite(point?.speed, 1)) }))
+    .map((point) => ({ ...point, source: finite(point?.source, NaN), speed: clampRampSpeed(finite(point?.speed, 1)) }))
     .filter((point) => Number.isFinite(point.source) && point.source >= 0)
     .sort((a, b) => a.source - b.source);
   const deduped: SpeedRampPoint[] = [];
@@ -77,7 +77,9 @@ export function normalizeSpeedRamp(raw: unknown): SpeedRamp | null {
     else deduped.push(point);
   });
   if (deduped.length === 0) return null;
+  const { preset: _preset, ...rest } = input; // fields of another version stay (#95)
   return {
+    ...rest,
     points: deduped,
     ease: input.ease === 'linear' ? 'linear' : 'smooth',
     audio: input.audio === 'pitch' ? 'pitch' : 'mute',

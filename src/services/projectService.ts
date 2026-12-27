@@ -3,6 +3,7 @@ import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
 import { dropEmptyEntries, listOf } from '../utils/savedLists.ts';
+import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
@@ -47,6 +48,8 @@ import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSa
 import { joinProjectFolder, newProjectFile, newProjectFolderProblem, projectFolderName } from '../utils/projectGate.ts';
 
 type ProjectSnapshot = {
+  /** What the project had that this version does not know: written back as it was (#95). */
+  keptFields?: KeptProjectFields;
   storyBible: StoryBible;
   collaboration?: ProjectCollaboration;
   sync?: ProjectSyncConfig;
@@ -196,6 +199,14 @@ type ProjectFile = {
   worldGen?: WorldGenerationState | null;
 };
 
+/** Every field a save writes. The others of a project.json are kept as they are (#95): a part of the app that is removed takes its field out of here and out of ProjectFile. */
+const PROJECT_FIELDS = Object.keys({
+  version: true, name: true, savedAt: true, storyBible: true, collaboration: true, sync: true, references: true, avatars: true, mediaItems: true,
+  timelineClips: true, timelineTracks: true, sequenceMarkers: true, moduleExtras: true, waveformCache: true, projectHub: true, reviewData: true, namingTemplates: true,
+  usageLedger: true, costSettings: true, videoRunwayPendingTasks: true, nodeGraph: true, designCanvas: true, setDesign: true, sceneMap: true, previs: true, sceneWall: true, worldGen: true,
+} satisfies Record<keyof ProjectFile, true>);
+const PROJECT_HUB_FIELDS = Object.keys({ shotPrompts: true, lastShotNumber: true } satisfies Record<keyof ProjectHubRecord, true>);
+
 type ProjectLoadResult = {
   name: string;
   savedAt?: string;
@@ -272,8 +283,9 @@ const MIME_EXTENSION: Record<string, string> = {
   'audio/webm': 'webm',
 };
 
-const sanitizeName = (value: string) => {
-  return value
+/** A damaged entry may have no name: it must not stop the save. */
+const sanitizeName = (value?: string | null) => {
+  return String(value ?? '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
@@ -1092,6 +1104,7 @@ export const saveProjectToFolder = async (
   });
   const projectHub: ProjectHubRecord | undefined = snapshot.projectHub
     ? {
+      ...snapshot.keptFields?.projectHub,
       shotPrompts: [],
       lastShotNumber: Math.max(snapshot.projectHub.lastShotNumber || 0, ...snapshot.projectHub.shotPrompts.map((shot) => shot.shot || 0), 0) || undefined,
     }
@@ -1517,7 +1530,7 @@ export const saveProjectToFolder = async (
           version: i + 1,
         });
       });
-      moodboard.push({ id: entry.id || `mood-${i + 1}`, url: path });
+      moodboard.push({ ...entry, id: entry.id || `mood-${i + 1}`, url: path });
     }
   }
 
@@ -1551,7 +1564,7 @@ export const saveProjectToFolder = async (
       savedItems.push({ ...item, url: path });
     }
     categorizedMoodboard = {
-      categories: catMoodboard.categories,
+      ...catMoodboard,
       items: savedItems,
     };
   }
@@ -1996,6 +2009,7 @@ export const saveProjectToFolder = async (
   })();
 
   const projectFile: ProjectFile = {
+    ...snapshot.keptFields?.project,
     version: 2,
     name: projectName,
     savedAt,
@@ -2018,12 +2032,32 @@ export const saveProjectToFolder = async (
     videoRunwayPendingTasks: snapshot.videoRunwayPendingTasks?.length ? snapshot.videoRunwayPendingTasks : undefined,
     nodeGraph: snapshot.nodeGraph,
     designCanvas: snapshot.designCanvas,
-    setDesign: snapshot.setDesign,
+    // Its models are read by path again when the folder has moved.
+    setDesign: snapshot.setDesign && { ...snapshot.setDesign, assets: listOf(snapshot.setDesign.assets).map((asset) => ({ ...asset, url: (typeof asset.url === 'string' && (projectRelativePath(asset.url, takeFolderUrl) ?? projectRelativePath(asset.url, openFolderUrl))) || asset.url })) },
     sceneMap: snapshot.sceneMap,
     previs: snapshot.previs,
     sceneWall: snapshot.sceneWall,
     worldGen: snapshot.worldGen,
   };
+
+  // Save As: files that only a removed part of the app, an unknown field or Set Design names go to the copy too (#95).
+  if (openFolderUrl && openFolderUrl !== takeFolderUrl && api.statProjectPath) {
+    const named = new Set<string>();
+    const visit = (value: unknown): void => {
+      if (typeof value === 'string') { if (/^media\//.test(value) && isProjectRelativePath(value) && !/\.json[. ]*$/i.test(value)) named.add(value); } else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+    };
+    visit([snapshot.keptFields, projectFile.setDesign]);
+    for (const { relativePath } of assets) named.delete(relativePath);
+    for (const relativePath of named) {
+      const url = `${openFolderUrl.replace(/\/+$/, '')}/${relativePath.split('/').map(encodeURIComponent).join('/')}`;
+      try {
+        if ((await api.statProjectPath({ folderPath: resolvedSaveFolder, relativePath }))?.exists) continue;
+        assets.push({ relativePath, data: (await fetchAsset(url, api, { budget })).buffer });
+      } catch (error) {
+        unreadableAssets.push({ url, reason: error instanceof Error ? error.message : String(error) });
+      }
+    }
+  }
 
   // A missing file on a drive that is not connected is not lost: plugging the drive back in brings
   // it back. The dialog's default was "Remove these takes and save" for it (review 6, L5).
@@ -2325,7 +2359,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       })),
       categorizedMoodboard: project.storyBible.categorizedMoodboard
         ? {
-          categories: project.storyBible.categorizedMoodboard.categories,
+          ...project.storyBible.categorizedMoodboard,
           items: (project.storyBible.categorizedMoodboard.items || []).map((item) => ({
             ...item,
             url: item.url ? resolveAssetUrl(item.url) ?? '' : item.url,
@@ -2348,7 +2382,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const setDesign = project.setDesign
     ? {
       ...project.setDesign,
-      assets: (project.setDesign.assets || []).map((asset) => {
+      assets: listOf(project.setDesign.assets).map((asset) => {
         const mediaMatch = asset.mediaId ? mediaById.get(asset.mediaId) : null;
         if (mediaMatch?.url) {
           return { ...asset, url: mediaMatch.url };
@@ -2401,6 +2435,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
   const opened = {
     ...project,
+    keptFields: { project: unknownFieldsOf(loaded, PROJECT_FIELDS), projectHub: unknownFieldsOf(loaded.projectHub, PROJECT_HUB_FIELDS) } satisfies KeptProjectFields,
     videoRunwayPendingTasks: withJournal.videoTasks,
     /** Runway tasks found only in the task journal (accepted after the last save). */
     journalTaskCount: withJournal.added,

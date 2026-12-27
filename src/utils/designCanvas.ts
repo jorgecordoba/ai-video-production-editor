@@ -227,6 +227,7 @@ export const normalizeDesignState = (value?: Partial<DesignCanvasState> | null):
   const preset = normalizeDesignPreset(value.preset);
   const resolved = resolveDesignPreset(preset);
   return {
+    ...value,
     id: typeof value.id === 'string' && value.id ? value.id : makeId('design'),
     name: typeof value.name === 'string' && value.name ? value.name : `${preset} Design`,
     preset,
