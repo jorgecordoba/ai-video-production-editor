@@ -69,7 +69,7 @@ test('autosave is not scheduled again when nothing changed since the last save (
   // Both kinds of save record what they wrote; a failed autosave and another project forget it.
   assert.equal(app.match(/lastSavedStateRef\.current = \{ \.\.\.stateAtStart,/g)?.length, 2);
   assert.match(app, /lastSavedStateRef\.current = null; \/\/ tried again/);
-  assert.match(app, /const startProjectSession = \(\) => \{\s+lastSavedStateRef\.current = null;/);
+  assert.match(app, /const startProjectSession = \([^)]*\) => \{[^}]*?\n\s+lastSavedStateRef\.current = null;/);
   // The timer runs the current autosave (auto-sync may be off by then), and takes left pending are tried again.
   assert.match(app, /window\.setTimeout\(\(\) => \{ void runAutoSaveRef\.current\(\); \}, autosaveSettings\.debounceMs\)/);
   assert.match(app, /setResaveRequest\(\(value\) => value \+ 1\);\s+\}, PENDING_TAKES_RETRY_MS\)/);

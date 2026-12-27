@@ -16,3 +16,7 @@ test('a file or folder that is not allowed is refused before looking for it (#20
   assert.throws(() => resolveFileArgs({ list: [{ imagePath: '/missing/a.png' }] }, refuse), /refused file/);
   assert.throws(() => resolveFileArgs({ folderPath: '/missing' }, refuse), /refused folder/);
 });
+
+test('a folder is taken without spaces at its ends, as the page does (#80)', () => {
+  assert.equal(resolveFileArgs({ folderPath: '/films/new \u00A0' }, allow).folderPath, require('path').resolve('/films/new'));
+});

@@ -1,3 +1,4 @@
+import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
 import { addReferenceImages, agentMediaUrl, imageUploadProblem, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
@@ -1871,9 +1872,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     const blob = await response.blob();
     return new File([blob], name, { type: blob.type || fallbackType });
   };
-  const libraryRef = (assetId: unknown) => {
+  const libraryRef = async (assetId: unknown) => {
     const asset = libraryAssets.find((item) => item.id === assetId) ?? mediaItems.find((item) => item.id === assetId);
     if (!asset?.url) throw new Error(`Library asset ${String(assetId)} not found.`);
+    await allowLibraryItem(asset.url);
     return { id: asset.id, name: asset.name, url: asset.url };
   };
   useLivePage('video_gen', {
@@ -1930,7 +1932,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       set_frame: async (args) => {
         const target = String(args.target ?? 'start');
         const source = String(args.url ?? args.imagePath ?? args.videoPath ?? '');
-        const asset = args.mediaId ? libraryRef(args.mediaId) : null;
+        const asset = args.mediaId ? await libraryRef(args.mediaId) : null;
         const url = asset?.url ?? agentMediaUrl(source, currentProjectPath, target === 'motion' ? 'video' : 'image');
         if (target === 'start') { setReferenceFile(null); setReferenceUrl(url || null); }
         else if (target === 'end') { setEndFrameFile(null); setEndFrameUrl(url || null); }
@@ -1939,20 +1941,20 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         return { target, url: url || null };
       },
       set_audio: async (args) => {
-        const url = agentMediaUrl(String(args.url ?? args.audioPath ?? ''), currentProjectPath, 'audio') || (args.mediaId ? libraryRef(args.mediaId).url : '');
+        const url = agentMediaUrl(String(args.url ?? args.audioPath ?? ''), currentProjectPath, 'audio') || (args.mediaId ? (await libraryRef(args.mediaId)).url : '');
         if (!url) { setAudioFile(null); return { audio: null }; }
         const file = await fileFromUrl(url, String(args.name ?? 'audio-track'), 'audio/mpeg');
         setAudioFile(file);
         return { audio: file.name };
       },
-      add_storyboard_reference: (args) => {
-        const asset = libraryRef(args.mediaId);
+      add_storyboard_reference: async (args) => {
+        const asset = await libraryRef(args.mediaId);
         // Refuse when full; never drop references already picked.
         setStoryboardReferenceAssets((prev) => (prev.some((item) => item.id === asset.id) || prev.length >= storyboardReferenceCap ? prev : [...prev, asset]));
       },
       remove_storyboard_reference: (args) => setStoryboardReferenceAssets((prev) => prev.filter((item) => item.id !== args.mediaId)),
-      add_element_reference: (args) => {
-        const asset = libraryRef(args.mediaId);
+      add_element_reference: async (args) => {
+        const asset = await libraryRef(args.mediaId);
         setElementReferenceAssets((prev) => (prev.some((item) => item.id === asset.id) ? prev : [...prev, asset].slice(0, 3)));
       },
       remove_element_reference: (args) => setElementReferenceAssets((prev) => prev.filter((item) => item.id !== args.mediaId)),

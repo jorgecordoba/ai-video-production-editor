@@ -15,7 +15,7 @@ const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
 const { createFileAccess, isLocalWebUrl } = require('./file-access');
-const { createProgramConsent, createNetworkGate } = require('./consent');
+const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
 const { createRedirectGuard } = require('./redirect-guard');
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
@@ -91,16 +91,12 @@ const {
 } = require('./project-file');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
-/** A project file as a URL, or '' when its path leaves the project folder. */
-const toFileUrl = (rootPath, relativePath) => {
-  try { return pathToFileURL(resolveProjectTarget(rootPath, relativePath).target).toString(); } catch { return ''; }
-};
-
 /** What a project may make the app read (file-access.js). The data and temp folders sit under private ones. */
 const fileAccess = createFileAccess({
   storePath: path.join(app.getPath('userData'), 'known-computers.json'),
   // Not the whole data folder: it also keeps the token of Connect an agent and the browser's own files.
-  openRoots: [...['media-cache', 'voice-samples', 'library3d-cache', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)), app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
+  ownFolders: ['media-cache', 'voice-samples', 'library3d-cache', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)),
+  openRoots: [app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
 });
 
 const MAX_COMPUTERS = 20;
@@ -136,8 +132,8 @@ const askUser = async (sender, options) => {
   const own = sender && BrowserWindow.fromWebContents(sender);
   const win = own && mainWindows.has(own) ? own : [...mainWindows].find((entry) => !entry.isDestroyed() && entry.isVisible());
   if (!win) throw new Error('There is no window to ask in.');
-  const { response } = await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 0, noLink: true, ...options });
-  return response === 1;
+  const { response, checkboxChecked } = await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 0, noLink: true, ...options });
+  return response === 1 && (checkboxChecked ? 'checked' : true);
 };
 const openFolder = createFolderOpener({ openPath: (folder) => shell.openPath(folder), assertKnownComputer: fileAccess.assertKnownComputer });
 
@@ -150,6 +146,21 @@ const allowProgram = createProgramConsent({
     message: `Start ${kind} on this computer?`,
     detail: `${lines.map(([label, value]) => `${label}:\n${value}`).join('\n\n')}\n\nIt runs with your user account and can do anything you can. Start it only if you recognise it: an agent can fill in these settings. The app asks again if anything here changes.`,
   }),
+});
+
+/** Files an agent names that are not in the project or in a folder the user opened (#80). */
+const allowAgentFiles = createFileConsent({
+  isOpened: ({ path: file, isFolder }) => fileAccess.isOpened(file, { isFolder }),
+  ask: ({ lines, total, folders, isFolder }, { sender, by }) => {
+    const what = isFolder ? 'folder' : total === 1 ? 'file' : 'files';
+    return askUser(sender, {
+      buttons: ['Cancel', isFolder ? 'Show the folder' : `Use ${total === 1 ? 'this' : 'these'} ${what}`],
+      title: 'An agent wants to use your files',
+      message: isFolder ? 'Let the agent see and use the files in this folder?' : total === 1 ? 'Let the agent use this file?' : `Let the agent use these ${total} files?`,
+      detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\n${what === 'files' ? 'They are' : 'It is'} outside the project and the folders you opened. The agent can copy ${isFolder ? 'its files' : what === 'files' ? 'them' : 'it'} into the project or send ${what === 'file' ? 'it' : 'them'} to an AI service. If you did not ask for this, cancel.`,
+      ...(isFolder ? {} : { checkboxLabel: `Do not ask again for the other files in ${folders === 1 ? 'this folder' : 'these folders'} until I close the app` }),
+    });
+  },
 });
 
 /** Every web request of the page, redirects included, and those of the local AI bridge. */
@@ -170,7 +181,7 @@ const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.
 })));
 
 setFileGuard(fileAccess);
-studioMcp.setFileGuard(fileAccess);
+studioMcp.setFileGuard(fileAccess, allowAgentFiles);
 
 // In development Electron loads the Vite dev server; the packaged app loads its own files.
 const devServerCandidates = [
@@ -469,32 +480,9 @@ ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
     await writeProjectJsonAtomic(folderPath, project).catch(() => undefined);
   }
 
-  const mediaItems = (project.mediaItems || []).map((item) => ({
-    ...item,
-    url: item.path ? toFileUrl(folderPath, item.path) : '',
-  }));
-
-  const references = (project.references || []).map((ref) => ({
-    ...ref,
-    imageUrl: ref.imagePath ? toFileUrl(folderPath, ref.imagePath) : null,
-  }));
-
-  const storyBible = project.storyBible
-    ? {
-      ...project.storyBible,
-      posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:/.test(project.storyBible.posterUrl)
-        ? toFileUrl(folderPath, project.storyBible.posterUrl)
-        : project.storyBible.posterUrl,
-    }
-    : project.storyBible;
-
+  // As it is on disk: the page turns its paths into addresses, and copes with a damaged one (#80).
   return {
-    project: {
-      ...project,
-      storyBible,
-      mediaItems,
-      references,
-    },
+    project,
     taskJournals,
     recoveredFromBackup,
     recoveryReason,

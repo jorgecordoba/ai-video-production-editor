@@ -117,6 +117,9 @@ const canonicalPath = (value, platform) => {
   return platform === 'win32' || platform === 'darwin' ? path.toLowerCase() : path;
 };
 
+/** Only `opened` counts as the user's choice: the app may read its own folders and the temporary one, but nobody picked what is in them. */
+const isBelow = (path, folders) => [...folders].some((folder) => path.startsWith(`${folder}/`));
+
 /** `roots`: canonical folders the user opened or picked, and the app's own. Only what is below one is judged. */
 const isPrivatePath = (path, roots) => {
   let root = '';
@@ -134,18 +137,28 @@ const isOddWindowsName = (path) => /:|[^\\/. ][. ]+([\\/]|$)/.test(path.replace(
 const OWN_FILE = /^\.(cancel-|tmp-base-)[^/]*$/;
 const WEB = 'web:';
 
-const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = process.platform }) => {
+/** `openRoots`: folders the app reads by itself. `ownFolders`: the ones of them that hold only what the app made. */
+const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nodeFs, platform = process.platform }) => {
   const nativePath = platform === 'win32' ? win32 : posix;
   const trusted = new Set();
   const roots = new Set();
+  const opened = new Set();
   try { for (const host of JSON.parse(fs.readFileSync(storePath, 'utf8'))) if (typeof host === 'string' && !NOT_A_COMPUTER.test(host)) trusted.add(host); } catch { /* none yet */ }
 
   const realPath = (path) => {
     try { return fs.realpathSync.native(path); } catch { /* missing, or a drive that cannot tell */ }
     try { return fs.realpathSync(path); } catch { return ''; }
   };
-  const addRoot = (folder) => { const root = canonicalPath(folder, platform); if (root !== '/') roots.add(root); };
-  for (const folder of openRoots) { addRoot(folder); const real = realPath(folder); if (real) addRoot(real); }
+  const addRoot = (folder, isOpened) => {
+    for (const path of [folder, realPath(folder)]) {
+      const root = path ? canonicalPath(path, platform) : '/';
+      if (root === '/') continue;
+      roots.add(root);
+      if (isOpened) opened.add(root);
+    }
+  };
+  for (const folder of openRoots) addRoot(folder, false);
+  for (const folder of ownFolders) addRoot(folder, true);
 
   /** `web`: only for web requests. A yes to a ComfyUI server does not open the shared folders of that computer. */
   const trust = (hosts, { web = false } = {}) => {
@@ -204,9 +217,14 @@ const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = p
     allowFolder: (folder) => {
       if (typeof folder !== 'string' || !folder) return;
       trust([hostOfPath(folder)]);
-      addRoot(folder);
-      const real = realPath(folder);
-      if (real) addRoot(real);
+      addRoot(folder, true);
+    },
+    /** A file of a folder the user opened or picked, also after following its links (#80). */
+    isOpened: (path, { isFolder = false } = {}) => {
+      const isInside = (name) => isBelow(`${canonicalPath(name, platform)}${isFolder ? '/' : ''}`, opened);
+      if (!isInside(path)) return false; // before the disk, or another computer, is touched
+      const real = realPath(path);
+      return !real || isInside(real);
     },
     /** For the request filter: true for anything that is not a file. */
     requestAllowed: (url) => {
@@ -245,4 +263,4 @@ const createFileAccess = ({ storePath, openRoots = [], fs = nodeFs, platform = p
   };
 };
 
-module.exports = { createFileAccess, realPathOf, filePathOfUrl, hostOfPath, isLocalWebUrl };
+module.exports = { createFileAccess, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl };

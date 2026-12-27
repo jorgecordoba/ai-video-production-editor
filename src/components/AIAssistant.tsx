@@ -1,3 +1,4 @@
+import { filesLeftOutside } from '../services/projectService';
 import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { ChatMessage } from '../types';
 import { runChat, analyzeImage } from '../services/geminiService';
@@ -5,6 +6,8 @@ import { MagicWandIcon, UploadIcon } from './icons';
 import { fileToBase64 } from '../utils/helpers';
 import { FunctionDeclaration } from '@google/genai';
 import {
+  allowAssistantFiles,
+  allowOutsideFiles,
   answerLocalAgentPermission,
   cancelLocalAgent,
   isLocalAgentsAvailable,
@@ -452,6 +455,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
       return;
     }
     try {
+      await allowAssistantFiles(action.args);
       const result = await tool(action.args || {});
       if (result?.message) {
         const links = Array.isArray(result.links)
@@ -583,7 +587,8 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
           for (const call of functionCalls) {
             const tool = toolExecutor[call.name];
             if (tool) {
-              const result = await tool(call.args);
+              const refused = await allowAssistantFiles(call.args).then(() => allowOutsideFiles(filesLeftOutside())).then(() => null, (error: Error) => ({ success: false, message: error.message }));
+              const result = refused ?? await tool(call.args);
               toolResponses.push({
                 id: call.id,
                 name: call.name,

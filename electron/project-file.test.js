@@ -99,3 +99,9 @@ test('the JSON files next to project.json are not written as binary data (#78)',
   }
   for (const name of ['media/images/a.png', 'conflicts/assets_x/media/a.png', 'media/notes.json.png', 'upscaled.png']) assertBinaryTarget(name);
 });
+
+test('a project.json with something else in it counts as unreadable, so the backup is opened (#80)', () => {
+  const { parseProjectJson } = require('./project-file');
+  for (const raw of ['null', '[]', '"x"', '7']) assert.throws(() => parseProjectJson(raw), /not a project/);
+  assert.deepEqual(parseProjectJson('{"name":"A"}'), { name: 'A' });
+});

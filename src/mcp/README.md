@@ -24,6 +24,12 @@ interpolation and handles, easing, playhead and playback), scene map, previs, wo
 splash. `studio_screenshot` captures any page, several pages, a single UI
 element or a region, so an agent can check its own changes.
 
+## Files of this computer
+
+Before a tool runs, `electron/studio-mcp-server.js` looks for files named anywhere in its arguments. One
+outside the project and the folders the user opened asks them first (`createFileConsent` in
+`electron/consent.js`), so a tool does not need its own question. One that lists a folder calls `allowAgentFolder` first, and one that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
+
 ## Writing a module
 
 ```ts

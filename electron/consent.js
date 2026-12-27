@@ -3,6 +3,7 @@
  * a command or an address, so the user decides in a native dialog, which none of them can answer.
  */
 const nodeFs = require('fs');
+const { dirname } = require('path');
 
 /** One question at a time: ten at once would be answered without reading. */
 const oneByOne = () => {
@@ -14,12 +15,17 @@ const oneByOne = () => {
 const UNSHOWABLE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]|[^\S ]| {3}/u;
 const MAX_SHOWN = 600;
 
-const showable = (text) => {
-  if (UNSHOWABLE.test(text)) throw new Error('It has line breaks, long gaps or invisible characters, so it was not started.');
-  if (text.length > MAX_SHOWN) throw new Error(`It is longer than ${MAX_SHOWN} characters, so it was not started.`);
+const showable = (text, ending = 'so it was not started') => {
+  if (UNSHOWABLE.test(text)) throw new Error(`It has line breaks, long gaps or invisible characters, ${ending}.`);
+  if (text.length > MAX_SHOWN) throw new Error(`It is longer than ${MAX_SHOWN} characters, ${ending}.`);
   return text;
 };
 
+/** The same text with those letters written as codes: macOS puts a special space in the names of its screenshots. */
+const escaped = (text) => text.replace(new RegExp(UNSHOWABLE, 'gu'), (found) => [...found].map((letter) => `\\u{${letter.codePointAt(0).toString(16)}}`).join(''));
+
+/** Files, or folders, in one question. */
+const MAX_LISTED = 15;
 /** After this many refusals nothing else is asked until the app restarts, so a page or an agent cannot insist. */
 const MAX_REFUSED = 5;
 
@@ -77,4 +83,57 @@ const createNetworkGate = ({ unknownHost, trust, ask }) => {
   };
 };
 
-module.exports = { createProgramConsent, createNetworkGate };
+/**
+ * Files an agent names outside the project and the folders the user opened (#80), as { path, real, isFolder }. A
+ * yes counts for those files until the app closes or, when the user ticks it, for the other files of the same
+ * folders (not of the ones inside). A folder is asked about alone, before an agent sees what is in it. What
+ * counts is where a link leads, and the question shows it.
+ * `ask({ lines, total, folders, isFolder }, context)` answers false, true or 'checked'.
+ */
+const createFileConsent = ({ isOpened, ask }) => {
+  const files = new Set();
+  const folders = new Set();
+  const queue = oneByOne();
+  let refusals = 0;
+  const folderOf = ({ real, isFolder }) => (isFolder ? real : dirname(real));
+  const missing = (entries) => {
+    const byReal = new Map(entries.map((entry) => [entry.real, entry]));
+    return [...byReal.values()].filter((entry) => !files.has(entry.real) && !folders.has(folderOf(entry)) && !isOpened(entry));
+  };
+  const askAbout = async (wanted, inFolders, context) => {
+    if (refusals >= MAX_REFUSED) throw new Error('The user refused several files in a row, so the app does not ask any more until it is restarted. They can pick the files in the app.');
+    const lines = (wanted.length <= MAX_LISTED
+      ? wanted.map(({ path, real }) => (path === real ? path : `${path} (leads to ${real})`))
+      : inFolders.map(([folder, inside]) => `${folder} (${inside.length} file${inside.length === 1 ? '' : 's'})`)).map(escaped);
+    lines.forEach((line) => showable(line, 'so the file was not used'));
+    const isFolder = wanted.some((entry) => entry.isFolder);
+    const answer = await ask({ lines, total: wanted.length, folders: inFolders.length, isFolder }, context);
+    if (!answer) {
+      refusals += 1;
+      throw new Error(`The user did not allow this: ${wanted.length === 1 ? wanted[0].path : `${wanted.length} files`} outside the project and the folders they opened. Do not try again unless they ask.`);
+    }
+    refusals = 0;
+    wanted.forEach((entry) => (entry.isFolder ? folders : files).add(entry.real));
+    if (answer === 'checked') inFolders.forEach(([folder]) => folders.add(folder));
+  };
+  /** `context.inParts`: more folders than one question can show go in several (those of a whole project, which an agent cannot shorten). */
+  return async (entries, context) => {
+    if (!missing(entries).length) return;
+    await queue(async () => {
+      const byFolder = new Map(); // some may have been allowed while another question was open
+      for (const entry of missing(entries)) {
+        const folder = folderOf(entry);
+        if (!byFolder.has(folder)) byFolder.set(folder, []);
+        byFolder.get(folder).push(entry);
+      }
+      const inFolders = [...byFolder];
+      if (inFolders.length > MAX_LISTED && !context?.inParts) throw new Error(`These files are in ${inFolders.length} folders the user has not opened. Name fewer at a time.`);
+      for (let at = 0; at < inFolders.length; at += MAX_LISTED) {
+        const part = inFolders.slice(at, at + MAX_LISTED);
+        await askAbout(part.flatMap(([, inside]) => inside), part, context);
+      }
+    });
+  };
+};
+
+module.exports = { createProgramConsent, createNetworkGate, createFileConsent };

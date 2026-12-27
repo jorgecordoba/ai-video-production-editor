@@ -150,6 +150,8 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
       return () => ipcRenderer.removeListener('studioTools:call', handler);
     },
     reply: (payload) => ipcRenderer.send('studioTools:result', payload),
+    allowFiles: (args) => ipcRenderer.invoke('studioTools:allowFiles', args),
+    allowFolder: (folder) => ipcRenderer.invoke('studioTools:allowFolder', folder),
   },
   studioConnect: {
     status: () => ipcRenderer.invoke('studioConnect:status'),

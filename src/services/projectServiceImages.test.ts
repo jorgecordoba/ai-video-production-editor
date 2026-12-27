@@ -5,6 +5,13 @@ import { readFileSync } from 'node:fs';
 import { keepOutsideFiles, loadProjectFromFolder, saveProjectToFolder } from './projectService.ts';
 import { collectAssetPathsFromProjectJson } from './projectAssetService.ts';
 
+/** What the app does: reads the project, and then it is the open one. */
+const openProject = async (folder: string) => {
+  const project = await loadProjectFromFolder(folder, { ask: true });
+  project.adoptOutsideFiles();
+  return project;
+};
+
 const disk = new Map<string, Uint8Array>();
 const live = new Map<string, Uint8Array>();
 let saved: Record<string, any> = {};
@@ -124,7 +131,7 @@ test('an opened project cannot make a save copy outside files or contact private
   await saveProjectToFolder('/i10', snapshot({}));
   const outside = ['file:///home/me/photo.png', 'file:///i10/media/../../outside.png', 'http://127.0.0.1:8188/view.png'];
   saved['/i10'].references[0].characterSheetVersions = [...outside, 'https://cdn.example.com/ok.png'];
-  const project = await loadProjectFromFolder('/i10', { ask: true });
+  const project = await openProject('/i10');
   fetched = [];
   const result = await saveProjectToFolder('/i10', { ...snapshot({}), references: project.references } as any);
   const sheets = saved['/i10'].references[0].characterSheetVersions;
@@ -144,11 +151,11 @@ test('what one project keeps outside does not limit the next one', async () => {
   saved['/i13'].references[0].scaleReferenceUrl = 'file:///library/portrait.png';
   await saveProjectToFolder('/i14', snapshot({ characterSheetUrl: png(2) }));
   saved['/i13'].references[0].characterSheetUrl = `file:///i14/${saved['/i14'].references[0].characterSheetUrl}`;
-  await loadProjectFromFolder('/i13', { ask: true });
+  await openProject('/i13');
   await loadProjectFromFolder('/i14'); // read for the Library: the open project keeps its limits
   await saveProjectToFolder('/i13', snapshot({ scaleReferenceUrl: 'file:///library/portrait.png' }));
   assert.equal(saved['/i13'].references[0].scaleReferenceUrl, 'file:///library/portrait.png');
-  const project = await loadProjectFromFolder('/i14', { ask: true });
+  const project = await openProject('/i14');
   await saveProjectToFolder('/i15', { ...snapshot({}), references: [{ ...project.references[0], scaleReferenceUrl: 'file:///library/portrait.png' }] } as any);
   assert.match(saved['/i15'].references[0].scaleReferenceUrl, /^media/);
   assert.match(saved['/i15'].references[0].characterSheetUrl, /^media/);
@@ -160,13 +167,13 @@ test('a failed open, or one during a save, keeps the limits of the open project'
   saved['/i17'].references[0].scaleReferenceUrl = 'file:///private.png';
   saved['/bad'] = { ...saved['/i17'], references: [{ id: 'x', name: 'x', outfits: {} }] };
   saved['/good'] = { ...saved['/i17'], references: [] };
-  const project = await loadProjectFromFolder('/i17', { ask: true });
-  await assert.rejects(loadProjectFromFolder('/bad', { ask: true }));
+  const project = await openProject('/i17');
+  await assert.rejects(openProject('/bad'));
   const state = { ...snapshot({}), references: project.references } as any;
   await saveProjectToFolder('/i17', state);
   assert.equal(saved['/i17'].references[0].scaleReferenceUrl, 'file:///private.png');
   const saving = saveProjectToFolder('/i17', state);
-  await loadProjectFromFolder('/good', { ask: true });
+  await openProject('/good');
   await saving;
   assert.equal(saved['/i17'].references[0].scaleReferenceUrl, 'file:///private.png');
   assert.deepEqual(writes, []);
@@ -176,7 +183,7 @@ test('images named by a collaborator are not read from this computer; my own sti
   disk.set('/private.png', image(1)); disk.set('/mine.png', image(2));
   const burst = (...urls: string[]) => [{ shot: 1, prompt: '', description: '', characters: [], environment: null, burstFrame: { prompt: 'x', references: urls.map((imageUrl, i) => ({ id: `${i}`, name: 'r', source: 'upload', imageUrl })) } }] as any;
   const incoming = burst('file:///private.png', 'http://127.0.0.1:8188/a.png', 'file:///mine.png', png(3));
-  await loadProjectFromFolder((await saveProjectToFolder('/i18', snapshot({})), '/i18'), { ask: true });
+  await openProject((await saveProjectToFolder('/i18', snapshot({})), '/i18'));
   keepOutsideFiles(incoming, burst('file:///mine.png'));
   fetched = [];
   await saveProjectToFolder('/i18', { ...snapshot({}), projectHub: { shotPrompts: incoming } } as any);
@@ -202,7 +209,7 @@ test('an angle inside project.json is never swapped, nor an outside one let in b
   assert.deepEqual(((await loadProjectFromFolder('/i16')).references[0] as any).multiAngleMeta.map((meta: any) => meta.url), [png(2), png(1)]);
   ref.multiAngleMeta = [{ id: 'x', url: 'blob:dead' }];
   ref.multiAnglePaths = ['file:///outside.png'];
-  const project = await loadProjectFromFolder('/i16', { ask: true });
+  const project = await openProject('/i16');
   await saveProjectToFolder('/i16', { ...snapshot({}), references: [{ ...project.references[0], multiAngleUrls: undefined }] } as any);
   assert.equal(saved['/i16'].references[0].multiAngleMeta[0].url, 'file:///outside.png');
 });

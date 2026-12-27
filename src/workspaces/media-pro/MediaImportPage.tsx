@@ -1,3 +1,4 @@
+import { allowAgentFolder, setShownInMedia } from '../../services/localAgentsService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ArrowUp, Clock, Download, Film, Folder, FolderOpen, HardDrive, House, Image as ImageIcon, LayoutGrid, Library,
@@ -240,7 +241,7 @@ const MediaImportPage: React.FC<MediaImportPageProps> = ({
     useEffect(() => {
         if (!fsPath || !browseApi) return;
         let alive = true;
-        setListing((prev) => ({ ...prev, path: fsPath, loading: true, error: null }));
+        setListing((prev) => ({ ...prev, path: fsPath, entries: prev.path === fsPath ? prev.entries : [], loading: true, error: null }));
         browseApi.listDir({ dirPath: fsPath }).then((result) => {
             if (!alive) return;
             if (!result?.ok) {
@@ -399,6 +400,10 @@ const MediaImportPage: React.FC<MediaImportPageProps> = ({
 
     const selectedEntries = useMemo(() => selection.ids.map((id) => selectedMap[id]).filter(Boolean), [selection.ids, selectedMap]);
     const focusedEntry = (focusId && (entryById.get(focusId) || selectedMap[focusId] || projectEntryById.get(focusId))) || null;
+    // An agent's screenshot asks about them; a selected file stays on screen after changing to another source (#80).
+    const shownFiles = JSON.stringify([...selectedEntries, focusedEntry].filter((entry) => entry?.origin === 'fs' && !entry.isDir).map((entry) => entry!.path || entry!.id));
+    useEffect(() => { setShownInMedia({ folder: browseApi ? fsPath : null, files: JSON.parse(shownFiles) }); }, [browseApi, fsPath, shownFiles]);
+    useEffect(() => () => setShownInMedia(null), []);
 
     /* Picked files */
     const addPickedFiles = useCallback((files: FileList | File[]) => {
@@ -798,6 +803,7 @@ const MediaImportPage: React.FC<MediaImportPageProps> = ({
                 const path = typeof args.path === 'string' && args.path.trim() ? normalizePath(args.path) : fsPath || prefs.lastFolder || places?.movies || places?.home;
                 if (!browseApi) throw new Error('Browsing folders only works in the desktop app (media:listDir). Use media_import with paths or urls.');
                 if (!path) throw new Error('No folder given (path).');
+                await allowAgentFolder(path);
                 const result = await browseApi.listDir({ dirPath: path, showHidden: Boolean(args.showHidden) });
                 if (!result?.ok) throw new Error(result?.error || `Folder ${path} is not readable.`);
                 entries = (result.entries || []).map((raw) => ({ id: raw.path, name: raw.name, path: raw.path, isDir: raw.isDir, kind: raw.isDir ? 'folder' : kindFromName(raw.name), size: raw.size, mtime: raw.mtime, url: raw.isDir ? undefined : raw.url || pathToFileUrl(raw.path), origin: 'fs' }));

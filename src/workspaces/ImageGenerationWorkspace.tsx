@@ -1,3 +1,4 @@
+import { allowLibraryItem } from '../mcp/libraryItem';
 import { generateImageWithHiggsfield } from '../services/higgsfieldService';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
@@ -3478,6 +3479,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       use_library_asset: async (args) => {
         const asset = libraryAssets.find((item) => item.id === args.assetId);
         if (!asset) throw new Error(`Library asset ${String(args.assetId)} not found.`);
+        await allowLibraryItem(asset.url);
         const target = String(args.target ?? 'reference');
         if (target === 'reference') await addLibraryReference(asset);
         else if (target === 'moodboard') await addLibraryMoodboard(asset);

@@ -52,11 +52,48 @@ type StudioToolsBridge = {
   register: (tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>) => Promise<{ ok: boolean; count: number }>;
   onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource }) => void) => () => void;
   reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
+  allowFiles?: (args: Record<string, unknown>) => Promise<string[]>;
+  allowFolder?: (folder: string) => Promise<void>;
 };
 
 // Window.electron is typed twice in this codebase; read through any like the sibling services.
 const agentsApi = (): LocalAgentsBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.localAgents : undefined);
 const toolsApi = (): StudioToolsBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.studioTools : undefined);
+
+/** Electron puts its own words before the message of the main process. */
+const refused = (error: unknown): never => {
+  throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+};
+/** The assistant inside the app names a file of this computer: the user is asked, as with other agents (#80). Throws when they say no. */
+export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(args || {}).catch(refused); };
+/**
+ * What the open project keeps outside its folder, before an agent works in it (#80): a tool can reach such a file
+ * without naming it (a screenshot, "all", a shot number). Asked once for all of them.
+ */
+const agreedOutside = new Set<string>();
+export const allowOutsideFiles = async (urls: string[]) => {
+  const outside = [...new Set(urls)].filter((url) => !agreedOutside.has(url));
+  if (!outside.length) return;
+  const missing = new Set(await toolsApi()?.allowFiles?.({ outside }).catch(refused).catch((error: Error) => {
+    throw new Error(`This project, or one in the Library, uses files from outside its folder. An agent can only go on when the user allows them: here, or by copying them into the project with the notice in the app. ${error.message}`);
+  }));
+  outside.forEach((url) => { if (!missing.has(url)) agreedOutside.add(url); });
+};
+
+/** What the Media page shows of this computer: a folder, also when nobody asked for it (the last one, or Movies), and the files selected in others. */
+type Shown = { folder: string | null; files: string[] };
+let shown: Shown = { folder: null, files: [] };
+export const setShownInMedia = (next: Shown | null) => { shown = next || { folder: null, files: [] }; };
+/** Before an agent sees the screen. The page may change while the user answers. */
+export const allowShownInMedia = async () => {
+  for (let asked: Shown | null = null; asked !== shown;) {
+    asked = shown;
+    if (asked.folder) await allowAgentFolder(asked.folder);
+    if (asked.files.length) await allowAssistantFiles({ files: asked.files });
+  }
+};
+/** The same before an agent sees what is in a folder. */
+export const allowAgentFolder = async (folder: string) => { await toolsApi()?.allowFolder?.(folder).catch(refused); };
 
 export const isLocalAgentsAvailable = () => Boolean(agentsApi());
 

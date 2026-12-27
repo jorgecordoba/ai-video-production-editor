@@ -99,7 +99,7 @@ import ApiKeyModal from './components/ApiKeyModal';
 import OnboardingModal from './components/OnboardingModal';
 import FloatingActionButton from './components/FloatingActionButton';
 import AIAssistant from './components/AIAssistant';
-import { registerStudioTools } from './services/localAgentsService';
+import { allowAssistantFiles, allowOutsideFiles, allowShownInMedia, registerStudioTools } from './services/localAgentsService';
 import { useSceneMapBridge } from './shotdesigner/useSceneMapBridge';
 import { connectSetDesignHistory, connectSetDesignSelection } from './shotdesigner/setDesignSelectionSync';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS, type ProjectAgentState } from './services/projectAgentTools';
@@ -111,6 +111,9 @@ import OutfitWorkspace from './workspaces/OutfitWorkspace';
 import ImportWorkspace from './workspaces/ImportWorkspace';
 import EditWorkspace from './workspaces/EditWorkspace';
 import { normalizeMarkers, type SequenceMarker } from './workspaces/edit-pro/markers';
+import { mediaAddressesIn } from './mcp/storedFiles';
+import { createOpenRequests, normalizeCostSettings, normalizeShotPromptList, prepareOpenedProject } from './utils/openedProject';
+import { normalizeReviewData } from './services/reviewLogic';
 import { collectStudioTools, subscribeStudioToolModules, type StudioState, type StudioToolContext } from './mcp/toolModules';
 import type { AnalysisExtra } from './mcp/projectExtras';
 
@@ -191,6 +194,8 @@ import {
     forgetOutsideFiles,
     keepOutsideFiles,
     saveProjectToFolder,
+    filesLeftOutside,
+    isLeftOutside,
     loadProjectFromFolder,
     writeRunwayTaskJournal,
     openProjectFolder,
@@ -743,40 +748,6 @@ const DEFAULT_COST_SETTINGS: CostSettings = {
     extraLineItems: [],
     invoiceNotes: '',
 };
-
-const normalizeReviewData = (value?: ReviewData | null): ReviewData => ({
-    reviewSets: value?.reviewSets ?? [],
-    variants: value?.variants ?? [],
-    comments: value?.comments ?? [],
-    decisions: value?.decisions ?? [],
-    tasks: value?.tasks ?? [],
-    directorFeedback: value?.directorFeedback ?? [],
-    changeRequests: value?.changeRequests ?? [],
-    shotTasks: value?.shotTasks ?? [],
-    shotAnnotations: value?.shotAnnotations ?? [],
-});
-
-/** Loaded shots keep their numbers; only duplicates and missing numbers get new ones (review 4, L8). */
-const normalizeShotPromptList = (shots?: ShotPrompt[], highest = 0) => {
-    if (!Array.isArray(shots)) return [];
-    return uniqueShotNumbers(readShotTexts(shots), highest);
-};
-
-const normalizeCostSettings = (value?: CostSettings | null): CostSettings => ({
-    ...DEFAULT_COST_SETTINGS,
-    ...value,
-    usdToEurRate: value?.usdToEurRate ?? DEFAULT_COST_SETTINGS.usdToEurRate,
-    visibility: {
-        ...DEFAULT_COST_SETTINGS.visibility,
-        ...(value?.visibility || {}),
-    },
-    rates: value?.rates && value.rates.length > 0
-        // Saved rates win; rates added later (new models, Runway's charged credits) are appended (#32).
-        ? mergeSavedCostRates(value.rates, DEFAULT_COST_SETTINGS.rates)
-        : DEFAULT_COST_SETTINGS.rates,
-    extraLineItems: value?.extraLineItems ?? [],
-    invoiceNotes: value?.invoiceNotes ?? '',
-});
 
 type AutosaveSettings = {
     enabled: boolean;
@@ -1534,6 +1505,9 @@ function App() {
     const autosaveTimerRef = useRef<number | null>(null);
     const lastAutoSaveRef = useRef<number>(0);
     const isHydratingRef = useRef(false);
+    /** The load that shows the project as loading, and which project was asked for last (#80). */
+    const loadShownRef = useRef(0);
+    const openRequestsRef = useRef(createOpenRequests());
     const playbackRafRef = useRef<number | null>(null);
     const playheadRef = useRef(0);
     const projectFileMtimeRef = useRef<number | null>(null);
@@ -2964,10 +2938,10 @@ function App() {
             ? startupProjectPath({ crashRecoveryPath, recentProjects: parseRecentProjects(localStorage.getItem('recent_projects_v1')) })
             : crashRecoveryPath;
         if (startupPath) {
-            setProjectGateBusy('Opening your last project…');
+            const clearGateBusy = showGateBusy('Opening your last project…');
             void handleLoadProject(startupPath, true, {
                 onError: (message) => setProjectGateError(`${message}\nOpen another project or create a new one.`),
-            }).finally(() => { setProjectGateBusy(null); setStartupResolved(true); });
+            }).finally(() => { clearGateBusy(); setStartupResolved(true); });
         } else {
             setStartupResolved(true);
         }
@@ -3249,10 +3223,6 @@ function App() {
         }
     }, []);
 
-    const normalizeShotPrompts = useCallback((shots?: ShotPrompt[], highest = 0) => {
-        return normalizeShotPromptList(shots, highest);
-    }, []);
-
     const buildSceneWallFromCurrentProject = useCallback((sourceName?: string) => {
         setSceneWallState((prev) =>
             buildSceneWallFromProjectContext({
@@ -3310,10 +3280,15 @@ function App() {
         }
     }, [activeWorkspace, references, shotPrompts, storyBible.script, storyBible.scriptScenes]);
 
-    const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false, opts: { onError?: (message: string) => void } = {}): Promise<boolean> => {
+    /** No project is loading any more, also if an older one is still being read: nobody waits for it. */
+    const endProjectLoad = () => {
+        loadShownRef.current = 0;
+        setIsProjectLoading(false);
+        isHydratingRef.current = false;
+    };
+    const handleLoadProject = async (folderOverride?: string, leavingConfirmed = false, opts: { onError?: (message: string) => void; request?: number; replaced?: boolean } = {}): Promise<boolean> => {
         if (!leavingConfirmed && !confirmLeavingRunningWork()) return false;
         try {
-            isHydratingRef.current = true;
             let selectedPath = folderOverride || await selectProjectFile();
             if (!selectedPath) {
                 selectedPath = await selectProjectFolder();
@@ -3322,31 +3297,57 @@ function App() {
             const folderPath = selectedPath.toLowerCase().endsWith('.json')
                 ? selectedPath.replace(/[/\\][^/\\]+$/, '')
                 : selectedPath;
+            // Picked just now, unless whoever called asked before waiting for something else.
+            return opts.request
+                ? await readAndOpenProject(folderPath, opts.request, opts.onError, opts.replaced)
+                : await openRequestsRef.current.during((request) => readAndOpenProject(folderPath, request, opts.onError));
+        } catch (e) {
+            const msg = `Project load failed: ${e instanceof Error ? e.message : String(e)}`;
+            if (opts.onError) opts.onError(msg);
+            else alert(msg);
+            return false;
+        }
+    };
+
+    /** `replaced`: a pull changed the open project on disk, so it is read again also when another one waits to open. */
+    const readAndOpenProject = async (folderPath: string, request: number, onError?: (message: string) => void, replaced = false): Promise<boolean> => {
+        const requests = openRequestsRef.current;
+        if (!requests.take(request, replaced)) return false;
+        const isNewest = () => requests.isNewest(request, replaced);
+        loadShownRef.current = request;
+        try {
+            isHydratingRef.current = true;
             setIsProjectLoading(true);
             const project = await loadProjectFromFolder(folderPath, { ask: true });
-            startProjectSession();
+            // Another project was asked for while this one was read: that one stays, or is about to open.
+            if (!isNewest()) return false;
+            // Everything that can fail on a damaged project comes before the first change (#80).
+            const opened = prepareOpenedProject(project, {
+                storyBible: INITIAL_BIBLE,
+                collaboration: DEFAULT_PROJECT_COLLABORATION,
+                sync: DEFAULT_PROJECT_SYNC,
+                tracks: INITIAL_TRACKS,
+                usageLedger: INITIAL_USAGE_LEDGER,
+                costSettings: DEFAULT_COST_SETTINGS,
+            });
+            // The cloud link comes from project.json: one this computer does not know waits for an answer.
+            const askCloud = opened.sync.autoSync !== false && !isKnownCloudLink(opened.sync, opened.name, folderPath);
+            startProjectSession(folderPath);
+            // A dialog that waits for an older one that does not answer (a disk that is gone) would cover this one.
+            gateOwnerRef.current = null;
+            setProjectGateBusy(null);
+            setStartupResolved(true);
+            project.adoptOutsideFiles();
             // Results delivered after the last save came back from the task journal: they stay in it
             // until a save writes them into project.json (review 6, M1).
             unsavedDeliveries.adopt(project.journalUnsaved);
             setChangesAfterSave(project.journalRestoredCount > 0);
             setSaveIssue(null);
-            setStoryBible(project.storyBible || INITIAL_BIBLE);
-            const loadedCollaboration = project.collaboration || DEFAULT_PROJECT_COLLABORATION;
-            setProjectCollaboration({
-                ...DEFAULT_PROJECT_COLLABORATION,
-                ...loadedCollaboration,
-                collaborators: loadedCollaboration.collaborators || [],
-                chatThreads: loadedCollaboration.chatThreads || [],
-                meetingLinks: loadedCollaboration.meetingLinks || [],
-                storageLinks: loadedCollaboration.storageLinks || [],
-            });
-            // The cloud link comes from project.json: one this computer does not know waits for an answer.
-            const loadedSync: ProjectSyncConfig = ownCloudLink({ ...DEFAULT_PROJECT_SYNC, ...project.sync });
-            const loadedName = project.name || project.storyBible?.title || 'Untitled Project';
-            const askCloud = loadedSync.autoSync !== false && !isKnownCloudLink(loadedSync, loadedName, folderPath);
-            setProjectSync(askCloud ? { ...loadedSync, autoSync: false } : loadedSync);
+            setStoryBible(opened.storyBible);
+            setProjectCollaboration(opened.collaboration);
+            setProjectSync(askCloud ? { ...opened.sync, autoSync: false } : opened.sync);
             clearOpenedQuestions();
-            if (askCloud) setOpenedCloudLink({ sync: loadedSync, name: loadedName });
+            if (askCloud) setOpenedCloudLink({ sync: opened.sync, name: opened.name });
             askAboutOutsideFiles(project.outsideFiles);
             const recoveredNote = project.recoveredFromBackup
                 ? `project.json could not be read (${project.recoveryReason || 'unknown error'}), so the previous save was opened; changes saved after it are not in it. The unreadable file was kept as project.unreadable.json.`
@@ -3357,78 +3358,32 @@ function App() {
                 : project.journalRestoredCount > 0
                 ? { state: 'idle', message: `${project.journalRestoredCount} result${project.journalRestoredCount === 1 ? '' : 's'} delivered after the last save came back from pending-tasks.json. Save the project to keep ${project.journalRestoredCount === 1 ? 'it' : 'them'}.` }
                 : { state: 'idle' });
-            resetReferences(project.references || []);
-            setAvatars(project.avatars || []);
-            // Numbers still named by reviews, Scene Wall, Scene Map, Set Design, story bible assets or media provenance
-            // count too: a project without lastShotNumber whose last shots were deleted would reissue
-            // them, and the new shot would inherit the old one's notes and links (review 5, R5-6).
-            const savedHighest = Math.max(
-                project.projectHub?.lastShotNumber || 0,
-                highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems, project.storyBible?.extraAssets, project.storyBible?.sceneMap),
-            );
-            const loadedShots = normalizeShotPrompts(project.projectHub?.shotPrompts, savedHighest);
-            highestShotNumberRef.current = Math.max(savedHighest, 0, ...loadedShots.map((shot) => shot.shot || 0));
-            resetShotPrompts(loadedShots);
+            resetReferences(opened.references);
+            setAvatars(opened.avatars);
+            highestShotNumberRef.current = opened.highestShotNumber;
+            resetShotPrompts(opened.shotPrompts);
             // The header's "N takes not saved yet" belongs to this project, not the one before.
             setPendingTakeCount(project.pendingTakeCount);
             setRetryTakeCount(0); // known after the first save
-            setReviewData(normalizeReviewData(project.reviewData));
-            setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
-            setUsageLedger(project.usageLedger ?? INITIAL_USAGE_LEDGER);
-            setCostSettings(normalizeCostSettings(project.costSettings));
-            setVideoRunwayPendingTasks(loadedTaskList(project.videoRunwayPendingTasks));
-            resetMediaItems(project.mediaItems || []);
-            const loadedClips = Array.isArray(project.timelineClips)
-                ? project.timelineClips.map((clip) => {
-                    const speed = Math.max(0.05, clip.speed || 1);
-                    const sourceIn = clip.sourceIn ?? 0;
-                    const sourceOut = clip.sourceOut ?? (sourceIn + Math.max(0.05, clip.duration || (clip.end - clip.start) * speed));
-                    const effects = getClipEffectLayers(clip);
-                    const speedRamp = normalizeSpeedRamp(clip.speedRamp) ?? undefined;
-                    return {
-                        ...clip,
-                        speed,
-                        sourceIn,
-                        sourceOut,
-                        speedRamp,
-                        effect: effects[0]?.effect || null,
-                        effects,
-                    };
-                })
-                : [];
-            resetTimelineClips(loadedClips);
-            const loadedTracksRaw = Array.isArray(project.timelineTracks) && project.timelineTracks.length > 0
-                ? project.timelineTracks
-                : INITIAL_TRACKS;
-            const loadedTracks = loadedTracksRaw.map((track) => ({
-                ...track,
-                isTargeted: track.isTargeted ?? false,
-                isSolo: track.isSolo ?? false,
-            }));
-            const ensureTargeted = (type: 'video' | 'audio') => {
-                if (loadedTracks.some((track) => track.type === type && track.isTargeted)) return;
-                const firstIndex = loadedTracks.findIndex((track) => track.type === type);
-                if (firstIndex >= 0) {
-                    loadedTracks[firstIndex] = { ...loadedTracks[firstIndex], isTargeted: true };
-                }
-            };
-            ensureTargeted('video');
-            ensureTargeted('audio');
-            setTimelineTracks(loadedTracks);
-            setSequenceMarkers(normalizeMarkers((project as { sequenceMarkers?: unknown }).sequenceMarkers));
-            {
-                const raw = (project as { moduleExtras?: unknown }).moduleExtras;
-                setMcpExtras(raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {});
-            }
-            setActiveTrackId(loadedTracks[0]?.id || null);
-            setWaveformCache(project.waveformCache || {});
-            setNodeGraph(project.nodeGraph || null);
-            setDesignCanvasState(project.designCanvas ? normalizeDesignState(project.designCanvas) : null);
-            setSetDesignState(project.setDesign || null);
-            setSceneMapState(project.sceneMap || null);
-            setPrevisState(project.previs || null);
-            setSceneWallState(project.sceneWall ? normalizeSceneWallState(project.sceneWall) : null);
-            setWorldGenState(project.worldGen || null);
+            setReviewData(opened.reviewData);
+            setNamingTemplates(opened.namingTemplates);
+            setUsageLedger(opened.usageLedger);
+            setCostSettings(opened.costSettings);
+            setVideoRunwayPendingTasks(opened.videoRunwayPendingTasks);
+            resetMediaItems(opened.mediaItems);
+            resetTimelineClips(opened.timelineClips);
+            setTimelineTracks(opened.timelineTracks);
+            setSequenceMarkers(opened.sequenceMarkers);
+            setMcpExtras(opened.moduleExtras);
+            setActiveTrackId(opened.timelineTracks[0]?.id || null);
+            setWaveformCache(opened.waveformCache);
+            setNodeGraph(opened.nodeGraph);
+            setDesignCanvasState(opened.designCanvas);
+            setSetDesignState(opened.setDesign);
+            setSceneMapState(opened.sceneMap);
+            setPrevisState(opened.previs);
+            setSceneWallState(opened.sceneWall);
+            setWorldGenState(opened.worldGen);
             setVideoGenSeed(null);
             setLastAgentApplyBatch(null);
             setSelectedClipId(null);
@@ -3437,29 +3392,30 @@ function App() {
             // Results of the journal, takes not saved yet and a recovered project still need a save.
             openedAsSavedRef.current = !project.journalRestoredCount && !project.pendingTakeCount && !project.recoveredFromBackup;
             setProjectPath(folderPath);
-            setProjectName(project.name || project.storyBible?.title || 'Untitled Project');
-            setLastSavedAt(project.savedAt || null);
+            setProjectName(opened.name);
+            setLastSavedAt(opened.savedAt);
             setLastAutoSavedAt(null);
             setActiveWorkspace('PROJECT');
             projectFileMtimeRef.current = null;
             refreshProjectFileMtime(folderPath);
             upsertRecentProject({
                 path: folderPath,
-                name: project.name || project.storyBible?.title || 'Untitled Project',
+                name: opened.name,
                 lastOpened: new Date().toISOString(),
-                lastSavedAt: project.savedAt || null,
-                projectGroup: project.storyBible?.projectGroup,
-                projectSubgroup: project.storyBible?.projectSubgroup,
+                lastSavedAt: opened.savedAt,
+                projectGroup: opened.storyBible.projectGroup,
+                projectSubgroup: opened.storyBible.projectSubgroup,
             });
             return true;
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
-            if (opts.onError) opts.onError(`Project load failed: ${msg}`);
+            // Nobody waits for it any more: another project was asked for.
+            if (!isNewest()) console.warn('[project] a project that is no longer wanted could not be opened:', msg);
+            else if (onError) onError(`Project load failed: ${msg}`);
             else alert(`Project load failed: ${msg}`);
             return false;
         } finally {
-            setIsProjectLoading(false);
-            isHydratingRef.current = false;
+            if (loadShownRef.current === request) endProjectLoad(); // not when a later one is loading
         }
     };
 
@@ -3478,8 +3434,13 @@ function App() {
                 // Starting here instead would replace that project at the first save (review 4, L8).
                 if (!window.confirm(`${otherProjectInFolderMessage(folderPath)}\n\nStart the current project in this folder anyway?`)) return;
             }
-            await initializeProjectFolder(folderPath);
-            startProjectSession();
+            const isWanted = await openRequestsRef.current.during(async (request) => {
+                await initializeProjectFolder(folderPath);
+                return openRequestsRef.current.take(request);
+            });
+            if (!isWanted) return; // another project was asked for meanwhile
+            endProjectLoad();
+            startProjectSession(folderPath);
             setProjectPath(folderPath);
             setProjectName(storyBible.title || 'Untitled Project');
             setLastAgentApplyBatch(null);
@@ -3509,19 +3470,35 @@ function App() {
      * Leave the open project (#31): paid work still running is confirmed as before, then the project
      * is saved (it always has a folder now). A failed save asks before anything is left behind.
      */
+    /** Save the open project before another replaces it. A pull that ends meanwhile reads the same one again: then that is what is saved. */
+    const saveBeforeLeaving = async (opts?: { throwOnError?: boolean }) => {
+        for (;;) {
+            const session = projectSessionRef.current;
+            const folder = latestProjectStateRef.current.path;
+            const wasReadAgain = () => session !== projectSessionRef.current && Boolean(folder) && sessionFolderRef.current === folder;
+            const saved = await saveProjectAtRef.current(undefined, opts).catch((error) => { if (wasReadAgain()) return null; throw error; });
+            if (!wasReadAgain()) return saved;
+            await nextPaint();
+            await nextPaint();
+        }
+    };
+    const saveBeforeLeavingRef = useRef(saveBeforeLeaving);
+    saveBeforeLeavingRef.current = saveBeforeLeaving;
     const leaveCurrentProject = async (): Promise<boolean> => {
         if (!confirmLeavingRunningWork()) return false;
         if (!latestProjectStateRef.current.path) return true;
         // The project being left: if another one is opened meanwhile (an agent), this leave is over.
-        const session = projectSessionRef.current;
+        const folder = latestProjectStateRef.current.path;
+        let session = projectSessionRef.current;
         try {
             // Edits made while a save runs are not in it: save again (twice at most), then ask.
             for (let attempt = 0; attempt < 3; attempt += 1) {
                 const before = latestSaveStateRef.current;
                 // The interactive save: takes that can't be read open the take-failure dialog (review #31).
-                const saved = await saveProjectAtRef.current(undefined);
-                if (session !== projectSessionRef.current) return false;
+                const saved = await saveBeforeLeaving();
+                if (session !== projectSessionRef.current && sessionFolderRef.current !== folder) return false;
                 if (!saved) return window.confirm('The open project was not saved. Leave it without saving?');
+                if (session !== projectSessionRef.current) { session = projectSessionRef.current; continue; } // compared with what was read again
                 if (changedSinceSnapshot(before, latestSaveStateRef.current).length === 0) return true;
             }
             return window.confirm('The project changed while it was being saved, and the last changes are not saved. Leave it anyway?');
@@ -3538,46 +3515,56 @@ function App() {
     /** The start-up reopen has finished (or there was nothing to reopen). */
     const [startupResolved, setStartupResolved] = useState(false);
     /** Open a project (a recent one, or one picked from disk), saving the open one first. */
-    const openProjectSafely = async (path?: string) => {
+    /** Asked for now, before the save of the open one; without a path it is when the user picks it. */
+    const openProjectSafely = (path?: string) => (path ? openRequestsRef.current.during((request) => openAfterLeaving(path, request)) : openAfterLeaving());
+    /** The dialog says what the last one to use it is doing; only that one clears it. */
+    const gateOwnerRef = useRef<object | null>(null);
+    const showGateBusy = (label: string) => {
+        const owner = {};
+        gateOwnerRef.current = owner;
+        setProjectGateBusy(label);
+        return () => { if (gateOwnerRef.current === owner) setProjectGateBusy(null); };
+    };
+    const openAfterLeaving = async (path?: string, request?: number) => {
         if (!(await leaveCurrentProject())) return false;
         setProjectGateError(null);
         const recent = path ? recentProjects.find((entry) => entry.path === path) : undefined;
         // The dialog covers the editor while the project is read: edits made then would be lost.
-        setProjectGateBusy(path ? `Opening ${recent?.name || path}…` : 'Opening project…');
+        const clearGateBusy = showGateBusy(path ? `Opening ${recent?.name || path}…` : 'Opening project…');
         try {
             // From the Project menu with a project open the dialog is not showing: say it there instead.
             const gateShowing = !latestProjectStateRef.current.path || projectDialog !== null;
-            const opened = await handleLoadProject(path, true, { onError: gateShowing ? setProjectGateError : (message) => alert(message) });
+            const opened = await handleLoadProject(path, true, { request, onError: gateShowing ? setProjectGateError : (message) => alert(message) });
             if (opened) setProjectDialog(null);
             return opened;
         } finally {
-            setProjectGateBusy(null);
+            clearGateBusy();
         }
     };
     const handleOpenRecentProject = async (path: string) => {
         await openProjectSafely(path);
     };
     /** Create a project in a new subfolder of `parentFolder` and open it, saving the open one first. */
-    const createProjectSafely = async (name: string, parentFolder: string) => {
+    const createProjectSafely = (name: string, parentFolder: string) => openRequestsRef.current.during(async (request) => {
         if (!(await leaveCurrentProject())) return;
         setProjectGateError(null);
-        setProjectGateBusy(`Creating ${name}…`);
+        const clearGateBusy = showGateBusy(`Creating ${name}…`);
         try {
             const folderPath = await createProjectInFolder(parentFolder, name);
-            const opened = await handleLoadProject(folderPath, true, { onError: setProjectGateError });
+            const opened = await handleLoadProject(folderPath, true, { request, onError: setProjectGateError });
             if (opened) setProjectDialog(null);
         } catch (error) {
             setProjectGateError(error instanceof Error ? error.message : String(error));
         } finally {
-            setProjectGateBusy(null);
+            clearGateBusy();
         }
-    };
+    });
     /** Save as: the project is written into a new subfolder of `parentFolder` and work continues there. */
-    const saveProjectAsSafely = async (name: string, parentFolder: string) => {
+    const saveProjectAsSafely = (name: string, parentFolder: string) => openRequestsRef.current.during(async (request) => {
         const folderName = projectFolderName(name);
         if (!folderName) { setProjectGateError('Give the project a name (letters or numbers).'); return; }
         setProjectGateError(null);
-        setProjectGateBusy(`Saving ${name}…`);
+        const clearGateBusy = showGateBusy(`Saving ${name}…`);
         // The project Save As was asked for: if another one is opened meanwhile, nothing is copied.
         const session = projectSessionRef.current;
         try {
@@ -3585,14 +3572,14 @@ function App() {
             const problem = newProjectFolderProblem(target, await probeProjectFolder(target));
             if (problem) throw new Error(problem);
             if (session !== projectSessionRef.current) throw new Error('Another project was opened meanwhile. Nothing was copied.');
-            const result = await saveProjectAtRef.current(target, { name, asNew: true });
+            const result = await saveProjectAtRef.current(target, { name, asNew: true, request });
             if (result) setProjectDialog(null);
         } catch (error) {
             setProjectGateError(error instanceof Error ? error.message : String(error));
         } finally {
-            setProjectGateBusy(null);
+            clearGateBusy();
         }
-    };
+    });
 
     /** One push or pull at a time, apart from the saves (#79). */
     const cloudQueueRef = useRef(createCloudQueue());
@@ -3703,7 +3690,7 @@ function App() {
         void cloudQueueRef.current.run(pushKey(folderPath), () => pushNowRef.current(folderPath, session, projectSync, name, byHand));
     }, [projectSync, getProjectDisplayName]);
 
-    const pullNow = async (folderPath: string, session: number, wasIncoming: boolean, stateAtStart: typeof saveState) => {
+    const pullNow = async (request: number, folderPath: string, session: number, wasIncoming: boolean, stateAtStart: typeof saveState) => {
         const isCurrent = () => session === projectSessionRef.current && latestProjectStateRef.current.path === folderPath;
         const sync = latestSaveStateRef.current.sync;
         const projectName = getProjectDisplayName();
@@ -3742,6 +3729,8 @@ function App() {
             // In the save queue, so that no save of the old state lands between the write and the reload.
             await saveRunnerRef.current.run(async () => {
                 if (!isCurrent()) return;
+                // The save before leaving waits behind this one: it would put the old state over the pulled one.
+                if (!openRequestsRef.current.isNewest(request)) throw new Error('Another project was asked for meanwhile. Nothing was changed.');
                 if (changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length && !window.confirm('This project changed while the cloud copy was downloading. Replace it anyway?\n\nOnly what was saved is kept, in the conflicts folder.')) throw new Error('Pull cancelled. Nothing was changed.');
                 const localRaw = await readProjectMetaFile(folderPath, 'project.json');
                 if (localRaw) await writeProjectMetaFile(folderPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
@@ -3750,7 +3739,7 @@ function App() {
                 rememberCloudLink(cloud.sync, projectName, folderPath);
                 // Another project was opened while the files were put in place: this one is complete on disk.
                 if (!isCurrent()) return;
-                if (await handleLoadProject(folderPath, true)) setCloudIssue(cloudCopyIssue([...failed, ...notPlaced], 0, 'downloaded'));
+                if (await handleLoadProject(folderPath, true, { request, replaced: true })) setCloudIssue(cloudCopyIssue([...failed, ...notPlaced], 0, 'downloaded'));
             });
         } catch (e) {
             if (!isCurrent()) return;
@@ -3776,10 +3765,10 @@ function App() {
         pullWantedRef.current = projectPath;
         cloudQueueRef.current.drop(pushKey(projectPath));
         if (cloudQueueRef.current.isBusy()) setProjectSyncStatus(prev => ({ ...prev, state: 'checking', message: 'The pull starts when the current file ends.' }));
-        void cloudQueueRef.current.run('pull', async () => {
+        void openRequestsRef.current.during((request) => cloudQueueRef.current.run('pull', async () => {
             pullWantedRef.current = null;
-            await pullNowRef.current(projectPath, session, wasIncoming, stateAtStart);
-        });
+            await pullNowRef.current(request, projectPath, session, wasIncoming, stateAtStart);
+        }));
     };
 
     // Auto-sync is only on for a link the user has accepted here: handleLoadProject turns it off for
@@ -3852,7 +3841,9 @@ function App() {
     const latestProjectStateRef = useRef({ path: projectPath, shots: shotPrompts, videoTasks: videoRunwayPendingTasks });
     latestProjectStateRef.current = { path: projectPath, shots: shotPrompts, videoTasks: videoRunwayPendingTasks };
     /** Another project replaces the open one: remember what the open one had, then move on. */
-    const startProjectSession = () => {
+    const sessionFolderRef = useRef<string | null>(null);
+    const startProjectSession = (folderPath: string | null = null) => {
+        sessionFolderRef.current = folderPath;
         lastSavedStateRef.current = null;
         openedAsSavedRef.current = false;
         resaveWantedRef.current = false;
@@ -4024,10 +4015,14 @@ function App() {
     const handleSaveProject = () => saveProjectAt();
 
     /** Save the project; a new project goes to targetFolder (agents) or a folder the user picks. */
-    const saveProjectAt = async (targetFolder?: string, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean }) => {
+    const saveProjectAt = (targetFolder?: string, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; request?: number }) => (opts?.asNew && !opts.request
+        ? openRequestsRef.current.during((request) => saveProjectInFolder(targetFolder, { ...opts, request })) // it is reopened from the new folder
+        : saveProjectInFolder(targetFolder, opts));
+    const saveProjectInFolder = async (targetFolder?: string, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; request?: number }) => {
         // asNew: "Save as" — write the current project into targetFolder and keep working there.
         // The folder is picked before queueing (the dialog must not wait for an autosave).
         let folderPath = opts?.asNew ? null : projectPath;
+        const session = projectSessionRef.current; // of the project asked for: another one may open while the folder is chosen or checked
         const isNewFolder = !folderPath;
         if (!folderPath) {
             try {
@@ -4051,11 +4046,10 @@ function App() {
             }
         }
         const targetPath = folderPath;
-        const session = projectSessionRef.current;
         return saveRunnerRef.current.run(() => saveProjectNow(targetPath, isNewFolder, opts, session));
     };
 
-    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; asNewAttempt?: number }, session = projectSessionRef.current): Promise<{ folderPath: string; savedAt: string; name: string } | null> => {
+    const saveProjectNow = async (folderPath: string, isNewFolder: boolean, opts?: { name?: string; throwOnError?: boolean; asNew?: boolean; asNewAttempt?: number; request?: number }, session = projectSessionRef.current): Promise<{ folderPath: string; savedAt: string; name: string } | null> => {
         // Queued for a project that has since been closed or replaced: the state now in memory
         // belongs to another project and must not be written into this folder.
         if (session !== projectSessionRef.current) {
@@ -4092,6 +4086,8 @@ function App() {
             // Another project was opened while this one was being written: the files are saved, but
             // nothing here (folder, name, removed takes) applies to the project now open.
             if (session !== projectSessionRef.current) return { folderPath, savedAt, name: savedName };
+            // Another one is about to open: the copy is complete, and the open project stays in its folder.
+            if (opts?.asNew && opts.request && !openRequestsRef.current.isNewest(opts.request)) return { folderPath, savedAt, name: savedName };
             // Only now does the project live in the new folder (Save As / first save): a failed or
             // cancelled save leaves the app on its previous folder.
             if (isNewFolder) setProjectPath(folderPath);
@@ -4134,7 +4130,7 @@ function App() {
             // project kept using the old folder's files until it was reopened by hand.
             const changedDuringSave = changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length > 0;
             if (opts?.asNew && !changedDuringSave) {
-                await handleLoadProject(folderPath);
+                await handleLoadProject(folderPath, false, { request: opts.request });
             } else if (opts?.asNew && (opts.asNewAttempt ?? 0) < 2) {
                 return await saveProjectNow(folderPath, false, { ...opts, asNewAttempt: (opts.asNewAttempt ?? 0) + 1 }, session);
             } else {
@@ -4166,8 +4162,11 @@ function App() {
     };
 
     /** Close the open project (saving it first); false when the user kept it open. */
-    const handleCloseProject = async (): Promise<boolean> => {
+    const handleCloseProject = () => openRequestsRef.current.during(closeAfterLeaving);
+    const closeAfterLeaving = async (request: number): Promise<boolean> => {
         if (!(await leaveCurrentProject())) return false;
+        if (!openRequestsRef.current.take(request)) return false; // another project was asked for meanwhile
+        endProjectLoad();
         startProjectSession();
         setChangesAfterSave(false);
         setSaveIssue(null);
@@ -8375,8 +8374,8 @@ function App() {
     saveProjectAtRef.current = saveProjectAt;
     const loadProjectRef = useRef(handleLoadProject);
     loadProjectRef.current = handleLoadProject;
-    const closeProjectRef = useRef(handleCloseProject);
-    closeProjectRef.current = handleCloseProject;
+    const closeProjectRef = useRef(closeAfterLeaving);
+    closeProjectRef.current = closeAfterLeaving;
     const resetReferencesRef = useRef(resetReferences);
     resetReferencesRef.current = resetReferences;
     const projectAgentExecutor = useMemo(() => createProjectAgentExecutor({
@@ -8408,23 +8407,26 @@ function App() {
             if (!result) throw new Error('The project was not saved.');
             return result;
         },
-        openProject: async (folderPath) => {
-            if (projectAgentStateRef.current?.projectPath) await saveProjectAtRef.current(undefined, { throwOnError: true });
-            await loadProjectRef.current(folderPath);
+        openProject: (folderPath) => openRequestsRef.current.during(async (request) => {
+            if (projectAgentStateRef.current?.projectPath) await saveBeforeLeavingRef.current({ throwOnError: true });
+            await loadProjectRef.current(folderPath, false, { request });
             for (let attempt = 0; attempt < 40 && projectAgentStateRef.current?.projectPath !== folderPath; attempt += 1) await nextPaint();
             if (projectAgentStateRef.current?.projectPath !== folderPath) throw new Error(`Could not open ${folderPath}.`);
-        },
-        newProject: async () => {
+        }),
+        newProject: () => openRequestsRef.current.during(async (request) => {
             // Save the open project first (closing cancels the autosave timer), then start empty.
-            if (projectAgentStateRef.current?.projectPath) await saveProjectAtRef.current(undefined, { throwOnError: true });
+            if (projectAgentStateRef.current?.projectPath) await saveBeforeLeavingRef.current({ throwOnError: true });
             // The close may be cancelled (running paid work, a failed save): then nothing is cleared.
-            if (!(await closeProjectRef.current())) throw new Error('The open project was not closed (the user kept it open).');
+            if (!(await closeProjectRef.current(request))) throw new Error('The open project was not closed (the user kept it open).');
             setStoryBible(INITIAL_BIBLE);
             resetReferencesRef.current([]);
             await nextPaint();
             await nextPaint();
+        }),
+        loadImage: async (url, maxSize) => {
+            if (isLeftOutside(url)) await allowAssistantFiles({ url });
+            return loadImageAsJpeg(url, maxSize);
         },
-        loadImage: loadImageAsJpeg,
     }), [setReferencesWithHistory, setShotPromptsWithHistory, setMediaItemsInWholeHistory]);
 
     // Show what an external agent is doing in the Activity center while it works ("Claude Code · Writing shots").
@@ -8554,6 +8556,24 @@ function App() {
         for (const [name, run] of Object.entries(moduleTools.executor)) {
             // Let state written by the previous tool call commit before the next one reads it.
             executor[name] = async (args: Record<string, unknown>) => { await nextPaint(); return run(args); };
+        }
+        // Not a tool of the page: the MCP server calls it right before it reads the screen, for the questions below.
+        executor.studio_screenshot = async () => { await allowShownInMedia(); return { ok: true }; };
+        for (const [name, run] of Object.entries(executor)) {
+            executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
+                // Again after an answer: another project may have been opened while the user decided.
+                for (let asked = ''; ;) {
+                    const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(isLeftOutside) : [];
+                    // Items of other projects have ids with "recent-"; the screen can show any of them.
+                    const withLibrary = name === 'studio_screenshot' || /library|recent-/i.test(`${name} ${JSON.stringify(args ?? {})}`);
+                    // Leaving the project shows nothing of it.
+                    const outside = name === 'project_open' || name === 'project_new' ? named : [...filesLeftOutside({ withLibrary }), ...named];
+                    if (!outside.length || outside.join('\n') === asked) break;
+                    asked = outside.join('\n');
+                    await allowOutsideFiles(outside);
+                }
+                return run(args, meta);
+            };
         }
         return registerStudioTools([...assistantTools, ...PROJECT_AGENT_TOOL_DECLARATIONS, ...moduleTools.declarations] as FunctionDeclaration[], executor);
         // eslint-disable-next-line react-hooks/exhaustive-deps

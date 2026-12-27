@@ -2,6 +2,7 @@ import type { PrevisState } from '../previs/types.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
+import { dropEmptyEntries, listOf } from '../utils/savedLists.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
@@ -311,42 +312,67 @@ const STALL_BYTES = 64 * 1024;
 const DOWNLOAD_MS = 15 * 60_000;
 const DOWNLOAD_BYTES = 1024 ** 3;
 const MAX_TIMEOUTS = 3;
-/** Shared by the downloads of one save: servers that went quiet, how many ran out of time, and bytes so far. */
-type DownloadBudget = { quiet: Set<string>; timeouts: number; bytes: number; msLeft: number };
+/** An image is never this large; a video can be. */
+const IMAGE_BYTES = 200 * 1024 ** 2;
+type DownloadTime = { timeouts: number; msLeft: number };
+/**
+ * Shared by the downloads of one save: servers that went quiet, bytes so far, how many ran out of
+ * time and what is left of it. Addresses that failed before have their own time (`again`), so they
+ * never use up the time of the ones that did not (#80).
+ */
+type DownloadBudget = { quiet: Set<string>; bytes: number; first: DownloadTime; again: DownloadTime };
 /**
  * Servers (or addresses) that ran out of time, and until when they are not tried again. Without it,
  * three dead links would use up the time of every save, and the files after them would never come.
  */
 const COOLDOWN_MS = 10 * 60_000;
-const slowUntil = new Map<string, number>();
-const newBudget = (): DownloadBudget => ({ quiet: new Set(), timeouts: 0, bytes: 0, msLeft: 2 * DOWNLOAD_MS });
+/** Twice as long after each failure, so that the ones that never answer leave their turn to the others (#80). */
+const COOLDOWN_MAX_MS = 2 * 3_600_000;
+const slow = new Map<string, { until: number; wait: number }>();
+/** `isHost`: always the same time, so that after one dead link the other files of that server are tried first. */
+const markSlow = (key: string, isHost = false) => {
+  const last = slow.get(key);
+  const wait = last && !isHost ? Math.min(last.wait * 2, COOLDOWN_MAX_MS) : COOLDOWN_MS;
+  slow.set(key, { until: Date.now() + wait, wait });
+};
+const newBudget = (): DownloadBudget => ({ quiet: new Set(), bytes: 0, first: { timeouts: 0, msLeft: 2 * DOWNLOAD_MS }, again: { timeouts: 0, msLeft: DOWNLOAD_MS } });
 
-const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS }: { budget?: DownloadBudget; totalMs?: number }) => {
+type DownloadLimits = { budget?: DownloadBudget; totalMs?: number; image?: boolean };
+
+const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, image = false }: DownloadLimits) => {
   const budget = shared ?? newBudget();
   const { host } = new URL(url);
   // Its other files wait for the next save, instead of a minute each now.
   if (budget.quiet.has(host)) throw new Error(`${host} did not answer in time earlier in this save.`);
   // Only in saves: a file the user imports by hand is always tried.
-  if (shared && [host, url].some((key) => (slowUntil.get(key) ?? 0) > Date.now())) throw new Error(`${host} did not send this file in time a moment ago; it is tried again in a few minutes.`);
-  if (budget.timeouts >= MAX_TIMEOUTS || budget.msLeft <= 0) throw new Error('Downloads took too long in this save; this one waits for the next.');
+  if (shared && [host, url].some((key) => (slow.get(key)?.until ?? 0) > Date.now())) throw new Error(`${host} did not send this file in time a moment ago; it is tried again in a few minutes.`);
+  const failedBefore = slow.has(url);
+  const time = failedBefore ? budget.again : budget.first;
+  if (time.timeouts >= MAX_TIMEOUTS || time.msLeft <= 0) throw new Error('Downloads took too long in this save; this one waits for the next.');
   const controller = new AbortController();
   const stop = () => {
-    budget.timeouts += 1;
-    slowUntil.set(url, Date.now() + COOLDOWN_MS);
+    time.timeouts += 1;
+    markSlow(url);
     controller.abort(new Error(`${host} did not send the file in time.`));
   };
   const startedAt = performance.now();
   const stopQuiet = () => {
-    budget.quiet.add(host);
-    slowUntil.set(host, Date.now() + COOLDOWN_MS);
+    // A link that keeps failing says nothing about the other files of its server.
+    if (!failedBefore) {
+      budget.quiet.add(host);
+      markSlow(host, true);
+    }
     stop();
   };
   let quiet = setTimeout(stopQuiet, STALL_MS);
-  const total = setTimeout(stop, Math.min(totalMs, budget.msLeft));
+  const total = setTimeout(stop, Math.min(totalMs, time.msLeft));
   let size = 0;
   let sizeAtCheck = 0;
+  let isImage = image;
+  let head = new Uint8Array(0);
   // Everything stays in memory until the save writes it. What was saved is not downloaded again, so the rest gets its turn.
   const checkSize = (bytes: number) => {
+    if (isImage && bytes > IMAGE_BYTES) throw new Error('This image is larger than 200 MB.');
     if (bytes > DOWNLOAD_BYTES) throw new Error('This file is larger than 1 GB.');
     if (budget.bytes + bytes > DOWNLOAD_BYTES) throw new Error('This save already downloaded 1 GB; this file waits for the next one.');
   };
@@ -355,11 +381,23 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS }: 
     if (!response.ok) throw new Error(`Failed to fetch asset: ${response.status}`);
     // A public link must not lead to a service of this computer or network.
     if (isPublicHttpsUrl(url) && response.url && !isPublicHttpsUrl(response.url)) throw new Error('This link leads to a private address.');
-    checkSize(Number(response.headers.get('content-length')) || 0);
     const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    if (!response.body) return { buffer: await response.arrayBuffer(), mime };
+    if (mime.startsWith('image/')) isImage = true;
+    checkSize(Number(response.headers.get('content-length')) || 0);
+    if (!response.body) {
+      const buffer = await response.arrayBuffer();
+      checkSize(buffer.byteLength);
+      budget.bytes += buffer.byteLength;
+      return { buffer, mime };
+    }
     const counted = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
       transform: (chunk, output) => {
+        // Some servers do not say what they send.
+        if (!isImage && head.length < 1024) {
+          const more = new Uint8Array([...head, ...chunk.subarray(0, 1024 - head.length)]);
+          head = more;
+          isImage = Boolean(imageMime(more.buffer));
+        }
         size += chunk.byteLength;
         checkSize(size);
         if (size - sizeAtCheck >= STALL_BYTES) {
@@ -371,19 +409,20 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS }: 
       },
     }));
     const buffer = await new Response(counted).arrayBuffer();
+    [host, url].forEach((key) => slow.delete(key));
     return { buffer, mime };
   } catch (error) {
     controller.abort(); // closes the connection of a refused file
     throw error;
   } finally {
     budget.bytes += size; // also of a download that was cut
-    budget.msLeft -= performance.now() - startedAt;
+    time.msLeft -= performance.now() - startedAt;
     clearTimeout(total);
     clearTimeout(quiet);
   }
 };
 
-const fetchAsset = async (source: string, api: ElectronProjectApi, limits: { budget?: DownloadBudget; totalMs?: number } = {}) => {
+const fetchAsset = async (source: string, api: ElectronProjectApi, limits: DownloadLimits = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
@@ -936,9 +975,18 @@ const libraryOutsideFiles = new Set<string>();
 /** The user wants these in the project: the next save copies them like any other file. */
 export const copyOutsideFiles = (urls: string[]) => urls.forEach((url) => { outsideFiles.delete(url); acceptedFiles.add(url); });
 
+/** An address a project keeps outside its folder, which the user has not accepted. */
+export const isLeftOutside = (url: string) => !acceptedFiles.has(url) && (outsideFiles.has(url) || libraryOutsideFiles.has(url));
+
+/** Without what the browser ignores, and with its other way to write a dot. */
+const asBrowserReads = (url: string) => url.replace(/[\t\r\n]/g, '').replace(/^[\x00-\x20]+/, '').replace(/%2e/gi, '.');
+
+/** Those of the open project on this computer, however they are written: the set also has all its other texts. `withLibrary`: also those of the other projects in the Library. */
+export const filesLeftOutside = ({ withLibrary = false } = {}) => [...outsideFiles, ...(withLibrary ? libraryOutsideFiles : [])].filter((url) => isLeftOutside(url) && /^(file:|[\\/]|[a-z][:|][\\/])|(^|[\\/])\.\.[\\/]/i.test(asBrowserReads(url)));
+
 /** Before taking a Library item that a project keeps outside its folder: its name says nothing about which file it is. */
 export const confirmOutsideFile = (url: string) => {
-  if (acceptedFiles.has(url) || (!outsideFiles.has(url) && !libraryOutsideFiles.has(url))) return true;
+  if (!isLeftOutside(url)) return true;
   if (!window.confirm?.(`This item is a file outside its project's folder:\n\n${showable(url)}\n\nCopy it into this project? If the project came from someone else, do it only if you know this file.`)) return false;
   copyOutsideFiles([url]);
   return true;
@@ -983,7 +1031,7 @@ export const saveProjectToFolder = async (
   const takeBudget = newBudget(); // takes are paid for, and their links expire: other files do not use up their time
   const readAssetForSave = async (url: string, imageOnly = false) => {
     try {
-      const asset = await fetchAsset(url, api, { budget, totalMs: imageOnly ? 60_000 : undefined });
+      const asset = await fetchAsset(url, api, { budget, totalMs: imageOnly ? 60_000 : undefined, image: imageOnly });
       if (!imageOnly) return asset;
       const mime = imageMime(asset.buffer);
       if (!mime) throw new Error('This file is not an image.');
@@ -1980,7 +2028,7 @@ export const saveProjectToFolder = async (
     const decision = await options.onTakeFailures(skippedTakes);
     if (decision === 'cancel') throw new ProjectSaveCancelledError();
     // Read every asset again: a take that failed may load now.
-    if (decision === 'retry') slowUntil.clear();
+    if (decision === 'retry') slow.clear();
     if (decision === 'retry') return saveProjectToFolder(folderPath, snapshot, nameOverride, { ...options, keptOutside });
     if (decision === 'remove') {
       for (const record of recordsWithPendingTakes) {
@@ -2075,10 +2123,11 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project, taskJournals, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
+  const { project: loaded, taskJournals, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
     // Electron puts its own words before the message of the main process.
     throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
   })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; recoveredFromBackup?: boolean; recoveryReason?: string };
+  const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
@@ -2113,10 +2162,9 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   };
 
   // One damaged entry must not stop the whole project from opening.
-  const entries = <T,>(list: T[] | undefined): T[] => (Array.isArray(list) ? list : []).filter((item) => Boolean(item) && typeof item === 'object');
-  project.references = clearBusyFlags(entries(project.references));
+  project.references = clearBusyFlags(listOf(project.references));
   if (project.storyBible?.extraAssets) project.storyBible.extraAssets = clearBusyFlags(project.storyBible.extraAssets);
-  if (project.projectHub) project.projectHub.shotPrompts = entries(project.projectHub.shotPrompts);
+  if (project.projectHub) project.projectHub.shotPrompts = listOf(project.projectHub.shotPrompts);
 
   const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({
     ...item,
@@ -2171,7 +2219,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     };
   });
 
-  const avatars = (project.avatars || []).map((avatar) => ({
+  const avatars = listOf(project.avatars).map((avatar) => ({
     ...avatar,
     imageUrl: resolveAssetUrl(avatar.imagePath || null),
   }));
@@ -2366,6 +2414,8 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     worldGen: project.worldGen,
     /** Files a save would copy that are outside the project folder: the user decides (#78). */
     outsideFiles: [] as string[],
+    /** With `ask`: from now on this is the open project, and saves leave its outside files where they are. */
+    adoptOutsideFiles: () => undefined as void,
   };
   {
     // (also for the Library, which asks before importing one)
@@ -2382,10 +2432,12 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     projectFolders.add(projectUrl);
     opened.outsideFiles = [...addresses].filter((url) => url && outside.has(url));
     if (ask) {
-      // Only now: if opening fails, the open project keeps its own.
-      outsideFiles = outside;
-      openFolderUrl = projectUrl;
-      acceptedFiles.clear();
+      // When the app opens it, and not before: if that fails, the open project keeps its own (#80).
+      opened.adoptOutsideFiles = () => {
+        outsideFiles = outside;
+        openFolderUrl = projectUrl;
+        acceptedFiles.clear();
+      };
       // A take left outside is not one that failed to save.
       const kept = (project.projectHub?.shotPrompts || []).flatMap((shot) => (shot as ProjectShotRecord).pendingVideoVersions || []).filter((take) => outside.has(take?.url));
       opened.pendingTakeCount = Math.max(0, opened.pendingTakeCount - kept.length);

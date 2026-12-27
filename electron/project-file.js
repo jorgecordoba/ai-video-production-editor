@@ -16,7 +16,9 @@ const stripBom = (value) => (value && value.charCodeAt(0) === 0xfeff ? value.sli
 
 const parseProjectJson = (raw, sourceLabel = PROJECT_FILE_NAME) => {
   try {
-    return JSON.parse(stripBom(raw));
+    const project = JSON.parse(stripBom(raw));
+    if (!project || typeof project !== 'object' || Array.isArray(project)) throw new Error('it is not a project'); // the backup may be one (#80)
+    return project;
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     throw new Error(`Invalid JSON in ${sourceLabel}: ${reason}`);

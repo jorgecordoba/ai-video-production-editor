@@ -1,3 +1,4 @@
+import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
   addEdge,
@@ -3434,11 +3435,12 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
         handleInsertQuickTemplate(String(args.templateId));
       },
       auto_layout: () => handleAutoSpace(),
-      use_library_asset: (args) => {
+      use_library_asset: async (args) => {
         const node = nodeById(args.nodeId);
         if (node.type !== 'imageInput') throw new Error('Library assets go into an Image In node.');
         const asset = libraryAssets.find((entry) => entry.id === args.assetId);
         if (!asset?.url) throw new Error(`Library asset ${String(args.assetId)} not found.`);
+        await allowLibraryItem(asset.url);
         handleNodeDataChange(node.id, { value: asset.url });
       },
       run: () => handleRun(),

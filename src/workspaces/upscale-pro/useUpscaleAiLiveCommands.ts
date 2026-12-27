@@ -4,6 +4,7 @@
  * management of the Upscale page. Running a job stays with upscale_queue_add.
  * UpscaleWorkspace calls this hook once.
  */
+import { allowLibraryItem } from '../../mcp/libraryItem';
 import { agentMediaUrl } from '../../utils/libraryImages';
 import { useRef } from 'react';
 import { useLivePage } from '../../mcp/livePage';
@@ -106,9 +107,10 @@ export function useUpscaleAiLiveCommands(props: UpscaleAiLiveProps): void {
         const added = latest.current.inputs[latest.current.inputs.length - 1];
         return { name, kind, inputId: added?.url === url ? added.id : null };
       },
-      add_library_asset: (args) => {
+      add_library_asset: async (args) => {
         const asset = latest.current.libraryAssets.find((entry) => entry.id === args.assetId);
         if (!asset?.url) throw new Error(`Library asset ${String(args.assetId)} not found.`);
+        await allowLibraryItem(asset.url);
         latest.current.addLibraryAsset(asset);
         return { name: asset.name };
       },
