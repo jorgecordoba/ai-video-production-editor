@@ -39,9 +39,6 @@ jobs:
       - name: Unit tests
         run: npm test -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/gh-annotations.mjs --test-reporter-destination=stdout
 
-      - name: Icon check
-        run: npm run check:icons
-
       - name: Build
         run: npm run build
 

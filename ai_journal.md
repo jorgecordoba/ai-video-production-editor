@@ -3296,3 +3296,7 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Neon, Sol, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt).
 - **Tests:** `npm test` 2352: 2348 pass, 0 fail, 4 skipped; `tsc` clean; E2E 10/10, now with the page keys; `npm run test:handoff` passes.
 - **QA:** Personal - QA: no way in is left, an EXR in the bin, on the timeline and in an MP4 export, compositions kept byte for byte, the other pages open. It also saw the shifted page keys and the missing EXR label in the Library; both were fixed after its round, the keys with a test.
+
+### CI after #103 and #105: the icon check is gone
+
+CI failed on `c46f236` and `e5bd69f` at "Icon check": `scripts/check-icons.mjs` read `components/icons.tsx`, a file of the v1 tree deleted in #103, and the local checks did not run it. The script only listed the icons v1 needed, and the type check already finds a missing icon, so the script, its npm command and its steps in CI, the two release workflows and the docs were removed.

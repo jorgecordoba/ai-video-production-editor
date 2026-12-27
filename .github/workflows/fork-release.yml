@@ -69,7 +69,6 @@ jobs:
       - run: node node_modules/electron/install.js
       - run: npx tsc -p tsconfig.build.json --noEmit
       - run: npm test -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/gh-annotations.mjs --test-reporter-destination=stdout
-      - run: npm run check:icons
 
   build:
     name: Build ${{ matrix.name }}

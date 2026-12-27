@@ -26,7 +26,6 @@ Run the checks that match your change:
 
 ```bash
 npm run build:web
-npm run check:icons
 ```
 
 If you change Electron runtime code, also run:

@@ -87,7 +87,6 @@ Short launch headline:
 - `.env.example` contains only placeholders.
 - `npm run build:web` passes.
 - `npm test` passes.
-- `npm run check:icons` passes or known failures are documented.
 - `npm run check:public-release` passes.
 - `npm run check:public-release:strict` passes in the final release copy.
 - `npm audit --audit-level=low` reports zero vulnerabilities.

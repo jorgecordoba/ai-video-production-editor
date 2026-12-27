@@ -41,7 +41,6 @@
     "test:handoff": "node --no-warnings tests/handoff/run.mjs",
     "test:handoff:tools": "node scripts/handoff-tools.mjs",
     "test:perf": "node tests/e2e/perf.mjs",
-    "check:icons": "node scripts/check-icons.mjs",
     "check:public-release": "node scripts/check-public-release.mjs",
     "check:public-release:strict": "node scripts/check-public-release.mjs --strict-artifacts",
     "capture:screenshots": "node scripts/capture-screenshots.mjs"

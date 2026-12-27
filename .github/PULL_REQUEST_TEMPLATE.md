@@ -21,7 +21,6 @@ Helpful context:
 
 - [ ] `npm run build:web`
 - [ ] `npm test`
-- [ ] `npm run check:icons`
 - [ ] `npm run check:public-release`
 - [ ] Electron-specific checks, if applicable
 

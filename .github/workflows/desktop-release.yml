@@ -29,7 +29,6 @@ jobs:
       - name: Run release checks
         run: |
           npm test
-          npm run check:icons
           npm run check:public-release
           npm run check:public-release:strict
           npm audit --audit-level=low
