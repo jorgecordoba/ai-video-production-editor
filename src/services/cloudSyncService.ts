@@ -1,5 +1,5 @@
-import { ProjectSyncConfig, ProjectSyncProvider } from '../types';
-import { getValidCloudAuth } from './cloudAuthService';
+import type { ProjectSyncConfig, ProjectSyncProvider } from '../types';
+import { getValidCloudAuth } from './cloudAuthService.ts';
 
 type CloudSyncResult = {
   sync: ProjectSyncConfig;
@@ -112,13 +112,22 @@ const driveRequest = async (
   return response.json();
 };
 
+/** A text inside a Drive search: a quote or a backslash in a name must not change the search. */
+export const driveText = (value: string) => value.replace(/[\\']/g, '\\$&');
+
+/** A Drive id that comes from project.json goes into addresses and searches: only what an id can hold (#78). */
+export const driveId = (value: unknown) => {
+  if (typeof value !== 'string' || !/^[\w-]{1,200}$/.test(value)) throw new Error('The Google Drive link saved in this project is not valid. Choose the provider again in the project settings.');
+  return value;
+};
+
 const ensureDriveFolder = async (
   sync: ProjectSyncConfig,
   projectName: string,
   accessToken: string,
   createIfMissing: boolean
 ) => {
-  if (sync.remoteFolderId) return { sync, folderId: sync.remoteFolderId };
+  if (sync.remoteFolderId) return { sync, folderId: driveId(sync.remoteFolderId) };
   const safeName = sanitizeName(projectName || 'untitled-project');
   const existingId = await findDriveFile(safeName, 'root', accessToken, DRIVE_FOLDER_MIME);
   if (existingId) {
@@ -144,9 +153,8 @@ const ensureDriveFolder = async (
 };
 
 const findDriveFile = async (name: string, parentId: string, accessToken: string, mimeType?: string) => {
-  const escapedName = name.replace(/'/g, "\\'");
   const typeFilter = mimeType ? ` and mimeType='${mimeType}'` : '';
-  const query = `name='${escapedName}' and '${parentId}' in parents and trashed=false${typeFilter}`;
+  const query = `name='${driveText(name)}' and '${driveText(parentId)}' in parents and trashed=false${typeFilter}`;
   const result = await driveRequest('files', accessToken, {
     query: { q: query, fields: 'files(id,name)' },
   });
@@ -159,7 +167,7 @@ const ensureDriveFile = async (
   accessToken: string,
   createIfMissing: boolean
 ) => {
-  if (sync.remoteFileId) return { sync, fileId: sync.remoteFileId };
+  if (sync.remoteFileId) return { sync, fileId: driveId(sync.remoteFileId) };
   const existingId = await findDriveFile('project.json', folderId, accessToken);
   if (existingId) {
     return { sync: { ...sync, remoteFileId: existingId }, fileId: existingId };

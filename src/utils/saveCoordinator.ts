@@ -26,10 +26,17 @@ export const createSerialRunner = (): SerialRunner => {
   };
 };
 
+/** The rest of the cloud link (dates, revision, remote ids) is written by the upload itself: it is not an unsaved change. */
+const sameSyncSettings = (before: unknown, after: unknown) => {
+  const [a, b] = [before, after].map((value) => (value || {}) as Record<string, unknown>);
+  return ['provider', 'autoSync', 'rootPath'].every((key) => a[key] === b[key]);
+};
+
 /**
  * Which parts of the project state changed while a save ran: the save wrote what it read at the
  * start, so anything changed since (a Runway result, an edit while the take dialog was open)
  * still needs saving. Compares by identity, as React state is replaced, never mutated.
  */
 export const changedSinceSnapshot = (before: Record<string, unknown>, after: Record<string, unknown>): string[] =>
-  Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter((key) => before[key] !== after[key]);
+  Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter((key) => before[key] !== after[key]
+    && !(key === 'sync' && sameSyncSettings(before[key], after[key])));

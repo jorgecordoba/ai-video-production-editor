@@ -1,13 +1,21 @@
-import type { ReferenceItem, ShotPrompt, StoryBible } from '../types';
+import type { AngleMetadata, ReferenceItem, ShotPrompt, StoryBible } from '../types';
 import { mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages } from '../utils/projectImages.ts';
 
+type OutfitRecord = {
+  imagePath?: string | null;
+  clothingReferencePaths?: string[];
+  multiAnglePaths?: string[];
+  multiAngleMeta?: AngleMetadata[];
+  garmentPieces?: Array<{ imagePath?: string | null; referencePaths?: string[] }>;
+};
 type ProjectRecord = {
   storyBible?: {
     posterUrl?: string;
     moodboard?: Array<{ url?: string }>;
+    categorizedMoodboard?: { items?: Array<{ url?: string }> };
   };
   mediaItems?: Array<{ path?: string }>;
-  references?: Array<{ imagePath?: string | null; imageVersionPaths?: string[]; multiAnglePaths?: string[] }>;
+  references?: Array<{ imagePath?: string | null; imageVersionPaths?: string[]; multiAnglePaths?: string[]; swimsuitBasePath?: string | null; outfits?: OutfitRecord[] }>;
   avatars?: Array<{ imagePath?: string | null }>;
   projectHub?: {
     shotPrompts?: Array<{
@@ -22,6 +30,8 @@ type ProjectRecord = {
       openPoseSourcePath?: string | null;
       openPoseReferencePath?: string | null;
       contextReferences?: Array<{ imagePath?: string | null }>;
+      filmingReferences?: Array<{ path?: string }>;
+      filmingAudioReferences?: Array<{ path?: string }>;
     }>;
   };
   reviewData?: {
@@ -29,15 +39,40 @@ type ProjectRecord = {
   };
 };
 
-const isRelativeAssetPath = (value?: string | null) => {
-  if (!value) return false;
-  if (/^https?:|^data:|^file:/.test(value)) return false;
-  return true;
+/** Only media files of the project: never project.json, nor a path that leaves the folder (#77, #78). */
+const pushPath = (set: Set<string>, value: unknown) => {
+  if (typeof value !== 'string') return;
+  // No JSON either: "media" may be a link to the project folder itself.
+  if (/\.json$/i.test(value)) return;
+  if (/^media\/[^\\:\x00-\x1f]+\.[A-Za-z0-9]{1,5}$/.test(value) && !value.split('/').some((part) => !part || part.startsWith('.'))) set.add(value);
 };
 
-const pushPath = (set: Set<string>, value?: string | null) => {
-  if (!isRelativeAssetPath(value)) return;
-  set.add(value!);
+/** A damaged project may hold anything where a list should be. */
+const list = <T,>(value: T[] | null | undefined): T[] => (Array.isArray(value) ? value.filter((entry) => Boolean(entry)) : []);
+
+export type CopyFailure = { path: string; reason: string };
+
+/**
+ * Copies files one by one: one that fails is reported and does not stop the others (#78). `copy`
+ * returns why a file was skipped, or throws when the copy failed. After `maxInARow` failures in a
+ * row (the connection is gone) the rest is not tried; `left` says how many.
+ */
+export const copyEach = async (paths: string[], copy: (path: string, index: number) => Promise<string | void>, maxInARow = Infinity) => {
+  const failed: CopyFailure[] = [];
+  let inARow = 0;
+  for (let index = 0; index < paths.length; index++) {
+    const path = paths[index];
+    try {
+      const skipped = await copy(path, index);
+      if (skipped) failed.push({ path, reason: skipped });
+      else inARow = 0;
+    } catch (error) {
+      failed.push({ path, reason: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') });
+      inARow += 1;
+      if (inARow >= maxInARow) return { failed, left: paths.length - index - 1 };
+    }
+  }
+  return { failed, left: 0 };
 };
 
 export const collectAssetPathsFromProjectJson = (raw: string) => {
@@ -48,46 +83,43 @@ export const collectAssetPathsFromProjectJson = (raw: string) => {
   } catch {
     return [];
   }
+  if (!project || typeof project !== 'object') return [];
   pushPath(set, project.storyBible?.posterUrl);
-  project.storyBible?.moodboard?.forEach((entry) => pushPath(set, entry.url || null));
+  list(project.storyBible?.moodboard).forEach((entry) => pushPath(set, entry.url));
+  list(project.storyBible?.categorizedMoodboard?.items).forEach((item) => pushPath(set, item.url));
 
   // Sheets, creatures, ages, Marketing… (#77)
   const addImage = (url: string) => {
-    // Only media files, never project.json or a path that leaves the folder.
-    if (/^media\/[^\\:\x00-\x1f]+\.[a-z0-9]{1,5}$/i.test(url) && !url.split('/').some((part) => !part || part === '.' || part === '..')) set.add(url);
+    pushPath(set, url);
     return url;
   };
   if (project.storyBible) mapStoryBibleImages(project.storyBible as Partial<StoryBible>, addImage);
 
-  project.mediaItems?.forEach((item) => pushPath(set, item.path || null));
-  project.references?.forEach((ref) => {
-    if (!ref) return;
+  list(project.mediaItems).forEach((item) => pushPath(set, item.path));
+  list(project.references).forEach((ref) => {
     mapReferenceImages(ref as Partial<ReferenceItem>, addImage);
-    const { outfits } = ref as Partial<ReferenceItem>;
-    if (Array.isArray(outfits)) outfits.forEach((outfit) => { if (outfit?.multiAngleMeta) mapAngleMeta(outfit.multiAngleMeta, addImage, {}); });
-    pushPath(set, ref.imagePath || null);
-    ref.imageVersionPaths?.forEach((path) => pushPath(set, path || null));
-    ref.multiAnglePaths?.forEach((path) => pushPath(set, path || null));
+    pushPath(set, ref.imagePath);
+    pushPath(set, ref.swimsuitBasePath);
+    list(ref.imageVersionPaths).forEach((path) => pushPath(set, path));
+    list(ref.multiAnglePaths).forEach((path) => pushPath(set, path));
+    list(ref.outfits).forEach((outfit) => {
+      if (outfit.multiAngleMeta) mapAngleMeta(outfit.multiAngleMeta, addImage, {});
+      pushPath(set, outfit.imagePath);
+      [...list(outfit.clothingReferencePaths), ...list(outfit.multiAnglePaths)].forEach((path) => pushPath(set, path));
+      list(outfit.garmentPieces).forEach((piece) => [piece.imagePath, ...list(piece.referencePaths)].forEach((path) => pushPath(set, path)));
+    });
   });
-  project.avatars?.forEach((avatar) => pushPath(set, avatar.imagePath || null));
+  list(project.avatars).forEach((avatar) => pushPath(set, avatar.imagePath));
 
-  project.projectHub?.shotPrompts?.forEach((shot) => {
-    if (!shot) return;
+  list(project.projectHub?.shotPrompts).forEach((shot) => {
     mapShotImages(shot as Partial<ShotPrompt>, addImage);
-    pushPath(set, shot.imagePath || null);
-    shot.imageVersionPaths?.forEach((path) => pushPath(set, path || null));
-    pushPath(set, shot.sketchPath || null);
-    pushPath(set, shot.startFramePath || null);
-    pushPath(set, shot.endFramePath || null);
-    pushPath(set, shot.videoPath || null);
-    pushPath(set, shot.voiceoverPath || null);
-    pushPath(set, shot.motionReferencePath || null);
-    pushPath(set, shot.openPoseSourcePath || null);
-    pushPath(set, shot.openPoseReferencePath || null);
-    shot.contextReferences?.forEach((ctx) => pushPath(set, ctx.imagePath || null));
+    list(shot.imageVersionPaths).forEach((path) => pushPath(set, path));
+    for (const path of [shot.imagePath, shot.sketchPath, shot.startFramePath, shot.endFramePath, shot.videoPath, shot.voiceoverPath, shot.motionReferencePath, shot.openPoseSourcePath, shot.openPoseReferencePath]) pushPath(set, path);
+    list(shot.contextReferences).forEach((ctx) => pushPath(set, ctx.imagePath));
+    [...list(shot.filmingReferences), ...list(shot.filmingAudioReferences)].forEach((ref) => pushPath(set, ref.path));
   });
 
-  project.reviewData?.shotAnnotations?.forEach((annotation) => pushPath(set, annotation.imagePath || null));
+  list(project.reviewData?.shotAnnotations).forEach((annotation) => pushPath(set, annotation.imagePath));
 
   return Array.from(set);
 };

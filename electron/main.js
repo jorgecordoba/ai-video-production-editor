@@ -14,8 +14,9 @@ const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmp
 const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
-const { createFileAccess } = require('./file-access');
+const { createFileAccess, isLocalWebUrl } = require('./file-access');
 const { createProgramConsent, createNetworkGate } = require('./consent');
+const { createRedirectGuard } = require('./redirect-guard');
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
@@ -84,6 +85,8 @@ const {
   projectBackupFilePath,
   parseProjectJson,
   readOwnFile,
+  readProjectFile,
+  assertBinaryTarget,
   writeProjectJsonAtomic,
 } = require('./project-file');
 
@@ -414,7 +417,8 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
 
   if (Array.isArray(assets)) {
     for (const asset of assets) {
-      const { target: targetPath } = resolveProjectTarget(folderPath, asset.relativePath);
+      const { target: targetPath, normalized } = resolveProjectTarget(folderPath, asset.relativePath);
+      assertBinaryTarget(normalized); // project.json goes through writeProjectJsonAtomic
       fileAccess.assertWritable(targetPath);
       await fs.mkdir(path.dirname(targetPath), { recursive: true });
       await replaceLink(targetPath);
@@ -511,15 +515,7 @@ ipcMain.handle('project:stat', async (_event, { folderPath }) => {
 ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativePath }) => {
   const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertReadable(targetPath);
-  try {
-    const data = await fs.readFile(targetPath);
-    return data;
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return null;
-    }
-    throw error;
-  }
+  return readProjectFile(folderPath, relativePath);
 });
 
 ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relativePath, data, encoding }) => {
@@ -527,7 +523,9 @@ ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relative
   fileAccess.assertWritable(targetPath);
   const resolvedEncoding = encoding || 'utf8';
   if (resolvedEncoding !== 'utf8' && resolvedEncoding !== 'base64') throw new Error(`Unsupported encoding: ${resolvedEncoding}`);
-  if (normalizedRelativePath === PROJECT_FILE_NAME && resolvedEncoding === 'utf8' && typeof data === 'string') {
+  if (typeof data !== 'string') throw new Error('Project files are written as text or base64.');
+  if (resolvedEncoding === 'base64') assertBinaryTarget(normalizedRelativePath);
+  if (normalizedRelativePath.toLowerCase() === PROJECT_FILE_NAME && resolvedEncoding === 'utf8') {
     const parsedProject = parseProjectJson(data, PROJECT_FILE_NAME);
     await writeProjectJsonAtomic(folderPath, parsedProject);
     return { ok: true };
@@ -971,10 +969,13 @@ ipcMain.handle('comfyui:clearLogs', async () => {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
+  const redirects = createRedirectGuard(isLocalWebUrl);
+  session.defaultSession.webRequest.onCompleted(redirects.done);
+  session.defaultSession.webRequest.onErrorOccurred(redirects.done);
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, callback) => {
     const allowed = /^file:/i.test(details.url)
       ? fileAccess.requestAllowed(details.url) && fileAccess.linkAllowed(details.url)
-      : networkAllowed(details.url, details.webContents);
+      : redirects.allows(details) && networkAllowed(details.url, details.webContents);
     if (typeof allowed === 'boolean') callback({ cancel: !allowed });
     else allowed.then((yes) => callback({ cancel: !yes }), () => callback({ cancel: true }));
   });

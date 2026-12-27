@@ -43,6 +43,7 @@ beforeEach(() => {
     },
     loadProject: async ({ folderPath }: { folderPath: string }) => (folderPath === '/refused' ? Promise.reject(new Error("Error invoking remote method 'project:load': Error: Not opened: other computers (nas).")) : { project: JSON.parse(JSON.stringify(saved[folderPath])) }),
     statProjectPath: async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => ({ exists: disk.has(`${folderPath}/${relativePath}`) }),
+    readProjectFile: async ({ folderPath, relativePath }: any) => disk.get(`${folderPath}/${relativePath}`.replace(/\/{2,}/g, '/')) ?? null,
     readFile: async ({ filePath }: { filePath: string }) => {
       const data = disk.get(filePath);
       if (!data) throw new Error('ENOENT: no such file');
@@ -85,11 +86,11 @@ const play = async (shotEntry: ShotPrompt) => Promise.all((shotEntry.videoVersio
 }));
 
 test('a take that cannot be read never makes another take overwrite a file (review repro A)', async () => {
-  const A = 'https://cdn/a.mp4';
+  const A = 'https://cdn.example.com/a.mp4';
   remote.set(A, 404);
-  remote.set('https://cdn/b.mp4', bytes(2));
-  remote.set('https://cdn/c.mp4', bytes(3));
-  const first = await saveProjectToFolder('/pA', snapshot([shot({ videoVersions: [A, 'https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4', selectedVideoIndex: 2 })]));
+  remote.set('https://cdn.example.com/b.mp4', bytes(2));
+  remote.set('https://cdn.example.com/c.mp4', bytes(3));
+  const first = await saveProjectToFolder('/pA', snapshot([shot({ videoVersions: [A, 'https://cdn.example.com/b.mp4', 'https://cdn.example.com/c.mp4'], videoUrl: 'https://cdn.example.com/c.mp4', selectedVideoIndex: 2 })]));
   assert.deepEqual(first.skippedTakes.map((take) => take.kind), ['permanent']);
   assert.equal(first.pendingTakes.length, 1, 'autosave keeps even a permanently unreadable take');
 
@@ -105,9 +106,9 @@ test('a take that cannot be read never makes another take overwrite a file (revi
 });
 
 test('"Remove these takes and save" and then autosaves keep the other takes intact (review repro B)', async () => {
-  remote.set('https://cdn/b.mp4', bytes(2));
-  remote.set('https://cdn/c.mp4', bytes(3));
-  await saveProjectToFolder('/pB', snapshot([shot({ videoVersions: ['https://cdn/offline.mp4', 'https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4', selectedVideoIndex: 2 })]));
+  remote.set('https://cdn.example.com/b.mp4', bytes(2));
+  remote.set('https://cdn.example.com/c.mp4', bytes(3));
+  await saveProjectToFolder('/pB', snapshot([shot({ videoVersions: ['https://cdn.example.com/offline.mp4', 'https://cdn.example.com/b.mp4', 'https://cdn.example.com/c.mp4'], videoUrl: 'https://cdn.example.com/c.mp4', selectedVideoIndex: 2 })]));
   let shots = await load('/pB');
   const result = await saveProjectToFolder('/pB', snapshot(shots), undefined, { onTakeFailures: async () => 'remove' });
   shots = removeShotTakes(shots, result.removedTakes);
@@ -120,13 +121,13 @@ test('"Remove these takes and save" and then autosaves keep the other takes inta
 });
 
 test('a remote take is downloaded once: later saves of the same state reuse its file', async () => {
-  remote.set('https://cdn/a.mp4', bytes(7));
-  const state = [shot({ videoUrl: 'https://cdn/a.mp4' })];
+  remote.set('https://cdn.example.com/a.mp4', bytes(7));
+  const state = [shot({ videoUrl: 'https://cdn.example.com/a.mp4' })];
   await saveProjectToFolder('/pC', snapshot(state));
-  assert.equal(fetched.filter((url) => url === 'https://cdn/a.mp4').length, 1);
+  assert.equal(fetched.filter((url) => url === 'https://cdn.example.com/a.mp4').length, 1);
   takeWrites = [];
   await saveProjectToFolder('/pC', snapshot(state));
-  assert.equal(fetched.filter((url) => url === 'https://cdn/a.mp4').length, 1, 'not fetched again');
+  assert.equal(fetched.filter((url) => url === 'https://cdn.example.com/a.mp4').length, 1, 'not fetched again');
   assert.deepEqual(takeWrites, []);
   assert.equal(saved['/pC'].projectHub.shotPrompts[0].videoPath, `${DIR}/shot_05_video_v1.mp4`);
 });
@@ -148,15 +149,15 @@ test('merged shots keep their take files where they are', async () => {
 
 test('a new take never reuses the file of a removed take (undo can bring it back)', async () => {
   const folder = '/pE';
-  remote.set('https://cdn/b.mp4', bytes(2));
-  remote.set('https://cdn/c.mp4', bytes(3));
-  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn/b.mp4', 'https://cdn/c.mp4'], videoUrl: 'https://cdn/c.mp4' })]));
+  remote.set('https://cdn.example.com/b.mp4', bytes(2));
+  remote.set('https://cdn.example.com/c.mp4', bytes(3));
+  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn.example.com/b.mp4', 'https://cdn.example.com/c.mp4'], videoUrl: 'https://cdn.example.com/c.mp4' })]));
   let shots = await load(folder);
   const cFile = shots[0].videoVersions![1];
   shots = removeShotTakes(shots, [{ shot: 5, url: cFile }]); // the user deletes take C
   await saveProjectToFolder(folder, snapshot(shots));
-  remote.set('https://cdn/d.mp4', bytes(4));
-  shots = [{ ...shots[0], videoVersions: [...shots[0].videoVersions!, 'https://cdn/d.mp4'], videoUrl: 'https://cdn/d.mp4' }];
+  remote.set('https://cdn.example.com/d.mp4', bytes(4));
+  shots = [{ ...shots[0], videoVersions: [...shots[0].videoVersions!, 'https://cdn.example.com/d.mp4'], videoUrl: 'https://cdn.example.com/d.mp4' }];
   await saveProjectToFolder(folder, snapshot(shots));
   assert.equal(disk.get(pathOf(cFile))![0], 3, "C's file is untouched");
   shots = await load(folder);
@@ -165,8 +166,8 @@ test('a new take never reuses the file of a removed take (undo can bring it back
 });
 
 test('"Save as" copies the takes into the new folder', async () => {
-  remote.set('https://cdn/a.mp4', bytes(5));
-  await saveProjectToFolder('/pF1', snapshot([shot({ videoUrl: 'https://cdn/a.mp4' })]));
+  remote.set('https://cdn.example.com/a.mp4', bytes(5));
+  await saveProjectToFolder('/pF1', snapshot([shot({ videoUrl: 'https://cdn.example.com/a.mp4' })]));
   const shots = await load('/pF1');
   await saveProjectToFolder('/pF2', snapshot(shots));
   const copied = await load('/pF2');
@@ -183,9 +184,9 @@ test("a project saved by upstream keeps its single take file as it is", async ()
 });
 
 test('a temporarily unreadable take stays pending, comes back on load and is stored once online', async () => {
-  const FLAKY = 'https://cdn/flaky.mp4';
-  remote.set('https://cdn/ok.mp4', bytes(1));
-  await saveProjectToFolder('/pH', snapshot([shot({ videoVersions: ['https://cdn/ok.mp4', FLAKY], videoUrl: FLAKY, selectedVideoIndex: 1 })]));
+  const FLAKY = 'https://cdn.example.com/flaky.mp4';
+  remote.set('https://cdn.example.com/ok.mp4', bytes(1));
+  await saveProjectToFolder('/pH', snapshot([shot({ videoVersions: ['https://cdn.example.com/ok.mp4', FLAKY], videoUrl: FLAKY, selectedVideoIndex: 1 })]));
   const record = saved['/pH'].projectHub.shotPrompts[0];
   assert.deepEqual(record.pendingVideoVersions, [{ url: FLAKY, index: 1 }]);
   assert.equal(record.selectedPendingVideoUrl, FLAKY);
@@ -201,9 +202,9 @@ test('a temporarily unreadable take stays pending, comes back on load and is sto
 });
 
 test('manual save: cancel writes nothing, remove drops the takes, retry reads them again', async () => {
-  remote.set('https://cdn/ok.mp4', bytes(1));
-  remote.set('https://cdn/gone.mp4', 404);
-  const shots = [shot({ videoVersions: ['https://cdn/ok.mp4', 'https://cdn/flaky.mp4', 'https://cdn/gone.mp4'], videoUrl: 'https://cdn/ok.mp4', selectedVideoIndex: 0 })];
+  remote.set('https://cdn.example.com/ok.mp4', bytes(1));
+  remote.set('https://cdn.example.com/gone.mp4', 404);
+  const shots = [shot({ videoVersions: ['https://cdn.example.com/ok.mp4', 'https://cdn.example.com/flaky.mp4', 'https://cdn.example.com/gone.mp4'], videoUrl: 'https://cdn.example.com/ok.mp4', selectedVideoIndex: 0 })];
   const asked: string[][] = [];
   await assert.rejects(
     saveProjectToFolder('/pI', snapshot(shots), undefined, { onTakeFailures: async (failures) => { asked.push(failures.map((take) => take.kind)); return 'cancel'; } }),
@@ -218,7 +219,7 @@ test('manual save: cancel writes nothing, remove drops the takes, retry reads th
 
   let attempts = 0;
   const retried = await saveProjectToFolder('/pI', snapshot(shots), undefined, {
-    onTakeFailures: async () => { attempts += 1; remote.set('https://cdn/flaky.mp4', bytes(2)); return attempts === 1 ? 'retry' : 'keep'; },
+    onTakeFailures: async () => { attempts += 1; remote.set('https://cdn.example.com/flaky.mp4', bytes(2)); return attempts === 1 ? 'retry' : 'keep'; },
   });
   assert.equal(attempts, 2, 'the 404 still fails after the retry');
   assert.deepEqual(retried.pendingTakes.map((take) => take.kind), ['permanent']);
@@ -227,13 +228,13 @@ test('manual save: cancel writes nothing, remove drops the takes, retry reads th
 
 test('a naming template without {type} never lets another shot file overwrite a kept take (review #5)', async () => {
   const template = [{ id: 't', scope: 'project', template: '{name}_v{version}', isDefault: true }];
-  remote.set('https://cdn/take.mp4', bytes(1));
-  remote.set('https://cdn/motion.mp4', bytes(9));
-  await saveProjectToFolder('/pN', { ...snapshot([shot({ videoVersions: ['https://cdn/take.mp4'], videoUrl: 'https://cdn/take.mp4' })]), namingTemplates: template });
+  remote.set('https://cdn.example.com/take.mp4', bytes(1));
+  remote.set('https://cdn.example.com/motion.mp4', bytes(9));
+  await saveProjectToFolder('/pN', { ...snapshot([shot({ videoVersions: ['https://cdn.example.com/take.mp4'], videoUrl: 'https://cdn.example.com/take.mp4' })]), namingTemplates: template });
   let shots = await load('/pN');
   assert.deepEqual(await play(shots[0]), [1]);
   // The motion reference renders the same name (shot_5, version 1) as the kept take.
-  await saveProjectToFolder('/pN', { ...snapshot([{ ...shots[0], motionReferenceUrl: 'https://cdn/motion.mp4' }]), namingTemplates: template });
+  await saveProjectToFolder('/pN', { ...snapshot([{ ...shots[0], motionReferenceUrl: 'https://cdn.example.com/motion.mp4' }]), namingTemplates: template });
   shots = await load('/pN');
   assert.deepEqual(await play(shots[0]), [1], 'the take keeps its own bytes');
   const motionPath = saved['/pN'].projectHub.shotPrompts[0].motionReferencePath;
@@ -243,8 +244,8 @@ test('a naming template without {type} never lets another shot file overwrite a 
 
 test('a project folder with # or ? keeps its takes across save, load and save (review #6)', async () => {
   const folder = '/Ep #1?draft';
-  remote.set('https://cdn/take.mp4', bytes(4));
-  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn/take.mp4'], videoUrl: 'https://cdn/take.mp4' })]));
+  remote.set('https://cdn.example.com/take.mp4', bytes(4));
+  await saveProjectToFolder(folder, snapshot([shot({ videoVersions: ['https://cdn.example.com/take.mp4'], videoUrl: 'https://cdn.example.com/take.mp4' })]));
   let shots = await load(folder);
   assert.deepEqual(await play(shots[0]), [4], 'the loaded take URL points at the file');
   takeWrites = [];
@@ -256,15 +257,15 @@ test('a project folder with # or ? keeps its takes across save, load and save (r
 
 test('storyboard images: undo then a new image never overwrites the undone file (review #8)', async () => {
   const IMG = 'media/images/storyboards';
-  remote.set('https://cdn/i1.png', bytes(1));
-  remote.set('https://cdn/i2.png', bytes(2));
-  remote.set('https://cdn/i3.png', bytes(3));
-  await saveProjectToFolder('/pI', snapshot([shot({ imageVersions: ['https://cdn/i1.png', 'https://cdn/i2.png'], imageUrl: 'https://cdn/i2.png', selectedVersionIndex: 1 })]));
+  remote.set('https://cdn.example.com/i1.png', bytes(1));
+  remote.set('https://cdn.example.com/i2.png', bytes(2));
+  remote.set('https://cdn.example.com/i3.png', bytes(3));
+  await saveProjectToFolder('/pI', snapshot([shot({ imageVersions: ['https://cdn.example.com/i1.png', 'https://cdn.example.com/i2.png'], imageUrl: 'https://cdn.example.com/i2.png', selectedVersionIndex: 1 })]));
   const [loaded] = await load('/pI');
   const [v1, v2] = loaded.imageVersions!;
   assert.equal(disk.get(pathOf(v2))?.[0], 2);
   // Undo v2 (the image is gone from the shot, its file stays for redo), then a new image v3.
-  await saveProjectToFolder('/pI', snapshot([{ ...loaded, imageVersions: [v1, 'https://cdn/i3.png'], imageUrl: 'https://cdn/i3.png', selectedVersionIndex: 1 }]));
+  await saveProjectToFolder('/pI', snapshot([{ ...loaded, imageVersions: [v1, 'https://cdn.example.com/i3.png'], imageUrl: 'https://cdn.example.com/i3.png', selectedVersionIndex: 1 }]));
   assert.equal(disk.get(pathOf(v2))?.[0], 2, 'redo still finds v2');
   const paths: string[] = saved['/pI'].projectHub.shotPrompts[0].imageVersionPaths;
   assert.equal(paths.length, 2);
@@ -274,8 +275,8 @@ test('storyboard images: undo then a new image never overwrites the undone file 
 });
 
 test('storyboard images already in the project are not read or written again', async () => {
-  remote.set('https://cdn/a.png', bytes(5));
-  await saveProjectToFolder('/pJ', snapshot([shot({ imageVersions: ['https://cdn/a.png'], imageUrl: 'https://cdn/a.png' })]));
+  remote.set('https://cdn.example.com/a.png', bytes(5));
+  await saveProjectToFolder('/pJ', snapshot([shot({ imageVersions: ['https://cdn.example.com/a.png'], imageUrl: 'https://cdn.example.com/a.png' })]));
   const shots = await load('/pJ');
   fetched = [];
   await saveProjectToFolder('/pJ', snapshot(shots));
@@ -311,8 +312,8 @@ test('a folder path with a trailing slash recognises its take files after a rest
   // A fresh module instance = a new app session, without the in-session take registry.
   const sessionA = await import(`./projectService.ts?session=a${Date.now()}`);
   const sessionB = await import(`./projectService.ts?session=b${Date.now()}`);
-  remote.set('https://cdn/t.mp4', bytes(6));
-  await sessionA.saveProjectToFolder('/pT/', snapshot([shot({ videoVersions: ['https://cdn/t.mp4'], videoUrl: 'https://cdn/t.mp4' })]));
+  remote.set('https://cdn.example.com/t.mp4', bytes(6));
+  await sessionA.saveProjectToFolder('/pT/', snapshot([shot({ videoVersions: ['https://cdn.example.com/t.mp4'], videoUrl: 'https://cdn.example.com/t.mp4' })]));
   const shots = (await sessionB.loadProjectFromFolder('/pT/')).projectHub!.shotPrompts;
   takeWrites = [];
   await sessionB.saveProjectToFolder('/pT/', snapshot(shots));
@@ -322,15 +323,15 @@ test('a folder path with a trailing slash recognises its take files after a rest
 });
 
 test('loading a project reports how many takes are still pending (review #16)', async () => {
-  remote.set('https://cdn/ok.mp4', bytes(1));
+  remote.set('https://cdn.example.com/ok.mp4', bytes(1));
   // Two takes cannot be read (offline): saved by URL as pending.
   await saveProjectToFolder('/pP', snapshot([
-    shot({ shot: 1, videoVersions: ['https://cdn/ok.mp4', 'https://cdn/off1.mp4'], videoUrl: 'https://cdn/ok.mp4' }),
-    shot({ shot: 2, videoVersions: ['https://cdn/off2.mp4'], videoUrl: 'https://cdn/off2.mp4' }),
+    shot({ shot: 1, videoVersions: ['https://cdn.example.com/ok.mp4', 'https://cdn.example.com/off1.mp4'], videoUrl: 'https://cdn.example.com/ok.mp4' }),
+    shot({ shot: 2, videoVersions: ['https://cdn.example.com/off2.mp4'], videoUrl: 'https://cdn.example.com/off2.mp4' }),
   ]));
   assert.equal((await loadProjectFromFolder('/pP')).pendingTakeCount, 2);
-  remote.set('https://cdn/off1.mp4', bytes(2));
-  remote.set('https://cdn/off2.mp4', bytes(3));
+  remote.set('https://cdn.example.com/off1.mp4', bytes(2));
+  remote.set('https://cdn.example.com/off2.mp4', bytes(3));
   await saveProjectToFolder('/pP', snapshot(await load('/pP')));
   assert.equal((await loadProjectFromFolder('/pP')).pendingTakeCount, 0);
 });
@@ -390,8 +391,8 @@ test('a project at the root of a drive keeps its takes in place (review 2, #7)',
   // Two app sessions, so the in-session take registry cannot hide the problem.
   const sessionA = await import(`./projectService.ts?session=rootA${Date.now()}`);
   const sessionB = await import(`./projectService.ts?session=rootB${Date.now()}`);
-  remote.set('https://cdn/root.mp4', bytes(4));
-  await sessionA.saveProjectToFolder('/', snapshot([shot({ videoVersions: ['https://cdn/root.mp4'], videoUrl: 'https://cdn/root.mp4' })]));
+  remote.set('https://cdn.example.com/root.mp4', bytes(4));
+  await sessionA.saveProjectToFolder('/', snapshot([shot({ videoVersions: ['https://cdn.example.com/root.mp4'], videoUrl: 'https://cdn.example.com/root.mp4' })]));
   const shots = (await sessionB.loadProjectFromFolder('/')).projectHub!.shotPrompts;
   takeWrites = [];
   await sessionB.saveProjectToFolder('/', snapshot(shots));
@@ -420,11 +421,11 @@ test('plain-path takes: a missing one is permanent, a readable one keeps its ext
 });
 
 test('an unreadable frame, reference or Library item no longer aborts the save (review 4, #2)', async () => {
-  remote.set('https://cdn/take.mp4', bytes(7));
-  remote.set('https://provider/expired.png', 403);
-  const snap = snapshot([shot({ startFrameUrl: 'blob:null/dead-after-reload', imageUrl: 'https://provider/expired.png', imageVersions: ['https://provider/expired.png'], videoUrl: 'https://cdn/take.mp4', videoVersions: ['https://cdn/take.mp4'] })]);
-  snap.references = [{ id: 'r1', name: 'Ana', type: 'character', description: '', imageUrl: 'https://provider/ref-offline.png', imageVersions: ['https://provider/ref-offline.png'] }];
-  snap.mediaItems = [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn/lib-gone.mp4' }];
+  remote.set('https://cdn.example.com/take.mp4', bytes(7));
+  remote.set('https://provider.example.com/expired.png', 403);
+  const snap = snapshot([shot({ startFrameUrl: 'blob:null/dead-after-reload', imageUrl: 'https://provider.example.com/expired.png', imageVersions: ['https://provider.example.com/expired.png'], videoUrl: 'https://cdn.example.com/take.mp4', videoVersions: ['https://cdn.example.com/take.mp4'] })]);
+  snap.references = [{ id: 'r1', name: 'Ana', type: 'character', description: '', imageUrl: 'https://provider.example.com/ref-offline.png', imageVersions: ['https://provider.example.com/ref-offline.png'] }];
+  snap.mediaItems = [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn.example.com/lib-gone.mp4' }];
   const result = await saveProjectToFolder('/pA', snap);
   assert.ok(saved['/pA'], 'project.json was written');
   assert.ok(takeWrites.length === 1, 'and the new take too');
@@ -433,12 +434,12 @@ test('an unreadable frame, reference or Library item no longer aborts the save (
   const project = await loadProjectFromFolder('/pA');
   const [loaded] = project.projectHub!.shotPrompts;
   assert.equal(loaded.startFrameUrl, 'blob:null/dead-after-reload');
-  assert.equal(loaded.imageUrl, 'https://provider/expired.png');
-  assert.equal(project.references[0].imageUrl, 'https://provider/ref-offline.png');
-  assert.equal(project.mediaItems[0].url, 'https://cdn/lib-gone.mp4');
+  assert.equal(loaded.imageUrl, 'https://provider.example.com/expired.png');
+  assert.equal(project.references[0].imageUrl, 'https://provider.example.com/ref-offline.png');
+  assert.equal(project.mediaItems[0].url, 'https://cdn.example.com/lib-gone.mp4');
   assert.equal(disk.get(pathOf(loaded.videoUrl!))?.[0], 7);
   // Back online: the next save stores the file.
-  remote.set('https://provider/ref-offline.png', bytes(3));
+  remote.set('https://provider.example.com/ref-offline.png', bytes(3));
   const again = await saveProjectToFolder('/pA', { ...snapshot(project.projectHub!.shotPrompts), references: project.references, mediaItems: project.mediaItems });
   assert.equal(again.unreadableAssets.length, 3);
   const reloaded = await loadProjectFromFolder('/pA');
@@ -495,12 +496,12 @@ test('removing or reordering reference versions never swaps their images (review
 });
 
 test('saving an unchanged project writes no media file again and reads nothing back (review 4, #5)', async () => {
-  remote.set('https://cdn/lib.mp4', bytes(8));
+  remote.set('https://cdn.example.com/lib.mp4', bytes(8));
   const state = {
     ...snapshot([shot({ startFrameUrl: pngOf(2), sketchUrl: pngOf(4) })]),
     references: [character({ imageVersions: [pngOf(3)], imageUrl: pngOf(3) })],
     avatars: [{ id: 'a1', name: 'Av', imageUrl: pngOf(5) }],
-    mediaItems: [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn/lib.mp4' }],
+    mediaItems: [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn.example.com/lib.mp4' }],
   };
   await saveProjectToFolder('/r5U', state);
   assetWrites = [];
@@ -570,8 +571,8 @@ test('loading reads pending-tasks.json and the older runway-tasks.json, keeping 
 });
 
 test('a take file deleted outside the app is written again at the next save, not saved as a dangling path (review 5, R5-4)', async () => {
-  remote.set('https://cdn/r54.mp4', bytes(6));
-  const state = [shot({ videoUrl: 'https://cdn/r54.mp4' })];
+  remote.set('https://cdn.example.com/r54.mp4', bytes(6));
+  const state = [shot({ videoUrl: 'https://cdn.example.com/r54.mp4' })];
   await saveProjectToFolder('/pR54', snapshot(state));
   const path = `/pR54/${DIR}/shot_05_video_v1.mp4`;
   assert.equal(disk.get(path)?.[0], 6);
@@ -624,16 +625,16 @@ test('save/load details (review 6, L2, L3, L5, L6)', async () => {
   const api = (globalThis as any).window.electron.project;
   // L6: an upstream project keeps the shown take as a file and every take by its original URL.
   saved['/up'] = { projectHub: { shotPrompts: [{ shot: 1, prompt: 'p', description: 'p', characters: [], environment: null,
-    videoPath: 'media/videos/storyboards/shot_1_video.mp4', videoVersions: ['https://old/take1.mp4', 'https://old/take2.mp4'], selectedVideoIndex: 1 }] } };
+    videoPath: 'media/videos/storyboards/shot_1_video.mp4', videoVersions: ['https://old.example.com/take1.mp4', 'https://old.example.com/take2.mp4'], selectedVideoIndex: 1 }] } };
   disk.set('/up/media/videos/storyboards/shot_1_video.mp4', bytes(2));
   const upstream = (await loadProjectFromFolder('/up')).projectHub!.shotPrompts[0];
-  assert.deepEqual(upstream.videoVersions, ['https://old/take1.mp4', fileUrl('/up', 'media/videos/storyboards/shot_1_video.mp4')]);
+  assert.deepEqual(upstream.videoVersions, ['https://old.example.com/take1.mp4', fileUrl('/up', 'media/videos/storyboards/shot_1_video.mp4')]);
   assert.equal(upstream.selectedVideoIndex, 1);
-  remote.set('https://old/take1.mp4', bytes(1));
+  remote.set('https://old.example.com/take1.mp4', bytes(1));
   takeWrites = [];
   await saveProjectToFolder('/up', snapshot([upstream]));
   assert.equal(takeWrites.length, 1, 'only the take that is not a file yet is written');
-  assert.equal(fetched.includes('https://old/take2.mp4'), false, 'the shown take is not downloaded again');
+  assert.equal(fetched.includes('https://old.example.com/take2.mp4'), false, 'the shown take is not downloaded again');
 
   // L2: the previous save was opened because project.json could not be read.
   const realLoad = api.loadProject;
@@ -660,11 +661,11 @@ test('save/load details (review 6, L2, L3, L5, L6)', async () => {
 });
 
 test('a take that is also a Library item is read and written once in one save (#29)', async () => {
-  remote.set('https://cdn/lib.mp4', bytes(9));
-  const state = snapshot([shot({ videoUrl: 'https://cdn/lib.mp4' })]);
-  state.mediaItems = [{ id: 'm1', name: 'Shot 5 take v1', type: 'video', url: 'https://cdn/lib.mp4', source: 'generated', duration: 5 }];
+  remote.set('https://cdn.example.com/lib.mp4', bytes(9));
+  const state = snapshot([shot({ videoUrl: 'https://cdn.example.com/lib.mp4' })]);
+  state.mediaItems = [{ id: 'm1', name: 'Shot 5 take v1', type: 'video', url: 'https://cdn.example.com/lib.mp4', source: 'generated', duration: 5 }];
   await saveProjectToFolder('/pLib', state);
-  assert.equal(fetched.filter((url) => url === 'https://cdn/lib.mp4').length, 1, 'fetched once');
+  assert.equal(fetched.filter((url) => url === 'https://cdn.example.com/lib.mp4').length, 1, 'fetched once');
   const written = assetWrites.filter((path) => path.endsWith('.mp4'));
   assert.equal(written.length, 1, `one file: ${written.join(', ')}`);
   const project = saved['/pLib'];
@@ -672,7 +673,7 @@ test('a take that is also a Library item is read and written once in one save (#
 });
 
 test('a take that is also a Library item but cannot be read stays a pending take (#29 review)', async () => {
-  const GONE = 'https://cdn/expired.mp4';
+  const GONE = 'https://cdn.example.com/expired.mp4';
   const state = snapshot([shot({ videoUrl: GONE })]);
   state.mediaItems = [{ id: 'm1', name: 'Shot 5 take v1', type: 'video', url: GONE, source: 'generated', duration: 5 }];
   const result = await saveProjectToFolder('/pGone', state);

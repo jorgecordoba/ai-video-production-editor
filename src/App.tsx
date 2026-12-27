@@ -186,7 +186,10 @@ import {
     probeProjectFolder,
     initializeProjectFolder,
     createProjectInFolder,
-    keepShotImagesOutside,
+    confirmOutsideFile,
+    copyOutsideFiles,
+    forgetOutsideFiles,
+    keepOutsideFiles,
     saveProjectToFolder,
     loadProjectFromFolder,
     writeRunwayTaskJournal,
@@ -201,8 +204,10 @@ import {
     collectMediaIntoProject,
     ProjectSaveCancelledError,
 } from './services/projectService';
-import { describeSkippedTakes, removeShotTakes, takesOf, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
+import { describeSkippedTakes, removeShotTakes, takesOf, takesToRetry, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
 import { clipsAtTrackEnd, describeTimelineHandoff, describeTimelineReplace, earlierTakeMediaIds, libraryItemsForTakes, replaceClipsMedia, shotsWithEarlierTakesOnTimeline, withLibraryItems, type ShotTakeForTimeline, type ShotTakeUrls } from './utils/takesToTimeline';
+import { OpenedProjectDialog } from './components/OpenedProjectDialog';
+import { changeCloudLink, describeCloudLink, isKnownCloudLink, ownCloudLink, rememberCloudLink, withCloudResult } from './utils/cloudLink';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
 import { changedSinceSnapshot, createSerialRunner } from './utils/saveCoordinator';
 import {
@@ -246,7 +251,7 @@ import {
 } from './services/collaborativeProjectService';
 import { loginWithEmail, loginWithProvider, logoutStudio, onStudioAuthChange, resolveStudioUser } from './services/studioAuth';
 import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, uploadProjectJsonToCloud, uploadProjectAssetToCloud, downloadProjectAssetFromCloud } from './services/cloudSyncService';
-import { collectAssetPathsFromProjectJson } from './services/projectAssetService';
+import { collectAssetPathsFromProjectJson, copyEach, type CopyFailure } from './services/projectAssetService';
 import { createDefaultCategorizedMoodboard } from './data/moodboardTypes';
 import {
     buildSceneWallFromProjectContext,
@@ -409,6 +414,12 @@ const DEFAULT_PROJECT_COLLABORATION: ProjectCollaboration = {
     meetingLinks: [],
     storageLinks: [],
 };
+
+/** Outside files listed in one question. */
+const OUTSIDE_FILES_SHOWN = 100;
+/** Longer than the 10 minutes a slow host is left alone (projectService). */
+const PENDING_TAKES_RETRY_MS = 11 * 60_000;
+const PENDING_TAKES_MAX_RETRIES = 6;
 
 const DEFAULT_PROJECT_SYNC: ProjectSyncConfig = {
     provider: undefined,
@@ -1188,10 +1199,38 @@ function App() {
     const [takeFailurePrompt, setTakeFailurePrompt] = useState<{ failures: SkippedTake[]; resolve: (decision: TakeFailureDecision) => void } | null>(null);
     /** Takes saved as pending (unreadable at the last save, e.g. offline); retried on every save. */
     const [pendingTakeCount, setPendingTakeCount] = useState(0);
+    /** Of those, the ones that may load later (not an expired link). */
+    const [retryTakeCount, setRetryTakeCount] = useState(0);
     /** Autosave off and state changed while a manual save ran: shown in the header until the next save. */
     const [changesAfterSave, setChangesAfterSave] = useState(false);
     /** The last save's problem, shown in the header: files kept by URL, or a failed autosave. */
     const [saveIssue, setSaveIssue] = useState<{ label: string; detail: string } | null>(null);
+    /** Files the last cloud copy left out; shown when the save itself had no problem. */
+    const [cloudIssue, setCloudIssue] = useState<{ label: string; detail: string } | null>(null);
+    /** Nothing asked or reported about the project left applies to the next one. */
+    const clearOpenedQuestions = () => {
+        setCloudIssue(null);
+        setOpenedOutsideFiles([]);
+        setOpenedCloudLink(null);
+        askedOutsideFilesRef.current = new Set();
+    };
+    const cloudCopyIssue = (failed: CopyFailure[], left: number, direction: 'uploaded' | 'downloaded') => (failed.length
+        ? {
+            label: `${failed.length + left} file${failed.length + left === 1 ? '' : 's'} not ${direction}`,
+            detail: `The project was ${direction}, but these files were not:\n${failed.slice(0, 20).map((entry) => `• ${entry.path}: ${entry.reason.slice(0, 200)}`).join('\n')}${failed.length > 20 ? `\n…and ${failed.length - 20} more` : ''}${left ? `\nStopped after several failures in a row; ${left} more not tried.` : ''}`,
+        }
+        : null);
+    /** What the project just opened brings from outside, for the user to decide (#78). */
+    const [openedOutsideFiles, setOpenedOutsideFiles] = useState<string[]>([]);
+    /** Outside files the user was already asked about, so a save asks only about new ones. */
+    const askedOutsideFilesRef = useRef(new Set<string>());
+    const askAboutOutsideFiles = (urls: string[]) => {
+        const fresh = urls.filter((url) => !askedOutsideFilesRef.current.has(url));
+        if (!fresh.length) return;
+        fresh.forEach((url) => askedOutsideFilesRef.current.add(url));
+        setOpenedOutsideFiles((prev) => [...prev, ...fresh]);
+    };
+    const [openedCloudLink, setOpenedCloudLink] = useState<{ sync: ProjectSyncConfig; name: string } | null>(null);
     const unreadableIssue = (unreadable: Array<{ url: string; reason: string }>) => (unreadable.length
         ? {
             label: `${unreadable.length} file${unreadable.length === 1 ? '' : 's'} not saved`,
@@ -2457,7 +2496,7 @@ function App() {
                 const now = Date.now();
                 setMediaItemsInWholeHistory((prev) => archiveShotMedia(prev, gone, { reason: 'deleted', inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
             }
-            keepShotImagesOutside(nextShots, liveShotsRef.current);
+            keepOutsideFiles([nextShots, next], latestSaveStateRef.current);
             resetShotPrompts(keepSceneLinks(liveShotsRef.current, nextShots));
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);
@@ -3293,7 +3332,14 @@ function App() {
                 meetingLinks: loadedCollaboration.meetingLinks || [],
                 storageLinks: loadedCollaboration.storageLinks || [],
             });
-            setProjectSync({ ...DEFAULT_PROJECT_SYNC, ...project.sync });
+            // The cloud link comes from project.json: one this computer does not know waits for an answer.
+            const loadedSync: ProjectSyncConfig = ownCloudLink({ ...DEFAULT_PROJECT_SYNC, ...project.sync });
+            const loadedName = project.name || project.storyBible?.title || 'Untitled Project';
+            const askCloud = loadedSync.autoSync !== false && !isKnownCloudLink(loadedSync, loadedName, folderPath);
+            setProjectSync(askCloud ? { ...loadedSync, autoSync: false } : loadedSync);
+            clearOpenedQuestions();
+            if (askCloud) setOpenedCloudLink({ sync: loadedSync, name: loadedName });
+            askAboutOutsideFiles(project.outsideFiles);
             const recoveredNote = project.recoveredFromBackup
                 ? `project.json could not be read (${project.recoveryReason || 'unknown error'}), so the previous save was opened; changes saved after it are not in it. The unreadable file was kept as project.unreadable.json.`
                 : '';
@@ -3317,6 +3363,7 @@ function App() {
             resetShotPrompts(loadedShots);
             // The header's "N takes not saved yet" belongs to this project, not the one before.
             setPendingTakeCount(project.pendingTakeCount);
+            setRetryTakeCount(0); // known after the first save
             setReviewData(normalizeReviewData(project.reviewData));
             setNamingTemplates(Array.isArray(project.namingTemplates) ? project.namingTemplates : []);
             setUsageLedger(project.usageLedger ?? INITIAL_USAGE_LEDGER);
@@ -3428,6 +3475,9 @@ function App() {
             setLastAgentApplyBatch(null);
             setProjectCollaboration(DEFAULT_PROJECT_COLLABORATION);
             setProjectSync(DEFAULT_PROJECT_SYNC);
+            // Its shots and references stay, and so does what they keep outside.
+            setOpenedCloudLink(null);
+            setCloudIssue(null);
             setProjectSyncStatus({ state: 'idle' });
             setUsageLedger(INITIAL_USAGE_LEDGER);
             setCostSettings(DEFAULT_COST_SETTINGS);
@@ -3534,8 +3584,9 @@ function App() {
         }
     };
 
-    const pushProjectToCloud = useCallback(async (folderPath: string) => {
+    const pushProjectToCloud = useCallback(async (folderPath: string, { byHand = false } = {}) => {
         if (!projectSync.provider) return;
+        const session = projectSessionRef.current;
         try {
             const raw = await readProjectMetaFile(folderPath, 'project.json');
             if (!raw) {
@@ -3549,43 +3600,55 @@ function App() {
             );
             const assetPaths = collectAssetPathsFromProjectJson(raw);
             let nextSync = result.sync;
-            for (let i = 0; i < assetPaths.length; i++) {
-                const path = assetPaths[i];
-                const data = await readProjectBinaryFile(folderPath, path);
-                if (!data) {
+            // One file that cannot be read or uploaded does not stop the others (#78).
+            const { failed, left } = await copyEach(assetPaths, async (path, i) => {
+                let data: Uint8Array | null;
+                try {
+                    data = await readProjectBinaryFile(folderPath, path);
+                } catch (error) {
+                    return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : String(error);
+                }
+                if (!data) return 'The file is missing from the project folder.';
+                if (session === projectSessionRef.current) {
                     setProjectSyncStatus(prev => ({
                         ...prev,
                         state: 'checking',
-                        message: `Skipping missing asset ${i + 1}/${assetPaths.length}...`,
+                        message: `Uploading assets ${i + 1}/${assetPaths.length}...`,
                     }));
-                    continue;
                 }
-                setProjectSyncStatus(prev => ({
-                    ...prev,
-                    state: 'checking',
-                    message: `Uploading assets ${i + 1}/${assetPaths.length}...`,
-                }));
                 nextSync = await uploadProjectAssetToCloud(
-                    projectSync.provider,
+                    projectSync.provider!,
                     nextSync,
                     getProjectDisplayName(),
                     path,
                     data,
                 );
-            }
-            const mergedRaw = mergeProjectSyncIntoRaw(raw, nextSync);
-            if (mergedRaw !== raw) {
+            }, 5);
+            // A save may have written project.json during the upload: only the link goes into the current one.
+            const writeLink = async () => {
+                const current = await readProjectMetaFile(folderPath, 'project.json') || raw;
+                const settings = session === projectSessionRef.current ? latestSaveStateRef.current.sync : projectSync;
+                const mergedRaw = mergeProjectSyncIntoRaw(current, withCloudResult(settings, nextSync));
+                if (mergedRaw === current) return;
                 await writeProjectMetaFile(folderPath, 'project.json', mergedRaw);
-                refreshProjectFileMtime(folderPath);
-            }
-            setProjectSync(nextSync);
+                if (session === projectSessionRef.current) refreshProjectFileMtime(folderPath);
+            };
+            // A push after a save already runs inside the save queue; one started by hand joins it here.
+            await (byHand ? saveRunnerRef.current.run(writeLink) : writeLink());
+            rememberCloudLink(nextSync, getProjectDisplayName(), folderPath);
+            // Another project was opened meanwhile: this link is not its own.
+            if (session !== projectSessionRef.current) return;
+            setProjectSync((prev) => withCloudResult(prev, nextSync));
+            const issue = cloudCopyIssue(failed, left, 'uploaded');
+            setCloudIssue(issue);
             setProjectSyncStatus(prev => ({
                 ...prev,
-                state: 'up-to-date',
-                message: assetPaths.length ? 'Project and assets uploaded.' : 'Project uploaded.',
+                state: left ? 'error' : 'up-to-date',
+                message: issue ? `Project uploaded; ${issue.label}.` : assetPaths.length ? 'Project and assets uploaded.' : 'Project uploaded.',
                 incoming: undefined,
             }));
         } catch (e) {
+            if (session !== projectSessionRef.current) return;
             const msg = e instanceof Error ? e.message : 'Cloud upload failed.';
             setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: msg }));
         }
@@ -3593,35 +3656,38 @@ function App() {
 
     const pullProjectFromCloud = useCallback(async () => {
         if (!projectPath || !projectSync.provider) return;
+        // Asked before anything is written: the project is replaced at the end.
+        if (!confirmLeavingRunningWork()) return;
+        const session = projectSessionRef.current;
         try {
             const download = await downloadProjectJsonFromCloud(
                 projectSync.provider,
                 projectSync,
                 getProjectDisplayName(),
             );
+            if (session !== projectSessionRef.current) return;
+            const pulled: unknown = JSON.parse(download.content);
+            if (!pulled || typeof pulled !== 'object' || Array.isArray(pulled)) throw new Error('The file in the cloud is not a project. Nothing was changed.');
             const conflictStamp = new Date().toISOString().replace(/[:.]/g, '-');
-            const localRaw = await readProjectMetaFile(projectPath, 'project.json');
-            if (localRaw) {
-                await writeProjectMetaFile(projectPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
-            }
             let nextSync = download.sync;
-            const mergedContent = mergeProjectSyncIntoRaw(download.content, nextSync);
-            await writeProjectMetaFile(projectPath, 'project.json', mergedContent);
-            const assetPaths = collectAssetPathsFromProjectJson(mergedContent);
-            for (let i = 0; i < assetPaths.length; i++) {
-                const path = assetPaths[i];
+            const assetPaths = collectAssetPathsFromProjectJson(download.content);
+            // Files first and project.json last: if the project is left meanwhile, it stays as it was. A file
+            // that fails does not stop the others (#78).
+            const { failed, left } = await copyEach(assetPaths, async (path, i) => {
+                if (session !== projectSessionRef.current) return 'Another project was opened.';
                 setProjectSyncStatus(prev => ({
                     ...prev,
                     state: 'checking',
                     message: `Downloading assets ${i + 1}/${assetPaths.length}...`,
                 }));
                 const asset = await downloadProjectAssetFromCloud(
-                    projectSync.provider,
+                    projectSync.provider!,
                     nextSync,
                     getProjectDisplayName(),
                     path,
                 );
                 nextSync = asset.sync;
+                if (session !== projectSessionRef.current) return 'Another project was opened.';
                 const stat = await statProjectAsset(projectPath, path);
                 if (stat?.exists) {
                     const localData = await readProjectBinaryFile(projectPath, path);
@@ -3634,14 +3700,47 @@ function App() {
                     }
                 }
                 await writeProjectBinaryFile(projectPath, path, new Uint8Array(asset.data));
-            }
-            setProjectSync(nextSync);
-            await handleLoadProject(projectPath);
+            });
+            // In the save queue, so that no save of the old state lands between the write and the reload.
+            await saveRunnerRef.current.run(async () => {
+                if (session !== projectSessionRef.current) return;
+                const localRaw = await readProjectMetaFile(projectPath, 'project.json');
+                if (localRaw) await writeProjectMetaFile(projectPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
+                await writeProjectMetaFile(projectPath, 'project.json', mergeProjectSyncIntoRaw(download.content, nextSync));
+                rememberCloudLink(nextSync, getProjectDisplayName(), projectPath);
+                setProjectSync(nextSync);
+                if (await handleLoadProject(projectPath, true)) setCloudIssue(cloudCopyIssue(failed, left, 'downloaded'));
+            });
         } catch (e) {
+            if (session !== projectSessionRef.current) return;
             const msg = e instanceof Error ? e.message : 'Cloud download failed.';
             setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: msg }));
         }
     }, [projectPath, projectSync, getProjectDisplayName, handleLoadProject]);
+
+    // Auto-sync is only on for a link the user has accepted here: handleLoadProject turns it off for
+    // others, and changeProjectSync asks before it is turned on.
+    useEffect(() => {
+        if (projectPath && projectSync.provider && projectSync.autoSync !== false) rememberCloudLink(projectSync, getProjectDisplayName(), projectPath);
+    }, [projectPath, projectSync, getProjectDisplayName]);
+
+    /** Push and Pull by hand: a link from someone else shows where it leads first (#78). */
+    const confirmCloudLink = (action: string, sync = projectSync) => {
+        const name = getProjectDisplayName();
+        if (isKnownCloudLink(sync, name, projectPath || '')) return true;
+        if (!window.confirm(`${action}\n\n${describeCloudLink(sync, name).join('\n')}\n\nThis cloud link has not been used on this computer.`)) return false;
+        rememberCloudLink(sync, name, projectPath || '');
+        return true;
+    };
+
+    /** Sync settings changed in Project Hub. */
+    const changeProjectSync: React.Dispatch<React.SetStateAction<ProjectSyncConfig>> = (value) => {
+        const next = changeCloudLink(projectSync, typeof value === 'function' ? value(projectSync) : value);
+        const turnsOn = next.provider && next.autoSync !== false && projectSync.autoSync === false;
+        const hasRemote = next.remotePath || next.remoteFolderId || next.remoteFileId;
+        if (turnsOn && hasRemote && !confirmCloudLink('Upload every save of this project to:', next)) return;
+        setProjectSync(next);
+    };
 
     const handleReloadProject = async () => {
         if (!projectPath) return;
@@ -3684,6 +3783,7 @@ function App() {
     latestProjectStateRef.current = { path: projectPath, shots: shotPrompts, videoTasks: videoRunwayPendingTasks };
     /** Another project replaces the open one: remember what the open one had, then move on. */
     const startProjectSession = () => {
+        lastSavedStateRef.current = null;
         const latest = latestProjectStateRef.current;
         replacedProjectsRef.current.set(projectSessionRef.current, replacedProject(latest.path, latest.shots, latest.videoTasks));
         projectSessionRef.current += 1;
@@ -3802,6 +3902,8 @@ function App() {
     };
     const latestSaveStateRef = useRef(saveState);
     latestSaveStateRef.current = saveState;
+    /** What the last save of the open project wrote. Null: nothing saved yet, or the last try failed. */
+    const lastSavedStateRef = useRef<Record<string, unknown> | null>(null);
     const toSaveSnapshot = (state: typeof saveState, collaboration: ReturnType<typeof buildCollaborationForSave>): Parameters<typeof saveProjectToFolder>[1] => {
         const { shotPrompts: shots, ...rest } = state;
         return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: highestShotNumberRef.current } };
@@ -3898,7 +4000,7 @@ function App() {
             // The latest state, not this render's: the save may have waited for another one.
             const stateAtStart = latestSaveStateRef.current;
             const deliveredMark = unsavedDeliveries.mark();
-            const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets } = await saveProjectToFolder(
+            const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets, outsideFiles } = await saveProjectToFolder(
                 folderPath,
                 // Save As: the copy is not linked to the original's cloud file (it would publish over it).
                 opts?.asNew ? { ...toSaveSnapshot(stateAtStart, collaborationForSave), sync: syncForSaveAsCopy(stateAtStart.sync) } : toSaveSnapshot(stateAtStart, collaborationForSave),
@@ -3920,10 +4022,13 @@ function App() {
             unsavedDeliveries.clearThrough(deliveredMark);
             setChangesAfterSave(false);
             setSaveIssue(unreadableIssue(unreadableAssets));
+            askAboutOutsideFiles(outsideFiles);
             if (removedTakes.length) setShotPromptsWithHistory((prev) => removeShotTakes(prev, removedTakes));
             setPendingTakeCount(pendingTakes.length);
+            setRetryTakeCount(takesToRetry(pendingTakes));
             setLastSavedAt(savedAt);
             setProjectName(savedName);
+            lastSavedStateRef.current = { ...stateAtStart, projectPath: folderPath, projectName: savedName, collaboration: collaborationForSave };
             setLastAutoSavedAt(null);
             suppressAutosaveRef.current = true;
             setProjectCollaboration(collaborationForSave);
@@ -3935,6 +4040,7 @@ function App() {
             refreshProjectFileMtime(folderPath);
             if (!opts?.asNew && projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
                 await pushProjectToCloud(folderPath);
+                if (session !== projectSessionRef.current) return { folderPath, savedAt, name: savedName };
             }
             upsertRecentProject({
                 path: folderPath,
@@ -3988,6 +4094,8 @@ function App() {
         startProjectSession();
         setChangesAfterSave(false);
         setSaveIssue(null);
+        clearOpenedQuestions();
+        forgetOutsideFiles();
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
             autosaveTimerRef.current = null;
@@ -4033,6 +4141,7 @@ function App() {
         setWorldGenState(null);
         setVideoGenSeed(null);
         setPendingTakeCount(0);
+        setRetryTakeCount(0);
         projectFileMtimeRef.current = null;
         return true;
     };
@@ -4059,17 +4168,20 @@ function App() {
             try {
                 const collaborationForSave = buildCollaborationForSave();
                 const stateAtStart = latestSaveStateRef.current;
-                const { savedAt, skippedTakes, pendingTakes, unreadableAssets } = await saveProjectToFolder(
+                const { savedAt, skippedTakes, pendingTakes, unreadableAssets, outsideFiles } = await saveProjectToFolder(
                     saveFolder,
                     toSaveSnapshot(stateAtStart, collaborationForSave),
                     projectName || storyBible.title || 'Untitled Project',
                 );
                 if (session !== projectSessionRef.current) return;
                 lastAutoSaveRef.current = Date.now();
+                lastSavedStateRef.current = { ...stateAtStart, projectPath: saveFolder, projectName, collaboration: collaborationForSave };
                 setChangesAfterSave(false);
                 setSaveIssue(unreadableIssue(unreadableAssets));
+                askAboutOutsideFiles(outsideFiles);
                 setLastAutoSavedAt(savedAt);
                 setPendingTakeCount(pendingTakes.length);
+                setRetryTakeCount(takesToRetry(pendingTakes));
                 suppressAutosaveRef.current = true;
                 setProjectCollaboration(collaborationForSave);
                 setProjectSyncStatus(prev => ({
@@ -4080,6 +4192,7 @@ function App() {
                 refreshProjectFileMtime(projectPath);
                 if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
                     await pushProjectToCloud(projectPath);
+                    if (session !== projectSessionRef.current) return;
                 }
                 localStorage.setItem(
                     AUTOSAVE_META_KEY,
@@ -4102,6 +4215,7 @@ function App() {
                 console.error('Auto-save failed', e);
                 // Not only in the console: everything since the last good save is at risk.
                 if (session === projectSessionRef.current) {
+                    lastSavedStateRef.current = null; // tried again
                     setSaveIssue({ label: 'Auto-save failed', detail: `Auto-save failed: ${e instanceof Error ? e.message : String(e)}. Save manually (Ctrl+S) to see the error.` });
                 }
             } finally {
@@ -4144,6 +4258,7 @@ function App() {
         upsertRecentProject,
     ]);
 
+    const cloudHasChanges = projectSyncStatus.state === 'incoming';
     const scheduleAutoSave = useCallback(() => {
         if (!autosaveSettings.enabled) {
             if (autosaveTimerRef.current) {
@@ -4156,10 +4271,11 @@ function App() {
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
         }
-        autosaveTimerRef.current = window.setTimeout(() => {
-            runAutoSave();
-        }, autosaveSettings.debounceMs);
-    }, [projectPath, isProjectSaving, isProjectLoading, isAutoSaving, runAutoSave, autosaveSettings]);
+        // The settings when it runs, not when it was scheduled: auto-sync may have been turned off meanwhile.
+        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSaveRef.current(); }, autosaveSettings.debounceMs);
+        // Not runAutoSave: it changes with every cloud check (12 s), which would restart the wait (20 s) for ever.
+        // cloudHasChanges: an autosave dropped while the cloud had changes is scheduled again after it.
+    }, [projectPath, isProjectSaving, isProjectLoading, isAutoSaving, cloudHasChanges, autosaveSettings]);
 
     const runAutoSaveRef = useRef(runAutoSave);
     runAutoSaveRef.current = runAutoSave;
@@ -4173,6 +4289,23 @@ function App() {
         scheduleAutoSave();
     }, [resaveRequest, isProjectSaving, isAutoSaving, scheduleAutoSave]);
 
+    // Takes a save could not copy yet (its limits, a slow host): tried again without waiting for an
+    // edit, as their links expire. Slowly, because each save of a synced project is uploaded.
+    // Given up after some tries in a row that copied none (the next edit's save still tries them).
+    const takeRetriesRef = useRef({ session: 0, count: 0, tries: 0 });
+    useEffect(() => {
+        const last = takeRetriesRef.current;
+        if (last.session !== projectSessionRef.current || last.count !== retryTakeCount) {
+            takeRetriesRef.current = { session: projectSessionRef.current, count: retryTakeCount, tries: 0 };
+        }
+        if (!retryTakeCount || !projectPath || !autosaveSettings.enabled || takeRetriesRef.current.tries >= PENDING_TAKES_MAX_RETRIES) return;
+        const timer = window.setTimeout(() => {
+            takeRetriesRef.current.tries += 1;
+            setResaveRequest((value) => value + 1);
+        }, PENDING_TAKES_RETRY_MS);
+        return () => window.clearTimeout(timer);
+    }, [retryTakeCount, lastSavedAt, lastAutoSavedAt, projectPath, autosaveSettings.enabled]);
+
     useEffect(() => {
         if (suppressAutosaveRef.current) {
             suppressAutosaveRef.current = false;
@@ -4180,6 +4313,10 @@ function App() {
         }
         if (isHydratingRef.current) return;
         if (!projectPath) return;
+        // This also runs when a save or an upload ends and when the cloud status changes. Without a
+        // change since the last save, saving again would upload the project every few seconds.
+        const saved = lastSavedStateRef.current;
+        if (saved && !changedSinceSnapshot(saved, { ...latestSaveStateRef.current, projectPath, projectName, collaboration: projectCollaboration }).length) return;
         scheduleAutoSave();
     }, [
         projectPath,
@@ -4203,6 +4340,10 @@ function App() {
         previsState,
         sceneWallState,
         worldGenState,
+        reviewData,
+        namingTemplates,
+        usageLedger,
+        costSettings,
         videoRunwayPendingTasks,
         autosaveSettings.enabled,
         scheduleAutoSave,
@@ -4274,8 +4415,8 @@ function App() {
                 if (projectSync.provider) {
                     try {
                         const remote = await fetchCloudProjectMeta(projectSync.provider, projectSync, getProjectDisplayName());
-                        if (remote) {
-                            setProjectSync(remote.sync);
+                        if (remote && isActive) {
+                            setProjectSync((prev) => withCloudResult(prev, remote.sync));
                             if (remote.modifiedAt && projectSync.remoteModifiedAt) {
                                 const remoteTime = new Date(remote.modifiedAt).getTime();
                                 const knownTime = new Date(projectSync.remoteModifiedAt).getTime();
@@ -4294,6 +4435,7 @@ function App() {
                             }
                         }
                     } catch (e) {
+                        if (!isActive) return;
                         const msg = e instanceof Error ? e.message : 'Cloud sync check failed.';
                         const normalized = msg.toLowerCase();
                         const friendly = normalized.includes('not_found') || normalized.includes('not found')
@@ -5374,6 +5516,7 @@ function App() {
             alert('This library asset has no source URL.');
             return;
         }
+        if (!confirmOutsideFile(asset.url)) return;
 
         const mappedType = getLibraryAssetMediaType(asset);
         const shouldCollect = options.collectToProject ?? Boolean(projectPath && window.electron?.project);
@@ -9433,19 +9576,19 @@ function App() {
                         setStoryBible={setStoryBible}
                         projectPath={projectPath}
                         projectSync={projectSync}
-                        setProjectSync={setProjectSync}
+                        setProjectSync={changeProjectSync}
                         projectCollaboration={projectCollaboration}
                         setProjectCollaboration={setProjectCollaboration}
                         syncStatus={projectSyncStatus}
                         activeProfileName={activeProfile?.name || ''}
                         onReloadProject={handleReloadProject}
                         onPushToCloud={() => {
-                            if (projectPath && typeof window !== 'undefined' && window.electron?.project) {
-                                pushProjectToCloud(projectPath);
+                            if (projectPath && typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Upload this project to:')) {
+                                void pushProjectToCloud(projectPath, { byHand: true });
                             }
                         }}
                         onPullFromCloud={() => {
-                            if (typeof window !== 'undefined' && window.electron?.project) {
+                            if (typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Replace this project with the one in:')) {
                                 pullProjectFromCloud();
                             }
                         }}
@@ -9937,7 +10080,7 @@ function App() {
                 } : {})}
                 pendingTakeCount={pendingTakeCount}
                 hasUnsavedChanges={changesAfterSave}
-                saveIssue={saveIssue}
+                saveIssue={saveIssue ?? cloudIssue}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
                 user={user}
@@ -10185,6 +10328,46 @@ function App() {
                         setTakeFailurePrompt(null);
                     }}
                 />
+            )}
+
+            {openedCloudLink ? (
+                <OpenedProjectDialog
+                    title="Keep uploading this project to the cloud?"
+                    items={describeCloudLink(openedCloudLink.sync, openedCloudLink.name)}
+                    safe={{ label: "Don't sync", onClick: () => setOpenedCloudLink(null) }}
+                    accept={{
+                        label: 'Keep syncing',
+                        onClick: () => {
+                            if (projectPath) rememberCloudLink(openedCloudLink.sync, openedCloudLink.name, projectPath);
+                            setProjectSync((prev) => ({ ...prev, autoSync: true }));
+                            setOpenedCloudLink(null);
+                        },
+                    }}
+                >
+                    The project file says that every save is uploaded here, and this computer has not used this link before.
+                    If the project comes from someone else, check that you know this place. You can turn auto-sync on later in the project settings.
+                </OpenedProjectDialog>
+            ) : openedOutsideFiles.length > 0 && (
+                <OpenedProjectDialog
+                    title={openedOutsideFiles.length === 1 ? 'This project uses a file outside its folder' : `This project uses ${openedOutsideFiles.length} files outside its folder`}
+                    items={openedOutsideFiles.slice(0, OUTSIDE_FILES_SHOWN)}
+                    safe={{ label: 'Leave them where they are', onClick: () => setOpenedOutsideFiles([]) }}
+                    accept={{
+                        label: 'Copy into the project',
+                        onClick: () => {
+                            copyOutsideFiles(openedOutsideFiles.slice(0, OUTSIDE_FILES_SHOWN));
+                            lastSavedStateRef.current = null; // the next save writes more, with the same state
+                            if (autosaveSettings.enabled) setResaveRequest((value) => value + 1);
+                            else setChangesAfterSave(true);
+                            // Only what was on screen was accepted; the rest is asked next.
+                            setOpenedOutsideFiles((prev) => prev.slice(OUTSIDE_FILES_SHOWN));
+                        },
+                    }}
+                >
+                    They are on this computer, on another disk or on your network. Copied files become part of the project on the next save, and of its cloud copy if it has one.
+                    If the project comes from someone else, copy them only if you know every one.
+                    {openedOutsideFiles.length > OUTSIDE_FILES_SHOWN && ` These are the first ${OUTSIDE_FILES_SHOWN}; the others are asked about next.`}
+                </OpenedProjectDialog>
             )}
 
             {(!showOnboarding && showSettings) && (

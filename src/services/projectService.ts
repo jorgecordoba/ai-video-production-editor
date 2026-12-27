@@ -1,6 +1,7 @@
 import type { PrevisState } from '../previs/types.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
+import { showable } from '../utils/showable.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
@@ -304,17 +305,106 @@ const toArrayBuffer = (value: ArrayBuffer | SharedArrayBuffer) => {
   return new Uint8Array(value).slice().buffer;
 };
 
-const fetchAsset = async (source: string, api: ElectronProjectApi, signal?: AbortSignal) => {
+/** Limits of a download: a server that goes quiet, or never ends, must not hold the save (#78). */
+const STALL_MS = 60_000;
+const STALL_BYTES = 64 * 1024;
+const DOWNLOAD_MS = 15 * 60_000;
+const DOWNLOAD_BYTES = 1024 ** 3;
+const MAX_TIMEOUTS = 3;
+/** Shared by the downloads of one save: servers that went quiet, how many ran out of time, and bytes so far. */
+type DownloadBudget = { quiet: Set<string>; timeouts: number; bytes: number; msLeft: number };
+/**
+ * Servers (or addresses) that ran out of time, and until when they are not tried again. Without it,
+ * three dead links would use up the time of every save, and the files after them would never come.
+ */
+const COOLDOWN_MS = 10 * 60_000;
+const slowUntil = new Map<string, number>();
+const newBudget = (): DownloadBudget => ({ quiet: new Set(), timeouts: 0, bytes: 0, msLeft: 2 * DOWNLOAD_MS });
+
+const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS }: { budget?: DownloadBudget; totalMs?: number }) => {
+  const budget = shared ?? newBudget();
+  const { host } = new URL(url);
+  // Its other files wait for the next save, instead of a minute each now.
+  if (budget.quiet.has(host)) throw new Error(`${host} did not answer in time earlier in this save.`);
+  // Only in saves: a file the user imports by hand is always tried.
+  if (shared && [host, url].some((key) => (slowUntil.get(key) ?? 0) > Date.now())) throw new Error(`${host} did not send this file in time a moment ago; it is tried again in a few minutes.`);
+  if (budget.timeouts >= MAX_TIMEOUTS || budget.msLeft <= 0) throw new Error('Downloads took too long in this save; this one waits for the next.');
+  const controller = new AbortController();
+  const stop = () => {
+    budget.timeouts += 1;
+    slowUntil.set(url, Date.now() + COOLDOWN_MS);
+    controller.abort(new Error(`${host} did not send the file in time.`));
+  };
+  const startedAt = performance.now();
+  const stopQuiet = () => {
+    budget.quiet.add(host);
+    slowUntil.set(host, Date.now() + COOLDOWN_MS);
+    stop();
+  };
+  let quiet = setTimeout(stopQuiet, STALL_MS);
+  const total = setTimeout(stop, Math.min(totalMs, budget.msLeft));
+  let size = 0;
+  let sizeAtCheck = 0;
+  // Everything stays in memory until the save writes it. What was saved is not downloaded again, so the rest gets its turn.
+  const checkSize = (bytes: number) => {
+    if (bytes > DOWNLOAD_BYTES) throw new Error('This file is larger than 1 GB.');
+    if (budget.bytes + bytes > DOWNLOAD_BYTES) throw new Error('This save already downloaded 1 GB; this file waits for the next one.');
+  };
+  try {
+    const response = await fetch(url, { signal: controller.signal });
+    if (!response.ok) throw new Error(`Failed to fetch asset: ${response.status}`);
+    // A public link must not lead to a service of this computer or network.
+    if (isPublicHttpsUrl(url) && response.url && !isPublicHttpsUrl(response.url)) throw new Error('This link leads to a private address.');
+    checkSize(Number(response.headers.get('content-length')) || 0);
+    const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!response.body) return { buffer: await response.arrayBuffer(), mime };
+    const counted = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+      transform: (chunk, output) => {
+        size += chunk.byteLength;
+        checkSize(size);
+        if (size - sizeAtCheck >= STALL_BYTES) {
+          sizeAtCheck = size;
+          clearTimeout(quiet);
+          quiet = setTimeout(stopQuiet, STALL_MS);
+        }
+        output.enqueue(chunk);
+      },
+    }));
+    const buffer = await new Response(counted).arrayBuffer();
+    return { buffer, mime };
+  } catch (error) {
+    controller.abort(); // closes the connection of a refused file
+    throw error;
+  } finally {
+    budget.bytes += size; // also of a download that was cut
+    budget.msLeft -= performance.now() - startedAt;
+    clearTimeout(total);
+    clearTimeout(quiet);
+  }
+};
+
+const fetchAsset = async (source: string, api: ElectronProjectApi, limits: { budget?: DownloadBudget; totalMs?: number } = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
+  if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
+  // A file of a project (Save as copies them, the Library imports them): the main process refuses
+  // links that leave its folder (#78).
+  const folder = [...projectFolders].filter((candidate) => projectRelativePath(url, candidate)).sort((a, b) => b.length - a.length)[0];
+  // One the user has accepted by its address is read like any other file.
+  if (folder && !acceptedFiles.has(source) && api.readProjectFile) {
+    const data = await api.readProjectFile({ folderPath: fileUrlToPath(folder), relativePath: projectRelativePath(url, folder)! });
+    if (!data) throw new Error('The file is missing from the project folder.');
+    const extension = fileUrlExtension(url);
+    return { buffer: toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
+  }
   try {
-    const response = await fetch(url, signal ? { signal } : undefined);
+    const response = await fetch(url);
     if (!response.ok) {
       throw new Error(`Failed to fetch asset: ${response.status}`);
     }
     const blob = await response.blob();
     const buffer = await blob.arrayBuffer();
-    return { buffer, mime: blob.type, finalUrl: response.url };
+    return { buffer, mime: blob.type };
   } catch (error) {
     if (url.startsWith('file://') && api.readFile) {
       const filePath = fileUrlToPath(url);
@@ -345,7 +435,8 @@ const resolveExtension = (name: string, mime: string, fallback: string) => {
   if (parts.length > 1) {
     const ext = parts[parts.length - 1];
     // Only a plain extension: it is appended to the written path (no "/", "\\" or "..").
-    if (/^[a-z0-9]{1,5}$/.test(ext)) {
+    // JSON is never media, and the main process refuses to write it as such (#78).
+    if (/^[a-z0-9]{1,5}$/.test(ext) && ext !== 'json') {
       return ext;
     }
   }
@@ -496,7 +587,7 @@ const buildStoryboardVideoVersionPath = (shotNumber: number, ext: string, versio
 const fileUrlExtension = (url: string) => {
   if (!url.startsWith('file:')) return null;
   const match = /\.([a-z0-9]{2,5})$/i.exec(decodeURI(url.split(/[?#]/)[0]));
-  return match ? match[1].toLowerCase() : null;
+  return match && match[1].toLowerCase() !== 'json' ? match[1].toLowerCase() : null;
 };
 
 const buildStoryboardMotionRefPath = (shotNumber: number, ext: string) => {
@@ -653,6 +744,7 @@ export const writeProjectBinaryFile = async (folderPath: string, relativePath: s
 };
 
 export const collectMediaIntoProject = async ({ folderPath, item }: CollectProjectMediaInput): Promise<CollectProjectMediaResult> => {
+  if (!confirmOutsideFile(item.url)) throw new Error('The file was left where it is.');
   const api = ensureProjectApi();
   const { buffer, mime } = await fetchAsset(item.url, api);
   return writeMediaIntoProject({ folderPath, item, bytes: new Uint8Array(buffer), mime });
@@ -762,6 +854,8 @@ export type SaveProjectOptions = {
    * Without it (autosave) the save goes on and every unreadable take stays pending, kept by URL.
    */
   onTakeFailures?: (failures: SkippedTake[]) => Promise<TakeFailureDecision>;
+  /** Set when a save starts over ("retry"): another project may be open by then. */
+  keptOutside?: Set<string>;
 };
 
 /**
@@ -771,22 +865,82 @@ export type SaveProjectOptions = {
  */
 const savedTakeFiles = new Map<string, Map<string, string>>();
 /**
- * Images an opened project.json keeps outside its folder, or at an address that is not public
- * https. They show as before, but a save does not copy them in (and so never to the cloud): the
- * file may come from someone else, and the user did not pick them in this session (#77, #78).
+ * Addresses an opened project.json keeps outside its folder, or that are not public https. They
+ * show as before, but a save does not read them (so they never reach the project or the cloud):
+ * the project may come from someone else, and the user did not pick them in this session (#77, #78).
  * Only those of the project the user has open (`ask`), not of others read for the Library.
  */
-let outsideImages = new Set<string>();
-const isOwnOrPublic = (url: string) => /^data:/i.test(url) || isPublicHttpsUrl(url);
-/** The same for images that come with a collaborator's shots: those this app already had stay as they were. */
-export const keepShotImagesOutside = (incoming: ShotPrompt[], current: ShotPrompt[]) => {
-  const own = new Set<string>();
-  current.forEach((shot) => mapShotImages(shot, (url) => { own.add(url); return url; }));
-  incoming.forEach((shot) => mapShotImages(shot, (url) => {
-    if (!own.has(url) && !isOwnOrPublic(url)) outsideImages.add(url);
-    return url;
-  }));
+let outsideFiles = new Set<string>();
+let openFolderUrl = '';
+/** Every project folder read in this session, as file URLs. */
+const projectFolders = new Set<string>();
+/** Addresses the user has accepted, also if a project read later names them again. */
+const acceptedFiles = new Set<string>();
+
+/**
+ * Adds to `found` every text in `value`, however deep, that is not a file of the folder, a public
+ * https address or data. Plain texts are in it too: only what a save would read is looked up, and
+ * an odd address (" file:…", "../x") must not pass for one of them.
+ */
+const collectOutsideFiles = (value: unknown, folderUrl: string, found: Set<string>) => {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (typeof entry === 'string') {
+      if (!/^(data|blob):/i.test(entry) && !isPublicHttpsUrl(entry) && !projectRelativePath(asFileUrl(entry), folderUrl)) found.add(entry);
+    } else if (entry && typeof entry === 'object') {
+      for (const child of Object.values(entry)) pending.push(child);
+    }
+  }
 };
+
+/** Adds every address in the media fields of `value` ("url", "…Url", "…Urls", "…Versions" and what is inside them), not in its texts. */
+const collectMediaAddresses = (value: unknown, found: Set<string>) => {
+  const pending: Array<[unknown, boolean]> = [[value, false]];
+  while (pending.length) {
+    const [entry, media] = pending.pop()!;
+    if (typeof entry === 'string') {
+      if (media) found.add(entry);
+    } else if (entry && typeof entry === 'object') {
+      for (const [key, child] of Object.entries(entry)) {
+        // Where an item came from is not a file the save copies.
+        pending.push([child, !/^(source|origin)Url$/.test(key) && (media || /^url$|(Url|Urls|Versions)$/.test(key))]);
+      }
+    }
+  }
+};
+
+/** The same for what a collaborator sends: files this app already had stay as they were. */
+export const keepOutsideFiles = (incoming: unknown, current: unknown) => {
+  const found = new Set<string>();
+  collectOutsideFiles(incoming, openFolderUrl, found);
+  if (!found.size) return;
+  const own = new Set<string>();
+  collectMediaAddresses(current, own);
+  for (const url of found) if (!own.has(url)) outsideFiles.add(url);
+};
+
+/** The same of other projects read for the Library: importing one asks first. */
+const libraryOutsideFiles = new Set<string>();
+
+/** The user wants these in the project: the next save copies them like any other file. */
+export const copyOutsideFiles = (urls: string[]) => urls.forEach((url) => { outsideFiles.delete(url); acceptedFiles.add(url); });
+
+/** Before taking a Library item that a project keeps outside its folder: its name says nothing about which file it is. */
+export const confirmOutsideFile = (url: string) => {
+  if (acceptedFiles.has(url) || (!outsideFiles.has(url) && !libraryOutsideFiles.has(url))) return true;
+  if (!window.confirm?.(`This item is a file outside its project's folder:\n\n${showable(url)}\n\nCopy it into this project? If the project came from someone else, do it only if you know this file.`)) return false;
+  copyOutsideFiles([url]);
+  return true;
+};
+
+/** The project was closed: what it kept outside says nothing about the next one. */
+export const forgetOutsideFiles = () => {
+  outsideFiles = new Set();
+  openFolderUrl = '';
+  acceptedFiles.clear();
+};
+
 /** Windows folders ignore letter case: one registry per folder however it was typed (review 6, L4). */
 const takeRegistryKey = (folder: string) => (/^[A-Za-z]:|^[\\/]{2}[^\\/]/.test(folder) ? folder.replace(/\\/g, '/').toLowerCase() : folder);
 
@@ -797,9 +951,16 @@ export const saveProjectToFolder = async (
   snapshot: ProjectSnapshot,
   nameOverride?: string,
   options: SaveProjectOptions = {},
-): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[] }> => {
+): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[]; outsideFiles: string[] }> => {
   const api = ensureProjectApi();
-  const keptOutside = outsideImages; // of this project, also if another one is opened meanwhile
+  const keptOutside = options.keptOutside ?? outsideFiles; // of this project, also if another one is opened meanwhile
+  const leftOutside = new Set<string>();
+  const staysOutside = (url: string) => {
+    // One picked from another project's Library items counts too: the pickers put its address in as it is.
+    if (!keptOutside.has(url) && (acceptedFiles.has(url) || !libraryOutsideFiles.has(url))) return false;
+    if (url) leftOutside.add(url);
+    return true;
+  };
   // Frames, sketches, voiceovers, references, Library media… that cannot be read (offline, an
   // expired provider URL, a revoked blob:) used to abort the whole save, new takes included.
   // Now each one is kept by its URL in project.json (the loader accepts URLs there) and retried
@@ -808,12 +969,12 @@ export const saveProjectToFolder = async (
   const unreadableAssets: UnreadableAsset[] = [];
   // URLs that could not be read in this save: a take never borrows their placeholder file (#29).
   const unreadableUrls = new Set<string>();
-  const readAssetForSave = async (url: string, _api?: ElectronProjectApi, imageOnly = false) => {
+  const budget = newBudget();
+  const takeBudget = newBudget(); // takes are paid for, and their links expire: other files do not use up their time
+  const readAssetForSave = async (url: string, imageOnly = false) => {
     try {
-      const asset = await fetchAsset(url, api, imageOnly && /^https?:/i.test(url) ? AbortSignal.timeout(60_000) : undefined);
+      const asset = await fetchAsset(url, api, { budget, totalMs: imageOnly ? 60_000 : undefined });
       if (!imageOnly) return asset;
-      // A public link must not lead to a service of this computer or network.
-      if (isPublicHttpsUrl(url) && 'finalUrl' in asset && asset.finalUrl && !isPublicHttpsUrl(asset.finalUrl)) throw new Error('This link leads to a private address.');
       const mime = imageMime(asset.buffer);
       if (!mime) throw new Error('This file is not an image.');
       return { ...asset, mime }; // names the file after what it is
@@ -985,7 +1146,8 @@ export const saveProjectToFolder = async (
       usedPaths.add(kept);
       return kept;
     }
-    const { buffer, mime } = await readAssetForSave(url, api, imageOnly);
+    if (staysOutside(url)) return asFileUrl(url);
+    const { buffer, mime } = await readAssetForSave(url, imageOnly);
     const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(placeFor(mime), fileNumber));
     assets.push({ relativePath: path, data: buffer });
     newTakeFiles.push([url, path]);
@@ -997,7 +1159,7 @@ export const saveProjectToFolder = async (
   const storeImages = async <T,>(item: T, mapImages: (value: T, map: (url: string, place: ProjectImagePlace) => string | null) => T): Promise<T> => {
     const places = new Map<string, ProjectImagePlace>();
     mapImages(item, (url, place) => {
-      if (!places.has(url) && (!keptOutside.has(url) || keptTakePath(url))) places.set(url, place);
+      if (!places.has(url)) places.set(url, place);
       return url;
     });
     for (const [url, { folder, type, version, ...place }] of places) {
@@ -1382,6 +1544,10 @@ export const saveProjectToFolder = async (
             savedImagePathByUrl.set(versionUrl, kept);
             continue;
           }
+          if (staysOutside(versionUrl)) {
+            record.imageVersionPaths.push(asFileUrl(versionUrl));
+            continue;
+          }
           const { buffer, mime } = await readAssetForSave(versionUrl);
           const ext = fileUrlExtension(asFileUrl(versionUrl)) || resolveExtension(`shot_${shot.shot}_image`, mime, 'png');
           const picked = await pickNewNumberedPath(imageNumber, (fileNumber) => renderTemplatePath(buildStoryboardImageVersionPath(shot.shot, ext, fileNumber - 1), {
@@ -1473,8 +1639,14 @@ export const saveProjectToFolder = async (
             savedTakePathByUrl.set(takeUrl, kept);
             continue;
           }
+          if (staysOutside(takeUrl)) {
+            // Stays by its address, like a pending take, but it did not fail.
+            savedPathByTake.push(null);
+            pendingTakes.push({ url: takeUrl, index: v });
+            continue;
+          }
           try {
-            const { buffer, mime } = await fetchAsset(takeUrl, api);
+            const { buffer, mime } = await fetchAsset(takeUrl, api, { budget: takeBudget });
             const ext = fileUrlExtension(asFileUrl(takeUrl)) || resolveExtension(`shot_${shot.shot}_video`, mime, 'mp4');
             const picked = await pickNewNumberedPath(takeNumber, (fileNumber) => renderTemplatePath(buildStoryboardVideoVersionPath(shot.shot, ext, fileNumber - 1), {
               ...baseTokens, type: 'storyboard_video', shot: shot.shot, scene: shot.shot, name: `shot_${shot.shot}`, version: fileNumber,
@@ -1625,8 +1797,12 @@ export const saveProjectToFolder = async (
             record.filmingReferences.push({ ...refRest, path: kept });
             continue;
           }
+          if (staysOutside(url)) {
+            record.filmingReferences.push({ ...refRest, url });
+            continue;
+          }
           try {
-            const { buffer, mime } = await fetchAsset(url, api);
+            const { buffer, mime } = await fetchAsset(url, api, { budget });
             const ext = fileUrlExtension(asFileUrl(url)) || resolveExtension(ref.label || 'reference', mime, 'png');
             // Two references can share an id (merged shots), and a replaced one's file is still
             // needed by Undo: take a name no reference uses and no file on disk has.
@@ -1659,8 +1835,12 @@ export const saveProjectToFolder = async (
             record.filmingAudioReferences.push({ ...clipRest, path: kept });
             continue;
           }
+          if (staysOutside(url)) {
+            record.filmingAudioReferences.push({ ...clipRest, url });
+            continue;
+          }
           try {
-            const { buffer, mime } = await fetchAsset(url, api);
+            const { buffer, mime } = await fetchAsset(url, api, { budget });
             // Only an audio extension, whatever the label or URL says.
             const ext = audioFileExtension(clip.label || url, mime);
             const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(renderTemplatePath(buildStoryboardFilmingReferencePath(shot.shot, clip.id, ext), {
@@ -1790,11 +1970,14 @@ export const saveProjectToFolder = async (
     const decision = await options.onTakeFailures(skippedTakes);
     if (decision === 'cancel') throw new ProjectSaveCancelledError();
     // Read every asset again: a take that failed may load now.
-    if (decision === 'retry') return saveProjectToFolder(folderPath, snapshot, nameOverride, options);
+    if (decision === 'retry') slowUntil.clear();
+    if (decision === 'retry') return saveProjectToFolder(folderPath, snapshot, nameOverride, { ...options, keptOutside });
     if (decision === 'remove') {
       for (const record of recordsWithPendingTakes) {
-        delete record.pendingVideoVersions;
-        delete record.selectedPendingVideoUrl;
+        // Takes kept outside on purpose did not fail: they stay.
+        record.pendingVideoVersions = record.pendingVideoVersions?.filter((take) => keptOutside.has(take.url));
+        if (!record.pendingVideoVersions?.length) delete record.pendingVideoVersions;
+        if (record.selectedPendingVideoUrl && !keptOutside.has(record.selectedPendingVideoUrl)) delete record.selectedPendingVideoUrl;
       }
       removedTakes = skippedTakes;
     }
@@ -1813,6 +1996,7 @@ export const saveProjectToFolder = async (
 
   try {
     await api.saveProject({ folderPath, project: savedProjectFile, assets: writtenAssets });
+    projectFolders.add(takeFolderUrl);
   } catch (error) {
     // project.json was not written, but new take files may have been (review 6, L1). Each was
     // given a path that was free on disk, so a file there with the full size is the one just
@@ -1843,7 +2027,7 @@ export const saveProjectToFolder = async (
   // Every take that could not be read stays in project.json by URL unless the user removed it.
   const pendingTakes = removedTakes.length ? [] : skippedTakes;
   if (unreadableAssets.length) console.warn('[project] saved; these files could not be read and are kept by URL', unreadableAssets);
-  return { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets };
+  return { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets, outsideFiles: [...leftOutside] };
 };
 
 /** The takes of a saved shot: files, plus pending takes kept by URL, with the shown take selected. */
@@ -1885,22 +2069,23 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     // Electron puts its own words before the message of the main process.
     throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
   })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; recoveredFromBackup?: boolean; recoveryReason?: string };
+  const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
     // A URL here is a file the save could not read (kept to retry), or an older project's URL.
-    if (/^https?:|^data:|^file:|^blob:/.test(value)) return value;
+    if (/^https?:|^data:|^file:|^blob:/.test(value)) {
+      addresses.add(value);
+      return value;
+    }
     if (typeof value !== 'string' || !isProjectRelativePath(value)) return null; // leaves the project folder (#20)
     return toFileUrl(resolvedFolderPath, value);
   };
 
   // A blob: address only lives as long as the window that made it.
   const projectUrl = toFileUrl(resolvedFolderPath, '');
-  const outside = new Set<string>();
   const openImage = (url: string) => {
     if (/^blob:/i.test(url)) return null;
-    const address = resolveAssetUrl(url) ?? null;
-    if (address && !isOwnOrPublic(address) && !projectRelativePath(address, projectUrl)) outside.add(address);
-    return address;
+    return resolveAssetUrl(url) ?? null;
   };
 
   /** Older projects kept a second address of each angle that died or expired: its file is at the same place of the other list. */
@@ -2002,7 +2187,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
           sketchUrl: resolveAssetUrl(shot.sketchPath || null) || undefined,
           startFrameUrl: resolveAssetUrl(shot.startFramePath || null) || undefined,
           endFrameUrl: resolveAssetUrl(shot.endFramePath || null) || undefined,
-          runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => resolveAssetUrl(path)),
+          runwayDrafts: resolveDraftTakeUrls(shot.runwayDrafts, (path) => (isProjectRelativePath(path) ? resolveAssetUrl(path) : null)),
           takeRecords: takeRecordsFromSave(shot.takeRecords, (path) => resolveAssetUrl(path)),
           imageRecords: takeRecordsFromSave(shot.imageRecords, (path) => resolveAssetUrl(path)),
           // Takes saved as files; older projects kept them as raw URLs in videoVersions (still in ...shot).
@@ -2132,8 +2317,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const withJournal = { shots: delivered.shots, videoTasks: delivered.videoTasks, added: legacyJournal.added + currentJournal.added };
 
   const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
-  if (ask) outsideImages = outside; // only now: if opening fails, the open project keeps its own
-  return {
+  const opened = {
     ...project,
     videoRunwayPendingTasks: withJournal.videoTasks,
     /** Runway tasks found only in the task journal (accepted after the last save). */
@@ -2170,7 +2354,36 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     previs: project.previs,
     sceneWall: project.sceneWall,
     worldGen: project.worldGen,
+    /** Files a save would copy that are outside the project folder: the user decides (#78). */
+    outsideFiles: [] as string[],
   };
+  {
+    // (also for the Library, which asks before importing one)
+    const outside = new Set<string>();
+    collectOutsideFiles(opened, projectUrl, outside);
+    const add = (url: unknown) => { if (typeof url === 'string') addresses.add(url); };
+    add(opened.storyBible?.posterUrl);
+    opened.mediaItems.forEach((item) => add(item.url));
+    opened.projectHub?.shotPrompts.forEach((shot) => {
+      add(shot.videoUrl);
+      if (Array.isArray(shot.videoVersions)) shot.videoVersions.forEach(add);
+      shot.filmingReferences?.forEach((ref) => add(ref.url));
+    });
+    projectFolders.add(projectUrl);
+    opened.outsideFiles = [...addresses].filter((url) => url && outside.has(url));
+    if (ask) {
+      // Only now: if opening fails, the open project keeps its own.
+      outsideFiles = outside;
+      openFolderUrl = projectUrl;
+      acceptedFiles.clear();
+      // A take left outside is not one that failed to save.
+      const kept = (project.projectHub?.shotPrompts || []).flatMap((shot) => (shot as ProjectShotRecord).pendingVideoVersions || []).filter((take) => outside.has(take?.url));
+      opened.pendingTakeCount = Math.max(0, opened.pendingTakeCount - kept.length);
+    } else {
+      opened.outsideFiles.forEach((url) => libraryOutsideFiles.add(url));
+    }
+  }
+  return opened;
 };
 
 export const openProjectFolder = async (folderPath: string) => {

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { keepShotImagesOutside, loadProjectFromFolder, saveProjectToFolder } from './projectService.ts';
+import { keepOutsideFiles, loadProjectFromFolder, saveProjectToFolder } from './projectService.ts';
 import { collectAssetPathsFromProjectJson } from './projectAssetService.ts';
 
 const disk = new Map<string, Uint8Array>();
@@ -28,6 +28,7 @@ beforeEach(() => {
     },
     loadProject: async ({ folderPath }: any) => ({ project: JSON.parse(JSON.stringify(saved[folderPath])) }),
     statProjectPath: async ({ folderPath, relativePath }: any) => ({ exists: disk.has(`${folderPath}/${relativePath}`) }),
+    readProjectFile: async ({ folderPath, relativePath }: any) => disk.get(`${folderPath}/${relativePath}`.replace(/\/{2,}/g, '/')) ?? null,
     readFile: async ({ filePath }: any) => { const data = disk.get(filePath); if (!data) throw new Error('ENOENT'); return data; },
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
   (globalThis as any).window = { electron: { project: api } };
@@ -176,12 +177,12 @@ test('images named by a collaborator are not read from this computer; my own sti
   const burst = (...urls: string[]) => [{ shot: 1, prompt: '', description: '', characters: [], environment: null, burstFrame: { prompt: 'x', references: urls.map((imageUrl, i) => ({ id: `${i}`, name: 'r', source: 'upload', imageUrl })) } }] as any;
   const incoming = burst('file:///private.png', 'http://127.0.0.1:8188/a.png', 'file:///mine.png', png(3));
   await loadProjectFromFolder((await saveProjectToFolder('/i18', snapshot({})), '/i18'), { ask: true });
-  keepShotImagesOutside(incoming, burst('file:///mine.png'));
+  keepOutsideFiles(incoming, burst('file:///mine.png'));
   fetched = [];
   await saveProjectToFolder('/i18', { ...snapshot({}), projectHub: { shotPrompts: incoming } } as any);
   assert.equal(writes.length, 2);
   assert.ok(!fetched.some((url) => /private|127/.test(url)), fetched.join());
-  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /keepShotImagesOutside\(nextShots, liveShotsRef\.current\);\s+resetShotPrompts/);
+  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /keepOutsideFiles\(\[nextShots, next\], latestSaveStateRef\.current\);\s+resetShotPrompts/);
 });
 
 test('a public link that leads to a private address is refused', async () => {

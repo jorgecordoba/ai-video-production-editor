@@ -113,12 +113,18 @@ export type SkippedTake = { shot: number; take: number; url: string; label: stri
 export type PendingTake = { url: string; index: number };
 
 /** What a manual save does when takes could not be read (asked before anything is written). */
+/** How many takes are worth another try on their own: web files that failed for now, not expired links or local files. */
+export const takesToRetry = (pending: SkippedTake[]): number =>
+  pending.filter((take) => take.kind === 'transient' && /^https?:/i.test(take.url)).length;
+
 export type TakeFailureDecision = 'retry' | 'keep' | 'remove' | 'cancel';
 
 const PERMANENT_HTTP_STATUS = new Set([401, 403, 404, 410]);
 
 /** Decide whether a take that failed to load may still work later. */
 export const classifyTakeFailure = (url: string, error: unknown, online = true): SkippedTake['kind'] => {
+  // The file is there, behind a link that leaves the project (a media folder on another disk): never suggest removing it (#78).
+  if (/is a link to a file outside the project folder/.test(error instanceof Error ? error.message : String(error ?? ''))) return 'transient';
   // A blob: URL lives only as long as the page that made it; a local file that can't be read is gone.
   if (url.startsWith('blob:') || url.startsWith('file:')) return 'permanent';
   if (!online) return 'transient';
@@ -253,7 +259,7 @@ export const projectRelativePath = (url: string, folderUrl: string): string | nu
   try {
     // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
     const relative = url.slice(prefix.length).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');
-    return relative && !relative.split('/').includes('..') ? relative : null;
+    return relative && !relative.split(/[\\/]/).includes('..') ? relative : null;
   } catch {
     return null;
   }

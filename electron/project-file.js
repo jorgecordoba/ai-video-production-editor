@@ -1,7 +1,7 @@
 // project.json on disk: atomic writes and the backup used when project.json cannot be read.
 const path = require('path');
 const fsPromises = require('fs/promises');
-const { replaceLink } = require('./project-paths');
+const { replaceLink, resolveProjectTarget } = require('./project-paths');
 const { realPathOf } = require('./file-access');
 
 const PROJECT_FILE_NAME = 'project.json';
@@ -41,7 +41,32 @@ const readOwnFile = async (rootPath, name, fs = fsPromises) => {
   const filePath = path.join(rootPath, name);
   const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(filePath)]);
   if (path.dirname(real) !== folder) throw new Error(`${name} is a link to a file outside the project folder.`);
-  return fs.readFile(filePath);
+  // Reading a pipe never ends.
+  if (!(await fs.stat(real)).isFile()) throw new Error(`${name} is not a file.`);
+  return fs.readFile(real);
+};
+
+/**
+ * Any file of the project, or null when it is missing. One reached through a link that leaves the folder is refused, also
+ * through a linked folder: its content would go to the cloud copy (#78). Writes still follow linked folders (#20).
+ */
+const readProjectFile = async (rootPath, relativePath, fs = fsPromises) => {
+  const { target } = resolveProjectTarget(rootPath, relativePath);
+  try {
+    const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(target)]);
+    if (!real.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)) throw new Error(`${relativePath} is a link to a file outside the project folder.`);
+    // Reading a pipe never ends.
+    if (!(await fs.stat(real)).isFile()) throw new Error(`${relativePath} is not a file.`);
+    return await fs.readFile(real);
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null;
+    throw error;
+  }
+};
+
+/** Bytes are for media: JSON is only written as checked text. In any folder, as one may be a link back to the project (#78). */
+const assertBinaryTarget = (normalizedPath) => {
+  if (/\.json[. ]*(::?\$.*)?$/i.test(path.posix.basename(normalizedPath))) throw new Error(`Refusing to write ${normalizedPath} as binary data.`);
 };
 
 /**
@@ -83,5 +108,7 @@ module.exports = {
   projectBackupFilePath,
   parseProjectJson,
   readOwnFile,
+  readProjectFile,
+  assertBinaryTarget,
   writeProjectJsonAtomic,
 };

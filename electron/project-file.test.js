@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { readOwnFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath } = require('./project-file');
+const { assertBinaryTarget, readOwnFile, readProjectFile, writeProjectJsonAtomic, projectFilePath, projectBackupFilePath } = require('./project-file');
 
 const tempFolder = () => fs.mkdtempSync(path.join(os.tmpdir(), 'avpe-project-file-'));
 const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -70,4 +70,32 @@ test('a project.json that is a link to another file is neither read nor copied i
   const link = path.join(outside, 'linked project');
   fs.symlinkSync(folder, link);
   assert.equal(JSON.parse(await readOwnFile(link, 'project.json')).name, 'new', 'a linked project folder is fine');
+});
+
+test('a project file is not read through a link that leaves the folder, file or folder (#78)', { skip: process.platform === 'win32' }, async (t) => {
+  const outside = tempFolder();
+  const folder = tempFolder();
+  t.after(() => [outside, folder].forEach((dir) => fs.rmSync(dir, { recursive: true, force: true })));
+  fs.writeFileSync(path.join(outside, 'key.png'), 'mine');
+  fs.mkdirSync(path.join(folder, 'media'));
+  fs.writeFileSync(path.join(folder, 'media', 'a.png'), 'own');
+  fs.symlinkSync(path.join(outside, 'key.png'), path.join(folder, 'media', 'b.png'));
+  fs.symlinkSync(outside, path.join(folder, 'media', 'linked'));
+  fs.symlinkSync(path.join(folder, 'media', 'a.png'), path.join(folder, 'media', 'c.png'));
+  assert.equal(String(await readProjectFile(folder, 'media/a.png')), 'own');
+  assert.equal(String(await readProjectFile(folder, 'media/c.png')), 'own', 'a link inside the project is fine');
+  assert.equal(await readProjectFile(folder, 'media/none.png'), null);
+  await assert.rejects(readProjectFile(folder, 'media/b.png'), /outside the project folder/);
+  await assert.rejects(readProjectFile(folder, 'media/linked/key.png'), /outside the project folder/);
+  await assert.rejects(readProjectFile(folder, '../x'), /outside the project folder/);
+  await assert.rejects(readProjectFile(folder, 'media/linked/..'), /./);
+  fs.mkdirSync(path.join(folder, 'media', 'dir.png'));
+  await assert.rejects(readProjectFile(folder, 'media/dir.png'), /not a file/);
+});
+
+test('the JSON files next to project.json are not written as binary data (#78)', () => {
+  for (const name of ['project.json', 'Project.JSON', 'project.backup.json', 'pending-tasks.json', 'project.json.', 'project.json::$DATA', 'media/project.json']) {
+    assert.throws(() => assertBinaryTarget(name), /Refusing/, name);
+  }
+  for (const name of ['media/images/a.png', 'conflicts/assets_x/media/a.png', 'media/notes.json.png', 'upscaled.png']) assertBinaryTarget(name);
 });
