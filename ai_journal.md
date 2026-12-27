@@ -3210,3 +3210,15 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Reviewer (Sol) in two rounds, Reviewer (Neon), Security (Claude) with the `security-review` method applied by hand to the uncommitted diff (the skill only sees commits), and Security (Alt). No CRITICAL or HIGH left open, except the accepted limit above (results generated in a read-only project).
 - **Tests:** `npm test` 2406: 2402 pass, 0 fail, 4 skipped; `tsc` clean; the smoke test (4 checks) passes on the final build and now covers the pre-v3 copy, a project of a newer version and a damaged one.
 - **QA (end of Epic 1):** Personal - QA and a second one with Gemini 4 Neon, built app under xvfb; their scripts were run again on the final build with the same results. Known and not fixed: Scene Map, 3D Previs, World and Color stop with the `legacy` fixture, whose data for them is made up; #104 and #106 remove those workspaces. Set Design cannot be looked at there (no WebGL).
+
+## 2026-12-27: #98, one sequence for every export
+
+- **The model (`src/utils/sequence.ts`):** the timeline and a rough cut of filmed shots become the same tracks, clips and markers, in whole frames of a rational rate. FCPXML (#99), OTIO (#100) and the single MP4 (#108, #117) read it; it has no callers yet.
+- **As the player shows it:** disabled clips, muted tracks and those next to a solo one are left out; on a video track the clip that starts later covers the one before, which is seen again when it ends; sounds that overlap go to tracks of their own; a speed ramp gets its average speed and is silent unless it follows the pitch. What a cut cannot say (effects, titles…) is listed in `notes`.
+- **Files:** the one of the project comes first; outside it, the original before the copy made to play it. A missing file, one whose length cannot be measured, or a clip longer than its file refuses the export, with everything wrong in one message.
+- **Limits:** a day, 10,000 clips, the rates editors read; names lose the characters XML forbids.
+- **Decided:** the limit of 3 + 3 tracks belongs to the editor (#108), not to the model.
+- **Reviews:** Sol two rounds, Neon, Security (Claude) with the `security-review` method by hand (the skill only sees commits), Security (Alt) two rounds. All HIGH fixed: disabled clips, covered clips, rounding of parts and of the last frame, ramps, titles, proxy instead of the original, limits.
+- **Tests:** 20 in `sequence.test.ts`; `npm test` 2426: 2422 pass, 0 fail, 4 skipped; `tsc` clean.
+- **QA:** Personal - QA compared every frame of 14 timelines and rough cuts at five rates, with real files, against the rules of the player: 23/23, run again on the final code. A cut that falls between two frames may be one frame off.
+- **The plan grew** while this was done: #124 to #128 are parts of the epics in progress and are done in their place (#92 is open again for #124); #129 to #144 are later epics.
