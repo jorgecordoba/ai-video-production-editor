@@ -29,6 +29,10 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Electron downloads its program the first time it is asked for, and the tests have no network (#94).
+      - name: Install Electron
+        run: node node_modules/electron/install.js
+
       - name: Type check
         run: npx tsc -p tsconfig.build.json --noEmit
 
@@ -44,9 +48,7 @@ jobs:
       # The built desktop app, without keys or network: open, edit, generate with a made-up provider, save, open again.
       - name: E2E smoke test
         timeout-minutes: 5
-        run: |
-          node node_modules/electron/install.js
-          xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
 
       # Reported, not enforced: the dependency tree inherited from upstream has open advisories.
       - name: Dependency audit (report only)
