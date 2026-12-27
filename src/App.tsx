@@ -186,6 +186,7 @@ import {
     probeProjectFolder,
     initializeProjectFolder,
     createProjectInFolder,
+    keepShotImagesOutside,
     saveProjectToFolder,
     loadProjectFromFolder,
     writeRunwayTaskJournal,
@@ -2456,6 +2457,7 @@ function App() {
                 const now = Date.now();
                 setMediaItemsInWholeHistory((prev) => archiveShotMedia(prev, gone, { reason: 'deleted', inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
             }
+            keepShotImagesOutside(nextShots, liveShotsRef.current);
             resetShotPrompts(keepSceneLinks(liveShotsRef.current, nextShots));
             setReviewData(normalizeReviewData(next.reviewData));
             resetTimelineClips(next.timelineClips);

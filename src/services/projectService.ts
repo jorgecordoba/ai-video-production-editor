@@ -1,4 +1,6 @@
 import type { PrevisState } from '../previs/types.ts';
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
+import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
@@ -253,6 +255,10 @@ const MIME_EXTENSION: Record<string, string> = {
   'image/webp': 'webp',
   'image/gif': 'gif',
   'image/svg+xml': 'svg',
+  'image/avif': 'avif',
+  'image/heic': 'heic',
+  'image/bmp': 'bmp',
+  'image/tiff': 'tiff',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
   'video/quicktime': 'mov',
@@ -298,17 +304,17 @@ const toArrayBuffer = (value: ArrayBuffer | SharedArrayBuffer) => {
   return new Uint8Array(value).slice().buffer;
 };
 
-const fetchAsset = async (source: string, api: ElectronProjectApi) => {
+const fetchAsset = async (source: string, api: ElectronProjectApi, signal?: AbortSignal) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, signal ? { signal } : undefined);
     if (!response.ok) {
       throw new Error(`Failed to fetch asset: ${response.status}`);
     }
     const blob = await response.blob();
     const buffer = await blob.arrayBuffer();
-    return { buffer, mime: blob.type };
+    return { buffer, mime: blob.type, finalUrl: response.url };
   } catch (error) {
     if (url.startsWith('file://') && api.readFile) {
       const filePath = fileUrlToPath(url);
@@ -764,6 +770,23 @@ export type SaveProjectOptions = {
  * every save would download it and write it again.
  */
 const savedTakeFiles = new Map<string, Map<string, string>>();
+/**
+ * Images an opened project.json keeps outside its folder, or at an address that is not public
+ * https. They show as before, but a save does not copy them in (and so never to the cloud): the
+ * file may come from someone else, and the user did not pick them in this session (#77, #78).
+ * Only those of the project the user has open (`ask`), not of others read for the Library.
+ */
+let outsideImages = new Set<string>();
+const isOwnOrPublic = (url: string) => /^data:/i.test(url) || isPublicHttpsUrl(url);
+/** The same for images that come with a collaborator's shots: those this app already had stay as they were. */
+export const keepShotImagesOutside = (incoming: ShotPrompt[], current: ShotPrompt[]) => {
+  const own = new Set<string>();
+  current.forEach((shot) => mapShotImages(shot, (url) => { own.add(url); return url; }));
+  incoming.forEach((shot) => mapShotImages(shot, (url) => {
+    if (!own.has(url) && !isOwnOrPublic(url)) outsideImages.add(url);
+    return url;
+  }));
+};
 /** Windows folders ignore letter case: one registry per folder however it was typed (review 6, L4). */
 const takeRegistryKey = (folder: string) => (/^[A-Za-z]:|^[\\/]{2}[^\\/]/.test(folder) ? folder.replace(/\\/g, '/').toLowerCase() : folder);
 
@@ -776,6 +799,7 @@ export const saveProjectToFolder = async (
   options: SaveProjectOptions = {},
 ): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[] }> => {
   const api = ensureProjectApi();
+  const keptOutside = outsideImages; // of this project, also if another one is opened meanwhile
   // Frames, sketches, voiceovers, references, Library media… that cannot be read (offline, an
   // expired provider URL, a revoked blob:) used to abort the whole save, new takes included.
   // Now each one is kept by its URL in project.json (the loader accepts URLs there) and retried
@@ -784,9 +808,15 @@ export const saveProjectToFolder = async (
   const unreadableAssets: UnreadableAsset[] = [];
   // URLs that could not be read in this save: a take never borrows their placeholder file (#29).
   const unreadableUrls = new Set<string>();
-  const readAssetForSave = async (url: string, _api?: ElectronProjectApi) => {
+  const readAssetForSave = async (url: string, _api?: ElectronProjectApi, imageOnly = false) => {
     try {
-      return await fetchAsset(url, api);
+      const asset = await fetchAsset(url, api, imageOnly && /^https?:/i.test(url) ? AbortSignal.timeout(60_000) : undefined);
+      if (!imageOnly) return asset;
+      // A public link must not lead to a service of this computer or network.
+      if (isPublicHttpsUrl(url) && 'finalUrl' in asset && asset.finalUrl && !isPublicHttpsUrl(asset.finalUrl)) throw new Error('This link leads to a private address.');
+      const mime = imageMime(asset.buffer);
+      if (!mime) throw new Error('This file is not an image.');
+      return { ...asset, mime }; // names the file after what it is
     } catch (error) {
       const marker = new ArrayBuffer(0);
       // Kept as a file:// URL: the loader reads a plain disk path as relative to the project
@@ -949,17 +979,37 @@ export const saveProjectToFolder = async (
    * image it points to, and removing or reordering versions never swaps their images (review 4, #5).
    * `placeFor` gives the template path for the file's MIME type; it may be called more than once.
    */
-  const storeFile = async (url: string, placeFor: (mime: string) => string) => {
+  const storeFile = async (url: string, placeFor: (mime: string) => string, imageOnly = false) => {
     const kept = keptTakePath(url);
     if (kept) {
       usedPaths.add(kept);
       return kept;
     }
-    const { buffer, mime } = await readAssetForSave(url);
+    const { buffer, mime } = await readAssetForSave(url, api, imageOnly);
     const { path } = await pickNewNumberedPath(0, (fileNumber) => withNumberSuffix(placeFor(mime), fileNumber));
     assets.push({ relativePath: path, data: buffer });
     newTakeFiles.push([url, path]);
     return path;
+  };
+
+  /** Stores the images `mapImages` finds in an item (projectImages.ts), and returns it with their paths (#77). */
+  const imagePaths = new Map<string, string>();
+  const storeImages = async <T,>(item: T, mapImages: (value: T, map: (url: string, place: ProjectImagePlace) => string | null) => T): Promise<T> => {
+    const places = new Map<string, ProjectImagePlace>();
+    mapImages(item, (url, place) => {
+      if (!places.has(url) && (!keptOutside.has(url) || keptTakePath(url))) places.set(url, place);
+      return url;
+    });
+    for (const [url, { folder, type, version, ...place }] of places) {
+      if (imagePaths.has(url)) continue;
+      // A damaged project may hold anything here, and must still be saved.
+      const [name, id] = [place.name, place.id].map((value) => (typeof value === 'string' || typeof value === 'number' ? String(value) : ''));
+      imagePaths.set(url, await storeFile(url, (mime) => renderTemplatePath(
+        `${folder}/${[sanitizeName(name) || 'image', sanitizeName(id)].filter(Boolean).join('_')}_v${version}.${resolveExtension('', mime, 'png')}`,
+        { ...baseTokens, type, name, id, version },
+      ), true));
+    }
+    return mapImages(item, (url) => imagePaths.get(url) ?? url);
   };
 
   for (let i = 0; i < snapshot.mediaItems.length; i++) {
@@ -1153,7 +1203,7 @@ export const saveProjectToFolder = async (
         }
 
         savedOutfits.push({
-          ...outfitRest,
+          ...(await storeImages(outfitRest, (value, map) => (value.multiAngleMeta ? { ...value, multiAngleMeta: mapAngleMeta(value.multiAngleMeta, map, outfit) } : value))),
           imagePath: outfitImagePath,
           clothingReferencePaths,
           garmentPieces: savedGarmentPieces,
@@ -1163,7 +1213,7 @@ export const saveProjectToFolder = async (
     }
 
     references.push({
-      ...rest,
+      ...(await storeImages(rest, mapReferenceImages)),
       imagePath,
       imageVersionPaths,
       multiAnglePaths,
@@ -1632,7 +1682,7 @@ export const saveProjectToFolder = async (
         }
       }
 
-      projectHub?.shotPrompts.push(record);
+      projectHub?.shotPrompts.push(await storeImages(record, mapShotImages));
     }
   }
 
@@ -1668,8 +1718,9 @@ export const saveProjectToFolder = async (
     encoding: 'utf8',
   });
 
+  const storyBibleImages = await storeImages(snapshot.storyBible, mapStoryBibleImages);
   const storyBible = (() => {
-    let next = snapshot.storyBible;
+    let next = storyBibleImages;
     if (posterPath) {
       next = { ...next, posterUrl: posterPath };
     }
@@ -1842,6 +1893,30 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     return toFileUrl(resolvedFolderPath, value);
   };
 
+  // A blob: address only lives as long as the window that made it.
+  const projectUrl = toFileUrl(resolvedFolderPath, '');
+  const outside = new Set<string>();
+  const openImage = (url: string) => {
+    if (/^blob:/i.test(url)) return null;
+    const address = resolveAssetUrl(url) ?? null;
+    if (address && !isOwnOrPublic(address) && !projectRelativePath(address, projectUrl)) outside.add(address);
+    return address;
+  };
+
+  /** Older projects kept a second address of each angle that died or expired: its file is at the same place of the other list. */
+  const openAngles = (meta: AngleMetadata[] | undefined, paths: string[] | undefined) => {
+    if (!Array.isArray(meta)) return undefined;
+    const files = Array.isArray(paths) && paths.length === meta.length ? paths : [];
+    return meta.flatMap((item, index) => {
+      if (!item || typeof item !== 'object') return [];
+      const own = typeof item.url === 'string' && item.url ? openImage(item.url) : null;
+      // A link may have expired; a file of the project or an image inside project.json is good.
+      const good = own && (own.startsWith('data:') || projectRelativePath(own, projectUrl));
+      const url = good ? own : (files[index] ? openImage(files[index]) : null) ?? own;
+      return url ? [{ ...item, url }] : [];
+    });
+  };
+
   // One damaged entry must not stop the whole project from opening.
   const entries = <T,>(list: T[] | undefined): T[] => (Array.isArray(list) ? list : []).filter((item) => Boolean(item) && typeof item === 'object');
   project.references = clearBusyFlags(entries(project.references));
@@ -1884,15 +1959,17 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
           .map((path) => resolveAssetUrl(path) || null)
           .filter((value): value is string => Boolean(value)),
         garmentPieces,
+        multiAngleMeta: openAngles(outfit.multiAngleMeta, outfit.multiAnglePaths),
         multiAngleUrls: (outfit.multiAnglePaths || [])
           .map((path) => resolveAssetUrl(path) || null)
           .filter((value): value is string => Boolean(value)),
       };
     });
     return {
-      ...ref,
+      ...mapReferenceImages(ref, openImage),
       imageUrl,
       imageVersions: imageVersions.length > 0 ? imageVersions : undefined,
+      multiAngleMeta: openAngles(ref.multiAngleMeta, ref.multiAnglePaths),
       multiAngleUrls: multiAngleUrls.length > 0 ? multiAngleUrls : undefined,
       swimsuitBaseUrl: resolveAssetUrl(ref.swimsuitBasePath || null) || undefined,
       outfits,
@@ -1919,7 +1996,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
           imageVersions.push(imageUrl);
         }
         return {
-          ...shot,
+          ...mapShotImages(shot, openImage),
           imageUrl,
           imageVersions: imageVersions.length > 0 ? imageVersions : undefined,
           sketchUrl: resolveAssetUrl(shot.sketchPath || null) || undefined,
@@ -1966,7 +2043,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
 
   const storyBible = project.storyBible
     ? {
-      ...project.storyBible,
+      ...mapStoryBibleImages(project.storyBible, openImage),
       scriptScenes: readSceneRecords(project.storyBible.scriptScenes),
       syncKept: Array.isArray(project.storyBible.syncKept) ? project.storyBible.syncKept.filter((key) => typeof key === 'string' && key.length < 60).slice(-5000) : undefined,
       scriptRevisions: project.storyBible.scriptRevisions === undefined ? undefined : readScriptRevisions(project.storyBible.scriptRevisions),
@@ -2055,6 +2132,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const withJournal = { shots: delivered.shots, videoTasks: delivered.videoTasks, added: legacyJournal.added + currentJournal.added };
 
   const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
+  if (ask) outsideImages = outside; // only now: if opening fails, the open project keeps its own
   return {
     ...project,
     videoRunwayPendingTasks: withJournal.videoTasks,

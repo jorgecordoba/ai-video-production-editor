@@ -1,3 +1,6 @@
+import type { ReferenceItem, ShotPrompt, StoryBible } from '../types';
+import { mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages } from '../utils/projectImages.ts';
+
 type ProjectRecord = {
   storyBible?: {
     posterUrl?: string;
@@ -48,8 +51,20 @@ export const collectAssetPathsFromProjectJson = (raw: string) => {
   pushPath(set, project.storyBible?.posterUrl);
   project.storyBible?.moodboard?.forEach((entry) => pushPath(set, entry.url || null));
 
+  // Sheets, creatures, ages, Marketing… (#77)
+  const addImage = (url: string) => {
+    // Only media files, never project.json or a path that leaves the folder.
+    if (/^media\/[^\\:\x00-\x1f]+\.[a-z0-9]{1,5}$/i.test(url) && !url.split('/').some((part) => !part || part === '.' || part === '..')) set.add(url);
+    return url;
+  };
+  if (project.storyBible) mapStoryBibleImages(project.storyBible as Partial<StoryBible>, addImage);
+
   project.mediaItems?.forEach((item) => pushPath(set, item.path || null));
   project.references?.forEach((ref) => {
+    if (!ref) return;
+    mapReferenceImages(ref as Partial<ReferenceItem>, addImage);
+    const { outfits } = ref as Partial<ReferenceItem>;
+    if (Array.isArray(outfits)) outfits.forEach((outfit) => { if (outfit?.multiAngleMeta) mapAngleMeta(outfit.multiAngleMeta, addImage, {}); });
     pushPath(set, ref.imagePath || null);
     ref.imageVersionPaths?.forEach((path) => pushPath(set, path || null));
     ref.multiAnglePaths?.forEach((path) => pushPath(set, path || null));
@@ -57,6 +72,8 @@ export const collectAssetPathsFromProjectJson = (raw: string) => {
   project.avatars?.forEach((avatar) => pushPath(set, avatar.imagePath || null));
 
   project.projectHub?.shotPrompts?.forEach((shot) => {
+    if (!shot) return;
+    mapShotImages(shot as Partial<ShotPrompt>, addImage);
     pushPath(set, shot.imagePath || null);
     shot.imageVersionPaths?.forEach((path) => pushPath(set, path || null));
     pushPath(set, shot.sketchPath || null);
