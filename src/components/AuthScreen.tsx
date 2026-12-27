@@ -31,11 +31,6 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         <div className="auth-screen app-shell flex h-screen w-full text-white overflow-hidden">
             <div className="auth-screen__visual hidden lg:flex w-[52%] relative items-center justify-center overflow-hidden">
                 <div className="absolute inset-0 bg-gradient-to-br from-slate-950/85 via-slate-950/60 to-black/80 z-10"></div>
-                <img
-                    src="https://images.unsplash.com/photo-1536240478700-b869070f9279?q=80&w=2000&auto=format&fit=crop"
-                    className="absolute inset-0 w-full h-full object-cover mix-blend-overlay"
-                    alt="Cinematic Background"
-                />
                 <div className="relative z-20 w-full max-w-xl p-12">
                     <div className="inline-flex items-center gap-3 rounded-lg border border-white/10 bg-white/10 px-3 py-2 backdrop-blur-md">
                         <AppLogoIcon className="w-6 h-6 text-sky-200" />
@@ -76,21 +71,21 @@ const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
                         </div>
                     </div>
                     <div className="text-left">
-                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-sky-300/20 bg-sky-300/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-100">
+                        <div className="mb-4 inline-flex items-center gap-2 rounded-full border border-sky-300/20 bg-sky-300/10 px-3 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--app-text)]">
                             <MagicWandIcon className="h-3.5 w-3.5" />
                             Local Session
                         </div>
-                        <h2 className="text-3xl font-semibold text-white">
+                        <h2 className="text-3xl font-semibold text-[var(--app-text)]">
                             Enter Studio
                         </h2>
-                        <p className="mt-2 text-sm text-gray-400">
+                        <p className="mt-2 text-sm text-[var(--app-muted)]">
                             Start a local Electron session for your production.
                         </p>
                     </div>
 
                     <form onSubmit={handleStartSession} className="mt-8 space-y-4">
                         <div>
-                            <label className="block text-sm font-medium text-gray-400 mb-1">Director Name</label>
+                            <label className="block text-sm font-medium text-[var(--app-muted)] mb-1">Director Name</label>
                             <input
                                 type="text"
                                 value={name}

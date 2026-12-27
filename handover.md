@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27, Web Studio Migration Plan approved and materialized in GitHub (Epics #92, #97, #102, #109, #115, #121; child issues #93–#123) and documented in `docs/plans/web-studio-migration-plan.md`. Previous work: #75 done and pushed; last upstream merge `9fb4244`.
+Updated: 2026-12-27. Web Studio Migration in progress (Epics #92, #97, #102, #109, #115, #121; child issues #93-#123, plan in `docs/plans/web-studio-migration-plan.md`). Done: #93, #94. Next: #95.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -206,7 +206,8 @@ Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba
 - **Reviews:** paseo profiles "Personal - Reviewer (Neon)", "(Sol)", "Personal - Security (Claude)", "(Alt)" and "Personal - QA" (list them with paseo `list_profiles`). They are read-only; answer their permission requests for read-only commands.
 - **Checks:**
   - Speed (#93): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:perf`; numbers and budgets in `docs/plans/performance-baseline.md`. `tests/e2e/lib.mjs` starts the built app without network or keys, and `tests/fixtures/make-projects.mjs` makes the test projects.
-  - Tests: `npm test`. On Windows there are 81 known upstream failures and 1 skipped test, which are platform-specific. On Linux (CI) everything passes. Compare the failing set, not only the count. An OFX sidecar test sometimes adds one more failure.
+  - Smoke (#94): `npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e` (a few seconds, also in CI): open, edit, generate with a made-up provider, save, open again. A request outside fails the run.
+  - Tests: `npm test`. A test that calls outside this computer is refused and fails the run (`tests/support/network-guard.cjs`); run through `npm test`, not `node --test`, to have it. On Windows there are 81 known upstream failures and 1 skipped test, which are platform-specific. On Linux (CI) everything passes. Compare the failing set, not only the count. An OFX sidecar test sometimes adds one more failure.
   - Typecheck: `npx tsc -p tsconfig.build.json --noEmit`.
 - **E2E (needs a display):**
   1. Start Vite: `npx vite --port 5173 --strictPort`.

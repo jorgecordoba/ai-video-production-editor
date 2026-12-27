@@ -14,6 +14,12 @@ https://github.com/LudwigKienle/ai-video-production-editor
 Official release downloads:
 https://github.com/LudwigKienle/ai-video-production-editor/releases/latest
 
+Fonts
+-----
+Instrument Sans and IBM Plex Mono are bundled under the SIL Open Font License 1.1.
+Their copyright notices and the licence travel with the app in
+vendor/fonts/LICENSE.txt.
+
 AI Video Studio
 --------------
 AI Video Studio is an independent fork of AI Video Production Editor, maintained

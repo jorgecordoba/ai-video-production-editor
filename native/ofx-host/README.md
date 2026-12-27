@@ -29,7 +29,7 @@ The OpenFX 1.5.1 API headers are vendored in `third_party/openfx/include`
 native/ofx-host/build/avpe-ofx-host --scan                       # JSON of all installed plugins
 native/ofx-host/build/avpe-ofx-host --scan /Library/OFX/Plugins/BuckswoodOpticsLab.ofx.bundle
 native/ofx-host/scripts/smoke.sh [--all] [--no-bake] [--out DIR]  # scan + renders + 1 s bake
-node --test electron/ofx/ofxHostClient.test.js
+node --test electron/ofx/ofxHostClient.test.js  # without the network guard of `npm test`
 ```
 
 The smoke script renders a float gradient (with a > 1.0 hot spot) through Optics Lab

@@ -27,7 +27,13 @@ const BUDGETS = {
   'components: video prompt': 30,
 };
 
-const option = (name, fallback) => { const index = process.argv.indexOf(`--${name}`); return index < 0 ? fallback : process.argv[index + 1]; };
+const option = (name, fallback) => {
+  const index = process.argv.indexOf(`--${name}`);
+  if (index < 0) return fallback;
+  const value = process.argv[index + 1];
+  if (!value || value.startsWith('-')) throw new Error(`--${name} needs a value.`);
+  return value;
+};
 const RUNS = Number(option('runs', 3));
 const KEYS = 'the lamp goes out and rain ';
 

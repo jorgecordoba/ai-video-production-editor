@@ -2,6 +2,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { testNetworkEnv, networkAttempts } from '../tests/support/test-network.mjs';
 
 const root = process.cwd();
 const testFiles = [];
@@ -30,9 +31,14 @@ if (testFiles.length === 0) {
   process.exit(1);
 }
 
-const result = spawnSync(process.execPath, ['--test', ...testFiles], {
+// Extra arguments go to node, for example the reporters of CI.
+const env = testNetworkEnv();
+const result = spawnSync(process.execPath, ['--test', ...process.argv.slice(2), ...testFiles], {
   cwd: root,
   stdio: 'inherit',
+  env,
 });
 
-process.exit(result.status ?? 1);
+const attempts = networkAttempts(env);
+if (attempts.length) console.error(`\nThe tests tried to use the network (refused):\n${attempts.join('\n')}`);
+process.exit(attempts.length ? 1 : result.status ?? 1);

@@ -1,0 +1,166 @@
+/**
+ * The way every project goes: open, edit, generate with a made-up provider, save, close and open again.
+ *
+ *   npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
+ *
+ * No key is real and nothing leaves the computer: the last check proves that an attempt fails the run.
+ */
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { createServer } from 'node:http';
+import { mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { makeProject, png } from '../fixtures/make-projects.mjs';
+import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
+
+const GEMINI = 'generativelanguage.googleapis.com';
+const LOGLINE = 'In a world where...';
+const readProject = (folder) => JSON.parse(readFileSync(join(folder, 'project.json'), 'utf8'));
+/** Every media file by its content. */
+const mediaHashes = (folder) => readdirSync(join(folder, 'media'), { recursive: true })
+  .map((name) => join(folder, 'media', name)).filter((file) => statSync(file).isFile())
+  .map((file) => createHash('sha256').update(readFileSync(file)).digest('hex')).sort();
+const automation = (page, id) => page.locator(`[data-automation-id="${id}"]`);
+
+/** Answers Gemini with a picture; `asked` gets each request. */
+const fakeGemini = (page, asked, picture) => page.route(`https://${GEMINI}/**`, async (route) => {
+  asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
+  if (!asked.at(-1).endsWith(':generateContent')) return route.abort();
+  return route.fulfill({
+    status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
+    body: JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ inlineData: { mimeType: 'image/png', data: picture.toString('base64') } }] }, finishReason: 'STOP' }] }),
+  });
+});
+
+const save = async (page, folder) => {
+  const before = readProject(folder).savedAt;
+  await page.keyboard.press('Control+s');
+  for (let tries = 0; readProject(folder).savedAt === before; tries += 1) {
+    assert.ok(tries < 100, 'the project was not saved');
+    await page.waitForTimeout(100);
+  }
+};
+
+const work = tempFolder('smoke');
+const AUTOSAVE_OFF = { autosave_settings_v1: JSON.stringify({ enabled: false, minIntervalMs: 60000, debounceMs: 5000, recoverOnCrash: false }) };
+
+const checks = {
+  'open, edit, generate, save and open again': async () => {
+    const folder = makeProject('legacy', join(work, 'legacy'));
+    const before = mediaHashes(folder);
+    const picture = png(4242);
+    const asked = [];
+
+    const first = await startApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'made-up-key' }, fakes: [GEMINI] });
+    try {
+      await fakeGemini(first.page, asked, picture);
+      await openProject(first, folder);
+      await goToPhase(first.page, 'script');
+      await first.page.getByPlaceholder(LOGLINE).fill('The storm passes at dawn.');
+      await goToWorkspace(first.page, 'image_gen');
+      await automation(first.page, 'image-gen.prompt').fill('A lamp by a window');
+      await automation(first.page, 'image-gen.generate').click();
+      await automation(first.page, 'image-gen.status').getByText('added to your project').waitFor();
+      await save(first.page, folder);
+      assert.deepEqual(first.errors, []);
+      mkdirSync(join(ROOT, 'test-results'), { recursive: true });
+      await first.page.screenshot({ path: join(ROOT, 'test-results/smoke-saved.png') });
+    } finally {
+      await first.close();
+    }
+    assert.equal(asked.length, 1, `one image is one request, also after saving: ${asked.join(', ')}`);
+
+    const saved = readProject(folder);
+    assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
+    assert.equal(saved.projectHub.shotPrompts.length, 6);
+    assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');
+    const added = createHash('sha256').update(picture).digest('hex');
+    assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'one new file, and no other copied or changed');
+
+    const second = await startApp({ localStorage: AUTOSAVE_OFF });
+    try {
+      await openProject(second, folder);
+      await goToPhase(second.page, 'script');
+      assert.equal(await second.page.getByPlaceholder(LOGLINE).inputValue(), 'The storm passes at dawn.');
+      await save(second.page, folder);
+      assert.deepEqual(second.errors, []);
+    } finally {
+      await second.close();
+    }
+    assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'saving again writes no media');
+  },
+
+  'moved folder and waiting tasks': async () => {
+    for (const [kind, shots] of [['moved', 4], ['pending', 2]]) {
+      const folder = makeProject(kind, join(work, kind));
+      const before = mediaHashes(folder);
+      const media = readProject(folder).mediaItems;
+      const session = await startApp({ localStorage: AUTOSAVE_OFF });
+      try {
+        await openProject(session, folder);
+        await goToPhase(session.page, 'storyboard');
+        await session.page.waitForFunction((count) => [...document.images].filter((image) => image.src.includes('/storyboards/') && image.naturalWidth > 0).length >= count, shots);
+        await save(session.page, folder);
+        assert.deepEqual(session.errors, [], kind);
+      } finally {
+        await session.close();
+      }
+      const saved = readProject(folder);
+      assert.equal(saved.projectHub.shotPrompts.length, shots);
+      assert.deepEqual(saved.mediaItems.map(({ id, path }) => ({ id, path })), media.map(({ id, path }) => ({ id, path })), kind);
+      assert.deepEqual(mediaHashes(folder), before, `${kind}: no media written, copied or lost`);
+      if (kind !== 'pending') continue;
+      // They were paid: each stays in its place until its result is collected.
+      const ids = (tasks) => (tasks ?? []).map(({ taskId }) => taskId);
+      const shot = saved.projectHub.shotPrompts.find((entry) => entry.shot === 2);
+      assert.deepEqual([ids(shot.runwayPendingTasks), ids(saved.videoRunwayPendingTasks)], [['00000000-0000-4000-8000-000000000001'], ['00000000-0000-4000-8000-000000000002']]);
+    }
+  },
+
+  'an address outside is refused and fails the run': async () => {
+    const server = createServer((_, response) => response.end('ok'));
+    await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
+    const { port } = server.address();
+    const session = await startApp({ ports: [port], fakes: ['unanswered.example.com'] }).catch((error) => { server.close(); throw error; });
+    let answered;
+    try {
+      const { page, app } = session;
+      answered = await page.evaluate(async (own) => {
+        const call = (url, init) => fetch(url, { mode: 'no-cors', ...init }).then(() => true, () => false);
+        const cancelled = new AbortController();
+        const late = call('https://cancelled.example.com/', { signal: cancelled.signal });
+        cancelled.abort();
+        const socket = new Promise((done) => { const ws = new WebSocket('wss://socket.example.com/'); ws.onopen = () => done(true); ws.onerror = () => done(false); });
+        return Promise.all([call(`http://127.0.0.1:${own}/`), call('https://example.com/'), call('https://203.0.113.7/'), call('http://127.0.0.1:11434/'), call('http://192.168.200.200/'), late, socket, call('https://unanswered.example.com/')]);
+      }, port);
+      await app.evaluate(async ({ net }) => {
+        const quiet = async (call) => { try { await call(); } catch { /* the log tells */ } };
+        await quiet(() => fetch('https://203.0.113.8/'));
+        await quiet(() => net.fetch('https://net.example.com/'));
+        await quiet(() => process.getBuiltinModule('dns').promises.resolve4('dns.example.com'));
+      });
+    } finally {
+      server.close();
+      await assert.rejects(session.close(), ({ message }) => {
+        // A request cancelled before it starts may never exist; if it does, it is in the list.
+        assert.deepEqual(message.split('\n').slice(1).filter((line) => !line.includes('cancelled')).sort(), [
+          'main 203.0.113.8:443', 'main dns dns.example.com', 'page GET http://127.0.0.1:11434/', 'page GET http://192.168.200.200/', 'page GET https://203.0.113.7/',
+          'page GET https://example.com/', 'page GET https://net.example.com/', 'page GET https://unanswered.example.com/ (not answered by the test)', 'page GET wss://socket.example.com/',
+        ]);
+        return true;
+      });
+    }
+    assert.deepEqual(answered, [true, false, false, false, false, false, false, false]);
+  },
+};
+
+let failed = 0;
+try {
+  // They do not share anything: each has its own app and folders.
+  await Promise.all(Object.entries(checks).map(async ([name, check]) => {
+    try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
+  }));
+} finally {
+  clean(work);
+}
+process.exitCode = failed ? 1 : 0;

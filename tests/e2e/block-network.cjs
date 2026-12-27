@@ -3,47 +3,47 @@
  * this computer (a real ComfyUI or Ollama), except the ports in E2E_PORTS. What it tries is refused
  * and written to E2E_BLOCKED_LOG, and the test fails for it.
  * The provider price pages read on every start get an empty answer: nothing is sent.
+ * A test that answers a provider itself (page.route) names it in E2E_FAKES. Its requests pass here, and
+ * one the test does not answer finds no address (lib.mjs) and is written down.
  */
 const fs = require('node:fs');
-const net = require('node:net');
-const dgram = require('node:dgram');
-const dns = require('node:dns');
-const { app, session } = require('electron');
+const { app } = require('electron');
 const { PRICE_PAGES } = require('../../electron/price-pages.js');
+const { isLoopback, refuseNetwork } = require('../support/refuse-network.cjs');
 
-const PORTS = new Set((process.env.E2E_PORTS || '').split(',').filter(Boolean));
-const LOCAL = /^(localhost|127\.0\.0\.1|::1)$/;
+const PORTS = new Set((process.env.E2E_PORTS || '').split(',').filter(Boolean).map(Number));
+const FAKES = new Set((process.env.E2E_FAKES || '').split(',').filter(Boolean));
+const allows = (host, port) => isLoopback(host) && PORTS.has(port);
 const log = (what) => fs.appendFileSync(process.env.E2E_BLOCKED_LOG, `${what}\n`);
-const refused = (what) => { log(`main ${what}`); return Object.assign(new Error(`Blocked by the E2E tests: ${what}`), { code: 'ERR_TEST_NETWORK' }); };
 
-const connect = net.Socket.prototype.connect;
-net.Socket.prototype.connect = function guarded(...args) {
-  const first = Array.isArray(args[0]) ? args[0][0] : args[0];
-  const options = first && typeof first === 'object' ? first : { port: first, host: typeof args[1] === 'string' ? args[1] : 'localhost' };
-  const isPipe = Boolean(options.path) || (typeof first === 'string' && Number.isNaN(Number(first)));
-  const host = options.host || 'localhost';
-  if (isPipe || (LOCAL.test(host) && PORTS.has(String(options.port)))) return connect.apply(this, args);
-  const error = refused(`${host}:${options.port}`);
-  process.nextTick(() => this.destroy(error));
-  return this;
-};
-dgram.Socket.prototype.send = () => { throw refused('udp'); };
-const lookup = dns.lookup;
-dns.lookup = (host, ...rest) => {
-  if (LOCAL.test(host) || net.isIP(host)) return lookup(host, ...rest);
-  const error = refused(`dns ${host}`);
-  process.nextTick(rest.at(-1), error);
-  return undefined;
-};
+refuseNetwork({ allows, onRefused: (what) => log(`main ${what}`) });
 
 const pages = new Set(Object.values(PRICE_PAGES));
 const realFetch = globalThis.fetch;
 globalThis.fetch = (input, init) => {
-  if (typeof input === 'string' && pages.has(input) && !init?.method && !init?.body) return Promise.resolve(new Response('', { status: 503 }));
+  const onlyReads = !init?.method && !init?.body && Object.keys(init?.headers ?? {}).every((name) => name === 'User-Agent');
+  if (typeof input === 'string' && pages.has(input) && onlyReads) return Promise.resolve(new Response('', { status: 503 }));
   return realFetch(input, init);
 };
 
-// What Chromium could not reach (its names lead nowhere, see lib.mjs): pages, WebSockets, net.fetch.
-app.whenReady().then(() => session.defaultSession.webRequest.onErrorOccurred({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, ({ method, url, error }) => {
-  if (error !== 'net::ERR_ABORTED') log(`page ${method} ${url}`);
-}));
+// Chromium: pages, WebSockets, net.fetch. lib.mjs also leads every name nowhere.
+// A session keeps one listener per event and the app sets its own: these stay, and call it.
+const URLS = { urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] };
+const watch = (webRequest, event, listener) => {
+  const listen = webRequest[event].bind(webRequest);
+  let theirs;
+  webRequest[event] = (...args) => { theirs = args.at(-1); };
+  listen(URLS, (details, callback) => listener(details, callback, (...args) => (theirs ? theirs(...args) : callback?.({}))));
+};
+app.on('session-created', ({ webRequest }) => {
+  watch(webRequest, 'onBeforeRequest', (details, callback, next) => {
+    const { protocol, hostname, port } = new URL(details.url);
+    if (protocol === 'file:' || FAKES.has(hostname) || allows(hostname, Number(port || (/^(https|wss):$/.test(protocol) ? 443 : 80)))) return next(details, callback);
+    log(`page ${details.method} ${details.url}`);
+    return callback({ cancel: true });
+  });
+  watch(webRequest, 'onErrorOccurred', (details, _callback, next) => {
+    if (FAKES.has(new URL(details.url).hostname)) log(`page ${details.method} ${details.url} (not answered by the test)`);
+    next(details);
+  });
+});
