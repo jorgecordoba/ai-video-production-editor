@@ -24,7 +24,7 @@ const limits: Record<string, number> = {
 
 test('edit variant: text-to-image models with an edit twin switch to it', () => {
   assert.equal(findImageEditVariant('seedream-v55-fal', limits), 'seedream-v55-fal-edit');
-  assert.equal(findImageEditVariant('qwen-max-fal-t2i', limits), 'qwen-max-fal-edit');
+  assert.equal(findImageEditVariant('qwen-max-fal-t2i', limits), null, 'removed: a reference image does not move it to another model (#76)');
   assert.equal(findImageEditVariant('wan-v27-pro-fal', limits), 'wan-v27-pro-edit-fal');
   assert.equal(findImageEditVariant('krea-2-turbo-fal', limits), null);
   assert.equal(findImageEditVariant('imagen', limits), null);

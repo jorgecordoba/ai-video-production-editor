@@ -7,7 +7,7 @@
  * Grouping and the shared types live in modelHosts.ts; live lookups in services/modelAvailability.ts.
  */
 
-import { applyModelToggles, groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
+import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type { KeyedHost, PickerOption } from './modelHosts.ts';
 export type VideoHostEnv = ModelEnv;
@@ -16,12 +16,12 @@ export type VideoModelHost = HostResolution;
 // Filming (ProjectHubWorkspace.renderVideoAttempt) and the Video workspace (VideoGenerationWorkspace's
 // generate switch) name the same models differently; both sets of ids are listed.
 
-/** Models served by replicateService (the Kling, Wan and Seedance 1.5 ids are labelled "Bytedance"). */
+/** Models served by replicateService (the Kling and Wan ids are labelled "Bytedance"). */
 const REPLICATE_MODELS = new Set([
-    'seedance-1.5-pro', 'wan-2.2-i2v-fast', 'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro',
+    'wan-2.2-i2v-fast', 'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro',
     'ltx-2-fast', 'ltx-2.3-fast', 'ltx-2.3-pro', 'ltx-audio-to-video', 'p-video',
     // Video workspace
-    'seedance', 'wan-i2v', 'kling-26', 'kling-25', 'kling-motion', 'ltx', 'ltx-23-fast', 'ltx-23-pro', 'ltx-audio',
+    'wan-i2v', 'kling-26', 'kling-25', 'kling-motion', 'ltx', 'ltx-23-fast', 'ltx-23-pro', 'ltx-audio',
 ]);
 
 /** Gemini Omni Flash 1.2: Filming id, then the Video workspace id. */
@@ -49,6 +49,8 @@ const FAL_MODELS = new Set([
 /** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
 export const routeVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost => {
     if (modelId === 'auto') return { host: 'studio', available: true };
+    const removed = removedHost(modelId);
+    if (removed) return removed;
     if (env.isRunwayModel(modelId)) return needsKey('runway', env);
     if (/^veo-\d/.test(modelId) || modelId === 'veo' || modelId === 'veo-fast') {
         if (env.googleProvider !== 'replicate') {

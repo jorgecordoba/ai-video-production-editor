@@ -3126,3 +3126,17 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Sol (three rounds), Neon, Security (Claude, `security-review` skill) and Security (Alt). No CRITICAL or HIGH left.
 - **Tests:** `npm test` 2339: 2335 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA:** Personal - QA, packaged build, Electron under xvfb, no network, fake keys, nothing paid. PASS on prices by size and frame rate, warnings, typed rates, `upscale_estimate`, Nodes limits and test-mode jobs. Not tried: a real run, Settings > Models, and "price unknown" in the window (a file that cannot be read never gets that far). After QA, one line changed: the hint's hover gives the size reason even when keys are missing.
+
+## 2026-12-27: #76, models that their provider removed
+
+- **Removed:** Imagen 4 (Google, 2026-08-17); GPT Image 1.5, Seedance 1.5 Pro, RestoreFormer, GPT-5 Nano, DPT and MiDaS (Replicate); Qwen Image Max, Qwen Image 2.1, their Edit versions and Luma Ray 2 Reframe (fal). For Replicate and fal, the model's page answers 404; it was not checked with a real call. One table: `src/utils/removedModels.ts`.
+- **What the user sees:** the pickers, Settings → Models and the agents' lists no longer offer them. A project that uses one keeps it, marked "removed" with the reason and what to use instead. Nothing moves it to another model. A request is refused before it is sent, and a node graph before its first paid step.
+- **Replacements:** depth maps use Depth Anything V2, "2× frame rate" another RIFE, stems another Demucs (all on Replicate, with a fixed version). Text through Replicate uses Gemini 3 Pro only, with its own names for the instructions and limits. New node graphs and the AI Design canvas use Nano Banana 2. "Regenerate with Angle" uses Qwen Multi-Angle on Replicate, and its button says so.
+- **Gone:** the "Generate Image (Imagen)" effect. The Reframe tool of Compositing says why it cannot run.
+- **Paid once:** text through Replicate no longer repeats a request under other names, and the script writer and the 3D director no longer ask the same model twice after an error.
+- **Safety:** a result address from Replicate must be `https`.
+- **New issue:** #88, other Replicate models that are not official are called without a version and may fail.
+- **Reviews:** Sol (three rounds), Neon, Security (Claude, `security-review` skill) and Security (Alt). No CRITICAL or HIGH left.
+- **Tests:** `npm test` 2346: 2342 pass, 0 fail, 4 skipped; `tsc` clean. The new tests of the services fail on the old code.
+- **QA:** Personal - QA, packaged build, Electron under xvfb, no network, fake keys, nothing paid. PASS on pickers, saved choices, refusals without a request, new defaults, effects, the angle button and old projects' rates. Its partial point was fixed afterwards, with a test: `image_gen_set` and `video_gen_set` now give the reason. Two texts too: no generic advice after a refusal, and one name for Qwen Image 2.1. The `https` check of results came after the QA package and has unit tests only. Not tried: a real call to the replacements, Marketing's Generate, the Storyboard model picker.
+- **Known, not changed:** "Generate all shots" and "Film all" say that a model is removed only after the review window is accepted (nothing is sent or paid).

@@ -397,23 +397,23 @@ test('xAI collect: a done request becomes a video; pending or unreachable reques
 
 test('Replicate: a video prediction is waited for beyond a minute, announced, and kept with its id when the wait stops', async () => {
   store.set('replicate_api_key', 'r8_k');
-  const { generateVideoWithSeedance, collectReplicateVideoJob } = await load('replicateService');
+  const { generateVideoWithKling26, collectReplicateVideoJob } = await load('replicateService');
   const created = { id: 'rp-1', status: 'starting', urls: { get: 'https://api.replicate.com/v1/predictions/rp-1' } };
   // 70 status checks (over a minute at the old pace) before it succeeds, with two hiccups.
   const replies: Reply[] = [{ body: created }, new TypeError('offline'), { status: 502, body: {} }, ...Array.from({ length: 70 }, () => ({ body: { status: 'processing' } })), { body: { status: 'succeeded', output: 'https://replicate.delivery/rp1.mp4' } }, { body: 'video bytes' }];
   let item: { url: string } | undefined;
   scriptFetch(replies);
-  const events = await recordJobs(async () => { item = await generateVideoWithSeedance('p'); });
+  const events = await recordJobs(async () => { item = await generateVideoWithKling26('p'); });
   assert.match(item?.url || '', /rp1\.mp4|^blob:/);
   const started = events[0] as Extract<ProviderJobEvent, { type: 'started' }>;
   assert.deepEqual([started.task.taskId, started.task.provider, started.task.statusUrl], ['rp-1', 'replicate', created.urls.get]);
   assert.deepEqual(events.at(-1), { type: 'ended', taskId: 'rp-1', kept: false });
 
   scriptFetch([{ body: { ...created, id: 'rp-2' } }, ...Array.from({ length: 6 }, () => new TypeError('offline'))]);
-  const lost = await recordJobs(() => generateVideoWithSeedance('p'));
+  const lost = await recordJobs(() => generateVideoWithKling26('p'));
   assert.deepEqual(lost.at(-1), { type: 'ended', taskId: 'rp-2', kept: true });
 
-  const pending: RunwayPendingTask = { taskId: 'rp-9', provider: 'replicate', statusUrl: 'https://api.replicate.com/v1/predictions/rp-9', kind: 'video', label: 'Replicate · Seedance', duration: 5, startedAt: '2026-12-12T10:00:00Z' };
+  const pending: RunwayPendingTask = { taskId: 'rp-9', provider: 'replicate', statusUrl: 'https://api.replicate.com/v1/predictions/rp-9', kind: 'video', label: 'Replicate · Kling', duration: 5, startedAt: '2026-12-12T10:00:00Z' };
   scriptFetch([{ body: { status: 'succeeded', output: 'https://replicate.delivery/rp9.mp4' } }]);
   assert.equal((await collectReplicateVideoJob(pending)).url, 'https://replicate.delivery/rp9.mp4');
   for (const reply of [{ body: { status: 'processing' } }, new TypeError('offline'), { status: 401, body: {} }] as Reply[]) {
@@ -424,4 +424,58 @@ test('Replicate: a video prediction is waited for beyond a minute, announced, an
     scriptFetch([reply]);
     await assert.rejects(collectReplicateVideoJob(pending), (error: unknown) => !kept(error), JSON.stringify(reply));
   }
+});
+
+test('a model its provider removed is refused before any request (#76)', async () => {
+  store.set('replicate_api_key', 'r8_k');
+  store.set('fal_api_key', 'f:k');
+  const urls = scriptFetch([]);
+  const [replicate, fal] = [await load('replicateService'), await load('falAiService')];
+  const image = { base64: 'AAAA', mimeType: 'image/png' };
+  await assert.rejects(replicate.generateVideoWithSeedance('p'), /Replicate removed Seedance 1\.5 Pro\..*Nothing was sent/);
+  await assert.rejects(replicate.generateImageWithGptImage15('p', '16:9'), /removed GPT Image 1\.5/);
+  await assert.rejects(fal.generateImageWithFalQwenImageMax('p', {}), /fal removed Qwen Image Max/);
+  await assert.rejects(fal.editImageWithFalQwenMultiAngle('p', image, {}), /fal removed Qwen Image Max Edit/);
+  assert.deepEqual(urls, []);
+});
+
+test('depth, frame interpolation, stems and text ask Replicate for models that exist, with their own field names (#76)', async () => {
+  store.set('replicate_api_key', 'r8_k');
+  const service = await load('replicateService');
+  const media = { base64: 'AAAA', mimeType: 'image/png' };
+  /** Answers the one paid request with `output`; any other address is a download. Returns what was asked for. */
+  const ask = async (output: unknown, run: () => Promise<unknown>) => {
+    const posts: Array<{ url: string; body: { version?: string; input: Record<string, unknown> } }> = [];
+    g.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (init?.method !== 'POST') return new Response('bytes', { headers: { 'Content-Type': 'application/octet-stream' } });
+      posts.push({ url: String(input), body: JSON.parse(String(init.body)) });
+      return json({ id: 'r', status: 'succeeded', output, urls: { get: 'https://api.replicate.com/v1/predictions/r' } });
+    };
+    const result = await run();
+    assert.equal(posts.length, 1, 'one paid request');
+    return { ...posts[0], result };
+  };
+  const versioned = 'https://api.replicate.com/v1/predictions';
+  const file = (name: string) => `https://replicate.delivery/${name}`;
+
+  const depth = await ask({ grey_depth: file('g.png'), color_depth: file('c.png') }, () => service.generateDepthMap(media));
+  assert.equal(depth.url, versioned);
+  assert.match(depth.body.version || '', /^b239ea33[0-9a-f]{56}$/);
+  assert.equal(depth.body.input.model_size, 'Small', 'the size with a commercial licence');
+
+  for (const address of ['http://127.0.0.1:8188/x.png', 'http://api.replicate.com/x.png', 'file:///etc/passwd', 'javascript:alert(1)', 42]) {
+    await assert.rejects(ask({ grey_depth: address }, () => service.generateDepthMap(media)), /does not open/, String(address));
+  }
+
+  const rife = await ask(file('r.mp4'), () => service.interpolateVideoWithRife({ base64: 'AAAA', mimeType: 'video/mp4' }));
+  assert.equal(rife.body.input.interpolation_factor, 2);
+  assert.equal(rife.url, versioned);
+
+  const demucs = await ask({ vocals: file('v.wav'), drums: file('d.mp3'), bass: file('b.wav'), other: file('o.wav'), guitar: null }, () => service.separateAudioWithDemucs({ base64: 'AAAA', mimeType: 'audio/wav' }));
+  assert.deepEqual((demucs.result as Array<{ name: string }>).map((stem) => stem.name.replace('demucs_', '')), ['vocals.wav', 'drums.mp3', 'bass.wav', 'other.wav']);
+
+  const text = await ask(['Hel', 'lo'], () => service.generateTextWithGemini3ProReplicate('p', { systemPrompt: 'S', temperature: 0.4, maxTokens: 800 }));
+  assert.match(text.url, /models\/google\/gemini-3-pro\/predictions$/);
+  assert.deepEqual(text.body.input, { prompt: 'p', system_instruction: 'S', temperature: 0.4, max_output_tokens: 800 });
+  assert.equal(text.result, 'Hello');
 });

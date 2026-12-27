@@ -2,6 +2,7 @@ import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageRes
 import { buildReferenceDetailsPrompt, parseReferenceDetails } from '../utils/referenceDetailsPrompt';
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
+import { assertNotRemoved } from '../utils/removedModels.ts';
 import { FRAME_PROMPT_REFINE_GUIDE, SHOT_VIDEO_PROMPT_GUIDE, VIDEO_PROMPT_REFINE_GUIDE, buildPromptRefineRequest, buildShotVideoPromptRequest, cleanRefinedPrompt, type PromptRefineRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { replicateGoogleImageRefusal, withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
@@ -914,6 +915,7 @@ export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: s
 };
 
 export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1' | '16:9' | '9:16' | '4:3' | '3:4'): Promise<MediaItem> => {
+    assertNotRemoved('imagen-4.0-generate-001');
     if (shouldUseReplicateForGoogleModels()) {
         throw new Error('Imagen is only available via Gemini. Switch Google models to Gemini in settings.');
     }
@@ -2333,21 +2335,11 @@ export const generateScriptWithMode = async (
 
     const isFast = mode === 'fast';
     if (shouldUseReplicateForGoogleModels()) {
-        try {
-            return await generateTextWithGemini3ProReplicate(content, {
-                maxTokens: isFast ? 2400 : 4800,
-                temperature: isFast ? 0.7 : 0.8,
-            });
-        } catch (error) {
-            if (!isFast && isHighDemandModelError(error)) {
-                console.warn('Quality script model unavailable on Replicate. Falling back to fast script mode.');
-                return generateTextWithGemini3ProReplicate(content, {
-                    maxTokens: 2400,
-                    temperature: 0.7,
-                });
-            }
-            throw error;
-        }
+        // Both modes are the same model there: asking again after an error could be paid twice.
+        return generateTextWithGemini3ProReplicate(content, {
+            maxTokens: isFast ? 2400 : 4800,
+            temperature: isFast ? 0.7 : 0.8,
+        });
     }
 
     const ai = getAiClient();
@@ -3089,7 +3081,7 @@ export const analyzeSceneSync = async (scene: ScriptSceneBlock, shots: ShotPromp
         For an unlinked shot give only shot, scriptLines and problem. At most 20 findings.`;
 
     if (shouldUseReplicateForGoogleModels()) {
-        const text = await generateTextWithGemini3ProReplicate(content, { systemPrompt: 'Return only valid JSON. No markdown, no commentary.', once: true });
+        const text = await generateTextWithGemini3ProReplicate(content, { systemPrompt: 'Return only valid JSON. No markdown, no commentary.' });
         return parseJsonFromText<unknown>(text, 'SceneSync');
     }
     const ai = getAiClient();
@@ -3220,7 +3212,6 @@ export const generateExtraShotPrompt = async (payload: {
         try {
             const text = await generateTextWithGemini3ProReplicate(content, {
                 systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
-                ...(payload.once ? { once: true } : {}),
             });
             const result = parseJsonFromText<{
                 shot: {
@@ -4132,7 +4123,7 @@ const buildScriptLineDirectionRequest = (request: ScriptLineDirectionRequest) =>
 export const directScriptLine = async (request: ScriptLineDirectionRequest): Promise<string> => {
     const userText = buildScriptLineDirectionRequest(request);
     if (shouldUseReplicateForGoogleModels()) {
-        return (await generateTextWithGemini3ProReplicate(userText, { systemPrompt: SCRIPT_LINE_DIRECTION_GUIDE, once: true })).trim();
+        return (await generateTextWithGemini3ProReplicate(userText, { systemPrompt: SCRIPT_LINE_DIRECTION_GUIDE })).trim();
     }
     const ai = getAiClient();
     const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Direct script line', {
@@ -4717,7 +4708,6 @@ const generateDirectorChunkJson = async <T>(
             systemPrompt: 'Return only valid JSON. No markdown.',
             temperature: 0.35,
             maxTokens: 8000,
-            priority: 'speed',
         });
         return parseJsonFromText<T>(text, label);
     }

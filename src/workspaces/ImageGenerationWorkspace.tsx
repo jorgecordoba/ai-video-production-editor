@@ -3,6 +3,7 @@ import { generateImageWithHiggsfield } from '../services/higgsfieldService';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
 import { registerModelList } from '../services/modelToggles';
+import { removedReason, stillOffered } from '../utils/removedModels';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
 import type { UIMode } from '../config/uiModes';
@@ -654,18 +655,6 @@ const SMART_ROUTER_MODEL_CANDIDATES: SmartModelCandidate<ImageModelId>[] = [
     recommendedImageSize: '1K',
   },
   {
-    id: 'gpt-image-1-5',
-    label: 'GPT Image 1.5',
-    provider: 'replicate',
-    quality: 8.8,
-    speed: 5.8,
-    costEfficiency: 5.2,
-    eta: { minSeconds: 45, maxSeconds: 90 },
-    strengths: ['quality', 'photoreal', 'reference', 'creative'],
-    supportsReferences: true,
-    recommendedImageSize: '2K',
-  },
-  {
     id: 'z-turbo-img2img',
     label: 'Z-Image Turbo Img2Img',
     provider: 'replicate',
@@ -1015,7 +1004,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const [modelId, setModelId] = useState<ImageModelId>(() => {
     if (storedUiPrefs.modelId) return storedUiPrefs.modelId;
     const preferred = getPreferredImageModel();
-    return preferred && isImageModelId(preferred) ? preferred : 'gemini-pro';
+    return preferred && isImageModelId(preferred) && !removedReason(preferred) ? preferred : 'gemini-pro';
   });
   const [smartRouterGoal, setSmartRouterGoal] = useState('');
   const modelTogglesVersion = useModelTogglesVersion();
@@ -3358,7 +3347,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       prompt: { value: prompt, set: setPrompt, type: str },
       negativePrompt: { value: negativePrompt, set: setNegativePrompt, type: str },
       customStyle: { value: customStyle, set: setCustomStyle, type: str },
-      modelId: { value: modelId, set: setModelId, type: str, options: MODEL_OPTIONS.map((option) => option.id) },
+      modelId: { value: modelId, set: setModelId, type: str, options: stillOffered(MODEL_OPTIONS).map((option) => option.id) },
       aspectRatio: { value: aspectRatio, set: setAspectRatio, type: str, options: ASPECT_RATIOS },
       imageSize: { value: imageSize, set: setImageSize, type: str, options: IMAGE_SIZES },
       selectedStyleId: { value: selectedStyleId, set: setSelectedStyleId, type: str },
@@ -3444,7 +3433,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       comfy: { status: comfyStatus, launchStatus: comfyLaunchStatus, health: comfyHealth, healthStatus: comfyHealthStatus, models: comfyModels, presets: comfyPresets.map(({ id, name }) => ({ id, name })), favorites: comfyFavorites, logLines: comfyLogLines.slice(-50), workflowError: comfyWorkflowError },
       library: filteredLibraryAssets.slice(0, 40).map(({ id, name, url, projectName, prompt: assetPrompt }) => ({ id, name, url, projectName, prompt: assetPrompt })),
       catalogs: {
-        models: MODEL_OPTIONS.map(({ id, label, provider, goodFor }) => ({ id, label, provider, goodFor, aspectRatios: MODEL_ASPECT_RATIOS[id] ?? ASPECT_RATIOS, referenceLimit: MODEL_REFERENCE_LIMITS[id] ?? 0, pricing: IMAGE_MODEL_PRICING[id] ?? null })),
+        models: stillOffered(MODEL_OPTIONS).map(({ id, label, provider, goodFor }) => ({ id, label, provider, goodFor, aspectRatios: MODEL_ASPECT_RATIOS[id] ?? ASPECT_RATIOS, referenceLimit: MODEL_REFERENCE_LIMITS[id] ?? 0, pricing: IMAGE_MODEL_PRICING[id] ?? null })),
         styles: STYLE_PRESETS.map(({ id, label }) => ({ id, label })),
         shotTypes: SHOT_TYPE_PRESETS.map(({ id, label }) => ({ id, label })),
         lighting: LIGHTING_PRESETS.map(({ id, label }) => ({ id, label })),

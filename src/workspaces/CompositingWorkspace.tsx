@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { removedReason } from '../utils/removedModels';
 import { MediaItem } from '../types';
 import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
 import { generateOpenPose, generateVideoWithWanAnimateReplace } from '../services/replicateService';
@@ -41,6 +42,8 @@ interface CompositingWorkspaceProps extends SharedSequenceProps {
 }
 
 type BlendMode = 'source-over' | 'screen' | 'multiply' | 'overlay' | 'soft-light';
+const REFRAME_REMOVED = removedReason('fal-ai/luma-dream-machine/ray-2/reframe');
+
 type ReframeVideoSource = 'none' | 'file' | 'media' | 'seed';
 type ReframeGuideFrame = 'none' | 'background' | 'overlay';
 type CorridorKeyVideoSource = 'none' | 'file' | 'media';
@@ -558,6 +561,7 @@ const CompositingWorkspace: React.FC<CompositingWorkspaceProps> = (props) => {
   };
 
   const handleLumaReframe = async () => {
+    if (REFRAME_REMOVED) throw new Error(`${REFRAME_REMOVED}. Nothing was sent.`);
     if (!readyForGeneration) {
       setReframeStatus('Connect your API keys to run Luma Reframe.');
       return;
@@ -1464,7 +1468,8 @@ const CompositingWorkspace: React.FC<CompositingWorkspaceProps> = (props) => {
                 <button
                   className="app-button app-primary disabled:opacity-50 disabled:cursor-not-allowed w-full"
                   onClick={handleLumaReframe}
-                  disabled={isReframing || !reframePreviewUrl}
+                  disabled={isReframing || !reframePreviewUrl || Boolean(REFRAME_REMOVED)}
+                  title={REFRAME_REMOVED ?? undefined}
                 >
                   {isReframing ? 'Reframing...' : 'Generate Reframed Clip'}
                 </button>
@@ -1472,6 +1477,7 @@ const CompositingWorkspace: React.FC<CompositingWorkspaceProps> = (props) => {
             </div>
           </div>
 
+          {REFRAME_REMOVED && <p className="text-sm text-amber-300" data-testid="reframe-removed">{REFRAME_REMOVED}.</p>}
           {reframeStatus && <p className="text-sm text-gray-300">{reframeStatus}</p>}
           {reframeResult && (
             <div className="app-card p-2">

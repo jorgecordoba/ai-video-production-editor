@@ -176,7 +176,7 @@ import { repointReviewShots, repointStageShots } from './utils/mergedShotReferen
 import {
     generateVideoWithVeo,
     generateSpeechWithTTS,
-    generateImageWithImagen,
+    generateImageWithNano,
     generateImageWithGemini3Pro,
     analyzeProjectDraft,
     analyzeVideoWithNeurocinematics,
@@ -672,6 +672,7 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-openpose', provider: 'replicate', model: 'aiunivers/openpose', kind: 'image', unitCost: withMargin(0.009), unitLabel: 'image', label: 'OpenPose' },
     { id: 'replicate-dpt', provider: 'replicate', model: 'isl-org/dpt', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'DPT Depth' },
     { id: 'replicate-midas', provider: 'replicate', model: 'intel-isl/midas', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'MiDaS Depth' },
+    { id: 'replicate-depth-anything', provider: 'replicate', model: 'chenxwh/depth-anything-v2', kind: 'image', unitCost: withMargin(0.0015), unitLabel: 'image', label: 'Depth Anything V2' },
     { id: 'replicate-rembg', provider: 'replicate', model: 'cjwbw/rembg', kind: 'image', unitCost: withMargin(0.008), unitLabel: 'image', label: 'Background Removal (rembg)' },
     { id: 'replicate-gfpgan', provider: 'replicate', model: 'tencentarc/gfpgan', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'GFPGAN Face Restore' },
     { id: 'replicate-restoreformer', provider: 'replicate', model: 'sczhou/restoreformer', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'RestoreFormer' },
@@ -713,11 +714,13 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-p-video', provider: 'replicate', model: 'prunaai/p-video', kind: 'video', unitCost: withMargin(0.02), unitLabel: 'second', label: 'P-Video 720p' },
     { id: 'replicate-omni', provider: 'replicate', model: 'bytedance/omni-human', kind: 'video', unitCost: withMargin(0.16), unitLabel: 'second', label: 'OmniHuman' },
     { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
+    { id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations/rife-video-interpolation', kind: 'video', unitCost: withMargin(0.037), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
 
     // Replicate audio
     { id: 'replicate-minimax-speech', provider: 'replicate', model: 'minimax/speech-02-hd', kind: 'audio', unitCost: withMargin(0.02), unitLabel: 'clip', label: 'Minimax Speech 02 HD (clip)' },
     { id: 'replicate-lyria', provider: 'replicate', model: 'google/lyria-2', kind: 'audio', unitCost: withMargin(0.03), unitLabel: 'clip', label: 'Google Lyria 2 (clip)' },
     { id: 'replicate-demucs', provider: 'replicate', model: 'facebookresearch/demucs', kind: 'audio', unitCost: withMargin(0.009), unitLabel: 'stem', label: 'Demucs Stem Separation (per stem)' },
+    { id: 'replicate-demucs-stems', provider: 'replicate', model: 'ryan5453/demucs', kind: 'audio', unitCost: withMargin(0.0049), unitLabel: 'request', label: 'Demucs Stem Separation' },
 
     // ElevenLabs (kept for manual estimates and invoice parity)
     { id: 'elevenlabs-tts-v4', provider: 'elevenlabs', model: 'eleven_v4', kind: 'audio', unitCost: withMargin(0.12), unitLabel: 'minute', label: 'ElevenLabs v4' },
@@ -5588,7 +5591,7 @@ function App() {
     };
 
     const handleGenerateDesignImage = (prompt: string, aspectRatio: '1:1' | '16:9' | '9:16' | '3:4') =>
-        generateImageWithImagen(prompt, aspectRatio);
+        generateImageWithNano(prompt, { aspectRatio });
 
     const handleImportLibraryAsset = async (asset: LibraryAsset, options: LibraryImportOptions = {}) => {
         if (!asset.url) {
@@ -8892,7 +8895,6 @@ function App() {
                 if (
                     !selectedClipId &&
                     effect.id !== EffectType.VEOGEN &&
-                    effect.id !== EffectType.IMAGEN_GEN &&
                     effect.id !== EffectType.TTSGEN &&
                     effect.id !== EffectType.GEMINI_3_PRO_IMAGE &&
                     effect.id !== EffectType.REPLICATE_FLUX &&
@@ -9127,48 +9129,6 @@ function App() {
                         setMediaItems(p => [...p, item]);
                     } catch (e) { handleAIError(e); }
 
-                } else if (effect.id === EffectType.IMAGEN_GEN) {
-                    setModalConfig({
-                        title: 'Generate Image (Imagen)',
-                        description: 'Create high-quality AI images.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: 'Cinematic (16:9)' },
-                                    { value: '9:16', label: 'Mobile (9:16)' },
-                                    { value: '4:3', label: 'Classic TV (4:3)' },
-                                    { value: '3:4', label: 'Portrait (3:4)' },
-                                    { value: '1:1', label: 'Square (1:1)' }
-                                ], defaultValue: '16:9'
-                            }
-                        ],
-                        estimate: {
-                            label: 'Token Budget (Imagen)',
-                            compute: (values) => buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.image),
-                        },
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'gemini',
-                                    kind: 'image',
-                                    model: 'imagen-4.0-generate-001',
-                                    units: 1,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        const estimate = buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.image);
-                        if (estimate.severity === 'high') {
-                            const proceed = window.confirm(
-                                `High cost warning: ${estimate.adjustedTokens || estimate.tokens} tokens vs budget ${estimate.budget}. Continue?`
-                            );
-                            if (!proceed) return;
-                        }
-                        try { const item = await generateImageWithImagen(values.prompt, values.aspectRatio); setMediaItems(p => [...p, item]); } catch (e) { handleAIError(e); }
-                    });
                 } else if (effect.id === EffectType.GEMINI_3_PRO_IMAGE) {
                     setModalConfig({
                         title: 'Generate Image (Gemini 3 Pro)',

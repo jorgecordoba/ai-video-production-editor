@@ -7,6 +7,8 @@
  * preference lookups are injected (services/modelAvailability.ts), so tests drive every case.
  */
 
+import { removedModel, removedReason } from './removedModels.ts';
+
 export type ModelHost =
     | 'studio'
     | 'local'
@@ -54,8 +56,9 @@ export type HostResolution = {
     /**
      * 'route': a key may exist, but a setting sends the model where it cannot run.
      * 'off': the user turned the provider or the model off (Settings → Models).
+     * 'removed': the provider took the model away (#76).
      */
-    blockedBy?: 'key' | 'route' | 'off';
+    blockedBy?: 'key' | 'route' | 'off' | 'removed';
 };
 
 /** Providers and models the user turned off in Settings → Models (services/modelToggles.ts stores them). */
@@ -89,7 +92,7 @@ export type ModelEnv = {
  * not replaced by another one, because the request would still go where the routing sends it.
  */
 export const applyModelToggles = (modelId: string, resolution: HostResolution, toggles: ModelToggles | undefined): HostResolution => {
-    if (!toggles || resolution.host === 'studio') return resolution;
+    if (!toggles || resolution.host === 'studio' || resolution.blockedBy === 'removed') return resolution;
     if (toggles.offHosts.includes(resolution.host)) {
         return { host: resolution.host, available: false, reason: `${MODEL_HOST_LABELS[resolution.host]} is turned off (Settings → Models)`, blockedBy: 'off' };
     }
@@ -103,6 +106,15 @@ export const needsKey = (host: KeyedHost, env: Pick<ModelEnv, 'hasKey'>): HostRe
     ? { host, available: true }
     : { host, available: false, reason: `Needs a ${MODEL_HOST_LABELS[host]} API key`, blockedBy: 'key' });
 
+/** A model its provider took away: it cannot run, whatever keys there are. */
+export const removedHost = (modelId: string): HostResolution | null => {
+    const model = removedModel(modelId);
+    return model ? { host: model.host, available: false, reason: removedReason(modelId) || undefined, blockedBy: 'removed' } : null;
+};
+
+/** The short mark next to a chosen model that cannot run. */
+export const BLOCKED_MARKS: Record<NonNullable<HostResolution['blockedBy']>, string> = { key: '⚠ no key', route: '⚠ cannot run', off: '⚠ off', removed: '⚠ removed' };
+
 export type PickerOption = { id: string; label: string; provider: string };
 
 export type ModelGroup<T extends PickerOption> = { host: ModelHost; label: string; options: T[] };
@@ -111,7 +123,7 @@ export type GroupedModels<T extends PickerOption> = {
     /** Groups of runnable models, in MODEL_HOST_ORDER, empty groups left out. */
     groups: ModelGroup<T>[];
     /** The selected model when it cannot run (kept visible so the user sees why). */
-    selectedUnavailable: { option: T; reason: string; blockedBy: 'key' | 'route' | 'off' } | null;
+    selectedUnavailable: { option: T; reason: string; blockedBy: NonNullable<HostResolution['blockedBy']> } | null;
     /** How many models are hidden for lack of a key, per host. */
     hidden: { host: ModelHost; label: string; count: number }[];
     /** Models hidden by a setting rather than a missing key. */
@@ -155,7 +167,7 @@ export const groupModels = <T extends PickerOption>(
             } else if (entry.blockedBy === 'route') {
                 routeBlocked += 1;
                 if (entry.reason && !routeReasons.includes(entry.reason)) routeReasons.push(entry.reason);
-            } else if (entry.host !== 'studio') {
+            } else if (entry.host !== 'studio' && entry.blockedBy !== 'removed') {
                 hiddenByHost.set(entry.host, (hiddenByHost.get(entry.host) || 0) + 1);
             }
             if (option.id === selectedId) selectedUnavailable = { option, reason: entry.reason || 'Needs an API key', blockedBy: entry.blockedBy || 'key' };

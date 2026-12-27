@@ -3,6 +3,7 @@
  * search, text-to-image → edit variant lookup, and aspect ratio fallback.
  * No React here so the logic can be unit-tested with node --test.
  */
+import { removedModel } from '../../utils/removedModels.ts';
 
 export type ImageModelOptionLike = {
   id: string;
@@ -58,7 +59,6 @@ export const groupImageModels = <T extends ImageModelOptionLike>(options: T[], q
 
 /** Explicit pairs whose ids do not follow the `<id>-edit` pattern. */
 const EDIT_VARIANT_OVERRIDES: Record<string, string> = {
-  'qwen-max-fal-t2i': 'qwen-max-fal-edit',
   'wan-v27-pro-fal': 'wan-v27-pro-edit-fal',
 };
 
@@ -71,7 +71,8 @@ export const findImageEditVariant = (
   modelId: string,
   referenceLimits: Record<string, number | undefined>,
 ): string | null => {
-  if ((referenceLimits[modelId] ?? 0) > 0) return null;
+  // A removed model stays as chosen until the user picks another.
+  if ((referenceLimits[modelId] ?? 0) > 0 || removedModel(modelId)) return null;
   const candidates = [EDIT_VARIANT_OVERRIDES[modelId], `${modelId}-edit`].filter(Boolean) as string[];
   return candidates.find((id) => (referenceLimits[id] ?? 0) > 0) ?? null;
 };

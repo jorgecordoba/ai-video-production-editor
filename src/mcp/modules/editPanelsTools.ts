@@ -57,7 +57,6 @@ export const AI_EFFECT_TOOLS: Record<string, { tool: string; args: Record<string
   'Generate Video (Veo)': { tool: 'video_gen_generate', args: { settings: { modelId: 'veo-fast' } } },
   'Generate Image (Flux Pro)': { tool: 'image_gen_generate', args: { settings: { modelId: 'flux-pro' } } },
   'Generate Image (Seedream 4.5)': { tool: 'image_gen_generate', args: { settings: { modelId: 'seedream' } } },
-  'Generate Image (Imagen)': { tool: 'image_gen_generate', args: { settings: { modelId: 'imagen' } } },
   'Generate Image (Gemini 3 Pro)': { tool: 'image_gen_generate', args: { settings: { modelId: 'gemini-pro' } } },
   'Edit Image (Flux Fill)': { tool: 'edit_ai_edit_clip_image', args: { model: 'flux' } },
   'Edit Image (Qwen)': { tool: 'edit_ai_edit_clip_image', args: { model: 'qwen' } },

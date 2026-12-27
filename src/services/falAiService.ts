@@ -1,6 +1,7 @@
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
+import { assertNotRemoved } from '../utils/removedModels.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration } from './falVideoCatalog';
@@ -236,6 +237,7 @@ const falEstimateMs = (model: string) => {
 };
 
 const runFalInner = async (model: string, input: Record<string, any>) => {
+    assertNotRemoved(model);
     assertProviderOn('fal'); // Settings → Models
     const token = getFalKeyOptional();
     const url = `https://fal.run/${model}`;
@@ -475,6 +477,7 @@ export const runFalQueue = async (
     input: Record<string, any>,
     opts?: { pollIntervalMs?: number; maxChecks?: number }
 ) => {
+    assertNotRemoved(model);
     assertProviderOn('fal'); // Settings → Models
     // Cancel from the Activity drawer: flag the poll loop and tell fal's queue to drop the request.
     let cancelUrl: string | null = null;

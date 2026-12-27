@@ -93,6 +93,7 @@ const MODEL_PROVIDER_RATES = {
   'replicate:runwayml/gen4-image-turbo:image': { unitCost: 0.05 },
   'replicate:isl-org/dpt:image': { unitCost: 0.01 },
   'replicate:intel-isl/midas:image': { unitCost: 0.01 },
+  'replicate:chenxwh/depth-anything-v2:image': { unitCost: 0.0015 },
   'replicate:cjwbw/rembg:image': { unitCost: 0.008 },
   'replicate:tencentarc/gfpgan:image': { unitCost: 0.01 },
   'replicate:sczhou/restoreformer:image': { unitCost: 0.01 },
@@ -110,6 +111,7 @@ const MODEL_PROVIDER_RATES = {
   'replicate:minimax/speech-02-hd:audio': { unitCost: 0.02 },
   'replicate:google/lyria-2:audio': { unitCost: 0.03 },
   'replicate:facebookresearch/demucs:audio': { unitCost: 0.009 },
+  'replicate:ryan5453/demucs:audio': { unitCost: 0.0049 },
   'replicate:google/veo-3.1-fast:video': { unitCost: 0.15 },
   'replicate:google/veo-3.1:video': { unitCost: 0.4 },
   'replicate:wan-video/wan-2.2-i2v-fast:video': { unitCost: 0.05 },
@@ -121,6 +123,7 @@ const MODEL_PROVIDER_RATES = {
   'replicate:kwaivgi/kling-v2.6-motion-control:video': { unitCost: 0.18 },
   'replicate:lightricks/ltx-2-fast:video': { unitCost: 0.04 },
   'replicate:sczhou/rife:video': { unitCost: 0.04 },
+  'replicate:pollinations/rife-video-interpolation:video': { unitCost: 0.037 },
 };
 
 const KIND_PROVIDER_RATES = {

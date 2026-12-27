@@ -1,5 +1,6 @@
 import { generateTextWithGemini3Pro } from './geminiService';
-import { generateTextWithGemini3ProReplicate, generateTextWithGpt5NanoReplicate } from './replicateService';
+import { generateTextWithGemini3ProReplicate } from './replicateService';
+import { isReplicateGoogleProvider } from './googleModelProvider';
 import { SetDesignAsset, SetDesignLight, SetDesignState } from '../types';
 
 export type SetDesignMutation =
@@ -55,25 +56,13 @@ const callDirectorModel = async (prompt: string) => {
     try {
         return await generateTextWithGemini3Pro(prompt);
     } catch (error) {
-        if (!hasReplicateKey()) {
+        // With Google models set to run through Replicate, that was this same model: asking again could be paid twice.
+        if (!hasReplicateKey() || isReplicateGoogleProvider()) {
             throw error;
         }
-        let lastError: unknown = error;
-        try {
-            return await generateTextWithGemini3ProReplicate(prompt, {
-                systemPrompt: 'Return only valid JSON. No markdown.',
-            });
-        } catch (replicateError) {
-            lastError = replicateError;
-            try {
-                return await generateTextWithGpt5NanoReplicate(prompt, {
-                    systemPrompt: 'Return only valid JSON. No markdown.',
-                });
-            } catch (gptError) {
-                lastError = gptError;
-            }
-        }
-        throw lastError;
+        return generateTextWithGemini3ProReplicate(prompt, {
+            systemPrompt: 'Return only valid JSON. No markdown.',
+        });
     }
 };
 

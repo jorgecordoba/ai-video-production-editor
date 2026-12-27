@@ -38,7 +38,7 @@ test('the price follows the output', () => {
   assert.equal(usd(UPSCALERS.topazVideo, 1920, 1080, 24, 5), 0.093);
   assert.equal(usd(UPSCALERS.topazVideo, 2160, 3840, 60, 10), 1.494);
   assert.equal(usd(UPSCALERS.topazVideo, 1920, 1080, 45, 5), 0.14);
-  assert.equal(usd('sczhou/rife', 1920, 1080, 30, 5), null);
+  assert.equal(usd('pollinations/rife-video-interpolation', 1920, 1080, 30, 5), null);
 });
 
 test('the output is what the model makes, not the size asked for', () => {

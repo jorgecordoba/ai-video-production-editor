@@ -6,7 +6,7 @@
  * ProjectHubWorkspace.generateReferenceImage / renderStoryboardAttempt / renderWithEditModel and
  * ImageGenerationWorkspace's generate switch, and the services they call.
  */
-import { applyModelToggles, groupModels, needsKey, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
+import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type ImageHostEnv = ModelEnv & {
     /** The desktop Midjourney agent bridge exists (midjourneyAgentService.isMidjourneyAgentAvailable). */
@@ -36,9 +36,9 @@ const BYTEDANCE_SWITCHABLE = new Set([
 
 /** Ids on replicateService (Project Hub and Image workspace names). */
 const REPLICATE_MODELS = new Set([
-    'wan-2.7-image-pro', 'z-image', 'z-turbo', 'flux', 'flux-klein', 'flux-2-turbo', 'firered', 'gpt-image-1.5', 'seedream',
+    'wan-2.7-image-pro', 'z-image', 'z-turbo', 'flux', 'flux-klein', 'flux-2-turbo', 'firered', 'seedream',
     'qwen', 'qwen-2512', 'qwen-multiangle', 'nano-banana-pro',
-    'gen4-turbo', 'flux-pro', 'flux-2-klein', 'wan-v27-image-pro-replicate', 'gpt-image-1-5', 'z-turbo-img2img',
+    'gen4-turbo', 'flux-pro', 'flux-2-klein', 'wan-v27-image-pro-replicate', 'z-turbo-img2img',
 ]);
 
 const LOCAL_MODELS = new Set(['draw-things', 'comfyui']);
@@ -46,14 +46,10 @@ const LOCAL_MODELS = new Set(['draw-things', 'comfyui']);
 /** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
 export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostResolution => {
     if (modelId === 'auto') return { host: 'studio', available: true };
+    const removed = removedHost(modelId);
+    if (removed) return removed;
     // Runway's text_to_image models (#34), Project Hub and Image workspace ids alike.
     if (modelId.endsWith('-runway')) return needsKey('runway', env);
-    if (modelId === 'imagen') {
-        if (env.googleProvider === 'replicate') {
-            return { host: 'gemini', available: false, reason: 'Imagen runs only with "Run Google models via: Gemini" (Settings → API keys)', blockedBy: 'route' };
-        }
-        return needsKey('gemini', env);
-    }
     if (GOOGLE_MODELS.has(modelId)) {
         if (env.googleProvider === 'replicate') {
             return GOOGLE_ON_REPLICATE.has(modelId)

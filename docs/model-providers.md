@@ -4,7 +4,7 @@
 
 | Provider | Auth | Used for |
 |---|---|---|
-| Google (Gemini / Imagen / Veo) | API key | Script, prompts, Imagen, Nano Banana, Veo |
+| Google (Gemini / Veo) | API key | Script, prompts, Nano Banana, Gemini Omni video |
 | Replicate | API key | Flux, Z-Image, Qwen, upscaling, Lyria, Demucs, P-Video |
 | fal.ai | API key | Most video models (Kling, Seedance, Wan, LTX, MiniMax, PixVerse, Grok, FLUX.3), GPT Image, Seedream, Krea 2 / 3, Ideogram, FLUX.3 |
 | MachGen | `MGA_<key_id>:<secret>` | MiniMax H3 Turbo and H3, LTX-2.3 Pro, Vidu Q3 Turbo, Wan 2.2 A14B (video); FLUX.2 dev, HiDream O1 (images) |

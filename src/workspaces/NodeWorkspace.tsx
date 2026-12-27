@@ -36,6 +36,7 @@ import {
 import { LayersIcon } from '../components/icons';
 import 'reactflow/dist/style.css';
 import { ClipFilters, LutId, MediaItem, NodeGraphState, NodeGraphViewport, RecentProject, ReferenceItem, ShotPrompt } from '../types';
+import { assertNotRemoved, offeredNames, removedInNode, removedInPipeline, removedReason } from '../utils/removedModels';
 import { generateImageWithGemini3Pro, generateImageWithImagen, generateImageWithNano, generateImageWithReferences, generateVideoWithVeo } from '../services/geminiService';
 import {
   generateImageWithControlNet,
@@ -46,10 +47,9 @@ import {
   generateImageWithRunwayGen4Turbo,
   generateImageWithZImage,
   generateImageWithZTurbo,
-  generateDepthMapWithDpt,
+  generateDepthMap,
   removeBackgroundWithRembg,
   restoreFaceWithGfpgan,
-  restoreFaceWithRestoreFormer,
   interpolateVideoWithRife,
   generateImageWithFlux,
   generateImageWithGemini3ProReplicateOnly,
@@ -64,7 +64,6 @@ import {
   generateVideoWithWanI2V,
   generateOpenPose,
   generateTextWithGemini3ProReplicate,
-  generateTextWithGpt5NanoReplicate,
   upscaleImage,
   upscaleImageWithClarity,
   upscaleImageWithCrystal,
@@ -235,7 +234,7 @@ const ModelNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
         onChange={(event) => data.onChange?.({ selected: event.target.value })}
         className="mt-2 w-full bg-gray-800 text-white text-xs p-2 rounded border border-gray-700 focus:border-emerald-500"
       >
-        {(data.options || [
+        {offeredNames(data.options || [
           'Imagen',
           'Gemini 3 Pro',
           'Nano Banana 2',
@@ -256,9 +255,9 @@ const ModelNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
           'ControlNet Scribble',
           'ControlNet Normal',
           'Rodin 3D',
-        ]).map((option) => (
+        ], data.selected).map((option) => (
           <option key={option} value={option}>
-            {option}
+            {option}{removedReason(option) ? ' (removed)' : ''}
           </option>
         ))}
       </select>
@@ -392,9 +391,9 @@ const VideoNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
         onChange={(event) => data.onChange?.({ selected: event.target.value })}
         className="mt-2 w-full bg-gray-800 text-white text-xs p-2 rounded border border-gray-700 focus:border-rose-500"
       >
-        {(data.options || ['Veo 3.1 Fast', 'Veo 3.1', 'Seedance 1.5', 'Kling 2.6', 'Wan I2V']).map((option) => (
+        {offeredNames(data.options || ['Veo 3.1 Fast', 'Veo 3.1', 'Seedance 1.5', 'Kling 2.6', 'Wan I2V'], data.selected).map((option) => (
           <option key={option} value={option}>
-            {option}
+            {option}{removedReason(option) ? ' (removed)' : ''}
           </option>
         ))}
       </select>
@@ -797,19 +796,17 @@ const OpenPoseNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
 
 const DepthNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
   const params = data.params || {};
-  const updateParam = (key: string, value: string) => {
-    data.onChange?.({ params: { ...params, [key]: value } });
-  };
   return (
     <div className="bg-gray-900 border border-sky-500/40 rounded-lg p-3 min-w-[200px] text-gray-200 space-y-2">
       <div className="text-xs uppercase tracking-[0.2em] text-sky-300">Depth Map</div>
       <select
-        value={params.model || 'dpt'}
-        onChange={(event) => updateParam('model', event.target.value)}
+        value={params.model || 'depth-anything-v2'}
+        onChange={(event) => data.onChange?.({ params: { ...params, model: event.target.value } })}
         className="w-full bg-gray-800 text-white text-xs p-2 rounded border border-gray-700 focus:border-sky-500"
       >
-        <option value="dpt">DPT</option>
-        <option value="midas">MiDaS</option>
+        <option value="depth-anything-v2">Depth Anything V2</option>
+        {params.model === 'dpt' && <option value="dpt">DPT (removed)</option>}
+        {params.model === 'midas' && <option value="midas">MiDaS (removed)</option>}
       </select>
       <Handle type="target" position={Position.Left} id="image" />
       <Handle type="source" position={Position.Right} id="depth" />
@@ -831,7 +828,7 @@ const FaceRestoreNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
         className="w-full bg-gray-800 text-white text-xs p-2 rounded border border-gray-700 focus:border-emerald-500"
       >
         <option value="gfpgan">GFPGAN</option>
-        <option value="restoreformer">RestoreFormer</option>
+        {params.model === 'restoreformer' && <option value="restoreformer">RestoreFormer (removed)</option>}
       </select>
       <Handle type="target" position={Position.Left} id="image" />
       <Handle type="source" position={Position.Right} id="restored" />
@@ -971,7 +968,7 @@ const LlmNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
         className="w-full bg-gray-800 text-white text-xs p-2 rounded border border-gray-700 focus:border-teal-500"
       >
         <option value="gemini-3-pro-replicate">Gemini 3 Pro (Replicate)</option>
-        <option value="gpt-5-nano">GPT-5 Nano (Replicate)</option>
+        {params.model === 'gpt-5-nano' && <option value="gpt-5-nano">GPT-5 Nano (removed)</option>}
       </select>
       <textarea
         value={data.value || ''}
@@ -1038,7 +1035,7 @@ const initialNodes: Node<NodeData>[] = [
     id: 'model-1',
     type: 'model',
     position: { x: 500, y: 120 },
-    data: { label: 'Model', selected: 'Imagen' },
+    data: { label: 'Model', selected: 'Nano Banana 2' },
   },
   {
     id: 'sampler-1',
@@ -1205,7 +1202,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
       case 'model':
         defaults = {
           label: 'Model',
-          selected: 'Imagen',
+          selected: 'Nano Banana 2',
           params: {
             aspectRatio: '16:9',
             aspectRatioMode: 'preset',
@@ -1266,7 +1263,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
         defaults = { label: 'OpenPose', params: { includeFace: true, includeHands: true } };
         break;
       case 'depth':
-        defaults = { label: 'Depth Map', params: { model: 'dpt' } };
+        defaults = { label: 'Depth Map', params: { model: 'depth-anything-v2' } };
         break;
       case 'faceRestore':
         defaults = { label: 'Face Restore', params: { model: 'gfpgan' } };
@@ -2202,20 +2199,22 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
         if (!promptValue) {
           addError(`LLM ${node.id} needs a prompt.`);
         }
-        const llmModel = node.data.params?.model === 'gpt-5-nano'
-          ? 'GPT-5 Nano (Replicate)'
-          : 'Gemini 3 Pro (Replicate)';
         if (isSink) {
           pipelines.push({
             nodeId: node.id,
             kind: 'text',
             prompt: '',
-            model: llmModel,
+            model: 'Gemini 3 Pro (Replicate)',
             task: 'llm',
           });
         }
       }
     });
+
+    for (const node of nodes) {
+      const reason = removedInNode(node);
+      if (reason) addError(`${node.data.label || node.type} ${node.id}: ${reason}.`);
+    }
 
     if (pipelines.length === 0) {
       addError('No end nodes to run. Leave a node unconnected or add an Output node.');
@@ -2779,9 +2778,9 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
     if (!payload) {
       throw new Error('Depth Map requires an Image In node.');
     }
-    return generateDepthMapWithDpt(payload, {
-      model: params?.model === 'midas' ? 'midas' : 'dpt',
-    });
+    const removed = removedReason(params?.model);
+    if (removed) throw new Error(removed);
+    return generateDepthMap(payload);
   }, [resolveAssetPayload]);
 
   const runFaceRestorePipeline = useCallback(async (inputUrl: string, params?: Record<string, any>) => {
@@ -2789,9 +2788,8 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
     if (!payload) {
       throw new Error('Face Restore requires an Image In node.');
     }
-    if (params?.model === 'restoreformer') {
-      return restoreFaceWithRestoreFormer(payload);
-    }
+    const removed = removedReason(params?.model);
+    if (removed) throw new Error(removed);
     return restoreFaceWithGfpgan(payload);
   }, [resolveAssetPayload]);
 
@@ -2842,9 +2840,8 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
       temperature: 0.4,
       maxTokens: 800,
     };
-    if (model === 'gpt-5-nano') {
-      return generateTextWithGpt5NanoReplicate(promptText, options);
-    }
+    const removed = removedReason(model);
+    if (removed) throw new Error(removed);
     return generateTextWithGemini3ProReplicate(promptText, options);
   }, []);
 
@@ -3190,6 +3187,8 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
               : entry
           )
         );
+        const removed = removedInPipeline(pipeline.nodeId, nodes, edges);
+        if (removed) throw new Error(`${removed}. Nothing was sent.`);
         const output = await resolveNodeOutput(pipeline.nodeId, cache, inProgress);
         if (output.kind === 'text' && output.text) {
           newTextResults.push({
@@ -3256,7 +3255,7 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
     }
 
     setIsRunning(false);
-  }, [apiKeyReady, onAddGeneratedMedia, pipelineNeedsApi, resolveNodeOutput, validation.pipelines]);
+  }, [apiKeyReady, onAddGeneratedMedia, pipelineNeedsApi, resolveNodeOutput, validation.pipelines, nodes, edges]);
 
   const handleAutoSpace = useCallback(() => {
     setNodes((prev) => {
@@ -3339,6 +3338,9 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
   };
   const dataUpdates = (node: Node<NodeData>, args: Record<string, unknown>): Partial<NodeData> => {
     const updates: Partial<NodeData> = {};
+    if (typeof args.selected === 'string') assertNotRemoved(args.selected);
+    const model = (args.params as Record<string, unknown> | undefined)?.model;
+    if (typeof model === 'string') assertNotRemoved(model);
     if (typeof args.label === 'string') updates.label = args.label;
     if (args.value !== undefined) updates.value = args.value === null ? '' : String(args.value);
     if (typeof args.selected === 'string') updates.selected = args.selected;
@@ -3372,8 +3374,8 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
       catalogs: {
         nodeTypes: paletteItems.map((item) => ({ ...item, ports: NODE_PORTS[item.type] })),
         templates: quickTemplateOptions,
-        imageModels: [...IMAGE_MODEL_SET],
-        videoModels: [...VIDEO_MODEL_SET],
+        imageModels: offeredNames([...IMAGE_MODEL_SET]),
+        videoModels: offeredNames([...VIDEO_MODEL_SET]),
         imageUpscalers: [...UPSCALE_IMAGE_SET],
         videoUpscalers: [...UPSCALE_VIDEO_SET],
       },

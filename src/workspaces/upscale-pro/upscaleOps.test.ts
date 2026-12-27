@@ -162,8 +162,8 @@ test('sumPipelineCost uses the injected lookup and lists unknown rates', () => {
     const rate = UPSCALE_FALLBACK_RATES.find((r) => r.model === step.providerModel);
     return rate ? rate.unitCost * (step.units ?? 1) : null;
   });
-  // topaz-video 5 s × 0.08 + rife clip 0.04
-  assert.equal(cost.usd, 0.44);
+  // topaz-video 5 s × 0.08 + rife clip 0.037
+  assert.equal(cost.usd, 0.437);
   assert.deepEqual(sumPipelineCost(plan.steps, () => null).unknown.length, 2);
 });
 

@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
 import { addReferenceImages, agentMediaUrl, imageUploadProblem, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
 import { registerModelList } from '../services/modelToggles';
+import { stillOffered } from '../utils/removedModels';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
 import { generateVideoWithGeminiOmni, generateVideoWithVeo } from '../services/geminiService';
@@ -1881,7 +1882,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   useLivePage('video_gen', {
     settings: {
       prompt: { value: prompt, set: setPrompt, type: 'string' },
-      modelId: { value: modelId, set: setModelId, type: 'string', options: MODEL_OPTIONS.map((option) => option.id) },
+      modelId: { value: modelId, set: setModelId, type: 'string', options: stillOffered(MODEL_OPTIONS).map((option) => option.id) },
       aspectRatio: { value: aspectRatio, set: setAspectRatio, type: 'string', options: ASPECT_RATIOS },
       videoDurationSeconds: { value: videoDurationSeconds, set: setVideoDurationSeconds, type: 'number', min: 1, max: 60 },
       burstMode: { value: burstMode, set: setBurstMode, type: 'boolean' },
@@ -1924,7 +1925,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       latestResults: latestResults.map(({ id, name, url, generatedBy }) => ({ id, name, url, generatedBy })),
       library: filteredLibraryAssets.slice(0, 40).map(({ id, name, url, kind, projectName }) => ({ id, name, url, kind, projectName })),
       catalogs: {
-        models: MODEL_OPTIONS.map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: videoPricingFor(option.id) ?? null })),
+        models: stillOffered(MODEL_OPTIONS).map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: videoPricingFor(option.id) ?? null })),
       },
     }),
     actions: {

@@ -36,7 +36,7 @@ image-to-video and compositing blueprints.
   (see [CONTRIBUTING](../CONTRIBUTING.md)).
 - **A provider key, to run it.** The graph contains an Image Model node, so the
   app treats it as a graph that needs keys, and the Run button stays disabled
-  until one is available. The default model is `Imagen`, which goes through the
+  until one is available. The default model is `Nano Banana 2`, which goes through the
   Gemini service, so the key this graph uses is a Gemini API key:
   `VITE_GEMINI_API_KEY` in `.env.local` when running from source, or your
   provider key stored in the app's own settings.
@@ -109,7 +109,7 @@ It needs:
 
 - **A prompt.** From the Prompt node over the `prompt` port, or over the
   `image` port if you are doing reference-based generation instead.
-- **A model selection.** The dropdown defaults to `Imagen`. The full list
+- **A model selection.** The dropdown defaults to `Nano Banana 2`. The full list
   includes the Gemini, Flux, Seedream, Qwen, GPT Image, Runway and ControlNet
   families.
 - **An aspect ratio.** Defaults to `16:9`, with `9:16`, `1:1`, `4:3`, `3:4`,
@@ -117,7 +117,7 @@ It needs:
 
 The *LoRA* fields appear only for models that support them (`Flux`,
 `Flux 2 Klein`, `Flux 2 Turbo`, `Z-Image`, `Z-Turbo`). They are hidden for
-Imagen, so do not go looking for them on the default model.
+Nano Banana 2, so do not go looking for them on the default model.
 
 The `image` input is optional here — but four models require it
 (`ControlNet`, `ControlNet Scribble`, `ControlNet Normal`, `Rodin 3D`), and they
@@ -164,7 +164,7 @@ Inspector and in the project's media rather than in the node's own preview box.
 3. **Type a prompt.** Select the **Prompt** node and type into its text box, for
    example `A lighthouse keeper walking a cliff path at dawn, wide shot`.
 4. **Configure the Image Model.** Select the **Model** node and choose a model
-   (leave it on `Imagen` if you are using a Gemini key) and an aspect ratio.
+   (leave it on `Nano Banana 2` if you are using a Gemini key) and an aspect ratio.
 5. **Check the graph is runnable.** The canvas toolbar should read `4 nodes`,
    `3 links`, `1 runnable`, and the chip next to **Run graph** should read
    **Ready**. With the Model node selected, the Inspector's **Graph health**

@@ -3,6 +3,7 @@
  * the user turned off. Read on every picker render through liveModelEnv, like the API keys.
  */
 import { MODEL_HOST_LABELS, type ModelHost, type ModelToggles } from '../utils/modelHosts.ts';
+import { stillOffered } from '../utils/removedModels.ts';
 import { NO_MODEL_TOGGLES, parseModelToggles, type CatalogEntryInput } from '../utils/modelToggles.ts';
 
 export const MODEL_TOGGLES_STORAGE_KEY = 'model_toggles_v1';
@@ -52,7 +53,7 @@ const registered = new Map<string, RegisteredList>();
  * again replaces the earlier list.
  */
 export const registerModelList = (source: string, kind: 'video' | 'image', options: readonly CatalogEntryInput[]) => {
-    registered.set(`${kind}:${source}`, { source, kind, options });
+    registered.set(`${kind}:${source}`, { source, kind, options: stillOffered(options) });
 };
 
 export const registeredModelLists = (): RegisteredList[] => [...registered.values()];

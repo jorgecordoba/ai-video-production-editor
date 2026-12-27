@@ -205,7 +205,7 @@ Minimum keys by workflow:
 
 | Need | Provider key |
 | --- | --- |
-| Script help, analysis, Imagen/Veo/Gemini workflows | Gemini |
+| Script help, analysis, Gemini image and video workflows | Gemini |
 | Happy Horse, Seedance 2.0, Kling 3.0 / v3 Pro, FAL video/image models | FAL |
 | GPT Image and Nano Banana routes | OpenAI/Gemini/FAL route depending on selected adapter |
 | Flux, Kling, LTX, upscalers, Replicate-hosted models | Replicate |

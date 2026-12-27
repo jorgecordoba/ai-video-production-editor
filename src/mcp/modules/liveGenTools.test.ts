@@ -56,6 +56,9 @@ test('settings are validated; generate returns the new media item', async () => 
     const bad = await mcp.call('image_gen_set', { settings: { modelId: 'nope' } });
     assert.equal(bad.ok, false);
     assert.match(String(bad.message), /must be one of/);
+    const removed = await mcp.call('image_gen_set', { settings: { modelId: 'imagen' } });
+    assert.equal(removed.ok, false);
+    assert.match(String(removed.message), /Google removed Imagen 4/, 'an agent is told why (#76)');
     const unknown = await mcp.call('image_gen_set', { settings: { colour: 'red' } });
     assert.match(String(unknown.message), /Unknown setting/);
 

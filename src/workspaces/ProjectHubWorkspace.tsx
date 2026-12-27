@@ -97,6 +97,7 @@ import { generateImageWithDrawThings, isDrawThingsEditModel, probeDrawThings } f
 import { generateImageWithMachgen } from '../services/machgenService';
 import { MAGI2_DURATIONS, generateVideoWithMagi2 } from '../services/magi2Editor';
 import { getPreferredImageModel } from '../services/localSetupService';
+import { assertNotRemoved, removedReason, stillOffered } from '../utils/removedModels';
 import { adaptPromptForModel, promptStyleGuide } from '../services/promptStyle';
 import PromptPreview from '../components/PromptPreview';
 import { FAL_VIDEO_CATALOG, getFalVideoCatalogEntry, isFalCatalogVideoModel, pickCatalogAspect } from '../services/falVideoCatalog';
@@ -432,7 +433,7 @@ const OUTFIT_MODEL_OPTIONS: Array<{ id: OutfitImageModel; label: string; group: 
     { id: 'wan-2.7-pro-fal', label: 'WAN 2.7 Pro Edit (FAL)', group: 'Cloud' },
     { id: 'firered', label: 'FireRed Edit (Replicate)', group: 'Cloud' },
     { id: 'qwen-multiangle-fal', label: 'Qwen Image Max Edit (FAL)', group: 'Cloud' },
-    { id: 'qwen-image-21-fal', label: 'Qwen Image 2.1 Edit (FAL) · up to 10 refs', group: 'Cloud' },
+    { id: 'qwen-image-21-fal', label: 'Qwen Image 2.1 (FAL) · up to 10 refs', group: 'Cloud' },
     { id: 'machgen-flux2-dev', label: 'FLUX.2 dev Edit (MachGen) · up to 4 refs', group: 'Cloud' },
     { id: 'flux-3-klein-local', label: 'FLUX.3 Klein (Local)', group: 'Local' },
     { id: 'qwen-image-21-local', label: 'Qwen Image 2.1 (Local)', group: 'Local' },
@@ -4597,7 +4598,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [referenceImageModel, setReferenceImageModel] = useState<ReferenceImageModel>(() => {
         if (storedUiPrefs.referenceImageModel) return storedUiPrefs.referenceImageModel;
         const preferred = getPreferredImageModel();
-        return preferred && isReferenceImageModel(preferred) ? preferred : 'imagen';
+        return preferred && isReferenceImageModel(preferred) && !removedReason(preferred) ? preferred : 'nano';
     });
     const [environmentWorldModel, setEnvironmentWorldModel] = useState<MarbleModel>(DEFAULT_WORLD_MODEL_ID);
     const environmentWorldModelOptions = useMemo(() => getWorldModelOptionsForProvider('worldlabs'), []);
@@ -14150,7 +14151,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const msg = e instanceof Error ? e.message : String(e);
             if (!isGeminiImageOutcomeError(e) && (msg.includes('403') || msg.includes('PERMISSION_DENIED'))) {
                 handleError(e);
-            } else if (msg.includes('Qwen 2511') || msg.includes('Qwen Multi-Angle') || msg.includes('Qwen Image Max') || msg.includes('FireRed')) {
+            } else if (msg.includes('Nothing was sent') || msg.includes('Qwen 2511') || msg.includes('Qwen Multi-Angle') || msg.includes('Qwen Image Max') || msg.includes('FireRed')) {
                 setError(msg);
             } else {
                 setError(`Failed to generate shot: ${msg}. Try removing complex references or sketching simpler composition.`);
@@ -14191,8 +14192,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
 
                 const approved = await reviewDirectImage(editImageReview({
                     subject: `Shot ${formatShotLabel(shot)} · new camera angle`,
-                    requestedModel: 'qwen-multiangle-fal',
-                    model: 'qwen-multiangle-fal',
+                    requestedModel: 'qwen-multiangle',
+                    model: 'qwen-multiangle',
                     aspectRatio: effectiveAspectRatio,
                     images: [{ url: shot.imageUrl, label: 'Storyboard frame', purpose: 'The angle is made from it', kind: 'composition' }],
                     prompt: () => anglePrompt,
@@ -14203,11 +14204,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     return;
                 }
                 const baseImage = await getBase64FromUrl(shot.imageUrl);
-                const images = await editImageWithFalQwenMultiAngle(approved.text, baseImage, { numOutputs: 1 });
+                const images = await editImageWithQwenMultiAngle(approved.text, baseImage, { numOutputs: 1 });
                 const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);
                 setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
                     ...s,
-                    ...applyShotVersion(s, updated.url, angleModelLabel('qwen-multiangle-fal')),
+                    ...applyShotVersion(s, updated.url, angleModelLabel('qwen-multiangle')),
                     isAngleGenerating: false
                 } : s));
             } catch (e) {
@@ -16905,8 +16906,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const toOption = (option: { id: string; label: string; provider: string; goodFor?: string }) => ({ id: option.id, label: option.label, provider: option.provider, goodFor: option.goodFor });
         onBindStudioAutomation({
             getModels: () => ({
-                image: { current: agentHandlersRef.current.referenceImageModel, options: REFERENCE_MODEL_OPTIONS.map(toOption) },
-                video: { current: agentHandlersRef.current.videoModel, options: FILMING_VIDEO_MODEL_OPTIONS.map(toOption) },
+                image: { current: agentHandlersRef.current.referenceImageModel, options: stillOffered(REFERENCE_MODEL_OPTIONS).map(toOption) },
+                video: { current: agentHandlersRef.current.videoModel, options: stillOffered(FILMING_VIDEO_MODEL_OPTIONS).map(toOption) },
                 aspectRatio: { current: agentHandlersRef.current.referenceAspectRatio, options: ASPECT_RATIO_VALUES },
             }),
             setModels: ({ imageModel, videoModel: nextVideoModel, aspectRatio }) => {
@@ -16916,10 +16917,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 }
                 if (imageModel !== undefined) {
                     if (!REFERENCE_MODEL_OPTIONS.some((option) => option.id === imageModel)) throw new Error(`Unknown image model: ${imageModel}. Use project_list_models.`);
+                    assertNotRemoved(imageModel);
                     setReferenceImageModel(imageModel as ReferenceImageModel);
                 }
                 if (nextVideoModel !== undefined) {
                     if (!FILMING_VIDEO_MODEL_OPTIONS.some((option) => option.id === nextVideoModel)) throw new Error(`Unknown video model: ${nextVideoModel}. Use project_list_models.`);
+                    assertNotRemoved(nextVideoModel);
                     setVideoModel(nextVideoModel as FilmingVideoModel);
                 }
                 return {
@@ -16999,10 +17002,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             getOutfitModels: () => ({
                 current: agentHandlersRef.current.outfitImageModel,
                 resolved: agentHandlersRef.current.resolveOutfitModel(),
-                options: OUTFIT_MODEL_OPTIONS.map((option) => ({ id: option.id, label: option.label, group: option.group || 'auto' })),
+                options: stillOffered(OUTFIT_MODEL_OPTIONS).map((option) => ({ id: option.id, label: option.label, group: option.group || 'auto' })),
             }),
             setOutfitModel: (model) => {
                 if (!OUTFIT_MODEL_OPTIONS.some((option) => option.id === model)) throw new Error(`Unknown outfit model: ${model}. Use project_list_outfit_models.`);
+                assertNotRemoved(model);
                 setOutfitImageModel(model as OutfitImageModel);
             },
             renderOutfit: async ({ characterId, outfitId }) => {
@@ -22017,10 +22021,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 disabled={!shot.imageUrl || shot.isAngleGenerating}
                                                                                 className="mt-2 w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 rounded-lg text-xs"
                                                                             >
-                                                                                {shot.isAngleGenerating ? 'Adjusting Angle...' : 'Regenerate with Angle (FAL)'}
+                                                                                {shot.isAngleGenerating ? 'Adjusting Angle...' : 'Regenerate with Angle (Replicate)'}
                                                                             </button>
                                                                             <div className="text-[10px] text-gray-500 mt-2">
-                                                                                Requires a FAL API key and a base frame.
+                                                                                Requires a Replicate API key and a base frame.
                                                                             </div>
                                                                         </div>
                                                                     )}
@@ -22221,10 +22225,10 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                             disabled={!shot.imageUrl || shot.isAngleGenerating}
                                                                             className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 rounded-lg text-xs"
                                                                         >
-                                                                            {shot.isAngleGenerating ? 'Adjusting Angle...' : 'Regenerate with Angle (FAL)'}
+                                                                            {shot.isAngleGenerating ? 'Adjusting Angle...' : 'Regenerate with Angle (Replicate)'}
                                                                         </button>
                                                                         <div className="text-[10px] text-gray-500">
-                                                                            Requires a FAL API key and a base frame.
+                                                                            Requires a Replicate API key and a base frame.
                                                                         </div>
                                                                     </div>
                                                                     <div className="pt-2 border-t border-gray-700/60">

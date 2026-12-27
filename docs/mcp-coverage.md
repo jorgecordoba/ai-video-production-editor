@@ -75,7 +75,7 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Ebene löschen ⌫ | ✗ | ✅ | `design_delete_layer` |
 | Template (Title, Thumbnail, Lower Third) ⌫ ersetzt den Canvas | ✗ | ✅ | `design_apply_template` |
 | Export PNG (Media-Bin, optional Timeline) | ✗ | ✅ | `design_export_png` |
-| Generate Layer (Imagen) **$** | ✗ | ✅ | `design_generate_layer` |
+| Generate Layer (Nano Banana 2) **$** | ✗ | ✅ | `design_generate_layer` |
 
 ### Nodes (NODES): `nodes_`
 

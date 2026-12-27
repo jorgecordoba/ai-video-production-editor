@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { groupImageModels, matchesImageModelQuery, type ImageModelOptionLike } from './imageGenModelUtils.ts';
-import type { GroupedModels, ModelHost } from '../../utils/modelHosts';
+import { BLOCKED_MARKS, type GroupedModels, type ModelHost } from '../../utils/modelHosts';
 import { useModelTogglesVersion } from '../../components/useModelTogglesVersion';
 
 export type ImageModelPickerOption = ImageModelOptionLike & { icon?: string };
@@ -111,7 +111,7 @@ export function ImageModelPicker<T extends ImageModelPickerOption>({ options, va
           {selected && <ModelIcon option={selected} size="sm" />}
           <span className="text-gray-100 text-sm font-medium truncate">{selected?.label ?? value}</span>
           {selected && <span className="text-[10px] text-gray-500 truncate">{selected.provider}</span>}
-          {byHost?.selectedUnavailable && <span className="text-[10px] font-bold text-amber-300 whitespace-nowrap" title={byHost.selectedUnavailable.reason}>{byHost.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : byHost.selectedUnavailable.blockedBy === 'off' ? '⚠ off' : '⚠ no key'}</span>}
+          {byHost?.selectedUnavailable && <span className="text-[10px] font-bold text-amber-300 whitespace-nowrap" title={byHost.selectedUnavailable.reason}>{BLOCKED_MARKS[byHost.selectedUnavailable.blockedBy]}</span>}
         </span>
         <span className="flex items-center gap-2 flex-shrink-0">
           {referenceBadge(value)}

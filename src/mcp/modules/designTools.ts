@@ -234,7 +234,7 @@ export const DESIGN_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'design_generate_layer',
-      description: 'Generate an image with Google Imagen in the canvas aspect ratio ("Generate Layer"), add it to the media bin and as a new image layer. Opens the Design page.',
+      description: 'Generate an image with Nano Banana 2 (Gemini) in the canvas aspect ratio ("Generate Layer"), add it to the media bin and as a new image layer. Opens the Design page.',
       writes: true,
       cost: 'paid',
       parameters: { type: 'object', properties: { prompt: { type: 'string' } }, required: ['prompt'] },

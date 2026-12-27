@@ -112,7 +112,7 @@ export const modelsForKind = (kind: UpscaleMediaKind): EnhanceModelSpec[] =>
 export const INTERPOLATION_MODEL = {
   id: 'rife',
   label: 'RIFE',
-  providerModel: 'sczhou/rife',
+  providerModel: 'pollinations/rife-video-interpolation',
   description: 'Generates in-between frames (2× frame rate). For slow motion or smoother movement.',
   factor: 2,
   estimatedMs: 90_000,
@@ -167,7 +167,7 @@ export const UPSCALE_FALLBACK_RATES = [
   { id: 'replicate-upscale-topaz', provider: 'replicate', model: 'topazlabs/image-upscale', kind: 'edit', unitCost: 0.06, unitLabel: 'image', label: 'Topaz Image Upscale' },
   { id: 'replicate-video-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-video-upscaler', kind: 'edit', unitCost: 0.03, unitLabel: 'second', label: 'Crystal Video Upscale' },
   { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: 0.08, unitLabel: 'second', label: 'Topaz Video Upscale' },
-  { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: 0.04, unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
+  { id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations/rife-video-interpolation', kind: 'video', unitCost: 0.037, unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
   { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: 0.2, unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
   { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: 0.5, unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
 ] as const;

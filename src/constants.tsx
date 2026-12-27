@@ -9,12 +9,6 @@ export const EFFECTS: Effect[] = [
     description: "Use Google's Veo model to generate a video from a text prompt."
   },
   {
-    id: EffectType.IMAGEN_GEN,
-    name: 'Generate Image (Imagen)',
-    type: 'ai',
-    description: "Use Imagen 4 for high-quality, photorealistic image generation."
-  },
-  {
     id: EffectType.GEMINI_3_PRO_IMAGE,
     name: 'Generate Image (Gemini 3 Pro)',
     type: 'ai',

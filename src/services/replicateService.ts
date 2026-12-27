@@ -3,6 +3,7 @@ import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
 import { assertProviderOn } from './modelToggles.ts';
+import { assertNotRemoved } from '../utils/removedModels.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
@@ -30,10 +31,7 @@ const MODELS = {
     QWEN_IMAGE_2512: "qwen/qwen-image-2512", // Qwen Image 2512
     QWEN_EDIT_MULTIANGLE: "qwen/qwen-edit-multiangle", // Qwen Edit Multi-Angle
     FIRERED_IMAGE_EDIT: "prunaai/firered-image-edit:778e5a9b1a1c75e0f8013e19db9a9e6ff456c46d796e31070fe740a2874daa96", // FireRed Image Edit (version-pinned to avoid 404 on model endpoint)
-    GEMINI_2_5_FLASH_TEXT: "google/gemini-2.5-flash", // Gemini 2.5 Flash (text, fast)
-    GEMINI_2_5_PRO_TEXT: "google/gemini-2.5-pro", // Gemini 2.5 Pro (text)
-    GEMINI_3_1_PRO_TEXT: "google/gemini-3.1-pro-preview", // Gemini 3.1 Pro (text)
-    GEMINI_3_PRO_IMAGE: "google/gemini-3-pro", // Gemini 3 Pro: a TEXT model on Replicate; images go through NANO_BANANA_PRO
+    GEMINI_3_PRO_TEXT: "google/gemini-3-pro", // Gemini 3 Pro, the only Gemini text model left on Replicate (#76); images go through NANO_BANANA_PRO
     SEEDANCE_1_5_PRO: "bytedance/seedance-1.5-pro", // Seedance 1.5 Pro (video)
     VEO_3_1_FAST: "google/veo-3.1-fast", // Veo 3.1 Fast
     VEO_3_1: "google/veo-3.1", // Veo 3.1
@@ -56,7 +54,6 @@ const MODELS = {
     LTX_AUDIO_TO_VIDEO: "lightricks/audio-to-video", // Lightricks Audio-to-Video
     P_VIDEO: "prunaai/p-video", // P-Video
     GPT_IMAGE_1_5: "openai/gpt-image-1.5", // OpenAI GPT Image 1.5
-    GPT_5_NANO: "openai/gpt-5-nano", // OpenAI GPT-5 Nano (text)
     CONTROLNET: "jagilley/controlnet", // ControlNet base
     CONTROLNET_SCRIBBLE: "jagilley/controlnet-scribble", // ControlNet Scribble
     CONTROLNET_NORMAL: "jagilley/controlnet-normal", // ControlNet Normal
@@ -64,13 +61,12 @@ const MODELS = {
     MINIMAX_SPEECH_02_HD: "minimax/speech-02-hd", // Minimax Speech 02 HD
     LYRIA_2: "google/lyria-2", // Google Lyria 2
     RUNWAY_GEN4_TURBO: "runwayml/gen4-image-turbo", // Runway Gen-4 Image Turbo
-    DPT_DEPTH: "isl-org/dpt", // DPT depth map
-    MIDAS_DEPTH: "intel-isl/midas", // MiDaS depth map
-    RIFE: "sczhou/rife", // RIFE frame interpolation
+    // Not official models of Replicate: they run only with their version. They replace DPT, MiDaS, sczhou/rife and facebookresearch/demucs (#76).
+    DEPTH_ANYTHING: "chenxwh/depth-anything-v2:b239ea33cff32bb7abb5db39ffe9a09c14cbc2894331d1ef66fe096eed88ebd4", // Depth map
+    RIFE: "pollinations/rife-video-interpolation:e4df805c481234a312c9e28f862ea0fb70bc01c9deb0e1fcd2965a2e5d866d52", // RIFE frame interpolation
     GFPGAN: "tencentarc/gfpgan", // GFPGAN face restoration
-    RESTOREFORMER: "sczhou/restoreformer", // RestoreFormer face restoration
     REMBG: "cjwbw/rembg", // Background removal
-    DEMUCS: "facebookresearch/demucs", // Demucs stem separation
+    DEMUCS: "ryan5453/demucs:ff5ad47d2685b27c0f820ee134c4394140804f08fa755cb20c846459faa4b337", // Demucs stem separation
 };
 
 const getReplicateKeyOptional = () => {
@@ -118,17 +114,15 @@ const inferReplicateKind = (model: string): 'image' | 'edit' | 'video' | 'audio'
     ) {
         return 'analysis';
     }
-    if (normalized.includes('flux') || normalized.includes('image') || normalized.includes('seedream')) {
+    if (normalized.includes('flux') || normalized.includes('image') || normalized.includes('seedream') || normalized.includes('depth-anything')) {
         return 'image';
     }
     return 'other';
 };
 
 const normalizeReplicateModelForUsage = (model: string) => {
-    if (model.startsWith('prunaai/z-image:')) return 'prunaai/z-image';
-    if (model.startsWith('prunaai/firered-image-edit:')) return 'prunaai/firered-image-edit';
     if (model.startsWith('prunaai/z-image-turbo-lora')) return 'prunaai/z-image-turbo';
-    return model;
+    return model.split(':')[0]; // without the version
 };
 
 const buildReplicateUsage = (model: string, input: Record<string, any> | undefined) => {
@@ -239,11 +233,6 @@ const pickBestAudioUrl = (output: any): string => {
     return pickBestUrlByExtension(output, ['.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac']);
 };
 
-const collectAudioUrls = (output: any): string[] => {
-    return collectOutputUrls(output, [])
-        .filter((url) => /\.(mp3|wav|flac|ogg|m4a|aac)$/i.test(url.split('?')[0]));
-};
-
 const isProtectedReplicateFileUrl = (url: string) => {
     try {
         const u = new URL(url);
@@ -255,6 +244,8 @@ const isProtectedReplicateFileUrl = (url: string) => {
 
 const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: boolean }): Promise<string> => {
     if (!url) throw new Error("Replicate returned an empty file URL.");
+    // The address comes from the model: it could name a program on this computer, or an address where the key is sent unprotected.
+    if (typeof url !== 'string' || !/^(https:\/\/|data:(image|video|audio)\/)/i.test(url)) throw new Error('Replicate returned an address the app does not open. The result is in your Replicate account.');
     const forceDownload = !!opts?.forceDownload;
     const isProtected = isProtectedReplicateFileUrl(url);
     const localKey = getReplicateKeyOptional();
@@ -410,7 +401,8 @@ const waitForPrediction = async (prediction: any, token: string | null, model: s
     const label = `Replicate ${describeReplicateModel(model)}`;
     const isVideo = kind === 'video';
     const intervalMs = isVideo ? 3000 : 1000;
-    const maxChecks = isVideo ? (30 * 60 * 1000) / intervalMs : 60;
+    // A model that is not official (called with its version) can take minutes to start.
+    const maxChecks = isVideo ? (30 * 60 * 1000) / intervalMs : model.includes(':') ? 600 : 60;
     let state = prediction;
     let failedChecks = 0;
     for (let checks = 0; ; checks += 1) {
@@ -432,6 +424,7 @@ const waitForPrediction = async (prediction: any, token: string | null, model: s
 
 /** Create a prediction (once through the proxy; direct submits retry rate limits). */
 const createPrediction = async (model: string, input: any, token: string | null): Promise<any> => {
+    assertNotRemoved(model.split(/[:@]/)[0]);
     assertProviderOn('replicate'); // Settings → Models
     const modelParts = model.split('/');
     const owner = modelParts[0];
@@ -576,101 +569,21 @@ const coerceTextOutput = (output: any): string => {
     return '';
 };
 
+/** One request: the model's own names for the instructions and the limits (a name it does not know is ignored). */
 export const generateTextWithGemini3ProReplicate = async (
-    prompt: string,
-    opts?: { systemPrompt?: string; temperature?: number; maxTokens?: number; priority?: 'speed' | 'quality'; /** Only a refused input is tried in another shape: anything else may have run already. */ once?: boolean }
-): Promise<string> => {
-    const textModelCandidates = opts?.priority === 'speed'
-        ? [MODELS.GEMINI_2_5_FLASH_TEXT, MODELS.GEMINI_3_1_PRO_TEXT, MODELS.GEMINI_2_5_PRO_TEXT, MODELS.GEMINI_3_PRO_IMAGE]
-        : [MODELS.GEMINI_3_1_PRO_TEXT, MODELS.GEMINI_2_5_PRO_TEXT, MODELS.GEMINI_3_PRO_IMAGE, MODELS.GEMINI_2_5_FLASH_TEXT];
-    const systemPrompt = opts?.systemPrompt?.trim();
-    const payloads: Array<Record<string, any>> = [];
-
-    if (systemPrompt) {
-        payloads.push({ prompt, system: systemPrompt });
-        payloads.push({ prompt, system_prompt: systemPrompt });
-        payloads.push({ input: prompt, system_prompt: systemPrompt });
-        payloads.push({
-            contents: [
-                { role: 'system', parts: [{ text: systemPrompt }] },
-                { role: 'user', parts: [{ text: prompt }] }
-            ],
-        });
-        payloads.push({
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: prompt }
-            ],
-        });
-    }
-
-    // Formats without a system field still carry the instructions, ahead of the request (#67 review).
-    const whole = systemPrompt ? `${systemPrompt}\n\n---\n\n${prompt}` : prompt;
-    payloads.push({ prompt: whole });
-    payloads.push({ input: whole });
-    payloads.push({ text: whole });
-    payloads.push({ contents: [{ role: 'user', parts: [{ text: whole }] }] });
-    payloads.push({ messages: [{ role: 'user', content: whole }] });
-    payloads.push({ prompt: whole, temperature: opts?.temperature, max_tokens: opts?.maxTokens });
-
-    let lastError: any;
-    for (const model of textModelCandidates) {
-        for (const payload of payloads) {
-            let ran = false;
-            try {
-                const output = await runReplicate(model, payload);
-                ran = true;
-                const text = coerceTextOutput(output);
-                if (text) return text;
-            } catch (error) {
-                lastError = error;
-                if (opts?.once && !/\b422\b|validation|is required|unexpected|not allowed/i.test(error instanceof Error ? error.message : String(error))) throw error;
-            }
-            // It ran, also without usable text: one click is one run (#48).
-            if (opts?.once && ran) throw new Error('The AI gave an empty answer. Try again.');
-        }
-    }
-
-    throw lastError || new Error('Gemini 3.1 Pro (Replicate) text generation failed.');
-};
-
-export const generateTextWithGpt5NanoReplicate = async (
     prompt: string,
     opts?: { systemPrompt?: string; temperature?: number; maxTokens?: number }
 ): Promise<string> => {
     const systemPrompt = opts?.systemPrompt?.trim();
-    const payloads: Array<Record<string, any>> = [];
-
-    if (systemPrompt) {
-        payloads.push({ prompt, system: systemPrompt });
-        payloads.push({ prompt, system_prompt: systemPrompt });
-        payloads.push({ input: prompt, system_prompt: systemPrompt });
-        payloads.push({
-            messages: [
-                { role: 'system', content: systemPrompt },
-                { role: 'user', content: prompt },
-            ],
-        });
-    }
-
-    payloads.push({ prompt });
-    payloads.push({ input: prompt });
-    payloads.push({ text: prompt });
-    payloads.push({ messages: [{ role: 'user', content: prompt }] });
-    payloads.push({ prompt, temperature: opts?.temperature, max_tokens: opts?.maxTokens });
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.GPT_5_NANO, payload);
-            const text = coerceTextOutput(output);
-            if (text) return text;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('GPT-5 Nano (Replicate) text generation failed.');
+    const output = await runReplicate(MODELS.GEMINI_3_PRO_TEXT, {
+        prompt,
+        ...(systemPrompt ? { system_instruction: systemPrompt } : {}),
+        ...(opts?.temperature !== undefined ? { temperature: opts.temperature } : {}),
+        ...(opts?.maxTokens !== undefined ? { max_output_tokens: opts.maxTokens } : {}),
+    });
+    const text = coerceTextOutput(output);
+    if (!text) throw new Error('The AI gave an empty answer. Try again.');
+    return text;
 };
 
 export const generateSpeechWithMinimax = async (
@@ -803,45 +716,20 @@ export const generateImageWithRunwayGen4Turbo = async (
     throw lastError || new Error('Runway Gen-4 Turbo failed.');
 };
 
-export const generateDepthMapWithDpt = async (
-    image: { base64: string; mimeType: string },
-    opts?: { model?: 'dpt' | 'midas' }
-): Promise<MediaItem> => {
-    const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const model = opts?.model === 'midas' ? MODELS.MIDAS_DEPTH : MODELS.DPT_DEPTH;
-    const payloads = [
-        { image: dataUri },
-        { input_image: dataUri },
-        { input: dataUri },
-    ];
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(model, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl);
-            const item: MediaItem = {
-                id: `depth-${Date.now()}`,
-                name: `depth_${Date.now()}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'Depth map',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('Depth map generation failed.');
+export const generateDepthMap = async (image: { base64: string; mimeType: string }): Promise<MediaItem> => {
+    // Small: the one whose licence allows commercial use.
+    const output = await runReplicate(MODELS.DEPTH_ANYTHING, { image: `data:${image.mimeType};base64,${image.base64}`, model_size: 'Small' });
+    if (!output?.grey_depth) throw new Error('Depth Anything returned no depth map.');
+    const url = await ensureDisplayableImageUrl(output.grey_depth);
+    recordUsage({
+        provider: 'replicate',
+        model: normalizeReplicateModelForUsage(MODELS.DEPTH_ANYTHING),
+        kind: 'image',
+        units: 1,
+        unitLabel: 'image',
+        note: 'Depth map',
+    });
+    return { id: `depth-${Date.now()}`, name: `depth_${Date.now()}.png`, type: 'image', url, source: 'generated' };
 };
 
 export const removeBackgroundWithRembg = async (
@@ -920,126 +808,37 @@ export const restoreFaceWithGfpgan = async (
     throw lastError || new Error('GFPGAN restore failed.');
 };
 
-export const restoreFaceWithRestoreFormer = async (
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = [
-        { image: dataUri },
-        { input_image: dataUri },
-        { input: dataUri },
-    ];
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.RESTOREFORMER, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl);
-            const item: MediaItem = {
-                id: `restoreformer-${Date.now()}`,
-                name: `restoreformer_${Date.now()}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.RESTOREFORMER,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'RestoreFormer face restore',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('RestoreFormer failed.');
+/** Twice the frames per second of the clip. */
+export const interpolateVideoWithRife = async (video: { base64: string; mimeType: string }): Promise<MediaItem> => {
+    const output = await runReplicate(MODELS.RIFE, { video: `data:${video.mimeType};base64,${video.base64}`, interpolation_factor: 2 });
+    const url = await ensureDisplayableFileUrl(pickBestImageUrl(output), { forceDownload: true });
+    recordUsage({
+        provider: 'replicate',
+        model: normalizeReplicateModelForUsage(MODELS.RIFE),
+        kind: 'video',
+        units: 1,
+        unitLabel: 'clip',
+        note: 'RIFE interpolation',
+    });
+    return { id: `rife-${Date.now()}`, name: `rife_${Date.now()}.mp4`, type: 'video', url, source: 'generated' };
 };
 
-export const interpolateVideoWithRife = async (
-    video: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const dataUri = `data:${video.mimeType};base64,${video.base64}`;
-    const payloads = [
-        { video: dataUri },
-        { input_video: dataUri },
-        { input: dataUri },
-    ];
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.RIFE, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-            const item: MediaItem = {
-                id: `rife-${Date.now()}`,
-                name: `rife_${Date.now()}.mp4`,
-                type: 'video',
-                url: videoUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.RIFE,
-                kind: 'video',
-                units: 1,
-                unitLabel: 'clip',
-                note: 'RIFE interpolation',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('RIFE interpolation failed.');
-};
+const DEMUCS_STEMS = ['vocals', 'drums', 'bass', 'other'] as const;
 
-export const separateAudioWithDemucs = async (
-    audio: { base64: string; mimeType: string }
-): Promise<MediaItem[]> => {
-    const dataUri = `data:${audio.mimeType};base64,${audio.base64}`;
-    const payloads = [
-        { audio: dataUri },
-        { input_audio: dataUri },
-        { input: dataUri },
-    ];
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.DEMUCS, payload);
-            const urls = collectAudioUrls(output);
-            if (urls.length === 0) {
-                const fallbackUrl = pickBestAudioUrl(output) || pickBestImageUrl(output);
-                if (fallbackUrl) {
-                    urls.push(fallbackUrl);
-                }
-            }
-            const resolved = await Promise.all(
-                urls.map((url) => ensureDisplayableFileUrl(url, { forceDownload: true }))
-            );
-            const items = resolved.map((url, index) => ({
-                id: `demucs-${Date.now()}-${index}`,
-                name: `demucs_stem_${index + 1}.wav`,
-                type: 'audio' as const,
-                url,
-                source: 'generated' as const,
-            }));
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.DEMUCS,
-                kind: 'audio',
-                units: items.length || 1,
-                unitLabel: 'stem',
-                note: 'Demucs stem separation',
-            });
-            return items;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('Demucs separation failed.');
+export const separateAudioWithDemucs = async (audio: { base64: string; mimeType: string }): Promise<MediaItem[]> => {
+    const output = await runReplicate(MODELS.DEMUCS, { audio: `data:${audio.mimeType};base64,${audio.base64}` });
+    const stems = DEMUCS_STEMS.filter((stem) => typeof output?.[stem] === 'string');
+    if (!stems.length) throw new Error('Demucs returned no stems.');
+    const urls = await Promise.all(stems.map((stem) => ensureDisplayableFileUrl(output[stem], { forceDownload: true })));
+    recordUsage({
+        provider: 'replicate',
+        model: normalizeReplicateModelForUsage(MODELS.DEMUCS),
+        kind: 'audio',
+        units: 1,
+        unitLabel: 'request',
+        note: 'Demucs stem separation',
+    });
+    return urls.map((url, index) => ({ id: `demucs-${Date.now()}-${index}`, name: `demucs_${stems[index]}.${/\.(mp3|flac)(\?|$)/i.exec(output[stems[index]])?.[1].toLowerCase() ?? 'wav'}`, type: 'audio' as const, url, source: 'generated' as const }));
 };
 
 const runControlNet = async (

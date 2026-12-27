@@ -25,11 +25,10 @@ test('display labels do not decide the host: "(FAL)" Seedream 5 Pro on BytePlus,
     assert.equal(host('seedream-v5-pro-fal', env(['fal', 'byteplus'])), 'fal');
     assert.equal(host('seedream-v5-lite-fal', env(['byteplus'])), '-fal', 'v5 Lite never goes to BytePlus');
     assert.equal(host('seedream', env(['replicate'])), 'replicate');
-    assert.equal(host('gpt-image-1.5', env(['replicate'])), 'replicate');
     assert.equal(host('gen4-turbo', env(['runway'])), '-replicate', 'Gen-4 Turbo image runs on Replicate, not the Runway key');
 });
 
-test('Google models follow "Run Google models via"; Imagen only on the Gemini route', () => {
+test('Google models follow "Run Google models via"', () => {
     assert.equal(host('nano', env(['gemini'])), 'gemini');
     assert.equal(host('nano', env(['replicate'])), '-gemini', 'Project Hub nano has no Replicate fallback on the Gemini route');
     // Replicate runs only Gemini 3 Pro: Flash / Nano Banana are refused there, not swapped for Pro (#32).
@@ -38,8 +37,6 @@ test('Google models follow "Run Google models via"; Imagen only on the Gemini ro
     assert.equal(resolveImageModelHost('nano', env(['replicate'], { googleProvider: 'replicate' })).blockedBy, 'route');
     assert.equal(host('nano-3', env(['gemini'])), 'gemini');
     assert.equal(host('gemini-pro', env(['replicate'], { googleProvider: 'replicate' })), 'replicate');
-    assert.equal(resolveImageModelHost('imagen', env(['gemini'], { googleProvider: 'replicate' })).blockedBy, 'route');
-    assert.equal(host('imagen', env(['gemini'])), 'gemini');
 });
 
 test('other hosts: xAI, MachGen, Higgsfield, fal by id, local, Midjourney', () => {
@@ -48,7 +45,6 @@ test('other hosts: xAI, MachGen, Higgsfield, fal by id, local, Midjourney', () =
     assert.equal(host('machgen-flux2-dev', env(['machgen'])), 'machgen');
     assert.equal(host('soul-2-hf', env(['fal'])), '-higgsfield');
     assert.equal(host('gpt-image-26-flare-fal-edit', env(['fal'])), 'fal');
-    assert.equal(host('qwen-21-fal-edit', env(['fal'])), 'fal');
     assert.equal(host('flux-3-klein-local', env([])), 'local');
     assert.equal(host('draw-things', env([])), 'local');
     assert.equal(host('midjourney', env([])), 'midjourney');
@@ -103,7 +99,7 @@ test('Auto leaves out models that need a base image, and shows as runnable only 
 test('imageModelBlockReason: the check that runs before any paid step', () => {
     assert.equal(imageModelBlockReason('flux', env(['replicate']), []), null);
     assert.match(imageModelBlockReason('flux', env([]), []) || '', /Replicate/);
-    assert.match(imageModelBlockReason('imagen', env(['gemini'], { googleProvider: 'replicate' }), []) || '', /Imagen runs only/);
+    assert.match(imageModelBlockReason('imagen', env(['gemini']), []) || '', /Google removed Imagen 4/);
     assert.match(imageModelBlockReason('auto', env([]), ['flux', 'qwen']) || '', /Auto found no image model/);
     assert.match(imageModelBlockReason('auto', env(['replicate']), ['qwen-multiangle']) || '', /Auto found no image model/, 'base-image models do not count for Auto');
     assert.equal(imageModelBlockReason('auto', env(['replicate']), ['flux']), null);

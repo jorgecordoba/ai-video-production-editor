@@ -150,7 +150,7 @@ export const paletteItems: PaletteItem[] = [
     type: 'faceRestore',
     label: 'Face Restore',
     group: 'processing',
-    description: 'GFPGAN and RestoreFormer repair pass.',
+    description: 'GFPGAN repair pass.',
     portLabel: 'image -> image',
     tone: 'from-emerald-500/24 to-emerald-500/5 border-emerald-400/35',
   },

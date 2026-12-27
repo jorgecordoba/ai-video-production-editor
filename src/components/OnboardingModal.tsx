@@ -32,7 +32,7 @@ type QuickKey = { id: string; storageKey: string; label: string; placeholder: st
 
 /** The four keys that unlock most of the app; the full list lives in Settings → Providers. */
 const QUICK_KEYS: QuickKey[] = [
-  { id: 'google', storageKey: 'gemini_api_key', label: 'Google Gemini', placeholder: 'AIzaSy…', usedFor: 'Script, assistant, Imagen, Nano Banana, Veo. Free tier available.', href: 'https://aistudio.google.com/app/apikey', primary: true },
+  { id: 'google', storageKey: 'gemini_api_key', label: 'Google Gemini', placeholder: 'AIzaSy…', usedFor: 'Script, assistant, Nano Banana, Gemini Omni video. Free tier available.', href: 'https://aistudio.google.com/app/apikey', primary: true },
   { id: 'fal', storageKey: 'fal_api_key', label: 'fal.ai', placeholder: 'fal_…', usedFor: 'Most video models: Kling, Seedance, Wan, LTX, MiniMax.', href: 'https://fal.ai/dashboard/api-keys' },
   { id: 'replicate', storageKey: 'replicate_api_key', label: 'Replicate', placeholder: 'r8_…', usedFor: 'Flux, upscaling, Lyria music, stems.', href: 'https://replicate.com/account/api-tokens' },
   { id: 'elevenlabs', storageKey: 'elevenlabs_api_key', label: 'ElevenLabs', placeholder: 'sk-…', usedFor: 'Voiceovers.', href: 'https://elevenlabs.io/app/settings/api-keys' },

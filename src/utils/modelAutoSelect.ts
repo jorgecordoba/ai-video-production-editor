@@ -95,25 +95,25 @@ export const classifyShot = (context: ShotContext): ShotSubjectCategory => {
 // ---------------------------------------------------------------------------
 
 const IMAGE_RANKINGS: Record<ShotSubjectCategory, string[]> = {
-  human: ['nano-banana-2-fal', 'nano', 'nano-banana-pro', 'gpt-image-26-flare-fal', 'gpt-image-25-flare-fal', 'gpt-image-2-fal-t2i', 'gpt-image-2-fal', 'seedream-v5-pro-fal', 'imagen', 'seedream'],
+  human: ['nano-banana-2-fal', 'nano', 'nano-banana-pro', 'gpt-image-26-flare-fal', 'gpt-image-25-flare-fal', 'gpt-image-2-fal-t2i', 'gpt-image-2-fal', 'seedream-v5-pro-fal', 'seedream'],
   creature: ['seedream-v55-fal', 'krea-2-large-fal', 'krea-3-fal', 'seedream-v5-pro-fal', 'flux-3-fal', 'flux', 'flux-pro', 'gpt-image-2-fal-t2i', 'seedream'],
-  animal: ['seedream-v55-fal', 'seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano', 'krea-2-large-fal', 'krea-3-fal', 'imagen'],
+  animal: ['seedream-v55-fal', 'seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano', 'krea-2-large-fal', 'krea-3-fal'],
   product: ['gpt-image-26-flare-fal', 'gpt-image-25-flare-fal', 'gpt-image-2-fal-t2i', 'gpt-image-2-fal', 'seedream-v5-pro-fal', 'flux-3-fal', 'flux', 'flux-pro', 'seedream'],
   typography: ['ideogram-v4-fal', 'gpt-image-26-flare-fal', 'gpt-image-25-flare-fal', 'gpt-image-2-fal-t2i', 'gpt-image-2-fal', 'seedream-v5-pro-fal', 'seedream'],
-  environment: ['seedream-v5-pro-fal', 'imagen', 'krea-2-large-fal', 'krea-3-fal', 'flux-3-fal', 'flux', 'flux-pro', 'seedream'],
-  architecture: ['flux-3-fal', 'flux', 'flux-pro', 'seedream-v5-pro-fal', 'gpt-image-2-fal-t2i', 'imagen'],
+  environment: ['seedream-v5-pro-fal', 'krea-2-large-fal', 'krea-3-fal', 'flux-3-fal', 'flux', 'flux-pro', 'seedream'],
+  architecture: ['flux-3-fal', 'flux', 'flux-pro', 'seedream-v5-pro-fal', 'gpt-image-2-fal-t2i'],
   vehicle: ['flux-3-fal', 'flux', 'flux-pro', 'seedream-v5-pro-fal', 'gpt-image-2-fal-t2i'],
   food: ['gpt-image-26-flare-fal', 'gpt-image-25-flare-fal', 'gpt-image-2-fal-t2i', 'gpt-image-2-fal', 'seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano'],
-  illustration: ['krea-2-large-fal', 'krea-3-fal', 'imagen', 'flux-3-fal', 'flux', 'flux-pro', 'seedream-v5-pro-fal'],
+  illustration: ['krea-2-large-fal', 'krea-3-fal', 'flux-3-fal', 'flux', 'flux-pro', 'seedream-v5-pro-fal'],
   vfx: ['krea-2-large-fal', 'krea-3-fal', 'seedream-v5-pro-fal', 'flux-3-fal', 'flux', 'flux-pro'],
   dialogue: ['nano-banana-2-fal', 'nano', 'gpt-image-2-fal-t2i', 'seedream-v5-pro-fal'],
   performance: ['nano-banana-2-fal', 'nano', 'seedream-v5-pro-fal', 'gpt-image-2-fal-t2i'],
   action: ['seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano', 'gpt-image-2-fal-t2i'],
-  general: ['seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano', 'gpt-image-2-fal-t2i', 'seedream', 'imagen'],
+  general: ['seedream-v5-pro-fal', 'nano-banana-2-fal', 'nano', 'gpt-image-2-fal-t2i', 'seedream'],
 };
 
 /** Edit-capable models preferred when references must be honoured. */
-const IMAGE_EDIT_RANKINGS: string[] = ['seedream-v55-fal-edit', 'seedream-v55-edit-fal', 'seedream-v5-pro-edit-fal', 'flux-3-fal-edit', 'krea-3-fal-edit', 'gpt-image-26-flare-fal-edit', 'gpt-image-25-flare-fal-edit', 'gpt-image-2-fal', 'nano-banana-2-fal', 'nano', 'gpt-image-2-fal-edit', 'nano-banana-2-fal-edit', 'wan-2.7-pro-fal', 'qwen-multiangle-fal'];
+const IMAGE_EDIT_RANKINGS: string[] = ['seedream-v55-fal-edit', 'seedream-v55-edit-fal', 'seedream-v5-pro-edit-fal', 'flux-3-fal-edit', 'krea-3-fal-edit', 'gpt-image-26-flare-fal-edit', 'gpt-image-25-flare-fal-edit', 'gpt-image-2-fal', 'nano-banana-2-fal', 'nano', 'gpt-image-2-fal-edit', 'nano-banana-2-fal-edit', 'wan-2.7-pro-fal'];
 
 const CATEGORY_LABELS: Record<ShotSubjectCategory, string> = {
   human: 'people and faces',

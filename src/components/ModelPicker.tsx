@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { GroupedModels, ModelHost } from '../utils/modelHosts';
+import { BLOCKED_MARKS, type GroupedModels, type ModelHost } from '../utils/modelHosts';
 import { useModelTogglesVersion } from './useModelTogglesVersion';
 
 export type ModelPickerOption = { id: string; label: string; provider: string; icon?: string; goodFor?: string; badge?: string };
@@ -112,7 +112,7 @@ export function ModelPicker<T extends ModelPickerOption>({ options, value, onCha
                 <div className="flex items-center gap-2 min-w-0">
                     {current && <ModelIcon option={current} size="sm" />}
                     <span className="text-gray-200 text-xs font-bold truncate">{current?.label || value}</span>
-                    {grouped.selectedUnavailable && <span className="text-[9px] font-bold text-amber-300 whitespace-nowrap" title={grouped.selectedUnavailable.reason}>{grouped.selectedUnavailable.blockedBy === 'route' ? '⚠ cannot run' : grouped.selectedUnavailable.blockedBy === 'off' ? '⚠ off' : '⚠ no key'}</span>}
+                    {grouped.selectedUnavailable && <span className="text-[9px] font-bold text-amber-300 whitespace-nowrap" title={grouped.selectedUnavailable.reason}>{BLOCKED_MARKS[grouped.selectedUnavailable.blockedBy]}</span>}
                 </div>
                 <span className="text-gray-500 text-[10px] text-opacity-70 ml-2">▼</span>
             </div>

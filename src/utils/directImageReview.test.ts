@@ -104,7 +104,7 @@ test('character and reference tools ask before a paid image (#38)', () => {
     assert.ok(start > 0, `${name} not found`);
     return source.slice(start, source.indexOf('\n    };', start));
   };
-  const render = /plan\.render\(|generateOutfitImage\(|renderWithEditModel\(|renderPlannedOutfits\(character, outfits, sameProject, approved\)|generateAndStoreReferenceAngles\(|generateAnglesForCharacter\(|editAngleImages\(|editImageWithFal\w+\(|generateImageWithFal\w+\(|generateAgeVariant\(referenceId, variant\.id, plan\)/;
+  const render = /plan\.render\(|generateOutfitImage\(|renderWithEditModel\(|renderPlannedOutfits\(character, outfits, sameProject, approved\)|generateAndStoreReferenceAngles\(|generateAnglesForCharacter\(|editAngleImages\(|editImageWithFal\w+\(|editImageWithQwenMultiAngle\(|generateImageWithFal\w+\(|generateAgeVariant\(referenceId, variant\.id, plan\)/;
   for (const name of [
     'generateAgeVariant', 'generateAllAgeVariants', 'handleGenerateReferenceAngles', 'handleGenerateAllReferenceAngles',
     'handleGenerateOutfitGarmentPiece', 'handleGenerateCharacterSwimsuitBase', 'handleGenerateCharacterOutfits', 'handleRegenerateOutfitImage',

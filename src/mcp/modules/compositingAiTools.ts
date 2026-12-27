@@ -48,7 +48,7 @@ export const COMPOSITING_AI_TOOL_MODULE = createLivePageModule({
     { name: 'corridorkey_run', description: 'Keyer: run CorridorKey on key_source (+ optional key_alpha) with corridorKeyOptions; writes keyed media/EXRs into the project and adds them to the media bin (local, no credits).' },
     { name: 'openpose', description: 'Pose: extract an OpenPose skeleton image from the openpose input (Replicate).', cost: 'paid', producesMedia: true },
     { name: 'animate_replace', description: 'Pose & Replace: Wan 2.2 Animate Replace puts the character image into the motion video (Replicate, per second).', cost: 'paid', producesMedia: true },
-    { name: 'reframe', description: 'Reframe: Luma Ray2 reframes the reframe video to reframeAspect, optional prompt, guide frame and manual window (FAL).', cost: 'paid', producesMedia: true },
+    { name: 'reframe', description: 'Reframe: not available, fal removed its model (Luma Ray 2). Crop and place the clip in the editor instead.', cost: 'paid', producesMedia: true },
     { name: 'kling_bridge', description: 'Kling Bridge: Kling O3 Pro video from start frame (background) to end frame (overlay), optional reference video (motion), klingBridgePrompt/Duration/Aspect (FAL, per second).', cost: 'paid', producesMedia: true },
     { name: 'add_result_to_timeline', description: 'Put a tool result on the timeline at the playhead ("Add to timeline").', parameters: { result: { type: 'string', enum: ['layer', 'pose', 'animate', 'reframe', 'kling'] } }, required: ['result'] },
   ],

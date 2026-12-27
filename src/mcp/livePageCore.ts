@@ -2,6 +2,7 @@
  * Pure part of live pages (see livePage.ts): setting descriptors, snapshot
  * and validated apply. No React, so node tests can use it.
  */
+import { removedReason } from '../utils/removedModels.ts';
 export type LiveSetting = {
   value: unknown;
   set: (value: never) => void;
@@ -49,6 +50,8 @@ export function applySettings(settings: Record<string, LiveSetting>, values: unk
       value = raw ?? '';
     }
     if (setting.options && !setting.options.includes(value)) {
+      const removed = typeof value === 'string' ? removedReason(value) : null;
+      if (removed) throw new Error(`${removed}.`);
       throw new Error(`Setting "${key}" must be one of: ${setting.options.map(String).join(', ')}.`);
     }
     pending.push(() => (setting.set as (next: unknown) => void)(value));

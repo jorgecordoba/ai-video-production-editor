@@ -620,7 +620,6 @@ export enum EffectType {
   GEMINI_3_PRO_IMAGE = 'Generate Image (Gemini 3 Pro)',
   NANO_EDIT = 'Edit Image (Flash)',
   TTSGEN = 'Generate Speech (TTS)',
-  IMAGEN_GEN = 'Generate Image (Imagen)',
   VIDEO_FROM_IMAGE = 'Generate Video from Image',
   NATIVE_SOLID_COLOR = 'Solid Color',
   CHROMA_KEY = 'Chroma Key',
