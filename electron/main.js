@@ -27,7 +27,6 @@ const { createFolderOpener } = require('./open-folder');
 const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
-const { registerLibrary3dIpc } = require('./library-download');
 const { registerPricePagesIpc } = require('./price-pages');
 const {
   ensureAudioMasteringEnvironment,
@@ -108,7 +107,7 @@ const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledF
 const fileAccess = createFileAccess({
   storePath: path.join(app.getPath('userData'), 'known-computers.json'),
   // Not the whole data folder: it also keeps the token of Connect an agent and the browser's own files.
-  ownFolders: ['media-cache', 'voice-samples', 'library3d-cache', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)),
+  ownFolders: ['media-cache', 'voice-samples', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)),
   openRoots: [app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
 });
 
@@ -218,16 +217,15 @@ const askAboutAgentFolder = (isProject) => createFileConsent({
   }),
 });
 const askAboutAgentOutput = askAboutAgentFolder(false);
-const askAboutAgentFile = askAboutAgentFolder(false); // a yes for one file is not a yes for an output folder that stays
 const askAboutAgentProject = askAboutAgentFolder(true);
 const allowAgentOutput = async (folder, context) => {
   if (isOpenedOutput(folder)) return;
-  await (context.isProject ? askAboutAgentProject : context.isFile ? askAboutAgentFile : askAboutAgentOutput)([folder], context);
+  await (context.isProject ? askAboutAgentProject : askAboutAgentOutput)([folder], context);
   await assertSameFolder(folder);
   // Not asked again when the files are saved.
   // Both names: a new folder below a link does not exist yet, so the app could not tell where it leads.
   if (context.isProject) [folder.path, folder.real].forEach(fileAccess.allowFolder);
-  else if (!context.isFile) await outputFolders.remember(folder.path);
+  else await outputFolders.remember(folder.path);
 };
 
 /** Every web request of the page, redirects included, and those of the local AI bridge. */
@@ -738,9 +736,7 @@ registerPlaybackCacheIpc(ipcMain, {
   prepareVideoProxy,
   assertReadable: fileAccess.assertReadable,
 });
-// 3D libraries (Poly Haven, ambientCG, Sketchfab, Smithsonian): downloads with an app User-Agent, cache without a project.
 registerPricePagesIpc(ipcMain);
-registerLibrary3dIpc(ipcMain, { getPath: (name) => app.getPath(name), version: app.getVersion() });
 
 ipcMain.handle('project:exportVideo', async (event, { folderPath, project, settings }) => {
   try {

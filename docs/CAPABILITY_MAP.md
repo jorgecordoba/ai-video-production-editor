@@ -49,7 +49,7 @@ first, then come back here when you want code pointers.
 | Moodboard, Design, Photo, Outfit, Avatar | Build visual references and production looks. |
 | Image Generation, Video Generation | Generate stills and video clips with provider adapters. |
 | Node Space | Build graph-style creative pipelines and production chains. |
-| Scene Wall, Scene Map, Set Design, World Generation | Plan scenes, spaces, worlds, and set logic. |
+| Scene Wall | Plan scenes and reels. |
 | Edit, Trim, Grading, Sound | Assemble and polish the production. |
 | Review, Requests, Analysis | Run QA, collect feedback, and track director requests. |
 | Export | Package timelines, handoff manifests, and final outputs. |

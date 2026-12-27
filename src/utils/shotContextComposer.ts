@@ -1,19 +1,14 @@
 import type { ReferenceItem, ShotContextReference, ShotPrompt } from '../types';
 import { findCharacterReference, normalizeCastName } from './shotCast.ts';
 
-type ContextMode = 'auto' | 'world';
-
-const getContextTag = (reference: ReferenceItem, mode: ContextMode): NonNullable<ShotContextReference['tag']> => {
+const getContextTag = (reference: ReferenceItem): NonNullable<ShotContextReference['tag']> => {
   if (reference.type === 'character') return 'wardrobe';
   if (reference.type === 'environment') return 'lighting';
   if (reference.type === 'product' || reference.type === 'prop') return 'props';
-  return mode === 'world' ? 'lighting' : 'other';
+  return 'other';
 };
 
-const getContextPurpose = (reference: ReferenceItem, mode: ContextMode) => {
-  if (mode === 'world' && reference.type === 'environment') {
-    return 'World camera/environment reference. Match location geometry, lighting, scale, and camera blocking.';
-  }
+const getContextPurpose = (reference: ReferenceItem) => {
   if (reference.type === 'character') {
     return 'Integrate this character identity, face, wardrobe, and performance continuity.';
   }
@@ -29,39 +24,28 @@ const getContextPurpose = (reference: ReferenceItem, mode: ContextMode) => {
   return 'Shot-specific visual continuity reference.';
 };
 
-const getContextImageUrl = (reference: ReferenceItem, mode: ContextMode) => {
-  if (mode === 'world' && reference.type === 'environment') {
-    return reference.worldThumbnailUrl || reference.worldPanoramaUrl || reference.imageUrl || undefined;
-  }
-  return reference.imageUrl || reference.worldThumbnailUrl || reference.worldPanoramaUrl || undefined;
-};
-
 export const buildShotContextReferenceFromConcept = (
   reference: ReferenceItem,
   shotNumber: number,
-  mode: ContextMode = 'auto',
 ): ShotContextReference => {
-  const tag = mode === 'world' && reference.type === 'environment'
-    ? 'lighting'
-    : getContextTag(reference, mode);
-  const suffix = mode === 'world' && reference.type === 'environment' ? 'world' : tag;
+  const tag = getContextTag(reference);
   return {
-    id: `ctx-${shotNumber}-${reference.id}-${suffix}`,
+    id: `ctx-${shotNumber}-${reference.id}-${tag}`,
     name: reference.name?.trim() || 'Reference',
-    purpose: getContextPurpose(reference, mode),
+    purpose: getContextPurpose(reference),
     tag,
-    imageUrl: getContextImageUrl(reference, mode),
+    // The picture of a 3D world of an older version (#106) serves when there is no other.
+    imageUrl: reference.imageUrl || reference.worldThumbnailUrl || reference.worldPanoramaUrl || undefined,
     sourceKind: 'reference',
-    generatedBy: mode === 'world' ? 'World Model' : reference.generatedBy,
+    generatedBy: reference.generatedBy,
   };
 };
 
 export const appendConceptReferenceToShotContext = (
   shot: ShotPrompt,
   reference: ReferenceItem,
-  mode: ContextMode = 'auto',
 ): ShotPrompt => {
-  const nextContext = buildShotContextReferenceFromConcept(reference, shot.shot, mode);
+  const nextContext = buildShotContextReferenceFromConcept(reference, shot.shot);
   const existing = shot.contextReferences || [];
   const exists = existing.some((entry) => (
     entry.id === nextContext.id ||

@@ -60,7 +60,6 @@ export type AssetPackManifest = Omit<AssetPack, 'items'> & {
   items: Array<Omit<AssetPackItem, 'renderPreset'> & { renderPreset?: AssetPackRenderPreset }>;
 };
 
-export const POLYHAVEN_STARTER_HDRI_PACK_ID = 'polyhaven-starter-hdris';
 export const IMPORTED_ASSET_PACKS_STORAGE_KEY = 'imported_asset_packs_v1';
 
 type AssetPackStorage = {
@@ -146,90 +145,7 @@ const normalizeStockPreset = (value: unknown): AssetPackStockPreset | undefined 
   return preset;
 };
 
-const buildPolyHavenHdri = (
-  slug: string,
-  label: string,
-  description: string,
-  tags: string[],
-  fileSizeBytes: number
-): AssetPackItem => {
-  const downloadUrl = `https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/1k/${slug}_1k.hdr`;
-  return {
-    id: `polyhaven-${slug}-1k-hdr`,
-    type: 'hdri',
-    label,
-    description,
-    provider: 'polyhaven',
-    license: 'CC0',
-    url: downloadUrl,
-    downloadUrl,
-    previewUrl: `https://cdn.polyhaven.com/asset_img/thumbs/${slug}.png?width=256&height=256`,
-    sourcePageUrl: `https://polyhaven.com/a/${slug}`,
-    tags,
-    fileSizeBytes,
-    metadata: {
-      format: 'hdr',
-      resolution: '1k',
-      polyhavenSlug: slug,
-    },
-  };
-};
-
 export const BUILTIN_ASSET_PACKS: AssetPack[] = [
-  {
-    id: POLYHAVEN_STARTER_HDRI_PACK_ID,
-    label: 'Poly Haven Starter HDRIs',
-    description: 'CC0 look-dev environments for studio, interior, dawn, city sunset and pure-sky lighting.',
-    provider: 'polyhaven',
-    license: 'CC0',
-    sourceUrl: 'https://polyhaven.com/hdris',
-    downloadUrl: 'https://polyhaven.com/hdris',
-    assetTypes: ['hdri'],
-    items: [
-      buildPolyHavenHdri(
-        'studio_small_03',
-        'Studio Small 03',
-        'High-contrast studio lighting for product and character look-dev.',
-        ['indoor', 'studio', 'artificial light', 'high contrast'],
-        1_686_299
-      ),
-      buildPolyHavenHdri(
-        'small_empty_room_3',
-        'Small Empty Room 3',
-        'Neutral interior lighting with soft walls and practical ambience.',
-        ['indoor', 'room', 'artificial light', 'medium contrast'],
-        1_533_412
-      ),
-      buildPolyHavenHdri(
-        'kiara_1_dawn',
-        'Kiara 1 Dawn',
-        'Cool dawn sky with soft horizon color for exterior previs.',
-        ['outdoor', 'sky', 'dawn', 'partly cloudy'],
-        1_475_077
-      ),
-      buildPolyHavenHdri(
-        'venice_sunset',
-        'Venice Sunset',
-        'Warm urban sunset for cinematic exterior lighting.',
-        ['outdoor', 'urban', 'sunset', 'warm'],
-        1_440_400
-      ),
-      buildPolyHavenHdri(
-        'autumn_field_puresky',
-        'Autumn Field Pure Sky',
-        'Clean natural sky with crisp daylight contrast.',
-        ['outdoor', 'nature', 'sky', 'high contrast'],
-        1_092_974
-      ),
-      buildPolyHavenHdri(
-        'industrial_sunset_puresky',
-        'Industrial Sunset Pure Sky',
-        'Industrial sunset sky for warm backlight presets.',
-        ['outdoor', 'sky', 'sunset', 'partly cloudy'],
-        1_158_432
-      ),
-    ],
-  },
   {
     id: 'unsplash-stock-presets',
     label: 'Unsplash Stock Search Presets',
@@ -297,59 +213,6 @@ export const BUILTIN_ASSET_PACKS: AssetPack[] = [
       },
     ],
   },
-  {
-    id: 'set-design-lookdev-presets',
-    label: 'Set Design Lookdev Presets',
-    description: 'Local starter presets for renderer setup, materials and future model-pack slots.',
-    provider: 'local',
-    license: 'App preset',
-    sourceUrl: 'local://set-design/lookdev-presets',
-    assetTypes: ['render-preset', 'material', 'model'],
-    items: [
-      {
-        id: 'render-preset-soft-studio',
-        type: 'render-preset',
-        label: 'Soft Studio Preview',
-        description: 'Balanced preview settings for imported products, props and character scans.',
-        provider: 'local',
-        license: 'App preset',
-        tags: ['studio', 'preview', 'lookdev'],
-        renderPreset: {
-          renderQuality: 'cinematic',
-          exposure: 1.05,
-          skyEnabled: false,
-          sunEnabled: true,
-          sunAzimuth: 145,
-          sunElevation: 32,
-          sunIntensity: 1.2,
-          useHdriBackground: false,
-        },
-      },
-      {
-        id: 'material-preset-matte-clay',
-        type: 'material',
-        label: 'Matte Clay',
-        description: 'Neutral clay material preset for checking shape and silhouettes.',
-        provider: 'local',
-        license: 'App preset',
-        tags: ['material', 'lookdev', 'clay'],
-        metadata: {
-          color: '#b8aaa0',
-          roughness: 0.82,
-          metalness: 0,
-        },
-      },
-      {
-        id: 'model-pack-slot-production-props',
-        type: 'model',
-        label: 'Production Props Slot',
-        description: 'Reserved pack slot for downloaded GLB/FBX/OBJ production props.',
-        provider: 'local',
-        license: 'App preset',
-        tags: ['model', 'props', 'placeholder'],
-      },
-    ],
-  },
 ];
 
 export const getAssetPackItemsByType = (
@@ -365,14 +228,6 @@ export const getAssetPackItemsByType = (
     packSourceUrl: pack.sourceUrl,
     packDownloadUrl: pack.downloadUrl,
   })));
-
-export const getDefaultHdriAssets = (packs: AssetPack[] = BUILTIN_ASSET_PACKS): PackedAssetItem[] => (
-  getAssetPackItemsByType(packs, 'hdri')
-);
-
-export const getDownloadableAssetPacks = (packs: AssetPack[] = BUILTIN_ASSET_PACKS): AssetPack[] => (
-  packs.filter((pack) => Boolean(pack.downloadUrl))
-);
 
 export const getAssetPackTypeCounts = (pack: AssetPack): Partial<Record<AssetPackItemType, number>> => (
   pack.items.reduce<Partial<Record<AssetPackItemType, number>>>((counts, item) => {

@@ -8,7 +8,7 @@ import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../componen
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
 import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS, burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
 import { registerLiveCommands } from '../mcp/liveCommands';
-import { MediaItem, StoryBible, ReferenceItem, CreatureWorkshop, ScriptPassage, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
+import { MediaItem, StoryBible, ReferenceItem, CreatureWorkshop, ScriptPassage, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
@@ -89,7 +89,7 @@ import { characterVoicePatch, DEFAULT_RUNWAY_TTS_MODEL, describeVoice, RUNWAY_TT
 import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
-import { editImageWithFalGptImage2, editImageWithFalNanoBanana2, editImageWithFalQwenMultiAngle, editImageWithFalGrokImagine, editImageWithFalWanV27Pro, generateImageWithFalGptImage2, generateImageWithFalGrokImagine, generateImageWithFalNanoBanana2, generateImageWithFalQwenImageMax, generateImageWithFalQwenImage21, editImageWithFalQwenImage21, generateImageWithFalSeedreamV5Lite, generateImageWithFalSeedreamV5Pro, editImageWithFalSeedreamV5Pro, generateImageWithFalKrea2, generateImageWithFalIdeogramV4, generateImageWithFalWanV27Pro, generateVideoWithFalKlingO3, generateVideoWithFalKlingV3Image, generateVideoWithFalKlingV3Text, generateVideoWithFalCreatifyAurora, generateVideoWithFalGrokImagineI2V, generateVideoWithFalPixverseC1Reference, generateVideoWithFalSeedanceImage, generateVideoWithFalSeedanceReference, generateVideoWithFalSeedance25Image, generateVideoWithFalSeedance25Reference, generateVideoWithFalSeedance25Text, generateVideoWithFalMinimaxH3Reference, type FalMinimaxH3AspectRatio, generateVideoWithFalWanV27Image, generateVideoWithFalWanV27Text, generateImageWithFalKrea3, editImageWithFalKrea3, generateImageWithFalFlux3, editImageWithFalFlux3, toFlux3Options, editImageWithFalGptImage25, generate3dWithFalHunyuan3dV3, generate3dWithFalRodinV25, generate3dWithFalTrellis2, generate3dWithFalMeshyV75 } from '../services/falAiService';
+import { editImageWithFalGptImage2, editImageWithFalNanoBanana2, editImageWithFalQwenMultiAngle, editImageWithFalGrokImagine, editImageWithFalWanV27Pro, generateImageWithFalGptImage2, generateImageWithFalGrokImagine, generateImageWithFalNanoBanana2, generateImageWithFalQwenImageMax, generateImageWithFalQwenImage21, editImageWithFalQwenImage21, generateImageWithFalSeedreamV5Lite, generateImageWithFalSeedreamV5Pro, editImageWithFalSeedreamV5Pro, generateImageWithFalKrea2, generateImageWithFalIdeogramV4, generateImageWithFalWanV27Pro, generateVideoWithFalKlingO3, generateVideoWithFalKlingV3Image, generateVideoWithFalKlingV3Text, generateVideoWithFalCreatifyAurora, generateVideoWithFalGrokImagineI2V, generateVideoWithFalPixverseC1Reference, generateVideoWithFalSeedanceImage, generateVideoWithFalSeedanceReference, generateVideoWithFalSeedance25Image, generateVideoWithFalSeedance25Reference, generateVideoWithFalSeedance25Text, generateVideoWithFalMinimaxH3Reference, type FalMinimaxH3AspectRatio, generateVideoWithFalWanV27Image, generateVideoWithFalWanV27Text, generateImageWithFalKrea3, editImageWithFalKrea3, generateImageWithFalFlux3, editImageWithFalFlux3, toFlux3Options, editImageWithFalGptImage25, } from '../services/falAiService';
 import { getMidjourneyConcurrency, generateImagesWithMidjourney, type MidjourneyReference } from '../services/midjourneyAgentService';
 import type { StyleReference, CharacterAgeVariant, RunwayPendingTask } from '../types';
 import { getLocalModel, runLocalModel, sizeForAspect } from '../services/localModelService';
@@ -108,8 +108,6 @@ import { CreatureWorkshopTab, ReferenceSheetTab, type CreatureStep } from '../co
 import { formatShotVideoPromptReferences, isStructuredShotPrompt, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt, buildCreatureFacePrompt, buildMaterialSwatchPrompt, isCreatureReference, creatureClayModel, creatureCombineInputs } from '../utils/characterSheet';
 import { pickImageModel, pickVideoModel } from '../utils/modelAutoSelect';
-import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFromText, getWorldAssetUrls, hasWorldLabsApiKey, MarbleModel } from '../services/worldLabsService';
-import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
 import { loadProjectFromFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
@@ -154,8 +152,7 @@ import { parseScriptDocument } from '../services/documentParsingService';
 import { getBase64FromUrl, fileToBase64, getVideoDuration } from '../utils/helpers';
 import type { ShotTakeForTimeline } from '../utils/takesToTimeline';
 import { locateScenes, readShotTexts, mergeShotsIntoScenes, shotListBatches, shotsAfterStoryboardGeneration, shotsReplacedByMerge, splitScriptIntoScenes as splitScriptIntoSceneBlocks } from '../utils/directorScenes';
-import { applyGeneratedWorldToEnvironmentReference, buildEnvironmentWorldPrompt, buildSetDesignAssetForEnvironmentBlockout, buildSetDesignAssetForEnvironmentWorld, MARBLE_VIEW_AZIMUTH, describeLocationView, environmentPeopleClause, pickEnvironmentViews, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentWorldModel';
-import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
+import { describeLocationView, environmentPeopleClause, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentAngles';
 import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
 import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS, buildRelightPrompt } from '../utils/relight';
 import type { RelightSettings } from '../utils/relight';
@@ -226,10 +223,6 @@ export type ProjectHubStudioAutomationBindings = {
     generateEnvironmentAngles: (payload?: {
         environmentName?: string;
     }) => Promise<{ detail: string; generatedCount: number }>;
-    buildEnvironment3d: (payload?: {
-        environmentName?: string;
-        engine?: string;
-    }) => Promise<{ detail: string; builtCount: number }>;
     runDirectorPass: () => Promise<{ detail: string; shotCount: number }>;
     applyDirectorTreatment: () => Promise<{ detail: string; shotCount: number }>;
     generateStoryboardImages: (payload?: { limit?: number }) => Promise<{ detail: string; generatedCount: number }>;
@@ -280,7 +273,7 @@ interface ProjectHubWorkspaceProps {
     projectPath: string | null;
     shotPrompts: ShotPrompt[];
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
-    /** Shots were merged: review notes, shot tasks and Shot Designer links of the removed ones follow the kept shot. */
+    /** Shots were merged: review notes and shot tasks of the removed ones follow the kept shot. */
     onShotsMerged?: (keep: number, removed: number[]) => void;
     /** Changes on every project open, reload or close (App's project session). */
     projectSession?: number;
@@ -329,7 +322,6 @@ interface ProjectHubWorkspaceProps {
         activeShotNumber: number | null;
     }) => void;
     onBindStudioAutomation?: (bindings: ProjectHubStudioAutomationBindings | null) => void;
-    onSendWorldMeshToSetDesign?: (asset: SetDesignAsset) => void;
     onAskAssistant?: (prompt: string) => void;
 }
 
@@ -469,16 +461,6 @@ const PROP_VIEW_PRESETS: AnglePresetSelection[] = [
 
 const LOCAL_COMFY_IMAGE_MODELS = new Set<string>(['flux-3-klein-local', 'qwen-image-21-local', 'qwen-image-21-turbo-local', 'z-image-turbo-local', 'flux-2-klein-4b-local']);
 const isLocalImageModel = (model: string) => model === 'draw-things' || LOCAL_COMFY_IMAGE_MODELS.has(model);
-
-type Environment3dEngine = 'hunyuan3d-v3' | 'rodin-v2.5' | 'trellis-2' | 'meshy-v7.5' | 'marble-views';
-const ENVIRONMENT_3D_ENGINES: Array<{ id: Environment3dEngine; label: string; short: string }> = [
-    { id: 'hunyuan3d-v3', label: 'Blockout · Hunyuan3D v3 (front/back/left/right)', short: 'Hunyuan3D v3' },
-    { id: 'rodin-v2.5', label: 'Blockout · Rodin 2.5 (up to 5 views)', short: 'Rodin 2.5' },
-    { id: 'trellis-2', label: 'Blockout · Trellis 2 (base image)', short: 'Trellis 2' },
-    { id: 'meshy-v7.5', label: 'Blockout · Meshy 7.5 (base image)', short: 'Meshy 7.5' },
-    { id: 'marble-views', label: 'World · Marble from views', short: 'Marble world' },
-];
-const ENVIRONMENT_3D_STORAGE_KEY = 'environment_3d_engine_v1';
 
 function EditModelSelect<T extends string>({ value, onChange, options, sameLabel, title, className }: {
     value: T;
@@ -1188,7 +1170,7 @@ const FILMING_VIDEO_MODEL_OPTIONS: Array<{ id: FilmingVideoModel; label: string;
     { id: 'p-video', label: 'P-Video', provider: 'Replicate', goodFor: 'Flexible text/image/audio video generation with draft mode' },
     ...FAL_VIDEO_CATALOG.map((entry) => ({ id: entry.id as FilmingVideoModel, label: entry.label, provider: 'FAL', goodFor: entry.goodFor, badge: entry.badge })),
     { id: 'higgsfield-dop-lite' as FilmingVideoModel, label: DOP_ENTRY.label, provider: 'Higgsfield', goodFor: DOP_ENTRY.goodFor },
-    { id: 'magi-2', label: 'MAGI-2 1080p · $0.08/s (Sand AI / WaveSpeed)', provider: 'Sand AI', goodFor: 'Start frame (+ end frame) or the shot\'s motion reference (e.g. a Set Design clay/previs render); 4–30 s with audio; $0.08 per second' },
+    { id: 'magi-2', label: 'MAGI-2 1080p · $0.08/s (Sand AI / WaveSpeed)', provider: 'Sand AI', goodFor: 'Start frame (+ end frame) or the shot\'s motion reference (e.g. a clay or previs render); 4–30 s with audio; $0.08 per second' },
     ...RUNWAY_MODEL_OPTIONS.map((option) => ({ id: option.id as FilmingVideoModel, label: option.label, provider: 'Runway', goodFor: `Your Runway key; ${option.hint}` })),
 ];
 registerModelList('Filming', 'video', FILMING_VIDEO_MODEL_OPTIONS); // Settings → Models lists it
@@ -4392,7 +4374,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     requestedPhase = null,
     onActivityChange,
     onBindStudioAutomation,
-    onSendWorldMeshToSetDesign,
     onAskAssistant,
 }) => {
     const phaseCatalog = useMemo(
@@ -4511,8 +4492,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const preferred = getPreferredImageModel();
         return preferred && isReferenceImageModel(preferred) && !removedReason(preferred) ? preferred : 'nano';
     });
-    const [environmentWorldModel, setEnvironmentWorldModel] = useState<MarbleModel>(DEFAULT_WORLD_MODEL_ID);
-    const environmentWorldModelOptions = useMemo(() => getWorldModelOptionsForProvider('worldlabs'), []);
     const [marketingImageModel, setMarketingImageModel] = useState<MarketingImageModel>(() => storedUiPrefs.marketingImageModel || 'nano-banana-pro');
     const [videoModel, setVideoModel] = useState<FilmingVideoModel>(() => storedUiPrefs.videoModel || 'auto');
     const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
@@ -9953,200 +9932,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
-    const addWorldAssetsToLibrary = (reference: ReferenceItem, assets: ReturnType<typeof getWorldAssetUrls>, model: string) => {
-        const generatedBy = getWorldModelGeneratedBy(model);
-        const stamp = Date.now();
-        const nextItems: MediaItem[] = [
-            assets.thumbnail ? {
-                id: `world-thumb-${reference.id}-${stamp}`,
-                name: `${reference.name || 'environment'}_world_thumbnail.jpg`,
-                type: 'image',
-                url: assets.thumbnail,
-                source: 'generated',
-                generatedBy,
-            } : null,
-            assets.panorama ? {
-                id: `world-pano-${reference.id}-${stamp}`,
-                name: `${reference.name || 'environment'}_world_panorama.jpg`,
-                type: 'image',
-                url: assets.panorama,
-                source: 'generated',
-                generatedBy,
-            } : null,
-            assets.colliderMesh ? {
-                id: `world-mesh-${reference.id}-${stamp}`,
-                name: `${reference.name || 'environment'}_world_mesh.glb`,
-                type: 'image',
-                url: assets.colliderMesh,
-                source: 'generated',
-                generatedBy,
-            } : null,
-        ].filter(Boolean) as MediaItem[];
-        if (nextItems.length > 0) {
-            setMediaItems(prev => [...prev, ...nextItems]);
-        }
-    };
-
-    const storeWorldOnEnvironment = (
-        reference: ReferenceItem,
-        world: Awaited<ReturnType<typeof generateWorldFromText>>,
-        modelId: MarbleModel,
-    ) => {
-        const assets = getWorldAssetUrls(world);
-        const resolvedModel = normalizeWorldModelId(world.model || modelId);
-        setReferences(prev => prev.map(ref => (
-            ref.id === reference.id
-                ? applyGeneratedWorldToEnvironmentReference(ref, {
-                    worldId: world.id,
-                    modelId: resolvedModel,
-                    assets: {
-                        viewUrl: assets.viewUrl,
-                        thumbnailUrl: assets.thumbnail,
-                        panoramaUrl: assets.panorama,
-                        meshUrl: assets.colliderMesh,
-                        splat100kUrl: assets.splat100k,
-                        splat500kUrl: assets.splat500k,
-                        splatFullResUrl: assets.splatFullRes,
-                    },
-                })
-                : ref
-        )));
-        addWorldAssetsToLibrary(reference, assets, resolvedModel);
-    };
-
-    /** Builds a blockout mesh or a Marble world from the base image and the nearest front/right/back/left angles. */
-    const buildEnvironment3d = async (reference: ReferenceItem, engine: Environment3dEngine): Promise<string> => {
-        if (reference.type !== 'environment') throw new Error('Only environments can be built in 3D.');
-        const name = reference.name?.trim() || 'Environment';
-        const views = pickEnvironmentViews(reference);
-        if (!views.front) throw new Error(`Add a base image for ${name} before building it in 3D.`);
-        const slots: EnvironmentViewSlot[] = engine === 'meshy-v7.5'
-            ? ['front']
-            : (['front', 'right', 'back', 'left'] as EnvironmentViewSlot[]).filter((slot) => views[slot]);
-        const loaded = await Promise.all(slots.map(async (slot) => [slot, await getBase64FromUrl(views[slot]!)] as const));
-        const images = Object.fromEntries(loaded) as Partial<Record<EnvironmentViewSlot, { base64: string; mimeType: string }>>;
-        const viewNote = `${slots.length} view${slots.length === 1 ? '' : 's'} (${slots.join(', ')})`;
-
-        if (engine === 'marble-views') {
-            if (!hasWorldLabsApiKey()) throw new Error('Add your World Labs API key in Settings to build explorable worlds.');
-            const modelId = normalizeWorldModelId(environmentWorldModel);
-            const world = await generateWorldFromImageViews(
-                name,
-                slots.map((slot) => ({ azimuth: MARBLE_VIEW_AZIMUTH[slot], image: images[slot]! })),
-                buildEnvironmentWorldPrompt(reference, stylePrompt),
-                modelId,
-                (message) => setError(message),
-            );
-            storeWorldOnEnvironment(reference, world, modelId);
-            setError(null);
-            return `${name}: ${getWorldModelLabel(modelId)} world built from ${viewNote}.`;
-        }
-
-        const engineInfo = ENVIRONMENT_3D_ENGINES.find((item) => item.id === engine) || ENVIRONMENT_3D_ENGINES[0];
-        const front = images.front!;
-        const result = engine === 'hunyuan3d-v3'
-            ? await generate3dWithFalHunyuan3dV3(front, { name, backImage: images.back, leftImage: images.left, rightImage: images.right })
-            : engine === 'rodin-v2.5'
-                ? await generate3dWithFalRodinV25(slots.map((slot) => images[slot]!).slice(0, 5), {
-                    name,
-                    prompt: composeReferencePrompt(reference, { includeCamera: false }),
-                })
-                : engine === 'meshy-v7.5'
-                    ? await generate3dWithFalMeshyV75(front, { name })
-                    : await generate3dWithFalTrellis2(front, { name });
-        setReferences(prev => prev.map(ref => ref.id === reference.id ? {
-            ...ref,
-            blockoutMeshUrl: result.meshUrl,
-            blockoutEngine: engineInfo.short,
-            blockoutGeneratedAt: new Date().toISOString(),
-        } : ref));
-        setMediaItems(prev => [...prev, { ...result, name: `${name}_blockout_${engine}.glb` }]);
-        const usedViews = engine === 'trellis-2' || engine === 'meshy-v7.5' ? 'the base image' : viewNote;
-        return `${name}: ${engineInfo.short} blockout built from ${usedViews}.`;
-    };
-
-    const handleBuildEnvironment3d = async (referenceId: string) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        if (!reference) return;
-        const flag = environment3dEngine === 'marble-views' ? 'isGeneratingWorld' : 'isGeneratingBlockout';
-        setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, [flag]: true } : ref));
-        try {
-            pushUiStatus(await buildEnvironment3d(reference, environment3dEngine));
-        } catch (error) {
-            handleError(error);
-        } finally {
-            setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, [flag]: false } : ref));
-        }
-    };
-
-    const askAgentToBuildEnvironment = (reference: ReferenceItem) => {
-        if (!onAskAssistant) return;
-        const engine = ENVIRONMENT_3D_ENGINES.find((item) => item.id === environment3dEngine) || ENVIRONMENT_3D_ENGINES[0];
-        const angleCount = reference.multiAngleMeta?.length || 0;
-        onAskAssistant([
-            `Use the Studio Agent to build the environment "${reference.name || 'Environment'}" in 3D.`,
-            engine.id === 'meshy-v7.5'
-                ? 'Use the base image only; no coverage angles are needed.'
-                : angleCount > 0
-                ? `It already has ${angleCount} coverage angles; regenerate them only if left, right or reverse views are missing (studioAgentGenerateEnvironmentAngles).`
-                : 'First generate its coverage angles (studioAgentGenerateEnvironmentAngles).',
-            `Then build it with studioAgentBuildEnvironment3d using engine "${engine.id}" (${engine.short}), and tell me which views were used.`,
-        ].join(' '));
-    };
-
-    const handleGenerateEnvironmentWorld = async (referenceId: string) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        if (!reference || reference.type !== 'environment') return;
-        if (!hasWorldLabsApiKey()) {
-            setError('Add your World Labs API key in Settings to generate explorable environment worlds.');
-            onOpenSettings?.();
-            return;
-        }
-
-        const modelId = normalizeWorldModelId(environmentWorldModel);
-        const worldPrompt = buildEnvironmentWorldPrompt(reference, stylePrompt);
-        const name = reference.name?.trim() || 'Environment World';
-        const publicImageUrl = reference.imageUrl && /^https?:\/\//i.test(reference.imageUrl)
-            ? reference.imageUrl
-            : null;
-
-        setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGeneratingWorld: true } : ref));
-        setError(`Generating ${name} with ${getWorldModelLabel(modelId)}...`);
-
-        try {
-            const world = publicImageUrl
-                ? await generateWorldFromImageUrl(
-                    name,
-                    publicImageUrl,
-                    worldPrompt,
-                    false,
-                    modelId,
-                    (message) => setError(message),
-                )
-                : reference.imageUrl
-                    ? await generateWorldFromImageViews(
-                        name,
-                        [{ azimuth: 0, image: await getBase64FromUrl(reference.imageUrl) }],
-                        worldPrompt,
-                        modelId,
-                        (message) => setError(message),
-                    )
-                    : await generateWorldFromText(
-                        name,
-                        worldPrompt,
-                        modelId,
-                        (message) => setError(message),
-                    );
-
-            storeWorldOnEnvironment(reference, world, modelId);
-            setError(null);
-            pushUiStatus(`World generated for ${name}.`);
-        } catch (error) {
-            setReferences(prev => prev.map(ref => ref.id === referenceId ? { ...ref, isGeneratingWorld: false } : ref));
-            handleError(error);
-        }
-    };
-
     const normalizeCoverageZoneLabel = (value: string) => value.trim().replace(/\s+/g, ' ');
 
     const toggleEnvironmentCoverageZone = (referenceId: string, zone: string) => {
@@ -10744,22 +10529,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         angleImageModel === 'same' ? angleModelForImageModel(referenceImageModel) : angleImageModel;
     const angleSameLabel = `Same as image model (${angleModelLabel(angleModelForImageModel(referenceImageModel))})`;
 
-    const [environment3dEngine, setEnvironment3dEngineState] = useState<Environment3dEngine>(() => {
-        try {
-            const stored = localStorage.getItem(ENVIRONMENT_3D_STORAGE_KEY);
-            return ENVIRONMENT_3D_ENGINES.some((engine) => engine.id === stored) ? (stored as Environment3dEngine) : 'hunyuan3d-v3';
-        } catch {
-            return 'hunyuan3d-v3';
-        }
-    });
-    const setEnvironment3dEngine = (engine: Environment3dEngine) => {
-        setEnvironment3dEngineState(engine);
-        try {
-            localStorage.setItem(ENVIRONMENT_3D_STORAGE_KEY, engine);
-        } catch {
-            /* storage unavailable */
-        }
-    };
     const sameAsImageModelLabel = `Same as image model (${outfitModelLabel(outfitModelForImageModel(referenceImageModel))})`;
 
     /** One image from reference images with a given edit model (outfits, garments, angles). */
@@ -12301,13 +12070,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const handleAddConceptReferenceToShot = (
         shotNumber: number,
         referenceId: string,
-        mode: 'auto' | 'world' = 'auto',
     ) => {
         const reference = references.find(ref => ref.id === referenceId);
         if (!reference) return;
         setShotPrompts(prev => prev.map(shot => (
             shot.shot === shotNumber
-                ? appendConceptReferenceToShotContext(shot, reference, mode)
+                ? appendConceptReferenceToShotContext(shot, reference)
                 : shot
         )));
         pushUiStatus(`Added ${reference.name || 'reference'} to Shot ${formatShotLabel({ shot: shotNumber } as ShotPrompt)} context.`);
@@ -16642,28 +16410,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     generatedCount,
                 };
             },
-            buildEnvironment3d: async (payload) => {
-                const engine = ENVIRONMENT_3D_ENGINES.find((item) => item.id === payload?.engine)?.id || environment3dEngine;
-                const targets = findEnvironmentTargets(payload?.environmentName);
-                const details: string[] = [];
-                const failures: string[] = [];
-                for (const reference of targets) {
-                    const flag = engine === 'marble-views' ? 'isGeneratingWorld' : 'isGeneratingBlockout';
-                    setReferences(prev => prev.map(ref => ref.id === reference.id ? { ...ref, [flag]: true } : ref));
-                    try {
-                        details.push(await buildEnvironment3d(reference, engine));
-                    } catch (error) {
-                        failures.push(`${reference.name}: ${error instanceof Error ? error.message : String(error)}`);
-                    } finally {
-                        setReferences(prev => prev.map(ref => ref.id === reference.id ? { ...ref, [flag]: false } : ref));
-                    }
-                }
-                if (details.length === 0) throw new Error(failures.join('; ') || 'No environment was built.');
-                return {
-                    detail: [...details, failures.length ? `Failed: ${failures.join('; ')}` : ''].filter(Boolean).join(' '),
-                    builtCount: details.length,
-                };
-            },
             runDirectorPass: async () => {
                 const treatment = await handleRunDirector();
                 if (!treatment) {
@@ -16744,7 +16490,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         onBindStudioAutomation,
         references,
         angleImageModel,
-        environment3dEngine,
         runGenerateProjectConcepts,
         runImproveProjectScript,
         runWriteProjectScript,
@@ -19823,31 +19568,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <h3 className="text-xl font-bold text-white">Environments</h3>
                                             </div>
                                             <div className="flex flex-wrap items-center justify-end gap-2">
-                                                <div className="flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-800 p-1">
-                                                    <span className="px-2 text-xs font-bold text-gray-400">World:</span>
-                                                    <select
-                                                        value={environmentWorldModel}
-                                                        onChange={(e) => setEnvironmentWorldModel(e.target.value as MarbleModel)}
-                                                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                                                    >
-                                                        {environmentWorldModelOptions.map((option) => (
-                                                            <option key={option.id} value={option.id}>{option.label}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                                <div className="flex items-center gap-2 rounded-lg border border-gray-700 bg-gray-800 p-1">
-                                                    <span className="px-2 text-xs font-bold text-gray-400">3D:</span>
-                                                    <select
-                                                        value={environment3dEngine}
-                                                        onChange={(e) => setEnvironment3dEngine(e.target.value as Environment3dEngine)}
-                                                        className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                                                        title="How Build 3D turns an environment into 3D"
-                                                    >
-                                                        {ENVIRONMENT_3D_ENGINES.map((engine) => (
-                                                            <option key={engine.id} value={engine.id}>{engine.label}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
                                                 {conceptEnvironmentSubtab === 'angles' && (
                                                     <>
                                                         <AngleModelSelect value={angleImageModel} onChange={setAngleImageModel} sameLabel={angleSameLabel} />
@@ -19863,7 +19583,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                         {conceptEnvironmentSubtab === 'angles' && (
                                             <div className="text-xs text-gray-400 bg-gray-900/60 border border-gray-800 rounded-lg p-3 mb-4">
-                                                Generates environment-type-aware coverage from the base reference (AI-planned per location, e.g. bar/apartment/street) with the chosen angle model. Manual zones are used as required detail shots. Left, right and reverse angles feed Build 3D.
+                                                Generates environment-type-aware coverage from the base reference (AI-planned per location, e.g. bar/apartment/street) with the chosen angle model. Manual zones are used as required detail shots.
                                             </div>
                                         )}
                                         <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 ${conceptEnvironmentSubtab === 'time_of_day' ? 'hidden' : ''}`}>
@@ -19895,91 +19615,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                     <option key={option.value} value={option.value}>{option.label}</option>
                                                                 ))}
                                                             </select>
-                                                            <div className="mt-2 rounded-lg border border-teal-500/20 bg-teal-500/5 p-2 space-y-2">
-                                                                <div className="flex items-center justify-between gap-2">
-                                                                    <div>
-                                                                        <div className="text-[10px] uppercase tracking-wide text-teal-300">World Model</div>
-                                                                        <div className="text-[10px] text-gray-500">{getWorldModelLabel(ref.worldModelId || environmentWorldModel)}</div>
-                                                                    </div>
-                                                                    <button
-                                                                        type="button"
-                                                                        onClick={() => handleGenerateEnvironmentWorld(ref.id)}
-                                                                        disabled={ref.isGeneratingWorld}
-                                                                        className="text-[10px] px-2 py-1 rounded bg-teal-700 text-white hover:bg-teal-600 disabled:bg-gray-700 disabled:text-gray-400"
-                                                                    >
-                                                                        {ref.isGeneratingWorld ? 'World...' : ref.worldId ? 'Regenerate' : 'Generate World'}
-                                                                    </button>
-                                                                </div>
-                                                                <div className="flex items-center justify-between gap-2">
-                                                                    <div className="text-[10px] text-gray-500">
-                                                                        {(() => {
-                                                                            const sides = Object.keys(pickEnvironmentViews(ref));
-                                                                            return `Views: ${sides.length ? sides.join(', ') : 'none'}`;
-                                                                        })()}
-                                                                    </div>
-                                                                    <div className="flex gap-1">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => handleBuildEnvironment3d(ref.id)}
-                                                                            disabled={!ref.imageUrl || ref.isGeneratingBlockout || ref.isGeneratingWorld}
-                                                                            className="text-[10px] px-2 py-1 rounded bg-teal-700 text-white hover:bg-teal-600 disabled:bg-gray-700 disabled:text-gray-400"
-                                                                            title={ENVIRONMENT_3D_ENGINES.find((engine) => engine.id === environment3dEngine)?.label}
-                                                                        >
-                                                                            {ref.isGeneratingBlockout ? 'Building...' : 'Build 3D'}
-                                                                        </button>
-                                                                        {onAskAssistant && (
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => askAgentToBuildEnvironment(ref)}
-                                                                                disabled={!ref.imageUrl}
-                                                                                className="text-[10px] px-2 py-1 rounded bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
-                                                                                title="Hand angles and 3D build to Claude Code or Codex in the AI assistant"
-                                                                            >
-                                                                                Agent
-                                                                            </button>
-                                                                        )}
-                                                                    </div>
-                                                                </div>
-                                                                {ref.blockoutMeshUrl && (
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <div className="text-[10px] text-gray-500">Blockout · {ref.blockoutEngine}</div>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                if (!ref.blockoutMeshUrl || !onSendWorldMeshToSetDesign) return;
-                                                                                onSendWorldMeshToSetDesign(buildSetDesignAssetForEnvironmentBlockout(ref, ref.blockoutMeshUrl, ref.blockoutEngine || 'Blockout'));
-                                                                            }}
-                                                                            disabled={!onSendWorldMeshToSetDesign}
-                                                                            className="text-[10px] px-2 py-1 rounded bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
-                                                                        >
-                                                                            Send Blockout to Set
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-                                                                {(ref.worldViewUrl || ref.worldMeshUrl) && (
-                                                                    <div className="grid grid-cols-2 gap-2">
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => ref.worldViewUrl && window.open(ref.worldViewUrl, '_blank', 'noopener,noreferrer')}
-                                                                            disabled={!ref.worldViewUrl}
-                                                                            className="text-[10px] px-2 py-1 rounded bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
-                                                                        >
-                                                                            Open World
-                                                                        </button>
-                                                                        <button
-                                                                            type="button"
-                                                                            onClick={() => {
-                                                                                if (!ref.worldMeshUrl || !onSendWorldMeshToSetDesign) return;
-                                                                                onSendWorldMeshToSetDesign(buildSetDesignAssetForEnvironmentWorld(ref, ref.worldMeshUrl));
-                                                                            }}
-                                                                            disabled={!ref.worldMeshUrl || !onSendWorldMeshToSetDesign}
-                                                                            className="text-[10px] px-2 py-1 rounded bg-gray-800 text-gray-200 hover:bg-gray-700 disabled:opacity-40"
-                                                                        >
-                                                                            Send to Set
-                                                                        </button>
-                                                                    </div>
-                                                                )}
-                                                            </div>
                                                             {conceptEnvironmentSubtab === 'angles' && (
                                                                 <div className="mt-2 space-y-2">
                                                                     <div>
@@ -21512,7 +21147,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 value=""
                                                                                 onChange={(e) => {
                                                                                     const id = e.target.value;
-                                                                                    if (id) handleAddConceptReferenceToShot(shot.shot, id, 'auto');
+                                                                                    if (id) handleAddConceptReferenceToShot(shot.shot, id);
                                                                                     e.currentTarget.value = '';
                                                                                 }}
                                                                                 className="w-full bg-gray-900 text-white text-[10px] p-1.5 rounded border border-gray-700 focus:border-indigo-500"
@@ -21527,17 +21162,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 onChange={(e) => {
                                                                                     const id = e.target.value;
                                                                                     if (id) {
-                                                                                        const ref = quickEnvironmentRefs.find(item => item.id === id);
-                                                                                        handleAddConceptReferenceToShot(shot.shot, id, ref?.worldThumbnailUrl || ref?.worldPanoramaUrl ? 'world' : 'auto');
+                                                                                        handleAddConceptReferenceToShot(shot.shot, id);
                                                                                     }
                                                                                     e.currentTarget.value = '';
                                                                                 }}
                                                                                 className="w-full bg-gray-900 text-white text-[10px] p-1.5 rounded border border-gray-700 focus:border-teal-500"
                                                                             >
-                                                                                <option value="">+ Environment / World</option>
+                                                                                <option value="">+ Environment</option>
                                                                                 {quickEnvironmentRefs.map(ref => (
                                                                                     <option key={ref.id} value={ref.id}>
-                                                                                        {ref.name}{ref.worldId ? ' (World)' : ''}
+                                                                                        {ref.name}
                                                                                     </option>
                                                                                 ))}
                                                                             </select>
@@ -21545,7 +21179,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 value=""
                                                                                 onChange={(e) => {
                                                                                     const id = e.target.value;
-                                                                                    if (id) handleAddConceptReferenceToShot(shot.shot, id, 'auto');
+                                                                                    if (id) handleAddConceptReferenceToShot(shot.shot, id);
                                                                                     e.currentTarget.value = '';
                                                                                 }}
                                                                                 className="w-full bg-gray-900 text-white text-[10px] p-1.5 rounded border border-gray-700 focus:border-amber-500"

@@ -11,11 +11,7 @@ export type Workspace =
   | 'IMAGE_GEN'
   | 'VIDEO_GEN'
   | 'NODES'
-  | 'SET_DESIGN'
-  | 'SCENE_MAP'
-  | 'PREVIS'
   | 'SCENE_WALL'
-  | 'WORLD_GEN'
   | 'UPSCALE'
   | 'PHOTO'
   | 'SOUND'
@@ -233,269 +229,6 @@ export type DesignCanvasState = {
   elements: DesignCanvasElement[];
   selectedElementId?: string | null;
   updatedAt: string;
-};
-
-export type SetDesignTransform = {
-  x: number;
-  y: number;
-  z: number;
-};
-
-export type SetDesignPrimitive = 'box' | 'sphere' | 'plane' | 'cylinder' | 'cone' | 'torus' | 'wall' | 'person';
-
-/** PBR texture maps of a set design material (file://, https:// or data: URLs). */
-export type SetDesignMaterialMaps = {
-  baseColor?: string;
-  normal?: string;
-  roughness?: string;
-  metalness?: string;
-  ao?: string;
-  displacement?: string;
-  emissive?: string;
-};
-
-export type SetDesignMaterial = {
-  color?: string;
-  metalness?: number;
-  roughness?: number;
-  opacity?: number;
-  transparent?: boolean;
-  emissive?: string;
-  emissiveIntensity?: number;
-  maps?: SetDesignMaterialMaps;
-  /** Texture tiling [u, v], default [1, 1]. */
-  repeat?: [number, number];
-  displacementScale?: number;
-  /** Material label, e.g. "Poly Haven · brown_planks_09". */
-  name?: string;
-  attribution?: { author: string; license: string; url?: string };
-  /** Models only: this material replaces the model's own materials (set by material.set). */
-  replaceModelMaterials?: boolean;
-};
-
-export type SetDesignAsset = {
-  id: string;
-  name: string;
-  /** 'group' is an empty without geometry (Blender empty/collection) that holds children. */
-  kind: 'model' | 'primitive' | 'group';
-  /** Parent asset id; position/rotation/scale are then relative to the parent. */
-  parentId?: string | null;
-  format?: 'glb' | 'gltf' | 'obj' | 'fbx';
-  primitive?: SetDesignPrimitive;
-  /** Hidden in viewport and renders (outliner eye). */
-  hidden?: boolean;
-  /** Not selectable in the viewport (outliner lock). */
-  locked?: boolean;
-  /** 2D blocking (Scene Map): set element category and footprint. Shape owned by src/shotdesigner/planModel.ts. */
-  plan?: Record<string, unknown>;
-  /** 2D blocking: cast link, height, pose of a 'person' stand-in. Shape owned by src/shotdesigner/planModel.ts. */
-  character?: Record<string, unknown>;
-  url?: string;
-  mediaId?: string;
-  position: SetDesignTransform;
-  rotation: SetDesignTransform;
-  scale: SetDesignTransform;
-  attribution?: {
-    author: string;
-    license: string;
-    url?: string;
-  };
-  material?: SetDesignMaterial;
-};
-
-export type SetDesignLight = {
-  id: string;
-  /** 'directional' is the legacy name of 'sun'. */
-  type: 'ambient' | 'directional' | 'point' | 'sun' | 'spot' | 'area';
-  color: string;
-  intensity: number;
-  position?: SetDesignTransform;
-  name?: string;
-  /** Degrees, three.js XYZ Euler (Y up); the light shines along its local -Z. */
-  rotation?: SetDesignTransform;
-  /** Blender-style power in watts (point/spot/area) or irradiance in W/m² (sun). Overrides intensity when set. */
-  power?: number;
-  /** Colour temperature in kelvin, used instead of color when useTemperature is true. */
-  temperature?: number;
-  useTemperature?: boolean;
-  /** Spot cone angle in degrees and edge softness 0..1. */
-  spotSize?: number;
-  spotBlend?: number;
-  /** Area light width/height in metres. */
-  size?: number;
-  sizeY?: number;
-  castShadow?: boolean;
-  hidden?: boolean;
-};
-
-/** A scene camera object (Blender-style), separate from the viewport camera. */
-export type SetDesignCameraObject = {
-  id: string;
-  name: string;
-  position: SetDesignTransform;
-  /** Degrees, three.js XYZ Euler (Y up); the camera looks along its local -Z. */
-  rotation: SetDesignTransform;
-  /** Focal length in millimetres. */
-  lensMm: number;
-  sensorWidthMm: number;
-  sensorHeightMm?: number;
-  sensorFit?: 'auto' | 'horizontal' | 'vertical';
-  /** Lens shift as a fraction of the larger frame dimension. */
-  shiftX?: number;
-  shiftY?: number;
-  clipStart?: number;
-  clipEnd?: number;
-  /** Depth of field (for metadata and prompts). */
-  focusDistance?: number;
-  fStop?: number;
-  hidden?: boolean;
-  locked?: boolean;
-};
-
-export type SetDesignShading = 'wireframe' | 'solid' | 'material' | 'rendered';
-
-export type SetDesignGrid = {
-  enabled: boolean;
-  size: number;
-  divisions: number;
-  snapEnabled: boolean;
-  snap: number;
-};
-
-export type SetDesignCamera = {
-  position: SetDesignTransform;
-  target: SetDesignTransform;
-  fov: number;
-};
-
-export type SetDesignCameraKeyframe = {
-  id: string;
-  /** Seconds from the start of the move. */
-  time: number;
-  camera: SetDesignCamera;
-  label?: string;
-};
-
-export type SetDesignCameraPath = {
-  keyframes: SetDesignCameraKeyframe[];
-  durationSeconds: number;
-  fps: number;
-  loop?: boolean;
-  easing?: 'linear' | 'smooth';
-};
-
-/** Interpolation of the segment that starts at a keyframe (Blender F-curve style). */
-export type SetDesignAnimInterpolation = 'constant' | 'linear' | 'bezier';
-/** Bezier handle type (Blender names): auto handles are recomputed when keys move. */
-export type SetDesignAnimHandleType = 'auto_clamped' | 'auto' | 'vector' | 'aligned' | 'free';
-/** Animatable property of a set design object; values use the Blender convention (Z up, degrees, mm). */
-export type SetDesignAnimPath = 'location' | 'rotation' | 'scale' | 'lens' | 'focus_distance' | 'fstop' | 'power' | 'intensity' | 'temperature';
-
-export type SetDesignAnimKey = {
-  frame: number;
-  value: number;
-  interpolation: SetDesignAnimInterpolation;
-  /** Absolute handle positions (frame, value) of the bezier tangents. */
-  handleLeft: { frame: number; value: number };
-  handleRight: { frame: number; value: number };
-  handleLeftType: SetDesignAnimHandleType;
-  handleRightType: SetDesignAnimHandleType;
-  /** Easing preset last applied to the segment that starts here (display only). */
-  easing?: string;
-};
-
-/** One animation curve: a property component (index 0..2 = x/y/z) of one object. */
-export type SetDesignAnimChannel = {
-  target: string;
-  path: SetDesignAnimPath;
-  index: number;
-  keys: SetDesignAnimKey[];
-  mute?: boolean;
-};
-
-export type SetDesignAnimation = {
-  version: 1;
-  /** Frames per second; follows the project frame rate while useProjectFps is true. */
-  fps: number;
-  useProjectFps?: boolean;
-  frameStart: number;
-  frameEnd: number;
-  channels: SetDesignAnimChannel[];
-};
-
-export type SetDesignState = {
-  assets: SetDesignAsset[];
-  lights: SetDesignLight[];
-  grid: SetDesignGrid;
-  /** Viewport ("User Perspective") camera. */
-  camera: SetDesignCamera;
-  cameraPath?: SetDesignCameraPath;
-  /** Keyframe animation of objects, cameras and lights (graph editor / dope sheet). */
-  animation?: SetDesignAnimation;
-  /** Scene cameras; the active one is used for camera view and reference frames. */
-  cameras?: SetDesignCameraObject[];
-  activeCameraId?: string | null;
-  /** Output size of reference frames in pixels. */
-  output?: { width: number; height: number };
-  shading?: SetDesignShading;
-  /** World/ambient colour and strength (Blender's World background). */
-  world?: {
-    color: string;
-    strength: number;
-    /** Environment map (.hdr/.exr) lighting material preview and rendered shading. */
-    hdriUrl?: string;
-    /** Show the environment map as background. */
-    hdriBackground?: boolean;
-    hdriStrength?: number;
-  };
-  /** 2D blocking (Scene Map): animation tracks on asset/camera ids, shots, 180° line. Shape owned by src/scene/stageModel.ts. */
-  stage?: Record<string, unknown>;
-};
-
-export type WorldGenerationProvider = 'worldlabs';
-
-export type WorldGenerationModel =
-  | 'marble-1.1-plus'
-  | 'marble-1.1'
-  | 'marble-1.0'
-  | 'marble-1.0-draft'
-  | 'Marble 1.1 Plus'
-  | 'Marble 1.1'
-  | 'Marble 1.0'
-  | 'Marble 1.0 Draft'
-  | 'Marble 0.1-mini'
-  | 'Marble 0.1-plus';
-
-export type WorldGenerationSource = {
-  type: 'text' | 'image' | 'video';
-  prompt?: string;
-  imageUrl?: string;
-  videoUrl?: string;
-  isPano?: boolean;
-};
-
-export type WorldGenerationAssets = {
-  viewUrl?: string;
-  thumbnailUrl?: string;
-  panoramaUrl?: string;
-  meshUrl?: string;
-  splat100kUrl?: string;
-  splat500kUrl?: string;
-  splatFullResUrl?: string;
-};
-
-export type WorldGenerationEntry = {
-  id: string;
-  name: string;
-  provider?: WorldGenerationProvider;
-  model: WorldGenerationModel;
-  createdAt: string;
-  source: WorldGenerationSource;
-  assets: WorldGenerationAssets;
-};
-
-export type WorldGenerationState = {
-  history: WorldGenerationEntry[];
 };
 
 export type AvatarProfile = {
@@ -952,7 +685,6 @@ export type StudioAgentCapabilityId =
   | 'apply_director_treatment'
   | 'generate_project_concepts'
   | 'generate_environment_angles'
-  | 'build_environment_3d'
   | 'generate_shot_image'
   | 'generate_storyboard_images'
   | 'generate_shot_video'
@@ -1271,7 +1003,6 @@ export type StoryBible = {
   projectSubgroup?: string;
   directorPersonas?: Array<{ id: string; label: string; summary: string; prompt: string }>;
   worldbuilding?: WorldbuildingState;
-  sceneMap?: SceneMapState;
   extraAssets?: ExtraAssetsState;
   researchReports?: ProjectResearchReport[];
   researchSources?: ResearchSourceLink[];
@@ -1351,9 +1082,9 @@ export type ReferenceItem = {
   characterPerspective?: 'auto' | 'close_up' | 'full_body' | 'side' | 'profile_full' | 'back';
   environmentTimeOfDay?: 'auto' | 'day' | 'night' | 'sunset' | 'sunrise';
   environmentCoverageZones?: string[];
-  isGeneratingWorld?: boolean;
-  worldProvider?: WorldGenerationProvider;
-  worldModelId?: WorldGenerationModel;
+  /** 3D worlds and blockouts of older versions (#106): kept, and their pictures can still be sent as references. */
+  worldProvider?: string;
+  worldModelId?: string;
   worldId?: string;
   worldViewUrl?: string;
   worldMeshUrl?: string;
@@ -1363,7 +1094,6 @@ export type ReferenceItem = {
   blockoutMeshUrl?: string;
   blockoutEngine?: string;
   blockoutGeneratedAt?: string;
-  isGeneratingBlockout?: boolean;
   propStatePrompt?: string;
   brandingColorNotes?: string;
   brandingApplicationPrompt?: string;
@@ -2234,47 +1964,6 @@ export interface DirectorStoryboardSnapshot {
   sceneSelection?: DirectorSceneSelectionScope;
   treatment: DirectorTreatment;
 }
-
-// ============================================
-// Scene Map Types (Top-Down 2D View)
-// ============================================
-
-export type SceneMapElementType = 'character' | 'prop' | 'environment' | 'camera' | 'light' | 'area';
-
-export type SceneMapElement = {
-  id: string;
-  type: SceneMapElementType;
-  referenceId?: string; // Link to ReferenceItem
-  label: string;
-  position: { x: number; y: number };
-  size: { width: number; height: number };
-  rotation: number;
-  color?: string;
-  imageUrl?: string;
-  linkedShotNumbers?: number[];
-};
-
-export type SceneMapScene = {
-  id: string;
-  name: string;
-  description?: string;
-  elements: SceneMapElement[];
-  gridSize: number;
-  backgroundUrl?: string;
-  linkedEnvironmentId?: string;
-};
-
-export type SceneMapViewport = {
-  x: number;
-  y: number;
-  zoom: number;
-};
-
-export type SceneMapState = {
-  scenes: SceneMapScene[];
-  activeSceneId?: string;
-  viewport: SceneMapViewport;
-};
 
 // ============================================
 // Scene Wall Types (Editorial Story Wall)

@@ -173,28 +173,16 @@ test('a folder an agent chooses to write in is found, with its full path, for ev
   const folderOf = async (tool, args) => (await outputOf(tool, args, access)).folder?.path ?? null;
   assert.equal(await folderOf('upscale_ai_set_output_folder', { path: ` ${home}/x/.. ` }), home);
   assert.equal(await folderOf('export_settings_set', { outputDirectory: home }), home);
-  assert.equal(await folderOf('vr_spherical_metadata', { inputPath: `${dir}/b.mp4`, outputPath: `${home}/c.mp4` }), home);
-  assert.equal(await folderOf('vr_spherical_metadata', { inputPath: `${home}/a.mp4` }), home, 'next to the input');
-  const { reads } = await outputOf('vr_spherical_metadata', { inputPath: `${dir}/b.mp4`, outputPath: `${home}/a.mp4` }, access);
-  assert.deepEqual(reads, { inputPath: `${dir}/b.mp4` }, 'a file it replaces is not asked about as one to read');
   assert.deepEqual((await outputOf('export_settings_set', { outputDirectory: `${home}/x/..`, filename: 'a' }, access)).args, { outputDirectory: home, filename: 'a' }, 'the page gets the path that was asked about');
-  assert.equal(await folderOf('vr_spherical_metadata', { inputPath: `${home}/a.mp4`, inspectOnly: true }), null);
   for (const args of [{}, { outputDirectory: '' }, { outputDirectory: null }]) assert.equal(await folderOf('export_settings_set', args), null, 'back to the project');
   assert.equal(await folderOf('export_queue_list', { path: home }), null);
   for (const name of ['exports', '../x', './x']) await assert.rejects(outputOf('export_settings_set', { outputDirectory: name }, access), /full path/);
   await assert.rejects(outputOf('export_settings_set', { outputDirectory: `${home} /` }, access), /space/);
   await assert.rejects(outputOf('export_settings_set', { outputDirectory: path.join(home, '.ssh') }, access), /private/);
-  const inHome = await outputOf('vr_spherical_metadata', { inputPath: '~/clip.mp4' }, access);
-  assert.equal(inHome.reads.inputPath, path.join(os.homedir(), 'clip.mp4'), 'the file it reads is asked about too');
-  await assert.rejects(outputOf('vr_spherical_metadata', { inputPath: `${dir}/b.mp4`, outputPath: `${home}/.c.mp4` }, access), /private/);
-  // Only the VR tool has a call that writes nothing; the others would take the folder without the question.
+  // An argument of a tool does not turn the question off.
   for (const [tool, key] of [['export_settings_set', 'outputDirectory'], ['upscale_ai_set_output_folder', 'path']]) assert.equal(await folderOf(tool, { [key]: home, inspectOnly: true }), home);
-  if (path.sep === '/') for (const name of ['..\\c.mp4', 'a\\..\\../c.mp4']) await assert.rejects(outputOf('vr_spherical_metadata', { inputPath: `${dir}/b.mp4`, outputPath: `${home}/${name}` }, access), /cannot have/);
+  if (path.sep === '/') for (const name of ['..\\c.mp4', 'a\\..\\../c.mp4']) await assert.rejects(outputOf('export_settings_set', { outputDirectory: `${home}/${name}` }, access), /cannot have/);
   await assert.rejects(outputOf('export_settings_set', { outputDirectory: home + '/a'.repeat(3000) }, access), /too long/);
-  // The same file under another name, as on a disk that ignores capital letters.
-  fs.linkSync(path.join(home, 'a.mp4'), path.join(home, 'B.mp4'));
-  for (const inputPath of [`${home}/a.mp4`, ` ${home}/x/../a.mp4 `]) await assert.rejects(outputOf('vr_spherical_metadata', { inputPath, outputPath: `${home}/B.mp4` }, access), /another file/);
-  assert.equal((await outputOf('vr_spherical_metadata', { inputPath: ` ${home}/x/../a.mp4 `, outputPath: `${home}/c.mp4` }, access)).args.inputPath, `${home}/a.mp4`, 'the page reads the file that was compared');
   // A new folder below a link is where the link leads.
   file('project/project.json'); access.allowFolder(path.join(dir, 'project'));
   fs.symlinkSync(home, path.join(dir, 'project/out'));

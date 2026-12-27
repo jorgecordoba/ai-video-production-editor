@@ -27,9 +27,11 @@ test('no account, billing or shared-session service is left in the studio (#103)
 
 /** Parts taken out (Epic 3). Their data in old projects is kept by every save (#95). */
 test('the parts taken out do not come back', () => {
-  const gone = /CompositingWorkspace|\/fusion-(?:ae|nuke|pro|shared)\/|\/exr\/|corridor-?key|surface-?map|compositingNodeStudio|natronCompositorGraph|(?:ae|fusion|compositingAi)Tools/i;
+  const gone = /CompositingWorkspace|\/fusion-(?:ae|nuke|pro|shared)\/|\/exr\/|corridor-?key|surface-?map|compositingNodeStudio|natronCompositorGraph|(?:ae|fusion|compositingAi|setdesign\w*|sceneMap|previs|world|vr)Tools|\/(?:setdesign|set-pro|shotdesigner|previs|vr|vr360Reframe)\/|(?:SetDesign|SceneMap|Previs|WorldGeneration)Workspace|worldLabs|sketchfab|library-download/i;
   const left = ['src', 'electron', 'scripts'].flatMap((dir) => readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' }).map((file) => `${dir}/${file.replaceAll('\\', '/')}`)).filter((file) => gone.test(file));
   assert.deepEqual(left, []);
-  assert.doesNotMatch(readFileSync(new URL('src/types.ts', root), 'utf8'), /'(?:COMPOSITING|TEAM)'/);
-  assert.doesNotMatch(readFileSync(new URL('electron/preload.js', root), 'utf8'), /corridorKey|surfaceMaps/);
+  assert.doesNotMatch(readFileSync(new URL('src/types.ts', root), 'utf8'), /'(?:COMPOSITING|TEAM|SET_DESIGN|SCENE_MAP|PREVIS|WORLD_GEN)'/);
+  assert.doesNotMatch(readFileSync(new URL('electron/preload.js', root), 'utf8'), /corridorKey|surfaceMaps|library3d/);
+  const { dependencies } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  assert.deepEqual(Object.keys(dependencies).filter((name) => /^three$|^@types\/three|onnxruntime|react-markdown/.test(name)), []);
 });

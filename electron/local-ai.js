@@ -11,8 +11,8 @@ const {
   resolveInsideRoot,
   parseNdjsonChunk,
   totalFromHeaders,
+  checkUrl,
 } = require('./local-ai-utils');
-const { checkUrl } = require('./library-download');
 const { replaceLink } = require('./project-paths');
 
 /**
@@ -154,8 +154,8 @@ const openDownload = (url, headers, token, redirects = 0) => new Promise((resolv
         reject(new Error('Too many redirects.'));
         return;
       }
-      const next = new URL(res.headers.location, target).toString();
-      try { checkUrl(next); } catch (error) { reject(error); return; } // public https only, checked before it is contacted
+      let next;
+      try { next = checkUrl(new URL(res.headers.location, target)).href; } catch (error) { reject(error); return; } // public https only, checked before it is contacted
       openDownload(next, headers, token, redirects + 1).then(resolve, reject);
       return;
     }

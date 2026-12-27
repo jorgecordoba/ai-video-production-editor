@@ -177,7 +177,7 @@ test('the project save asks before a linked folder, and each question has its ow
   const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
   const save = main.slice(main.indexOf("ipcMain.handle('project:save'"), main.indexOf("ipcMain.handle('project:load'"));
   assert.ok(save.indexOf('maySaveInside') > 0 && save.indexOf('maySaveInside') < save.indexOf('fs.mkdir('));
-  assert.match(main, /context\.isProject \? askAboutAgentProject : context\.isFile \? askAboutAgentFile : askAboutAgentOutput/);
+  assert.match(main, /context\.isProject \? askAboutAgentProject : askAboutAgentOutput/);
 });
 
 test('a link that leaves the folder is not followed to find that out', async (t) => {

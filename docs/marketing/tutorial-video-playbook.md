@@ -150,8 +150,8 @@ Pick the strongest moments across takes.
 ### Where we already stand
 
 The codebase already covers parts of this: blocking and landmark context in
-`src/utils/shotContextComposer.ts`, `src/utils/environmentWorldModel.ts` and
-`src/components/SceneMap3DView.tsx`, establishing-shot handling, a match-cut
+`src/utils/shotContextComposer.ts` and `src/utils/environmentAngles.ts`,
+establishing-shot handling, a match-cut
 reference in `src/services/autoCutService.ts`, reframing, and concept
 references per character, environment and product. Before making a claim on
 camera, check that the feature works in the running app.
@@ -159,7 +159,7 @@ camera, check that the feature works in the running app.
 Gaps that would also make good episodes:
 - A character-sheet preset (grey background, one face, neck-down outfit panels).
 - A per-character seat and landmark field that is written into every shot prompt.
-- A blocking-map generator: a top-down colour map from the scene map, attached
+- A blocking-map generator: a top-down colour map of the scene, attached
   as a reference.
 - A per-project cost ledger that includes failed takes.
 - An exportable "Claude director skill" for our MCP server.

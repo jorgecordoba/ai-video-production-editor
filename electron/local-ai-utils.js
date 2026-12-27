@@ -23,7 +23,7 @@ const isAllowedDownloadUrl = (value) => {
   } catch {
     return false;
   }
-  if (url.protocol !== 'https:') return false;
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
   const host = url.hostname.toLowerCase();
   return DOWNLOAD_HOSTS.some((allowed) => host === allowed || host.endsWith(`.${allowed}`));
 };
@@ -80,7 +80,18 @@ const totalFromHeaders = (headers, alreadyHave) => {
   return 0;
 };
 
+/** Only public https addresses: no private or local ones, and no sign-in in the address. */
+const checkUrl = (value) => {
+  let url;
+  try { url = new URL(String(value || '')); } catch { throw new Error('Invalid URL.'); }
+  if (url.protocol !== 'https:') throw new Error('Only https:// downloads are allowed.');
+  if (url.username || url.password) throw new Error('URLs with credentials are not allowed.');
+  if (isLocalWebUrl(url.href)) throw new Error('Downloads from local or private addresses are not allowed.');
+  return url;
+};
+
 module.exports = {
+  checkUrl,
   isAllowedLocalUrl,
   isAllowedDownloadUrl,
   shouldSendHfToken,

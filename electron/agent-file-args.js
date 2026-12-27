@@ -147,30 +147,20 @@ const folderToList = async (folder, guard) => {
   return { path: full, real, isFolder: true };
 };
 
-/** The argument with which a tool chooses where files are written, and whether it names the file instead of the folder. A new tool that writes where an agent says goes here (#81). */
+/** The argument with which a tool chooses where files are written. A new tool that writes where an agent says goes here (#81). */
 const OUTPUT_ARGS = {
   upscale_ai_set_output_folder: { key: 'path' },
   export_settings_set: { key: 'outputDirectory' },
-  vr_spherical_metadata: { key: 'outputPath', isFile: true, readsOnly: 'inspectOnly' },
   // A project's folder counts as opened by the user from then on, so files are saved there too (#85).
   ...Object.fromEntries(['project_new', 'project_save', 'project_save_as', 'project_open'].map((tool) => [tool, { key: 'folderPath', isProject: true }])),
 };
 /** Every folder of it is looked up on disk, one by one. */
 const MAX_OUTPUT_PATH = 4096;
 
-/** Whether both names are one file: by its name in other letters (A.mp4 and a.mp4), or through a link. */
-const isSameFile = async (first, second, guard) => {
-  try {
-    for (const name of [first, second]) guard.assertReadable(name);
-    const [a, b] = await Promise.all([first, second].map((name) => fs.promises.stat(name, { bigint: true })));
-    return a.dev === b.dev && a.ino === b.ino;
-  } catch { return false; } // one of them does not exist, or is not read
-};
-
 /** For a tool that chooses where files are written: its arguments with the full path, that folder, and the arguments that name files to read. */
 const outputOf = async (tool, args, guard) => {
   const output = Object.hasOwn(OUTPUT_ARGS, tool) ? OUTPUT_ARGS[tool] : null;
-  if (!output || !args || (output.readsOnly && args[output.readsOnly])) return { args, reads: args, folder: null };
+  if (!output || !args) return { args, reads: args, folder: null };
   const out = { ...args };
   const fullPath = (value) => {
     const text = value.trim();
@@ -181,18 +171,13 @@ const outputOf = async (tool, args, guard) => {
     if (full !== full.trim()) throw new Error('A folder name cannot start or end with a space.');
     return full;
   };
-  const input = output.isFile && typeof out.inputPath === 'string' && out.inputPath.trim() ? fullPath(out.inputPath) : null;
-  if (input) out.inputPath = input; // the page reads the one that is compared here
   let target = out[output.key];
   const { [output.key]: _output, ...reads } = out;
   if (typeof target === 'string' && target.trim()) target = out[output.key] = fullPath(target);
-  else if (input) target = input; // written next to it
   else return { args: out, reads: out, folder: null }; // back to the project
-  if (input && target === out[output.key] && await isSameFile(target, input, guard)) throw new Error('The output must be another file than the input.');
-  const folder = output.isFile ? path.dirname(target) : target;
   // A private folder, or name, is not even asked about.
-  guard.assertWritable(output.isFile && target !== input ? target : path.join(folder, 'any.mp4'));
-  return { args: out, reads, folder: { path: folder, real: await realFolderOf(folder), isFolder: true }, isProject: Boolean(output.isProject), isFile: Boolean(output.isFile) };
+  guard.assertWritable(path.join(target, 'any.mp4'));
+  return { args: out, reads, folder: { path: target, real: await realFolderOf(target), isFolder: true }, isProject: Boolean(output.isProject) };
 };
 
 const FOLDER_NOTES = new Set(['.DS_Store', '.localized', 'desktop.ini', 'Thumbs.db']);

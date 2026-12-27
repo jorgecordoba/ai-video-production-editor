@@ -23,9 +23,6 @@ export const WORKSPACE_TOOL_PREFIXES: Partial<Record<Workspace, string[]>> = {
   IMAGE_GEN: ['image_gen_'],
   VIDEO_GEN: ['video_gen_', 'burst_frame_'],
   NODES: ['nodes_'],
-  SET_DESIGN: ['setdesign_'],
-  SCENE_MAP: ['scene_map_'],
-  WORLD_GEN: ['world_'],
   AVATAR: ['avatar_'],
   SOUND: ['sound_'],
   EDIT: ['timeline_', 'effect_controls_', 'keyframe_', 'fx_', 'ofx_'],
@@ -96,7 +93,7 @@ export const WORKSPACE_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'workspace_set_ui_mode',
-      description: 'Switch the interface mode (Simple = beginner, Standard = advanced, Pro = pro), as the mode switch in the header. Pages like Nodes, World, Avatar, Set Design or Analysis need advanced or pro.',
+      description: 'Switch the interface mode (Simple = beginner, Standard = advanced, Pro = pro), as the mode switch in the header. Pages like Nodes, Avatar or Analysis need advanced or pro.',
       writes: true,
       parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['beginner', 'advanced', 'pro'] } }, required: ['mode'] },
       handler: (args, ctx) => {

@@ -3300,3 +3300,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 ### CI after #103 and #105: the icon check is gone
 
 CI failed on `c46f236` and `e5bd69f` at "Icon check": `scripts/check-icons.mjs` read `components/icons.tsx`, a file of the v1 tree deleted in #103, and the local checks did not run it. The script only listed the icons v1 needed, and the type check already finds a missing icon, so the script, its npm command and its steps in CI, the two release workflows and the docs were removed.
+
+## 2026-12-28: #106, no 3D
+
+- **Gone (about 35,000 lines):** the Set Design, Scene Map, 3D Previs and World pages, their MCP tools and IPC, image-to-3D (Hunyuan3D, Trellis, Rodin, Meshy), World Labs, the 3D libraries, the 360 effect, viewer and metadata tool, and the package `three`. The HDRI and lookdev packs of the Library went with them; the Unsplash presets and imported packs stay.
+- **Kept:** the coverage angles of a location and the choice of the view by the shot's yaw (`src/utils/environmentAngles.ts`). `setDesign`, `sceneMap`, `previs` and `worldGen` of old projects are fields the app does not know any more: every save writes them back as they were, their shot numbers are not given again, and Save As copies the files they name, also those only a location names. A clip with the old 360 effect plays without it.
+- **Old node graphs** with Rodin 3D say that it was removed (`removedModels.ts`).
+- **Settings** names the saved keys of removed services and removes them when asked; the app does not delete them on its own.
+- **Moved:** `checkUrl` (public https only) from the 3D download file to `electron/local-ai-utils.js`, with its tests. The model downloads use it.
+- **Reviews:** Neon; Security (Claude), with the `security-review` method by hand on the uncommitted diff; Security (Alt). Sol had no allowance left. No critical or high findings. Fixed: a malformed redirect left a model download waiting until a restart; Save As read one file many times if its path was written in several ways, and failed on a very deep field; files that only a location names were not copied; leftovers.
+- **Tests:** `npm test` 2175: 2171 pass, 0 fail, 4 skipped; `tsc` clean; E2E 10/10, with the 3D fields of the old project kept; `npm run test:handoff` passes.
+- **QA:** Personal - QA: no way in is left, Settings, Generate Angles in mock, the old project through save, Save As and reopen, a clip with the old 360 effect played and exported, the old node graph, the Library packs. Not confirmed in the app: which angle a turned shot takes (unit tests only); it goes to the QA of the epic.

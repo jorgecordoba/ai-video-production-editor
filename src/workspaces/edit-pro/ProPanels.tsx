@@ -450,7 +450,6 @@ export const EffectControlsPanel: React.FC<{
                                 onChange={(fxStack: FxStack) => onUpdateClip({ ...clip, fxStack })}
                                 emptyHint="No GPU effects yet. Add an effect or drag one here from the Effects panel."
                                 keyframing={binding}
-                                viewerSource={media && media.type !== 'audio' ? { url: media.url, type: media.type, time: (clip.sourceIn ?? 0) + (binding?.time ?? 0) } : undefined}
                             />
                         </Section>
                     )}

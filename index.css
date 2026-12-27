@@ -5626,18 +5626,6 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .quickstart__item strong { font-size: 0.86rem; font-weight: 650; }
 .quickstart__item span { color: var(--app-muted); font-size: 0.74rem; line-height: 1.45; }
 
-/* Scene map 3D ------------------------------------------------------------ */
-.scene-map-content { position: relative; }
-.scene-tabs__spacer { flex: 1 1 auto; }
-.scene-tabs { display: flex; align-items: center; gap: 0.35rem; }
-.scenemap3d { position: absolute; inset: 0; z-index: 5; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: #0d1016; }
-.scenemap3d__viewport { position: relative; min-height: 0; touch-action: none; }
-.scenemap3d__viewport canvas { display: block; width: 100% !important; height: 100% !important; }
-.scenemap3d__hud { position: absolute; left: 0.75rem; right: 0.75rem; top: 0.75rem; display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem; pointer-events: none; }
-.scenemap3d__legend { display: flex; flex-wrap: wrap; gap: 0.3rem; pointer-events: auto; }
-.scenemap3d__actions { display: flex; gap: 0.25rem; padding: 0.2rem; border-radius: 0.55rem; background: rgb(var(--app-panel-rgb) / 0.85); pointer-events: auto; }
-.scenemap3d__hint { padding: 0.3rem 0.75rem; color: var(--app-muted); font-size: 0.72rem; background: rgb(var(--app-panel-rgb) / 0.8); }
-
 /* Library ------------------------------------------------------------------- */
 .lib-workspace { display: grid; grid-template-columns: 15rem minmax(0, 1fr) auto; height: 100%; min-height: 0; color: var(--app-text); }
 .lib-sidebar { display: flex; flex-direction: column; min-height: 0; padding: 0.6rem 0.5rem; border-right: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }

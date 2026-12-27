@@ -15,12 +15,9 @@ import type {
   NodeGraphState,
   ReferenceItem,
   ReviewData,
-  SceneMapState,
-  SetDesignState,
   ShotPrompt,
   StoryBible,
   Workspace,
-  WorldGenerationState,
 } from '../types';
 import type { StudioToolContext } from './toolModules.ts';
 
@@ -36,12 +33,9 @@ export type ProjectExtras = {
   shotPrompts: ShotPrompt[];
   reviewData: ReviewData;
   namingTemplates: NamingTemplate[];
-  sceneMap: SceneMapState | null;
   designCanvas: DesignCanvasState | null;
   nodeGraph: NodeGraphState | null;
-  worldGen: WorldGenerationState | null;
   avatars: AvatarProfile[];
-  setDesign: SetDesignState | null;
   analysis: AnalysisExtra;
   uiMode: 'beginner' | 'advanced' | 'pro';
   isDirector: boolean;
@@ -58,12 +52,9 @@ export const WRITABLE_PROJECT_EXTRAS: ProjectExtraKey[] = [
   'shotPrompts',
   'reviewData',
   'namingTemplates',
-  'sceneMap',
   'designCanvas',
   'nodeGraph',
-  'worldGen',
   'avatars',
-  'setDesign',
   'analysis',
   'uiMode',
 ];

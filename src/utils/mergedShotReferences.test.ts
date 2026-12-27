@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { repointReviewShots, repointStageShots } from './mergedShotReferences.ts';
-import type { ReviewData, SetDesignState } from '../types';
+import { repointReviewShots } from './mergedShotReferences.ts';
+import type { ReviewData } from '../types';
 
 const review = (): ReviewData => ({
     reviewSets: [], variants: [], comments: [], decisions: [], tasks: [],
@@ -18,13 +18,4 @@ test('merging shots moves the removed shots\' review notes and tasks to the shot
     assert.deepEqual(next.shotTasks!.map((entry) => entry.shotNumber), [3]);
     const untouched = review();
     assert.equal(repointReviewShots(untouched, [9], 3), untouched, 'no change keeps the same object');
-});
-
-test('merging shots repoints Shot Designer links but leaves snapshots alone (review 6, L12)', () => {
-    const setDesign = { assets: [], stage: { shots: [{ id: 's1', storyboardShot: 4 }, { id: 's2', storyboardShot: 7 }, { id: 's3' }], snapshots: [{ shots: [{ storyboardShot: 4 }] }] } } as unknown as SetDesignState;
-    const next = repointStageShots(setDesign, [4], 2) as unknown as { stage: { shots: Array<{ storyboardShot?: number }>; snapshots: Array<{ shots: Array<{ storyboardShot: number }> }> } };
-    assert.deepEqual(next.stage.shots.map((shot) => shot.storyboardShot), [2, 7, undefined]);
-    assert.equal(next.stage.snapshots[0].shots[0].storyboardShot, 4);
-    assert.equal(repointStageShots(setDesign, [9], 2), setDesign);
-    assert.equal(repointStageShots(null, [4], 2), null);
 });

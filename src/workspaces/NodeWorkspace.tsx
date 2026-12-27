@@ -57,7 +57,6 @@ import {
   generateImageWithGptImage15,
   generateImageWithNanoBananaPro,
   generateImageWithQwenImage,
-  generateModelWithRodin,
   generateImageWithSeedream,
   generateImageWithSeedreamReferences,
   generateVideoWithKling26,
@@ -1086,7 +1085,6 @@ const MODEL_REQUIRES_IMAGE = new Set<string>([
   'ControlNet',
   'ControlNet Scribble',
   'ControlNet Normal',
-  'Rodin 3D',
 ]);
 
 const VIDEO_MODEL_SET = new Set<string>([
@@ -2618,11 +2616,6 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
           throw new Error('ControlNet Normal requires an Image In node.');
         }
         return generateImageWithControlNetNormal(prompt, reference);
-      case 'Rodin 3D':
-        if (!reference) {
-          throw new Error('Rodin 3D requires an Image In node.');
-        }
-        return generateModelWithRodin(prompt, reference);
       default:
         throw new Error(`Unsupported image model: ${modelLabel}`);
     }

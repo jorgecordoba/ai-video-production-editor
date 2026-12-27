@@ -9,7 +9,7 @@ export const listOf = <T,>(value: T[] | null | undefined): T[] => (Array.isArray
 const KEPT_AS_SAVED = new Set(['waveformCache', 'moduleExtras']);
 
 /** Groups of fields that are read one by one while a project opens. */
-const GROUPS = new Set(['storyBible', 'projectHub', 'reviewData', 'setDesign', 'designCanvas', 'collaboration', 'sync']);
+const GROUPS = new Set(['storyBible', 'projectHub', 'reviewData', 'designCanvas', 'collaboration', 'sync']);
 
 /** Takes the empty entries out of the lists of a project.json and of the lists one level down, and what is not a group where one goes. */
 export const dropEmptyEntries = <T extends object>(project: T): T => {

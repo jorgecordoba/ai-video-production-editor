@@ -88,6 +88,7 @@ const checks = {
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
     assert.deepEqual(lostFields(original, saved), []);
     assert.deepEqual(saved.moduleExtras.compositions, original.moduleExtras.compositions, 'compositions of the page removed in #105');
+    for (const field of ['setDesign', 'sceneMap', 'previs', 'worldGen']) assert.deepEqual(saved[field], original[field], `${field} of the 3D pages removed in #106`);
     for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
     assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');

@@ -29,7 +29,6 @@ const PROVIDERS = [
   ['machgen', /^api\.machgen\.ai$/],
   ['sonauto', /^api\.sonauto\.ai$/],
   ['sonilo', /^api\.sonilo\.com$/],
-  ['worldlabs', /^api\.worldlabs\.ai$/],
 ];
 const WITH_MODEL = new Set(['fal', 'gemini', 'replicate']);
 

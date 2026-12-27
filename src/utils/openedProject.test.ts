@@ -52,10 +52,9 @@ test('a project whose lists have holes opens with the rest', async () => {
     collaboration: { collaborators: [null], chatThreads: null },
     namingTemplates: [null], usageLedger: { entries: [null, { id: 'u' }] },
     costSettings: { rates: [null], extraLineItems: null },
-    setDesign: { assets: [null, { id: 's', url: 'https://a.com/m.glb' }], lights: [null] },
     designCanvas: { elements: [null, { id: 'e' }] }, sceneWall: { scenes: [null, { sceneNumber: 2 }], reels: [null] },
   });
-  assert.deepEqual([opened.references, opened.avatars, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.moodboard!, opened.setDesign!.assets, opened.designCanvas!.elements, opened.sceneWall!.scenes].map((list) => list.length), Array(12).fill(1));
+  assert.deepEqual([opened.references, opened.avatars, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.moodboard!, opened.designCanvas!.elements, opened.sceneWall!.scenes].map((list) => list.length), Array(11).fill(1));
   assert.deepEqual(opened.timelineTracks, [{ id: 't', type: 'video', isTargeted: true, isSolo: false }]);
   assert.deepEqual([opened.collaboration.collaborators, opened.collaboration.chatThreads, opened.namingTemplates, opened.costSettings.extraLineItems], [[], [], [], []]);
   assert.deepEqual([opened.reviewData.changeRequests, opened.reviewData.decisions], [[], []]);
@@ -66,7 +65,7 @@ test('a project whose lists have holes opens with the rest', async () => {
 
 test('a project with only empty or wrong values opens like a new one', async () => {
   for (const wrong of [null, 'x', 7, [], [null]]) {
-    const keys = ['projectHub', 'reviewData', 'storyBible', 'references', 'avatars', 'mediaItems', 'timelineTracks', 'timelineClips', 'collaboration', 'sync', 'usageLedger', 'costSettings', 'nodeGraph', 'worldGen', 'previs', 'sceneMap', 'sceneWall', 'designCanvas', 'setDesign', 'waveformCache', 'moduleExtras', 'sequenceMarkers', 'namingTemplates', 'name', 'savedAt'];
+    const keys = ['projectHub', 'reviewData', 'storyBible', 'references', 'avatars', 'mediaItems', 'timelineTracks', 'timelineClips', 'collaboration', 'sync', 'usageLedger', 'costSettings', 'nodeGraph', 'sceneWall', 'designCanvas', 'waveformCache', 'moduleExtras', 'sequenceMarkers', 'namingTemplates', 'name', 'savedAt'];
     for (const key of keys) {
       const opened = await open({ [key]: wrong }).catch((error) => assert.fail(`${key} = ${JSON.stringify(wrong)}: ${error.stack}`));
       assert.equal(opened.timelineTracks.length, 2);

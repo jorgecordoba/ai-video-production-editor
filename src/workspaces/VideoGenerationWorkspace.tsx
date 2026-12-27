@@ -1564,7 +1564,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           });
           break;
         case 'magi-2':
-          // Start frame (+ end frame) or a motion / clay reference video (e.g. a Set Design previs render).
+          // Start frame (+ end frame) or a motion / clay reference video (e.g. a previs render).
           setStatus(`MAGI-2: ${describeMagi2Cost(normalizedDurationSeconds)} will be billed by the provider…`);
           item = await generateVideoWithMagi2(shapedPrompt, {
             image: reference || undefined,

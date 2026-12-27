@@ -97,11 +97,11 @@ const recordActivity = (entry) => {
 const callTool = async (name, args, source = 'agent', client = null) => {
   const asking = editorWindow();
   if (!asking) throw new Error('No editor window to run the tool in.');
-  const { args: resolvedArgs, reads, folder: outputFolder, isProject, isFile } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
+  const { args: resolvedArgs, reads, folder: outputFolder, isProject } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
   assertProjectFolder(name, resolvedArgs.folderPath);
   const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
   await allowFiles(await filesNamedIn(reads, fileGuard), context);
-  if (outputFolder) await allowOutput(outputFolder, { ...context, isProject, isFile });
+  if (outputFolder) await allowOutput(outputFolder, { ...context, isProject });
   const target = editorWindow(); // the answer may have taken a while
   if (!target) throw new Error('No editor window to run the tool in.');
   return sendCall(target, name, resolvedArgs, source, client);
@@ -170,7 +170,7 @@ const INSTRUCTIONS = [
 /** Tools the main process answers itself (they need Electron APIs the renderer lacks). */
 const SCREENSHOT_PROPS = {
   maxWidth: { type: 'integer', minimum: 200, maximum: 4096, description: 'Largest image width in px (default 1600; element/region shots default to their own size up to 1600).' },
-  workspace: { type: 'string', description: 'Open this page first (id from workspace_list, e.g. EDIT, TRIM, COLOR, SOUND, SET_DESIGN, IMPORT, PROJECT).' },
+  workspace: { type: 'string', description: 'Open this page first (id from workspace_list, e.g. EDIT, TRIM, COLOR, SOUND, IMPORT, PROJECT).' },
   workspaces: { type: 'array', items: { type: 'string' }, description: 'Capture several pages in one call (one image each). The page that was open before is restored afterwards.' },
   target: { type: 'string', description: 'Only this UI element: a data-automation-id (e.g. "pp.program.canvas", "cut-viewer-source") or a CSS selector. studio_ui_elements lists the ids that are on screen.' },
   text: { type: 'string', description: 'Only the smallest visible element whose text contains this (case-insensitive), e.g. a panel title or button label.' },

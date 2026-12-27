@@ -59,7 +59,6 @@ const MODELS = {
     CONTROLNET: "jagilley/controlnet", // ControlNet base
     CONTROLNET_SCRIBBLE: "jagilley/controlnet-scribble", // ControlNet Scribble
     CONTROLNET_NORMAL: "jagilley/controlnet-normal", // ControlNet Normal
-    RODIN_3D: "hyper3d/rodin", // Rodin image-to-3D
     MINIMAX_SPEECH_02_HD: "minimax/speech-02-hd", // Minimax Speech 02 HD
     LYRIA_2: "google/lyria-2", // Google Lyria 2
     RUNWAY_GEN4_TURBO: "runwayml/gen4-image-turbo", // Runway Gen-4 Image Turbo
@@ -468,7 +467,6 @@ const describeReplicateModel = (model: string) => {
 
 const replicateTaskKind = (model: string): TaskKind => {
     const normalized = model.toLowerCase();
-    if (normalized.includes('3d') || normalized.includes('rodin')) return '3d';
     if (normalized.includes('video') || normalized.includes('veo') || normalized.includes('kling') || normalized.includes('wan') || normalized.includes('seedance') || normalized.includes('ltx') || normalized.includes('omni-human') || normalized.includes('rife')) return 'video';
     if (normalized.includes('whisper') || normalized.includes('audio') || normalized.includes('music')) return 'audio';
     return 'image';
@@ -849,56 +847,6 @@ export const generateImageWithControlNetNormal = async (
     image: { base64: string; mimeType: string }
 ): Promise<MediaItem> => {
     return runControlNet(MODELS.CONTROLNET_NORMAL, prompt, image);
-};
-
-export const generateModelWithRodin = async (
-    prompt: string,
-    image?: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const payloads: any[] = [];
-
-    if (image) {
-        const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-        payloads.push({ prompt, image: dataUri });
-        payloads.push({ prompt, input_image: dataUri });
-        payloads.push({ image: dataUri });
-    } else {
-        payloads.push({ prompt });
-        payloads.push({ text: prompt });
-    }
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.RODIN_3D, payload);
-            const modelUrl =
-                (output && typeof output === 'object' && (output as any).model) ||
-                (output && typeof output === 'object' && (output as any).mesh) ||
-                pickBestUrlByExtension(output, ['.glb', '.gltf', '.obj', '.fbx', '.usdz', '.ply']);
-            const rawUrl = modelUrl || pickBestImageUrl(output);
-            const assetUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-            const item: MediaItem = {
-                id: `rodin-${Date.now()}`,
-                name: `rodin_${Date.now()}.glb`,
-                type: 'image',
-                url: assetUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.RODIN_3D,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'asset' as any,
-                note: 'Rodin 3D model',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('Rodin 3D generation failed.');
 };
 
 export const generateImageWithFlux = async (

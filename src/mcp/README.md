@@ -17,9 +17,7 @@ src/mcp/
 Modules exist for: timeline, cut, playback, edit panels, effect controls, fx,
 color and colour AI, photo and photo AI (selection, paint, generative fill,
 Shot-Matcher), image and video generation, live generation, storyboard and
-Burst Frame, review and analysis, avatars, sound and sound media, node graphs, set design and its 3D
-library, set design animation (`setdesign_anim_*`: keyframes, F-curve
-interpolation and handles, easing, playhead and playback), scene map, previs, world, upscale, media, export, workspace and
+Burst Frame, review and analysis, avatars, sound and sound media, node graphs, upscale, media, export, workspace and
 splash. `studio_screenshot` captures any page, several pages, a single UI
 element or a region, so an agent can check its own changes.
 
@@ -31,7 +29,7 @@ outside the project and the folders the user opened asks them first (`createFile
 
 A tool that writes where the agent says must be in `OUTPUT_ARGS` (`electron/agent-file-args.js`): the user is
 asked about that folder, apart from the files the agent may read. A project folder (`project_open`, `project_new`)
-and a single file (`vr_spherical_metadata`) have questions of their own: a yes to one is not a yes to another.
+has a question of its own: a yes to one is not a yes to the other.
 
 ## Writing a module
 

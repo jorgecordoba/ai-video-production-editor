@@ -1,4 +1,3 @@
-import type { PrevisState } from '../previs/types.ts';
 import { newerProjectVersion, SUPPORTED_PROJECT_VERSION } from '../utils/projectVersion.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
@@ -34,9 +33,6 @@ import type {
   RunwayPendingTask,
   DesignCanvasState,
   NodeGraphState,
-  SetDesignState,
-  WorldGenerationState,
-  SceneMapState,
   SceneWallState,
 } from '../types';
 import { readSceneRecords } from '../utils/sceneIdentity.ts';
@@ -77,11 +73,7 @@ type ProjectSnapshot = {
   videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
-  setDesign?: SetDesignState | null;
-  sceneMap?: SceneMapState | null;
-  previs?: PrevisState | null;
   sceneWall?: SceneWallState | null;
-  worldGen?: WorldGenerationState | null;
 };
 
 type ProjectAsset = {
@@ -193,18 +185,14 @@ type ProjectFile = {
   videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
-  setDesign?: SetDesignState | null;
-  sceneMap?: SceneMapState | null;
-  previs?: PrevisState | null;
   sceneWall?: SceneWallState | null;
-  worldGen?: WorldGenerationState | null;
 };
 
 /** Every field a save writes. The others of a project.json are kept as they are (#95): a part of the app that is removed takes its field out of here and out of ProjectFile. */
 const PROJECT_FIELDS = Object.keys({
   version: true, name: true, savedAt: true, storyBible: true, collaboration: true, sync: true, references: true, avatars: true, mediaItems: true,
   timelineClips: true, timelineTracks: true, sequenceMarkers: true, moduleExtras: true, waveformCache: true, projectHub: true, reviewData: true, namingTemplates: true,
-  usageLedger: true, costSettings: true, videoRunwayPendingTasks: true, nodeGraph: true, designCanvas: true, setDesign: true, sceneMap: true, previs: true, sceneWall: true, worldGen: true,
+  usageLedger: true, costSettings: true, videoRunwayPendingTasks: true, nodeGraph: true, designCanvas: true, sceneWall: true,
 } satisfies Record<keyof ProjectFile, true>);
 const PROJECT_HUB_FIELDS = Object.keys({ shotPrompts: true, lastShotNumber: true } satisfies Record<keyof ProjectHubRecord, true>);
 
@@ -237,11 +225,7 @@ type ProjectLoadResult = {
   videoRunwayPendingTasks?: RunwayPendingTask[];
   nodeGraph?: NodeGraphState;
   designCanvas?: DesignCanvasState | null;
-  setDesign?: SetDesignState | null;
-  sceneMap?: SceneMapState | null;
-  previs?: PrevisState | null;
   sceneWall?: SceneWallState | null;
-  worldGen?: WorldGenerationState | null;
 };
 
 type CollectProjectMediaInput = {
@@ -2033,21 +2017,22 @@ export const saveProjectToFolder = async (
     videoRunwayPendingTasks: snapshot.videoRunwayPendingTasks?.length ? snapshot.videoRunwayPendingTasks : undefined,
     nodeGraph: snapshot.nodeGraph,
     designCanvas: snapshot.designCanvas,
-    // Its models are read by path again when the folder has moved.
-    setDesign: snapshot.setDesign && { ...snapshot.setDesign, assets: listOf(snapshot.setDesign.assets).map((asset) => ({ ...asset, url: (typeof asset.url === 'string' && (projectRelativePath(asset.url, takeFolderUrl) ?? projectRelativePath(asset.url, openFolderUrl))) || asset.url })) },
-    sceneMap: snapshot.sceneMap,
-    previs: snapshot.previs,
     sceneWall: snapshot.sceneWall,
-    worldGen: snapshot.worldGen,
   };
 
-  // Save As: files that only a removed part of the app, an unknown field or Set Design names go to the copy too (#95).
+  // Save As: files that only a removed part of the app, or an unknown field, names go to the copy too (#95).
   if (openFolderUrl && openFolderUrl !== takeFolderUrl && api.statProjectPath) {
     const named = new Set<string>();
-    const visit = (value: unknown): void => {
-      if (typeof value === 'string') { if (/^media\//.test(value) && isProjectRelativePath(value) && !/\.json[. ]*$/i.test(value)) named.add(value); } else if (value && typeof value === 'object') Object.values(value).forEach(visit);
+    // A list, not a recursion: such a field can be nested as deep as its file says.
+    const visit = (all: unknown[]): void => {
+      while (all.length) {
+        const value = all.pop();
+        // One file, however its path is written ("media/./a", "media//a"): each is read into memory.
+        if (typeof value === 'string') { if (/^media\//.test(value) && isProjectRelativePath(value) && !/\.json[. ]*$/i.test(value)) named.add(value.split('/').filter((part) => part && part !== '.').join('/')); } else if (value && typeof value === 'object') for (const child of Object.values(value)) all.push(child);
+      }
     };
-    visit([snapshot.keptFields, projectFile.setDesign]);
+    // Of a location, the 3D world and blockout of older versions (#106).
+    visit([snapshot.keptFields, references.map((ref) => [ref.worldMeshUrl, ref.worldPanoramaUrl, ref.worldThumbnailUrl, ref.blockoutMeshUrl])]);
     for (const { relativePath } of assets) named.delete(relativePath);
     for (const relativePath of named) {
       const url = `${openFolderUrl.replace(/\/+$/, '')}/${relativePath.split('/').map(encodeURIComponent).join('/')}`;
@@ -2380,21 +2365,6 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     }
     : project.reviewData;
 
-  const setDesign = project.setDesign
-    ? {
-      ...project.setDesign,
-      assets: listOf(project.setDesign.assets).map((asset) => {
-        const mediaMatch = asset.mediaId ? mediaById.get(asset.mediaId) : null;
-        if (mediaMatch?.url) {
-          return { ...asset, url: mediaMatch.url };
-        }
-        if (!asset.url) return asset;
-        if (/^https?:|^data:|^file:/.test(asset.url)) return asset;
-        return { ...asset, url: resolveAssetUrl(asset.url) ?? '' };
-      }),
-    }
-    : project.setDesign;
-
   const designCanvas = project.designCanvas
     ? {
       ...project.designCanvas,
@@ -2470,11 +2440,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     reviewData,
     namingTemplates: project.namingTemplates,
     designCanvas,
-    setDesign,
-    sceneMap: project.sceneMap,
-    previs: project.previs,
     sceneWall: project.sceneWall,
-    worldGen: project.worldGen,
     /** Files a save would copy that are outside the project folder: the user decides (#78). */
     outsideFiles: [] as string[],
     /** With `ask`: from now on this is the open project, and saves leave its outside files where they are. */

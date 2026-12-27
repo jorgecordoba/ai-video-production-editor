@@ -28,6 +28,7 @@ test('downloads start at a model hub over https', () => {
   assert.equal(isAllowedDownloadUrl('https://huggingface.co/Comfy-Org/Qwen-Image-2.1/resolve/main/vae/qwen_image_2.1_vae_bf16.safetensors'), true);
   assert.equal(isAllowedDownloadUrl('https://cdn-lfs.hf.co/x'), true);
   assert.equal(isAllowedDownloadUrl('http://huggingface.co/x'), false);
+  assert.equal(isAllowedDownloadUrl('https://me:pw@huggingface.co/x'), false);
   assert.equal(isAllowedDownloadUrl('https://evil-huggingface.co/x'), false);
   assert.equal(isAllowedDownloadUrl('https://example.com/model.safetensors'), false);
 });
@@ -59,4 +60,14 @@ test('total size comes from Content-Range when resuming', () => {
   assert.equal(totalFromHeaders({ 'content-range': 'bytes 100-999/1000', 'content-length': '900' }, 100), 1000);
   assert.equal(totalFromHeaders({ 'content-length': '500' }, 0), 500);
   assert.equal(totalFromHeaders({}, 0), 0);
+});
+
+test('a download address is public https (#20)', () => {
+  const { checkUrl } = require('./local-ai-utils');
+  for (const url of ['https://huggingface.co/a', 'https://fc-assets.example.com/a']) assert.equal(checkUrl(url).href, url);
+  for (const url of ['http://huggingface.co/a', 'file:///etc/passwd', 'https://user:pw@example.com/x', 'x']) assert.throws(() => checkUrl(url), undefined, url);
+  // A private IPv4 written as IPv6, carrier addresses, names of the local network.
+  for (const url of ['https://localhost/x', 'https://127.0.0.1/x', 'https://192.168.1.2/x', 'https://10.0.0.1/x', 'https://[::1]/x', 'https://[::ffff:127.0.0.1]/a', 'https://[::]/a', 'https://100.64.0.1/a', 'https://localhost./a', 'https://printer.local./a', 'https://metadata/a', 'https://[fe90::1]/a', 'https://[fd00::1]/a']) {
+    assert.throws(() => checkUrl(url), /private/, url);
+  }
 });

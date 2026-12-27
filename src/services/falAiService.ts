@@ -71,10 +71,6 @@ const MODELS = {
     FLUX_3_T2V: 'blackforestlabs/flux-3/text-to-video',
     FLUX_3_I2V: 'blackforestlabs/flux-3/image-to-video',
     IDEOGRAM_V4_T2I: 'ideogram/v4',
-    HUNYUAN3D_V3_IMAGE_TO_3D: 'fal-ai/hunyuan3d-v3/image-to-3d',
-    TRELLIS_2_IMAGE_TO_3D: 'fal-ai/trellis-2',
-    RODIN_V25_IMAGE_TO_3D: 'fal-ai/hyper3d/rodin/v2.5',
-    MESHY_V75_IMAGE_TO_3D: 'meshy/v7.5/image-to-3d',
 };
 
 export const FAL_MODEL_IDS = MODELS;
@@ -194,7 +190,6 @@ const collectFalVideoUrls = (payload: any): string[] => {
 
 const inferFalKind = (model: string): 'video' | 'edit' | 'image' => {
     const normalized = (model || '').toLowerCase();
-    if (normalized === MODELS.MESHY_V75_IMAGE_TO_3D) return 'edit';
     if (
         normalized.includes('video')
         || normalized.includes('kling')
@@ -225,7 +220,6 @@ const describeFalModel = (model: string) => {
 
 const falTaskKind = (model: string): TaskKind => {
     const normalized = model.toLowerCase();
-    if (normalized.includes('3d') || normalized.includes('trellis') || normalized.includes('rodin')) return '3d';
     const kind = inferFalKind(model);
     if (kind === 'video' && !/video-to-audio/.test(normalized)) return 'video';
     if (/sam-audio|mirelo|sfx|video-to-audio|text-to-audio|music|speech|tts/.test(normalized)) return 'audio';
@@ -235,7 +229,6 @@ const falTaskKind = (model: string): TaskKind => {
 const falEstimateMs = (model: string) => {
     const kind = falTaskKind(model);
     if (kind === 'video') return 150_000;
-    if (kind === '3d') return 120_000;
     return 25_000;
 };
 
@@ -2700,148 +2693,6 @@ export const editImageWithFalFlux3Klein = async (
     if (typeof opts?.seed === 'number') input.seed = opts.seed;
     const output = await runFalQueue(MODELS.FLUX_3_KLEIN_EDIT, input, { pollIntervalMs: 2000, maxChecks: 90 });
     return finalizeFalImages(output, MODELS.FLUX_3_KLEIN_EDIT, prompt, 'FLUX.3 Klein edit', 'fal-flux-3-klein-edit');
-};
-
-// ---------------------------------------------------------------------------
-// Image-to-3D (blockouts)
-// ---------------------------------------------------------------------------
-
-export type FalImageTo3dEngine = 'hunyuan3d-v3' | 'trellis-2' | 'rodin-v2.5' | 'meshy-v7.5';
-
-export type FalImageTo3dResult = MediaItem & {
-    meshUrl: string;
-    thumbnailUrl?: string;
-    engine: FalImageTo3dEngine;
-    format: 'glb';
-};
-
-const pickFalMeshUrl = (output: any): { meshUrl: string | null; thumbnailUrl?: string } => {
-    if (!output || typeof output !== 'object') return { meshUrl: null };
-    const candidates = [
-        output.model_glb?.url,
-        output.model_urls?.glb?.url,
-        output.model_mesh?.url,
-        Array.isArray(output.model_meshes) ? output.model_meshes[0]?.url : undefined,
-    ].filter((value): value is string => typeof value === 'string' && value.length > 0);
-    return {
-        meshUrl: candidates[0] || null,
-        thumbnailUrl: typeof output.thumbnail?.url === 'string' ? output.thumbnail.url : undefined,
-    };
-};
-
-const finalizeFalMesh = (output: any, engine: FalImageTo3dEngine, model: string, label: string, name: string): FalImageTo3dResult => {
-    const { meshUrl, thumbnailUrl } = pickFalMeshUrl(output);
-    if (!meshUrl) {
-        throw new Error(`FAL ${label} returned no mesh.`);
-    }
-    recordUsage({
-        provider: 'fal',
-        model,
-        kind: 'edit',
-        units: 1,
-        unitLabel: 'request',
-        note: `FAL ${label}`,
-    });
-    return {
-        id: `fal-3d-${engine}-${Date.now()}`,
-        name: `${name.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40) || 'blockout'}.glb`,
-        type: 'image',
-        url: meshUrl,
-        source: 'generated',
-        generatedBy: label,
-        meshUrl,
-        thumbnailUrl,
-        engine,
-        format: 'glb',
-    };
-};
-
-export const generate3dWithFalHunyuan3dV3 = async (
-    image: { base64: string; mimeType: string },
-    opts?: {
-        name?: string;
-        lowPoly?: boolean;
-        geometryOnly?: boolean;
-        faceCount?: number;
-        enablePbr?: boolean;
-        backImage?: { base64: string; mimeType: string };
-        leftImage?: { base64: string; mimeType: string };
-        rightImage?: { base64: string; mimeType: string };
-    }
-): Promise<FalImageTo3dResult> => {
-    const input: Record<string, any> = {
-        input_image_url: toDataUri(image),
-        generate_type: opts?.geometryOnly ? 'Geometry' : opts?.lowPoly ? 'LowPoly' : 'Normal',
-        polygon_type: 'triangle',
-        enable_pbr: opts?.enablePbr ?? !opts?.lowPoly,
-    };
-    if (typeof opts?.faceCount === 'number') {
-        input.face_count = Math.min(1500000, Math.max(40000, Math.round(opts.faceCount)));
-    }
-    if (opts?.backImage) input.back_image_url = toDataUri(opts.backImage);
-    if (opts?.leftImage) input.left_image_url = toDataUri(opts.leftImage);
-    if (opts?.rightImage) input.right_image_url = toDataUri(opts.rightImage);
-    const output = await runFalQueue(MODELS.HUNYUAN3D_V3_IMAGE_TO_3D, input, { pollIntervalMs: 4000, maxChecks: 240 });
-    return finalizeFalMesh(output, 'hunyuan3d-v3', MODELS.HUNYUAN3D_V3_IMAGE_TO_3D, 'Hunyuan3D v3 image-to-3D', opts?.name || 'hunyuan3d_blockout');
-};
-
-export const generate3dWithFalTrellis2 = async (
-    image: { base64: string; mimeType: string },
-    opts?: { name?: string; resolution?: 512 | 1024 | 1536; textureSize?: 1024 | 2048 | 4096; decimationTarget?: number; seed?: number }
-): Promise<FalImageTo3dResult> => {
-    const input: Record<string, any> = {
-        image_url: toDataUri(image),
-        resolution: opts?.resolution || 1024,
-        texture_size: opts?.textureSize || 2048,
-    };
-    if (typeof opts?.decimationTarget === 'number') input.decimation_target = Math.max(5000, Math.round(opts.decimationTarget));
-    if (typeof opts?.seed === 'number') input.seed = opts.seed;
-    const output = await runFalQueue(MODELS.TRELLIS_2_IMAGE_TO_3D, input, { pollIntervalMs: 4000, maxChecks: 240 });
-    return finalizeFalMesh(output, 'trellis-2', MODELS.TRELLIS_2_IMAGE_TO_3D, 'Trellis 2 image-to-3D', opts?.name || 'trellis2_blockout');
-};
-
-export const generate3dWithFalRodinV25 = async (
-    images: Array<{ base64: string; mimeType: string }>,
-    opts?: {
-        name?: string;
-        prompt?: string;
-        tier?: 'Gen-2.5-Low' | 'Gen-2.5-Medium' | 'Gen-2.5-High';
-        material?: 'PBR' | 'Shaded' | 'All' | 'None';
-        seed?: number;
-    }
-): Promise<FalImageTo3dResult> => {
-    const refs = images.slice(0, 5);
-    if (refs.length === 0) {
-        throw new Error('Rodin 2.5 needs at least one reference image.');
-    }
-    const input: Record<string, any> = {
-        prompt: opts?.prompt || '',
-        image_urls: refs.map((image) => toDataUri(image)),
-        tier: opts?.tier || 'Gen-2.5-Medium',
-        geometry_file_format: 'glb',
-        material: opts?.material || 'PBR',
-        quality_mesh_option: 'Auto',
-    };
-    if (typeof opts?.seed === 'number') input.seed = opts.seed;
-    const output = await runFalQueue(MODELS.RODIN_V25_IMAGE_TO_3D, input, { pollIntervalMs: 5000, maxChecks: 240 });
-    return finalizeFalMesh(output, 'rodin-v2.5', MODELS.RODIN_V25_IMAGE_TO_3D, 'Rodin 2.5 image-to-3D', opts?.name || 'rodin_blockout');
-};
-
-export const generate3dWithFalMeshyV75 = async (
-    image: { base64: string; mimeType: string },
-    opts?: { name?: string }
-): Promise<FalImageTo3dResult> => {
-    const model = MODELS.MESHY_V75_IMAGE_TO_3D;
-    const output = await runFalQueue(model, {
-        image_url: toDataUri(image),
-        should_texture: true,
-        texture_resolution: '2k',
-        // Without a remesh, Meshy 7.5 returns its full high-poly mesh, which is heavy for a set.
-        should_remesh: true,
-        target_polycount: 30000,
-        target_formats: ['glb'],
-    }, { pollIntervalMs: 5000, maxChecks: 240 });
-    return finalizeFalMesh(output, 'meshy-v7.5', model, 'Meshy 7.5 image-to-3D', opts?.name || 'meshy_blockout');
 };
 
 /* ─── GPT Image 2.5 / 2.6 (Flare / Sunburst) ─── */

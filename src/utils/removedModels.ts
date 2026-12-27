@@ -25,6 +25,8 @@ const REMOVED: RemovedModel[] = [
   { label: 'DPT depth', host: 'replicate', by: 'Replicate', instead: 'Depth Anything V2', ids: ['dpt', 'isl-org/dpt'] },
   { label: 'MiDaS depth', host: 'replicate', by: 'Replicate', instead: 'Depth Anything V2', ids: ['midas', 'intel-isl/midas'] },
   { label: 'RestoreFormer', host: 'replicate', by: 'Replicate', instead: 'GFPGAN', ids: ['restoreformer', 'sczhou/restoreformer'] },
+  // Taken out of the app with the 3D pages (#106); an old node graph can still name it.
+  { label: 'Rodin 3D', host: 'replicate', by: 'This version of the app', instead: 'an image model', ids: ['Rodin 3D', 'hyper3d/rodin'] },
   { label: 'GPT-5 Nano', host: 'replicate', by: 'Replicate', instead: 'Gemini 3 Pro (Replicate)', ids: ['gpt-5-nano', 'openai/gpt-5-nano'] },
 ];
 

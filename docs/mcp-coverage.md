@@ -25,7 +25,7 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Seite öffnen | ✅ | ✅ | `navigateWorkspace` (alt), `workspace_open` (prüft Modus und Rolle, nennt den Grund) |
 | Seitenliste mit Gruppen, Verfügbarkeit und Tool-Präfixen | ✗ | ✅ | `workspace_list` |
 | Tool-Index mit Kosten- und Lösch-Kennzeichen | ✗ | ✅ | `workspace_list_tools` |
-| Oberflächen-Modus (Simple/Standard/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (Nodes, World, Avatar usw. brauchen Standard oder Pro) |
+| Oberflächen-Modus (Simple/Standard/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (Nodes, Avatar usw. brauchen Standard oder Pro) |
 
 ## Create
 
@@ -92,16 +92,6 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Run graph **$** | ✗ | ✅ | `nodes_run` |
 | Pan/Zoom, MiniMap | – | ◐ | reine Ansicht; der Viewport wird mit dem Graph gespeichert |
 
-### World (WORLD_GEN): `world_`
-
-| Funktion | Vorher | Nachher | Tool |
-|---|---|---|---|
-| Welt-Historie, Modelle | ✗ | ✅ | `world_list`, `world_get` |
-| Generate World (Text, Bild inkl. 360°, Video) **$** | ◐ (`studioAgentBuildEnvironment3d`, nur Project-Hub-Weg) | ✅ | `world_generate` |
-| Assets speichern (Mesh, Panorama, Thumbnail, Splats; „Save All“) | ✗ | ✅ | `world_save_assets` |
-| Mesh an Set Design | ✗ | ✅ | `world_send_mesh_to_set_design` |
-| Viewer öffnen | ✗ | ◐ | `world_get` liefert `viewUrl` |
-
 ### Avatar (AVATAR): `avatar_`
 
 | Funktion | Vorher | Nachher | Tool |
@@ -117,8 +107,6 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Seite | Modul / Präfix | Session | Stand |
 |---|---|---|---|
 | Import (IMPORT) | `media_` (12 Tools) | Editor, Paket M | ✅ Modul vorhanden |
-| Set Design (SET_DESIGN) | `setdesign_` (6 Tools + Commands) | Blender | ◐ siehe Lückenliste H |
-| Scene Map (SCENE_MAP) | `scene_map_` (23 Tools) | Shot Designer | ✅ Modul vorhanden |
 | Sound (SOUND) | `sound_` (5 Tools + Commands) | Sound | ◐ siehe Lückenliste G |
 
 ## Edit (andere Sessions)
@@ -207,22 +195,18 @@ Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands 
 | F Export | Austauschdateien als Text bzw. in `exports/` | ◐ (nur Browser-Download) | ✅ | `export_ai_interchange` |
 | F Export | Ordner öffnen, Job zurücksetzen, „Exportieren“, DaVinci-Ansicht, Preflight, Vorschau-Position | ✗ | ✅ | `export_ai_open_folder/_queue_retry/_export_now/_davinci_view/_preflight/_preview_seek` |
 
-### G Sound und H Set Design (Prüfung, gemeldet an die Editor-Session)
+### G Sound (Prüfung, gemeldet an die Editor-Session)
 
 - **G Sound:** 61 Tools decken Mixer, Busse, Clips, Edit, Automation, ADR und Studio ab. **Es fehlen:** Voice-, Music- und SFX-Generierung, Demucs-Stems, Mastering-Pipeline, Library-Tab und Spur sperren.
-- **H Set Design:** 24 Tools und 26 Commands decken Objekte, Licht, Kamera-Objekte, Ansicht und Capture→Shot ab. **Es fehlen:**
-  - Kamerapfad und Keyframes, Kamera aus Shot
-  - KI-Blockout, World Labs im Set Design, Sketchfab, AI-Director-Copilot
-  - HDRI, Render- und Material-Packs, Blender-Skript, Library-Liste
 - Vorschlag: Die beiden Sessions schließen diese Lücken selbst. Andernfalls übernehme ich sie nach dem gleichen Muster.
 
 ## Zählung
 
-Gezählt sind die Zeilen der Tabellen oben (Navigation, Images, Video, Design, Nodes, World, Avatar, Analysis, Director, Requests). Eine Zeile fasst zusammengehörige Bedienelemente zusammen, zum Beispiel alle ComfyUI-Presets.
+Gezählt sind die Zeilen der Tabellen oben (Navigation, Images, Video, Design, Nodes, Avatar, Analysis, Director, Requests). Eine Zeile fasst zusammengehörige Bedienelemente zusammen, zum Beispiel alle ComfyUI-Presets.
 
 | | Vorher (main c29dd0e) | Nachher |
 |---|---|---|
-| Funktionsgruppen in Images, Video, Design, Nodes, World, Avatar, Analysis, Director, Requests, Navigation | 76 | 76 |
+| Funktionsgruppen in Images, Video, Design, Nodes, Avatar, Analysis, Director, Requests, Navigation | 76 | 76 |
 | ✅ voll per MCP | 1 (Seite öffnen) | 71 |
 | ◐ teilweise | 3 (World, Deep-Analyse, Zielgruppe nur über Umwege) | 5 (nur Ansicht: Download, Pan/Zoom, Lightbox/Filter, Szene anspringen, Viewer) |
 | ✗ fehlt | 68 | 0 |

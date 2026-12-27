@@ -148,7 +148,6 @@ test('a hole in an unknown list, and a name the app uses for itself, stay as the
 
 test('damaged change requests open as text and stay in the project (#90)', async () => {
   put('/old', (project) => { project.reviewData.changeRequests = [null, 'x', { id: 'a', type: 'environment', targetName: { a: 1 }, note: 5, kept: 1 }, { id: 'b', type: 7, targetName: 12, action: null }, { type: 'environment', targetName: ' The Lighthouse ', action: 'redo', note: '' }]; });
-  saved['/old'].setDesign.assets = { not: 'a list' };
   saved['/old'].reviewData.shotTasks = [{ id: 't', shotNumber: { a: 1 }, status: {} }];
   const { reviewData, shotPrompts } = await openAndSave('/old');
   assert.deepEqual(reviewData.shotTasks, [{ id: 't', shotNumber: 0, status: '' }] as never);
@@ -158,12 +157,22 @@ test('damaged change requests open as text and stay in the project (#90)', async
   for (const request of reviewData.changeRequests!) assert.ok(Array.isArray(getAffectedShotNumbers(request, shotPrompts)));
 });
 
+test('Save As reads a file once however its path is written, and a very deep field does not stop it', async () => {
+  let deep: Json = { url: 'media/retired/deep.png' };
+  for (let level = 0; level < 2000; level += 1) deep = { deep };
+  put('/old', (project) => { project.retiredArea = { deep, pictures: ['media/./retired/a.png', 'media//retired/a.png', 'media/././retired/a.png'] }; });
+  for (const name of ['a', 'deep']) disk.set(`/old/media/retired/${name}.png`, new Uint8Array([1, 2]));
+  await openAndSave('/old', '/copy');
+  assert.deepEqual(written.filter((name) => name.includes('retired')).sort(), ['media/retired/a.png', 'media/retired/deep.png']);
+});
+
 test('Save As also copies the files that only a removed part of the app names', async () => {
   put('/old', (project) => { project.retiredArea = { pictures: ['media/retired/a b.png', '../outside.png', 'media/x.json', 'media/images/still.png'] }; });
   disk.set('/old/media/retired/a b.png', new Uint8Array([1, 2]));
   await openAndSave('/old', '/copy');
   assert.equal(saved['/copy'].setDesign.assets[0].url, 'media/models/lamp.glb');
   assert.deepEqual(disk.get('/copy/media/models/lamp.glb'), disk.get('/old/media/models/lamp.glb'));
+  assert.ok(disk.get('/copy/media/models/blockout.glb'), 'the blockout only a location names (#106)');
   assert.deepEqual(disk.get('/copy/media/retired/a b.png'), new Uint8Array([1, 2]));
   assert.deepEqual([...disk.keys()].filter((name) => /outside|x\.json/.test(name)), []);
   written = [];

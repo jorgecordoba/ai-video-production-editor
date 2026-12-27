@@ -157,6 +157,8 @@ const legacy = () => {
   project.projectHub.futureHubField = 'kept';
   project.projectHub.lastShotNumber = undefined; // as older projects: the number has to be worked out
   project.references[0].futureReferenceField = 7;
+  // A 3D world and a blockout of the pages removed in #106.
+  Object.assign(project.references[0], { worldProvider: 'worldlabs', worldModelId: 'marble-1.1', worldId: 'w1', worldMeshUrl: 'media/models/lamp.glb', worldGeneratedAt: SAVED_AT, blockoutMeshUrl: 'media/models/blockout.glb', blockoutEngine: 'Rodin 2.5', blockoutGeneratedAt: SAVED_AT });
   project.storyBible.futureBibleField = 'kept';
   project.storyBible.sceneMap = { items: [{ id: 's1', type: 'camera', x: 1, y: 2, storyboardShot: 9 }] };
   project.reviewData = {
@@ -180,6 +182,7 @@ const legacy = () => {
   });
   files['media/images/avatars/host.png'] = png(2002);
   files['media/models/lamp.glb'] = Buffer.from('glTF made up');
+  files['media/models/blockout.glb'] = Buffer.from('glTF made up too');
   return { files, project };
 };
 

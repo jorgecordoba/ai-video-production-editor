@@ -11,7 +11,7 @@ This guide explains where and how to configure your API keys, how supported prov
 ### In the application settings
 1. Open the application (Desktop or Web).
 2. Go to **Settings → AI providers** in the sidebar.
-3. Paste your credentials into the corresponding provider fields (Gemini, FAL, Replicate, xAI, ElevenLabs, Runway, LTX, World Labs, Sonauto, Sonilo, MachGen, Higgsfield, Brave Search, Unsplash).
+3. Paste your credentials into the corresponding provider fields (Gemini, FAL, Replicate, xAI, ElevenLabs, Runway, LTX, Sonauto, Sonilo, MachGen, Higgsfield, Brave Search, Unsplash).
 4. Click **Save**.
 
 > **Where keys are stored:** Keys entered locally in the UI are stored exclusively in your browser/webview `localStorage` on your local device. When using direct BYOK keys, requests communicate directly with each provider without passing through any intermediary server.
@@ -31,7 +31,6 @@ For a comprehensive matrix of supported models and features, see [`docs/model-pr
 | **ElevenLabs** | [elevenlabs.io Settings](https://elevenlabs.io/app/settings/api-keys) | Voiceover (text to speech with your custom voice list). |
 | **Runway** | [Runway Developer Portal](https://dev.runwayml.com) | Ruby: SDR video to true HDR (Post). |
 | **LTX** | [LTX Console](https://console.ltx.video) | Color Science upscale to ACES HDR EXR. |
-| **World Labs** | [World Labs Platform](https://platform.worldlabs.ai/) | Spatial and 3D world representations. |
 | **Sonauto & Sonilo** | Provider consoles | Background music and soundtrack generation. |
 | **MachGen** | [machgen.ai](https://www.machgen.ai) | Fast open-weights video and image models (MiniMax H3 Turbo, LTX Pro, Wan). Key format: `MGA_<key_id>:<secret>`. |
 | **Higgsfield** | [console.higgsfield.ai](https://console.higgsfield.ai) | Soul Cinema, DoP, and secondary host for shared video vendor models. Key format: `KEY_ID:KEY_SECRET`. |

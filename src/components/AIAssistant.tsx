@@ -62,7 +62,6 @@ const API_SETUP_GUIDE = [
   'FAL: https://fal.ai/dashboard/api-keys',
   'xAI: https://console.x.ai/',
   'ElevenLabs: https://elevenlabs.io/app/settings/api-keys',
-  'World Labs: https://platform.worldlabs.ai/',
   'Sonauto: https://sonauto.ai/developers',
 ].join('\n');
 

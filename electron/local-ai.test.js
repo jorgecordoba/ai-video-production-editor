@@ -49,3 +49,21 @@ test('the bridge asks only about addresses it could reach', async (t) => {
   assert.match((await handlers['localAi:request']({ url: 'https://example.com/' })).error, /Only local/);
   assert.deepEqual(asked, ['http://192.168.1.20:11434/api/tags']);
 });
+
+test('a redirect to an address that is not one, or a private one, ends the download', async (t) => {
+  const { home, handlers } = setup(t);
+  let location;
+  t.mock.method(https, 'get', (_url, _options, done) => {
+    setImmediate(done, { statusCode: 302, headers: { location }, resume: () => {} });
+    return { on: () => {} };
+  });
+  const uncaught = t.mock.fn();
+  process.on('uncaughtException', uncaught); t.after(() => process.off('uncaughtException', uncaught));
+  for (location of ['https://[', 'https://127.0.0.1/a.safetensors']) {
+    const run = handlers['localModels:download']({ id: 'm', url: 'https://github.com/x/y/raw/main/a.safetensors', root: home, relativePath: 'a.safetensors' });
+    const result = await Promise.race([run, new Promise((resolve) => { setTimeout(resolve, 2000, 'still waiting'); })]);
+    assert.equal(result.ok, false, `${location}: ${JSON.stringify(result)}`);
+    assert.ok(!result.alreadyRunning, location);
+  }
+  assert.equal(uncaught.mock.callCount(), 0);
+});

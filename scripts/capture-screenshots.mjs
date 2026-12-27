@@ -111,8 +111,6 @@ await go('moodboard');
 const moodInput = page.locator('input[type="file"][multiple]').first();
 if (await moodInput.count()) {
   const samples = [
-    'public/assets/features/set_design_v2.png',
-    'public/assets/features/scene_map_v2.png',
     'public/assets/features/concept_casting.png',
     'public/assets/features/avatar_studio_v2.png',
     'public/assets/features/sound_design_v2.png',
@@ -128,41 +126,6 @@ if (await moodInput.count()) {
   await sleep(600);
 }
 await shoot('studio-moodboard');
-}
-
-// 3. Set design (3D)
-if (wants('set_design')) {
-await go('set_design');
-await sleep(2500);
-await shoot('studio-set-design');
-}
-
-// 4. Scene map: seed a small set in 2D, then show the 3D blockout
-if (wants('scene_map')) {
-  await go('scene_map');
-  const seeds = [
-    ['environment', 260, 200], ['environment', 720, 180], ['character', 480, 360], ['character', 560, 420],
-    ['camera', 380, 560], ['light', 660, 300], ['light', 240, 420], ['prop', 620, 520], ['area', 420, 240],
-  ];
-  for (const [type, x, y] of seeds) {
-    await page.evaluate(([kind, px, py]) => {
-      const canvas = document.querySelector('.scene-canvas');
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      const dt = new DataTransfer();
-      dt.setData('application/json', JSON.stringify({ type: kind }));
-      const event = new DragEvent('drop', { bubbles: true, cancelable: true, clientX: rect.left + px, clientY: rect.top + py, dataTransfer: dt });
-      canvas.dispatchEvent(event);
-    }, [type, x, y]);
-    await sleep(120);
-  }
-  await sleep(400);
-  const threeD = page.locator('button', { hasText: '3D blockout' }).first();
-  if (await threeD.count()) {
-    await threeD.click();
-    await sleep(2200);
-  }
-  await shoot('studio-scene-map-3d');
 }
 
 // 5. Image + video generation

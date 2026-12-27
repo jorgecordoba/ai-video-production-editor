@@ -1,29 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-test('built-in packs expose downloadable Poly Haven HDRIs and generic preset items', async () => {
-  const assetPacks = await import('./assetPacks.ts').catch(() => null);
-
-  assert.ok(assetPacks, 'asset pack module should exist');
-  assert.ok(Array.isArray(assetPacks.BUILTIN_ASSET_PACKS), 'built-in packs should be exported');
-
-  const hdriItems = assetPacks.getAssetPackItemsByType(assetPacks.BUILTIN_ASSET_PACKS, 'hdri');
-  assert.equal(hdriItems.length >= 4, true);
-  assert.equal(hdriItems.every((item) => item.license === 'CC0'), true);
-  assert.equal(hdriItems.every((item) => item.provider === 'polyhaven'), true);
-  assert.equal(hdriItems.every((item) => /\.hdr$/i.test(item.url || '')), true);
-
-  const defaultHdris = assetPacks.getDefaultHdriAssets();
-  assert.deepEqual(defaultHdris.map((item) => item.id), hdriItems.map((item) => item.id));
-
-  const presetItems = assetPacks.getAssetPackItemsByType(assetPacks.BUILTIN_ASSET_PACKS, 'render-preset');
-  assert.equal(presetItems.length > 0, true);
-
-  const manifest = assetPacks.buildAssetPackManifest(assetPacks.BUILTIN_ASSET_PACKS[0]);
-  assert.equal(manifest.sourceUrl.includes('polyhaven.com'), true);
-  assert.equal(manifest.items.length, hdriItems.length);
-});
-
 test('built-in packs expose typed stock presets and pack counts', async () => {
   const assetPacks = await import('./assetPacks.ts').catch(() => null);
 
@@ -35,8 +12,7 @@ test('built-in packs expose typed stock presets and pack counts', async () => {
   assert.equal(stockPresetItems.every((item) => Boolean(item.stockPreset?.query)), true);
 
   const counts = assetPacks.getAssetPackTypeCounts(assetPacks.BUILTIN_ASSET_PACKS[0]);
-  assert.equal(counts.hdri >= 4, true);
-  assert.equal(counts.model ?? 0, 0);
+  assert.deepEqual(counts, { 'stock-preset': stockPresetItems.length }, 'nothing the Library can only show: no HDRIs, models or render presets (#106)');
 
   const presetManifest = assetPacks.buildAssetPackManifest(
     assetPacks.BUILTIN_ASSET_PACKS.find((pack) => pack.id === 'unsplash-stock-presets')

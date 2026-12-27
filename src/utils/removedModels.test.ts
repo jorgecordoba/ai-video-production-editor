@@ -74,3 +74,9 @@ test('agents are not offered removed models, and the new rates do not hide behin
   assert.match(app, /id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations\/rife-video-interpolation'/);
   assert.match(app, /id: 'replicate-demucs-stems', provider: 'replicate', model: 'ryan5453\/demucs'/);
 });
+
+test('an old node graph with Rodin 3D says that it is gone (#106)', () => {
+  assert.match(removedReason('Rodin 3D') || '', /^This version of the app removed Rodin 3D\. Use an image model instead/);
+  assert.deepEqual(offeredNames(['Flux', 'Rodin 3D']), ['Flux']);
+  assert.deepEqual(offeredNames(['Flux', 'Rodin 3D'], 'Rodin 3D'), ['Flux', 'Rodin 3D']);
+});

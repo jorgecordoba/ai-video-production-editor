@@ -15,7 +15,7 @@ import SplashSettingsSection from '../splash/SplashSettingsSection';
 import ModelTogglesSettingsSection from './ModelTogglesSettingsSection';
 import { useModelTogglesVersion } from './useModelTogglesVersion';
 import { loadModelToggles } from '../services/modelToggles';
-import Library3dSettingsSection from '../setdesign/libraries/Library3dSettingsSection';
+import { removeRetiredKeys, savedRetiredKeys } from '../utils/retiredKeys';
 import { MACHGEN_API_KEY_STORAGE_KEY } from '../services/machgenService';
 import { SANDAI_API_KEY_STORAGE_KEY, WAVESPEED_API_KEY_STORAGE_KEY } from '../services/magi2Service';
 import { BYTEPLUS_API_KEY_STORAGE_KEY, getByteDanceProviderPreference, setByteDanceProviderPreference, type ByteDanceProviderPreference } from '../services/byteplusService';
@@ -75,7 +75,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [falKey, setFalKey] = useState('');
     const [ltxKey, setLtxKey] = useState('');
     const [runwayKey, setRunwayKey] = useState('');
-    const [worldLabsKey, setWorldLabsKey] = useState('');
     const [braveSearchKey, setBraveSearchKey] = useState('');
     const [unsplashKey, setUnsplashKey] = useState('');
     const [higgsfieldKey, setHiggsfieldKey] = useState('');
@@ -103,7 +102,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [falSaved, setFalSaved] = useState(false);
     const [ltxSaved, setLtxSaved] = useState(false);
     const [runwaySaved, setRunwaySaved] = useState(false);
-    const [worldLabsSaved, setWorldLabsSaved] = useState(false);
     const [braveSearchSaved, setBraveSearchSaved] = useState(false);
     const [unsplashSaved, setUnsplashSaved] = useState(false);
     const [dropboxSaved, setDropboxSaved] = useState(false);
@@ -121,7 +119,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         const storedFal = storedKey('fal_api_key');
         const storedLtx = storedKey('ltx_api_key');
         const storedRunway = storedKey('runway_api_key');
-        const storedWorldLabs = storedKey('worldlabs_api_key');
         const storedBraveSearch = storedKey('brave_search_api_key');
         const storedUnsplash = storedKey(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
         const storedDropboxClient = getCloudClientId('dropbox');
@@ -163,10 +160,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         if (storedRunway) {
             setRunwayKey(storedRunway);
             setRunwaySaved(true);
-        }
-        if (storedWorldLabs) {
-            setWorldLabsKey(storedWorldLabs);
-            setWorldLabsSaved(true);
         }
         if (storedBraveSearch) {
             setBraveSearchKey(storedBraveSearch);
@@ -281,7 +274,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         setCloudError('');
 
         const hasCloudConfig = dropboxClientId.trim() || googleDriveClientId.trim();
-        if (!googleKey.trim() && !replicateKey.trim() && !xaiKey.trim() && !elevenLabsKey.trim() && !sonautoKey.trim() && !soniloKey.trim() && !falKey.trim() && !ltxKey.trim() && !runwayKey.trim() && !worldLabsKey.trim() && !braveSearchKey.trim() && !unsplashKey.trim() && !hasCloudConfig) {
+        if (!googleKey.trim() && !replicateKey.trim() && !xaiKey.trim() && !elevenLabsKey.trim() && !sonautoKey.trim() && !soniloKey.trim() && !falKey.trim() && !ltxKey.trim() && !runwayKey.trim() && !braveSearchKey.trim() && !unsplashKey.trim() && !hasCloudConfig) {
             setError("Please enter at least one API Key to continue.");
             return;
         }
@@ -344,11 +337,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
             localStorage.removeItem('runway_api_key');
         }
 
-        if (worldLabsKey.trim()) {
-            localStorage.setItem('worldlabs_api_key', worldLabsKey.trim());
-        } else {
-            localStorage.removeItem('worldlabs_api_key');
-        }
 
         if (braveSearchKey.trim()) {
             localStorage.setItem('brave_search_api_key', braveSearchKey.trim());
@@ -416,7 +404,8 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     };
 
     useModelTogglesVersion(); // the Models nav hint follows the switches
-    type SettingsSection = 'providers' | 'models' | 'libraries3d' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
+    const [retiredKeys, setRetiredKeys] = useState<string[]>(() => savedRetiredKeys());
+    type SettingsSection = 'providers' | 'models' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
     const [section, setSection] = useState<SettingsSection>('providers');
     const [showAllProviders, setShowAllProviders] = useState(false);
     const [mjStatus, setMjStatus] = useState<MidjourneyStatus>({ available: isMidjourneyAgentAvailable(), connected: false });
@@ -468,7 +457,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         { id: 'sonilo', label: 'Sonilo', value: soniloKey, setValue: setSoniloKey, saved: soniloSaved, setSaved: setSoniloSaved, placeholder: 'sk-…', usedFor: 'Licensed music and SFX nodes in Node Space.', href: 'https://platform.sonilo.com/dashboard/api-keys', hrefLabel: 'platform.sonilo.com' },
         { id: 'ltx', label: 'LTX', value: ltxKey, setValue: setLtxKey, saved: ltxSaved, setSaved: setLtxSaved, placeholder: 'LTX API key', usedFor: 'Color Science upscale to ACES HDR EXR.', href: 'https://console.ltx.video', hrefLabel: 'console.ltx.video' },
         { id: 'runway', label: 'Runway', value: runwayKey, setValue: setRunwayKey, saved: runwaySaved, setSaved: setRunwaySaved, placeholder: 'Runway API key', usedFor: 'Gen-4.5 and Seedance 2.5 video generation; Ruby SDR to HDR.', href: 'https://dev.runwayml.com', hrefLabel: 'dev.runwayml.com' },
-        { id: 'worldlabs', label: 'World Labs', value: worldLabsKey, setValue: setWorldLabsKey, saved: worldLabsSaved, setSaved: setWorldLabsSaved, placeholder: 'WLT-…', usedFor: '3D world generation (Marble).', href: 'https://platform.worldlabs.ai/', hrefLabel: 'platform.worldlabs.ai' },
         { id: 'brave', label: 'Brave Search', value: braveSearchKey, setValue: setBraveSearchKey, saved: braveSearchSaved, setSaved: setBraveSearchSaved, placeholder: 'BSA_…', usedFor: 'Web, news and image research for the Studio Agent.', href: 'https://api-dashboard.search.brave.com/', hrefLabel: 'api-dashboard.search.brave.com' },
         { id: 'higgsfield', label: 'Higgsfield', value: higgsfieldKey, setValue: setHiggsfieldKey, saved: higgsfieldSaved, setSaved: setHiggsfieldSaved, placeholder: 'KEY_ID:KEY_SECRET', usedFor: 'Soul / Soul Cinema / DoP, and a second host for Kling 3, MiniMax, Wan 3, LTX 2.5, PixVerse.', href: 'https://console.higgsfield.ai', hrefLabel: 'console.higgsfield.ai' },
         { id: 'byteplus', label: 'BytePlus ModelArk', value: byteplusKey, setValue: setByteplusKey, saved: byteplusSaved, setSaved: setByteplusSaved, placeholder: 'ModelArk API key', usedFor: 'ByteDance\'s own API for Seedream 5.5 / 5.0 Pro and Seedance 2.5, including Seedance in 4K. Activate each model once in the ModelArk console.', href: 'https://ai.byteplus.com/ark/region:ap-southeast-1/apiKey', hrefLabel: 'ai.byteplus.com' },
@@ -573,7 +561,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const nav: Array<{ id: SettingsSection; label: string; hint: string; icon: React.FC<{ className?: string }> }> = [
         { id: 'providers', label: 'AI providers', hint: `${connectedCount} of ${providers.length} connected`, icon: SparklesIcon },
         { id: 'models', label: 'Models', hint: modelTogglesHint(), icon: SettingsIcon },
-        { id: 'libraries3d', label: '3D libraries', hint: 'Poly Haven, ambientCG, Sketchfab …', icon: FolderIcon },
         { id: 'agents', label: 'Local agents', hint: localAgents.some((a) => a.installed) ? localAgents.filter((a) => a.installed).map((a) => a.label).join(', ') : 'Claude Code, Codex', icon: KeyboardIcon },
         { id: 'connect', label: 'Claude & Codex', hint: 'control this project from outside', icon: SparklesIcon },
         { id: 'cloud', label: 'Cloud', hint: dropboxConnected || googleDriveConnected ? 'connected' : 'Dropbox, Google Drive', icon: FolderIcon },
@@ -657,6 +644,12 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                 {showAllProviders && hiddenCount === 0 && providers.some((row) => !row.essential && !row.value.trim()) && (
                                     <button type="button" className="edit-text-btn self-start" onClick={() => setShowAllProviders(false)}>Show fewer</button>
                                 )}
+                                {retiredKeys.length > 0 && (
+                                    <div className="pk-alert pk-alert--info">
+                                        <span>Saved keys of services this app no longer uses: {retiredKeys.join(', ')}. </span>
+                                        <button type="button" className="edit-text-btn" onClick={() => { removeRetiredKeys(); setRetiredKeys([]); }}>Remove them</button>
+                                    </div>
+                                )}
                             </div>
                         )}
 
@@ -696,7 +689,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                             </div>
                         )}
 
-                        {section === 'libraries3d' && <Library3dSettingsSection />}
 
                         {section === 'connect' && <StudioConnectPanel />}
 

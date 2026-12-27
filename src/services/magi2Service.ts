@@ -47,7 +47,7 @@ export type Magi2Options = {
   image?: Magi2Media;
   /** End frame; only together with a start frame. */
   endImage?: Magi2Media;
-  /** Motion / clay reference video (e.g. a Set Design previs render), 2–30 s. */
+  /** Motion / clay reference video (e.g. a previs render), 2–30 s. */
   referenceVideo?: Magi2Media;
   /** Extra reference images (characters, props). */
   referenceImages?: Magi2Media[];

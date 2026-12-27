@@ -102,12 +102,12 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
   const storyBible = openStoryBible(project.storyBible, defaults.storyBible);
   const collaboration = recordOr(project.collaboration, defaults.collaboration);
   const reviewData = openReviewData(project.reviewData);
-  // Numbers still named by reviews, Scene Wall, Scene Map, Set Design, story bible assets or media provenance
+  // Numbers still named by reviews, Scene Wall, story bible assets or media provenance
   // count too: a project without lastShotNumber whose last shots were deleted would reissue
   // them, and the new shot would inherit the old one's notes and links (review 5, R5-6).
   const savedHighest = Math.max(
     project.projectHub?.lastShotNumber || 0,
-    highestReferencedShotNumber(project.reviewData, project.sceneWall, project.sceneMap, project.setDesign, project.previs, project.mediaItems, storyBible, project.collaboration, project.moduleExtras,
+    highestReferencedShotNumber(project.reviewData, project.sceneWall, project.mediaItems, storyBible, project.collaboration, project.moduleExtras,
       // Parts of the app that were removed, and fields of other versions (#95).
       project.keptFields.project, project.keptFields.projectHub),
   );
@@ -146,11 +146,7 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
     waveformCache: recordOr(project.waveformCache, {}),
     nodeGraph: recordOr(project.nodeGraph, null as never) || null,
     designCanvas: isRecord(project.designCanvas) ? normalizeDesignState(project.designCanvas) : null,
-    setDesign: recordOr(project.setDesign, null) || null,
-    sceneMap: recordOr(project.sceneMap, null) || null,
-    previs: recordOr(project.previs, null) || null,
     sceneWall: isRecord(project.sceneWall) ? normalizeSceneWallState({ ...(project.sceneWall as object), scenes: listOf((project.sceneWall as { scenes?: object[] }).scenes), reels: listOf((project.sceneWall as { reels?: object[] }).reels) } as never) : null,
-    worldGen: recordOr(project.worldGen, null) || null,
   };
 };
 

@@ -8,7 +8,6 @@ import { FAKE_DIAGNOSTIC } from './effects/fakeDiagnostic/index.ts';
 import { FILM_EMULATION } from './effects/filmEmulation/index.ts';
 import { PRIMARY_GRADE } from './effects/primaryGrade/index.ts';
 import { ACES_TRANSFORM } from './effects/acesTransform/index.ts';
-import { VR360_REFRAME } from './effects/vr360Reframe/index.ts';
 
 const definitions = new Map<string, FxDefinition>();
 
@@ -167,4 +166,3 @@ registerFx(FAKE_DIAGNOSTIC);
 registerFx(FILM_EMULATION);
 registerFx(PRIMARY_GRADE);
 registerFx(ACES_TRANSFORM);
-registerFx(VR360_REFRAME);

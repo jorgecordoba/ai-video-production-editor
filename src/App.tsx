@@ -56,10 +56,6 @@ import {
     ShortcutAction,
     NodeGraphState,
     DesignCanvasState,
-    SetDesignState,
-    WorldGenerationState,
-    SetDesignAsset,
-    SceneMapState,
     SceneWallState,
     SubtitleWordTiming,
     TitleMotionPreset,
@@ -74,7 +70,6 @@ import { readShotTexts, splitScriptIntoScenes } from './utils/directorScenes';
 import { assignSceneIds, recordsMatchScript, syncScenesWithScript } from './utils/sceneIdentity';
 import { isShotWorking, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
-import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { restoreAsNewShot, restoreToShot } from './utils/libraryItems';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
@@ -93,8 +88,6 @@ import OnboardingModal from './components/OnboardingModal';
 import FloatingActionButton from './components/FloatingActionButton';
 import AIAssistant from './components/AIAssistant';
 import { allowAssistantFiles, allowOutsideFiles, allowShownInMedia, registerStudioTools } from './services/localAgentsService';
-import { useSceneMapBridge } from './shotdesigner/useSceneMapBridge';
-import { connectSetDesignHistory, connectSetDesignSelection } from './shotdesigner/setDesignSelectionSync';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS, type ProjectAgentState } from './services/projectAgentTools';
 import { onStudioConnectActivity } from './services/studioConnectService';
 import LiveConversation from './components/LiveConversation';
@@ -118,11 +111,6 @@ import DesignWorkspace from './workspaces/DesignWorkspace';
 import ImageGenerationWorkspace from './workspaces/ImageGenerationWorkspace';
 import VideoGenerationWorkspace from './workspaces/VideoGenerationWorkspace';
 import NodeWorkspace from './workspaces/NodeWorkspace';
-import SetDesignWorkspace from './workspaces/SetDesignWorkspace';
-import PrevisWorkspace from './workspaces/PrevisWorkspace';
-import type { PrevisState } from './previs/types.ts';
-import SceneMapWorkspace from './workspaces/SceneMapWorkspace';
-import WorldGenerationWorkspace from './workspaces/WorldGenerationWorkspace';
 import UpscaleWorkspace from './workspaces/UpscaleWorkspace';
 import PhotoWorkspace from './workspaces/PhotoWorkspace';
 import SoundWorkspace from './workspaces/SoundWorkspace';
@@ -162,7 +150,7 @@ import { estimateGenerationCost, formatUnitSummary, mergeSavedCostRates, rateTit
 import { usePricesVersion } from './hooks/usePricesVersion';
 import { loadSavedPrices } from './services/priceUpdateService';
 import { PriceUpdateStatusBar } from './components/PriceUpdateStatusBar';
-import { repointReviewShots, repointStageShots } from './utils/mergedShotReferences';
+import { repointReviewShots } from './utils/mergedShotReferences';
 import {
     generateVideoWithVeo,
     generateSpeechWithTTS,
@@ -226,7 +214,6 @@ import { getVideoDuration, generateWaveformData, fileToBase64, getBase64FromUrl 
 import { normalizeFilters } from './utils/colorGrading';
 import { normalizeDesignState } from './utils/designCanvas';
 import { getClipEffectLayers, normalizeEffectLayer, syncClipEffectsLegacyField } from './utils/effects';
-import { applyWorldCameraSnapshotToShot } from './utils/storyboardWorldCamera';
 import {
     applyOpenTimelineIOImportToProject,
     parseOpenTimelineIOToTimeline,
@@ -265,7 +252,6 @@ import { searchBrave } from './services/braveSearchService';
 import { analyzeImageAsset, resolveLookAgentSource, runLookAgentTool } from './services/lookAgentService';
 import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from './services/creativeDnaService';
 import type { LibraryAsset } from './hooks/useLibraryAssets';
-import { useSetDesignAppBridge } from './setdesign/useSetDesignAppBridge';
 import { isGeminiImageOutcomeError } from './utils/geminiImageResponse';
 
 type ProjectSyncStatus = {
@@ -358,16 +344,6 @@ const INITIAL_TRACKS: TimelineTrack[] = [
     { id: 'video-1', type: 'video', isLocked: false, isMuted: false, isTargeted: true, isSolo: false },
     { id: 'audio-1', type: 'audio', isLocked: false, isMuted: false, isTargeted: true, isSolo: false },
 ];
-
-const buildDefaultSetDesignState = (): SetDesignState => ({
-    assets: [],
-    lights: [
-        { id: 'light-ambient', type: 'ambient', color: '#ffffff', intensity: 0.6 },
-        { id: 'light-key', type: 'directional', color: '#ffffff', intensity: 1.2, position: { x: 5, y: 8, z: 5 } },
-    ],
-    grid: { enabled: true, size: 30, divisions: 30, snapEnabled: true, snap: 0.5 },
-    camera: { position: { x: 6, y: 4, z: 6 }, target: { x: 0, y: 1, z: 0 }, fov: 45 },
-});
 
 const INITIAL_BIBLE: StoryBible = {
     logline: '',
@@ -607,10 +583,6 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'magi-2-sandai', provider: 'sandai', model: 'magi-2', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'MAGI-2 via Sand AI (1080p, 4-30 s)' },
     { id: 'magi-2-wavespeed', provider: 'wavespeed', model: 'magi-2', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'MAGI-2 Preview via WaveSpeedAI (1080p, 4-30 s)' },
     { id: 'machgen-hidream-o1', provider: 'machgen', model: 'HiDream-O1-Image', kind: 'image', unitCost: withMargin(0.003), unitLabel: 'image', label: 'MachGen HiDream O1 ($0.003/MP)' },
-    { id: 'fal-hunyuan3d-v3', provider: 'fal', model: 'fal-ai/hunyuan3d-v3/image-to-3d', kind: 'edit', unitCost: withMargin(0.3), unitLabel: 'request', label: 'FAL Hunyuan3D v3 Image-to-3D' },
-    { id: 'fal-trellis-2', provider: 'fal', model: 'fal-ai/trellis-2', kind: 'edit', unitCost: withMargin(0.1), unitLabel: 'request', label: 'FAL Trellis 2 Image-to-3D' },
-    { id: 'fal-rodin-v25', provider: 'fal', model: 'fal-ai/hyper3d/rodin/v2.5', kind: 'edit', unitCost: withMargin(0.4), unitLabel: 'request', label: 'FAL Rodin 2.5 Image-to-3D' },
-    { id: 'fal-meshy-v75', provider: 'fal', model: 'meshy/v7.5/image-to-3d', kind: 'edit', unitCost: withMargin(1.2), unitLabel: 'request', label: 'FAL Meshy 7.5 Image-to-3D (2K textures)' },
     { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: withMargin(0.5), unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
     { id: 'fal-kling-o3', provider: 'fal', model: 'fal-ai/kling-video/o3/pro/image-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Kling O3 Pro I2V' },
     { id: 'fal-kling-o3-ref', provider: 'fal', model: 'fal-ai/kling-video/o3/pro/reference-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Kling O3 Pro Reference-to-Video' },
@@ -646,7 +618,6 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-controlnet', provider: 'replicate', model: 'jagilley/controlnet', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Base' },
     { id: 'replicate-controlnet-scribble', provider: 'replicate', model: 'jagilley/controlnet-scribble', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Scribble' },
     { id: 'replicate-controlnet-normal', provider: 'replicate', model: 'jagilley/controlnet-normal', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Normal' },
-    { id: 'replicate-rodin', provider: 'replicate', model: 'hyper3d/rodin', kind: 'image', unitCost: withMargin(0.6), unitLabel: 'image', label: 'Rodin 3D' },
 
     // Replicate edit / upscaling
     { id: 'replicate-nano-banana-edit', provider: 'replicate', model: 'google/nano-banana-pro', kind: 'edit', unitCost: withMargin(0.15), unitLabel: 'image', label: 'Nano Banana Pro (edit)' },
@@ -853,7 +824,6 @@ const BACKGROUND_SAFE_STUDIO_AGENT_CAPABILITIES = new Set<StudioAgentCapabilityI
     'apply_director_treatment',
     'generate_project_concepts',
     'generate_environment_angles',
-    'build_environment_3d',
     'generate_storyboard_images',
     'generate_storyboard_videos',
     'research_web',
@@ -877,7 +847,6 @@ const hasAnyLocalApiKey = () => {
         localStorage.getItem('fal_api_key') ||
         localStorage.getItem('ltx_api_key') ||
         localStorage.getItem('xai_api_key') ||
-        localStorage.getItem('worldlabs_api_key') ||
         localStorage.getItem('sonauto_api_key') ||
         localStorage.getItem('sonilo_api_key') ||
         localStorage.getItem('machgen_api_key') ||
@@ -922,8 +891,6 @@ const nextPaint = () =>
 function App() {
     const [showAbout, setShowAbout] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
-    // The 3D library panel (Set Design) links to the key fields in Settings.
-    useEffect(() => { const open = () => setShowSettings(true); window.addEventListener('avpe:open-settings', open); return () => window.removeEventListener('avpe:open-settings', open); }, []);
     const [showPricing, setShowPricing] = useState(false);
     const [recentProjects, setRecentProjects] = useState<RecentProject[]>([]);
 
@@ -1037,7 +1004,7 @@ function App() {
         highestShotNumberRef.current = Math.max(highestShotNumberRef.current, ...shotPrompts.map((shot) => shot.shot || 0));
     }, [shotPrompts]);
     const getHighestShotNumber = useCallback(() => highestShotNumberRef.current, []);
-    // Safety net for every shot edit (UI, agents, Scene Map): a new shot never takes a number a
+    // Safety net for every shot edit (UI, agents): a new shot never takes a number a
     // deleted or merged shot used, because files on disk and references are named by it. Inserting
     // a shot (insertShotAfter) and the agents' project_upsert_shots already pick unused numbers from
     // getHighestShotNumber, so the numbers they report are final; this only catches other paths.
@@ -1089,17 +1056,12 @@ function App() {
     const [waveformCache, setWaveformCache] = useState<WaveformCache>({});
     const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
     const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);
-    const [setDesignState, setSetDesignState] = useState<SetDesignState | null>(null);
-    // A merge removes shots; their review notes, shot tasks and Shot Designer links follow the kept
-    // shot (review 6, L12). Undo brings the shots back but not these links.
+    // A merge removes shots; their review notes and shot tasks follow the kept shot
+    // (review 6, L12). Undo brings the shots back but not these links.
     const handleShotsMerged = useCallback((keep: number, removed: number[]) => {
         setReviewData((prev) => repointReviewShots(prev, removed, keep));
-        setSetDesignState((prev) => repointStageShots(prev, removed, keep));
     }, []);
-    const [sceneMapState, setSceneMapState] = useState<SceneMapState | null>(null);
-    const [previsState, setPrevisState] = useState<PrevisState | null>(null);
     const [sceneWallState, setSceneWallState] = useState<SceneWallState | null>(null);
-    const [worldGenState, setWorldGenState] = useState<WorldGenerationState | null>(null);
     /** What the open project has that this version does not know; every save writes it back (#95). */
     const [keptFields, setKeptFields] = useState<KeptProjectFields>(NO_KEPT_FIELDS);
     const [analysisVideoFile, setAnalysisVideoFile] = useState<File | null>(null);
@@ -1212,21 +1174,6 @@ function App() {
         lastHistoryDomainRef.current = 'shots';
         setShotPromptsWithHistory(nextShotPrompts);
     }, [setShotPromptsWithHistory]);
-    // Scene Map (Kameraplan) ↔ project state for UI and MCP tools (scene_map_*).
-    useSceneMapBridge({
-        setDesign: setDesignState,
-        setSetDesign: setSetDesignState,
-        shotPrompts,
-        setShotPrompts: (next) => setShotPrompts(next),
-        getHighestShotNumber,
-        references,
-        sceneMap: sceneMapState,
-        setSceneMap: setSceneMapState,
-        projectPath,
-        projectName: projectName || storyBible.title,
-        openSceneMap: () => setActiveWorkspace('SCENE_MAP'),
-    });
-    // One selection and one undo history for the 2D camera plan and the 3D set.
     // Waveforms for every audio item, not only drag-and-drop imports: audio imported by path
     // (Media page, MCP media_import, library) or loaded with a project otherwise showed no wave.
     const waveformPendingRef = useRef<Set<string>>(new Set());
@@ -1240,8 +1187,6 @@ function App() {
             });
         });
     }, [mediaItems, waveformCache]);
-    useEffect(() => connectSetDesignSelection(), [projectPath]);
-    useEffect(() => connectSetDesignHistory(), []);
     const activeProfile = profiles.find(profile => profile.id === activeProfileId) || profiles[0] || null;
     const isDirector = activeProfile?.role === 'director';
     const activeRole = activeProfile?.role || 'artist';
@@ -1546,11 +1491,6 @@ function App() {
             setProjectHubRequestedPhase('concept');
             const bindings = await ensureProjectHubAutomation('concept');
             return bindings.generateEnvironmentAngles({ environmentName });
-        },
-        onBuildEnvironment3d: async ({ environmentName, engine }) => {
-            setProjectHubRequestedPhase('concept');
-            const bindings = await ensureProjectHubAutomation('concept');
-            return bindings.buildEnvironment3d({ environmentName, engine });
         },
         onRunDirectorPass: async () => {
             setProjectHubRequestedPhase('director');
@@ -2740,11 +2680,7 @@ function App() {
             setWaveformCache(opened.waveformCache);
             setNodeGraph(opened.nodeGraph);
             setDesignCanvasState(opened.designCanvas);
-            setSetDesignState(opened.setDesign);
-            setSceneMapState(opened.sceneMap);
-            setPrevisState(opened.previs);
             setSceneWallState(opened.sceneWall);
-            setWorldGenState(opened.worldGen);
             setKeptFields(opened.keptFields);
             setVideoGenSeed(null);
             setLastAgentApplyBatch(null);
@@ -2822,11 +2758,7 @@ function App() {
             setCostSettings(DEFAULT_COST_SETTINGS);
             setVideoRunwayPendingTasks([]);
             setNodeGraph(null);
-            setSetDesignState(null);
-            setSceneMapState(null);
-            setPrevisState(null);
             setSceneWallState(null);
-            setWorldGenState(null);
             setKeptFields(NO_KEPT_FIELDS);
             setVideoGenSeed(null);
         } catch (e) {
@@ -3192,25 +3124,6 @@ function App() {
         await handleLoadProject(projectPath);
     };
 
-    const handleSendWorldMeshToSetDesign = useCallback((asset: SetDesignAsset) => {
-        setSetDesignState(prev => {
-            const base = prev || buildDefaultSetDesignState();
-            return {
-                ...base,
-                assets: [...base.assets, asset],
-            };
-        });
-        setActiveWorkspace('SET_DESIGN');
-    }, []);
-
-    const handleApplySetDesignSnapshotToShot = useCallback((payload: { shotNumber: number; imageUrl: string }) => {
-        setShotPrompts(prev => applyWorldCameraSnapshotToShot(prev, {
-            shotNumber: payload.shotNumber,
-            imageUrl: payload.imageUrl,
-            sourceLabel: 'Set Design World Camera',
-        }));
-    }, []);
-
     // Every save (manual, Save As, autosave, agents) runs through one queue and reads the latest
     // state when its turn comes: two saves at once raced on project.json.tmp and on new take names.
     const saveRunnerRef = useRef(createSerialRunner());
@@ -3339,11 +3252,7 @@ function App() {
         waveformCache,
         nodeGraph,
         designCanvas: designCanvasState,
-        setDesign: setDesignState,
-        sceneMap: sceneMapState,
-        previs: previsState,
         sceneWall: sceneWallState,
-        worldGen: worldGenState,
         keptFields,
         reviewData,
         namingTemplates,
@@ -3603,11 +3512,7 @@ function App() {
         setVideoRunwayPendingTasks([]);
         setNodeGraph(null);
         setDesignCanvasState(null);
-        setSetDesignState(null);
-        setSceneMapState(null);
-        setPrevisState(null);
         setSceneWallState(null);
-        setWorldGenState(null);
         setKeptFields(NO_KEPT_FIELDS);
         setVideoGenSeed(null);
         setPendingTakeCount(0);
@@ -3711,11 +3616,7 @@ function App() {
         waveformCache,
         nodeGraph,
         designCanvasState,
-        setDesignState,
-        sceneMapState,
-        previsState,
         sceneWallState,
-        worldGenState,
         projectName,
         isProjectSaving,
         isProjectLoading,
@@ -3806,11 +3707,7 @@ function App() {
         waveformCache,
         nodeGraph,
         designCanvasState,
-        setDesignState,
-        sceneMapState,
-        previsState,
         sceneWallState,
-        worldGenState,
         reviewData,
         namingTemplates,
         usageLedger,
@@ -6718,7 +6615,6 @@ function App() {
         ltx: 'https://console.ltx.video',
         xai: 'https://console.x.ai/',
         elevenlabs: 'https://elevenlabs.io/app/settings/api-keys',
-        worldlabs: 'https://platform.worldlabs.ai/',
         sonauto: 'https://sonauto.ai/developers',
         sonilo: 'https://platform.sonilo.com/dashboard/api-keys',
         machgen: 'https://www.machgen.ai/profile/api-keys',
@@ -6957,23 +6853,6 @@ function App() {
             },
         },
         {
-            name: 'studioAgentBuildEnvironment3d',
-            description: 'Use the Studio Agent to build a 3D blockout (GLB mesh for Set Design) or an explorable Marble world from an environment base image and its generated angles. Generate the angles first for the best result.',
-            parameters: {
-                type: Type.OBJECT,
-                properties: {
-                    environmentName: {
-                        type: Type.STRING,
-                        description: 'Optional environment name or part of it. Omit to build every environment that has a base image.',
-                    },
-                    engine: {
-                        type: Type.STRING,
-                        description: 'hunyuan3d-v3 (blockout from front/back/left/right views), rodin-v2.5 (blockout from up to 5 views), trellis-2 or meshy-v7.5 (blockout from the base image), or marble-views (explorable world). Omit to use the engine selected in the app.',
-                    },
-                },
-            },
-        },
-        {
             name: 'studioAgentApplyDirectorTreatment',
             description: 'Use the Studio Agent to apply the latest director treatment into storyboard shots.',
             parameters: { type: Type.OBJECT, properties: {} },
@@ -7124,7 +7003,7 @@ function App() {
                 properties: {
                     provider: {
                         type: Type.STRING,
-                        enum: ['gemini', 'replicate', 'fal', 'ltx', 'xai', 'elevenlabs', 'worldlabs', 'sonauto', 'sonilo', 'machgen', 'unsplash'],
+                        enum: ['gemini', 'replicate', 'fal', 'ltx', 'xai', 'elevenlabs', 'sonauto', 'sonilo', 'machgen', 'unsplash'],
                     },
                 },
                 required: ['provider'],
@@ -7363,10 +7242,6 @@ function App() {
         studioAgentGenerateEnvironmentAngles: async ({ environmentName }: { environmentName?: string }) => runStudioAgentCapability(
             'generate_environment_angles',
             environmentName ? { environmentName } : {},
-        ),
-        studioAgentBuildEnvironment3d: async ({ environmentName, engine }: { environmentName?: string; engine?: string }) => runStudioAgentCapability(
-            'build_environment_3d',
-            { ...(environmentName ? { environmentName } : {}), ...(engine ? { engine } : {}) },
         ),
         studioAgentGenerateStoryboardImages: async ({ limit }: { limit?: number }) => runStudioAgentCapability(
             'generate_storyboard_images',
@@ -7662,7 +7537,6 @@ function App() {
                 ltx: Boolean(localStorage.getItem('ltx_api_key')),
                 xai: Boolean(localStorage.getItem('xai_api_key')),
                 elevenlabs: Boolean(localStorage.getItem('elevenlabs_api_key')),
-                worldlabs: Boolean(localStorage.getItem('worldlabs_api_key')),
                 sonauto: Boolean(localStorage.getItem('sonauto_api_key')),
                 sonilo: Boolean(localStorage.getItem('sonilo_api_key')),
                 machgen: Boolean(localStorage.getItem('machgen_api_key')),
@@ -7692,7 +7566,6 @@ function App() {
                     ltx: Boolean(localStorage.getItem('ltx_api_key')),
                     xai: Boolean(localStorage.getItem('xai_api_key')),
                     elevenlabs: Boolean(localStorage.getItem('elevenlabs_api_key')),
-                    worldlabs: Boolean(localStorage.getItem('worldlabs_api_key')),
                     sonauto: Boolean(localStorage.getItem('sonauto_api_key')),
                     sonilo: Boolean(localStorage.getItem('sonilo_api_key')),
                     machgen: Boolean(localStorage.getItem('machgen_api_key')),
@@ -7839,18 +7712,6 @@ function App() {
             for (const task of running.values()) task.complete();
         };
     }, []);
-    // Set design: scene commands shared by the workspace UI and agents (setdesign_* tools, published via collectStudioTools).
-    useSetDesignAppBridge({
-        scene: setDesignState,
-        setScene: setSetDesignState,
-        projectKey: projectPath,
-        addMedia: (item) => setMediaItems(prev => [...prev, item]),
-        applyToShot: handleApplySetDesignSnapshotToShot,
-        getReferences: () => projectAgentStateRef.current?.references || [],
-        getShots: () => projectAgentStateRef.current?.shotPrompts || [],
-        setReferences: (update) => setReferencesWithHistory(update),
-        setActiveWorkspace,
-    });
     // ---- MCP tool context: latest project state + write actions for src/mcp tool modules.
     const mcpStateRef = useRef<StudioState | null>(null);
     const mcpNormalizeRef = useRef(normalizeClipTiming);
@@ -7872,12 +7733,9 @@ function App() {
             shotPrompts,
             reviewData,
             namingTemplates,
-            sceneMap: sceneMapState,
             designCanvas: designCanvasState,
             nodeGraph,
-            worldGen: worldGenState,
             avatars,
-            setDesign: setDesignState,
             analysis: { videoUrl: analysisVideoUrl, scriptText: analysisScriptText, result: analysisResult },
             uiMode,
             isDirector,
@@ -7909,13 +7767,10 @@ function App() {
                     case 'shotPrompts': setShotPrompts(value as ShotPrompt[]); break;
                     case 'reviewData': setReviewData(value as ReviewData); break;
                     case 'namingTemplates': setNamingTemplates(value as NamingTemplate[]); break;
-                    case 'sceneMap': setSceneMapState(value as SceneMapState | null); break;
                     case 'designCanvas': setDesignCanvasState(value as DesignCanvasState | null); break;
                     case 'nodeGraph': setNodeGraph(value as NodeGraphState | null); break;
-                    case 'worldGen': setWorldGenState(value as WorldGenerationState | null); break;
                     case 'avatars': setAvatars(value as AvatarProfile[]); break;
                     case 'uiMode': setUiMode(value as UIMode); break;
-                    case 'setDesign': setSetDesignState((prev) => ({ ...(prev || buildDefaultSetDesignState()), ...(value as Partial<SetDesignState>) })); break;
                     case 'analysis': {
                         const next = value as AnalysisExtra;
                         if (next.videoUrl !== mcpAnalysisVideoUrlRef.current) setAnalysisVideoFile(null);
@@ -8914,7 +8769,6 @@ function App() {
                         onBindStudioAutomation={(bindings) => {
                             projectHubAutomationRef.current = bindings;
                         }}
-                        onSendWorldMeshToSetDesign={handleSendWorldMeshToSetDesign}
                         onAskAssistant={handleAskAssistant}
                         onActivityChange={({ activePhase, activeShotNumber }) => {
                             setProjectHubActivePhase(activePhase);
@@ -9109,51 +8963,6 @@ function App() {
                     recentProjects={recentProjects}
                     currentProjectName={projectName || storyBible.title}
                     currentProjectPath={projectPath}
-                />
-            );
-            case 'SET_DESIGN': return (
-                <SetDesignWorkspace
-                    setDesign={setDesignState}
-                    onChange={setSetDesignState}
-                    apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    mediaItems={mediaItems}
-                    references={references}
-                    shotPrompts={shotPrompts}
-                    recentProjects={recentProjects}
-                    currentProjectName={projectName || storyBible.title}
-                    currentProjectPath={projectPath}
-                    onApplySnapshotToShot={handleApplySetDesignSnapshotToShot}
-                />
-            );
-            case 'PREVIS': return (
-                <PrevisWorkspace
-                    previs={previsState}
-                    onChange={setPrevisState}
-                    shotPrompts={shotPrompts}
-                    references={references}
-                    setShotPrompts={sessionWriters.setShotPrompts}
-                    onAddMedia={(item) => setMediaItems((prev) => [...prev, item])}
-                />
-            );
-            case 'SCENE_MAP': return (
-                <SceneMapWorkspace
-                    sceneMap={sceneMapState}
-                    onChange={setSceneMapState}
-                    references={references}
-                    shotPrompts={shotPrompts}
-                    setDesign={setDesignState}
-                    onSetDesignChange={setSetDesignState}
-                    onShotPromptsChange={(next) => setShotPrompts(next)}
-                    projectName={projectName || storyBible.title}
-                />
-            );
-            case 'WORLD_GEN': return (
-                <WorldGenerationWorkspace
-                    worldGen={worldGenState}
-                    onChange={setWorldGenState}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    onSendToSetDesign={handleSendWorldMeshToSetDesign}
                 />
             );
             case 'UPSCALE': return (

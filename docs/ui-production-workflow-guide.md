@@ -33,7 +33,7 @@ The switcher is split into workflow groups and workspace tabs.
 | Group | Primary purpose | Typical workspaces |
 | --- | --- | --- |
 | Project | Planning, story, source context, references | Project, Library, Moodboard, Research |
-| Create | Import and generate media | Import, Design, Image Gen, Video Gen, Nodes, Set Design, Scene Map, World Gen, Avatar, Sound |
+| Create | Import and generate media | Import, Design, Image Gen, Video Gen, Nodes, Avatar, Sound |
 | Edit | Assemble and improve shots | Edit, Photo, Upscale, Trim, Post |
 | Review | Quality control and change requests | Analysis, Director Review, Requests |
 | Export | Delivery setup and render | Export |

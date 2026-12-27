@@ -49,13 +49,12 @@ test('builds typed shot context from a character reference', () => {
   assert.equal(ctx.imageUrl, character.imageUrl);
 });
 
-test('prefers world imagery for environment context', () => {
-  const ctx = buildShotContextReferenceFromConcept(worldEnvironment, 4, 'world');
-
-  assert.equal(ctx.id, 'ctx-4-env-market-world');
+test('a location gives its own picture, and that of its old 3D world only when it has none (#106)', () => {
+  const ctx = buildShotContextReferenceFromConcept(worldEnvironment, 4);
+  assert.equal(ctx.id, 'ctx-4-env-market-lighting');
   assert.equal(ctx.tag, 'lighting');
-  assert.equal(ctx.imageUrl, worldEnvironment.worldThumbnailUrl);
-  assert.match(ctx.purpose, /World camera/);
+  assert.equal(ctx.imageUrl, worldEnvironment.imageUrl);
+  assert.equal(buildShotContextReferenceFromConcept({ ...worldEnvironment, imageUrl: null }, 4).imageUrl, worldEnvironment.worldThumbnailUrl);
 });
 
 test('appends context references without duplicating existing concept anchors', () => {
