@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { extname, join } from 'node:path';
 import { makeProject, png } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
@@ -55,6 +55,10 @@ const checks = {
     const folder = makeProject('legacy', join(work, 'legacy'));
     const original = readProject(folder);
     original.reviewData.changeRequests.push({ id: 'damaged', type: 'environment', targetName: 7, note: 5 });
+    // Nothing shows these since #103; they are still the user's.
+    original.collaboration.chatThreads = [{ id: 'c1', title: 'Notes', messages: [{ id: 'm1', author: 'Reviewer', text: 'Darker, please.' }] }];
+    original.collaboration.meetingLinks = [{ id: 'l1', title: 'Weekly', url: 'https://example.com/meet' }];
+    original.collaboration.storageLinks = [{ id: 's1', label: 'Rushes', url: 'https://example.com/rushes' }];
     writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
     const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
@@ -82,6 +86,7 @@ const checks = {
     const saved = readProject(folder);
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
     assert.deepEqual(lostFields(original, saved), []);
+    for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
     assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');
     const added = createHash('sha256').update(picture).digest('hex');
@@ -215,6 +220,34 @@ const checks = {
       });
     }
     assert.deepEqual(answered, [true, false, false, false, false, false, false, false]);
+  },
+
+  'a browser opens the build straight into the studio': async () => {
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
+    const dist = join(ROOT, 'dist');
+    const server = createServer((request, response) => {
+      const file = join(dist, decodeURIComponent(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
+      try {
+        const body = readFileSync(file);
+        response.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
+      } catch { response.writeHead(404).end(); }
+    });
+    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
+    const { port } = server.address();
+    const session = await startApp({ ports: [port] });
+    try {
+      const opened = session.app.waitForEvent('window');
+      // Without the preload script a window has no more than a browser gives.
+      await session.app.evaluate(({ BrowserWindow }, url) => { void new BrowserWindow({ width: 1600, height: 1000, webPreferences: { partition: 'plain-browser' } }).loadURL(url); }, `http://127.0.0.1:${port}/`);
+      const page = await opened;
+      await page.getByTestId('project-gate').or(page.getByTestId('onboarding')).or(page.locator('[data-studio-action^="workspace:"]')).first().waitFor();
+      assert.equal(await page.evaluate(() => typeof window.electron), 'undefined');
+      assert.equal(await page.getByText(/sign in|log in|subscribe|create account/i).count(), 0);
+      await page.screenshot({ path: join(ROOT, 'test-results/smoke-browser.png') });
+    } finally {
+      server.close();
+      await session.close();
+    }
   },
 };
 

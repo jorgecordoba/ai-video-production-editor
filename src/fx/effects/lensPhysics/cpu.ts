@@ -1,7 +1,7 @@
 /**
  * CPU reference of Lens Physics (same math as shader.ts / the C++ core
- * `LensPhysicsCore::processPixel`, LensPhysicsCore.h). Used by tests, the
- * fx-lab parity page and as a fallback where WebGL2 is unavailable.
+ * `LensPhysicsCore::processPixel`, LensPhysicsCore.h). Used by tests
+ * and as a fallback where WebGL2 is unavailable.
  *
  * Images are RGBA float32, row 0 = bottom (OFX convention).
  */

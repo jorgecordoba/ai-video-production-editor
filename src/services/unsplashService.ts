@@ -1,3 +1,4 @@
+import { isProviderAddress } from '../utils/providerJobUrl.ts';
 import type { MediaItem } from '../types';
 
 export const UNSPLASH_ACCESS_KEY_STORAGE_KEY = 'unsplash_access_key';
@@ -183,7 +184,7 @@ export const trackUnsplashDownload = async (
   downloadLocation: string,
   options: UnsplashDownloadOptions = {}
 ): Promise<string> => {
-  if (!downloadLocation) return '';
+  if (!isProviderAddress(downloadLocation, ['api.unsplash.com'])) return '';
   const accessKey = requireAccessKey(options.accessKey);
   const fetcher = options.fetcher || fetch;
   const response = await fetcher(downloadLocation, {

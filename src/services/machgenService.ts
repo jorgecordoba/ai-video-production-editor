@@ -1,3 +1,4 @@
+import { isProviderAddress } from '../utils/providerJobUrl.ts';
 import type { MediaItem, RunwayPendingTask } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
@@ -130,7 +131,7 @@ export const runMachgenTask = async (input: Record<string, unknown>, label: stri
 const downloadAsset = async (state: MachgenTaskStatus, kind: 'image' | 'video') => {
   const assetUrl = state.task_output?.[kind] || Object.values(state.task_output || {})[0] || `${BASE_URL}/api/v0/assets/${state.task_id}`;
   const url = assetUrl.startsWith('http') ? assetUrl : `${BASE_URL}${assetUrl.startsWith('/') ? '' : '/'}${assetUrl}`;
-  const response = await fetch(url, { headers: url.startsWith(BASE_URL) ? authHeaders() : {} });
+  const response = await fetch(url, { headers: isProviderAddress(url, [new URL(BASE_URL).host]) ? authHeaders() : {} });
   if (!response.ok) throw new Error(`MachGen download failed (${response.status}).`);
   return URL.createObjectURL(await response.blob());
 };

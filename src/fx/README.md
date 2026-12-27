@@ -10,7 +10,6 @@ src/fx/
   renderer.ts     FxRenderer (WebGL2, float targets, multi-pass)
   glsl.ts         shared GLSL header: bw_sample (exact bilinear), luma, hash …
   effects/<id>/   one folder per effect
-  dev/fxLab.ts    dev page /fx-lab.html: GPU-vs-CPU parity + preset grid
 ```
 
 ## Effects
@@ -56,5 +55,4 @@ export; the export bakes effects once and caches the result by content.
 5. `effects/<name>/__fixtures__/` – golden frames generated from the
    original C++ core (probe source in `scripts/fx-probes/`), plus
    `<name>.test.ts` comparing the CPU reference against them.
-6. Register in `registry.ts` and add the cases to `dev/fxLab.ts` to check
-   the GPU path against the CPU reference.
+6. Register in `registry.ts` and keep the test cases in `parity.ts`.

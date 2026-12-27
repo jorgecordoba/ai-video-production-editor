@@ -21,7 +21,7 @@ export const TUTORIAL_ROOT = resolve(here, '..');
 export const APP_ROOT = resolve(here, '../../..');
 const CACHE = resolve(TUTORIAL_ROOT, '.cache/external');
 const TAILWIND_CSS = resolve(TUTORIAL_ROOT, '.cache/tw/tailwind.css');
-export const STUDIO_URL = process.env.STUDIO_URL || 'http://localhost:5173/studio.html';
+export const STUDIO_URL = process.env.STUDIO_URL || 'http://localhost:5173/';
 
 const fetchCached = (url) => {
   mkdirSync(CACHE, { recursive: true });

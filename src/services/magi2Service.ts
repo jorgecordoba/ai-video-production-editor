@@ -354,8 +354,9 @@ const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; 
  * (kept) while it runs or cannot be asked; a plain error when it failed or is gone (404/410).
  */
 export const checkMagi2Job = async (pending: RunwayPendingTask, deps: Pick<Deps, 'fetch'> = {}): Promise<string> => {
-  const statusUrl = pending.statusUrl || magi2StatusUrl('sandai', pending.taskId);
-  const host = hostOfStatusUrl(statusUrl);
+  // The saved address only says which of the two hosts has it: the key goes to the address made here.
+  const host = hostOfStatusUrl(pending.statusUrl || '');
+  const statusUrl = magi2StatusUrl(host, pending.taskId);
   const label = `MAGI-2 (${hostName(host)})`;
   const key = host === 'sandai' ? getSandAiApiKey() : getWaveSpeedApiKey();
   let state: { url?: string; failed?: string; status?: string };

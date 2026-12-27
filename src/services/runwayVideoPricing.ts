@@ -120,7 +120,7 @@ export const estimateRunwayVideoCost = (
   resolution: RunwayResolution,
   seconds: number,
   opts: { draft?: boolean; imageCount?: number; audio?: boolean } = {},
-): GenerationCostEstimate | null => {
+): (GenerationCostEstimate & { credits: number }) | null => {
   const billedResolution: RunwayResolution = opts.draft && model === 'seedance2_5' ? '480p' : resolution;
   const rate = creditsPerSecond(model, billedResolution, opts.audio);
   if (rate === undefined) return null;
@@ -144,7 +144,6 @@ export const estimateRunwayVideoCost = (
     units,
     unitLabel: 'second',
     providerUsd: usd,
-    hostedUsd: usd,
     credits,
   };
 };

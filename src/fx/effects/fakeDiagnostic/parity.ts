@@ -1,7 +1,7 @@
 /**
  * Fake Diagnostic parity kit: synthetic frames and cases shared by the golden
  * tests (CPU reference vs the original C++ core, see
- * scripts/fx-probes/fake-diagnostic-probe.cpp) and the fx-lab GPU-vs-CPU check.
+ * scripts/fx-probes/fake-diagnostic-probe.cpp).
  *
  * `FAKE_DIAGNOSTIC_FILE_CASES` mirrors __fixtures__/cases.txt (enforced by the
  * test). The parity `cases` exclude the blank-frame cases (`image: 1`) because

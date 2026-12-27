@@ -1,4 +1,5 @@
 
+import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
@@ -7,7 +8,6 @@ import { assertNotRemoved } from '../utils/removedModels.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
-import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
 import { topazVideoFps, upscaleInput, type UpscaleOptions } from '../utils/upscaleRequest.ts';
 import { listedImages, listedUpscale } from '../utils/usagePrice.ts';
@@ -127,24 +127,6 @@ const normalizeReplicateModelForUsage = (model: string) => {
     return model.split(':')[0]; // without the version
 };
 
-const buildReplicateUsage = (model: string, input: Record<string, any> | undefined) => {
-    const normalizedModel = (model || '').toLowerCase();
-    let kind = inferReplicateKind(model);
-    if (normalizedModel.includes('wan-2.7-image')) {
-        const hasReferences = Array.isArray(input?.images)
-            ? input!.images.filter(Boolean).length > 0
-            : false;
-        kind = hasReferences ? 'edit' : 'image';
-    }
-    const baseUnits = Number(input?.num_outputs || input?.num_images || input?.n || 1);
-    const units = Number.isFinite(baseUnits) ? Math.max(1, Math.ceil(baseUnits)) : 1;
-    return {
-        model: normalizeReplicateModelForUsage(model),
-        kind,
-        units,
-    };
-};
-
 const pickBestImageUrl = (output: any): string => {
     if (!output) return '';
     if (typeof output === 'string') return output;
@@ -251,26 +233,8 @@ const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: bo
     const forceDownload = !!opts?.forceDownload;
     const isProtected = isProtectedReplicateFileUrl(url);
     const localKey = getReplicateKeyOptional();
-    const useByokProxy = !localKey && shouldUseByokProxy('replicate');
 
     if (!forceDownload && !isProtected) return url;
-
-    if (useByokProxy && isProtected) {
-        return byokProxyBinaryUrl({
-            provider: 'replicate',
-            url,
-            method: 'GET',
-            usage: {
-                kind: 'other',
-                model: 'replicate/file-download',
-                units: 1,
-            },
-            meta: {
-                billable: false,
-                note: 'Replicate protected file download',
-            },
-        });
-    }
 
     const headers: Record<string, string> = {};
     if (isProtected) {
@@ -366,17 +330,10 @@ const mapWan27ImageSize = (
     return `${roundedWidth}*${roundedHeight}`;
 };
 
-/** GET a prediction with the user's token, or through the hosted proxy without one. */
-const getPrediction = async (url: string, token: string | null): Promise<any> => {
-    if (!token) {
-        return byokProxyJson<any>({
-            provider: 'replicate',
-            url,
-            method: 'GET',
-            usage: { kind: 'other', model: 'replicate/poll', units: 1 },
-            meta: { billable: false, note: 'Replicate prediction polling' },
-        });
-    }
+const REPLICATE_HOSTS = ['api.replicate.com'];
+
+/** GET a prediction (its address checked with providerJobUrl) with the user's token. */
+const getPrediction = async (url: string, token: string): Promise<any> => {
     const response = await providerFetch(url, {
         headers: {
             'Authorization': `Bearer ${token}`,
@@ -396,9 +353,9 @@ const getPrediction = async (url: string, token: string | null): Promise<any> =>
  * failed check is asked again while transient, and a wait that ends without an answer throws
  * TaskStillRunningError with the prediction id (review 4, #15).
  */
-const waitForPrediction = async (prediction: any, token: string | null, model: string, kind: TaskKind): Promise<any> => {
+const waitForPrediction = async (prediction: any, token: string, model: string, kind: TaskKind): Promise<any> => {
     const id = String(prediction?.id || '');
-    const url = prediction?.urls?.get || (id ? `https://api.replicate.com/v1/predictions/${id}` : '');
+    const url = providerJobUrl(prediction?.urls?.get, REPLICATE_HOSTS, id ? `https://api.replicate.com/v1/predictions/${id}` : '');
     if (!url) throw new Error('Replicate did not return a polling URL.');
     const label = `Replicate ${describeReplicateModel(model)}`;
     const isVideo = kind === 'video';
@@ -424,8 +381,8 @@ const waitForPrediction = async (prediction: any, token: string | null, model: s
     }
 };
 
-/** Create a prediction (once through the proxy; direct submits retry rate limits). */
-const createPrediction = async (model: string, input: any, token: string | null): Promise<any> => {
+/** Create a prediction (retries rate limits). */
+const createPrediction = async (model: string, input: any, token: string): Promise<any> => {
     assertNotRemoved(model.split(/[:@]/)[0]);
     assertProviderOn('replicate'); // Settings → Models
     const modelParts = model.split('/');
@@ -438,20 +395,6 @@ const createPrediction = async (model: string, input: any, token: string | null)
     const apiUrl = version
         ? 'https://api.replicate.com/v1/predictions'
         : `https://api.replicate.com/v1/models/${owner}/${name}/predictions`;
-
-    if (!token) {
-        return byokProxyJson<any>({
-            provider: 'replicate',
-            url: apiUrl,
-            method: 'POST',
-            body: version ? { version, input } : { input },
-            usage: buildReplicateUsage(model, input),
-            meta: {
-                billable: true,
-                note: `Replicate generation ${normalizeReplicateModelForUsage(model)}`,
-            },
-        });
-    }
 
     const maxRetries = 3;
     let attempt = 0;
@@ -486,7 +429,7 @@ const createPrediction = async (model: string, input: any, token: string | null)
 
 const runReplicateInner = async (model: string, input: any): Promise<any> => {
     const token = getReplicateKeyOptional() || null;
-    if (!token && !shouldUseByokProxy('replicate')) {
+    if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
     }
     const kind = replicateTaskKind(model);
@@ -501,7 +444,7 @@ const runReplicateInner = async (model: string, input: any): Promise<any> => {
         taskId: id,
         provider: 'replicate',
         model,
-        statusUrl: prediction?.urls?.get || `https://api.replicate.com/v1/predictions/${id}`,
+        statusUrl: providerJobUrl(prediction?.urls?.get, REPLICATE_HOSTS, `https://api.replicate.com/v1/predictions/${id}`),
         kind: 'video',
         label: `Replicate · ${describeReplicateModel(model)}`,
         duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
@@ -2803,23 +2746,6 @@ const requestReplicateTraining = async (
 ) => {
     if (method === 'POST') assertProviderOn('replicate'); // Settings → Models
     const token = getReplicateKeyOptional();
-    if (!token && shouldUseByokProxy('replicate')) {
-        return byokProxyJson<any>({
-            provider: 'replicate',
-            url,
-            method,
-            body,
-            usage: {
-                kind: 'other',
-                model: method === 'POST' ? `${FAST_FLUX_TRAINER_MODEL}/train` : `${FAST_FLUX_TRAINER_MODEL}/status`,
-                units: 1,
-            },
-            meta: {
-                billable: method === 'POST',
-                note: method === 'POST' ? 'Replicate LoRA training start' : 'Replicate LoRA training status',
-            },
-        });
-    }
     if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
     }
@@ -2883,8 +2809,8 @@ export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onSta
     onStatus?.(`Asking Replicate for prediction ${id}…`);
     let state: any;
     try {
-        if (!token && !shouldUseByokProxy('replicate')) throw new Error('Replicate API Token is missing; add it in Settings');
-        state = await getPrediction(pending.statusUrl || `https://api.replicate.com/v1/predictions/${id}`, token);
+        if (!token) throw new Error('Replicate API Token is missing; add it in Settings');
+        state = await getPrediction(providerJobUrl(pending.statusUrl, REPLICATE_HOSTS, `https://api.replicate.com/v1/predictions/${id}`), token);
     } catch (error) {
         const code = errorStatus(error);
         if (code === 404 || code === 410) throw new Error(`Replicate no longer has prediction ${id} (${code}).`);

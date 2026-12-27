@@ -1,8 +1,7 @@
 /**
  * Parity kit for AI Photorealizer: the synthetic probe frame, the golden
  * cases (identical to `__fixtures__/cases.txt`, which the C++ probe consumes)
- * and the CPU reference. Used by `photorealizer.test.ts` and the fx-lab dev
- * page (GPU vs CPU).
+ * and the CPU reference. Used by `photorealizer.test.ts`.
  */
 import type { FxParamValues } from '../../types.ts';
 import { renderPhotorealizerCpu, type FloatImage } from './cpu.ts';

@@ -10,15 +10,13 @@
  *   follow the picture of a video, 2–8 candidates, up to 10 s each.
  *
  * Local files (blob:, file:, media URLs, base64 payloads) are uploaded to fal
- * storage first when a fal key is set; without one (team BYOK proxy) they go
- * as data URLs, which Mirelo does not accept.
+ * storage first. A fal key is needed.
  */
 import { providerFetch } from './providerFetch.ts';
 import type { MediaItem } from '../types';
 import { recordUsage } from '../utils/usageTracker';
 import { runFalQueue, toDataUri } from './falAiService';
 import { assertProviderOn } from './modelToggles.ts';
-import { shouldUseByokProxy } from './byokProxyClient';
 import { encodeWav } from '../workspaces/sound-pro/engine/wav';
 import {
   MIRELO_SFX_MODEL,
@@ -45,8 +43,8 @@ export type FalMediaSource = FalAudioPayload | string;
 
 const getFalKey = () => (typeof localStorage !== 'undefined' ? localStorage.getItem('fal_api_key') : null);
 
-/** True when fal calls can run: own key, or the team proxy in the browser. */
-export const hasFalAudioAccess = (): boolean => Boolean(getFalKey()) || shouldUseByokProxy('fal');
+/** True when fal calls can run: the user has a fal key. */
+export const hasFalAudioAccess = (): boolean => Boolean(getFalKey());
 
 const base64ToBlob = (payload: FalAudioPayload): Blob => {
   const match = payload.base64.match(/^data:([^;,]+)?(;base64)?,(.*)$/s);

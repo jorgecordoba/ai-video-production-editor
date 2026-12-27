@@ -233,24 +233,6 @@ export const placeInCurrentScenes = <T extends SceneShot>(shots: T[], records: S
     return { shots: followScenes(kept, records), dropped: gone.size };
 };
 
-/** What a shot shares with collaborators: each has their own script, so scene ids and headings taken from it stay local. */
-export const withoutSceneLink = <T extends { sceneId?: string; sceneSlugline?: string }>(shot: T): T => {
-    if (!shot.sceneId) return shot;
-    const { sceneId: _sceneId, sceneSlugline: _sceneSlugline, ...shared } = shot;
-    return shared as T;
-};
-
-/** Shots from a collaborator keep the local link to their scene while they stay in that scene. */
-export const keepSceneLinks = <T extends SceneShot>(local: T[], incoming: T[]): T[] => {
-    const own = new Map(local.map((shot) => [shot.shot, shot]));
-    return incoming.map((received) => {
-        // Their ids mean nothing here (ours do not travel).
-        const shot = received.sceneId ? { ...received, sceneId: undefined } : received;
-        const mine = own.get(shot.shot);
-        return mine?.sceneId && sceneNumberOf(mine) === sceneNumberOf(shot) ? { ...shot, sceneId: mine.sceneId, sceneSlugline: mine.sceneSlugline } : shot;
-    });
-};
-
 /** A shot whose scene looks wrong, with the scene its text fits best. */
 export type SceneRepairItem = { shot: number; current: number | null; proposed: number; confident: boolean; words: string[] };
 

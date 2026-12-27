@@ -31,7 +31,7 @@ export type Workspace =
   | 'MOODBOARD'
   | 'PLUGINS'
   | 'LOCAL_AI'
-  | 'TEAM'
+  | 'CLOUD_SYNC'
   | 'NOTEBOOKLM';
 
 export interface NeurocinematicsAnalysisResult {
@@ -882,6 +882,10 @@ export type ProjectStorageLink = {
   createdAt: string;
 };
 
+/**
+ * Who saved last, plus the people, chat and links of the Team page this app no longer has: they are
+ * not shown, and a save keeps them (#103).
+ */
 export type ProjectCollaboration = {
   collaborators: ProjectCollaborator[];
   lastModifiedBy?: string;
@@ -905,125 +909,11 @@ export type ProjectSyncConfig = {
   remoteModifiedAt?: string;
 };
 
-export type ProjectCollaborationPresenceStatus =
-  | 'active'
-  | 'idle'
-  | 'reviewing'
-  | 'rendering'
-  | 'syncing';
-
-export type ProjectCollaborationPresence = {
-  sessionId: string;
-  collaboratorId: string;
-  collaboratorName: string;
-  role: ProjectCollaboratorRole;
-  workspace?: Workspace;
-  activePhase?: string;
-  activeShotNumber?: number | null;
-  activeClipId?: string | null;
-  status?: ProjectCollaborationPresenceStatus;
-  cursor?: { x: number; y: number } | null;
-  updatedAt: string;
-};
-
-export type ProjectRealtimeEventType =
-  | 'state_patch'
-  | 'timeline_operation'
-  | 'shot_update'
-  | 'chat_message'
-  | 'asset_ready'
-  | 'review_update'
-  | 'lock_claim'
-  | 'lock_release'
-  | 'agent_activity'
-  | 'agent_task';
-
-export type ProjectRealtimeActor = {
+/** Who asked the in-app agent for something. */
+export type StudioAgentActor = {
   id: string;
   name: string;
-  role?: ProjectCollaboratorRole;
   sessionId?: string;
-};
-
-export type ProjectRealtimeEnvelope<T = unknown> = {
-  id: string;
-  projectId: string;
-  type: ProjectRealtimeEventType;
-  createdAt: string;
-  actor: ProjectRealtimeActor;
-  payload: T;
-  revision?: string;
-  source: 'supabase-realtime' | 'local';
-};
-
-export type ProjectCollaborativeLockScope =
-  | 'project'
-  | 'timeline'
-  | 'shot'
-  | 'storyboard_shot'
-  | 'shot_image'
-  | 'shot_video'
-  | 'concept'
-  | 'review'
-  | 'export'
-  | 'agent_task';
-
-export type ProjectCollaborativeLock = {
-  scope: ProjectCollaborativeLockScope;
-  key: string;
-  claimedBy: ProjectRealtimeActor;
-  claimedAt: string;
-  expiresAt?: string;
-};
-
-export type CollaborativeSelectionState = {
-  collaboratorId: string;
-  workspace?: Workspace;
-  activePhase?: string;
-  shotNumber?: number | null;
-  clipId?: string | null;
-  reviewTargetId?: string | null;
-  updatedAt: string;
-};
-
-export type CollaborativeStoryboardShot = ShotPrompt & {
-  shotId: string;
-  updatedAt?: string;
-};
-
-export type CollaborativeTimelineClip = TimelineClip & {
-  updatedAt?: string;
-  reviewNotes?: string;
-};
-
-export type CollaborativeTimelineDoc = {
-  clips: CollaborativeTimelineClip[];
-  tracks?: TimelineTrack[];
-  activeClipId?: string | null;
-  notes?: string[];
-  markers?: Array<{ id: string; label: string; time: number }>;
-  updatedAt: string;
-};
-
-export type CollaborativeReviewThread = {
-  id: string;
-  title: string;
-  scope: 'project' | 'shot' | 'variant';
-  shotNumber?: number;
-  variantId?: string;
-  commentIds: string[];
-  updatedAt: string;
-};
-
-export type CollaborativeProjectDoc = {
-  storyboard: CollaborativeStoryboardShot[];
-  /** Highest shot number any collaborator has used (never reissued; review 5, R5-6). */
-  lastShotNumber?: number;
-  timeline: CollaborativeTimelineDoc;
-  review: {
-    data: ReviewData;
-    threads: CollaborativeReviewThread[];
-  };
 };
 
 export type StudioAgentCapabilityRisk = 'low' | 'medium' | 'high';
@@ -1099,7 +989,7 @@ export type StudioAgentApprovalRequest = {
   capabilityId: StudioAgentCapabilityId;
   reason: string;
   createdAt: string;
-  requestedBy: ProjectRealtimeActor;
+  requestedBy: StudioAgentActor;
   taskId?: string;
 };
 
@@ -1226,10 +1116,8 @@ export type StudioAgentSnapshot = {
   storyboardShotCount?: number;
   referencesCount?: number;
   draftReady?: boolean;
-  collaboration?: {
-    collaboratorCount: number;
-    activePresenceCount?: number;
-    syncProvider?: ProjectSyncProvider | null;
+  cloudSync?: {
+    provider?: ProjectSyncProvider | null;
     autoSync?: boolean;
   };
   generation?: {
@@ -2047,15 +1935,6 @@ export type ScriptDoctorImprovement = {
   summary: string[];
 };
 
-export type User = {
-  id: string;
-  name: string;
-  email: string;
-  avatarUrl?: string;
-  plan: SubscriptionPlan;
-  billingProfile?: BillingProfile;
-};
-
 export type Theme = 'dark' | 'light' | 'fantasy' | 'cyberpunk' | 'studio' | 'cinematic';
 
 export type ShortcutAction =
@@ -2261,20 +2140,6 @@ export type CostSettings = {
   rates: CostRate[];
   extraLineItems?: CostLineItem[];
   invoiceNotes?: string;
-};
-
-export type SubscriptionPlan = 'free' | 'pro';
-
-export type BillingProfile = {
-  licenseKey?: string;
-  status: 'active' | 'past_due' | 'canceled';
-  nextBillingDate?: string;
-  invoices: Invoice[];
-};
-
-export type Invoice = {
-  id: string;
-  pdfUrl: string;
 };
 
 export interface ElectronProjectApi {

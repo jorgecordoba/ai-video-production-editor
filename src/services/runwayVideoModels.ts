@@ -16,7 +16,7 @@ export { hasRunwayApiKey };
  * calls the helpers below, so the Runway code lives here instead of in the workspace.
  */
 
-export const estimateRunwayCost = (modelId: RunwayVideoModelId, settings: RunwayVideoSettings, seconds: number, imageCount = 0): GenerationCostEstimate | null =>
+export const estimateRunwayCost = (modelId: RunwayVideoModelId, settings: RunwayVideoSettings, seconds: number, imageCount = 0): (GenerationCostEstimate & { credits: number }) | null =>
   estimateRunwayVideoCost(RUNWAY_API_MODEL[modelId], effectiveRunwayResolution(modelId, settings.resolution), seconds, {
     draft: runwayHasDraft(modelId) && settings.draft,
     imageCount,

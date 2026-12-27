@@ -1,7 +1,7 @@
 /**
  * CPU reference of Buckswood Post Plugins Deband v1.0 — same math as shader.ts and
  * `DebandCore::analyzePixel()` / `processPixel()` (include/DebandCore.h).
- * Used by tests, the fx-lab parity page and as a fallback without WebGL2.
+ * Used by tests and as a fallback without WebGL2.
  *
  * Images are RGBA float32, row 0 = bottom (OFX convention). The sampler is the
  * OFX `ImageSampler`: integer coordinates, clamped to the frame.

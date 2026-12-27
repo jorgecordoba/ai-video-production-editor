@@ -1,3 +1,4 @@
+import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
@@ -22,6 +23,7 @@ export { DOP_ENTRY, HIGGSFIELD_VIDEO_PATHS, buildHiggsfieldVideoInput, higgsfiel
 
 export const HIGGSFIELD_API_KEY_STORAGE_KEY = 'higgsfield_api_key';
 export const HIGGSFIELD_BASE_URL = 'https://api.higgsfield.ai';
+const HIGGSFIELD_HOSTS = [new URL(HIGGSFIELD_BASE_URL).host];
 export const VIDEO_PROVIDER_PREFERENCE_KEY = 'video_provider_preference_v1';
 
 export type VideoProviderPreference = 'auto' | 'fal' | 'higgsfield';
@@ -98,7 +100,7 @@ export const runHiggsfieldQueue = async (
     });
     if (!submit.ok) throw new Error(`Higgsfield error (${submit.status}): ${await submit.text().catch(() => submit.statusText)}`);
     let state = (await submit.json()) as HiggsfieldStatus;
-    const statusUrl = state.status_url || `${HIGGSFIELD_BASE_URL}/requests/${state.request_id}/status`;
+    const statusUrl = providerJobUrl(state.status_url, HIGGSFIELD_HOSTS, `${HIGGSFIELD_BASE_URL}/requests/${state.request_id}/status`);
     if (kind === 'video' && state.request_id) {
       announcedId = state.request_id;
       const duration = Number(input.duration);
@@ -159,7 +161,7 @@ export const collectHiggsfieldVideoJob = async (pending: RunwayPendingTask, onSt
   onStatus?.(`Asking Higgsfield for job ${requestId}…`);
   let state: HiggsfieldStatus;
   try {
-    const response = await fetch(pending.statusUrl || `${HIGGSFIELD_BASE_URL}/requests/${requestId}/status`, { headers: { Authorization: authHeader() } });
+    const response = await fetch(providerJobUrl(pending.statusUrl, HIGGSFIELD_HOSTS, `${HIGGSFIELD_BASE_URL}/requests/${requestId}/status`), { headers: { Authorization: authHeader() } });
     if (!response.ok) throw new Error(`Higgsfield status error (${response.status}).`);
     state = (await response.json()) as HiggsfieldStatus;
   } catch (error) {

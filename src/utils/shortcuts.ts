@@ -10,7 +10,7 @@ type ShortcutSpec = {
 };
 
 export const SHORTCUT_DEFINITIONS: Array<{ id: ShortcutAction; label: string; description: string }> = [
-  { id: 'toggle_pricing', label: 'Toggle Pricing', description: 'Open or close Pricing & Usage' },
+  { id: 'toggle_pricing', label: 'Toggle Usage & Costs', description: 'Open or close Usage & Costs' },
   { id: 'open_settings', label: 'Open Settings', description: 'API keys and studio settings' },
   { id: 'open_design_system', label: 'Open Design System', description: 'UI utility sheet' },
   { id: 'open_about', label: 'Open About', description: 'About & Updates modal' },

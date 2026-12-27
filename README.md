@@ -73,8 +73,7 @@ filmmakers and developers find it.
     <td><img src="docs/assets/screenshots/studio-plugins.png" alt="Plugins page" /><br /><sub><b>Plugins.</b> Install packs from any GitHub repo: LUTs become available in Color, DCTL and OpenFX bundles get one-click installers.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/assets/screenshots/studio-research-graph.png" alt="Knowledge graph over research sources" /><br /><sub><b>Research graph.</b> Reports, sources and shared topics as a force-directed graph. Add your own links and tags.</sub></td>
-    <td><img src="docs/assets/screenshots/studio-team.png" alt="Team workspace" /><br /><sub><b>Team.</b> Presence, shared spaces, cloud sync, chat and meeting links as a collaboration layer next to the project.</sub></td>
+    <td colspan="2"><img src="docs/assets/screenshots/studio-research-graph.png" alt="Knowledge graph over research sources" /><br /><sub><b>Research graph.</b> Reports, sources and shared topics as a force-directed graph. Add your own links and tags.</sub></td>
   </tr>
 </table>
 
@@ -194,7 +193,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 - macOS-style shell: source-list sidebar, slim toolbar, activity center with
   progress for every running job, dark and light themes.
 - Project hub rebuilt: sticky action bars per phase, production formats,
-  trimmed Story Bible, a separate Team workspace.
+  trimmed Story Bible.
 - Auto model choice for images and video based on what the shot shows.
 - New engines: Seedance 2.5 (T2V, I2V, Omni), Seedream 5.0 Pro (+Edit), Krea 2,
   Ideogram 4, GPT Image 2; Runway Ruby SDR→HDR; Hunyuan3D v3, Trellis 2, Rodin
@@ -214,7 +213,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 | 3D | Hunyuan3D v3, Trellis 2, Rodin 2.5 / Gen-2, Meshy 7.5, World Labs Marble worlds |
 | Audio | ElevenLabs (v4), Sonauto, Sonilo, Gemini TTS, SAM Audio separation, Mirelo video-to-SFX, Dialog Pro and local mastering tools |
 | Post | GPU effects (Film Emulation, Optics Lab, AI Photorealizer, ACES 1.3), OpenFX host, Runway Ruby (SDR→HDR), LTX ACES HDR upscale, colour wheels + LUTs, Auto Cut |
-| Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, World Labs, Brave Search, Unsplash, Supabase, Stripe; local: ComfyUI, Draw Things, Ollama, LM Studio |
+| Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, World Labs, Brave Search, Unsplash; local: ComfyUI, Draw Things, Ollama, LM Studio |
 
 Bring your own keys; the app stores them locally. Model APIs move quickly, so
 adapters are maintained integration points rather than permanent contracts.
@@ -235,7 +234,7 @@ in Settings, choose a project folder.
 ```bash
 npm install
 cp .env.example .env.local   # optional overrides
-npm run dev                  # browser studio at http://localhost:5173/studio.html
+npm run dev                  # browser studio at http://localhost:5173/
 npm run electron:dev         # desktop app against the dev server
 npm run build:web            # production web build
 npm run electron:build       # distributable desktop packages
@@ -289,7 +288,7 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 
 | Path | Purpose |
 | --- | --- |
-| `src/workspaces` | Studio workspaces (Project hub, Moodboard, Set Design, Edit, Color, Library, Plugins, Team, …) |
+| `src/workspaces` | Studio workspaces (Project hub, Moodboard, Set Design, Edit, Color, Library, Plugins, …) |
 | `src/components` | Shared UI: shell, sidebar, toolbar, activity center, colour wheels, knowledge graph |
 | `src/services` | Provider adapters (fal, Replicate, Gemini, Runway, LTX, …), project storage, plugins, task center |
 | `src/utils` | Model auto-selection, prompt guides per model, colour wheels → LUT, offline auto-cut |
@@ -298,9 +297,7 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 | `src/mcp` | MCP tool modules, one per area ([README](src/mcp/README.md)) |
 | `native/ofx-host` | Native OpenFX host for installed OFX plug-ins ([README](native/ofx-host/README.md)) |
 | `electron` | Desktop shell, preload bridge, local runtime handlers |
-| `api`, `server/byok` | Optional hosted billing, usage and BYOK proxy endpoints |
 | `docs` | Product, build, pricing and launch documentation |
-| `packages/storyboard-embed-sdk` | Embeddable story/project SDK |
 
 ## Contributing
 
@@ -330,19 +327,15 @@ releases need these GitHub Actions secrets: `MACOS_CERTIFICATE_BASE64`,
 
 - For step-by-step instructions on setting up credentials for Gemini, Replicate, FAL, xAI, ElevenLabs, and more, see the [BYOK Provider Setup Guide](docs/BYOK_PROVIDER_SETUP.md).
 - Provider keys are entered in the app and stored locally. `.env.local` is for
-  development, hosted features and build signing only.
+  development and build signing only.
 - Never commit `.env`, certificates, private keys, release builds or provider
   credentials; `.env.example` holds placeholder names only.
-- Hosted billing and proxy features require your own Supabase and Stripe
-  projects. Provider usage is billed by the provider unless you route it through
-  your own credit system.
+- There is no account, sign-in or billing: each provider bills your own key.
 
 ## Open-source model, license and branding
 
 The editor core is GPL-3.0-or-later; see [LICENSE](LICENSE), [NOTICE](NOTICE)
-and [AUTHORS.md](AUTHORS.md). Hosted services, managed credits, cloud rendering,
-team sync and support can be built around the open core without putting the
-local app behind a paywall. The package is marked `private` only to prevent
+and [AUTHORS.md](AUTHORS.md). The package is marked `private` only to prevent
 accidental npm publication.
 
 Forks must keep copyright and license notices and may not present themselves as

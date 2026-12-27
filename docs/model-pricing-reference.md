@@ -1,6 +1,6 @@
 # Model Pricing Reference
 
-This document mirrors `api/usage/record.js` billing rates.
+The providers' prices behind the estimates of the app.
 
 - Formula: `bill_rate = provider_rate`. Upstream adds a 2% margin (`* 1.02`) for its hosted version with managed keys; this fork adds none, so the "Billed USD (2% margin)" column below is upstream's figure, not what this fork records.
 - Rounding: charged to cents per usage event (`ceil(total_usd * 100)`).
@@ -32,12 +32,6 @@ This document mirrors `api/usage/record.js` billing rates.
 
 Some Replicate model pages do not expose machine-readable public list pricing without authenticated access.
 Where direct provider list pricing was unavailable, conservative estimates are marked in code comments and labels.
-
-## Hosted plan credits
-
-- `starter`: 800 cents
-- `pro`: 2800 cents
-- `studio`: 8000 cents
 
 ## Per-model rates
 

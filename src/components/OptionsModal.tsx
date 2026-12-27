@@ -25,10 +25,8 @@ export type EstimateResult = {
 };
 
 export type PricingResult = {
-    mode: 'hosted' | 'byok' | 'both';
-    hostedUsd?: number;
-    byokUsd?: number;
-    credits?: number;
+    /** The provider's price; the user pays it with their own key. */
+    usd: number;
     units?: number;
     unitLabel?: string;
     detail?: string;
@@ -241,19 +239,8 @@ const OptionsModal: React.FC<OptionsModalProps> = ({ isOpen, config, onClose, on
                         <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100" title={pricing.title}>
                             <div className="flex items-center justify-between text-[10px] uppercase tracking-wide">
                                 <span>{config.pricing?.label || 'Estimated Cost'}</span>
-                                <span>{pricing.mode === 'byok' ? 'BYOK' : pricing.mode === 'hosted' ? 'Hosted' : 'Mixed'}</span>
                             </div>
-                            {(pricing.mode === 'hosted' || pricing.mode === 'both') && typeof pricing.hostedUsd === 'number' && (
-                                <div className="mt-2 text-sm text-white">
-                                    Hosted: {formatUsd(pricing.hostedUsd)}
-                                    {typeof pricing.credits === 'number' && pricing.credits > 0 ? ` (${pricing.credits} credits)` : ''}
-                                </div>
-                            )}
-                            {(pricing.mode === 'byok' || pricing.mode === 'both') && typeof pricing.byokUsd === 'number' && (
-                                <div className="mt-1 text-sm text-white">
-                                    BYOK provider: {formatUsd(pricing.byokUsd)}
-                                </div>
-                            )}
+                            <div className="mt-1 text-sm text-white">Provider price: {formatUsd(pricing.usd)}</div>
                             {formatUnits(pricing.units, pricing.unitLabel) && (
                                 <div className="text-[11px] app-muted mt-1">
                                     Based on {formatUnits(pricing.units, pricing.unitLabel)}

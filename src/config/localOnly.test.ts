@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+
+const root = new URL('../../', import.meta.url);
+
+test('the only page is the studio (#103)', () => {
+  assert.deepEqual(readdirSync(root).filter((name) => name.endsWith('.html')), ['index.html']);
+  assert.match(readFileSync(new URL('index.html', root), 'utf8'), /src="\/src\/index\.tsx"/);
+  for (const gone of ['api', 'server', 'packages', 'components', 'workspaces', 'services', 'hooks', 'utils', 'index.tsx', 'constants.tsx', 'src/portal', 'src/landing']) assert.ok(!existsSync(new URL(gone, root)), gone);
+});
+
+test('no account, billing or shared-session service is left in the studio (#103)', () => {
+  const { dependencies, devDependencies } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  const service = /supabase|stripe\b(?!s)|hocuspocus|\byjs\b/i;
+  assert.deepEqual(Object.keys({ ...dependencies, ...devDependencies }).filter((name) => service.test(name)), []);
+  const imports = /(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g;
+  for (const dir of ['src', 'electron']) {
+    for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' })) {
+      if (!/\.(tsx?|[cm]?js)$/.test(file)) continue;
+      const text = readFileSync(new URL(`${dir}/${file}`, root), 'utf8');
+      assert.deepEqual([...text.matchAll(imports)].map((found) => found[1]).filter((name) => service.test(name)), [], file);
+      if (!file.endsWith('localOnly.test.ts')) assert.doesNotMatch(text, /VITE_(SUPABASE|STRIPE|HOCUSPOCUS|BYOK)|\/api\/(byok|billing|stripe|teams)\//, file);
+    }
+  }
+});

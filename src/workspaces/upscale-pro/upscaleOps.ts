@@ -760,7 +760,7 @@ export const stepPrice = (step: PipelineStep, rates: CostRate[]): { usd: number;
   const listed = estimate?.rate.priceDate !== 'user' && step.output ? upscalePrice(step.providerModel, step.output) : null;
   if (!listed && estimate?.rate.priceDate !== 'user' && step.output && isPricedByOutput(step.providerModel)) return null;
   if (listed) return { usd: Math.round(listed.usd * 100000) / 100000, title: `${priceUpdatedText(listed.date)} from the provider's list price. The provider bills the final amount.` };
-  return estimate ? { usd: estimate.hostedUsd, title: rateTitle(estimate.rate) } : null;
+  return estimate ? { usd: estimate.providerUsd, title: rateTitle(estimate.rate) } : null;
 };
 
 export type StepCostLookup = (step: PipelineStep) => number | null;

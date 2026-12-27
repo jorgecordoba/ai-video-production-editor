@@ -1,4 +1,4 @@
-// Serves api/runway/proxy.js (a Vercel function in production) from the Vite dev server,
+// Serves scripts/runway-dev-proxy-handler.cjs from the Vite dev server,
 // so the browser build can reach Runway with `npm run dev`. Requests go straight from this
 // local server to api.dev.runwayml.com; the user's key never passes through a third party.
 
@@ -7,18 +7,18 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const handlerPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'api', 'runway', 'proxy.js');
+const handlerPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'runway-dev-proxy-handler.cjs');
 
 const readBody = (req) => new Promise((resolve, reject) => {
   let data = '';
   req.setEncoding('utf8');
-  req.on('data', (chunk) => { data += chunk; if (data.length > 30 * 1024 * 1024) reject(new Error('Request body too large')); });
+  req.on('data', (chunk) => { data += chunk; if (data.length > 30 * 1024 * 1024) { reject(new Error('Request body too large')); req.destroy(); data = ''; } });
   req.on('end', () => resolve(data));
   req.on('error', reject);
 });
 
-/** Minimal Vercel-style response helpers (status/json/send/setHeader chaining) over Node's response. */
-const vercelResponse = (res) => {
+/** Minimal response helpers (status/json/send/setHeader chaining) over Node's response. */
+const handlerResponse = (res) => {
   const out = {
     status(code) { res.statusCode = code; return out; },
     setHeader(name, value) { res.setHeader(name, value); return out; },
@@ -40,7 +40,7 @@ export const runwayDevProxy = () => ({
         // Load fresh each time so edits to the handler apply without restarting Vite.
         delete require.cache[handlerPath];
         const handler = require(handlerPath);
-        await handler({ method: req.method, headers: req.headers, body }, vercelResponse(res));
+        await handler({ method: req.method, headers: req.headers, body }, handlerResponse(res));
       } catch (error) {
         res.statusCode = 500;
         res.setHeader('Content-Type', 'application/json');

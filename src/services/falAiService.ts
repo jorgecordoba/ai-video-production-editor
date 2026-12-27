@@ -1,3 +1,4 @@
+import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -6,7 +7,6 @@ import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { listedFalSeedream2K, listedImages } from '../utils/usagePrice.ts';
 import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration } from './falVideoCatalog';
-import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
@@ -244,23 +244,6 @@ const runFalInner = async (model: string, input: Record<string, any>) => {
     assertProviderOn('fal'); // Settings → Models
     const token = getFalKeyOptional();
     const url = `https://fal.run/${model}`;
-    if (!token && shouldUseByokProxy('fal')) {
-        return byokProxyJson<any>({
-            provider: 'fal',
-            url,
-            method: 'POST',
-            body: input,
-            usage: {
-                kind: inferFalKind(model),
-                model,
-                units: 1,
-            },
-            meta: {
-                billable: true,
-                note: `FAL request ${model}`,
-            },
-        });
-    }
     if (!token) {
         throw new Error('FAL API key is missing. Add it in Settings.');
     }
@@ -303,6 +286,8 @@ const runFal = async (model: string, input: Record<string, any>) => {
     }
 };
 
+const FAL_HOSTS = ['queue.fal.run'];
+
 const runFalQueueInner = async (
     model: string,
     input: Record<string, any>,
@@ -311,9 +296,9 @@ const runFalQueueInner = async (
     control?: { onQueued?: (cancelUrl: string | null, job: { requestId: string; statusUrl: string; responseUrl?: string }) => void; isCancelled?: () => boolean },
 ) => {
     const token = getFalKeyOptional();
+    if (!token) throw new Error('FAL API key is missing. Add it in Settings.');
     const url = `https://queue.fal.run/${model}`;
-    const start = token
-        ? (await (async () => {
+    const start = (await (async () => {
             const response = await providerFetch(url, {
                 method: 'POST',
                 headers: {
@@ -328,33 +313,17 @@ const runFalQueueInner = async (
                 throw new Error(`FAL Queue Error (${response.status}): ${errorText || response.statusText}`);
             }
             return response.json().catch(() => ({}));
-        })()) as FalQueueStatus
-        : shouldUseByokProxy('fal')
-            ? await byokProxyJson<FalQueueStatus>({
-                provider: 'fal',
-                url,
-                method: 'POST',
-                body: input,
-                usage: {
-                    kind: inferFalKind(model),
-                    model,
-                    units: 1,
-                },
-                meta: {
-                    billable: true,
-                    note: `FAL queue request ${model}`,
-                },
-            })
-            : (() => { throw new Error('FAL API key is missing. Add it in Settings.'); })();
+        })()) as FalQueueStatus;
 
     const requestId = start.request_id;
     if (!requestId) {
         throw new Error('FAL Queue did not return a request_id.');
     }
     let status = (start.status || '').toUpperCase();
-    let responseUrl = start.response_url;
-    let statusUrl = start.status_url || `https://queue.fal.run/${model}/requests/${requestId}/status`;
-    control?.onQueued?.(start.cancel_url || (token ? `https://queue.fal.run/${model}/requests/${requestId}/cancel` : null), { requestId, statusUrl, responseUrl });
+    const jobUrl = `https://queue.fal.run/${model}/requests/${requestId}`;
+    let responseUrl = providerJobUrl(start.response_url, FAL_HOSTS, jobUrl);
+    let statusUrl = providerJobUrl(start.status_url, FAL_HOSTS, `${jobUrl}/status`);
+    control?.onQueued?.(providerJobUrl(start.cancel_url, FAL_HOSTS, `${jobUrl}/cancel`), { requestId, statusUrl, responseUrl });
 
     const pollIntervalMs = opts?.pollIntervalMs ?? 5000;
     const maxChecks = opts?.maxChecks ?? 120;
@@ -378,33 +347,12 @@ const runFalQueueInner = async (
 
         let statusBody: FalQueueStatus;
         try {
-        statusBody = token
-            ? (await (async () => {
-                const statusResponse = await providerFetch(statusUrl, {
-                    headers: {
-                        'Authorization': `Key ${token}`,
-                    },
-                });
-                if (!statusResponse.ok) {
-                    const errorText = await statusResponse.text().catch(() => '');
-                    throw new Error(`FAL Queue status error (${statusResponse.status}): ${errorText || statusResponse.statusText}`);
-                }
-                return statusResponse.json().catch(() => ({}));
-            })()) as FalQueueStatus
-            : await byokProxyJson<FalQueueStatus>({
-                provider: 'fal',
-                url: statusUrl,
-                method: 'GET',
-                usage: {
-                    kind: 'other',
-                    model: `${model}/status`,
-                    units: 1,
-                },
-                meta: {
-                    billable: false,
-                    note: `FAL queue status ${model}`,
-                },
-            });
+            const statusResponse = await providerFetch(statusUrl, { headers: { 'Authorization': `Key ${token}` } });
+            if (!statusResponse.ok) {
+                const errorText = await statusResponse.text().catch(() => '');
+                throw new Error(`FAL Queue status error (${statusResponse.status}): ${errorText || statusResponse.statusText}`);
+            }
+            statusBody = await statusResponse.json().catch(() => ({})) as FalQueueStatus;
         } catch (statusError) {
             failedChecks += 1;
             if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) {
@@ -415,12 +363,8 @@ const runFalQueueInner = async (
         failedChecks = 0;
 
         status = (statusBody.status || status).toUpperCase();
-        if (statusBody.response_url) {
-            responseUrl = statusBody.response_url;
-        }
-        if (statusBody.status_url) {
-            statusUrl = statusBody.status_url;
-        }
+        responseUrl = providerJobUrl(statusBody.response_url, FAL_HOSTS, responseUrl);
+        statusUrl = providerJobUrl(statusBody.status_url, FAL_HOSTS, statusUrl);
         if (statusBody.error) {
             throw new Error(`FAL Queue error: ${statusBody.error}`);
         }
@@ -430,26 +374,9 @@ const runFalQueueInner = async (
         throw waitRanOut('fal', `fal ${model}`, requestId, status || undefined);
     }
 
-    const resultUrl = responseUrl || `https://queue.fal.run/${model}/requests/${requestId}`;
+    const resultUrl = responseUrl;
     // The job is done and paid: a result that cannot be read now is asked again, and else kept by id.
     const fetchResult = async () => {
-        if (!token) {
-            return byokProxyJson<any>({
-                provider: 'fal',
-                url: resultUrl,
-                method: 'GET',
-                usage: {
-                    kind: 'other',
-                    model: `${model}/result`,
-                    units: 1,
-                },
-                meta: {
-                    billable: false,
-                    note: `FAL queue result ${model}`,
-                },
-            });
-        }
-
         const resultResponse = await providerFetch(resultUrl, {
             headers: {
                 'Authorization': `Key ${token}`,
@@ -532,13 +459,10 @@ export const runFalQueue = async (
     }
 };
 
-/** GET a fal queue URL with the user's key, or through the hosted proxy without one. */
-const falQueueGet = async (url: string, note: string) => {
+/** GET a fal queue URL (checked with providerJobUrl) with the user's key. */
+const falQueueGet = async (url: string) => {
     const token = getFalKeyOptional();
-    if (!token) {
-        if (!shouldUseByokProxy('fal')) throw new Error('FAL API key is missing. Add it in Settings.');
-        return byokProxyJson<any>({ provider: 'fal', url, method: 'GET', usage: { kind: 'other', model: note, units: 1 }, meta: { billable: false, note } });
-    }
+    if (!token) throw new Error('FAL API key is missing. Add it in Settings.');
     const response = await providerFetch(url, { headers: { Authorization: `Key ${token}` } });
     if (!response.ok) {
         const errorText = await response.text().catch(() => '');
@@ -556,9 +480,9 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
     const model = pending.model || '';
     const requestId = pending.taskId;
     const label = pending.label || `fal ${model}`;
-    const ask = async (url: string, note: string) => {
+    const ask = async (url: string) => {
         try {
-            return await falQueueGet(url, note);
+            return await falQueueGet(url);
         } catch (error) {
             const code = errorStatus(error);
             if (code === 404 || code === 410) throw new Error(`fal no longer has job ${requestId} (${code}); it expired or was deleted.`);
@@ -566,15 +490,14 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
         }
     };
     onStatus?.(`Asking fal for job ${requestId}…`);
-    const statusUrl = pending.statusUrl || `https://queue.fal.run/${model}/requests/${requestId}/status`;
-    const state = await ask(statusUrl, `${model}/status`);
+    const jobUrl = `https://queue.fal.run/${model}/requests/${requestId}`;
+    const state = await ask(providerJobUrl(pending.statusUrl, FAL_HOSTS, `${jobUrl}/status`));
     const status = String(state?.status || '').toUpperCase();
     if (status === 'FAILED' || status === 'ERROR' || status === 'CANCELED' || state?.error) {
         throw new Error(`fal job ${requestId} ended without a result (${state?.error || status}).`);
     }
     if (status !== 'COMPLETED') throw waitRanOut('fal', label, requestId, status || undefined);
-    const resultUrl = pending.responseUrl || state?.response_url || `https://queue.fal.run/${model}/requests/${requestId}`;
-    const output = await ask(resultUrl, `${model}/result`);
+    const output = await ask(providerJobUrl(pending.responseUrl, FAL_HOSTS, providerJobUrl(state?.response_url, FAL_HOSTS, jobUrl)));
     const videoUrl = collectFalVideoUrls(output)[0];
     if (!videoUrl) throw new Error(`fal job ${requestId} finished but returned no video.`);
     let duration = pending.duration || 5;

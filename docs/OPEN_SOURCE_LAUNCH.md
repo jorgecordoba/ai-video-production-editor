@@ -1,5 +1,7 @@
 # Open Source Launch Plan
 
+> Historical: written before the hosted portal, billing and team sync were removed from this repository (#103).
+
 Goal: launch AI Video Production Editor as a credible local-first open-source AI
 video studio, not as a paywalled SaaS clone.
 

@@ -32,8 +32,6 @@ type LtxRequestOptions = {
   method: 'GET' | 'POST';
   path: string;
   body?: unknown;
-  billable?: boolean;
-  note?: string;
 };
 
 type UsageInput = Omit<UsageEntry, 'id' | 'createdAt'> & Partial<Pick<UsageEntry, 'id' | 'createdAt'>>;
@@ -180,31 +178,11 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     return getLtxApiKeyOptional()?.trim() || null;
   };
 
-  const requestJson = async <T,>({ method, path, body, billable = false, note }: LtxRequestOptions): Promise<T> => {
+  const requestJson = async <T,>({ method, path, body }: LtxRequestOptions): Promise<T> => {
     const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const localKey = resolveApiKey();
 
     if (!localKey) {
-      const { byokProxyJson, shouldUseByokProxy } = await import('./byokProxyClient');
-      if (shouldUseByokProxy('ltx')) {
-        return byokProxyJson<T>({
-          provider: 'ltx',
-          url,
-          method,
-          headers: body ? { 'Content-Type': 'application/json' } : {},
-          body,
-          usage: {
-            kind: 'edit',
-            model: LTX_VIDEO_TO_VIDEO_HDR_MODEL,
-            units: 1,
-          },
-          meta: {
-            billable,
-            note: note || 'LTX video-to-video HDR',
-          },
-          timeoutMs: method === 'POST' ? 120000 : 30000,
-        });
-      }
       throw new Error('LTX API key is missing. Add it in Settings.');
     }
 
@@ -233,8 +211,6 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
       method: 'POST',
       path: `/${LTX_VIDEO_TO_VIDEO_HDR_ENDPOINT}`,
       body: payload,
-      billable: true,
-      note: 'LTX ACES HDR video-to-video upscale',
     });
     if (!response.id) {
       throw new Error('LTX HDR submit response did not include a job id.');
@@ -245,8 +221,6 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
   const getJobStatus = (id: string) => requestJson<LtxJobResponse>({
     method: 'GET',
     path: buildJobStatusPath(id),
-    billable: false,
-    note: 'LTX HDR job status',
   });
 
   const waitForCompletedJob = async (

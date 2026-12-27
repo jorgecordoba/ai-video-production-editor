@@ -5,7 +5,7 @@ import { storedKey } from '../utils/providerMode';
 import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
-import { clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
+import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
 import { UNSPLASH_ACCESS_KEY_STORAGE_KEY } from '../services/unsplashService';
 import { connectMidjourney, disconnectMidjourney, getMidjourneyConcurrency, getMidjourneyStatus, isMidjourneyAgentAvailable, onMidjourneyEvent, setMidjourneyConcurrency, toggleMidjourneyWindow, type MidjourneyStatus } from '../services/midjourneyAgentService';
@@ -710,6 +710,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     {renderCloud('dropbox', 'Dropbox', dropboxClientId, setDropboxClientId, dropboxSaved, setDropboxSaved, dropboxConnected)}
                                     {renderCloud('google-drive', 'Google Drive', googleDriveClientId, setGoogleDriveClientId, googleDriveSaved, setGoogleDriveSaved, googleDriveConnected)}
                                 </div>
+                                <p className="text-xs text-gray-400">Redirect address to register in your Dropbox or Google app: <code>{buildRedirectUri()}</code></p>
                                 {cloudError && <div className="pk-alert pk-alert--danger">{cloudError}</div>}
                             </div>
                         )}

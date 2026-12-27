@@ -31,8 +31,6 @@ Include:
 - Never commit `.env`, `.env.local`, certificates, private keys, release builds,
   or real provider credentials.
 - Treat provider API keys as user-owned secrets.
-- Hosted deployments must use server-side environment variables for Stripe,
-  Supabase service role keys, and BYOK vault secrets.
 - Renderer/client variables must never contain server-only secrets.
 
 ## Scope
@@ -41,8 +39,6 @@ In scope:
 
 - Credential leakage.
 - Local file access outside expected project/media flows.
-- Hosted API route authorization issues.
-- Billing or BYOK proxy bypasses.
 - Unsafe deserialization or command execution paths.
 
 Out of scope:

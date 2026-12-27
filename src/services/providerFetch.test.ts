@@ -16,7 +16,7 @@ test('a provider call goes straight to the provider, and a refused one explains 
 });
 
 test('no source file sends anything through a public CORS proxy (#20)', () => {
-  for (const dir of ['src', 'services', 'electron', 'api']) {
+  for (const dir of ['src', 'electron', 'scripts']) {
     for (const file of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
       if (!/\.(tsx?|[cm]?js)$/.test(file) || file.endsWith('providerFetch.ts') || /\.test\.(tsx?|js)$/.test(file)) continue;
       assert.doesNotMatch(readFileSync(`${dir}/${file}`, 'utf8'), /corsproxy|cors-anywhere|allorigins/i, file);

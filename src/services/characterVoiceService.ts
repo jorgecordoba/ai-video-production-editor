@@ -10,7 +10,6 @@ import {
   type VoiceOption,
   type VoiceProvider,
 } from '../utils/characterVoice';
-import { shouldUseByokProxy } from './byokProxyClient';
 import { fetchElevenLabsVoices, generateSpeechWithElevenLabs } from './elevenLabsService';
 import { generateSpeechWithRunway, hasRunwayApiKey, listRunwayVoices } from './runwayService';
 import { keepRunwayVideo } from './runwayVideoModels';
@@ -24,7 +23,7 @@ import { keepRunwayVideo } from './runwayVideoModels';
 export const hasVoiceProviderKey = (provider: VoiceProvider) =>
   provider === 'runway'
     ? hasRunwayApiKey()
-    : Boolean(localStorage.getItem('elevenlabs_api_key')) || shouldUseByokProxy('elevenlabs');
+    : Boolean(localStorage.getItem('elevenlabs_api_key'));
 
 export const listVoices = async (provider: VoiceProvider): Promise<VoiceOption[]> =>
   provider === 'runway'

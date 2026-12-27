@@ -30,7 +30,7 @@ The application supports two distinct local development workflows:
 
 | Mode | Command | Best For | Details |
 | --- | --- | --- | --- |
-| **Browser Dev** | `npm run dev` | UI & Frontend Iteration | Starts a Vite dev server at `http://localhost:5173/studio.html`. Delivers fast Hot Module Replacement (HMR) for developing React components, CSS, and web layouts. |
+| **Browser Dev** | `npm run dev` | UI & Frontend Iteration | Starts a Vite dev server at `http://localhost:5173/`. Delivers fast Hot Module Replacement (HMR) for developing React components, CSS, and web layouts. |
 | **Electron Dev** | `npm run electron:dev` | Full Desktop Experience | Compiles the Electron main and preload processes and runs the native desktop container. Enables native filesystem access, local file exports, and native application menus. |
 
 ---

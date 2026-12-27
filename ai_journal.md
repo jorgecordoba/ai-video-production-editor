@@ -3275,3 +3275,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** Sol two rounds, Neon, Security (Claude) two rounds with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt). Fixed: a damaged settings file that started in live, ways round the list of routes in mixed, NotebookLM still running, sizes and queues without limit, media without its mark, wrong answer shapes. The last fixes (queue, usage of collected jobs, Gemini routes, waiting before an export) are covered by tests and were not reviewed again.
 - **Tests:** `npm test` 2490: 2486 pass, 0 fail, 4 skipped; `tsc` clean; E2E 9/9 with `tests/e2e/mock.mjs`; `npm run test:handoff` passes.
 - **QA:** Personal - QA: mode, Filming, Settings, tags, exports and a real local render pass. Found outside this change: #147 (a fal job refused at its result stays "not collected"), fal does not say that a lost request may have started (#127), and Scene Map fails with the `legacy` fixture (it goes away in #106).
+
+## 2026-12-27: #103, one page and one user
+
+- **Gone (about 35,000 lines):** the v1 tree in the root, `api/`, `server/`, `packages/`, the marketing, portal, legal, embed and lab pages, login, trial, hosted credits, Stripe, Supabase, the key proxy, team sessions (Yjs), presence and locks, `ScriptWorkspace`. `studio.html` is now `index.html`, the only page.
+- **Kept:** profiles, Usage & Costs, and Cloud Sync, which has a page of its own. The people, chat and links of an old project are not shown any more, but every save keeps them (E2E).
+- **Fault found by both security reviews, older than this change, fixed here:** a pending task in a project from somebody else could name any address, and Collect sent the user's fal, Replicate or Higgsfield key there. `src/utils/providerJobUrl.ts` only takes the provider's own host; for anything else the address is made from the job's id. The same for addresses in answers, MAGI-2 and MachGen.
+- **Runway in a browser:** only under `npm run dev`; a built page says so and sends nothing.
+- **Cloud apps registered with `…/studio.html`** must register the new address, shown in Settings -> Cloud.
+- **Reviews:** Neon, Sol, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt).
+- **Tests:** `npm test` 2483: 2479 pass, 0 fail, 4 skipped; `tsc` clean; E2E 10/10, one of them the build in a window without the bridge, straight into the studio.
+- **QA:** Personal - QA: start, menu, every sidebar entry in three modes, Usage & Costs, Cloud Sync, the seven phases, a take in mock, old collaboration data kept, a hostile job address never asked. Mock work adds nothing to Usage & Costs, as written in `docs/MOCK_MODE.md`.

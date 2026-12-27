@@ -1,7 +1,7 @@
 import type { MutableRefObject } from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  ProjectRealtimeActor,
+  StudioAgentActor,
   ScriptLength,
   StudioAgentApprovalMode,
   StudioAgentApprovalRequest,
@@ -33,7 +33,7 @@ export type StudioAgentRuntimeState = {
 
 type UseStudioAgentRuntimeParams = {
   snapshot: StudioAgentSnapshot;
-  actor?: ProjectRealtimeActor;
+  actor?: StudioAgentActor;
   enabled?: boolean;
   approvalMode?: StudioAgentApprovalMode;
   onNavigateWorkspace: (workspace: Workspace) => void | Promise<void>;

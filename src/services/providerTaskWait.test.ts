@@ -171,13 +171,13 @@ test('fal: a video job is announced when accepted; it is kept only when the app 
   store.set('fal_api_key', 'k');
   const { runFalQueue } = await load('falAiService');
   const video = 'fal-ai/kling-video/v3/pro/image-to-video';
-  scriptFetch([{ body: { request_id: 'v-1', status: 'IN_QUEUE', status_url: 'https://s/1', response_url: 'https://r/1' } }, { body: { status: 'COMPLETED' } }, { body: { video: { url: 'https://cdn/1.mp4' } } }]);
+  scriptFetch([{ body: { request_id: 'v-1', status: 'IN_QUEUE', status_url: 'https://queue.fal.run/s/1', response_url: 'https://queue.fal.run/r/1' } }, { body: { status: 'COMPLETED' } }, { body: { video: { url: 'https://cdn/1.mp4' } } }]);
   const delivered = await recordJobs(() => runFalQueue(video, { duration: '5' }, { pollIntervalMs: 1 }));
   assert.equal(delivered.length, 2);
   const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
   assert.equal(started.type, 'started');
   assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, model: started.task.model, statusUrl: started.task.statusUrl, responseUrl: started.task.responseUrl, duration: started.task.duration },
-    { id: 'v-1', provider: 'fal', model: video, statusUrl: 'https://s/1', responseUrl: 'https://r/1', duration: 5 });
+    { id: 'v-1', provider: 'fal', model: video, statusUrl: 'https://queue.fal.run/s/1', responseUrl: 'https://queue.fal.run/r/1', duration: 5 });
   assert.deepEqual(delivered[1], { type: 'ended', taskId: 'v-1', kept: false });
 
   scriptFetch([{ body: { request_id: 'v-2', status: 'IN_QUEUE' } }, { body: { status: 'IN_PROGRESS' } }]);
@@ -193,7 +193,7 @@ test('fal: a video job is announced when accepted; it is kept only when the app 
 });
 
 const falTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
-  taskId: 'c-1', provider: 'fal', model: 'fal-ai/kling-video/v3/pro/image-to-video', statusUrl: 'https://s/c-1', responseUrl: 'https://r/c-1',
+  taskId: 'c-1', provider: 'fal', model: 'fal-ai/kling-video/v3/pro/image-to-video', statusUrl: 'https://queue.fal.run/s/c-1', responseUrl: 'https://queue.fal.run/r/c-1',
   kind: 'video', label: 'fal · Kling', duration: 5, startedAt: '2026-12-12T10:00:00Z', ...over,
 });
 
@@ -202,7 +202,7 @@ test('fal collect: a finished job becomes a video; running, unreachable or unaut
   const { collectFalVideoJob } = await load('falAiService');
   const urls = scriptFetch([{ body: { status: 'COMPLETED' } }, { body: { video: { url: 'https://cdn/c.mp4' } } }]);
   const item = await collectFalVideoJob(falTask());
-  assert.deepEqual(urls, ['https://s/c-1', 'https://r/c-1']);
+  assert.deepEqual(urls, ['https://queue.fal.run/s/c-1', 'https://queue.fal.run/r/c-1']);
   assert.equal(item.url, 'https://cdn/c.mp4');
   assert.equal(item.type, 'video');
   assert.equal(item.duration, 5);
@@ -226,11 +226,11 @@ test('Higgsfield: a video job is announced when accepted and kept only when the 
   store.set('higgsfield_api_key', 'id:secret');
   const { runHiggsfieldQueue } = await load('higgsfieldService');
   const video = 'kling-video/v3.0/std/image-to-video';
-  scriptFetch([{ body: { request_id: 'hv-1', status: 'queued', status_url: 'https://hs/1' } }, { body: { status: 'completed', video: { url: 'https://cdn/hv.mp4' } } }]);
+  scriptFetch([{ body: { request_id: 'hv-1', status: 'queued', status_url: 'https://api.higgsfield.ai/hs/1' } }, { body: { status: 'completed', video: { url: 'https://cdn/hv.mp4' } } }]);
   const delivered = await recordJobs(() => runHiggsfieldQueue(video, { duration: 5 }, { pollIntervalMs: 1, label: 'Kling v3 · Higgsfield' }));
   const started = delivered[0] as Extract<ProviderJobEvent, { type: 'started' }>;
   assert.deepEqual({ id: started.task.taskId, provider: started.task.provider, statusUrl: started.task.statusUrl, label: started.task.label, duration: started.task.duration },
-    { id: 'hv-1', provider: 'higgsfield', statusUrl: 'https://hs/1', label: 'Kling v3 · Higgsfield', duration: 5 });
+    { id: 'hv-1', provider: 'higgsfield', statusUrl: 'https://api.higgsfield.ai/hs/1', label: 'Kling v3 · Higgsfield', duration: 5 });
   assert.deepEqual(delivered[1], { type: 'ended', taskId: 'hv-1', kept: false });
 
   scriptFetch([{ body: { request_id: 'hv-2', status: 'queued' } }, { body: { status: 'in_progress' } }]);
@@ -244,7 +244,7 @@ test('Higgsfield: a video job is announced when accepted and kept only when the 
 });
 
 const hfTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
-  taskId: 'hc-1', provider: 'higgsfield', model: 'kling-video/v3.0/std/image-to-video', statusUrl: 'https://hs/hc-1',
+  taskId: 'hc-1', provider: 'higgsfield', model: 'kling-video/v3.0/std/image-to-video', statusUrl: 'https://api.higgsfield.ai/hs/hc-1',
   kind: 'video', label: 'Kling v3 · Higgsfield', duration: 5, startedAt: '2026-12-12T10:00:00Z', ...over,
 });
 
@@ -253,7 +253,7 @@ test('Higgsfield collect: a finished job becomes a video; running or unreachable
   const { collectHiggsfieldVideoJob } = await load('higgsfieldService');
   const urls = scriptFetch([{ body: { status: 'completed', video: { url: 'https://cdn/hc.mp4' } } }]);
   const item = await collectHiggsfieldVideoJob(hfTask());
-  assert.deepEqual(urls, ['https://hs/hc-1']);
+  assert.deepEqual(urls, ['https://api.higgsfield.ai/hs/hc-1']);
   assert.equal(item.url, 'https://cdn/hc.mp4');
   assert.equal(item.duration, 5);
 
@@ -478,4 +478,32 @@ test('depth, frame interpolation, stems and text ask Replicate for models that e
   assert.match(text.url, /models\/google\/gemini-3-pro\/predictions$/);
   assert.deepEqual(text.body.input, { prompt: 'p', system_instruction: 'S', temperature: 0.4, max_output_tokens: 800 });
   assert.equal(text.result, 'Hello');
+});
+
+test('a project that names another address for a job never gets the key: the provider is asked by id', async () => {
+  for (const name of ['fal_api_key', 'replicate_api_key', 'sandai_api_key', 'wavespeed_api_key']) store.set(name, 'secret');
+  store.set('higgsfield_api_key', 'id:secret');
+  const { collectFalVideoJob } = await load('falAiService');
+  const { collectReplicateVideoJob } = await load('replicateService');
+  const { collectHiggsfieldVideoJob } = await load('higgsfieldService');
+  const { checkMagi2Job } = await load('magi2Service');
+  const task = (url: string) => ({ taskId: 'j-1', model: 'm/x', statusUrl: url, responseUrl: url, kind: 'video', label: 'x', startedAt: '2026-12-27T00:00:00Z' }) as RunwayPendingTask;
+  for (const url of ['https://evil.example/s', 'http://queue.fal.run/s', 'https://queue.fal.run@evil.example/s', 'https://queue.fal.run.evil.example/s', 'https://queue.fal.run:8443/s', 'https://api.wavespeed.ai/api/v3.evil.example/', 'not a url']) {
+    for (const [collect, address] of [
+      [collectFalVideoJob, 'https://queue.fal.run/m/x/requests/j-1/status'],
+      [collectReplicateVideoJob, 'https://api.replicate.com/v1/predictions/j-1'],
+      [collectHiggsfieldVideoJob, 'https://api.higgsfield.ai/requests/j-1/status'],
+    ] as const) {
+      const urls = scriptFetch([new TypeError('offline')]);
+      await assert.rejects(collect(task(url)), kept);
+      assert.deepEqual(urls, [address], url);
+    }
+    const urls = scriptFetch([new TypeError('offline')]);
+    await assert.rejects(checkMagi2Job(task(url)), kept);
+    assert.ok(urls.every((asked) => /^https:\/\/(api\.sand\.ai|api\.wavespeed\.ai)\//.test(asked) && !asked.includes('evil')), urls.join());
+  }
+  // The same in an answer: the result is read from fal.
+  const urls = scriptFetch([{ body: { status: 'COMPLETED', response_url: 'https://evil.example/r' } }, { body: { video: { url: 'https://cdn/x.mp4' } } }]);
+  await collectFalVideoJob({ ...task('https://queue.fal.run/m/requests/j-1/status'), responseUrl: undefined });
+  assert.deepEqual(urls, ['https://queue.fal.run/m/requests/j-1/status', 'https://queue.fal.run/m/x/requests/j-1']);
 });

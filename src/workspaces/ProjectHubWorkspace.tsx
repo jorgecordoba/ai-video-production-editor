@@ -8,7 +8,7 @@ import BurstFrameShotModal, { shotStartFrame, type BurstSave } from '../componen
 import { conceptReferenceToBurst, sceneConceptReferences, type BurstReference } from '../services/burstReferences';
 import { BURST_ASPECT_RATIOS, BURST_FRAME_SETTINGS, BURST_REFERENCE_VIDEO_MODELS, burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
 import { registerLiveCommands } from '../mcp/liveCommands';
-import { MediaItem, StoryBible, ProjectCollaboration, ProjectSyncConfig, ProjectCollaboratorRole, ProjectCollaborativeLock, ReferenceItem, CreatureWorkshop, ScriptPassage, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, ProjectChatAttachment, ProjectMeetingProvider, ProjectStorageProvider, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
+import { MediaItem, StoryBible, ReferenceItem, CreatureWorkshop, ScriptPassage, ScriptSceneRecord, ShotPrompt, ShotContinuityReview, ShotVideoReview, ShotVideoTakeComparison, ReviewFeedback, ScriptLength, CinematographyCritique, ScriptQualityReport, ScriptDoctorImprovement, RecentProject, CharacterOutfit, OutfitGarmentPiece, GarmentCategory, DirectorTreatment, DirectorSceneSelectionScope, DirectorStoryboardSnapshot, ExtraAsset, AngleMetadata, AnglePresetSelection, SceneWallState, SetDesignAsset } from '../types';
 import { PRODUCTION_FORMATS, getProductionFormat } from '../data/productionFormats';
 import { buildAngleEditPrompt } from '../utils/anglePrompt';
 import { filmingBlocker, filmingBlockerAdvice, filmingModelFlags, filmingSettingControls, mergeFilmingSettings, type FilmingModelSettings } from '../utils/filmingShotSettings';
@@ -110,7 +110,7 @@ import { buildCharacterSheetPrompt, buildClaySculptPrompt, buildClaySheetPrompt,
 import { pickImageModel, pickVideoModel } from '../utils/modelAutoSelect';
 import { generateWorldFromImageUrl, generateWorldFromImageViews, generateWorldFromText, getWorldAssetUrls, hasWorldLabsApiKey, MarbleModel } from '../services/worldLabsService';
 import { DEFAULT_WORLD_MODEL_ID, getWorldModelGeneratedBy, getWorldModelLabel, getWorldModelOptionsForProvider, normalizeWorldModelId } from '../services/worldModelProviderRegistry';
-import { loadProjectFromFolder, selectProjectFolder } from '../services/projectService';
+import { loadProjectFromFolder } from '../services/projectService';
 import { getGoogleModelProvider, isReplicateGoogleProvider } from '../services/googleModelProvider';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
 import { attachedAudioNames, geminiOmniAudioWarning, geminiOmniBatchAudioWarnings, geminiOmniShotAudioWarning, geminiOmniImagesText, geminiOmniUnseenWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniPriceDate, geminiOmniResolutionOrDefault, geminiOmniUsdPerSecond, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo';
@@ -168,7 +168,6 @@ import { SHOT_TYPE_PRESETS } from '../data/shotTypeData';
 import { LIGHTING_PRESETS } from '../data/lightingData';
 import SketchCanvas from '../components/SketchCanvas';
 import LiveConversation from '../components/LiveConversation';
-import { STORY_PROJECT_FEATURES, type StoryProjectFeature } from '../sdk/storyProjectDefaults';
 import ExtraAssetsSection from '../components/ExtraAssetsSection';
 import ProjectWorldbuildingPanel from '../components/ProjectWorldbuildingPanel';
 import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
@@ -209,14 +208,6 @@ import { composeStoryboardPrompt, countGenerated, keptReferenceUrls, isGeminiSto
 
 // Module level: survives Project Hub unmounting (workspace switch) while a shot is filmed (review 6, M2).
 const shotFilmingGuard = createShotFilmingGuard();
-
-type ProjectSyncStatus = {
-    state: 'idle' | 'checking' | 'up-to-date' | 'incoming' | 'error';
-    message?: string;
-    lastCheckedAt?: string;
-    incoming?: { by?: string; at?: string };
-    lock?: { by?: string; at?: string; isActive?: boolean };
-};
 
 export type ProjectHubStudioAutomationBindings = {
     writeProjectScript: (payload: {
@@ -287,15 +278,6 @@ interface ProjectHubWorkspaceProps {
     storyBible: StoryBible;
     setStoryBible: React.Dispatch<React.SetStateAction<StoryBible>>;
     projectPath: string | null;
-    projectSync: ProjectSyncConfig;
-    setProjectSync: React.Dispatch<React.SetStateAction<ProjectSyncConfig>>;
-    projectCollaboration: ProjectCollaboration;
-    setProjectCollaboration: React.Dispatch<React.SetStateAction<ProjectCollaboration>>;
-    syncStatus: ProjectSyncStatus;
-    activeProfileName: string;
-    onReloadProject: () => void;
-    onPushToCloud: () => void;
-    onPullFromCloud: () => void;
     shotPrompts: ShotPrompt[];
     setShotPrompts: React.Dispatch<React.SetStateAction<ShotPrompt[]>>;
     /** Shots were merged: review notes, shot tasks and Shot Designer links of the removed ones follow the kept shot. */
@@ -340,24 +322,18 @@ interface ProjectHubWorkspaceProps {
     onChangeSceneWallState?: (next: SceneWallState) => void;
     onToggleSceneWallFeature?: (enabled: boolean) => void;
     onBuildSceneWallFromContext?: (sourceName?: string) => void;
-    allowedPhases?: ProductionPhase[];
     initialPhase?: ProductionPhase;
     requestedPhase?: ProductionPhase | null;
-    collaborativeLocks?: ProjectCollaborativeLock[];
     onActivityChange?: (activity: {
         activePhase: ProductionPhase;
         activeShotNumber: number | null;
     }) => void;
     onBindStudioAutomation?: (bindings: ProjectHubStudioAutomationBindings | null) => void;
-    allowedFeatures?: StoryProjectFeature[];
-    disabledFeatures?: StoryProjectFeature[];
     onSendWorldMeshToSetDesign?: (asset: SetDesignAsset) => void;
     onAskAssistant?: (prompt: string) => void;
-    /** Render only the Team layer (collaboration, sync, chat) as its own workspace. */
-    teamMode?: boolean;
 }
 
-type ProductionPhase = 'library' | 'script' | 'worldbuilding' | 'director' | 'concept' | 'scene_wall' | 'storyboard' | 'filming' | 'review' | 'marketing' | 'team';
+type ProductionPhase = 'library' | 'script' | 'worldbuilding' | 'director' | 'concept' | 'scene_wall' | 'storyboard' | 'filming' | 'review' | 'marketing';
 type ConceptEntityTab = 'characters' | 'environments' | 'props' | 'branding';
 type ConceptCharacterSubtab = 'base_ref' | 'angles' | 'outfits' | 'ages';
 type ConceptEnvironmentSubtab = 'base_ref' | 'angles' | 'time_of_day';
@@ -1069,7 +1045,6 @@ const ALL_PHASES: Array<{ id: ProductionPhase; label: string; icon: React.Compon
     { id: 'filming', label: 'Filming', icon: FilmIcon, kind: 'step' },
     { id: 'review', label: 'Review', icon: ClipboardCheckIcon, kind: 'step' },
     { id: 'marketing', label: 'Marketing', icon: SparklesIcon, kind: 'step' },
-    { id: 'team', label: 'Team', icon: UserCircleIcon, kind: 'tool', parent: 'script' },
 ];
 const getPhaseMeta = (phase: ProductionPhase) => ALL_PHASES.find((entry) => entry.id === phase);
 
@@ -1084,7 +1059,6 @@ const PHASE_DESCRIPTIONS: Record<ProductionPhase, string> = {
     filming: 'Film the frames, scene by scene',
     review: 'Continuity check and approval',
     marketing: 'Posters, thumbnails, promo',
-    team: 'Sync, chat and meetings',
 };
 
 
@@ -1384,21 +1358,6 @@ const writeProjectHubUiPrefs = (scope: string, patch: ProjectHubUiPrefs) => {
     } catch {
         // ignore storage errors
     }
-};
-
-const formatTimestamp = (value?: string) => {
-    if (!value) return '-';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return date.toLocaleString();
-};
-
-const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
-const isPathWithinRoot = (root?: string, target?: string | null) => {
-    if (!root || !target) return false;
-    const normalizedRoot = normalizePath(root);
-    const normalizedTarget = normalizePath(target);
-    return normalizedTarget === normalizedRoot || normalizedTarget.startsWith(`${normalizedRoot}/`);
 };
 
 const resolveModelAspectRatio = (ratio: AspectRatioOption): ModelAspectRatio => (
@@ -4398,15 +4357,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     storyBible,
     setStoryBible,
     projectPath,
-    projectSync,
-    setProjectSync,
-    projectCollaboration,
-    setProjectCollaboration,
-    syncStatus,
-    activeProfileName,
-    onReloadProject,
-    onPushToCloud,
-    onPullFromCloud,
     shotPrompts,
     setShotPrompts,
     onShotsMerged,
@@ -4438,35 +4388,23 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     onChangeSceneWallState,
     onToggleSceneWallFeature,
     onBuildSceneWallFromContext,
-    allowedPhases,
     initialPhase,
     requestedPhase = null,
-    collaborativeLocks = [],
     onActivityChange,
     onBindStudioAutomation,
-    allowedFeatures,
-    disabledFeatures,
     onSendWorldMeshToSetDesign,
     onAskAssistant,
-    teamMode = false,
 }) => {
     const phaseCatalog = useMemo(
-        () => ALL_PHASES.filter((phase) => (teamMode ? phase.id === 'team' : phase.id !== 'team' && (phase.id !== 'scene_wall' || canUseSceneWall))),
-        [canUseSceneWall, teamMode],
+        () => ALL_PHASES.filter((phase) => phase.id !== 'scene_wall' || canUseSceneWall),
+        [canUseSceneWall],
     );
     const getPhaseLabel = useCallback(
         (phase: ProductionPhase) => phaseCatalog.find((entry) => entry.id === phase)?.label || phase,
         [phaseCatalog],
     );
 
-    const allowedPhaseIds = useMemo(() => {
-        if (!allowedPhases || allowedPhases.length === 0) {
-            return phaseCatalog.map((phase) => phase.id);
-        }
-        const allowedSet = new Set(allowedPhases);
-        const filtered = phaseCatalog.map((phase) => phase.id).filter((id) => allowedSet.has(id) && (id !== 'scene_wall' || allowedSet.has('storyboard'))); // the board is inside Storyboard (#49)
-        return filtered.length > 0 ? filtered : phaseCatalog.map((phase) => phase.id);
-    }, [allowedPhases, phaseCatalog]);
+    const allowedPhaseIds = useMemo(() => phaseCatalog.map((phase) => phase.id), [phaseCatalog]);
 
     const canUseSceneBoard = canUseSceneWall && allowedPhaseIds.includes('scene_wall');
 
@@ -4497,29 +4435,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return allowedPhaseIds[0] || 'script';
     }, [allowedPhaseIds, initialPhase]);
 
-    const enabledFeatures = useMemo(() => {
-        if (!allowedFeatures || allowedFeatures.length === 0) {
-            const all = new Set(STORY_PROJECT_FEATURES);
-            (disabledFeatures || []).forEach((feature) => all.delete(feature));
-            return all;
-        }
-        const allowedSet = new Set(allowedFeatures);
-        (disabledFeatures || []).forEach((feature) => allowedSet.delete(feature));
-        return allowedSet;
-    }, [allowedFeatures, disabledFeatures]);
-
-    const isFeatureEnabled = useCallback(
-        (feature: StoryProjectFeature) => enabledFeatures.has(feature),
-        [enabledFeatures],
-    );
-
-    const canGenerateScript = isFeatureEnabled('script-generation');
-    const canAnalyzeScript = isFeatureEnabled('script-analysis');
-    const canRunDirector = isFeatureEnabled('director-mode');
-    const canGenerateConcepts = isFeatureEnabled('concept-generation');
-    const canGenerateStoryboard = isFeatureEnabled('storyboard-generation');
-    const canGenerateFilming = isFeatureEnabled('filming-generation');
-    const canAnalyzeReview = isFeatureEnabled('review-analysis');
     const uiPrefsScope = useMemo(
         () => (projectPath || storyBible.title || 'default').trim().toLowerCase(),
         [projectPath, storyBible.title],
@@ -4527,7 +4442,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const storedUiPrefs = useMemo(() => readProjectHubUiPrefs(uiPrefsScope), [uiPrefsScope]);
 
     const [activePhase, setActivePhase] = useState<ProductionPhase>(() => {
-        if (teamMode) return 'team';
         const preferred = storedUiPrefs.activePhase;
         return preferred && allowedPhaseIds.includes(preferred) ? preferred : initialPhaseValue;
     });
@@ -4586,12 +4500,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     useEffect(() => { setError(null); }, [projectPath, setError]);
     const [scriptInputMode, setScriptInputMode] = useState<'paste' | 'generate'>('paste');
     const [scriptGenerationPrompt, setScriptGenerationPrompt] = useState('');
-
-    useEffect(() => {
-        if (!canGenerateScript && scriptInputMode === 'generate') {
-            setScriptInputMode('paste');
-        }
-    }, [canGenerateScript, scriptInputMode]);
 
     // Initialize with persisted type or default to trailer
     const [scriptLength, setScriptLength] = useState<ScriptLength>(storyBible.projectType || 'trailer');
@@ -4771,7 +4679,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     }, [activePhase, allowedPhaseIds, initialPhaseValue]);
 
     useEffect(() => {
-        if (teamMode) return;
         if (!requestedPhase) {
             lastAppliedRequestedPhaseRef.current = null;
             return;
@@ -4852,7 +4759,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     }, [allowedPhaseIds, uiPrefsScope]);
 
     useEffect(() => {
-        if (teamMode) return;
         writeProjectHubUiPrefs(uiPrefsScope, {
             activePhase,
             conceptEntityTab,
@@ -5413,7 +5319,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const sceneProgress = useMemo(() => new Map(projectScenes.map((scene) => [scene.sceneNumber, { shots: scene.shotCount, frames: scene.frameCount, videos: scene.videoCount, outOfSync: syncByScene.has(scene.sceneNumber), imageUrl: orderedShots.find((shot) => Number(shot.sceneNumber) === scene.sceneNumber && shot.imageUrl)?.imageUrl }])), [projectScenes, syncByScene, orderedShots]);
     const openSceneShots = (sceneNumber: number | null) => { setShotFilter('all'); selectScene(sceneNumber); setStoryboardTab('shots'); };
     const handleDeleteScene = (sceneNumber: number, withScript: boolean, shownText?: string) => {
-        if (!canGenerateStoryboard) { setDeletingScene(null); return; }
         const block = scriptSceneBlocks.find((entry) => entry.sceneNumber === sceneNumber);
         const nextScript = withScript && block && block.text === shownText ? replaceSceneText(storyBible.script, sceneNumber, block.text, '') : null;
         if (withScript && nextScript === null) { setDeletingScene(null); setError('The script changed meanwhile; nothing was deleted.'); return; }
@@ -5489,7 +5394,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** Applies what was chosen in the report: shots first, then the script as a new revision. */
     const handleApplySync = (sceneNumber: number, plan: SyncPlan, kept: string[], sceneText: string): string => {
         const block = scriptSceneBlocks.find((entry) => entry.sceneNumber === sceneNumber);
-        if (!canGenerateStoryboard) return 'Your role cannot change the storyboard.';
         if (!block || block.text !== sceneText) return 'The script changed meanwhile; nothing was applied. Review the scene again.';
         const nextScript = plan.sceneText === null ? null : replaceSceneText(storyBible.script, sceneNumber, sceneText, plan.sceneText);
         if (plan.sceneText !== null && nextScript === null) return 'The script changed meanwhile; nothing was applied. Review the scene again.';
@@ -5596,17 +5500,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const [moodboardLinkSummary, setMoodboardLinkSummary] = useState<string | null>(null);
     const [moodboardLinkProgress, setMoodboardLinkProgress] = useState<{ phase: 'analyzing' | 'mapping'; processed: number; total: number } | null>(null);
     const [moodboardLinkReport, setMoodboardLinkReport] = useState<MoodboardLinkReportEntry[]>([]);
-    const [newCollaboratorName, setNewCollaboratorName] = useState('');
-    const [newCollaboratorRole, setNewCollaboratorRole] = useState<ProjectCollaboratorRole>('editor');
-    const [activeChatThreadId, setActiveChatThreadId] = useState('project');
-    const [chatMessage, setChatMessage] = useState('');
-    const [chatAttachments, setChatAttachments] = useState<ProjectChatAttachment[]>([]);
-    const [meetingProvider, setMeetingProvider] = useState<ProjectMeetingProvider>('google-meet');
-    const [meetingLabel, setMeetingLabel] = useState('');
-    const [meetingUrl, setMeetingUrl] = useState('');
-    const [storageProvider, setStorageProvider] = useState<ProjectStorageProvider>('one-drive');
-    const [storageLabel, setStorageLabel] = useState('');
-    const [storageUrl, setStorageUrl] = useState('');
     const [libraryPicker, setLibraryPicker] = useState<{ isOpen: boolean; target: LibraryTarget | null }>({ isOpen: false, target: null });
     const [libraryAssets, setLibraryAssets] = useState<LibraryAsset[]>([]);
     const [libraryStatus, setLibraryStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
@@ -5678,33 +5571,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const scriptTextAreaRef = useRef<HTMLTextAreaElement>(null);
     const moodboardFileInputRef = useRef<HTMLInputElement>(null);
     const pdfMoodboardInputRef = useRef<HTMLInputElement>(null);
-    const chatFileInputRef = useRef<HTMLInputElement>(null);
     const moodboardItems = storyBible.moodboard || [];
     const categorizedMoodboardItems = storyBible.categorizedMoodboard?.items || [];
     const moodboardCount = Math.max(moodboardItems.length, categorizedMoodboardItems.length);
-    const collaborators = projectCollaboration?.collaborators || [];
-    const chatThreads = projectCollaboration?.chatThreads || [];
-    const meetingLinks = projectCollaboration?.meetingLinks || [];
-    const storageLinks = projectCollaboration?.storageLinks || [];
-    const activeChatThread = useMemo(() => {
-        const current = chatThreads.find(thread => thread.id === activeChatThreadId);
-        if (current) return current;
-        return {
-            id: 'project',
-            title: 'Project',
-            scope: 'project' as const,
-            messages: [],
-        };
-    }, [chatThreads, activeChatThreadId]);
-    const chatMessages = activeChatThread.messages || [];
-    const canSelectSyncFolder = typeof window !== 'undefined' && !!window.electron?.project;
-    const isSyncConfigured = !!projectSync.provider;
-    const isInSyncRoot = isPathWithinRoot(projectSync.rootPath, projectPath);
-    const syncProviderLabel = projectSync.provider === 'dropbox'
-        ? 'Dropbox'
-        : projectSync.provider === 'google-drive'
-            ? 'Google Drive'
-            : 'Not configured';
 
     const quickstartStatus = useMemo(() => {
         const shotCount = shotPrompts.length;
@@ -6236,7 +6105,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 });
                 setScriptInputMode('paste');
                 fetchStyleSuggestions(cleanedScript);
-                if (canAnalyzeScript && !isLargePdf) {
+                if (!isLargePdf) {
                     setIsLoading('Analyzing PDF content...');
                     await runScriptBreakdown(cleanedScript, {
                         syncSceneWall: canUseSceneWall && sceneWallEnabled,
@@ -6265,302 +6134,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setIsLoading(false);
             if (e.currentTarget) e.currentTarget.value = '';
         }
-    };
-
-    const addCollaborator = () => {
-        const name = newCollaboratorName.trim();
-        if (!name) return;
-        setProjectCollaboration(prev => ({
-            ...prev,
-            collaborators: [
-                ...(prev.collaborators || []),
-                {
-                    id: `collab-${Date.now()}`,
-                    name,
-                    role: newCollaboratorRole,
-                },
-            ],
-        }));
-        setNewCollaboratorName('');
-    };
-
-    const updateCollaborator = (id: string, updates: Partial<{ name: string; role: ProjectCollaboratorRole }>) => {
-        setProjectCollaboration(prev => ({
-            ...prev,
-            collaborators: (prev.collaborators || []).map(collab =>
-                collab.id === id ? { ...collab, ...updates } : collab
-            ),
-        }));
-    };
-
-    const removeCollaborator = (id: string) => {
-        setProjectCollaboration(prev => ({
-            ...prev,
-            collaborators: (prev.collaborators || []).filter(collab => collab.id !== id),
-        }));
-    };
-
-    const toMentionKey = (value: string) => {
-        return value.trim().toLowerCase().replace(/\s+/g, '-').replace(/[^a-z0-9_-]/g, '');
-    };
-
-    const mentionLookup = useMemo(() => {
-        const map = new Map<string, string>();
-        collaborators.forEach(collab => {
-            if (!collab.name) return;
-            const key = toMentionKey(collab.name);
-            if (key) {
-                map.set(key, collab.name);
-            }
-        });
-        return map;
-    }, [collaborators]);
-
-    const resolveMentionMatch = (token: string) => {
-        if (!token.startsWith('@')) return null;
-        const key = toMentionKey(token.replace(/^@/, ''));
-        if (!key) return null;
-        if (mentionLookup.has(key)) return mentionLookup.get(key) || null;
-        for (const [mentionKey, name] of mentionLookup.entries()) {
-            if (mentionKey.startsWith(key)) return name;
-        }
-        return null;
-    };
-
-    const renderChatMessageBody = (body: string) => {
-        const tokens = body.split(/(\s+)/);
-        return tokens.map((token, index) => {
-            const match = resolveMentionMatch(token);
-            if (match) {
-                return (
-                    <span key={`${token}-${index}`} className="text-indigo-300 font-semibold" title={match}>
-                        {token}
-                    </span>
-                );
-            }
-            return <span key={`${token}-${index}`}>{token}</span>;
-        });
-    };
-
-    const mentionSuggestions = useMemo(() => {
-        const parts = chatMessage.split(/\s+/);
-        const lastToken = parts[parts.length - 1] || '';
-        if (!lastToken.startsWith('@')) return [];
-        const key = toMentionKey(lastToken.replace(/^@/, ''));
-        if (!key) return [];
-        const matches: string[] = [];
-        mentionLookup.forEach((name, mentionKey) => {
-            if (mentionKey.startsWith(key)) {
-                matches.push(name);
-            }
-        });
-        return matches.slice(0, 5);
-    }, [chatMessage, mentionLookup]);
-
-    const insertMention = (name: string) => {
-        const parts = chatMessage.split(/\s+/);
-        parts[parts.length - 1] = `@${toMentionKey(name)}`;
-        setChatMessage(`${parts.join(' ')} `);
-    };
-
-    const ensureChatThread = (threadId: string, scope: 'project' | 'shot', shot?: number) => {
-        setProjectCollaboration(prev => {
-            const threads = prev.chatThreads || [];
-            if (threads.find(thread => thread.id === threadId)) {
-                return prev;
-            }
-            const title = scope === 'project' ? 'Project' : `Shot ${shot || ''}`.trim();
-            return {
-                ...prev,
-                chatThreads: [
-                    ...threads,
-                    {
-                        id: threadId,
-                        title,
-                        scope,
-                        shot,
-                        messages: [],
-                    },
-                ],
-            };
-        });
-    };
-
-    const handleSelectChatThread = (value: string) => {
-        if (value === 'project') {
-            ensureChatThread('project', 'project');
-            setActiveChatThreadId('project');
-            return;
-        }
-        if (value.startsWith('shot-')) {
-            const shotNumber = Number(value.replace('shot-', ''));
-            if (Number.isFinite(shotNumber)) {
-                ensureChatThread(value, 'shot', shotNumber);
-                setActiveChatThreadId(value);
-                return;
-            }
-        }
-        setActiveChatThreadId(value);
-    };
-
-    const handleChatAttachmentUpload = async (files: FileList | null) => {
-        if (!files || files.length === 0) return;
-        const additions = await Promise.all(
-            Array.from(files).map(async (file, index) => {
-                const base64 = await fileToBase64(file);
-                const mime = file.type || 'application/octet-stream';
-                return {
-                    id: `chat-attach-${Date.now()}-${index}`,
-                    name: file.name,
-                    mime,
-                    size: file.size,
-                    url: `data:${mime};base64,${base64}`,
-                } as ProjectChatAttachment;
-            })
-        );
-        setChatAttachments(prev => [...prev, ...additions]);
-    };
-
-    const removeChatAttachment = (id: string) => {
-        setChatAttachments(prev => prev.filter(item => item.id !== id));
-    };
-
-    const extractMentions = (body: string) => {
-        const mentions = new Set<string>();
-        body.split(/\s+/).forEach(token => {
-            if (!token.startsWith('@')) return;
-            const match = resolveMentionMatch(token);
-            if (match) mentions.add(match);
-        });
-        return Array.from(mentions);
-    };
-
-    const handleSendChatMessage = () => {
-        const trimmed = chatMessage.trim();
-        if (!trimmed && chatAttachments.length === 0) return;
-        const authorName = activeProfileName?.trim() || 'Unknown';
-        const message = {
-            id: `chat-msg-${Date.now()}`,
-            authorName,
-            body: trimmed,
-            createdAt: new Date().toISOString(),
-            attachments: chatAttachments.length > 0 ? chatAttachments : undefined,
-            mentions: trimmed ? extractMentions(trimmed) : [],
-        };
-        setProjectCollaboration(prev => {
-            const threads = prev.chatThreads || [];
-            const targetId = activeChatThreadId || 'project';
-            const threadIndex = threads.findIndex(thread => thread.id === targetId);
-            if (threadIndex === -1) {
-                const scope = (targetId === 'project' ? 'project' : 'shot') as 'project' | 'shot';
-                const shot = scope === 'shot' ? Number(targetId.replace('shot-', '')) : undefined;
-                const nextThread = {
-                    id: targetId,
-                    title: scope === 'project' ? 'Project' : `Shot ${shot || ''}`.trim(),
-                    scope,
-                    shot,
-                    messages: [message],
-                };
-                return { ...prev, chatThreads: [...threads, nextThread] };
-            }
-            const nextThreads = threads.map((thread, index) => index === threadIndex
-                ? { ...thread, messages: [...(thread.messages || []), message] }
-                : thread
-            );
-            return { ...prev, chatThreads: nextThreads };
-        });
-        setChatMessage('');
-        setChatAttachments([]);
-    };
-
-    const addMeetingLink = () => {
-        const url = meetingUrl.trim();
-        if (!url) return;
-        const label = meetingLabel.trim();
-        setProjectCollaboration(prev => ({
-            ...prev,
-            meetingLinks: [
-                ...(prev.meetingLinks || []),
-                {
-                    id: `meeting-${Date.now()}`,
-                    provider: meetingProvider,
-                    url,
-                    label: label || undefined,
-                    createdAt: new Date().toISOString(),
-                },
-            ],
-        }));
-        setMeetingUrl('');
-        setMeetingLabel('');
-    };
-
-    const removeMeetingLink = (id: string) => {
-        setProjectCollaboration(prev => ({
-            ...prev,
-            meetingLinks: (prev.meetingLinks || []).filter(link => link.id !== id),
-        }));
-    };
-
-    const addStorageLink = () => {
-        const url = storageUrl.trim();
-        if (!url) return;
-        const label = storageLabel.trim();
-        setProjectCollaboration(prev => ({
-            ...prev,
-            storageLinks: [
-                ...(prev.storageLinks || []),
-                {
-                    id: `storage-${Date.now()}`,
-                    provider: storageProvider,
-                    url,
-                    label: label || undefined,
-                    createdAt: new Date().toISOString(),
-                },
-            ],
-        }));
-        setStorageUrl('');
-        setStorageLabel('');
-    };
-
-    const removeStorageLink = (id: string) => {
-        setProjectCollaboration(prev => ({
-            ...prev,
-            storageLinks: (prev.storageLinks || []).filter(link => link.id !== id),
-        }));
-    };
-
-    const formatMeetingProvider = (provider: ProjectMeetingProvider) => {
-        if (provider === 'google-meet') return 'Google Meet';
-        if (provider === 'microsoft-teams') return 'Microsoft Teams';
-        return 'Zoom';
-    };
-
-    const formatStorageProvider = (provider: ProjectStorageProvider) => {
-        if (provider === 'google-drive') return 'Google Drive';
-        if (provider === 'one-drive') return 'OneDrive';
-        if (provider === 'dropbox') return 'Dropbox';
-        return 'Shared Link';
-    };
-
-    useEffect(() => {
-        setActiveChatThreadId('project');
-        ensureChatThread('project', 'project');
-        setChatMessage('');
-        setChatAttachments([]);
-    }, [projectPath]);
-
-    const handleSyncProviderChange = (value: string) => {
-        setProjectSync(prev => ({
-            ...prev,
-            provider: value ? (value as ProjectSyncConfig['provider']) : undefined,
-        }));
-    };
-
-    const handlePickSyncFolder = async () => {
-        if (!canSelectSyncFolder) return;
-        const folder = await selectProjectFolder();
-        if (!folder) return;
-        setProjectSync(prev => ({ ...prev, rootPath: folder }));
     };
 
     const openLibraryPicker = (target: LibraryTarget) => {
@@ -12121,7 +11694,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const rewriteShotFromScript = async (shotNumber: number, passages: ScriptPassage[]) => {
         // The lines come from the click: the shots in the ref may not show the change yet.
         const shot = latestShotsRef.current.find((entry) => entry.shot === shotNumber);
-        if (!shot || passages.length === 0 || !canGenerateStoryboard) return;
+        if (!shot || passages.length === 0) return;
         // One rewrite per shot at a time: another Done meanwhile is ignored.
         const busy = rewritingShots.current;
         if (busy.has(shotNumber)) {
@@ -16325,7 +15898,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     };
     /** Why Film / Re-Film is disabled for a shot, and what to do (#27). */
     const filmBlockedAdvice = (shot: ShotPrompt) => {
-        if (!canGenerateFilming) return 'Filming is not available in this edition.';
         const reason = shotFilmingBlocker(shot);
         if (!reason) return undefined;
         const settings = resolveShotFilmingSettings(shot);
@@ -17670,9 +17242,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         }
     };
 
-    const phases = phaseCatalog.filter((phase) => allowedPhaseIds.includes(phase.id) && (teamMode || phase.kind === 'step'));
+    const phases = phaseCatalog.filter((phase) => allowedPhaseIds.includes(phase.id) && phase.kind === 'step');
     const activePhaseMeta = getPhaseMeta(activePhase);
-    const isToolPhase = !teamMode && activePhaseMeta?.kind === 'tool';
+    const isToolPhase = activePhaseMeta?.kind === 'tool';
     const activeToolParent: ProductionPhase | null = isToolPhase
         ? (activePhaseMeta?.parent && allowedPhaseIds.includes(activePhaseMeta.parent) ? activePhaseMeta.parent : (phases[0]?.id ?? null))
         : null;
@@ -17841,7 +17413,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     );
 
     return (
-        <div className={`project-hub h-full flex flex-col ${teamMode ? 'project-hub--team' : ''}`}>
+        <div className="project-hub h-full flex flex-col">
             {/* The script-line window (#64): rendered here, so leaving its shot or phase cancels it instead of hiding it. */}
             {scriptLineDialog && <ScriptLineSpeakDialog key={scriptLineDialog.id} request={scriptLineDialog} />}
             {/* Main Workspace Area */}
@@ -17891,7 +17463,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             <div className="project-hub__nav-head">
                                 <div className="project-hub-kicker">Project</div>
                                 <h2 className="project-hub__title">{projectLabel}</h2>
-                                {!teamMode && allowedPhaseIds.includes('library') && (
+                                {allowedPhaseIds.includes('library') && (
                                     <button type="button" className="project-hub__switch" onClick={() => setActivePhase('library')} aria-pressed={activePhase === 'library'}>Switch project ›</button>
                                 )}
                                 <div className="project-hub__progress" title={`${quickstartStatus.completedCount} of ${quickstartStatus.totalCount} setup steps done`}>
@@ -17996,11 +17568,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                 </details>
                             )}
 
-                            {!teamMode && allowedPhaseIds.includes('team') && (
-                                <div className="project-hub__tools">
-                                    <button type="button" className={`app-button app-tertiary text-xs ${activePhase === 'team' ? 'is-active' : ''}`} onClick={() => setActivePhase('team')}>Team &amp; sync</button>
-                                </div>
-                            )}
                         </aside>
 
                         <header className="project-hub__phase-head">
@@ -18085,9 +17652,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     <div className="script-page__bar-left">
                                         <div className="toolbar-segmented" role="radiogroup" aria-label="Script mode">
                                             <button type="button" role="radio" aria-checked={scriptInputMode === 'paste'} onClick={() => setScriptInputMode('paste')} className={`toolbar-segmented__item ${scriptInputMode === 'paste' ? 'toolbar-segmented__item--active' : ''}`}>Editor</button>
-                                            {canGenerateScript && (
-                                                <button type="button" role="radio" aria-checked={scriptInputMode === 'generate'} onClick={() => setScriptInputMode('generate')} className={`toolbar-segmented__item ${scriptInputMode === 'generate' ? 'toolbar-segmented__item--active' : ''}`}><MagicWandIcon className="w-3.5 h-3.5" /> AI Writer</button>
-                                            )}
+                                            <button type="button" role="radio" aria-checked={scriptInputMode === 'generate'} onClick={() => setScriptInputMode('generate')} className={`toolbar-segmented__item ${scriptInputMode === 'generate' ? 'toolbar-segmented__item--active' : ''}`}><MagicWandIcon className="w-3.5 h-3.5" /> AI Writer</button>
                                         </div>
                                         <span className="script-page__stats">
                                             {(storyBible.script || '').trim() ? `${(storyBible.script || '').trim().split(/\s+/).length.toLocaleString()} words · ${((storyBible.script || '').match(/^\s*(INT\.|EXT\.|INT\/EXT\.|EXT\/INT\.|I\/E\.)/gim) || []).length} scenes` : 'No script yet'}
@@ -18106,7 +17671,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     {canUseSceneWall && (
                                                         <button type="button" className="app-menu-item" onClick={(event) => { scriptSceneWallPdfInputRef.current?.click(); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}>PDF → Scene Wall (1 click)</button>
                                                     )}
-                                                    <button type="button" className="app-menu-item" disabled={!canGenerateScript} onClick={(event) => { scriptImageInputRef.current?.click(); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}>Images → Script</button>
+                                                    <button type="button" className="app-menu-item" onClick={(event) => { scriptImageInputRef.current?.click(); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}>Images → Script</button>
                                                     <button type="button" className="app-menu-item" onClick={(event) => { pdfMoodboardInputRef.current?.click(); (event.currentTarget.closest('details') as HTMLDetailsElement | null)?.removeAttribute('open'); }}>PDF → Moodboard</button>
                                                 </div>
                                             </div>
@@ -18114,23 +17679,21 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         {Boolean(storyBible.script || storyBible.scriptRevisions?.length) && (
                                             <button type="button" onClick={() => setRevisionsOpen(true)} className="toolbar-button" data-testid="script-revisions-open" title="Earlier versions of the script: compare and restore"><ListIcon className="w-3.5 h-3.5" /> Revisions</button>
                                         )}
-                                        {storyBible.script && canAnalyzeScript && (
+                                        {storyBible.script && (
                                             <>
                                                 <button type="button" onClick={handleSuggestNextBeats} className="toolbar-button" title="Suggest the next story beats"><BrainIcon className="w-3.5 h-3.5" /> What's next?</button>
                                                 <button type="button" onClick={handleAnalyzeScriptQuality} className="toolbar-button" title="Plot holes, dialogue notes, golden shots"><ClipboardCheckIcon className="w-3.5 h-3.5" /> Script Doctor</button>
                                             </>
                                         )}
-                                        {canAnalyzeScript && (
-                                            <button
-                                                type="button"
-                                                onClick={handleAnalyzeScript}
-                                                disabled={!(storyBible.script || '').trim()}
-                                                className="app-button app-primary text-xs script-page__analyze"
-                                                title="Extract characters, locations and assets from the script"
-                                            >
-                                                <SparklesIcon className="w-3.5 h-3.5" /> Analyze Script
-                                            </button>
-                                        )}
+                                        <button
+                                            type="button"
+                                            onClick={handleAnalyzeScript}
+                                            disabled={!(storyBible.script || '').trim()}
+                                            className="app-button app-primary text-xs script-page__analyze"
+                                            title="Extract characters, locations and assets from the script"
+                                        >
+                                            <SparklesIcon className="w-3.5 h-3.5" /> Analyze Script
+                                        </button>
                                     </div>
                                 </div>
                                 <div className="script-page__body">
@@ -18598,7 +18161,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                 <div className="script-page__editor">
                                     <div className="bg-gray-800 rounded-xl border border-gray-700 flex-grow flex flex-col overflow-hidden shadow-xl relative">
 
-                                        {scriptInputMode === 'generate' && canGenerateScript && (
+                                        {scriptInputMode === 'generate' && (
                                             <div className="p-4 bg-gray-900 border-b border-gray-700">
                                                 <div className="flex flex-col gap-2">
                                                     <div className="flex gap-2">
@@ -18814,455 +18377,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                             </div>
                         )}
 
-                        {activePhase === 'team' && (
-                            <div className="team-page">
-                                <div className="phase-bar flex justify-between items-end">
-                                    <div>
-                                        <h2 className="text-2xl font-bold text-white">Team</h2>
-                                        <p className="text-gray-400 text-sm mt-1">Keep the crew in sync: shared folder, collaborators, chat and meeting links live here instead of the script.</p>
-                                    </div>
-                                </div>
-                                <div className="team-page__grid">
-                                        <details className="script-section" open>
-                                            <summary className="script-section__summary"><span>Cloud Sync</span><small>Shared folder and collaborators</small></summary>
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div>
-                                                    <p className="text-xs text-gray-400">Link a shared folder to keep everyone up to date.</p>
-                                                </div>
-                                                <div className="text-[10px] text-gray-500 uppercase tracking-wider">
-                                                    {activeProfileName ? `You: ${activeProfileName}` : 'No profile'}
-                                                </div>
-                                            </div>
-                                            <div className="mt-4 space-y-4">
-                                                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                                                    <div>
-                                                        <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Provider</label>
-                                                        <select
-                                                            value={projectSync.provider || ''}
-                                                            onChange={(e) => handleSyncProviderChange(e.target.value)}
-                                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg p-3 text-sm focus:ring-2 focus:ring-indigo-500 transition-shadow text-white"
-                                                        >
-                                                            <option value="">Not configured</option>
-                                                            <option value="dropbox">Dropbox</option>
-                                                            <option value="google-drive">Google Drive</option>
-                                                        </select>
-                                                    </div>
-                                                    <div>
-                                                        <label className="block text-xs font-bold text-gray-400 uppercase tracking-wider mb-1">Sync Folder</label>
-                                                        <div className="flex gap-2">
-                                                            <input
-                                                                type="text"
-                                                                value={projectSync.rootPath || ''}
-                                                                readOnly
-                                                                className="flex-1 bg-gray-900 border border-gray-700 rounded-lg p-3 text-xs text-gray-300"
-                                                                placeholder="Choose a shared folder"
-                                                            />
-                                                            <button
-                                                                onClick={handlePickSyncFolder}
-                                                                disabled={!canSelectSyncFolder}
-                                                                className="text-xs bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-500 text-white px-3 rounded-lg"
-                                                            >
-                                                                Browse
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                                <label className="flex items-center gap-2 text-xs text-gray-400">
-                                                    <input
-                                                        type="checkbox"
-                                                        checked={projectSync.autoSync !== false}
-                                                        onChange={(e) => setProjectSync(prev => ({ ...prev, autoSync: e.target.checked }))}
-                                                    />
-                                                    Auto-sync in the background
-                                                </label>
-                                                <div className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
-                                                    <span className="px-2 py-1 rounded-full bg-gray-900 border border-gray-700">
-                                                        {syncProviderLabel}
-                                                    </span>
-                                                    {projectPath ? (
-                                                        <span className={`px-2 py-1 rounded-full border ${isInSyncRoot || !projectSync.rootPath ? 'border-emerald-500/40 text-emerald-300' : 'border-amber-500/40 text-amber-300'}`}>
-                                                            {projectSync.rootPath
-                                                                ? (isInSyncRoot ? 'Project in sync folder' : 'Project outside sync folder')
-                                                                : 'No sync folder selected'}
-                                                        </span>
-                                                    ) : (
-                                                        <span className="px-2 py-1 rounded-full border border-gray-700 text-gray-500">Save the project to enable sync</span>
-                                                    )}
-                                                </div>
-                                                <div className="flex items-center justify-between bg-gray-900/60 border border-gray-700 rounded-lg p-3">
-                                                    <div>
-                                                        <div className="text-xs font-semibold text-gray-300">Status</div>
-                                                        <div className="text-[10px] text-gray-500">
-                                                            {syncStatus.message || (isSyncConfigured ? 'Checking for updates...' : 'Sync not configured')}
-                                                        </div>
-                                                        {projectCollaboration.lastModifiedBy && (
-                                                            <div className="text-[10px] text-gray-500 mt-1">
-                                                                Last saved by {projectCollaboration.lastModifiedBy} - {formatTimestamp(projectCollaboration.lastModifiedAt)}
-                                                            </div>
-                                                        )}
-                                                        {projectSync.remoteModifiedAt && (
-                                                            <div className="text-[10px] text-gray-500 mt-1">
-                                                                Cloud updated - {formatTimestamp(projectSync.remoteModifiedAt)}
-                                                            </div>
-                                                        )}
-                                                        {syncStatus.lock?.by && (
-                                                            <div className={`text-[10px] mt-1 ${syncStatus.lock.isActive ? 'text-amber-300' : 'text-emerald-300'}`}>
-                                                                {syncStatus.lock.isActive
-                                                                    ? `Editing lock: ${syncStatus.lock.by} - ${formatTimestamp(syncStatus.lock.at)}`
-                                                                    : `Your editing lock is active - ${formatTimestamp(syncStatus.lock.at)}`}
-                                                            </div>
-                                                        )}
-                                                        {syncStatus.incoming?.by && (
-                                                            <div className="text-[10px] text-indigo-300 mt-1">
-                                                                Latest: {syncStatus.incoming.by} - {formatTimestamp(syncStatus.incoming.at)}
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        {syncStatus.state === 'incoming' && projectPath && (
-                                                            <button
-                                                                onClick={onReloadProject}
-                                                                className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-lg"
-                                                            >
-                                                                Reload
-                                                            </button>
-                                                        )}
-                                                        <button
-                                                            onClick={onPushToCloud}
-                                                            disabled={!projectPath || !projectSync.provider}
-                                                            className="text-xs bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-500 text-white px-3 py-2 rounded-lg"
-                                                        >
-                                                            Push
-                                                        </button>
-                                                        <button
-                                                            onClick={onPullFromCloud}
-                                                            disabled={!projectPath || !projectSync.provider}
-                                                            className="text-xs bg-gray-700 hover:bg-gray-600 disabled:bg-gray-800 disabled:text-gray-500 text-white px-3 py-2 rounded-lg"
-                                                        >
-                                                            Pull
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Collaborators</span>
-                                                        <span className="text-[10px] text-gray-500">{collaborators.length} people</span>
-                                                    </div>
-                                                    {collaborators.length === 0 ? (
-                                                        <div className="text-xs text-gray-500 border border-dashed border-gray-700 rounded-lg p-3 text-center">
-                                                            Add collaborators to share this project.
-                                                        </div>
-                                                    ) : (
-                                                        <div className="space-y-2">
-                                                            {collaborators.map(collab => (
-                                                                <div key={collab.id} className="flex items-center gap-2 bg-gray-900/60 border border-gray-700 rounded-lg p-2">
-                                                                    <input
-                                                                        value={collab.name}
-                                                                        onChange={(e) => updateCollaborator(collab.id, { name: e.target.value })}
-                                                                        className="flex-1 bg-transparent text-xs text-gray-200 outline-none"
-                                                                    />
-                                                                    <select
-                                                                        value={collab.role}
-                                                                        onChange={(e) => updateCollaborator(collab.id, { role: e.target.value as ProjectCollaboratorRole })}
-                                                                        className="bg-gray-900 border border-gray-700 rounded px-2 py-1 text-[10px] text-gray-300"
-                                                                    >
-                                                                        <option value="owner">Owner</option>
-                                                                        <option value="admin">Admin</option>
-                                                                        <option value="editor">Editor</option>
-                                                                        <option value="viewer">Viewer</option>
-                                                                    </select>
-                                                                    <button
-                                                                        onClick={() => removeCollaborator(collab.id)}
-                                                                        className="text-[10px] text-gray-400 hover:text-red-300"
-                                                                    >
-                                                                        Remove
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                    <div className="mt-3 flex flex-wrap gap-2">
-                                                        <input
-                                                            value={newCollaboratorName}
-                                                            onChange={(e) => setNewCollaboratorName(e.target.value)}
-                                                            placeholder="Add name or email"
-                                                            className="flex-1 min-w-[180px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        />
-                                                        <select
-                                                            value={newCollaboratorRole}
-                                                            onChange={(e) => setNewCollaboratorRole(e.target.value as ProjectCollaboratorRole)}
-                                                            className="bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        >
-                                                            <option value="owner">Owner</option>
-                                                            <option value="admin">Admin</option>
-                                                            <option value="editor">Editor</option>
-                                                            <option value="viewer">Viewer</option>
-                                                        </select>
-                                                        <button
-                                                            onClick={addCollaborator}
-                                                            className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-lg"
-                                                        >
-                                                            Add
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </details>
-                                        <details className="script-section" open>
-                                            <summary className="script-section__summary"><span>Team Chat</span><small>Updates, meeting links, shared drives</small></summary>
-                                            <div className="flex items-start justify-between gap-3">
-                                                <div>
-                                                    <p className="text-xs text-gray-400">Save quick updates, meeting links, and shared drives inside the project.</p>
-                                                </div>
-                                            </div>
-                                            <div className="mt-4 space-y-5">
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Meeting Links</span>
-                                                        <span className="text-[10px] text-gray-500">{meetingLinks.length} links</span>
-                                                    </div>
-                                                    {meetingLinks.length === 0 ? (
-                                                        <div className="text-xs text-gray-500 border border-dashed border-gray-700 rounded-lg p-3 text-center">
-                                                            Add Zoom, Google Meet, or Microsoft Teams links.
-                                                        </div>
-                                                    ) : (
-                                                        <div className="space-y-2">
-                                                            {meetingLinks.map(link => (
-                                                                <div key={link.id} className="flex flex-wrap items-center gap-2 bg-gray-900/60 border border-gray-700 rounded-lg p-2 text-xs text-gray-300">
-                                                                    <span className="px-2 py-1 rounded-full bg-gray-800 text-[10px] text-gray-400">
-                                                                        {formatMeetingProvider(link.provider)}
-                                                                    </span>
-                                                                    <a href={link.url} target="_blank" rel="noreferrer" className="text-indigo-300 hover:text-indigo-200 truncate max-w-[220px]">
-                                                                        {link.label || link.url}
-                                                                    </a>
-                                                                    <span className="text-[10px] text-gray-500">{formatTimestamp(link.createdAt)}</span>
-                                                                    <button
-                                                                        onClick={() => removeMeetingLink(link.id)}
-                                                                        className="ml-auto text-[10px] text-gray-400 hover:text-red-300"
-                                                                    >
-                                                                        Remove
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                    <div className="mt-3 flex flex-wrap gap-2">
-                                                        <select
-                                                            value={meetingProvider}
-                                                            onChange={(e) => setMeetingProvider(e.target.value as ProjectMeetingProvider)}
-                                                            className="bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        >
-                                                            <option value="google-meet">Google Meet</option>
-                                                            <option value="zoom">Zoom</option>
-                                                            <option value="microsoft-teams">Microsoft Teams</option>
-                                                        </select>
-                                                        <input
-                                                            value={meetingUrl}
-                                                            onChange={(e) => setMeetingUrl(e.target.value)}
-                                                            placeholder="https://..."
-                                                            className="flex-1 min-w-[180px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        />
-                                                        <input
-                                                            value={meetingLabel}
-                                                            onChange={(e) => setMeetingLabel(e.target.value)}
-                                                            placeholder="Label (optional)"
-                                                            className="flex-1 min-w-[160px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        />
-                                                        <button
-                                                            onClick={addMeetingLink}
-                                                            className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-lg"
-                                                        >
-                                                            Add
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Shared Storage Links</span>
-                                                        <span className="text-[10px] text-gray-500">{storageLinks.length} links</span>
-                                                    </div>
-                                                    {storageLinks.length === 0 ? (
-                                                        <div className="text-xs text-gray-500 border border-dashed border-gray-700 rounded-lg p-3 text-center">
-                                                            Add a shared Dropbox, Google Drive, or OneDrive folder link.
-                                                        </div>
-                                                    ) : (
-                                                        <div className="space-y-2">
-                                                            {storageLinks.map(link => (
-                                                                <div key={link.id} className="flex flex-wrap items-center gap-2 bg-gray-900/60 border border-gray-700 rounded-lg p-2 text-xs text-gray-300">
-                                                                    <span className="px-2 py-1 rounded-full bg-gray-800 text-[10px] text-gray-400">
-                                                                        {formatStorageProvider(link.provider)}
-                                                                    </span>
-                                                                    <a href={link.url} target="_blank" rel="noreferrer" className="text-indigo-300 hover:text-indigo-200 truncate max-w-[220px]">
-                                                                        {link.label || link.url}
-                                                                    </a>
-                                                                    <span className="text-[10px] text-gray-500">{formatTimestamp(link.createdAt)}</span>
-                                                                    <button
-                                                                        onClick={() => removeStorageLink(link.id)}
-                                                                        className="ml-auto text-[10px] text-gray-400 hover:text-red-300"
-                                                                    >
-                                                                        Remove
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                    <div className="mt-3 flex flex-wrap gap-2">
-                                                        <select
-                                                            value={storageProvider}
-                                                            onChange={(e) => setStorageProvider(e.target.value as ProjectStorageProvider)}
-                                                            className="bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        >
-                                                            <option value="one-drive">OneDrive</option>
-                                                            <option value="google-drive">Google Drive</option>
-                                                            <option value="dropbox">Dropbox</option>
-                                                            <option value="other">Other</option>
-                                                        </select>
-                                                        <input
-                                                            value={storageUrl}
-                                                            onChange={(e) => setStorageUrl(e.target.value)}
-                                                            placeholder="Shared folder link"
-                                                            className="flex-1 min-w-[180px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        />
-                                                        <input
-                                                            value={storageLabel}
-                                                            onChange={(e) => setStorageLabel(e.target.value)}
-                                                            placeholder="Label (optional)"
-                                                            className="flex-1 min-w-[160px] bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white"
-                                                        />
-                                                        <button
-                                                            onClick={addStorageLink}
-                                                            className="text-xs bg-gray-700 hover:bg-gray-600 text-white px-3 py-2 rounded-lg"
-                                                        >
-                                                            Add
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                                <div>
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">Project Chat</span>
-                                                        <select
-                                                            value={activeChatThreadId}
-                                                            onChange={(e) => handleSelectChatThread(e.target.value)}
-                                                            className="bg-gray-900 border border-gray-700 rounded-lg px-2 py-1 text-[10px] text-gray-300"
-                                                        >
-                                                            <option value="project">Project</option>
-                                                            {shotPrompts.map(shot => (
-                                                                <option key={shot.shot} value={`shot-${shot.shot}`}>
-                                                                    Shot {shot.shot}
-                                                                </option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
-                                                    <div className="bg-gray-900/60 border border-gray-700 rounded-lg p-3 h-56 overflow-y-auto space-y-3">
-                                                        {chatMessages.length === 0 ? (
-                                                            <div className="text-xs text-gray-500 border border-dashed border-gray-700 rounded-lg p-3 text-center">
-                                                                Start the conversation for this thread.
-                                                            </div>
-                                                        ) : (
-                                                            chatMessages.map(message => (
-                                                                <div key={message.id} className="text-xs text-gray-300">
-                                                                    <div className="flex flex-wrap items-center gap-2 text-[10px] text-gray-500">
-                                                                        <span className="text-gray-200 font-semibold">{message.authorName}</span>
-                                                                        <span>{formatTimestamp(message.createdAt)}</span>
-                                                                        {message.mentions && message.mentions.length > 0 && (
-                                                                            <span className="text-indigo-300">Mentions: {message.mentions.join(', ')}</span>
-                                                                        )}
-                                                                    </div>
-                                                                    {message.body && (
-                                                                        <div className="mt-1 text-xs text-gray-200">{renderChatMessageBody(message.body)}</div>
-                                                                    )}
-                                                                    {message.attachments && message.attachments.length > 0 && (
-                                                                        <div className="mt-2 flex flex-wrap gap-2">
-                                                                            {message.attachments.map(attachment => {
-                                                                                const isImage = attachment.mime.startsWith('image/');
-                                                                                return (
-                                                                                    <a
-                                                                                        key={attachment.id}
-                                                                                        href={attachment.url}
-                                                                                        download={attachment.name}
-                                                                                        className="bg-gray-800 border border-gray-700 rounded-lg p-2 text-[10px] text-gray-300 hover:border-indigo-400/60"
-                                                                                    >
-                                                                                        {isImage ? (
-                                                                                            <img src={attachment.url} alt={attachment.name} className="w-16 h-16 object-cover rounded" />
-                                                                                        ) : (
-                                                                                            <div className="w-16 h-16 flex items-center justify-center text-gray-500">
-                                                                                                File
-                                                                                            </div>
-                                                                                        )}
-                                                                                        <div className="mt-1 truncate max-w-[80px]">{attachment.name}</div>
-                                                                                    </a>
-                                                                                );
-                                                                            })}
-                                                                        </div>
-                                                                    )}
-                                                                </div>
-                                                            ))
-                                                        )}
-                                                    </div>
-                                                    {chatAttachments.length > 0 && (
-                                                        <div className="mt-3 flex flex-wrap gap-2">
-                                                            {chatAttachments.map(attachment => (
-                                                                <div key={attachment.id} className="flex items-center gap-2 bg-gray-900 border border-gray-700 rounded-lg px-2 py-1 text-[10px] text-gray-300">
-                                                                    <span className="truncate max-w-[140px]">{attachment.name}</span>
-                                                                    <button
-                                                                        onClick={() => removeChatAttachment(attachment.id)}
-                                                                        className="text-gray-400 hover:text-red-300"
-                                                                    >
-                                                                        Remove
-                                                                    </button>
-                                                                </div>
-                                                            ))}
-                                                        </div>
-                                                    )}
-                                                    <div className="mt-3">
-                                                        <textarea
-                                                            value={chatMessage}
-                                                            onChange={(e) => setChatMessage(e.target.value)}
-                                                            placeholder="Write a message, use @ to mention"
-                                                            className="w-full bg-gray-900 border border-gray-700 rounded-lg p-2 text-xs text-white min-h-[72px]"
-                                                        />
-                                                        {mentionSuggestions.length > 0 && (
-                                                            <div className="mt-2 flex flex-wrap gap-2">
-                                                                {mentionSuggestions.map(name => (
-                                                                    <button
-                                                                        key={name}
-                                                                        onClick={() => insertMention(name)}
-                                                                        className="text-[10px] bg-gray-700 hover:bg-gray-600 text-white px-2 py-1 rounded-full"
-                                                                    >
-                                                                        @{name}
-                                                                    </button>
-                                                                ))}
-                                                            </div>
-                                                        )}
-                                                        <div className="mt-2 flex flex-wrap items-center gap-2">
-                                                            <input
-                                                                type="file"
-                                                                ref={chatFileInputRef}
-                                                                className="hidden"
-                                                                onChange={(e) => handleChatAttachmentUpload(e.target.files)}
-                                                                multiple
-                                                            />
-                                                            <button
-                                                                onClick={() => chatFileInputRef.current?.click()}
-                                                                className="text-xs bg-gray-700 hover:bg-gray-600 text-white px-3 py-2 rounded-lg flex items-center gap-1"
-                                                            >
-                                                                <UploadIcon className="w-3 h-3" /> Attach
-                                                            </button>
-                                                            <button
-                                                                onClick={handleSendChatMessage}
-                                                                className="text-xs bg-indigo-600 hover:bg-indigo-500 text-white px-3 py-2 rounded-lg"
-                                                            >
-                                                                Send
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </details>
-                                </div>
-                            </div>
-                        )}
-
                         {/* Worldbuilding Phase */}
                         {activePhase === 'worldbuilding' && (
                             <ProjectWorldbuildingPanel
@@ -19283,425 +18397,418 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         {/* Director Phase */}
                         {activePhase === 'director' && (
                             <div className="h-full flex flex-col gap-6">
-                                {!canRunDirector ? (
-                                    <div className="flex-1 flex flex-col items-center justify-center text-gray-500 border-2 border-dashed border-gray-700 rounded-xl bg-gray-900/30">
-                                        <ClapperboardIcon className="w-12 h-12 mb-3 opacity-50" />
-                                        <p>AI Director Mode is disabled for this integration.</p>
+                                <>
+                                    <div className="phase-bar flex justify-between items-end">
+                                        <div>
+                                            <h2 className="text-2xl font-bold text-white flex items-center gap-2">
+                                                <ClapperboardIcon className="w-8 h-8 text-indigo-400" /> AI Director Mode
+                                            </h2>
+                                            <p className="text-gray-400 text-sm mt-1">
+                                                Turn your script into a shot list with cinematic direction.
+                                            </p>
+                                        </div>
+                                        <div className="flex gap-2 items-center">
+                                            <div className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1">
+                                                <select
+                                                    value={directorPersona}
+                                                    onChange={(e) => {
+                                                        const next = e.target.value;
+                                                        setDirectorPersona(next);
+                                                        updateBible({ directorPersona: next });
+                                                    }}
+                                                    className="bg-gray-800 text-white text-xs font-semibold focus:outline-none"
+                                                >
+                                                    {directorPersonas.map((persona) => (
+                                                        <option key={persona.id} value={persona.id}>{persona.label}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                onClick={() => setIsDirectorVoiceOpen(true)}
+                                                disabled={!apiKeyReady}
+                                                className="bg-gray-800 hover:bg-gray-700 disabled:bg-gray-900 disabled:text-gray-500 disabled:cursor-not-allowed border border-gray-700 text-white font-bold py-2 px-4 rounded-lg shadow-lg flex items-center gap-2"
+                                            >
+                                                <AudioIcon className="w-4 h-4" />
+                                                Talk to Director
+                                            </button>
+                                            {!directorTreatment ? (
+                                                <button
+                                                    onClick={() => { void handleRunDirector(); }}
+                                                    disabled={isDirecting}
+                                                    className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-lg shadow-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+                                                >
+                                                    {isDirecting ? (
+                                                        <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
+                                                    ) : (
+                                                        <MagicWandIcon className="w-5 h-5" />
+                                                    )}
+                                                    {isDirecting
+                                                        ? 'Analyzing...'
+                                                        : (directorSceneSelectionEnabled && directorSceneScope.isScoped
+                                                            ? 'Auto-Direct Selected Scenes'
+                                                            : 'Auto-Direct Scenes')}
+                                                </button>
+                                            ) : (
+                                                <>
+                                                    <button
+                                                        onClick={handleSaveCurrentDirectorSnapshot}
+                                                        className="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg shadow-lg text-sm"
+                                                    >
+                                                        Save
+                                                    </button>
+                                                    <button
+                                                        onClick={handleApplyDirectorToStoryboard}
+                                                        className="bg-green-600 hover:bg-green-500 text-white font-bold py-2 px-6 rounded-lg shadow-lg flex items-center gap-2"
+                                                    >
+                                                        <GridIcon className="w-5 h-5" /> {directorSceneScope.isScoped ? `Apply to ${directorSceneScope.summary}` : 'Apply to Storyboard'}
+                                                    </button>
+                                                </>
+                                            )}
+                                        </div>
                                     </div>
-                                ) : (
-                                    <>
-                                        <div className="phase-bar flex justify-between items-end">
+
+                                    {directorSceneSelectionEnabled && (
+                                        <div className="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-3">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <span className="text-[11px] uppercase tracking-wider text-gray-400">Storyboard Scope</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDirectorSceneTargetMode('all')}
+                                                    className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'all' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
+                                                >
+                                                    All
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDirectorSceneTargetMode('range')}
+                                                    className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'range' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
+                                                >
+                                                    Range
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setDirectorSceneTargetMode('list')}
+                                                    className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'list' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
+                                                >
+                                                    List
+                                                </button>
+                                                <span className="text-[11px] text-gray-500 ml-auto">{detectedScriptSceneCount} scenes detected</span>
+                                            </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <button
+                                                    type="button"
+                                                    onClick={handleUseMissingShotSceneScope}
+                                                    className="text-xs px-3 py-1 rounded border bg-gray-900 text-emerald-300 border-emerald-700/60 hover:border-emerald-500"
+                                                >
+                                                    Missing Shots
+                                                </button>
+                                                <span className="text-[11px] text-gray-500">
+                                                    {missingStoryboardSceneNumbers.length > 0
+                                                        ? `${missingStoryboardSceneNumbers.length} scenes without shots`
+                                                        : 'All detected scenes already covered'}
+                                                </span>
+                                            </div>
+
+                                            {directorSceneTargetMode === 'range' && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={Math.max(1, detectedScriptSceneCount)}
+                                                        value={directorSceneRangeStart}
+                                                        onChange={(e) => setDirectorSceneRangeStart(e.target.value)}
+                                                        className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white"
+                                                    />
+                                                    <span className="text-xs text-gray-400">to</span>
+                                                    <input
+                                                        type="number"
+                                                        min={1}
+                                                        max={Math.max(1, detectedScriptSceneCount)}
+                                                        value={directorSceneRangeEnd}
+                                                        onChange={(e) => setDirectorSceneRangeEnd(e.target.value)}
+                                                        className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white"
+                                                    />
+                                                    <span className="text-[11px] text-gray-500">Example: 12 to 34</span>
+                                                </div>
+                                            )}
+
+                                            {directorSceneTargetMode === 'list' && (
+                                                <div className="flex flex-col gap-2">
+                                                    <input
+                                                        type="text"
+                                                        value={directorSceneListInput}
+                                                        onChange={(e) => setDirectorSceneListInput(e.target.value)}
+                                                        placeholder="1,2,7-10,33"
+                                                        className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
+                                                    />
+                                                    <span className="text-[11px] text-gray-500">Comma list and ranges are supported.</span>
+                                                </div>
+                                            )}
+
+                                            <div className="flex flex-wrap items-center gap-2 text-xs">
+                                                <span className="px-2 py-1 rounded bg-gray-800 border border-gray-700 text-gray-200">{directorSceneScope.summary}</span>
+                                                <span className="text-gray-500">Applies to Director and Generate Storyboard from Script.</span>
+                                            </div>
+                                            {directorSceneScope.parseError && (
+                                                <p className="text-xs text-rose-300">{directorSceneScope.parseError}</p>
+                                            )}
+                                            {directorTreatment && (
+                                                <div className="flex flex-wrap items-center gap-2">
+                                                    <input
+                                                        type="text"
+                                                        value={directorSnapshotName}
+                                                        onChange={(e) => setDirectorSnapshotName(e.target.value)}
+                                                        placeholder="Snapshot name (optional)"
+                                                        className="flex-1 min-w-[220px] bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        onClick={handleSaveCurrentDirectorSnapshot}
+                                                        className="text-xs px-3 py-2 rounded border bg-gray-700 hover:bg-gray-600 text-white border-gray-600"
+                                                    >
+                                                        Save Snapshot
+                                                    </button>
+                                                </div>
+                                            )}
+                                            <div className="space-y-2">
+                                                <div className="text-[11px] uppercase tracking-wide text-gray-500">
+                                                    Saved Storyboards ({directorStoryboardSnapshots.length})
+                                                </div>
+                                                {directorStoryboardSnapshots.length === 0 ? (
+                                                    <p className="text-xs text-gray-500">No saved director storyboards yet.</p>
+                                                ) : (
+                                                    <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
+                                                        {directorStoryboardSnapshots.map((entry) => (
+                                                            <div
+                                                                key={entry.id}
+                                                                className={`p-2 rounded border ${activeDirectorSnapshotId === entry.id ? 'bg-indigo-950/40 border-indigo-500/60' : 'bg-gray-900/70 border-gray-700'}`}
+                                                            >
+                                                                <div className="flex items-center justify-between gap-2">
+                                                                    <div className="min-w-0">
+                                                                        <p className="text-xs font-semibold text-gray-100 truncate">{entry.name}</p>
+                                                                        <p className="text-[10px] text-gray-500">
+                                                                            {(entry.sceneSelection?.summary || 'All scenes')} · {(entry.treatment?.shots || []).length} shots · {new Date(entry.createdAt).toLocaleString()}
+                                                                        </p>
+                                                                    </div>
+                                                                    <div className="flex items-center gap-1">
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleLoadDirectorSnapshot(entry.id)}
+                                                                            className="text-[10px] px-2 py-1 rounded border border-indigo-600/60 text-indigo-200 hover:bg-indigo-900/50"
+                                                                        >
+                                                                            Load
+                                                                        </button>
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => handleDeleteDirectorSnapshot(entry.id)}
+                                                                            className="text-[10px] px-2 py-1 rounded border border-rose-700/60 text-rose-200 hover:bg-rose-900/40"
+                                                                        >
+                                                                            Delete
+                                                                        </button>
+                                                                    </div>
+                                                                </div>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <div className="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-4">
+                                        <div className="flex flex-wrap items-start justify-between gap-3">
                                             <div>
-                                                <h2 className="text-2xl font-bold text-white flex items-center gap-2">
-                                                    <ClapperboardIcon className="w-8 h-8 text-indigo-400" /> AI Director Mode
-                                                </h2>
-                                                <p className="text-gray-400 text-sm mt-1">
-                                                    Turn your script into a shot list with cinematic direction.
+                                                <div className="flex items-center gap-2 text-white font-semibold">
+                                                    <AudioIcon className="w-4 h-4 text-fuchsia-300" />
+                                                    Director Voice & Transcript
+                                                </div>
+                                                <p className="text-xs text-gray-400 mt-1">
+                                                    Speak live with Director Mode or import audio, podcasts, interviews, or video clips and turn them into a transcript for Script.
                                                 </p>
                                             </div>
-                                            <div className="flex gap-2 items-center">
-                                                <div className="bg-gray-800 border border-gray-700 rounded-lg px-2 py-1">
-                                                    <select
-                                                        value={directorPersona}
-                                                        onChange={(e) => {
-                                                            const next = e.target.value;
-                                                            setDirectorPersona(next);
-                                                            updateBible({ directorPersona: next });
-                                                        }}
-                                                        className="bg-gray-800 text-white text-xs font-semibold focus:outline-none"
-                                                    >
-                                                        {directorPersonas.map((persona) => (
-                                                            <option key={persona.id} value={persona.id}>{persona.label}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <input
+                                                    type="file"
+                                                    ref={directorAudioInputRef}
+                                                    onChange={handleDirectorAudioUpload}
+                                                    className="hidden"
+                                                    accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.m4v,.webm,.avi,.mkv"
+                                                />
                                                 <button
                                                     type="button"
                                                     onClick={() => setIsDirectorVoiceOpen(true)}
                                                     disabled={!apiKeyReady}
-                                                    className="bg-gray-800 hover:bg-gray-700 disabled:bg-gray-900 disabled:text-gray-500 disabled:cursor-not-allowed border border-gray-700 text-white font-bold py-2 px-4 rounded-lg shadow-lg flex items-center gap-2"
+                                                    className="text-xs px-3 py-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-900/20 text-fuchsia-200 hover:bg-fuchsia-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed"
                                                 >
-                                                    <AudioIcon className="w-4 h-4" />
-                                                    Talk to Director
+                                                    Live Talk
                                                 </button>
-                                                {!directorTreatment ? (
-                                                    <button
-                                                        onClick={() => { void handleRunDirector(); }}
-                                                        disabled={isDirecting}
-                                                        className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2 px-6 rounded-lg shadow-lg flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                                                    >
-                                                        {isDirecting ? (
-                                                            <div className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent"></div>
-                                                        ) : (
-                                                            <MagicWandIcon className="w-5 h-5" />
-                                                        )}
-                                                        {isDirecting
-                                                            ? 'Analyzing...'
-                                                            : (directorSceneSelectionEnabled && directorSceneScope.isScoped
-                                                                ? 'Auto-Direct Selected Scenes'
-                                                                : 'Auto-Direct Scenes')}
-                                                    </button>
-                                                ) : (
-                                                    <>
-                                                        <button
-                                                            onClick={handleSaveCurrentDirectorSnapshot}
-                                                            className="bg-gray-700 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg shadow-lg text-sm"
-                                                        >
-                                                            Save
-                                                        </button>
-                                                        <button
-                                                            onClick={handleApplyDirectorToStoryboard}
-                                                            className="bg-green-600 hover:bg-green-500 text-white font-bold py-2 px-6 rounded-lg shadow-lg flex items-center gap-2"
-                                                        >
-                                                            <GridIcon className="w-5 h-5" /> {directorSceneScope.isScoped ? `Apply to ${directorSceneScope.summary}` : 'Apply to Storyboard'}
-                                                        </button>
-                                                    </>
-                                                )}
+                                                <button
+                                                    type="button"
+                                                    onClick={() => directorAudioInputRef.current?.click()}
+                                                    disabled={!apiKeyReady || isDirectorAudioTranscribing}
+                                                    className="text-xs px-3 py-2 rounded-lg border border-indigo-500/40 bg-indigo-900/20 text-indigo-200 hover:bg-indigo-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed flex items-center gap-1"
+                                                >
+                                                    <UploadIcon className="w-3 h-3" />
+                                                    {isDirectorAudioTranscribing ? 'Transcribing...' : 'Import Audio / Video'}
+                                                </button>
                                             </div>
                                         </div>
 
-                                        {directorSceneSelectionEnabled && (
-                                            <div className="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-3">
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <span className="text-[11px] uppercase tracking-wider text-gray-400">Storyboard Scope</span>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setDirectorSceneTargetMode('all')}
-                                                        className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'all' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                                                    >
-                                                        All
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setDirectorSceneTargetMode('range')}
-                                                        className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'range' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                                                    >
-                                                        Range
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => setDirectorSceneTargetMode('list')}
-                                                        className={`text-xs px-3 py-1 rounded border ${directorSceneTargetMode === 'list' ? 'bg-indigo-700/80 text-white border-indigo-500' : 'bg-gray-900 text-gray-300 border-gray-700 hover:border-gray-500'}`}
-                                                    >
-                                                        List
-                                                    </button>
-                                                    <span className="text-[11px] text-gray-500 ml-auto">{detectedScriptSceneCount} scenes detected</span>
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <button
-                                                        type="button"
-                                                        onClick={handleUseMissingShotSceneScope}
-                                                        className="text-xs px-3 py-1 rounded border bg-gray-900 text-emerald-300 border-emerald-700/60 hover:border-emerald-500"
-                                                    >
-                                                        Missing Shots
-                                                    </button>
-                                                    <span className="text-[11px] text-gray-500">
-                                                        {missingStoryboardSceneNumbers.length > 0
-                                                            ? `${missingStoryboardSceneNumbers.length} scenes without shots`
-                                                            : 'All detected scenes already covered'}
-                                                    </span>
-                                                </div>
+                                        {directorAudioStatus && (
+                                            <div className="text-xs text-gray-300 bg-gray-950/70 border border-gray-800 rounded-lg px-3 py-2">
+                                                {directorAudioStatus}
+                                            </div>
+                                        )}
 
-                                                {directorSceneTargetMode === 'range' && (
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <input
-                                                            type="number"
-                                                            min={1}
-                                                            max={Math.max(1, detectedScriptSceneCount)}
-                                                            value={directorSceneRangeStart}
-                                                            onChange={(e) => setDirectorSceneRangeStart(e.target.value)}
-                                                            className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white"
-                                                        />
-                                                        <span className="text-xs text-gray-400">to</span>
-                                                        <input
-                                                            type="number"
-                                                            min={1}
-                                                            max={Math.max(1, detectedScriptSceneCount)}
-                                                            value={directorSceneRangeEnd}
-                                                            onChange={(e) => setDirectorSceneRangeEnd(e.target.value)}
-                                                            className="w-24 bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-white"
-                                                        />
-                                                        <span className="text-[11px] text-gray-500">Example: 12 to 34</span>
+                                        {directorAudioTranscript && (
+                                            <div className="space-y-3">
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <div className="text-[11px] uppercase tracking-wider text-gray-500">Last Transcript</div>
+                                                        <div className="text-xs text-gray-300 truncate">
+                                                            {directorAudioSourceName || 'Audio transcript'}
+                                                        </div>
                                                     </div>
-                                                )}
-
-                                                {directorSceneTargetMode === 'list' && (
-                                                    <div className="flex flex-col gap-2">
-                                                        <input
-                                                            type="text"
-                                                            value={directorSceneListInput}
-                                                            onChange={(e) => setDirectorSceneListInput(e.target.value)}
-                                                            placeholder="1,2,7-10,33"
-                                                            className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
-                                                        />
-                                                        <span className="text-[11px] text-gray-500">Comma list and ranges are supported.</span>
-                                                    </div>
-                                                )}
-
-                                                <div className="flex flex-wrap items-center gap-2 text-xs">
-                                                    <span className="px-2 py-1 rounded bg-gray-800 border border-gray-700 text-gray-200">{directorSceneScope.summary}</span>
-                                                    <span className="text-gray-500">Applies to Director and Generate Storyboard from Script.</span>
-                                                </div>
-                                                {directorSceneScope.parseError && (
-                                                    <p className="text-xs text-rose-300">{directorSceneScope.parseError}</p>
-                                                )}
-                                                {directorTreatment && (
-                                                    <div className="flex flex-wrap items-center gap-2">
-                                                        <input
-                                                            type="text"
-                                                            value={directorSnapshotName}
-                                                            onChange={(e) => setDirectorSnapshotName(e.target.value)}
-                                                            placeholder="Snapshot name (optional)"
-                                                            className="flex-1 min-w-[220px] bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
-                                                        />
+                                                    <div className="flex flex-wrap gap-2">
                                                         <button
                                                             type="button"
-                                                            onClick={handleSaveCurrentDirectorSnapshot}
-                                                            className="text-xs px-3 py-2 rounded border bg-gray-700 hover:bg-gray-600 text-white border-gray-600"
+                                                            onClick={() => applyDirectorTranscriptToScript('replace')}
+                                                            className="text-xs px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
                                                         >
-                                                            Save Snapshot
+                                                            Use as Script
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => applyDirectorTranscriptToScript('append')}
+                                                            className="text-xs px-3 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-white"
+                                                        >
+                                                            Append to Script
+                                                        </button>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => {
+                                                                setDirectorAudioTranscript('');
+                                                                setDirectorAudioSourceName('');
+                                                                setDirectorAudioStatus(null);
+                                                            }}
+                                                            className="text-xs px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-gray-300 hover:border-gray-500"
+                                                        >
+                                                            Clear
                                                         </button>
                                                     </div>
-                                                )}
-                                                <div className="space-y-2">
-                                                    <div className="text-[11px] uppercase tracking-wide text-gray-500">
-                                                        Saved Storyboards ({directorStoryboardSnapshots.length})
+                                                </div>
+                                                <pre className="text-[11px] text-gray-200 bg-gray-950/80 border border-gray-800 rounded-lg p-3 max-h-64 overflow-auto whitespace-pre-wrap">
+                                                    {directorAudioTranscript}
+                                                </pre>
+                                                <p className="text-[11px] text-gray-500">
+                                                    Tip: this imports the transcript into Script. If you want screenplay formatting afterwards, use AI Writer or Script Doctor in the Script phase.
+                                                </p>
+                                            </div>
+                                        )}
+                                    </div>
+
+                                    {isDirecting && (
+                                        <div className="flex-1 flex flex-col items-center justify-center text-gray-400 animate-pulse">
+                                            <ClapperboardIcon className="w-16 h-16 text-gray-600 mb-4" />
+                                            <p className="text-lg">The Director is reading your script...</p>
+                                            <p className="text-xs mt-2">Analyzing mood, pacing, and visual symbolism.</p>
+                                        </div>
+                                    )}
+
+                                    {!isDirecting && !directorTreatment && (
+                                        <div className="flex-1 flex flex-col items-center justify-center text-gray-500 border-2 border-dashed border-gray-700 rounded-xl bg-gray-900/30">
+                                            <ScriptIcon className="w-12 h-12 mb-3 opacity-50" />
+                                            <p>Ready to direct. Click "Auto-Direct Scenes" to begin.</p>
+                                        </div>
+                                    )}
+
+                                    {!isDirecting && directorTreatment && (
+                                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 h-full overflow-hidden">
+                                            {/* Analysis Sidebar */}
+                                            <div className="lg:col-span-1 bg-gray-800 rounded-xl p-6 border border-gray-700 overflow-y-auto shadow-xl">
+                                                <h3 className="text-lg font-bold text-white mb-4 border-b border-gray-700 pb-2">Director's Notes</h3>
+
+                                                <div className="space-y-6">
+                                                    <div>
+                                                        <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest block mb-1">Mood</span>
+                                                        <p className="text-sm text-gray-200 italic">"{directorTreatment.analysis.mood}"</p>
                                                     </div>
-                                                    {directorStoryboardSnapshots.length === 0 ? (
-                                                        <p className="text-xs text-gray-500">No saved director storyboards yet.</p>
-                                                    ) : (
-                                                        <div className="max-h-44 overflow-y-auto space-y-2 pr-1">
-                                                            {directorStoryboardSnapshots.map((entry) => (
-                                                                <div
-                                                                    key={entry.id}
-                                                                    className={`p-2 rounded border ${activeDirectorSnapshotId === entry.id ? 'bg-indigo-950/40 border-indigo-500/60' : 'bg-gray-900/70 border-gray-700'}`}
-                                                                >
-                                                                    <div className="flex items-center justify-between gap-2">
-                                                                        <div className="min-w-0">
-                                                                            <p className="text-xs font-semibold text-gray-100 truncate">{entry.name}</p>
-                                                                            <p className="text-[10px] text-gray-500">
-                                                                                {(entry.sceneSelection?.summary || 'All scenes')} · {(entry.treatment?.shots || []).length} shots · {new Date(entry.createdAt).toLocaleString()}
-                                                                            </p>
-                                                                        </div>
-                                                                        <div className="flex items-center gap-1">
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleLoadDirectorSnapshot(entry.id)}
-                                                                                className="text-[10px] px-2 py-1 rounded border border-indigo-600/60 text-indigo-200 hover:bg-indigo-900/50"
-                                                                            >
-                                                                                Load
-                                                                            </button>
-                                                                            <button
-                                                                                type="button"
-                                                                                onClick={() => handleDeleteDirectorSnapshot(entry.id)}
-                                                                                className="text-[10px] px-2 py-1 rounded border border-rose-700/60 text-rose-200 hover:bg-rose-900/40"
-                                                                            >
-                                                                                Delete
-                                                                            </button>
-                                                                        </div>
-                                                                    </div>
-                                                                </div>
+
+                                                    <div>
+                                                        <span className="text-xs font-bold text-pink-400 uppercase tracking-widest block mb-1">Visual Theme</span>
+                                                        <p className="text-sm text-gray-200">{directorTreatment.analysis.visualTheme}</p>
+                                                    </div>
+
+                                                    <div>
+                                                        <span className="text-xs font-bold text-teal-400 uppercase tracking-widest block mb-1">Pacing</span>
+                                                        <p className="text-sm text-gray-200">{directorTreatment.analysis.pacing}</p>
+                                                    </div>
+
+                                                    <div>
+                                                        <span className="text-xs font-bold text-yellow-500 uppercase tracking-widest block mb-2">Key Symbols</span>
+                                                        <div className="flex flex-wrap gap-2">
+                                                            {directorTreatment.analysis.keySymbols.map((sym, i) => (
+                                                                <span key={i} className="px-2 py-1 bg-gray-700 rounded text-xs text-gray-300 border border-gray-600">
+                                                                    {sym}
+                                                                </span>
                                                             ))}
                                                         </div>
-                                                    )}
+                                                    </div>
                                                 </div>
                                             </div>
-                                        )}
 
-                                        <div className="bg-gray-900/60 border border-gray-700 rounded-xl p-4 space-y-4">
-                                            <div className="flex flex-wrap items-start justify-between gap-3">
-                                                <div>
-                                                    <div className="flex items-center gap-2 text-white font-semibold">
-                                                        <AudioIcon className="w-4 h-4 text-fuchsia-300" />
-                                                        Director Voice & Transcript
-                                                    </div>
-                                                    <p className="text-xs text-gray-400 mt-1">
-                                                        Speak live with Director Mode or import audio, podcasts, interviews, or video clips and turn them into a transcript for Script.
-                                                    </p>
-                                                </div>
-                                                <div className="flex flex-wrap items-center gap-2">
-                                                    <input
-                                                        type="file"
-                                                        ref={directorAudioInputRef}
-                                                        onChange={handleDirectorAudioUpload}
-                                                        className="hidden"
-                                                        accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.m4v,.webm,.avi,.mkv"
-                                                    />
+                                            {/* Shot List Grid */}
+                                            <div className="lg:col-span-3 bg-gray-900 rounded-xl p-6 border border-gray-800 overflow-y-auto">
+                                                <div className="flex justify-between items-center mb-4">
+                                                    <h3 className="text-lg font-bold text-white">Proposed Shot List ({directorTreatment.shots.length})</h3>
                                                     <button
-                                                        type="button"
-                                                        onClick={() => setIsDirectorVoiceOpen(true)}
-                                                        disabled={!apiKeyReady}
-                                                        className="text-xs px-3 py-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-900/20 text-fuchsia-200 hover:bg-fuchsia-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed"
+                                                        onClick={() => {
+                                                            setDirectorTreatment(null);
+                                                            setActiveDirectorSnapshotId(null);
+                                                        }}
+                                                        className="text-xs text-red-400 hover:text-red-300"
                                                     >
-                                                        Live Talk
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        onClick={() => directorAudioInputRef.current?.click()}
-                                                        disabled={!apiKeyReady || isDirectorAudioTranscribing}
-                                                        className="text-xs px-3 py-2 rounded-lg border border-indigo-500/40 bg-indigo-900/20 text-indigo-200 hover:bg-indigo-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed flex items-center gap-1"
-                                                    >
-                                                        <UploadIcon className="w-3 h-3" />
-                                                        {isDirectorAudioTranscribing ? 'Transcribing...' : 'Import Audio / Video'}
+                                                        Discard & Retry
                                                     </button>
                                                 </div>
-                                            </div>
 
-                                            {directorAudioStatus && (
-                                                <div className="text-xs text-gray-300 bg-gray-950/70 border border-gray-800 rounded-lg px-3 py-2">
-                                                    {directorAudioStatus}
-                                                </div>
-                                            )}
-
-                                            {directorAudioTranscript && (
-                                                <div className="space-y-3">
-                                                    <div className="flex flex-wrap items-center justify-between gap-2">
-                                                        <div className="min-w-0">
-                                                            <div className="text-[11px] uppercase tracking-wider text-gray-500">Last Transcript</div>
-                                                            <div className="text-xs text-gray-300 truncate">
-                                                                {directorAudioSourceName || 'Audio transcript'}
+                                                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                                                    {directorTreatment.shots.map((shot) => (
+                                                        <div key={shot.shotNumber} className="bg-gray-800 rounded-lg p-4 border border-gray-700 hover:border-indigo-500 transition-colors group">
+                                                            <div className="flex justify-between items-start mb-2">
+                                                                <span className="bg-indigo-900 text-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded">
+                                                                    Shot {shot.shotLabel || (Number.isFinite(shot.sceneNumber) && Number.isFinite(shot.sceneShotNumber)
+                                                                        ? `${shot.sceneNumber}.${shot.sceneShotNumber}`
+                                                                        : shot.shotNumber)}
+                                                                </span>
+                                                                <span className="text-[10px] text-gray-500 uppercase">{shot.shotTypePresetId}</span>
                                                             </div>
-                                                        </div>
-                                                        <div className="flex flex-wrap gap-2">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => applyDirectorTranscriptToScript('replace')}
-                                                                className="text-xs px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-                                                            >
-                                                                Use as Script
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => applyDirectorTranscriptToScript('append')}
-                                                                className="text-xs px-3 py-2 rounded-lg bg-gray-700 hover:bg-gray-600 text-white"
-                                                            >
-                                                                Append to Script
-                                                            </button>
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => {
-                                                                    setDirectorAudioTranscript('');
-                                                                    setDirectorAudioSourceName('');
-                                                                    setDirectorAudioStatus(null);
-                                                                }}
-                                                                className="text-xs px-3 py-2 rounded-lg border border-gray-700 bg-gray-900 text-gray-300 hover:border-gray-500"
-                                                            >
-                                                                Clear
-                                                            </button>
-                                                        </div>
-                                                    </div>
-                                                    <pre className="text-[11px] text-gray-200 bg-gray-950/80 border border-gray-800 rounded-lg p-3 max-h-64 overflow-auto whitespace-pre-wrap">
-                                                        {directorAudioTranscript}
-                                                    </pre>
-                                                    <p className="text-[11px] text-gray-500">
-                                                        Tip: this imports the transcript into Script. If you want screenplay formatting afterwards, use AI Writer or Script Doctor in the Script phase.
-                                                    </p>
-                                                </div>
-                                            )}
-                                        </div>
-
-                                        {isDirecting && (
-                                            <div className="flex-1 flex flex-col items-center justify-center text-gray-400 animate-pulse">
-                                                <ClapperboardIcon className="w-16 h-16 text-gray-600 mb-4" />
-                                                <p className="text-lg">The Director is reading your script...</p>
-                                                <p className="text-xs mt-2">Analyzing mood, pacing, and visual symbolism.</p>
-                                            </div>
-                                        )}
-
-                                        {!isDirecting && !directorTreatment && (
-                                            <div className="flex-1 flex flex-col items-center justify-center text-gray-500 border-2 border-dashed border-gray-700 rounded-xl bg-gray-900/30">
-                                                <ScriptIcon className="w-12 h-12 mb-3 opacity-50" />
-                                                <p>Ready to direct. Click "Auto-Direct Scenes" to begin.</p>
-                                            </div>
-                                        )}
-
-                                        {!isDirecting && directorTreatment && (
-                                            <div className="grid grid-cols-1 lg:grid-cols-4 gap-6 h-full overflow-hidden">
-                                                {/* Analysis Sidebar */}
-                                                <div className="lg:col-span-1 bg-gray-800 rounded-xl p-6 border border-gray-700 overflow-y-auto shadow-xl">
-                                                    <h3 className="text-lg font-bold text-white mb-4 border-b border-gray-700 pb-2">Director's Notes</h3>
-
-                                                    <div className="space-y-6">
-                                                        <div>
-                                                            <span className="text-xs font-bold text-indigo-400 uppercase tracking-widest block mb-1">Mood</span>
-                                                            <p className="text-sm text-gray-200 italic">"{directorTreatment.analysis.mood}"</p>
-                                                        </div>
-
-                                                        <div>
-                                                            <span className="text-xs font-bold text-pink-400 uppercase tracking-widest block mb-1">Visual Theme</span>
-                                                            <p className="text-sm text-gray-200">{directorTreatment.analysis.visualTheme}</p>
-                                                        </div>
-
-                                                        <div>
-                                                            <span className="text-xs font-bold text-teal-400 uppercase tracking-widest block mb-1">Pacing</span>
-                                                            <p className="text-sm text-gray-200">{directorTreatment.analysis.pacing}</p>
-                                                        </div>
-
-                                                        <div>
-                                                            <span className="text-xs font-bold text-yellow-500 uppercase tracking-widest block mb-2">Key Symbols</span>
-                                                            <div className="flex flex-wrap gap-2">
-                                                                {directorTreatment.analysis.keySymbols.map((sym, i) => (
-                                                                    <span key={i} className="px-2 py-1 bg-gray-700 rounded text-xs text-gray-300 border border-gray-600">
-                                                                        {sym}
-                                                                    </span>
-                                                                ))}
-                                                            </div>
-                                                        </div>
-                                                    </div>
-                                                </div>
-
-                                                {/* Shot List Grid */}
-                                                <div className="lg:col-span-3 bg-gray-900 rounded-xl p-6 border border-gray-800 overflow-y-auto">
-                                                    <div className="flex justify-between items-center mb-4">
-                                                        <h3 className="text-lg font-bold text-white">Proposed Shot List ({directorTreatment.shots.length})</h3>
-                                                        <button
-                                                            onClick={() => {
-                                                                setDirectorTreatment(null);
-                                                                setActiveDirectorSnapshotId(null);
-                                                            }}
-                                                            className="text-xs text-red-400 hover:text-red-300"
-                                                        >
-                                                            Discard & Retry
-                                                        </button>
-                                                    </div>
-
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                                                        {directorTreatment.shots.map((shot) => (
-                                                            <div key={shot.shotNumber} className="bg-gray-800 rounded-lg p-4 border border-gray-700 hover:border-indigo-500 transition-colors group">
-                                                                <div className="flex justify-between items-start mb-2">
-                                                                    <span className="bg-indigo-900 text-indigo-200 text-[10px] font-bold px-2 py-0.5 rounded">
-                                                                        Shot {shot.shotLabel || (Number.isFinite(shot.sceneNumber) && Number.isFinite(shot.sceneShotNumber)
-                                                                            ? `${shot.sceneNumber}.${shot.sceneShotNumber}`
-                                                                            : shot.shotNumber)}
-                                                                    </span>
-                                                                    <span className="text-[10px] text-gray-500 uppercase">{shot.shotTypePresetId}</span>
+                                                            <p className="text-sm font-medium text-white mb-2 line-clamp-2" title={shot.description}>
+                                                                {shot.description}
+                                                            </p>
+                                                            <div className="space-y-2 mb-3">
+                                                                <div className="flex items-center gap-2 text-xs text-gray-400">
+                                                                    <CameraIcon className="w-3 h-3" />
+                                                                    <span className="truncate">{shot.cameraAngle}</span>
                                                                 </div>
-                                                                <p className="text-sm font-medium text-white mb-2 line-clamp-2" title={shot.description}>
-                                                                    {shot.description}
+                                                                <div className="flex items-center gap-2 text-xs text-gray-400">
+                                                                    <SparklesIcon className="w-3 h-3" />
+                                                                    <span className="truncate">{shot.lightingPresetId}</span>
+                                                                </div>
+                                                            </div>
+                                                            <div className="bg-gray-900/50 p-2 rounded border border-gray-700/50">
+                                                                <p className="text-[10px] text-indigo-300 italic line-clamp-3">
+                                                                    " {shot.rationale} "
                                                                 </p>
-                                                                <div className="space-y-2 mb-3">
-                                                                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                                                                        <CameraIcon className="w-3 h-3" />
-                                                                        <span className="truncate">{shot.cameraAngle}</span>
-                                                                    </div>
-                                                                    <div className="flex items-center gap-2 text-xs text-gray-400">
-                                                                        <SparklesIcon className="w-3 h-3" />
-                                                                        <span className="truncate">{shot.lightingPresetId}</span>
-                                                                    </div>
-                                                                </div>
-                                                                <div className="bg-gray-900/50 p-2 rounded border border-gray-700/50">
-                                                                    <p className="text-[10px] text-indigo-300 italic line-clamp-3">
-                                                                        " {shot.rationale} "
-                                                                    </p>
-                                                                </div>
                                                             </div>
-                                                        ))}
-                                                    </div>
+                                                        </div>
+                                                    ))}
                                                 </div>
                                             </div>
-                                        )}
-                                    </>
-                                )}
+                                        </div>
+                                    )}
+                                </>
                             </div>
                         )}
 
@@ -19715,22 +18822,20 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <p className="text-gray-400 text-sm mt-1">Review extracted assets and generate visual references.</p>
                                     </div>
                                         <div className="phase-bar__actions">
-                                        {canGenerateConcepts && (
-                                            <>
-                                                <button
-                                                    onClick={handleGenerateAllPrompts}
-                                                    className="app-button app-secondary"
-                                                >
-                                                    <EditIcon className="w-5 h-5" /> Write All Prompts
-                                                </button>
-                                                <button
-                                                    onClick={handleGenerateAllConcepts}
-                                                    className="app-button app-primary"
-                                                >
-                                                    <MagicWandIcon className="w-5 h-5" /> Generate All
-                                                </button>
-                                            </>
-                                        )}
+                                        <>
+                                            <button
+                                                onClick={handleGenerateAllPrompts}
+                                                className="app-button app-secondary"
+                                            >
+                                                <EditIcon className="w-5 h-5" /> Write All Prompts
+                                            </button>
+                                            <button
+                                                onClick={handleGenerateAllConcepts}
+                                                className="app-button app-primary"
+                                            >
+                                                <MagicWandIcon className="w-5 h-5" /> Generate All
+                                            </button>
+                                        </>
                                         </div>
                                     </div>
                                     <div className="phase-bar__tools">
@@ -21114,7 +20219,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         videoModelLabel={FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label}
                                         videoModelTakesStartFrame={!isTextOnlyVideoModel}
                                         analysisReady={apiKeyReady}
-                                        canFilm={canGenerateFilming}
+                                        canFilm
                                         onSave={saveShotBurstFrame}
                                         onFilm={(shotNumber) => { void handleGenerateShotVideo(shotNumber, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shotNumber, filmError)); }}
                                         onPickImageModel={() => setVideoModel('seedance-2.5-i2v-fal')}
@@ -21170,18 +20275,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                     </div>
                                                                             <div className="phase-bar__actions" hidden={storyboardTab === 'scenes'}>
-                                        {canGenerateStoryboard && (shotPrompts.length === 0 || (effectiveSceneNumber !== null && storyboardVisibleShots.length === 0)) && (
+                                        {(shotPrompts.length === 0 || (effectiveSceneNumber !== null && storyboardVisibleShots.length === 0)) && (
                                             <button onClick={handleGenerateStoryboard} className="app-button app-primary">
                                                 {effectiveSceneNumber !== null ? `Shot list for scene ${effectiveSceneNumber}` : 'Generate from Script'}
                                             </button>
                                         )}
-                                        {canGenerateStoryboard && storyboardVisibleShots.length > 0 && (
+                                        {storyboardVisibleShots.length > 0 && (
                                             <button type="button" onClick={handleGenerateStoryboard} className="app-button app-tertiary" data-testid="redo-shot-list"
                                                 title="Writes a new shot list from the script in place of these shots (asks first; their frames and takes go to Library › Archived)">
                                                 {effectiveSceneNumber !== null ? `Redo shot list of scene ${effectiveSceneNumber}…` : 'Redo shot list…'}
                                             </button>
                                         )}
-                                        {shotPrompts.length > 0 && canGenerateStoryboard && storyboardVisibleShots.length > 0 && (
+                                        {shotPrompts.length > 0 && storyboardVisibleShots.length > 0 && (
                                             <button
                                                 onClick={() => handleGenerateAllShotImages(storyboardVisibleShots, { review: true })}
                                                 className="app-button app-primary"
@@ -21189,13 +20294,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <MagicWandIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Generate scene ${effectiveSceneNumber}` : 'Generate All Shots'}
                                             </button>
                                         )}
-                                        {scriptPanelScene !== null && scriptPanelShots.length > 0 && canGenerateStoryboard && unitsByScene.has(scriptPanelScene) && (
+                                        {scriptPanelScene !== null && scriptPanelShots.length > 0 && unitsByScene.has(scriptPanelScene) && (
                                             <button type="button" onClick={() => openSync(scriptPanelScene)} className="app-button app-secondary" data-testid="sync-with-script"
                                                 title="Compares this scene's shots with its script and lets you choose what to do with each difference. No AI, no images, no videos.">
                                                 Sync with script{syncByScene.get(scriptPanelScene) && <span className="sync-count">{syncByScene.get(scriptPanelScene)!.length}</span>}
                                             </button>
                                         )}
-                                        {shotPrompts.length > 0 && canGenerateStoryboard && burstScenes.length > 0 && (
+                                        {shotPrompts.length > 0 && burstScenes.length > 0 && (
                                             <button
                                                 onClick={() => setBurstSceneNumber(effectiveSceneNumber !== null && burstScenes.some((scene) => scene.sceneNumber === effectiveSceneNumber) ? effectiveSceneNumber : burstScenes[0].sceneNumber)}
                                                 className="app-button app-secondary"
@@ -21205,7 +20310,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <FilmIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Fill scene ${effectiveSceneNumber} with Burst Frame` : 'Fill scene with Burst Frame'}
                                             </button>
                                         )}
-                                        {canRunDirector && allowedPhaseIds.includes('director') && (() => {
+                                        {allowedPhaseIds.includes('director') && (() => {
                                             const sceneScoped = effectiveSceneNumber !== null && directorSceneScope.isScoped && directorSceneScope.selectedSceneNumbers.includes(effectiveSceneNumber);
                                             const running = directingScene !== null;
                                             return (
@@ -21452,14 +20557,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <button type="button" className="app-button app-secondary text-xs" onClick={() => setScriptLinkOpen(true)} data-testid="script-link-open">Review links</button>
                                     </div>
                                 )}
-                                {canGenerateStoryboard && removedScenes.map(({ record, shots }) => (
+                                {removedScenes.map(({ record, shots }) => (
                                     <div key={record.id} className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-100" role="status" data-testid="scene-removed-banner">
                                         <span className="min-w-0 flex-1">“{record.slugline}” is no longer in the script. Its {shots.length} shot{shots.length === 1 ? ' is' : 's are'} kept without a scene and come{shots.length === 1 ? 's' : ''} back if the scene returns.</span>
                                         <button type="button" className="text-xs font-semibold hover:underline" onClick={() => keepSync([`removed:${record.id}`])} data-testid="scene-removed-keep">Keep them</button>
                                         <button type="button" className="app-button app-secondary text-xs" onClick={() => handleDeleteShots(shots, 'scene-removed')} data-testid="scene-removed-archive">Move to Library › Archived…</button>
                                     </div>
                                 ))}
-                                {syncScene !== null && canGenerateStoryboard && (() => {
+                                {syncScene !== null && (() => {
                                     const block = scriptSceneBlocks.find((entry) => entry.sceneNumber === syncScene);
                                     const units = unitsByScene.get(syncScene);
                                     if (!block || !units) return null;
@@ -21489,9 +20594,9 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                 )}
 
                                 {storyboardTab === 'scenes' && (sceneOverviewMode === 'list' || !canUseSceneBoard) && (
-                                    <SceneOverview scenes={projectScenes} unitsByScene={unitsByScene} shots={orderedShots} outOfSync={syncByScene} onOpen={openSceneShots} onSync={canGenerateStoryboard ? openSync : undefined} onDelete={canGenerateStoryboard ? (sceneNumber) => setDeletingScene(sceneKeyOf(sceneNumber)) : undefined} />
+                                    <SceneOverview scenes={projectScenes} unitsByScene={unitsByScene} shots={orderedShots} outOfSync={syncByScene} onOpen={openSceneShots} onSync={openSync} onDelete={(sceneNumber) => setDeletingScene(sceneKeyOf(sceneNumber))} />
                                 )}
-                                {deletingScene !== null && canGenerateStoryboard && (() => {
+                                {deletingScene !== null && (() => {
                                     const scene = projectScenes.find((entry) => sceneKeyOf(entry.sceneNumber) === deletingScene);
                                     const number = scene?.sceneNumber;
                                     return scene && <DeleteSceneDialog key={deletingScene} scene={scene} shotCount={scene.shotCount} text={scriptSceneBlocks.find((block) => block.sceneNumber === number)?.text}
@@ -21518,16 +20623,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 >
                                                     Sync from Context
                                                 </button>
-                                                {canGenerateConcepts && (
                                                 <button
-                                                    type="button"
-                                                    onClick={handleGenerateSceneWallOutfits}
-                                                    disabled={sceneWallCharactersWithBaseImage === 0}
-                                                    className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 disabled:text-gray-400 text-white font-bold py-2 px-5 rounded-lg shadow-lg"
+                                                type="button"
+                                                onClick={handleGenerateSceneWallOutfits}
+                                                disabled={sceneWallCharactersWithBaseImage === 0}
+                                                className="bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 disabled:text-gray-400 text-white font-bold py-2 px-5 rounded-lg shadow-lg"
                                                 >
-                                                    Generate Outfits
+                                                Generate Outfits
                                                 </button>
-                                                )}
                                                 <button
                                                     type="button"
                                                     onClick={() => { onToggleSceneWallFeature?.(false); setSceneOverviewMode('list'); }}
@@ -21570,7 +20673,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                 <SceneScriptPanel sceneNumber={scriptPanelScene} blocks={scriptSceneBlocks} units={scriptPanelUnits} shots={scriptPanelShots} labelOf={formatShotLabel}
                                     activeShot={shotSheetOpen ? focusedStoryboardShot?.shot ?? null : null} collapsed={scriptPanelCollapsed} onCollapse={setScriptPanelCollapsed}
                                     onPickShot={openShotSheet} onEditScript={handleEditSceneInScript}
-                                    onCreateShot={canGenerateStoryboard ? handleCreateShotFromScript : undefined} onLinkShot={canGenerateStoryboard ? handleLinkPassages : undefined} />
+                                    onCreateShot={handleCreateShotFromScript} onLinkShot={handleLinkPassages} />
                                 <div className="shot-page__main">
                                 {shotPrompts.length > 0 && storyboardVisibleShots.length > 0 && (() => {
                                     const selected = screenOrder(shotPrompts.filter((entry) => mergeSelection.includes(entry.shot)));
@@ -21684,7 +20787,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         <p className="text-sm">Generate them from the script, or pick a scene and make them from its lines.</p>
                                     </div>
                                 )}
-                                {shotPrompts.length > 0 && canGenerateStoryboard && (
+                                {shotPrompts.length > 0 && (
                                     <div className="bg-gray-800/70 border border-gray-700 rounded-xl p-4">
                                         <div className="flex flex-col gap-4">
                                             <div className="flex flex-wrap gap-3 items-start">
@@ -21793,9 +20896,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 const continuitySuggestion = getContinuitySuggestion(shot, previousShot);
                                                 const versionList = buildShotVersionList(shot);
                                                 const hasCompare = versionList.length > 1;
-                                                const shotLock = collaborativeLocks.find(
-                                                    (lock) => lock.scope === 'storyboard_shot' && lock.key === String(shot.shot),
-                                                );
                                                 const wardrobeCandidates = getWardrobeCandidatesForShot(shot);
                                                 const outfitLabels = getOutfitLabelsForShot(shot);
                                                 const quickCharacterRefs = references.filter(ref => ref.type === 'character');
@@ -21882,11 +20982,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         <div className="bg-black/60 backdrop-blur-md text-[10px] text-gray-200 px-2.5 py-1 rounded-md border border-white/10">
                                                                             Director: {(directorPersonas.find((p) => p.id === (shot.directorPersonaOverride || directorPersona)) || directorPersonas[0]).label}
                                                                         </div>
-                                                                        {shotLock && (
-                                                                            <div className="bg-amber-500/15 backdrop-blur-md text-[10px] text-amber-100 px-2.5 py-1 rounded-md border border-amber-400/30">
-                                                                                Locked by {shotLock.claimedBy.name}
-                                                                            </div>
-                                                                        )}
                                                                         <button
                                                                             onClick={() => setActiveAngleShotId(prev => prev === shot.shot ? null : shot.shot)}
                                                                             disabled={shot.isGenerating}
@@ -22037,7 +21132,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                 shotLabel={formatShotLabel(shot)}
                                                                 hasImage={Boolean(shot.imageUrl)}
                                                                 busy={shot.isGenerating}
-                                                                onGenerate={canGenerateStoryboard ? () => { void handleGenerateShotImage(shot.shot, { review: true }); } : undefined}
+                                                                onGenerate={() => { void handleGenerateShotImage(shot.shot, { review: true }); }}
                                                                 onUpload={() => document.getElementById(shotUploadId)?.click()}
                                                                 onLibrary={() => openLibraryPicker({ kind: 'shot', shot: shot.shot })}
                                                                 icons={{
@@ -22344,15 +21439,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         {!shot.voiceCharacterId && voiceMatches.length === 0 && (shot.voiceChangerEnabled ?? true) && (
                                                                             <p className="text-[10px] text-gray-500">No cast match — using {storyBible.defaultVoice ? `the project voice (${describeVoice(storyBible.defaultVoice)})` : 'the ElevenLabs default voice'}.</p>
                                                                         )}
-                                                                        {canGenerateStoryboard && (
-                                                                            <button
-                                                                                onClick={() => handleGenerateShotVoiceover(shot.shot)}
-                                                                                disabled={!shot.voiceoverText?.trim() || shot.voiceoverIsGenerating}
-                                                                                className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 rounded-lg text-xs"
-                                                                            >
-                                                                                {shot.voiceoverIsGenerating ? 'Generating Voice...' : 'Generate Voiceover'}
-                                                                            </button>
-                                                                        )}
+                                                                        <button
+                                                                            onClick={() => handleGenerateShotVoiceover(shot.shot)}
+                                                                            disabled={!shot.voiceoverText?.trim() || shot.voiceoverIsGenerating}
+                                                                            className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white font-bold py-2 rounded-lg text-xs"
+                                                                        >
+                                                                            {shot.voiceoverIsGenerating ? 'Generating Voice...' : 'Generate Voiceover'}
+                                                                        </button>
                                                                         {shot.voiceoverUrl && (
                                                                             <audio controls src={shot.voiceoverUrl} className="w-full" />
                                                                         )}
@@ -22642,15 +21735,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                         Upload a pose source image
                                                                                     </div>
                                                                                 )}
-                                                                                {canGenerateStoryboard && (
-                                                                                    <button
-                                                                                        onClick={() => handleGenerateOpenPose(shot.shot)}
-                                                                                        disabled={!shot.openPoseSourceUrl || shot.openPoseIsGenerating}
-                                                                                        className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white text-[10px] font-bold py-1.5 rounded"
-                                                                                    >
-                                                                                        {shot.openPoseIsGenerating ? 'Generating OpenPose...' : 'Generate OpenPose'}
-                                                                                    </button>
-                                                                                )}
+                                                                                <button
+                                                                                    onClick={() => handleGenerateOpenPose(shot.shot)}
+                                                                                    disabled={!shot.openPoseSourceUrl || shot.openPoseIsGenerating}
+                                                                                    className="w-full bg-indigo-600 hover:bg-indigo-500 disabled:bg-gray-700 text-white text-[10px] font-bold py-1.5 rounded"
+                                                                                >
+                                                                                    {shot.openPoseIsGenerating ? 'Generating OpenPose...' : 'Generate OpenPose'}
+                                                                                </button>
                                                                             </div>
                                                                             <div className="bg-gray-900/60 border border-gray-700 rounded-lg p-2 space-y-2">
                                                                                 <div className="flex items-center justify-between">
@@ -22886,16 +21977,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         </div>
                                     </div>
                                         <div className="phase-bar__actions">
-                                        {canGenerateFilming && (
-                                            <button
-                                                onClick={() => handleGenerateAllVideos(filmingVisibleShots, { review: true })}
-                                                // Each shot with its own model and settings (the same check Film all applies).
-                                                disabled={!filmingVisibleShots.some((s) => !s.videoUrl && !shotFilmingBlocker(s))}
-                                                className="app-button app-primary"
-                                            >
-                                                <CameraIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Film scene ${effectiveSceneNumber}` : 'Film All Remaining'}
-                                            </button>
-                                        )}
+                                        <button
+                                            onClick={() => handleGenerateAllVideos(filmingVisibleShots, { review: true })}
+                                            // Each shot with its own model and settings (the same check Film all applies).
+                                            disabled={!filmingVisibleShots.some((s) => !s.videoUrl && !shotFilmingBlocker(s))}
+                                            className="app-button app-primary"
+                                        >
+                                            <CameraIcon className="w-5 h-5" /> {effectiveSceneNumber !== null ? `Film scene ${effectiveSceneNumber}` : 'Film All Remaining'}
+                                        </button>
                                         {onSendTakesToTimeline && (
                                             <button
                                                 onClick={() => { void sendShotsToTimeline(filmingVisibleShots, true); }}
@@ -22953,7 +22042,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         return scenes.length > 0 && (
                                             <div className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-100" role="status" data-testid="filming-script-updated">
                                                 <span className="min-w-0 flex-1">Scene{scenes.length === 1 ? '' : 's'} {scenes.join(', ')} updated in the script after {scenes.length === 1 ? 'its' : 'their'} shots were made. Your takes stay as they are.</span>
-                                                {canGenerateStoryboard && <button type="button" className="text-xs font-semibold hover:underline" data-testid="filming-review-sync" onClick={() => { selectScene(scenes[0]); setActivePhase('storyboard'); openSync(scenes[0]); }}>Review in Storyboard</button>}
+                                                <button type="button" className="text-xs font-semibold hover:underline" data-testid="filming-review-sync" onClick={() => { selectScene(scenes[0]); setActivePhase('storyboard'); openSync(scenes[0]); }}>Review in Storyboard</button>
                                             </div>
                                         );
                                     })()}
@@ -23306,18 +22395,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         >
                                             <FilmIcon className="w-5 h-5" /> {videoReviewRunningShots.length > 0 ? 'Watching takes…' : 'Review all takes'}
                                         </button>
-                                        {canGenerateFilming && (
-                                            <button
-                                                onClick={() => handleRefilmContinuityPriorityShots(
-                                                    filmingVisibleShots.filter((shot) => continuityPriorityRankMap.has(shot.shot)),
-                                                    { review: true },
-                                                )}
-                                                disabled={!filmingVisibleShots.some((shot) => continuityPriorityRankMap.has(shot.shot))}
-                                                className="app-button app-secondary"
-                                            >
-                                                <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
-                                            </button>
-                                        )}
+                                        <button
+                                            onClick={() => handleRefilmContinuityPriorityShots(
+                                                filmingVisibleShots.filter((shot) => continuityPriorityRankMap.has(shot.shot)),
+                                                { review: true },
+                                            )}
+                                            disabled={!filmingVisibleShots.some((shot) => continuityPriorityRankMap.has(shot.shot))}
+                                            className="app-button app-secondary"
+                                        >
+                                            <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
+                                        </button>
                                             </div>
                                         </div>
                                     </details>
@@ -23464,7 +22551,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         <div className="space-y-1">
                                                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                                                 <span className="text-[10px] uppercase tracking-wider text-gray-500" title="Used to generate the storyboard image. Filming does not send it; Generate reads it when writing the video prompt.">Frame prompt (storyboard image)</span>
-                                                                                <PromptRefiner testId={`filming.shot-${shot.shot}.frame-refine`} current={shot.prompt || ''} disabled={!canGenerateFilming}
+                                                                                <PromptRefiner testId={`filming.shot-${shot.shot}.frame-refine`} current={shot.prompt || ''}
                                                                                     onRefine={(instruction) => handleRefineShotPrompt(shot.shot, 'frame', instruction)}
                                                                                     onAccept={(text) => acceptShotFramePrompt(shot.shot, text)} />
                                                                             </div>
@@ -23485,21 +22572,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                         <div className="space-y-2">
                                                                             <div className="flex flex-wrap items-center justify-between gap-2">
                                                                                 <span className="text-[10px] uppercase tracking-wider text-gray-500" title="What the video model reads. Filming adds the camera move, style and framing shown in the Advanced window's Final prompt; your text is not changed.">Video prompt</span>
-                                                                                {canGenerateFilming && (
-                                                                                    <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
-                                                                                        <PromptRefiner testId={`filming.shot-${shot.shot}.video-refine`} current={shot.motionPrompt || ''}
-                                                                                            onRefine={(instruction) => handleRefineShotPrompt(shot.shot, 'video', instruction)}
-                                                                                            onAccept={(text) => acceptShotVideoPrompt(shot.shot, text)} />
-                                                                                        <button
-                                                                                            onClick={() => handleGenerateMotionPrompt(shot.shot)}
-                                                                                            disabled={shot.motionPromptIsGenerating}
-                                                                                            title="Write a new video prompt with Gemini from the description, the frame prompt, the cast and the scene"
-                                                                                            className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold disabled:text-gray-500"
-                                                                                        >
-                                                                                            {shot.motionPrompt ? 'Regenerate' : 'Generate'}
-                                                                                        </button>
-                                                                                    </div>
-                                                                                )}
+                                                                                <div className="flex flex-1 flex-wrap items-center justify-end gap-3">
+                                                                                    <PromptRefiner testId={`filming.shot-${shot.shot}.video-refine`} current={shot.motionPrompt || ''}
+                                                                                        onRefine={(instruction) => handleRefineShotPrompt(shot.shot, 'video', instruction)}
+                                                                                        onAccept={(text) => acceptShotVideoPrompt(shot.shot, text)} />
+                                                                                    <button
+                                                                                        onClick={() => handleGenerateMotionPrompt(shot.shot)}
+                                                                                        disabled={shot.motionPromptIsGenerating}
+                                                                                        title="Write a new video prompt with Gemini from the description, the frame prompt, the cast and the scene"
+                                                                                        className="text-[10px] text-indigo-300 hover:text-indigo-200 font-semibold disabled:text-gray-500"
+                                                                                    >
+                                                                                        {shot.motionPrompt ? 'Regenerate' : 'Generate'}
+                                                                                    </button>
+                                                                                </div>
                                                                             </div>
                                                                             <textarea
                                                                                 value={shot.motionPrompt || ''}
@@ -23993,17 +23078,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 </button>
                                                                             </div>
                                                                         )}
-                                                                        {canGenerateFilming && (
-                                                                            <button
-                                                                                onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
-                                                                                disabled={!isReadyToFilm || shot.isFilming}
-                                                                                title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
-                                                                                data-testid={`filming.shot-${shot.shot}.refilm`}
-                                                                                className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
-                                                                            >
-                                                                                Re-Film
-                                                                            </button>
-                                                                        )}
+                                                                        <button
+                                                                            onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
+                                                                            disabled={!isReadyToFilm || shot.isFilming}
+                                                                            title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
+                                                                            data-testid={`filming.shot-${shot.shot}.refilm`}
+                                                                            className="absolute bottom-2 right-2 bg-gray-800/80 hover:bg-indigo-600 disabled:bg-gray-800/80 text-white text-xs px-3 py-1 rounded backdrop-blur opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed"
+                                                                        >
+                                                                            Re-Film
+                                                                        </button>
                                                                         {!shot.isFilming && onSendTakesToTimeline && (
                                                                             <button
                                                                                 type="button"
@@ -24062,20 +23145,18 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                                                 <span className="text-xs text-indigo-400 font-mono">Generative Video Rendering...</span>
                                                                             </div>
                                                                         ) : (
-                                                                            canGenerateFilming ? (
-                                                                                <button
-                                                                                    onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
-                                                                                    disabled={!isReadyToFilm}
-                                                                                    title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
-                                                                                    data-testid={`filming.shot-${shot.shot}.film`}
-                                                                                    className="group flex flex-col items-center gap-2 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                                                                                >
-                                                                                    <div className="w-16 h-16 rounded-full border-2 border-gray-600 group-hover:border-indigo-500 flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-indigo-500/20">
-                                                                                        <CameraIcon className="w-8 h-8" />
-                                                                                    </div>
-                                                                                    <span className="text-sm font-bold">Film Shot</span>
-                                                                                </button>
-                                                                            ) : null
+                                                                            <button
+                                                                                onClick={() => { void handleGenerateShotVideo(shot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(shot.shot, filmError)); }}
+                                                                                disabled={!isReadyToFilm}
+                                                                                title={!isReadyToFilm ? (filmBlockedAdvice(shot) || "Can't film this shot with its current settings.") : undefined}
+                                                                                data-testid={`filming.shot-${shot.shot}.film`}
+                                                                                className="group flex flex-col items-center gap-2 text-gray-500 hover:text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                                                                            >
+                                                                                <div className="w-16 h-16 rounded-full border-2 border-gray-600 group-hover:border-indigo-500 flex items-center justify-center transition-all group-hover:scale-110 group-hover:shadow-lg group-hover:shadow-indigo-500/20">
+                                                                                    <CameraIcon className="w-8 h-8" />
+                                                                                </div>
+                                                                                <span className="text-sm font-bold">Film Shot</span>
+                                                                            </button>
                                                                         )}
                                                                         {!shot.isFilming && (
                                                                             <button
@@ -24111,8 +23192,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                     ...(advancedFlags.isKlingFalVideoModel && advancedSettings.klingBindConceptElements ? ['Kling binds matching Concept images as elements (up to 4).'] : []),
                                                 ];
                                                 const startFrame = resolveShotStartFrameUrl(advancedShot);
-                                                const canFilmAdvanced = canGenerateFilming
-                                                    && (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || advancedSettings.videoModel === GEMINI_OMNI_FLASH_MODEL || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+                                                const canFilmAdvanced = (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || advancedSettings.videoModel === GEMINI_OMNI_FLASH_MODEL || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
                                                     && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl))
                                                     // The same blockers as the card and Film all (a motion-control model without its reference video, #27).
                                                     && !shotFilmingBlocker(advancedShot);
@@ -24139,8 +23219,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                         onDeleteShot={isShotBusyForReplace(advancedShot) ? undefined : () => { handleDeleteShot(advancedShot); }}
                                                         onChange={(patch) => setShotPrompts((prev) => prev.map((entry) => (entry.shot === advancedShot.shot ? { ...entry, ...patch } : entry)))}
                                                         onCameraPreset={(presetId) => applyShotCameraPreset(advancedShot.shot, presetId)}
-                                                        onGenerateMotionPrompt={canGenerateFilming ? () => { void handleGenerateMotionPrompt(advancedShot.shot); } : undefined}
-                                                        onRefinePrompt={canGenerateFilming ? (kind, instruction) => handleRefineShotPrompt(advancedShot.shot, kind, instruction) : undefined}
+                                                        onGenerateMotionPrompt={() => { void handleGenerateMotionPrompt(advancedShot.shot); }}
+                                                        onRefinePrompt={(kind, instruction) => handleRefineShotPrompt(advancedShot.shot, kind, instruction)}
                                                         promptHintContext={{ hasDialogue: hasShotDialogue(advancedShot), dialogueLines: advancedShot.motionPrompt?.trim() ? spokenTexts(advancedShot) : undefined, characters: alignShotToConcept(advancedShot, references).characters.length, durationSeconds: Number(resolveShotFilmingSettings(advancedShot).durationSeconds) || undefined }}
                                                         onFilm={() => { void handleGenerateShotVideo(advancedShot.shot, { confirmUncollected: true, review: true }).catch((filmError) => reportFilmError(advancedShot.shot, filmError)); }}
                                                         voiceLabel={resolveShotVoiceoverVoice(advancedShot) ? describeVoice(resolveShotVoiceoverVoice(advancedShot)) : 'ElevenLabs default voice'}
@@ -24250,23 +23330,19 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                         >
                                             <BrainIcon className="w-5 h-5" /> {geminiContinuityReviewRunning ? 'Reviewing...' : 'Gemini Continuity Review'}
                                         </button>
-                                        {canGenerateFilming && (
-                                            <button
-                                                onClick={() => handleRefilmContinuityPriorityShots(undefined, { review: true })}
-                                                disabled={continuityPriorityQueue.length === 0}
-                                                className="app-button app-secondary"
-                                            >
-                                                <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
-                                            </button>
-                                        )}
-                                        {canAnalyzeReview && (
-                                            <button
-                                                onClick={handleAnalyzeDraft}
-                                                className="app-button app-primary"
-                                            >
-                                                <MagicWandIcon className="w-5 h-5" /> Analyze Project
-                                            </button>
-                                        )}
+                                        <button
+                                            onClick={() => handleRefilmContinuityPriorityShots(undefined, { review: true })}
+                                            disabled={continuityPriorityQueue.length === 0}
+                                            className="app-button app-secondary"
+                                        >
+                                            <PlayIcon className="w-5 h-5" /> Re-Film Drift Queue
+                                        </button>
+                                        <button
+                                            onClick={handleAnalyzeDraft}
+                                            className="app-button app-primary"
+                                        >
+                                            <MagicWandIcon className="w-5 h-5" /> Analyze Project
+                                        </button>
                                         <button
                                             onClick={handleExportRoughCut}
                                             disabled={shotPrompts.filter(s => s.videoUrl).length === 0}
@@ -24449,17 +23525,15 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                             <span className="px-2 py-1 rounded-full bg-gray-800/60 border border-gray-700/50">Visual Consistency</span>
                                             <span className="px-2 py-1 rounded-full bg-gray-800/60 border border-gray-700/50">Shot-by-Shot Feedback</span>
                                         </div>
-                                        {canAnalyzeReview && (
-                                            <button onClick={handleAnalyzeDraft} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-8 rounded-lg shadow-lg shadow-indigo-500/20 transition-all hover:shadow-indigo-500/30 hover:scale-[1.02]">
-                                                Run Analysis
-                                            </button>
-                                        )}
+                                        <button onClick={handleAnalyzeDraft} className="bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-2.5 px-8 rounded-lg shadow-lg shadow-indigo-500/20 transition-all hover:shadow-indigo-500/30 hover:scale-[1.02]">
+                                            Run Analysis
+                                        </button>
                                     </div>
                                 )}
                             </div>
                         )}
 
-                        {!isToolPhase && nextPhase && activePhase !== 'library' && activePhase !== 'team' && (
+                        {!isToolPhase && nextPhase && activePhase !== 'library' && (
                             <div className="phase-next-bar">
                                 <button type="button" className="phase-next-bar__button" data-testid="phase-next" onClick={() => setActivePhase(nextPhase.id)}>Next: {nextPhase.label} <span aria-hidden="true">→</span></button>
                             </div>

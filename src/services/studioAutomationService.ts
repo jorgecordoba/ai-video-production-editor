@@ -470,15 +470,7 @@ export const getStudioAgentCapability = (
 export const buildStudioAgentSystemPrompt = (
   snapshot: StudioAgentSnapshot,
 ) => {
-  const collabSummary = snapshot.collaboration
-    ? `${snapshot.collaboration.collaboratorCount} collaborators`
-      + `${typeof snapshot.collaboration.activePresenceCount === 'number'
-        ? `, ${snapshot.collaboration.activePresenceCount} active now`
-        : ''}`
-      + `${snapshot.collaboration.syncProvider
-        ? `, sync via ${snapshot.collaboration.syncProvider}`
-        : ''}`
-    : 'No collaboration context';
+  const cloudSummary = ['dropbox', 'google-drive'].find((name) => name === snapshot.cloudSync?.provider) ?? 'off';
 
   const generationSummary = snapshot.generation
     ? `image model: ${snapshot.generation.imageModel || 'n/a'}, video model: ${snapshot.generation.videoModel || 'n/a'}`
@@ -505,7 +497,7 @@ export const buildStudioAgentSystemPrompt = (
     `Project phase: ${snapshot.activeProjectPhase || 'unknown'}`,
     `Timeline clips: ${snapshot.timelineClipCount}`,
     `Storyboard shots: ${snapshot.storyboardShotCount || 0}`,
-    `Collaboration: ${collabSummary}`,
+    `Cloud sync: ${cloudSummary}`,
     `Generation: ${generationSummary}`,
     `Creative DNA: ${creativeDnaSummary}`,
     snapshot.creativeDNA ? buildCreativeDNAGuidance(snapshot.creativeDNA) : '',
@@ -525,9 +517,6 @@ export const summarizeStudioAgentSnapshot = (snapshot: StudioAgentSnapshot) => {
       ? `${snapshot.storyboardShotCount} storyboard shots`
       : null,
     snapshot.creativeDNA ? snapshot.creativeDNA.directorMode : null,
-    snapshot.collaboration
-      ? `${snapshot.collaboration.collaboratorCount} collaborators`
-      : null,
   ].filter(Boolean);
   return parts.join(' | ');
 };

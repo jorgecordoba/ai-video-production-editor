@@ -4,7 +4,6 @@ import {
   DirectorFeedback,
   MediaItem,
   NamingTemplate,
-  ProjectCollaborativeLock,
   ReviewData,
   ReferenceItem,
   ShotAnnotation,
@@ -38,7 +37,6 @@ interface ReviewWorkspaceProps {
   activeProfileId?: string | null;
   namingTemplates: NamingTemplate[];
   setNamingTemplates: React.Dispatch<React.SetStateAction<NamingTemplate[]>>;
-  collaborativeLocks?: ProjectCollaborativeLock[];
 }
 
 type ReviewAssetCard = {
@@ -72,7 +70,6 @@ const ReviewWorkspace: React.FC<ReviewWorkspaceProps> = ({
   activeProfileId,
   namingTemplates,
   setNamingTemplates,
-  collaborativeLocks = [],
 }) => {
   const feedback = reviewData.directorFeedback ?? [];
   const changeRequests = reviewData.changeRequests ?? [];
@@ -430,9 +427,6 @@ const ReviewWorkspace: React.FC<ReviewWorkspaceProps> = ({
             )}
             {shotPrompts.map((shot) => {
               const entry = getFeedback('shot', String(shot.shot)) || { score: 7, note: '' };
-              const shotLock = collaborativeLocks.find(
-                (lock) => lock.scope === 'storyboard_shot' && lock.key === String(shot.shot),
-              );
               const shotChangeRequests = requestSummaries.filter((request) =>
                 request.affectedShots.includes(shot.shot),
               );
@@ -565,11 +559,6 @@ const ReviewWorkspace: React.FC<ReviewWorkspaceProps> = ({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <div className="text-sm font-semibold">Shot {shot.shot}</div>
-                        {shotLock && (
-                          <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2 py-0.5 text-[10px] uppercase tracking-[0.16em] text-amber-200">
-                            Locked by {shotLock.claimedBy.name}
-                          </span>
-                        )}
                       </div>
                       <p className="text-xs text-slate-400">{shot.description || shot.prompt}</p>
                       {shotChangeRequests.length > 0 && (

@@ -179,7 +179,7 @@ test('a failed open, or one during a save, keeps the limits of the open project'
   assert.deepEqual(writes, []);
 });
 
-test('images named by a collaborator are not read from this computer; my own still are', async () => {
+test('images named by an incoming update are not read from this computer; my own still are', async () => {
   disk.set('/private.png', image(1)); disk.set('/mine.png', image(2));
   const burst = (...urls: string[]) => [{ shot: 1, prompt: '', description: '', characters: [], environment: null, burstFrame: { prompt: 'x', references: urls.map((imageUrl, i) => ({ id: `${i}`, name: 'r', source: 'upload', imageUrl })) } }] as any;
   const incoming = burst('file:///private.png', 'http://127.0.0.1:8188/a.png', 'file:///mine.png', png(3));
@@ -189,7 +189,6 @@ test('images named by a collaborator are not read from this computer; my own sti
   await saveProjectToFolder('/i18', { ...snapshot({}), projectHub: { shotPrompts: incoming } } as any);
   assert.equal(writes.length, 2);
   assert.ok(!fetched.some((url) => /private|127/.test(url)), fetched.join());
-  assert.match(readFileSync(new URL('../App.tsx', import.meta.url), 'utf8'), /keepOutsideFiles\(\[nextShots, next\], latestSaveStateRef\.current\);\s+resetShotPrompts/);
 });
 
 test('a public link that leads to a private address is refused', async () => {

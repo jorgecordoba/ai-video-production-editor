@@ -16,14 +16,13 @@ The header is the persistent control strip at the top of the studio.
 | --- | --- |
 | App identity | Shows the current product and keeps the user oriented in the desktop studio. |
 | Undo / Redo | Reverts or reapplies supported timeline and project actions. Disabled states are normal before edits exist. |
-| Plan badge | Shows the active billing/usage mode. In local BYOK workflows this can remain informational. |
 | Mode selector | Switches between Simple, Standard, and Pro. Simple hides advanced workspaces; Pro exposes the full production pipeline. |
 | Project menu | Opens or links a local project folder. Use this before a serious project so assets and project JSON stay organized. |
-| Account/workspace button | Shows the active local or hosted user context. |
+| Studio menu | Profiles, settings, usage and costs, theme and mode. |
 
-### Presence And Studio Agent Strip
+### Studio Agent Strip
 
-The presence strip shows whether you are in a local session, how many people are live, and which workspace/phase is active. The Studio Agent card summarizes the current app state so automation and support answers can refer to concrete context: project name, workspace, phase, timeline clip count, storyboard shot count, and collaborators.
+The Studio Agent card summarizes the current app state so automation and support answers can refer to concrete context: project name, workspace, phase, timeline clip count, and storyboard shot count.
 
 ### Workspace Switcher
 

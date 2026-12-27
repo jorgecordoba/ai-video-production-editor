@@ -70,7 +70,7 @@ export type ModelToggles = {
 
 /** Live lookups shared by the resolvers. */
 export type ModelEnv = {
-    /** A usable key for the host: the user's own key, or (browser build) the hosted BYOK proxy. */
+    /** A usable key for the host: the user's own key. */
     hasKey: (host: KeyedHost) => boolean;
     /** Settings → "Run Google models via": 'gemini' (own Gemini key) or 'replicate'. */
     googleProvider: string;

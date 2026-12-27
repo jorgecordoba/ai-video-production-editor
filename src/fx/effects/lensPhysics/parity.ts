@@ -1,8 +1,7 @@
 /**
  * Parity kit for Lens Physics: the synthetic probe frame, the golden cases
  * (identical to `__fixtures__/cases.txt`, which the C++ probe consumes) and
- * the CPU reference. Used by `lensPhysics.test.ts` and the fx-lab dev page
- * (GPU vs CPU).
+ * the CPU reference. Used by `lensPhysics.test.ts`.
  */
 import type { FxParamValues } from '../../types.ts';
 import { renderLensPhysicsCpu, type FloatImage } from './cpu.ts';

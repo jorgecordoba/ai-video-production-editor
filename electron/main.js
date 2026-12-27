@@ -265,10 +265,10 @@ studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput);
 const devServerCandidates = [
   process.env.ELECTRON_START_URL,
   process.env.VITE_DEV_SERVER_URL,
-  'http://localhost:5173/studio.html',
-  'http://127.0.0.1:5173/studio.html',
-  'http://localhost:5174/studio.html',
-  'http://127.0.0.1:5174/studio.html',
+  'http://localhost:5173/index.html',
+  'http://127.0.0.1:5173/index.html',
+  'http://localhost:5174/index.html',
+  'http://127.0.0.1:5174/index.html',
 ].filter(Boolean);
 
 const devServerHosts = () => new Set(app.isPackaged ? [] : devServerCandidates.flatMap((url) => { try { return [new URL(url).hostname.toLowerCase()]; } catch { return []; } }));
@@ -277,7 +277,7 @@ const openInBrowser = (url) => shell.openExternal(url).catch((error) => console.
 
 /** The pages that get the bridge (app-pages.js). */
 const appPageBases = () => (app.isPackaged
-  ? [pathToFileURL(path.join(__dirname, '../dist/studio.html')).href]
+  ? [pathToFileURL(path.join(__dirname, '../dist/index.html')).href]
   : devServerCandidates.flatMap((url) => { try { return [new URL('./', url).href]; } catch { return []; } }));
 
 function createWindow() {
@@ -377,7 +377,7 @@ function createWindow() {
     tryLoadDevServer();
     win.webContents.openDevTools(); // Open DevTools to see errors
   } else {
-    win.loadFile(path.join(__dirname, '../dist/studio.html'));
+    win.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
   win.webContents.on('did-finish-load', resetZoom);

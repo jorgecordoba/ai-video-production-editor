@@ -132,20 +132,6 @@ const readError = async (response: Response) => {
   }
 };
 
-/**
- * The hosted web build reaches Runway through a Vercel function, and Vercel rejects request
- * bodies above 4.5 MB with a bare 413. Electron calls Runway directly and `npm run dev` uses a
- * local proxy, so neither has this limit. A little margin is left for the JSON wrapper.
- */
-export const RUNWAY_HOSTED_PROXY_BODY_MAX = 4_400_000;
-
-/** Throws a clear error when a request would be too large for the hosted proxy. */
-export const checkRunwayProxyBodySize = (bodyBytes: number, { hostedProxy }: { hostedProxy: boolean }) => {
-  if (!hostedProxy || bodyBytes <= RUNWAY_HOSTED_PROXY_BODY_MAX) return;
-  const mb = (bodyBytes / 1_000_000).toFixed(1);
-  throw new Error(`This Runway request is ${mb} MB; the web version can send at most about 4.4 MB. Use smaller or more compressed images, video or audio, or the desktop app, which has no such limit.`);
-};
-
 const runwayFetch = async (path: string, init: RequestInit) => {
   // New work is a POST; reading or collecting tasks already paid for (GET) stays allowed.
   if ((init.method || 'GET').toUpperCase() === 'POST') assertProviderOn('runway'); // Settings → Models
@@ -153,10 +139,9 @@ const runwayFetch = async (path: string, init: RequestInit) => {
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway.');
   }
-  // Electron calls Runway directly. The browser build goes through /api/runway/proxy: a Vercel
-  // function in production (api/runway/proxy.js) and the same handler served by Vite in
-  // `npm run dev` (scripts/vite-runway-dev-proxy.mjs). `vite preview` and other static hosts have
-  // no such route. Never route this through a public CORS proxy: it would see the user's key.
+  if (!isElectronRuntime() && import.meta.env?.PROD) throw new Error('Runway only takes calls from the desktop app. Nothing was sent.');
+  // Electron calls Runway directly. The browser build goes through /api/runway/proxy, which
+  // `npm run dev` serves (scripts/vite-runway-dev-proxy.mjs). Never route this through a public CORS proxy: it would see the user's key.
   const response = isElectronRuntime()
     ? await fetch(`${RUNWAY_API_BASE_URL}${path}`, {
       ...init,
@@ -164,7 +149,6 @@ const runwayFetch = async (path: string, init: RequestInit) => {
     })
     : await (async () => {
       const proxyBody = JSON.stringify({ path, method: init.method || 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
-      checkRunwayProxyBodySize(new TextEncoder().encode(proxyBody).length, { hostedProxy: !import.meta.env?.DEV });
       return fetch('/api/runway/proxy', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Runway-API-Key': apiKey },

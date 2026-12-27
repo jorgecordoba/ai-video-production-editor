@@ -1,7 +1,6 @@
 /**
  * Shared parity suite for Film Emulation v3: a small synthetic frame and a
- * set of parameter cases, rendered by the CPU reference. The FX lab page
- * (fx-lab.html) renders the same cases through WebGL and compares.
+ * set of parameter cases, rendered by the CPU reference.
  *
  * The same cases are rendered by the C++ OFX core (FilmEmulationCore.cpp,
  * v3 port) into `__fixtures__/*.f32` via scripts/fx-probes/film-emulation-probe.cpp;

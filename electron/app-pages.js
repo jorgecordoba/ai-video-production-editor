@@ -8,7 +8,7 @@ const decodedPath = (url) => {
   return /^\/[a-z]:/i.test(text) ? text.toLowerCase() : text; // Windows drives ignore case
 };
 
-/** `bases`: the app's page (file:///…/dist/studio.html) or the dev server's addresses; one ending in "/" covers what is below it. */
+/** `bases`: the app's page (file:///…/dist/index.html) or the dev server's addresses; one ending in "/" covers what is below it. */
 const isAppPage = (href, bases) => {
   let page;
   try { page = new URL(href); } catch { return false; }

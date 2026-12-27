@@ -108,14 +108,6 @@ interface VideoGenerationWorkspaceProps {
   currentProjectName?: string | null;
   currentProjectPath?: string | null;
   costRates?: CostRate[];
-  billingMode?: 'hosted' | 'byok';
-  onValidateHostedGeneration?: (opts: {
-    provider: CostRate['provider'];
-    kind: CostRate['kind'];
-    model?: string;
-    units?: number;
-    credits?: number;
-  }) => Promise<{ ok: boolean; message?: string }>;
   seedImage?: MediaItem | null;
   onConsumeSeed?: () => void;
   productionFormatId?: ProductionFormatId | null;
@@ -676,8 +668,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   currentProjectName,
   currentProjectPath,
   costRates = [],
-  billingMode = 'hosted',
-  onValidateHostedGeneration,
   seedImage,
   onConsumeSeed,
   productionFormatId,
@@ -1013,9 +1003,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (generationCostEstimate) {
       items.push({
         label: 'Cost',
-        detail: (billingMode === 'byok' || isRunwayVideoModel(modelId))
-          ? `${formatUsd(generationCostEstimate.providerUsd)} provider`
-          : `${generationCostEstimate.credits} credits`,
+        detail: `${formatUsd(generationCostEstimate.providerUsd)} provider`,
         title: rateTitle(generationCostEstimate.rate),
         state: 'ready',
       });
@@ -1029,7 +1017,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
 
     return items;
   }, [
-    billingMode,
     generationCostEstimate,
     hasAudioTrack,
     hasEndFrame,
@@ -1187,7 +1174,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus('Please enter a prompt.');
       return;
     }
-    // MachGen runs on the user's own key, so hosted credits do not apply.
     if (isRunwayVideoModel(modelId) && !hasRunwayApiKey()) {
       setStatus('Add your Runway API key in Settings.');
       return;
@@ -1218,22 +1204,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     if (modelId === 'gemini-omni-flash' && hasEndFrame && !hasStartFrame) {
       setStatus(`${GEMINI_OMNI_LABEL} takes an end frame only with a start frame. Add a start frame or remove the end frame. Nothing was sent.`);
       return;
-    }
-    if (billingMode === 'hosted' && !isRunwayVideoModel(modelId) && !MACHGEN_VIDEO_IDS[modelId] && onValidateHostedGeneration) {
-      const pricing = videoPricingFor(modelId);
-      if (pricing) {
-        const validation = await onValidateHostedGeneration({
-          provider: pricing.provider,
-          kind: pricing.kind,
-          model: pricing.model,
-          units: generationCostEstimate?.units || estimatedDurationSeconds,
-          credits: generationCostEstimate?.credits,
-        });
-        if (!validation.ok) {
-          setStatus(validation.message || 'Hosted generation blocked by billing guardrail.');
-          return;
-        }
-      }
     }
     if (!readyForGeneration && !isRunwayVideoModel(modelId)) {
       setStatus('Connect your API keys to generate video.');
@@ -2107,9 +2077,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </div>
                   {generationCostEstimate && (
                     <div className="text-right text-xs text-gray-400" title={rateTitle(generationCostEstimate.rate)} data-automation-id="video-gen.cost">
-                      {(billingMode === 'byok' || isRunwayVideoModel(modelId))
-                        ? `${formatUsd(generationCostEstimate.providerUsd)} est.`
-                        : `${generationCostEstimate.credits} credits est.`}
+                      {`${formatUsd(generationCostEstimate.providerUsd)} est.`}
                     </div>
                   )}
                 </div>
@@ -2162,9 +2130,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
               {generationCostEstimate && (
                 <div className="rounded-xl border border-white/8 bg-black/10 px-3 py-2 text-sm text-gray-300" title={rateTitle(generationCostEstimate.rate)}>
-                  {(billingMode === 'byok' || isRunwayVideoModel(modelId))
-                    ? `Estimated provider cost: ${formatUsd(generationCostEstimate.providerUsd)}`
-                    : `Estimated cost: ${generationCostEstimate.credits} credits`}
+                  {`Estimated provider cost: ${formatUsd(generationCostEstimate.providerUsd)}`}
                 </div>
               )}
             </div>
@@ -2926,20 +2892,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 p-3 text-xs text-sky-100">
                   <div className="flex items-center justify-between text-[10px] uppercase tracking-wide">
                     <span>Estimated Cost</span>
-                    <span>{(billingMode === 'byok' || isRunwayVideoModel(modelId)) ? 'BYOK' : 'Hosted'}</span>
                   </div>
                   {generationCostEstimate ? (
-                    <>
-                      {(billingMode === 'byok' || isRunwayVideoModel(modelId)) ? (
-                        <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
-                          Provider price: {formatUsd(generationCostEstimate.providerUsd)}
-                        </div>
-                      ) : (
-                        <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
-                          This generation: {generationCostEstimate.credits} credits ({formatUsd(generationCostEstimate.hostedUsd)})
-                        </div>
-                      )}
-                    </>
+                    <div className="mt-2 text-sm text-white" title={rateTitle(generationCostEstimate.rate)}>
+                      Provider price: {formatUsd(generationCostEstimate.providerUsd)}
+                    </div>
                   ) : (
                     <div className="mt-2 text-sm text-white">Price estimate unavailable for this model.</div>
                   )}

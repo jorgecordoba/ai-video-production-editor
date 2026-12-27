@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
 test('the app window loads no code from the internet: it would get the desktop bridge (#20)', () => {
-  const html = readFileSync('studio.html', 'utf8');
+  const html = readFileSync('index.html', 'utf8');
   assert.doesNotMatch(html, /<script[^>]+src="(https?:)?\/\//i);
   assert.doesNotMatch(html, /importmap/i);
   const src = /src="\/(vendor\/tailwindcss\/[^"]+)"/.exec(html)?.[1];
@@ -13,5 +13,5 @@ test('the app window loads no code from the internet: it would get the desktop b
 });
 
 test('the app window loads no font or picture from the internet when it starts (#94)', () => {
-  for (const file of ['studio.html', 'index.css', 'src/components/AuthScreen.tsx']) assert.doesNotMatch(readFileSync(file, 'utf8'), /(@import|url\(|src=|href=)\s*["'(]*https?:/i, file);
+  for (const file of ['index.html', 'index.css']) assert.doesNotMatch(readFileSync(file, 'utf8'), /(@import|url\(|src=|href=)\s*["'(]*https?:/i, file);
 });

@@ -1,13 +1,11 @@
 import React from 'react';
-import { User } from '../types';
-import { UserCircleIcon, InfoIcon, DownloadIcon } from './icons';
+import { InfoIcon, DownloadIcon } from './icons';
 
 interface AboutModalProps {
-  user: User;
   onClose: () => void;
 }
 
-const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
+const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
   return (
     <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-[80]">
       <div className="app-modal w-full max-w-md flex flex-col overflow-hidden">
@@ -55,15 +53,6 @@ const AboutModal: React.FC<AboutModalProps> = ({ user, onClose }) => {
             </a>
           </div>
 
-          <div className="flex items-center gap-3 pt-4 border-t app-divider">
-            <UserCircleIcon className="w-8 h-8 text-gray-500" />
-            <div>
-              <p className="text-sm font-bold">Signed in as</p>
-              <p className="text-xs app-muted">
-                {user.name} ({user.email})
-              </p>
-            </div>
-          </div>
         </div>
 
         <div className="bg-black/20 p-4 text-center text-[10px] app-muted">

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AppLogoIcon, UndoIcon, RedoIcon, InfoIcon, SettingsIcon, FolderIcon, ChevronRightIcon } from './icons';
-import { Theme, User, UserProfile } from '../types';
+import { Theme, UserProfile } from '../types';
 import { UIMode, UI_MODE_META } from '../config/uiModes';
 import { modeLabel, providerMode } from '../utils/providerMode';
 
@@ -34,8 +34,6 @@ interface HeaderProps {
     onSaveProject?: () => void;
     onOpenProjectFolder?: () => void;
     onCloseProject?: () => void;
-    user?: User | null;
-    onLogout?: () => void;
     onOpenAbout?: () => void;
     onOpenSettings?: () => void;
     onOpenPricing?: () => void;
@@ -50,9 +48,7 @@ interface HeaderProps {
     onSelectProfile?: (id: string) => void;
     onCreateProfile?: (name: string, role: UserProfile['role']) => void;
     onUpdateProfileRole?: (id: string, role: UserProfile['role']) => void;
-    planLabel?: string;
-    creditBalance?: number | null;
-    /** Rendered in a collapsible drawer under the toolbar (presence + agent). */
+    /** Rendered in a collapsible drawer under the toolbar (agent activity). */
     auxiliaryContent?: React.ReactNode;
     sidebarCollapsed?: boolean;
     onToggleSidebar?: () => void;
@@ -122,8 +118,6 @@ const Header: React.FC<HeaderProps> = ({
     onSaveProject,
     onOpenProjectFolder,
     onCloseProject,
-    user,
-    onLogout,
     onOpenAbout,
     onOpenSettings,
     onOpenPricing,
@@ -138,8 +132,6 @@ const Header: React.FC<HeaderProps> = ({
     onSelectProfile,
     onCreateProfile,
     onUpdateProfileRole,
-    planLabel,
-    creditBalance,
     auxiliaryContent,
     sidebarCollapsed = false,
     onToggleSidebar,
@@ -152,6 +144,7 @@ const Header: React.FC<HeaderProps> = ({
     const [showProfileMenu, setShowProfileMenu] = useState(false);
     const [internalProjectMenu, setInternalProjectMenu] = useState(false);
     const [newProfileName, setNewProfileName] = useState('');
+    const activeProfileName = profiles?.find((profile) => profile.id === activeProfileId)?.name || 'Studio';
     const [newProfileRole, setNewProfileRole] = useState<UserProfile['role']>('artist');
 
     const showProjectMenu = projectMenuOpen ?? internalProjectMenu;
@@ -408,161 +401,139 @@ const Header: React.FC<HeaderProps> = ({
                         </button>
                     )}
 
-                    {user && (
-                        <div className="relative" ref={profileMenuRef}>
-                            <button
-                                type="button"
-                                onClick={() => setShowProfileMenu(!showProfileMenu)}
-                                className="toolbar-avatar"
-                                aria-haspopup="menu"
-                                aria-expanded={showProfileMenu}
-                                aria-label="Account menu"
-                                title={user.name}
-                            >
-                                {user.avatarUrl ? (
-                                    <img src={user.avatarUrl} alt="" className="toolbar-avatar__image" />
-                                ) : (
-                                    <span className="toolbar-avatar__initial">{user.name.charAt(0).toUpperCase()}</span>
-                                )}
-                            </button>
+                    <div className="relative" ref={profileMenuRef}>
+                        <button
+                            type="button"
+                            onClick={() => setShowProfileMenu(!showProfileMenu)}
+                            className="toolbar-avatar"
+                            aria-haspopup="menu"
+                            aria-expanded={showProfileMenu}
+                            aria-label="Studio menu"
+                            title={activeProfileName}
+                        >
+                            <span className="toolbar-avatar__initial">{activeProfileName.charAt(0).toUpperCase()}</span>
+                        </button>
 
-                            {showProfileMenu && (
-                                <div className="app-menu toolbar-popover toolbar-popover--right animate-fadeIn" role="menu">
+                        {showProfileMenu && (
+                            <div className="app-menu toolbar-popover toolbar-popover--right animate-fadeIn" role="menu">
+
+                                {profiles && (
                                     <div className="app-menu__section">
-                                        <p className="app-menu-strong truncate">{user.name}</p>
-                                        <p className="text-xs app-muted truncate">{user.email}</p>
-                                        {planLabel && (
-                                            <p className="text-xs app-muted mt-1">
-                                                {planLabel}
-                                                {typeof creditBalance === 'number' && ` · €${creditBalance.toFixed(2)}`}
-                                            </p>
-                                        )}
-                                    </div>
-
-                                    {profiles && (
-                                        <div className="app-menu__section">
-                                            <p className="app-menu-title">Profiles</p>
-                                            <div className="mt-1 space-y-1 max-h-36 overflow-y-auto">
-                                                {profiles.map((p) => (
-                                                    <div key={p.id} className="flex items-center gap-2">
-                                                        <button
-                                                            onClick={() => { onSelectProfile?.(p.id); setShowProfileMenu(false); }}
-                                                            className={`app-menu-profile ${activeProfileId === p.id ? 'app-menu-profile--active' : ''}`}
-                                                        >
-                                                            <span className="truncate">{p.name}</span>
-                                                            {activeProfileId === p.id && <span aria-hidden="true">✓</span>}
-                                                        </button>
-                                                        <select
-                                                            value={p.role || 'artist'}
-                                                            onChange={(e) => onUpdateProfileRole?.(p.id, e.target.value as UserProfile['role'])}
-                                                            className="app-select app-select--compact"
-                                                            title="Change role"
-                                                            aria-label={`Role for ${p.name}`}
-                                                        >
-                                                            <option value="artist">Artist</option>
-                                                            <option value="director">Director</option>
-                                                        </select>
-                                                    </div>
-                                                ))}
-                                            </div>
-                                            <div className="mt-2 flex items-center gap-2">
-                                                <input
-                                                    className="app-input app-input--compact"
-                                                    placeholder="New profile"
-                                                    value={newProfileName}
-                                                    onChange={(e) => setNewProfileName(e.target.value)}
-                                                    aria-label="New profile name"
-                                                />
-                                                <select
-                                                    className="app-select app-select--compact"
-                                                    value={newProfileRole || 'artist'}
-                                                    onChange={(e) => setNewProfileRole(e.target.value as UserProfile['role'])}
-                                                    aria-label="New profile role"
-                                                >
-                                                    <option value="artist">Artist</option>
-                                                    <option value="director">Director</option>
-                                                </select>
-                                                <button
-                                                    type="button"
-                                                    onClick={() => {
-                                                        if (!newProfileName.trim()) return;
-                                                        onCreateProfile?.(newProfileName.trim(), newProfileRole || 'artist');
-                                                        setNewProfileName('');
-                                                        setNewProfileRole('artist');
-                                                        setShowProfileMenu(false);
-                                                    }}
-                                                    className="toolbar-button toolbar-button--text"
-                                                >
-                                                    Add
-                                                </button>
-                                            </div>
-                                        </div>
-                                    )}
-
-                                    <div className="app-menu__section app-menu__section--list">
-                                        <button onClick={() => { onOpenSettings?.(); setShowProfileMenu(false); }} className="app-menu-item">
-                                            <SettingsIcon className="w-4 h-4" /> <span>Settings & API Keys…</span>
-                                            <kbd className="app-menu-item__kbd">⌘,</kbd>
-                                        </button>
-                                        <button onClick={() => { onOpenPricing?.(); setShowProfileMenu(false); }} className="app-menu-item">
-                                            Pricing & Usage
-                                        </button>
-                                        <button onClick={() => { onOpenAbout?.(); setShowProfileMenu(false); }} className="app-menu-item">
-                                            <InfoIcon className="w-4 h-4" /> <span>About & Updates</span>
-                                        </button>
-                                        {canOpenDesignSystem && (
-                                            <button onClick={() => { onOpenDesignSystem?.(); setShowProfileMenu(false); }} className="app-menu-item">
-                                                Design System
-                                            </button>
-                                        )}
-                                    </div>
-
-                                    <div className="app-menu__section">
-                                        <p className="app-menu-title">Appearance</p>
-                                        <div className="app-menu__field">
-                                            <label>Theme</label>
-                                            <div className="toolbar-segmented" role="radiogroup" aria-label="Theme">
-                                                {themeOptions.map((option) => (
+                                        <p className="app-menu-title">Profiles</p>
+                                        <div className="mt-1 space-y-1 max-h-36 overflow-y-auto">
+                                            {profiles.map((p) => (
+                                                <div key={p.id} className="flex items-center gap-2">
                                                     <button
-                                                        key={option.id}
-                                                        type="button"
-                                                        role="radio"
-                                                        aria-checked={(theme === option.id) || (option.id === 'dark' && theme !== 'light')}
-                                                        className={`toolbar-segmented__item ${(theme === option.id) || (option.id === 'dark' && theme !== 'light') ? 'toolbar-segmented__item--active' : ''}`}
-                                                        onClick={() => onSelectTheme?.(option.id)}
+                                                        onClick={() => { onSelectProfile?.(p.id); setShowProfileMenu(false); }}
+                                                        className={`app-menu-profile ${activeProfileId === p.id ? 'app-menu-profile--active' : ''}`}
                                                     >
-                                                        {option.label}
+                                                        <span className="truncate">{p.name}</span>
+                                                        {activeProfileId === p.id && <span aria-hidden="true">✓</span>}
                                                     </button>
-                                                ))}
-                                            </div>
+                                                    <select
+                                                        value={p.role || 'artist'}
+                                                        onChange={(e) => onUpdateProfileRole?.(p.id, e.target.value as UserProfile['role'])}
+                                                        className="app-select app-select--compact"
+                                                        title="Change role"
+                                                        aria-label={`Role for ${p.name}`}
+                                                    >
+                                                        <option value="artist">Artist</option>
+                                                        <option value="director">Director</option>
+                                                    </select>
+                                                </div>
+                                            ))}
                                         </div>
-                                        <div className="app-menu__field">
-                                            <label htmlFor="header-mode-select">Mode</label>
+                                        <div className="mt-2 flex items-center gap-2">
+                                            <input
+                                                className="app-input app-input--compact"
+                                                placeholder="New profile"
+                                                value={newProfileName}
+                                                onChange={(e) => setNewProfileName(e.target.value)}
+                                                aria-label="New profile name"
+                                            />
                                             <select
-                                                id="header-mode-select"
                                                 className="app-select app-select--compact"
-                                                value={uiMode}
-                                                onChange={(event) => onSelectUIMode(event.target.value as UIMode)}
+                                                value={newProfileRole || 'artist'}
+                                                onChange={(e) => setNewProfileRole(e.target.value as UserProfile['role'])}
+                                                aria-label="New profile role"
                                             >
-                                                {uiModeOptions.map((option) => (
-                                                    <option key={option.id} value={option.id}>{option.label}</option>
-                                                ))}
+                                                <option value="artist">Artist</option>
+                                                <option value="director">Director</option>
                                             </select>
+                                            <button
+                                                type="button"
+                                                onClick={() => {
+                                                    if (!newProfileName.trim()) return;
+                                                    onCreateProfile?.(newProfileName.trim(), newProfileRole || 'artist');
+                                                    setNewProfileName('');
+                                                    setNewProfileRole('artist');
+                                                    setShowProfileMenu(false);
+                                                }}
+                                                className="toolbar-button toolbar-button--text"
+                                            >
+                                                Add
+                                            </button>
                                         </div>
-                                        <p className="text-[11px] app-muted mt-1">
-                                            {uiModeOptions.find((option) => option.id === uiMode)?.description}
-                                        </p>
                                     </div>
+                                )}
 
-                                    <div className="app-menu__section app-menu__section--list">
-                                        <button onClick={() => { onLogout?.(); setShowProfileMenu(false); }} className="app-menu-item app-menu-item--danger">
-                                            Exit Studio
+                                <div className="app-menu__section app-menu__section--list">
+                                    <button onClick={() => { onOpenSettings?.(); setShowProfileMenu(false); }} className="app-menu-item">
+                                        <SettingsIcon className="w-4 h-4" /> <span>Settings & API Keys…</span>
+                                        <kbd className="app-menu-item__kbd">⌘,</kbd>
+                                    </button>
+                                    <button onClick={() => { onOpenPricing?.(); setShowProfileMenu(false); }} className="app-menu-item">
+                                        Usage & Costs
+                                    </button>
+                                    <button onClick={() => { onOpenAbout?.(); setShowProfileMenu(false); }} className="app-menu-item">
+                                        <InfoIcon className="w-4 h-4" /> <span>About & Updates</span>
+                                    </button>
+                                    {canOpenDesignSystem && (
+                                        <button onClick={() => { onOpenDesignSystem?.(); setShowProfileMenu(false); }} className="app-menu-item">
+                                            Design System
                                         </button>
-                                    </div>
+                                    )}
                                 </div>
-                            )}
-                        </div>
-                    )}
+
+                                <div className="app-menu__section">
+                                    <p className="app-menu-title">Appearance</p>
+                                    <div className="app-menu__field">
+                                        <label>Theme</label>
+                                        <div className="toolbar-segmented" role="radiogroup" aria-label="Theme">
+                                            {themeOptions.map((option) => (
+                                                <button
+                                                    key={option.id}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={(theme === option.id) || (option.id === 'dark' && theme !== 'light')}
+                                                    className={`toolbar-segmented__item ${(theme === option.id) || (option.id === 'dark' && theme !== 'light') ? 'toolbar-segmented__item--active' : ''}`}
+                                                    onClick={() => onSelectTheme?.(option.id)}
+                                                >
+                                                    {option.label}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="app-menu__field">
+                                        <label htmlFor="header-mode-select">Mode</label>
+                                        <select
+                                            id="header-mode-select"
+                                            className="app-select app-select--compact"
+                                            value={uiMode}
+                                            onChange={(event) => onSelectUIMode(event.target.value as UIMode)}
+                                        >
+                                            {uiModeOptions.map((option) => (
+                                                <option key={option.id} value={option.id}>{option.label}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <p className="text-[11px] app-muted mt-1">
+                                        {uiModeOptions.find((option) => option.id === uiMode)?.description}
+                                    </p>
+                                </div>
+                            </div>
+                        )}
+                    </div>
                 </div>
             </div>
             {activity?.open && auxiliaryContent && (

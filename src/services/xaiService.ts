@@ -3,7 +3,6 @@ import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
-import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
 
@@ -13,48 +12,13 @@ export const GROK_VIDEO_MODEL = 'grok-imagine-video';
 
 const getXaiKeyOptional = () => localStorage.getItem('xai_api_key');
 
-const inferXaiKind = (path: string) => {
-  if (path.includes('/videos')) return 'video';
-  if (path.includes('/images')) return 'image';
-  return 'other';
-};
-
-const parseMaybeJsonBody = (value: BodyInit | null | undefined) => {
-  if (typeof value !== 'string') return value;
-  try {
-    return JSON.parse(value);
-  } catch {
-    return value;
-  }
-};
-
 const xaiFetch = async (
   path: string,
   options: RequestInit = {},
-  usage?: { kind?: string; model?: string; units?: number; billable?: boolean; note?: string },
 ) => {
   // New work is a POST; polling a submitted job (GET) stays allowed.
   if ((options.method || 'GET').toUpperCase() === 'POST') assertProviderOn('xai'); // Settings → Models
   const key = getXaiKeyOptional();
-  if (!key && shouldUseByokProxy('xai')) {
-    const method = (options.method || 'GET').toUpperCase();
-    const body = parseMaybeJsonBody(options.body);
-    return byokProxyJson<any>({
-      provider: 'xai',
-      url: `${XAI_BASE_URL}${path}`,
-      method,
-      body,
-      usage: {
-        kind: usage?.kind || inferXaiKind(path),
-        model: usage?.model || (path.includes('/images') ? GROK_IMAGE_MODEL : path.includes('/videos') ? GROK_VIDEO_MODEL : 'xai'),
-        units: usage?.units || 1,
-      },
-      meta: {
-        billable: usage?.billable ?? !['GET', 'HEAD'].includes(method),
-        note: usage?.note || `xAI proxy ${path}`,
-      },
-    });
-  }
   if (!key) {
     throw new Error('xAI API key is missing. Please add it in Settings.');
   }
@@ -96,12 +60,6 @@ export const generateImageWithGrok = async (prompt: string): Promise<MediaItem> 
   const response = await xaiFetch('/images/generations', {
     method: 'POST',
     body: JSON.stringify(payload),
-  }, {
-    kind: 'image',
-    model: GROK_IMAGE_MODEL,
-    units: 1,
-    billable: true,
-    note: 'xAI image generation',
   });
   const imageUrl = extractImageUrl(response);
   if (!imageUrl) {
@@ -157,13 +115,7 @@ const readGrokVideoState = (payload: any): { url?: string; failed?: string } => 
   return {};
 };
 
-const pollGrokVideo = (requestId: string) => xaiFetch(`/videos/${requestId}`, { method: 'GET' }, {
-  kind: 'other',
-  model: `${GROK_VIDEO_MODEL}/status`,
-  units: 1,
-  billable: false,
-  note: 'xAI video status poll',
-});
+const pollGrokVideo = (requestId: string) => xaiFetch(`/videos/${requestId}`, { method: 'GET' });
 
 export const generateVideoWithGrok = async (options: {
   prompt: string;
@@ -197,12 +149,6 @@ export const generateVideoWithGrok = async (options: {
   const startResponse = await xaiFetch('/videos/generations', {
     method: 'POST',
     body: JSON.stringify(payload),
-  }, {
-    kind: 'video',
-    model: GROK_VIDEO_MODEL,
-    units: 1,
-    billable: true,
-    note: 'xAI video generation start',
   });
   const requestId = startResponse?.request_id || startResponse?.id || startResponse?.data?.request_id;
   if (!requestId) {

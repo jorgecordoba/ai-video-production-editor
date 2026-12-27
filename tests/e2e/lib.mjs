@@ -39,7 +39,7 @@ export const clean = (...folders) => folders.forEach((folder) => {
 export const startApp = async ({ home, localStorage = {}, env = {}, ports = [], fakes = [], answersItself = false, size = { width: 1600, height: 1000 } } = {}) => {
   // Elsewhere the app would find the user's own home folder and the dev server.
   if (process.platform !== 'linux') throw new Error('The E2E tests run on Linux only.');
-  for (const file of ['dist/studio.html', 'dist-electron/main.js']) if (!existsSync(join(ROOT, file))) throw new Error(`${file} is missing: run "npm run build" first.`);
+  for (const file of ['dist/index.html', 'dist-electron/main.js']) if (!existsSync(join(ROOT, file))) throw new Error(`${file} is missing: run "npm run build" first.`);
   const ownHome = home ?? tempFolder('home');
   const at = (...names) => join(ownHome, ...names);
   // An empty PATH folder: the user's own programs (claude, codex…) are not found.

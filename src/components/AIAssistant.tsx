@@ -87,7 +87,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: 'project',
     title: 'Create or open a project',
-    description: 'Use Project Hub to set title, script, collaborators, and sync.',
+    description: 'Use Project Hub to set the title and the script.',
     action: { id: 'open-project', label: 'Open Project Hub', tool: 'navigateWorkspace', args: { workspace: 'PROJECT' } },
   },
   {

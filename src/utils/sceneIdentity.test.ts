@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { ScriptSceneRecord } from '../types.ts';
 import { buildSceneWallFromProjectContext } from '../data/sceneWallTypes.ts';
 import { numberShotList, placeBatchShots, splitScriptIntoScenes } from './directorScenes.ts';
-import { applySceneRepair, assignSceneIds, followScenes, keepSceneLinks, placeInCurrentScenes, planSceneRepair, readSceneRecords, reconcileScenes, recordsMatchScript, scenesWithRepeatedLabels, stampScenes, syncScenesWithScript, withoutSceneLink } from './sceneIdentity.ts';
+import { applySceneRepair, assignSceneIds, followScenes, placeInCurrentScenes, planSceneRepair, readSceneRecords, reconcileScenes, recordsMatchScript, scenesWithRepeatedLabels, stampScenes, syncScenesWithScript } from './sceneIdentity.ts';
 
 const PIER = 'EXT. PIER - NIGHT\n\nMara walks along the pier in the rain and stops at the railing.';
 const TOWER = 'INT. LIGHTHOUSE - NIGHT\n\nTheodore climbs the spiral stairs with a lantern and opens the hatch.';
@@ -201,18 +201,6 @@ test('shots generated while the script changed go where their scene is now; thos
     const { shots, dropped } = placeInCurrentScenes(made, now);
     assert.equal(dropped, 1);
     assert.deepEqual(shots.map((s) => [s.shot, s.sceneNumber, s.shotLabel]), [[1, 2, '2.1'], [3, 3, '3.1']]);
-});
-
-test('linking shots to this script sends nothing to collaborators, and their edits keep the local link', () => {
-    const records = start();
-    const received = [{ shot: 1, sceneNumber: 2, sceneShotNumber: 1, shotLabel: '2.1' }, { shot: 2, sceneNumber: 1, sceneShotNumber: 1, shotLabel: '1.1' }];
-    const linked = followScenes(received, records, () => true);
-    assert.ok(linked.every((s) => (s as S).sceneId));
-    const key = (list: Array<{ shot: number }>) => JSON.stringify([...list].sort((a, b) => a.shot - b.shot));
-    assert.equal(key(linked.map(withoutSceneLink)), key(received), 'the same document: no answer is sent back');
-    const again = keepSceneLinks(linked, [{ ...received[0] }, { ...received[1], sceneNumber: 3 }]);
-    assert.equal((again[0] as S).sceneId, records[1].id);
-    assert.equal((again[1] as S).sceneId, undefined, 'moved by the collaborator');
 });
 
 test('a repaired shot goes to its place in the scene, not to the end', () => {

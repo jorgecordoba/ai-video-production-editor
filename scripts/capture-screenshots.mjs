@@ -12,7 +12,7 @@ import { chromium } from 'playwright-core';
 import { mkdirSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const BASE_URL = process.env.STUDIO_URL || 'http://localhost:5173/studio.html';
+const BASE_URL = process.env.STUDIO_URL || 'http://localhost:5173/';
 const OUT_DIR = resolve(process.cwd(), 'docs/assets/screenshots');
 const THEME = process.argv.includes('--light') ? 'light' : 'dark';
 const SUFFIX = THEME === 'light' ? '-light' : '';
@@ -173,7 +173,7 @@ await go('video_gen');
 await shoot('studio-video-gen');
 }
 
-// 6. Library, plugins, team, research graph
+// 6. Library, plugins, research graph
 if (wants('spaces')) {
 await go('asset_library');
 await sleep(600);
@@ -183,8 +183,6 @@ await sleep(1200);
 await shoot('studio-library');
 await go('plugins');
 await shoot('studio-plugins');
-await go('team');
-await shoot('studio-team');
 await go('notebooklm');
 const graphTab = page.locator('button', { hasText: 'Knowledge Graph' }).first();
 if (await graphTab.count()) {

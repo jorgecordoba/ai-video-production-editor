@@ -2,12 +2,6 @@ import type { CostRate, UsageKind, UsageProvider, UsageUnit } from '../types';
 import { priceUpdatedText, ratePrice } from './providerPrices.ts';
 import { runwayRatePrice } from '../services/runwayVideoPricing.ts';
 
-/**
- * Upstream: 1.02, a 2% margin of its hosted version with managed keys. This fork charges nothing on
- * top of provider prices, so rates are provider prices and the multiplier is 1 (review 6, L10).
- */
-export const BILLING_MARGIN_MULTIPLIER = 1;
-
 /** Upstream's default rates were provider price × this. */
 export const UPSTREAM_MARGIN_MULTIPLIER = 1.02;
 
@@ -114,9 +108,8 @@ export type GenerationCostEstimate = {
   rate: CostRate;
   units: number;
   unitLabel: UsageUnit;
-  hostedUsd: number;
+  /** What the provider charges: the user pays with their own key, with nothing on top. */
   providerUsd: number;
-  credits: number;
 };
 
 export const estimateGenerationCost = (opts: {
@@ -125,7 +118,6 @@ export const estimateGenerationCost = (opts: {
   kind: UsageKind;
   model?: string | null;
   units?: number;
-  marginMultiplier?: number;
 }): GenerationCostEstimate | null => {
   const {
     rates,
@@ -133,25 +125,19 @@ export const estimateGenerationCost = (opts: {
     kind,
     model,
     units = 1,
-    marginMultiplier = BILLING_MARGIN_MULTIPLIER,
   } = opts;
 
   const resolvedRate = resolveCostRate({ rates, provider, kind, model });
   if (!resolvedRate) return null;
 
   const safeUnits = Number.isFinite(units) && units > 0 ? units : 1;
-  const hostedUsd = roundUsd(resolvedRate.unitCost * safeUnits);
-  const providerUnitUsd = marginMultiplier > 0 ? resolvedRate.unitCost / marginMultiplier : resolvedRate.unitCost;
-  const providerUsd = roundUsd(providerUnitUsd * safeUnits);
-  const credits = hostedUsd > 0 ? Math.max(1, Math.ceil(hostedUsd * 100)) : 0;
+  const providerUsd = roundUsd(resolvedRate.unitCost * safeUnits);
 
   return {
     rate: resolvedRate,
     units: safeUnits,
     unitLabel: resolvedRate.unitLabel,
-    hostedUsd,
     providerUsd,
-    credits,
   };
 };
 

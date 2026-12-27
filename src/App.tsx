@@ -16,10 +16,8 @@ import {
     ReferenceItem,
     StoryBible,
     ProjectCollaboration,
-    ProjectCollaborationPresence,
-    ProjectCollaborativeLock,
-    ProjectCollaborator,
     ProjectSyncConfig,
+    StudioAgentActor,
     ScriptLength,
     ScriptSceneRecord,
     ShotPrompt,
@@ -41,7 +39,6 @@ import {
     AgentReviewPassResult,
     Keyframe,
     ClipEffectLayer,
-    User,
     RecentProject,
     AvatarProfile,
     NeurocinematicsAnalysisResult,
@@ -54,8 +51,6 @@ import {
     CostSettings,
     RunwayPendingTask,
     CostRate,
-    UsageKind,
-    UsageProvider,
     Theme,
     ShortcutMap,
     ShortcutAction,
@@ -75,18 +70,15 @@ import { runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPending
 import { providerJobs } from './services/providerTasks';
 import { buildRunwayTaskJournal, loadedTaskList, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
-import { usesOwnKeyOnly } from './utils/hostedBilling';
 import { readShotTexts, splitScriptIntoScenes } from './utils/directorScenes';
-import { assignSceneIds, keepSceneLinks, recordsMatchScript, syncScenesWithScript, withoutSceneLink } from './utils/sceneIdentity';
-import { archiveShotMedia, isShotWorking, referenceMediaUrls, shotMediaUrls, shotsGone, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
+import { assignSceneIds, recordsMatchScript, syncScenesWithScript } from './utils/sceneIdentity';
+import { isShotWorking, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { highestReferencedShotNumber } from './utils/referencedShotNumbers';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { restoreAsNewShot, restoreToShot } from './utils/libraryItems';
 import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistoryDomain';
 import Header from './components/Header';
-import PresenceBar from './components/PresenceBar';
-import RemoteCursorOverlay from './components/RemoteCursorOverlay';
 import StudioAgentStrip from './components/StudioAgentStrip';
 import AppSidebar from './components/AppSidebar';
 import { resolveWorkspaceNav } from './config/workspaceNav';
@@ -114,8 +106,7 @@ import EditWorkspace from './workspaces/EditWorkspace';
 import { normalizeMarkers, type SequenceMarker } from './workspaces/edit-pro/markers';
 import { mediaAddressesIn } from './mcp/storedFiles';
 import { NO_KEPT_FIELDS, type KeptProjectFields } from './utils/unknownFields';
-import { createOpenRequests, normalizeCostSettings, normalizeShotPromptList, prepareOpenedProject } from './utils/openedProject';
-import { openReviewData } from './services/reviewLogic';
+import { createOpenRequests, normalizeCostSettings, prepareOpenedProject } from './utils/openedProject';
 import { collectStudioTools, subscribeStudioToolModules, type StudioState, type StudioToolContext } from './mcp/toolModules';
 import type { AnalysisExtra } from './mcp/projectExtras';
 
@@ -138,7 +129,6 @@ import SoundWorkspace from './workspaces/SoundWorkspace';
 import TrimWorkspace from './workspaces/TrimWorkspace';
 import PostWorkspace from './workspaces/GradingWorkspace';
 import ExportWorkspace from './workspaces/ExportWorkspace';
-import ScriptWorkspace from './workspaces/ScriptWorkspace';
 import AvatarWorkspace from './workspaces/AvatarWorkspace';
 import VoiceWorkspace from './workspaces/VoiceWorkspace';
 import AnalysisWorkspace from './workspaces/AnalysisWorkspace';
@@ -154,10 +144,9 @@ import MicrodramaWorkspace from './workspaces/MicrodramaWorkspace';
 import PluginsWorkspace from './workspaces/PluginsWorkspace';
 import LocalAiWorkspace from './workspaces/LocalAiWorkspace';
 import PostPageBar, { POST_PAGES, isPostPage } from './components/PostPageBar';
+import CloudSyncWorkspace from './workspaces/CloudSyncWorkspace';
 import PricingScreen from './components/PricingScreen';
 import OptionsModal, { EstimateResult, OptionsModalConfig, PricingResult } from './components/OptionsModal';
-import AuthScreen from './components/AuthScreen';
-import StudioLogin from './components/StudioLogin';
 import AboutModal from './components/AboutModal';
 import ProjectGate from './components/ProjectGate';
 import { joinProjectFolder, newProjectFolderProblem, parseRecentProjects, projectFolderName, startupProjectPath, syncForSaveAsCopy } from './utils/projectGate';
@@ -249,18 +238,6 @@ import { priceUsage } from './utils/usagePrice';
 import { FunctionDeclaration, Type } from '@google/genai';
 import { EFFECT_STACK_PRESETS, TRANSITIONS } from './constants';
 import { handleCloudOAuthCallback } from './services/cloudAuthService';
-import { getSupabase } from './lib/supabase';
-import {
-    createProjectRealtimeSession,
-    type ProjectRealtimeSession,
-    type ProjectRealtimeStatus,
-} from './services/realtimeCollaborationService';
-import {
-    createCollaborativeProjectSession,
-    type CollaborativeProjectSession as StructuredCollaborativeProjectSession,
-    toProjectSnapshot,
-} from './services/collaborativeProjectService';
-import { loginWithEmail, loginWithProvider, logoutStudio, onStudioAuthChange, resolveStudioUser } from './services/studioAuth';
 import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, findSameNameCopy, isCloudLinked, openCloudCopy, uploadProjectJsonToCloud, assertCloudNotNewer } from './services/cloudSyncService';
 import { describeBytes, pullFiles, pushFiles, StoppedError } from './services/cloudCopyFiles';
 import { collectAssetPathsFromProjectJson, type CopyFailure } from './services/projectAssetService';
@@ -288,7 +265,6 @@ import { buildReviewDrivenObjective, buildTimelineDraftShotList, generateEditPla
 import { searchBrave } from './services/braveSearchService';
 import { analyzeImageAsset, resolveLookAgentSource, runLookAgentTool } from './services/lookAgentService';
 import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from './services/creativeDnaService';
-import { env } from './config/env';
 import type { LibraryAsset } from './hooks/useLibraryAssets';
 import { useSetDesignAppBridge } from './setdesign/useSetDesignAppBridge';
 import { isGeminiImageOutcomeError } from './utils/geminiImageResponse';
@@ -311,8 +287,7 @@ type ProjectHubPhase =
     | 'storyboard'
     | 'filming'
     | 'review'
-    | 'marketing'
-    | 'team';
+    | 'marketing';
 
 const PROJECT_HUB_PHASES: ProjectHubPhase[] = [
     'library',
@@ -325,20 +300,8 @@ const PROJECT_HUB_PHASES: ProjectHubPhase[] = [
     'filming',
     'review',
     'marketing',
-    'team',
 ];
 
-type BillingStatus = {
-    mode: string;
-    plan_id: string | null;
-    credit_balance_cents: number | null;
-    byo_entitled?: boolean | null;
-    trial_started_at?: string | null;
-    trial_ends_at?: string | null;
-    trial_active?: boolean | null;
-    status?: string | null;
-    last_usage_at?: string | null;
-};
 
 type StartupPreferences = {
     startupWorkspace: Workspace;
@@ -537,9 +500,7 @@ const buildSmartFillPrompt = (opts: {
 };
 
 /**
- * Default cost rates are the providers' own prices. Upstream adds a 2% margin here, meant for its
- * hosted version with managed keys; with your own keys nobody charges it, so this fork does not
- * (review 6, L10). The name is kept to ease merges with upstream.
+ * Default cost rates are the providers' own prices, with nothing added (review 6, L10).
  */
 const withMargin = (providerCost: number) =>
     Number(providerCost.toFixed(6));
@@ -796,7 +757,6 @@ const SHORTCUT_STORAGE_KEY = 'ui_shortcuts_v1';
 const STARTUP_PREFERENCES_KEY = 'startup_preferences_v1';
 const ONBOARDING_COMPLETED_KEY = 'studio_onboarding_completed_v1';
 const SIDEBAR_COLLAPSED_KEY = 'studio_sidebar_collapsed_v1';
-const WEB_TEAM_STORAGE_KEY = 'bw_active_team_id';
 const THEME_OPTIONS: Theme[] = ['dark', 'light'];
 const DEFAULT_STARTUP_PREFERENCES: StartupPreferences = {
     startupWorkspace: 'PROJECT',
@@ -909,15 +869,6 @@ const BACKGROUND_SAFE_STUDIO_AGENT_STATUSES = new Set([
     'verifying',
 ]);
 
-const mapProfileToCollaboratorRole = (
-    role?: UserProfile['role'],
-): ProjectCollaborator['role'] => {
-    if (role === 'director') return 'admin';
-    return 'editor';
-};
-
-const clampRatio = (value: number) => Math.max(0, Math.min(1, value));
-
 const hasAnyLocalApiKey = () => {
     if (typeof window === 'undefined') return false;
     return Boolean(
@@ -970,11 +921,6 @@ const nextPaint = () =>
     });
 
 function App() {
-    // Authentication State
-    const [user, setUser] = useState<User | null>(null);
-    const [authStatus, setAuthStatus] = useState<'checking' | 'signed_in' | 'signed_out'>('checking');
-    const [teamId, setTeamId] = useState<string | null>(null);
-    const [billingStatus, setBillingStatus] = useState<BillingStatus | null>(null);
     const [showAbout, setShowAbout] = useState(false);
     const [showSettings, setShowSettings] = useState(false);
     // The 3D library panel (Set Design) links to the key fields in Settings.
@@ -1038,10 +984,6 @@ function App() {
     const [projectCollaboration, setProjectCollaboration] = useState<ProjectCollaboration>(DEFAULT_PROJECT_COLLABORATION);
     const [projectSync, setProjectSync] = useState<ProjectSyncConfig>(DEFAULT_PROJECT_SYNC);
     const [projectSyncStatus, setProjectSyncStatus] = useState<ProjectSyncStatus>({ state: 'idle' });
-    const [realtimePresence, setRealtimePresence] = useState<ProjectCollaborationPresence[]>([]);
-    const [realtimeStatus, setRealtimeStatus] = useState<'DISCONNECTED' | ProjectRealtimeStatus>('DISCONNECTED');
-    const [collaborationDocStatus, setCollaborationDocStatus] = useState<'disabled' | 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'>('disabled');
-    const [collaborativeLocks, setCollaborativeLocks] = useState<ProjectCollaborativeLock[]>([]);
     const [projectHubActivePhase, setProjectHubActivePhase] = useState<ProjectHubPhase | null>(null);
     const [projectHubRequestedPhase, setProjectHubRequestedPhase] = useState<ProjectHubPhase | null>(null);
     const [projectHubActiveShotNumber, setProjectHubActiveShotNumber] = useState<number | null>(null);
@@ -1252,18 +1194,10 @@ function App() {
         if (typeof window === 'undefined') return false;
         return window.localStorage.getItem(ONBOARDING_COMPLETED_KEY) !== 'true';
     });
-    const realtimeSessionRef = useRef<ProjectRealtimeSession | null>(null);
-    const collaborativeSessionRef = useRef<StructuredCollaborativeProjectSession | null>(null);
-    const collaborativeSnapshotSignatureRef = useRef('');
     const studioAgentTasksRef = useRef<StudioAgentTask[]>([]);
     const studioAgentApprovalBundleRef = useRef<StudioAgentApprovalBundle | null>(null);
     const studioAgentRunningTaskIdRef = useRef<string | null>(null);
-    const skipCollaborativePushSignatureRef = useRef<string | null>(null);
-    const claimedStoryboardLockRef = useRef<string | null>(null);
-    const claimedTimelineLockRef = useRef<string | null>(null);
     const projectHubAutomationRef = useRef<ProjectHubStudioAutomationBindings | null>(null);
-    const localCursorRef = useRef<ProjectCollaborationPresence['cursor']>(null);
-    const lastCursorPresenceAtRef = useRef(0);
     const setTimelineClips = useCallback<React.Dispatch<React.SetStateAction<TimelineClip[]>>>((nextTimelineClips) => {
         lastHistoryDomainRef.current = 'timeline';
         setTimelineClipsWithHistory(nextTimelineClips);
@@ -1399,54 +1333,9 @@ function App() {
     }, [getPreferredHistoryDomain, redoMediaItems, redoReferences, redoShotPrompts, redoTimelineClips]);
     const canUndo = canUndoTimelineClips || canUndoReferences || canUndoShotPrompts || canUndoMediaItems;
     const canRedo = canRedoTimelineClips || canRedoReferences || canRedoShotPrompts || canRedoMediaItems;
-    const localCollaborator = useMemo<ProjectCollaborator>(() => {
-        const preferredName =
-            activeProfile?.name?.trim() ||
-            user?.name?.trim() ||
-            user?.email?.split('@')[0] ||
-            'Local Studio';
-        const matchingCollaborator =
-            projectCollaboration.collaborators.find((collaborator) => user?.email && collaborator.email === user.email) ||
-            projectCollaboration.collaborators.find((collaborator) => collaborator.name === preferredName);
-
-        return {
-            id:
-                matchingCollaborator?.id ||
-                user?.id ||
-                `local-${preferredName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`,
-            name: matchingCollaborator?.name || preferredName,
-            role: matchingCollaborator?.role || mapProfileToCollaboratorRole(activeProfile?.role),
-            email: matchingCollaborator?.email || user?.email,
-        };
-    }, [activeProfile?.name, activeProfile?.role, projectCollaboration.collaborators, user?.email, user?.id, user?.name]);
-    const localPresenceStatus = useMemo<ProjectCollaborationPresence['status']>(() => {
-        if (isProjectSaving || isAutoSaving || projectSyncStatus.state === 'checking') return 'syncing';
-        if (activeWorkspace === 'EXPORT') return 'rendering';
-        if (activeWorkspace === 'REVIEW' || activeWorkspace === 'REQUESTS') return 'reviewing';
-        return 'active';
-    }, [activeWorkspace, isAutoSaving, isProjectSaving, projectSyncStatus.state]);
-    const projectRealtimeId = useMemo(() => {
-        const base = projectPath || projectName || storyBible.title || '';
-        const normalized = base.trim();
-        return normalized || null;
-    }, [projectName, projectPath, storyBible.title]);
     const resolvedCreativeDNA = useMemo(
         () => resolveCreativeDNAProfile({ storyBible }),
         [storyBible],
-    );
-    const collaborativeSnapshot = useMemo(() => ({
-        // Linking shots to this copy's script is not a change to send: two copies would answer each other forever (#44).
-        shotPrompts: shotPrompts.map(withoutSceneLink),
-        reviewData,
-        timelineClips,
-        timelineTracks,
-        selectedClipId,
-        // A ref: it changes together with the shots, which recompute this (review 5, R5-6).
-        lastShotNumber: highestShotNumberRef.current,
-    }), [reviewData, selectedClipId, shotPrompts, timelineClips, timelineTracks]);
-    const collaborativeSnapshotSignature = useMemo(
-        () => JSON.stringify(collaborativeSnapshot),
-        [collaborativeSnapshot],
     );
     const resolveCreativeDNAForImageUrl = useCallback((imageUrl: string) => {
         const matchedShot = shotPrompts.find((shot) =>
@@ -1475,28 +1364,6 @@ function App() {
             shotOverride: matchedShot.creativeDNAOverride || null,
         });
     }, [resolvedCreativeDNA, shotPrompts, storyBible]);
-    const activeCollaborativeLocks = useMemo(
-        () =>
-            collaborativeLocks.filter((lock) => {
-                if (!lock.expiresAt) return true;
-                return new Date(lock.expiresAt).getTime() > Date.now();
-            }),
-        [collaborativeLocks],
-    );
-    const updateCollaborativeLockState = useCallback((
-        nextLock: ProjectCollaborativeLock,
-        action: 'claim' | 'release',
-    ) => {
-        setCollaborativeLocks((prev) => {
-            const filtered = prev.filter(
-                (entry) => !(entry.scope === nextLock.scope && entry.key === nextLock.key),
-            );
-            if (action === 'release') {
-                return filtered;
-            }
-            return [...filtered, nextLock];
-        });
-    }, []);
     const changeRequests = reviewData.changeRequests ?? [];
     const requestSummaries = useMemo(() => {
         const normalize = (value: string) => value.trim().toLowerCase();
@@ -1534,16 +1401,18 @@ function App() {
     const projectFileMtimeRef = useRef<number | null>(null);
     const syncStatusRef = useRef<ProjectSyncStatus>({ state: 'idle' });
     const sessionIdRef = useRef(`session-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+    /** Who the in-app agent acts for: the person at this computer. */
+    const agentActor = useMemo<StudioAgentActor>(() => ({
+        id: 'local',
+        name: activeProfile?.name?.trim() || 'Local Studio',
+        sessionId: sessionIdRef.current,
+    }), [activeProfile?.name]);
     const startupAppliedRef = useRef(false);
     const projectHubActivePhaseRef = useRef<ProjectHubPhase | null>(null);
     const assistantExplicitAgentIntentRef = useRef(false);
 
     /** The desktop file API: projects live in folders on disk and the start-up dialog applies (#31). */
     const isDesktopProjectApi = typeof window !== 'undefined' && Boolean(window.electron?.project);
-    const isElectron =
-        typeof window !== 'undefined' &&
-        (Boolean(window.electron?.project) ||
-            navigator.userAgent.toLowerCase().includes(' electron/'));
 
     const waitForProjectHubAutomation = useCallback(async () => {
         for (let attempt = 0; attempt < 16; attempt += 1) {
@@ -1586,21 +1455,17 @@ function App() {
             reviewData.comments.length +
             (reviewData.directorFeedback?.length || 0) +
             (reviewData.changeRequests?.length || 0),
-        collaboration: {
-            collaboratorCount: Math.max(projectCollaboration.collaborators.length, realtimePresence.length),
-            activePresenceCount: realtimePresence.filter((entry) => entry.status !== 'idle').length,
-            syncProvider: projectSync.provider || null,
+        cloudSync: {
+            provider: projectSync.provider || null,
             autoSync: projectSync.autoSync !== false,
         },
     }), [
         activeWorkspace,
         playheadPosition,
-        projectCollaboration.collaborators.length,
         projectHubActivePhase,
         projectName,
         projectSync.autoSync,
         projectSync.provider,
-        realtimePresence,
         references.length,
         resolvedCreativeDNA,
         reviewData.changeRequests,
@@ -1613,33 +1478,9 @@ function App() {
         timelineTracks.length,
     ]);
 
-    const pushRealtimePresence = useCallback((overrides: Partial<ProjectCollaborationPresence> = {}) => {
-        const session = realtimeSessionRef.current;
-        if (!session) return;
-        void session.updatePresence({
-            workspace: activeWorkspace,
-            activePhase: projectHubActivePhase || undefined,
-            activeShotNumber: projectHubActiveShotNumber,
-            activeClipId: selectedClipId,
-            status: localPresenceStatus,
-            cursor: localCursorRef.current,
-            ...overrides,
-        });
-    }, [
-        activeWorkspace,
-        localPresenceStatus,
-        projectHubActivePhase,
-        projectHubActiveShotNumber,
-        selectedClipId,
-    ]);
-
     useEffect(() => {
         projectHubActivePhaseRef.current = projectHubActivePhase;
     }, [projectHubActivePhase]);
-
-    useEffect(() => {
-        collaborativeSnapshotSignatureRef.current = collaborativeSnapshotSignature;
-    }, [collaborativeSnapshotSignature]);
 
     useEffect(() => {
         studioAgentTasksRef.current = studioAgentTasks;
@@ -1649,15 +1490,6 @@ function App() {
         studioAgentApprovalBundleRef.current = studioAgentApprovalBundle;
     }, [studioAgentApprovalBundle]);
 
-    useEffect(() => {
-        const timer = window.setInterval(() => {
-            setCollaborativeLocks((prev) =>
-                prev.filter((lock) => !lock.expiresAt || new Date(lock.expiresAt).getTime() > Date.now()),
-            );
-        }, 15000);
-        return () => window.clearInterval(timer);
-    }, []);
-
     const {
         state: studioAgentState,
         execute: executeStudioAgent,
@@ -1666,12 +1498,7 @@ function App() {
         cancelCurrent: cancelStudioAgentExecution,
     } = useStudioAgentRuntime({
         snapshot: studioSnapshot,
-        actor: {
-            id: localCollaborator.id,
-            name: localCollaborator.name,
-            role: localCollaborator.role,
-            sessionId: sessionIdRef.current,
-        },
+        actor: agentActor,
         enabled: startupPreferences.studioAgentMode === 'agent',
         approvalMode: startupPreferences.studioAgentApprovalMode,
         onNavigateWorkspace: async (workspace) => {
@@ -1825,24 +1652,12 @@ function App() {
                 detail: `Relit image generated: ${result.media.name}.`,
             };
         },
-        onAgentActivity: ({ capabilityId, capabilityTitle, detail, status, createdAt }) => {
+        onAgentActivity: ({ detail, createdAt }) => {
             setLatestAgentActivity({
-                actorName: localCollaborator.name,
+                actorName: agentActor.name,
                 detail,
                 createdAt,
             });
-            const session = realtimeSessionRef.current;
-            if (!session) return;
-            void session.broadcast(
-                'agent_activity',
-                {
-                    capabilityId,
-                    capabilityTitle,
-                    detail,
-                    status,
-                },
-                { source: 'local' },
-            );
         },
     });
 
@@ -2365,7 +2180,7 @@ function App() {
             setStudioAgentYieldedToManualControl(true);
             setStudioAgentAssistantControlActive(false);
             setLatestAgentActivity({
-                actorName: localCollaborator.name,
+                actorName: agentActor.name,
                 detail: `${studioAgentState.capabilityTitle || activeCapabilityId} continues in the background. Further agent UI control is paused while you work in ${workspace}.`,
                 createdAt: new Date().toISOString(),
             });
@@ -2378,324 +2193,12 @@ function App() {
         setActiveWorkspace(workspace);
     }, [
         cancelStudioAgentExecution,
-        localCollaborator.name,
+        agentActor.name,
         studioAgentAssistantControlActive,
         studioAgentState.capabilityId,
         studioAgentState.capabilityTitle,
         studioAgentState.status,
     ]);
-
-    useEffect(() => {
-        setRealtimePresence([]);
-        setRealtimeStatus('DISCONNECTED');
-        if (!projectRealtimeId) return;
-
-        const session = createProjectRealtimeSession({
-            projectId: projectRealtimeId,
-            collaborator: localCollaborator,
-            sessionId: sessionIdRef.current,
-            initialPresence: {
-                workspace: activeWorkspace,
-                activePhase: projectHubActivePhase || undefined,
-                activeShotNumber: projectHubActiveShotNumber,
-                activeClipId: selectedClipId,
-                status: localPresenceStatus,
-                cursor: localCursorRef.current,
-            },
-            callbacks: {
-                onStatus: (status) => setRealtimeStatus(status),
-                onPresence: (presence) => setRealtimePresence(presence),
-                onEvent: (event) => {
-                    if (!event.payload || typeof event.payload !== 'object') {
-                        return;
-                    }
-                    if (event.type === 'agent_activity') {
-                        const payload = event.payload as { detail?: unknown };
-                        if (typeof payload.detail !== 'string') return;
-                        setLatestAgentActivity({
-                            actorName: event.actor.name,
-                            detail: payload.detail,
-                            createdAt: event.createdAt,
-                        });
-                        return;
-                    }
-
-                    if (event.type === 'lock_claim') {
-                        updateCollaborativeLockState(
-                            event.payload as ProjectCollaborativeLock,
-                            'claim',
-                        );
-                        return;
-                    }
-
-                    if (event.type === 'lock_release') {
-                        updateCollaborativeLockState(
-                            event.payload as ProjectCollaborativeLock,
-                            'release',
-                        );
-                    }
-                },
-            },
-        });
-
-        if (!session) return;
-
-        realtimeSessionRef.current = session;
-        void session.connect();
-
-        return () => {
-            if (realtimeSessionRef.current === session) {
-                realtimeSessionRef.current = null;
-            }
-            void session.disconnect();
-        };
-    }, [
-        projectRealtimeId,
-        localCollaborator.id,
-        localCollaborator.name,
-        localCollaborator.role,
-        localCollaborator.email,
-        updateCollaborativeLockState,
-    ]);
-
-    useEffect(() => {
-        if (!projectRealtimeId) {
-            setCollaborationDocStatus('disabled');
-            return;
-        }
-
-        const session = createCollaborativeProjectSession({
-            projectId: projectRealtimeId,
-            hocuspocusUrl: env.hocuspocus.url || null,
-            token: env.hocuspocus.token || null,
-            awareness: {
-                collaboratorId: localCollaborator.id,
-                workspace: activeWorkspace,
-                activePhase: projectHubActivePhase || undefined,
-                shotNumber: projectHubActiveShotNumber,
-                clipId: selectedClipId,
-                updatedAt: new Date().toISOString(),
-            },
-        });
-
-        collaborativeSessionRef.current = session;
-        session.seedFromSnapshot(collaborativeSnapshot);
-
-        const detachSnapshot = session.onSnapshotChange((doc) => {
-            const next = toProjectSnapshot(doc);
-            const nextSignature = JSON.stringify(next);
-            if (nextSignature === collaborativeSnapshotSignatureRef.current) {
-                return;
-            }
-            skipCollaborativePushSignatureRef.current = nextSignature;
-            // A collaborator's high-water mark counts too, so nobody reissues a number another used.
-            highestShotNumberRef.current = Math.max(highestShotNumberRef.current, next.lastShotNumber || 0);
-            const nextShots = normalizeShotPromptList(next.shotPrompts, highestShotNumberRef.current);
-            highestShotNumberRef.current = Math.max(highestShotNumberRef.current, 0, ...nextShots.map((shot) => shot.shot || 0));
-            // A collaborator removed shots: our takes may not be saved yet, and the reset clears undo (#43 review).
-            const gone = shotsGone(liveShotsRef.current, nextShots);
-            if (gone.length) {
-                const inUse = shotMediaUrls(nextShots);
-                for (const url of referenceMediaUrls(liveReferencesRef.current)) inUse.add(url);
-                const now = Date.now();
-                setMediaItemsInWholeHistory((prev) => archiveShotMedia(prev, gone, { reason: 'deleted', inUse, now, label: (shot) => shot.shotLabel?.trim() || String(shot.shot) }));
-            }
-            keepOutsideFiles([nextShots, next], latestSaveStateRef.current);
-            resetShotPrompts(keepSceneLinks(liveShotsRef.current, nextShots));
-            setReviewData((prev) => ({ ...prev, ...openReviewData(next.reviewData) })) /* what only this project knows stays (#95) */;
-            resetTimelineClips(next.timelineClips);
-            setTimelineTracks(next.timelineTracks.length > 0 ? next.timelineTracks : INITIAL_TRACKS);
-            setSelectedClipId(next.selectedClipId || null);
-        });
-        const detachStatus = session.onStatusChange((status) => {
-            setCollaborationDocStatus(status);
-        });
-
-        void session.connect();
-
-        return () => {
-            detachSnapshot();
-            detachStatus();
-            if (collaborativeSessionRef.current === session) {
-                collaborativeSessionRef.current = null;
-            }
-            session.disconnect();
-        };
-    }, [
-        localCollaborator.id,
-        projectRealtimeId,
-        env.hocuspocus.token,
-        env.hocuspocus.url,
-    ]);
-
-    useEffect(() => {
-        const session = collaborativeSessionRef.current;
-        if (!session) return;
-        if (skipCollaborativePushSignatureRef.current === collaborativeSnapshotSignature) {
-            skipCollaborativePushSignatureRef.current = null;
-            return;
-        }
-        session.syncLocalSnapshot(collaborativeSnapshot);
-    }, [collaborativeSnapshot, collaborativeSnapshotSignature]);
-
-    useEffect(() => {
-        const session = collaborativeSessionRef.current;
-        if (!session) return;
-        session.setAwarenessState({
-            collaboratorId: localCollaborator.id,
-            workspace: activeWorkspace,
-            activePhase: projectHubActivePhase || undefined,
-            shotNumber: projectHubActiveShotNumber,
-            clipId: selectedClipId,
-        });
-    }, [
-        activeWorkspace,
-        localCollaborator.id,
-        projectHubActivePhase,
-        projectHubActiveShotNumber,
-        selectedClipId,
-    ]);
-
-    useEffect(() => {
-        const session = realtimeSessionRef.current;
-        if (!session) return;
-
-        const nextShotKey =
-            activeWorkspace === 'PROJECT' &&
-            projectHubActivePhase === 'storyboard' &&
-            typeof projectHubActiveShotNumber === 'number'
-                ? String(projectHubActiveShotNumber)
-                : null;
-        const previousKey = claimedStoryboardLockRef.current;
-
-        if (previousKey && previousKey !== nextShotKey) {
-            void session.releaseLock('storyboard_shot', previousKey);
-        }
-        if (nextShotKey) {
-            void session.claimLock({
-                scope: 'storyboard_shot',
-                key: nextShotKey,
-                claimedBy: {
-                    id: localCollaborator.id,
-                    name: localCollaborator.name,
-                    role: localCollaborator.role,
-                    sessionId: sessionIdRef.current,
-                },
-                expiresAt: new Date(Date.now() + LOCK_STALE_AFTER_MS).toISOString(),
-            });
-        }
-        claimedStoryboardLockRef.current = nextShotKey;
-    }, [
-        activeWorkspace,
-        localCollaborator.id,
-        localCollaborator.name,
-        localCollaborator.role,
-        projectHubActivePhase,
-        projectHubActiveShotNumber,
-        realtimeStatus,
-    ]);
-
-    useEffect(() => {
-        const session = realtimeSessionRef.current;
-        if (!session) return;
-
-        const nextClipKey =
-            activeWorkspace === 'EDIT' && selectedClipId ? selectedClipId : null;
-        const previousKey = claimedTimelineLockRef.current;
-
-        if (previousKey && previousKey !== nextClipKey) {
-            void session.releaseLock('timeline', previousKey);
-        }
-        if (nextClipKey) {
-            void session.claimLock({
-                scope: 'timeline',
-                key: nextClipKey,
-                claimedBy: {
-                    id: localCollaborator.id,
-                    name: localCollaborator.name,
-                    role: localCollaborator.role,
-                    sessionId: sessionIdRef.current,
-                },
-                expiresAt: new Date(Date.now() + LOCK_STALE_AFTER_MS).toISOString(),
-            });
-        }
-        claimedTimelineLockRef.current = nextClipKey;
-    }, [
-        activeWorkspace,
-        localCollaborator.id,
-        localCollaborator.name,
-        localCollaborator.role,
-        realtimeStatus,
-        selectedClipId,
-    ]);
-
-    useEffect(() => {
-        const timer = window.setInterval(() => {
-            const session = realtimeSessionRef.current;
-            if (!session) return;
-            const expiresAt = new Date(Date.now() + LOCK_STALE_AFTER_MS).toISOString();
-            if (claimedStoryboardLockRef.current) {
-                void session.claimLock({
-                    scope: 'storyboard_shot',
-                    key: claimedStoryboardLockRef.current,
-                    claimedBy: {
-                        id: localCollaborator.id,
-                        name: localCollaborator.name,
-                        role: localCollaborator.role,
-                        sessionId: sessionIdRef.current,
-                    },
-                    expiresAt,
-                });
-            }
-            if (claimedTimelineLockRef.current) {
-                void session.claimLock({
-                    scope: 'timeline',
-                    key: claimedTimelineLockRef.current,
-                    claimedBy: {
-                        id: localCollaborator.id,
-                        name: localCollaborator.name,
-                        role: localCollaborator.role,
-                        sessionId: sessionIdRef.current,
-                    },
-                    expiresAt,
-                });
-            }
-        }, LOCK_HEARTBEAT_MS);
-
-        return () => window.clearInterval(timer);
-    }, [localCollaborator.id, localCollaborator.name, localCollaborator.role]);
-
-    useEffect(() => {
-        pushRealtimePresence();
-    }, [pushRealtimePresence]);
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-
-        const handleMouseMove = (event: MouseEvent) => {
-            localCursorRef.current = {
-                x: clampRatio(event.clientX / Math.max(window.innerWidth, 1)),
-                y: clampRatio(event.clientY / Math.max(window.innerHeight, 1)),
-            };
-            const now = Date.now();
-            if (now - lastCursorPresenceAtRef.current < 120) return;
-            lastCursorPresenceAtRef.current = now;
-            pushRealtimePresence({ cursor: localCursorRef.current });
-        };
-
-        const handleBlur = () => {
-            localCursorRef.current = null;
-            pushRealtimePresence({ cursor: null });
-        };
-
-        window.addEventListener('mousemove', handleMouseMove, { passive: true });
-        window.addEventListener('blur', handleBlur);
-
-        return () => {
-            window.removeEventListener('mousemove', handleMouseMove);
-            window.removeEventListener('blur', handleBlur);
-        };
-    }, [pushRealtimePresence]);
 
 
     useEffect(() => {
@@ -2746,45 +2249,9 @@ function App() {
             let priced: UsageEntry = { ...entry, usd: null };
             try { priced = priceUsage(record, effectiveCostRatesRef.current); } catch (error) { console.error('Usage price failed', error); }
             setUsageLedger((prev) => ({ ...prev, entries: [...prev.entries, priced] }));
-            // Runway runs on the user's own key: never charged to the hosted balance (review 4, #13).
-            if (!isElectron && teamId && !usesOwnKeyOnly(entry.provider)) {
-                (async () => {
-                    const client = getSupabase();
-                    if (!client) return;
-                    const { data } = await client.auth.getSession();
-                    const token = data.session?.access_token;
-                    if (!token) return;
-
-                    const response = await fetch('/api/usage/record', {
-                        method: 'POST',
-                        headers: {
-                            'Content-Type': 'application/json',
-                            Authorization: `Bearer ${token}`,
-                        },
-                        body: JSON.stringify({ teamId, entry }),
-                    });
-                    const payload = await response.json().catch(() => null);
-                    if (payload && typeof payload.balanceCents === 'number') {
-                        setBillingStatus((prev) =>
-                            prev
-                                ? { ...prev, credit_balance_cents: payload.balanceCents, last_usage_at: new Date().toISOString() }
-                                : prev,
-                        );
-                    }
-                })().catch(() => undefined);
-            }
         });
         return () => { unsubscribe(); };
-    }, [isElectron, teamId]);
-
-    useEffect(() => {
-        if (typeof window === 'undefined') return;
-        if (!teamId) {
-            localStorage.removeItem(WEB_TEAM_STORAGE_KEY);
-            return;
-        }
-        localStorage.setItem(WEB_TEAM_STORAGE_KEY, teamId);
-    }, [teamId]);
+    }, []);
 
     useEffect(() => {
         if (profiles.length > 0) {
@@ -2981,138 +2448,6 @@ function App() {
             localStorage.setItem(SESSION_ACTIVE_KEY, 'false');
         };
     }, []);
-
-    const mapAuthUser = useCallback((authUser: { id: string; name: string; email: string }): User => ({
-        id: authUser.id,
-        name: authUser.name,
-        email: authUser.email,
-        plan: 'pro',
-    }), []);
-
-    // --- Auth Handlers ---
-    const handleLogin = (loggedInUser: User) => {
-        setUser({ ...loggedInUser, plan: 'pro' });
-    };
-
-    const handleLogout = async () => {
-        if (!isElectron && getSupabase()) {
-            await logoutStudio();
-        }
-        setUser(null);
-        setTeamId(null);
-        setBillingStatus(null);
-        setAuthStatus(isElectron ? 'signed_in' : 'signed_out');
-    };
-
-    const refreshWebUser = useCallback(async () => {
-        if (isElectron) return;
-        const authUser = await resolveStudioUser();
-        if (authUser) {
-            setUser(mapAuthUser(authUser));
-            setAuthStatus('signed_in');
-        } else {
-            setUser(null);
-            setAuthStatus('signed_out');
-        }
-    }, [isElectron, mapAuthUser]);
-
-    const refreshBilling = useCallback(async (targetTeamId?: string | null) => {
-        if (isElectron) return;
-        const id = targetTeamId || teamId;
-        if (!id) return;
-        const client = getSupabase();
-        if (!client) return;
-        const { data } = await client
-            .from('team_billing')
-            .select('mode, plan_id, credit_balance_cents, byo_entitled, trial_started_at, trial_ends_at, trial_active, status')
-            .eq('team_id', id)
-            .maybeSingle();
-        if (data) setBillingStatus(data as BillingStatus);
-    }, [isElectron, teamId]);
-
-    const bootstrapBilling = useCallback(async () => {
-        if (isElectron) return;
-        const client = getSupabase();
-        if (!client) return;
-        const { data } = await client.auth.getSession();
-        const session = data.session;
-        const authUser = session?.user;
-        if (!authUser || !session?.access_token) return;
-        const response = await fetch('/api/billing/bootstrap', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${session.access_token}`,
-            },
-            body: JSON.stringify({
-                email: authUser.email,
-                name: authUser.user_metadata?.name || authUser.user_metadata?.full_name,
-            }),
-        });
-        if (!response.ok) return;
-        const payload = await response.json();
-        if (payload?.teamId) {
-            setTeamId(payload.teamId);
-        }
-        if (payload?.billing) {
-            setBillingStatus(payload.billing);
-        }
-    }, [isElectron]);
-
-    useEffect(() => {
-        // FORCE LOCAL DEV LOGIN
-        if (import.meta.env.DEV) {
-             setUser({
-                id: 'local-dev',
-                name: 'Local Developer',
-                email: 'dev@local.test',
-                plan: 'pro',
-            });
-            setAuthStatus('signed_in');
-            return;
-        }
-
-        if (isElectron) {
-            setUser({
-                id: 'local-electron',
-                name: 'Director',
-                email: 'local-session',
-                plan: 'pro',
-            });
-            setAuthStatus('signed_in');
-            return;
-        }
-
-        refreshWebUser();
-        const unsubscribe = onStudioAuthChange((authUser) => {
-            if (authUser) {
-                setUser(mapAuthUser(authUser));
-                setAuthStatus('signed_in');
-            } else {
-                setUser(null);
-                setAuthStatus('signed_out');
-            }
-        });
-        return () => {
-            unsubscribe?.();
-        };
-    }, [isElectron, mapAuthUser, refreshWebUser]);
-
-    useEffect(() => {
-        if (!user || isElectron) return;
-        bootstrapBilling();
-    }, [bootstrapBilling, isElectron, user]);
-
-    useEffect(() => {
-        if (isElectron || !teamId) return;
-        refreshBilling(teamId);
-        const timer = window.setInterval(() => {
-            refreshBilling(teamId);
-        }, 30000);
-        return () => {
-            window.clearInterval(timer);
-        };
-    }, [isElectron, refreshBilling, teamId]);
 
     const handleSwitchProfile = (id: string) => {
         setActiveProfileId(id);
@@ -4246,8 +3581,6 @@ function App() {
         setProjectCollaboration(DEFAULT_PROJECT_COLLABORATION);
         setProjectSync(DEFAULT_PROJECT_SYNC);
         setProjectSyncStatus({ state: 'idle' });
-        setRealtimePresence([]);
-        setRealtimeStatus('DISCONNECTED');
         setProjectHubActivePhase(null);
         setProjectHubRequestedPhase(null);
         setProjectHubActiveShotNumber(null);
@@ -8669,49 +8002,12 @@ function App() {
         }
     };
 
-    const planLabel = (() => {
-        if (isElectron) return 'Desktop';
-        if (!billingStatus) return 'Free';
-        if (billingStatus.mode === 'trial') {
-            const end = billingStatus.trial_ends_at ? new Date(billingStatus.trial_ends_at) : null;
-            if (end && end.getTime() > Date.now()) {
-                const daysLeft = Math.max(0, Math.ceil((end.getTime() - Date.now()) / (1000 * 60 * 60 * 24)));
-                return `Trial · ${daysLeft}d`;
-            }
-            return 'Trial ended';
-        }
-        if (billingStatus.mode === 'byo' || billingStatus.plan_id === 'byo') return 'Lifetime BYOK';
-        if (billingStatus.mode?.startsWith('hosted')) return 'Hosted Credits';
-        return billingStatus.plan_id ? billingStatus.plan_id : 'Free';
-    })();
-
-    const creditBalance =
-        typeof billingStatus?.credit_balance_cents === 'number'
-            ? billingStatus.credit_balance_cents / 100
-            : null;
-
-    const trialEndsAt = billingStatus?.trial_ends_at ? new Date(billingStatus.trial_ends_at) : null;
-    const trialExpired =
-        billingStatus?.mode === 'trial' &&
-        Boolean(trialEndsAt && trialEndsAt.getTime() <= Date.now());
-    const isHostedPlan = billingStatus?.mode?.startsWith('hosted');
-    const lowCredits =
-        isHostedPlan && typeof creditBalance === 'number' && creditBalance > 0 && creditBalance <= 2;
-    const creditsExhausted =
-        isHostedPlan && typeof creditBalance === 'number' && creditBalance <= 0;
-    const blockForBilling =
-        !isElectron && (trialExpired || creditsExhausted);
     // The provider's price read last, except where the project has its own rate (#73).
     const effectiveCostRates = useMemo(() => withProviderPrices(
         costSettings.rates && costSettings.rates.length > 0 ? costSettings.rates : DEFAULT_COST_SETTINGS.rates,
         DEFAULT_COST_SETTINGS.rates,
     ), [costSettings.rates, currentPrices]);
     effectiveCostRatesRef.current = effectiveCostRates;
-    const isByokMode =
-        isElectron ||
-        billingStatus?.mode === 'byo' ||
-        billingStatus?.plan_id === 'byo' ||
-        billingStatus?.plan_id === 'byok';
     const estimateTtsMinutes = (text: string): number => {
         const chars = (text || '').trim().length;
         if (chars <= 0) return 0.2;
@@ -8733,10 +8029,7 @@ function App() {
         });
         if (!estimate) return null;
         return {
-            mode: isByokMode ? 'byok' : 'hosted',
-            hostedUsd: estimate.hostedUsd,
-            byokUsd: estimate.providerUsd,
-            credits: estimate.credits,
+            usd: estimate.providerUsd,
             units: estimate.units,
             unitLabel: estimate.unitLabel,
             detail: opts.detail || `Estimated for ${formatUnitSummary(estimate.units, estimate.unitLabel)}.`,
@@ -8746,86 +8039,6 @@ function App() {
             title: rateTitle(estimate.rate),
         };
     };
-
-    const validateHostedGeneration = useCallback(async (opts: {
-        provider: UsageProvider;
-        kind: UsageKind;
-        model?: string;
-        units?: number;
-        credits?: number;
-    }) => {
-        if (isElectron || isByokMode) return { ok: true as const };
-        if (!isHostedPlan) return { ok: true as const };
-        // Paid on the user's own key, not from hosted credits (review 4, #13).
-        if (usesOwnKeyOnly(opts.provider)) return { ok: true as const };
-
-        const requiredCredits =
-            typeof opts.credits === 'number'
-                ? Math.max(1, Math.ceil(opts.credits))
-                : 0;
-        const currentBalanceCents =
-            typeof billingStatus?.credit_balance_cents === 'number'
-                ? billingStatus.credit_balance_cents
-                : null;
-
-        if (
-            requiredCredits > 0 &&
-            currentBalanceCents !== null &&
-            currentBalanceCents < requiredCredits
-        ) {
-            return {
-                ok: false as const,
-                message: `Insufficient hosted credits. Need ${requiredCredits}, available ${currentBalanceCents}.`,
-            };
-        }
-
-        if (!teamId) {
-            return { ok: true as const };
-        }
-
-        const client = getSupabase();
-        if (!client) return { ok: true as const };
-
-        const { data } = await client.auth.getSession();
-        const token = data.session?.access_token;
-        if (!token) return { ok: true as const };
-
-        const response = await fetch('/api/usage/record', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${token}`,
-            },
-            body: JSON.stringify({
-                teamId,
-                dryRun: true,
-                entry: {
-                    provider: opts.provider,
-                    kind: opts.kind,
-                    model: opts.model,
-                    units: opts.units || 1,
-                },
-            }),
-        });
-
-        const payload = await response.json().catch(() => null);
-        if (payload && typeof payload.balanceCents === 'number') {
-            setBillingStatus((prev) =>
-                prev
-                    ? { ...prev, credit_balance_cents: payload.balanceCents }
-                    : prev,
-            );
-        }
-
-        if (!response.ok || payload?.blocked) {
-            return {
-                ok: false as const,
-                message: payload?.message || payload?.error || 'Hosted generation blocked due to billing guardrail.',
-            };
-        }
-
-        return { ok: true as const };
-    }, [billingStatus?.credit_balance_cents, isByokMode, isElectron, isHostedPlan, teamId]);
 
     useEffect(() => {
         try {
@@ -8870,30 +8083,6 @@ function App() {
     }, []);
 
     // --- Render ---
-
-    if (!user) {
-        if (isElectron) {
-            return <AuthScreen onLogin={handleLogin} />;
-        }
-        if (authStatus === 'checking') {
-            return (
-                <div className="flex h-screen w-full items-center justify-center bg-gray-950 text-gray-300">
-                    Checking session...
-                </div>
-            );
-        }
-        return (
-            <StudioLogin
-                onLogin={async (email) => {
-                    await loginWithEmail(email);
-                }}
-                onProviderLogin={async (provider) => {
-                    await loginWithProvider(provider);
-                }}
-                onRefresh={refreshWebUser}
-            />
-        );
-    }
 
     const renderWorkspace = () => {
         const commonProps = {
@@ -9693,31 +8882,13 @@ function App() {
             onSmartFill: handleSmartFill,
         };
 
-        const renderProjectHub = (teamMode: boolean) => (
+        const renderProjectHub = () => (
             <ProjectHubWorkspace
                         onShotsMerged={handleShotsMerged}
                         projectSession={projectSession}
-                        teamMode={teamMode}
                         storyBible={storyBible}
                         setStoryBible={setStoryBible}
                         projectPath={projectPath}
-                        projectSync={projectSync}
-                        setProjectSync={changeProjectSync}
-                        projectCollaboration={projectCollaboration}
-                        setProjectCollaboration={setProjectCollaboration}
-                        syncStatus={projectSyncStatus}
-                        activeProfileName={activeProfile?.name || ''}
-                        onReloadProject={handleReloadProject}
-                        onPushToCloud={() => {
-                            if (projectPath && typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Upload this project to:')) {
-                                pushProjectToCloud(projectPath, { byHand: true });
-                            }
-                        }}
-                        onPullFromCloud={() => {
-                            if (typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Replace this project with the one in:')) {
-                                pullProjectFromCloud();
-                            }
-                        }}
                         getHighestShotNumber={getHighestShotNumber}
                         shotPrompts={shotPrompts}
                         setShotPrompts={sessionWriters.setShotPrompts}
@@ -9750,7 +8921,6 @@ function App() {
                         onChangeSceneWallState={setSceneWallState}
                         onToggleSceneWallFeature={toggleSceneWallFeature}
                         onBuildSceneWallFromContext={(sourceName) => buildSceneWallFromCurrentProject(sourceName || 'Project Context')}
-                        collaborativeLocks={activeCollaborativeLocks}
                         requestedPhase={projectHubRequestedPhase}
                         onBindStudioAutomation={(bindings) => {
                             projectHubAutomationRef.current = bindings;
@@ -9772,52 +8942,28 @@ function App() {
 
         switch (activeWorkspace) {
             case 'PROJECT':
-                return renderProjectHub(false);
-            case 'TEAM':
+                return renderProjectHub();
+            case 'CLOUD_SYNC':
                 return (
-                    <div className="team-workspace">
-                        <div className="team-workspace__head">
-                            <div>
-                                <h2 className="team-workspace__title">Team</h2>
-                                <p className="team-workspace__text">Who is here, what is shared, and how the crew talks. This layer sits next to the project, not inside it.</p>
-                            </div>
-                            <PresenceBar
-                                presence={realtimePresence}
-                                configuredCollaboratorCount={projectCollaboration.collaborators.length}
-                                realtimeStatus={realtimeStatus}
-                                syncProvider={projectSync.provider || (collaborationDocStatus === 'connected' ? 'yjs' : null)}
-                                localUserName={localCollaborator.name}
-                                activeWorkspace={activeWorkspace}
-                                activePhase={projectHubActivePhase}
-                                activeShotNumber={projectHubActiveShotNumber}
-                                selectedClipId={selectedClipId}
-                                locks={activeCollaborativeLocks}
-                                latestAgentActivity={latestAgentActivity}
-                            />
-                        </div>
-                        <div className="team-workspace__shared">
-                            <div className="team-workspace__label">Shared spaces</div>
-                            {recentProjects.length === 0 ? (
-                                <p className="team-workspace__empty">Projects you open appear here; the ones with a sync provider are shared with the crew.</p>
-                            ) : (
-                                <div className="team-workspace__spaces">
-                                    {recentProjects.slice(0, 8).map((project) => (
-                                        <button
-                                            key={project.path}
-                                            type="button"
-                                            className={`team-space ${project.path === projectPath ? 'team-space--active' : ''}`}
-                                            onClick={() => handleOpenRecentProject(project.path)}
-                                            title={project.path}
-                                        >
-                                            <span className="team-space__name">{project.name || project.path.split(/[\\/]/).pop()}</span>
-                                            <span className="team-space__meta">{project.path === projectPath ? 'Open now' : 'Open'}{projectSync.provider && project.path === projectPath ? ` · synced via ${projectSync.provider}` : ''}</span>
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
-                        </div>
-                        {renderProjectHub(true)}
-                    </div>
+                    <CloudSyncWorkspace
+                        projectPath={projectPath}
+                        projectSync={projectSync}
+                        setProjectSync={changeProjectSync}
+                        lastModifiedBy={projectCollaboration.lastModifiedBy}
+                        lastModifiedAt={projectCollaboration.lastModifiedAt}
+                        syncStatus={projectSyncStatus}
+                        onReloadProject={handleReloadProject}
+                        onPushToCloud={() => {
+                            if (projectPath && typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Upload this project to:')) {
+                                pushProjectToCloud(projectPath, { byHand: true });
+                            }
+                        }}
+                        onPullFromCloud={() => {
+                            if (typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Replace this project with the one in:')) {
+                                pullProjectFromCloud();
+                            }
+                        }}
+                    />
                 );
             case 'OUTFIT':
                 return (
@@ -9927,8 +9073,6 @@ function App() {
                     currentProjectName={projectName || storyBible.title}
                     currentProjectPath={projectPath}
                     costRates={effectiveCostRates}
-                    billingMode={isByokMode ? 'byok' : 'hosted'}
-                    onValidateHostedGeneration={validateHostedGeneration}
                     onAnimateImage={handleAnimateImage}
                     runwayPendingTasks={videoRunwayPendingTasks}
                     onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
@@ -9947,8 +9091,6 @@ function App() {
                     currentProjectName={projectName || storyBible.title}
                     currentProjectPath={projectPath}
                     costRates={effectiveCostRates}
-                    billingMode={isByokMode ? 'byok' : 'hosted'}
-                    onValidateHostedGeneration={validateHostedGeneration}
                     seedImage={videoGenSeed}
                     onConsumeSeed={() => setVideoGenSeed(null)}
                     runwayPendingTasks={videoRunwayPendingTasks}
@@ -10102,7 +9244,6 @@ function App() {
                     activeProfileId={activeProfileId}
                     namingTemplates={namingTemplates}
                     setNamingTemplates={setNamingTemplates}
-                    collaborativeLocks={activeCollaborativeLocks}
                 />
             );
             case 'REQUESTS': return (
@@ -10132,7 +9273,7 @@ function App() {
                 />
             );
             case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} projectPath={projectPath} soundMix={mcpExtras.soundMix} sequenceMarkers={sequenceMarkers} />;
-            default: return <ScriptWorkspace />;
+            default: return renderProjectHub();
         }
     };
 
@@ -10144,7 +9285,6 @@ function App() {
         showRequests: !isDirector,
     });
     const agentStatusMeta = STUDIO_AGENT_STATUS_STYLES[studioAgentState.status];
-    const onlineCount = realtimePresence.length;
     const taskSummary = summarizeTasks(taskCenterTasks);
     const activeTaskProgress = taskSummary.activeCount > 0
         ? taskSummary.active.reduce((sum, task) => sum + estimateProgress(task), 0) / taskSummary.activeCount
@@ -10157,9 +9297,7 @@ function App() {
                 ? agentStatusMeta.label
                 : taskSummary.failedCount > 0
                     ? `${taskSummary.failedCount} failed`
-                    : onlineCount > 1
-                        ? `${onlineCount} online`
-                        : 'Activity';
+                    : 'Activity';
     const activityTone: 'idle' | 'busy' | 'attention' | 'ready' | 'error' = studioAgentState.pendingApproval
         ? 'attention'
         : taskSummary.activeCount > 0 || studioAgentState.status === 'planning' || studioAgentState.status === 'acting'
@@ -10209,8 +9347,6 @@ function App() {
                 saveIssue={readOnlyVersion !== null ? { label: 'Read-only', detail: readOnlyMessage(readOnlyVersion) } : saveIssue ?? cloudIssue}
                 onOpenProjectFolder={handleOpenProjectFolder}
                 onCloseProject={handleCloseProject}
-                user={user}
-                onLogout={handleLogout}
                 onOpenAbout={() => setShowAbout(true)}
                 onOpenSettings={() => setShowSettings(true)}
                 onOpenPricing={() => setShowPricing(true)}
@@ -10229,8 +9365,6 @@ function App() {
                 onSelectProfile={handleSwitchProfile}
                 onCreateProfile={handleCreateProfile}
                 onUpdateProfileRole={handleUpdateProfileRole}
-                planLabel={planLabel}
-                creditBalance={creditBalance}
                 sidebarCollapsed={sidebarCollapsed}
                 onToggleSidebar={() => setSidebarCollapsed((value) => !value)}
                 breadcrumb={{
@@ -10257,19 +9391,11 @@ function App() {
                         <div className="app-activity-grid__full">
                             <ActivityCenter tasks={taskCenterTasks} />
                         </div>
-                        <PresenceBar
-                            presence={realtimePresence}
-                            configuredCollaboratorCount={projectCollaboration.collaborators.length}
-                            realtimeStatus={realtimeStatus}
-                            syncProvider={projectSync.provider || (collaborationDocStatus === 'connected' ? 'yjs' : null)}
-                            localUserName={localCollaborator.name}
-                            activeWorkspace={activeWorkspace}
-                            activePhase={projectHubActivePhase}
-                            activeShotNumber={projectHubActiveShotNumber}
-                            selectedClipId={selectedClipId}
-                            locks={activeCollaborativeLocks}
-                            latestAgentActivity={latestAgentActivity}
-                        />
+                        {latestAgentActivity && (
+                            <p className="app-activity-grid__full text-xs app-muted" data-testid="latest-agent-activity">
+                                {latestAgentActivity.actorName}: {latestAgentActivity.detail}
+                            </p>
+                        )}
                         <StudioAgentStrip
                             state={studioAgentState}
                             activeTask={activeStudioAgentTask}
@@ -10284,10 +9410,6 @@ function App() {
                     </div>
                 )}
             />
-            <RemoteCursorOverlay
-                presence={realtimePresence}
-                localCollaboratorId={localCollaborator.id}
-            />
             <div className="app-frame__body">
                 <AppSidebar
                     nav={workspaceNav}
@@ -10301,18 +9423,6 @@ function App() {
                     onOpenSettings={() => setShowSettings(true)}
                 />
                 <div className="app-frame__content">
-                    {!isElectron && (trialExpired || lowCredits) && (
-                        <div className="app-banner app-banner--warm">
-                            <div>
-                                {trialExpired && 'Your 7‑day trial ended. Choose a plan to keep full access.'}
-                                {!trialExpired && lowCredits && 'Low credits. Top up to continue hosted generation.'}
-                                {!trialExpired && creditsExhausted && ' Credits are exhausted. Generation is paused until top-up.'}
-                            </div>
-                            <a href="./studio.html" className="app-banner__action">
-                                Open Billing
-                            </a>
-                        </div>
-                    )}
                     {!isDirector && requestSummaries.length > 0 && (
                         <div className="app-banner">
                             <div>
@@ -10334,7 +9444,7 @@ function App() {
                     {projectNotice && (
                         <ProjectNotice {...projectNotice} onOpenFolder={() => { void handleOpenProjectFolder(); }} onClose={() => setProjectNotice(null)} />
                     )}
-                    <main className={`app-main-surface ${blockForBilling ? 'pointer-events-none opacity-45' : ''}`}>
+                    <main className="app-main-surface">
                         {renderWorkspace()}
                     </main>
                     {isPostPage(activeWorkspace) && (
@@ -10347,36 +9457,6 @@ function App() {
                     )}
                 </div>
             </div>
-            {blockForBilling && (
-                <div className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 backdrop-blur-sm">
-                    <div className="mx-6 w-full max-w-md rounded-2xl border border-amber-300/30 bg-slate-950/95 p-6 text-center text-slate-100 shadow-2xl">
-                        <div className="text-xs uppercase tracking-[0.22em] text-amber-300">Billing Required</div>
-                        <h2 className="mt-2 text-xl font-semibold">
-                            {trialExpired ? 'Trial ended' : 'Credits exhausted'}
-                        </h2>
-                        <p className="mt-2 text-sm text-slate-300">
-                            {trialExpired
-                                ? 'Choose a plan or buy credits to continue using the web app.'
-                                : 'Top up your hosted credits to continue AI generation in the web app.'}
-                        </p>
-                        <div className="mt-5 flex items-center justify-center gap-3">
-                            <a
-                                href="./studio.html"
-                                className="rounded-full bg-amber-300 px-4 py-2 text-xs font-semibold text-slate-900 hover:bg-amber-200"
-                            >
-                                Open Billing
-                            </a>
-                            <button
-                                type="button"
-                                className="rounded-full border border-slate-500 px-4 py-2 text-xs text-slate-200 hover:bg-slate-800"
-                                onClick={() => refreshBilling(teamId)}
-                            >
-                                Refresh Status
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )}
 
             <FloatingActionButton
                 onAssistantClick={() => setIsAssistantVisible(true)}
@@ -10539,10 +9619,6 @@ function App() {
             )}
             {showPricing && (
                 <PricingScreen
-                    onSelectPlan={(plan) => {
-                        if (!user) return;
-                        setUser({ ...user, plan });
-                    }}
                     onClose={() => setShowPricing(false)}
                     usageLedger={usageLedger}
                     costSettings={costSettings}
@@ -10559,24 +9635,6 @@ function App() {
                 config={modalConfig}
                 onClose={() => setModalConfig(null)}
                 onSubmit={async (values, pricing) => {
-                    if (
-                        pricing &&
-                        pricing.mode !== 'byok' &&
-                        pricing.provider &&
-                        pricing.kind
-                    ) {
-                        const validation = await validateHostedGeneration({
-                            provider: pricing.provider,
-                            kind: pricing.kind,
-                            model: pricing.model,
-                            units: pricing.units,
-                            credits: pricing.credits,
-                        });
-                        if (!validation.ok) {
-                            alert(validation.message || 'Hosted generation blocked by billing guardrail.');
-                            return;
-                        }
-                    }
                     if (modalSubmitHandler) {
                         await modalSubmitHandler(values, pricing);
                     }
@@ -10605,9 +9663,8 @@ function App() {
                     onCancel={projectDialog ? () => { setProjectDialog(null); setProjectGateError(null); } : undefined}
                 />
             )}
-            {showAbout && user && (
+            {showAbout && (
                 <AboutModal
-                    user={user}
                     onClose={() => setShowAbout(false)}
                 />
             )}

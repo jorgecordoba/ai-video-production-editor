@@ -3,7 +3,7 @@
  * presence and provider preferences each time it is asked, so a key added in Settings shows its
  * models on the next render.
  */
-import { hasLocalProviderKey, shouldUseByokProxy } from './byokProxyClient';
+import { hasLocalProviderKey } from '../utils/localProviderKeys';
 import { hasBytePlusApiKey, shouldUseBytePlus } from './byteplusService';
 import { isFalCatalogVideoModel } from './falVideoCatalog';
 import { getGoogleModelProvider } from './googleModelProvider';
@@ -18,9 +18,6 @@ import type { ImageHostEnv } from '../utils/imageModelHosts';
 import { isMidjourneyAgentAvailable } from './midjourneyAgentService';
 import { loadModelToggles } from './modelToggles';
 
-/** Own key, or the hosted BYOK proxy (browser build only) for the providers it serves. */
-const keyOrProxy = (provider: 'replicate' | 'fal' | 'xai' | 'gemini' | 'ltx') => hasLocalProviderKey(provider) || shouldUseByokProxy(provider);
-
 /** Presence only: the key value never leaves this check. */
 const hasStoredValue = (storageKey: string) => Boolean((localStorage.getItem(storageKey) || '').trim());
 
@@ -32,12 +29,11 @@ const safely = <T,>(read: () => T, fallback: T): T => {
 const hasKeyUnsafe = (host: KeyedHost): boolean => {
     switch (host) {
         case 'runway': return hasRunwayApiKey();
-        case 'fal': return keyOrProxy('fal');
-        case 'replicate': return keyOrProxy('replicate');
-        case 'xai': return keyOrProxy('xai');
-        // Gemini image calls go straight to the SDK: no hosted proxy path.
+        case 'fal': return hasLocalProviderKey('fal');
+        case 'replicate': return hasLocalProviderKey('replicate');
+        case 'xai': return hasLocalProviderKey('xai');
         case 'gemini': return hasLocalProviderKey('gemini');
-        case 'ltx': return keyOrProxy('ltx');
+        case 'ltx': return hasLocalProviderKey('ltx');
         case 'byteplus': return hasBytePlusApiKey();
         case 'higgsfield': return hasHiggsfieldApiKey();
         case 'sandai': return hasStoredValue(SANDAI_API_KEY_STORAGE_KEY);

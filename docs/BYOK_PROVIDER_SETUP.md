@@ -8,24 +8,13 @@ This guide explains where and how to configure your API keys, how supported prov
 
 ## 1. Where to Enter Your Keys
 
-### Option A: In the Application Settings (All Providers)
+### In the application settings
 1. Open the application (Desktop or Web).
 2. Go to **Settings → AI providers** in the sidebar.
 3. Paste your credentials into the corresponding provider fields (Gemini, FAL, Replicate, xAI, ElevenLabs, Runway, LTX, World Labs, Sonauto, Sonilo, MachGen, Higgsfield, Brave Search, Unsplash).
 4. Click **Save**.
 
-> **Where keys are stored:** Keys entered locally in the UI are stored exclusively in your browser/webview `localStorage` on your local device. When using direct BYOK keys, requests communicate directly with each provider without passing through any intermediary server. (In the web version configured with team keys, requests route through `/api/byok/proxy` as implemented in [`src/services/byokProxyClient.ts`](../src/services/byokProxyClient.ts)).
-
-### Option B: Local Environment Variable (`.env.local`)
-For developers running the editor locally from source:
-1. Create a `.env.local` file in the repository root (copied from `.env.example`).
-2. The application reads `VITE_GEMINI_API_KEY` for the built-in documentation support chat:
-   ```bash
-   VITE_GEMINI_API_KEY=your_gemini_api_key_here
-   ```
-3. Restart the Vite development server (`npm run dev`).
-
-> **Note:** `VITE_GEMINI_API_KEY` is the only provider key read from `.env.local`. All other provider keys (FAL, Replicate, xAI, ElevenLabs, etc.) are entered directly in the app under **Settings → AI providers**.
+> **Where keys are stored:** Keys entered locally in the UI are stored exclusively in your browser/webview `localStorage` on your local device. When using direct BYOK keys, requests communicate directly with each provider without passing through any intermediary server.
 
 ---
 
@@ -78,7 +67,7 @@ The application core is open-source (GPL-3.0) and designed to preserve your priv
 > **Provider usage is billed directly by each provider for BYOK.**
 > - When using your own keys (BYOK), the open-source editor does **not** charge any usage fees, markups, or subscription fees.
 > - Every generation (generating a script, rendering an image, synthesizing audio, or rendering a video clip) consumes credits or incurs charges directly on your account with that specific provider.
-> - (Note: upstream's hosted web version with managed team keys applies a 2% margin on raw usage. This fork applies no margin anywhere: cost rates and estimates are the providers' own prices.)
+> - This app adds no margin: cost rates and estimates are the providers' own prices.
 > - Check each provider's dashboard to monitor your spend and establish usage limits or alerts:
 >   - [Google Cloud / AI Studio Billing](https://console.cloud.google.com/billing)
 >   - [fal.ai Usage & Billing](https://fal.ai/dashboard/billing)

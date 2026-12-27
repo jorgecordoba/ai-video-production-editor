@@ -1,7 +1,6 @@
 import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
-import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { buildElevenLabsSpeechBody, type SpeechContext, type VoiceSettings } from '../utils/characterVoice';
 
 const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io/v1';
@@ -23,23 +22,6 @@ export type ElevenLabsVoice = {
 
 export const fetchElevenLabsVoices = async (): Promise<ElevenLabsVoice[]> => {
   const key = getElevenLabsKeyOptional();
-  if (!key && shouldUseByokProxy('elevenlabs')) {
-    const data = await byokProxyJson<{ voices?: ElevenLabsVoice[] }>({
-      provider: 'elevenlabs',
-      url: `${ELEVENLABS_API_BASE}/voices`,
-      method: 'GET',
-      usage: {
-        kind: 'other',
-        model: 'elevenlabs/voices',
-        units: 1,
-      },
-      meta: {
-        billable: false,
-        note: 'ElevenLabs voice list',
-      },
-    });
-    return (data?.voices || []) as ElevenLabsVoice[];
-  }
   if (!key) {
     throw new Error('ElevenLabs API Key is missing. Please add it in settings.');
   }
@@ -70,51 +52,6 @@ export const generateSpeechWithElevenLabs = async (
   const outputFormat = opts?.outputFormat || DEFAULT_OUTPUT_FORMAT;
   const requestBody = buildElevenLabsSpeechBody(text, { modelId, outputFormat, settings: opts?.settings, context: opts?.context });
 
-  if (!key && shouldUseByokProxy('elevenlabs')) {
-    const audioUrl = await byokProxyBinaryUrl({
-      provider: 'elevenlabs',
-      url: `${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`,
-      method: 'POST',
-      headers: {
-        Accept: 'audio/mpeg',
-      },
-      body: requestBody,
-      usage: {
-        kind: 'audio',
-        model: modelId,
-        units: Math.max(1, Math.ceil(text.length / 900)),
-      },
-      meta: {
-        billable: true,
-        note: 'ElevenLabs TTS generation',
-      },
-    });
-
-    let duration: number | undefined;
-    try {
-      duration = await getVideoDuration(audioUrl);
-    } catch (e) {
-      duration = 5;
-    }
-
-    recordUsage({
-      provider: 'elevenlabs',
-      model: modelId,
-      kind: 'audio',
-      units: Math.max(0.01, (duration || 0) / 60),
-      unitLabel: 'minute',
-      note: 'ElevenLabs TTS',
-    });
-
-    return {
-      id: `elevenlabs-${Date.now()}`,
-      name: `elevenlabs_${text.slice(0, 15)}.mp3`,
-      type: 'audio',
-      url: audioUrl,
-      source: 'generated',
-      duration,
-    };
-  }
   if (!key) {
     throw new Error('ElevenLabs API Key is missing. Please add it in settings.');
   }

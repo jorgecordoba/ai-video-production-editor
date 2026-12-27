@@ -104,7 +104,8 @@ const sha256 = async (text: string) => {
   return base64UrlEncode(digest);
 };
 
-const buildRedirectUri = () => {
+/** Where the provider sends the user back: it must be registered in their Dropbox or Google app, letter by letter. */
+export const buildRedirectUri = () => {
   if (typeof window === 'undefined') return '';
   return `${window.location.origin}${window.location.pathname}`;
 };

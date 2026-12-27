@@ -30,8 +30,7 @@ Wan 3.0 and Wan 3.0 Prime. Costs in the pricing table are generated from the sam
 ## MachGen (`src/services/machgenService.ts`)
 
 [MachGen](https://www.machgen.ai) serves open-weights models on its own fast inference
-stack. The app calls its REST API directly with the key from Settings (it never goes
-through the hosted proxy, so hosted credits do not apply):
+stack. The app calls its REST API directly with the key from Settings:
 
 - `POST /api/v0/upload` uploads a start/end frame or reference and returns an
   `artifact_path`, used as `@input/<artifact_path>` in `src_image_urls`.

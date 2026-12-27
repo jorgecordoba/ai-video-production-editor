@@ -26,8 +26,7 @@ to use.
 ## API Keys (All Providers)
 
 Add your API keys in **Settings -> API Keys**. You can enable only the providers
-you need. Provider usage is billed by the provider unless you run your own
-hosted credit/proxy layer.
+you need. Each provider bills your own key.
 
 ### OpenAI
 

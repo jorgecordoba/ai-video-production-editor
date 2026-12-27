@@ -131,14 +131,6 @@ interface ImageGenerationWorkspaceProps {
   currentProjectName?: string | null;
   currentProjectPath?: string | null;
   costRates?: CostRate[];
-  billingMode?: 'hosted' | 'byok';
-  onValidateHostedGeneration?: (opts: {
-    provider: CostRate['provider'];
-    kind: CostRate['kind'];
-    model?: string;
-    units?: number;
-    credits?: number;
-  }) => Promise<{ ok: boolean; message?: string }>;
   onAnimateImage?: (item: MediaItem) => void;
   productionFormatId?: ProductionFormatId | null;
   /** The project's task list; Runway image tasks not collected are shown here (#35). */
@@ -966,8 +958,6 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   currentProjectName,
   currentProjectPath,
   costRates = [],
-  billingMode = 'hosted',
-  onValidateHostedGeneration,
   onAnimateImage,
   productionFormatId,
   runwayPendingTasks,
@@ -1220,7 +1210,6 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const referenceOverflow = supportsReferences && activeReferenceSource.length > referenceLimit;
   const activeReferences = supportsReferences ? activeReferenceSource.slice(0, referenceLimit) : [];
   const readSmartRouterAvailableProviders = () => {
-    if (billingMode === 'hosted') return undefined;
     if (typeof window === 'undefined') return undefined;
     const providers: string[] = [];
     if (process.env.API_KEY || window.localStorage.getItem('gemini_api_key')) providers.push('gemini');
@@ -1247,7 +1236,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     const goalText = smartRouterGoal.trim();
     if (!goalText) return null;
     return resolveSmartRoute(goalText);
-  }, [activeReferenceSource.length, apiKeyReady, billingMode, smartRouterGoal, modelTogglesVersion]);
+  }, [activeReferenceSource.length, apiKeyReady, smartRouterGoal, modelTogglesVersion]);
   const currentSmartModelCandidate = useMemo(
     () => SMART_ROUTER_MODEL_CANDIDATES.find((candidate) => candidate.id === modelId) || null,
     [modelId]
@@ -1316,9 +1305,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const generationCostLabel = isLocalModel(modelId)
     ? 'Local — free'
     : generationCostEstimate
-      ? billingMode === 'byok'
-        ? `~${formatUsd(generationCostEstimate.providerUsd)} per image`
-        : `${generationCostEstimate.credits} credits per image`
+      ? `~${formatUsd(generationCostEstimate.providerUsd)} per image`
       : 'Price unknown';
   /** The picker's price: one 1K image without references. */
   const modelPrice = (id: string) => {
@@ -1334,7 +1321,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     if (isLocalModel(id as ImageModelId)) return 'free';
     const estimate = modelPrice(id)?.estimate;
     if (!estimate) return null;
-    return billingMode === 'byok' ? `~${formatUsd(estimate.providerUsd)}` : `${estimate.credits} cr`;
+    return `~${formatUsd(estimate.providerUsd)}`;
   };
   const normalizeComfyUrl = (value: string) => value.trim().replace(/\/+$/, '');
   const normalizeAdapterName = (value: string, fallback: string) =>
@@ -2539,30 +2526,12 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       setStatus('Add a prompt before generating.');
       return;
     }
-    // Local models and MachGen (the user's own key) do not use hosted credits.
-    // Same check as the model picker: stop before billing checks, uploads or requests when the model cannot run.
+    // Same check as the model picker: stop before uploads or requests when the model cannot run.
     {
       const blocked = imageModelBlockReason(modelId, liveImageModelEnv({ geminiReplicateFallback: true }), autoImageCandidates());
       if (blocked) {
         setStatus(`${MODEL_OPTIONS.find((option) => option.id === modelId)?.label || modelId} cannot run: ${blocked}. Nothing was sent.`);
         return;
-      }
-    }
-    // Runway and MachGen run only on the user's own key, also in the hosted build.
-    if (billingMode === 'hosted' && modelId !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(modelId) && !modelId.startsWith('machgen-') && !isRunwayImageModel(modelId) && onValidateHostedGeneration) {
-      const pricing = imagePricingOn(modelId, imageHost);
-      if (pricing) {
-        const validation = await onValidateHostedGeneration({
-          provider: pricing.provider,
-          kind: pricing.kind,
-          model: pricing.model,
-          units: generationCostEstimate?.units || 1,
-          credits: generationCostEstimate?.credits,
-        });
-        if (!validation.ok) {
-          setStatus(validation.message || 'Hosted generation blocked by billing guardrail.');
-          return;
-        }
       }
     }
     const jobId = `job-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -2573,7 +2542,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
     setStatus('Generating image...');
     try {
       setActiveJobs((prev) => prev.map((job) => (job.id === jobId ? { ...job, status: 'running' } : job)));
-      // Same key checks as the picker (hosted proxy included), so picker and dispatch agree.
+      // Same key checks as the picker, so picker and dispatch agree.
       const dispatchEnv = liveImageModelEnv({ geminiReplicateFallback: true });
       const hasGeminiKey = Boolean(process.env.API_KEY) || dispatchEnv.hasKey('gemini');
       const hasReplicateKey = dispatchEnv.hasKey('replicate');
@@ -3821,7 +3790,6 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                         <div className="flex items-center gap-2 text-sm text-gray-200" title={[generationCostDetail, isLocalModel(modelId) ? undefined : generationPriceNote].filter(Boolean).join('\n')} data-automation-id="image-gen.cost">
                           <span className="font-medium">{generationCostLabel}</span>
                           {currentModelEta && <span className="text-xs text-gray-500">· ETA {currentModelEta}</span>}
-                          {billingMode === 'byok' && <span className="px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-sky-300 text-[10px]">BYOK</span>}
                         </div>
                         <span className="ml-auto text-[11px] text-gray-500" data-automation-id="image-gen.summary">
                           {selectedModelLabel} · {formatAspectRatio(effectiveAspectRatio)}{supportsSize ? ` · ${shownImageSize}` : ''}

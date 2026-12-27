@@ -579,8 +579,8 @@ const generateVideoWithVeoInner = async (
         throw new Error("Could not retrieve video download link.");
     }
 
-    // Note: For Veo, we might need the key in the fetch URL if strictly using REST,
-    // but the SDK usually handles this. If raw fetch is needed:
+    // The download needs the key, which goes to Google's own address only.
+    if (!geminiOmniUriTakesKey(downloadLink)) throw new Error("The video's download address is not Google's. Nothing was downloaded.");
     const apiKey = localStorage.getItem('gemini_api_key') || process.env.API_KEY;
     const response = await fetch(`${downloadLink}&key=${apiKey}`);
 

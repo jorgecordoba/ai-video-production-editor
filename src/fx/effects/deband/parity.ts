@@ -1,7 +1,7 @@
 /**
  * Deband parity kit: the synthetic frame and cases shared by the golden tests
- * (CPU reference vs the original C++ core, see scripts/fx-probes/deband-probe.cpp)
- * and the fx-lab GPU-vs-CPU check. `cases` mirrors __fixtures__/cases.txt
+ * (CPU reference vs the original C++ core, see scripts/fx-probes/deband-probe.cpp).
+ * `cases` mirrors __fixtures__/cases.txt
  * (enforced by deband.test.ts).
  */
 import type { FxParamValues } from '../../types.ts';

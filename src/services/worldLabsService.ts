@@ -9,7 +9,6 @@
  */
 
 import { recordUsage } from '../utils/usageTracker';
-import { byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import {
     DEFAULT_WORLD_MODEL_ID,
     normalizeWorldModelId,
@@ -168,38 +167,8 @@ export function hasWorldLabsApiKey(): boolean {
 async function worldLabsFetchJson<T>(
     path: string,
     options: RequestInit,
-    usage: { kind: string; model: string; units?: number; billable?: boolean; note?: string }
 ): Promise<T> {
     const key = getWorldLabsApiKeyOptional();
-    const method = (options.method || 'GET').toUpperCase();
-
-    if (!key && shouldUseByokProxy('worldlabs')) {
-        let body: any = options.body;
-        if (typeof body === 'string') {
-            try {
-                body = JSON.parse(body);
-            } catch {
-                body = body;
-            }
-        }
-
-        return byokProxyJson<T>({
-            provider: 'worldlabs',
-            url: `${WORLD_LABS_API_BASE}${path}`,
-            method,
-            headers: (options.headers || {}) as Record<string, string>,
-            body,
-            usage: {
-                kind: usage.kind,
-                model: usage.model,
-                units: usage.units || 1,
-            },
-            meta: {
-                billable: usage.billable ?? !['GET', 'HEAD'].includes(method),
-                note: usage.note || `WorldLabs ${path}`,
-            },
-        });
-    }
 
     if (!key) {
         throw new Error('World Labs API key not set. Please configure it in Settings.');
@@ -244,13 +213,6 @@ export async function generateWorld(
                 model: modelId,
             }),
         },
-        {
-            kind: '3d-world',
-            model: modelId,
-            units: 1,
-            billable: true,
-            note: `World generation: ${displayName}`,
-        },
     );
 
     // Record usage
@@ -282,13 +244,6 @@ export async function waitForOperation(
             {
                 method: 'GET',
             },
-            {
-                kind: 'other',
-                model: 'worldlabs/operation-status',
-                units: 1,
-                billable: false,
-                note: 'WorldLabs operation status',
-            },
         );
 
         if (operation.done) {
@@ -312,13 +267,6 @@ export async function getWorld(worldId: string): Promise<GeneratedWorld> {
     const data = await worldLabsFetchJson<{ world: GeneratedWorld }>(
         `/worlds/${worldId}`,
         { method: 'GET' },
-        {
-            kind: 'other',
-            model: 'worldlabs/get-world',
-            units: 1,
-            billable: false,
-            note: 'WorldLabs get world',
-        },
     );
     return data.world;
 }
@@ -339,13 +287,6 @@ export async function prepareUpload(
                 'Content-Type': 'application/json',
             },
             body: JSON.stringify({ file_name: fileName, kind, extension }),
-        },
-        {
-            kind: 'other',
-            model: 'worldlabs/prepare-upload',
-            units: 1,
-            billable: false,
-            note: 'WorldLabs prepare upload',
         },
     );
 }

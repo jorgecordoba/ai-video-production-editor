@@ -2,13 +2,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { rateTitle } from '../utils/generationPricing';
 import { recalculateUsage, summarizeUsage, undoRecalculation, type UsageLine } from '../utils/usagePrice';
-import { CostLineItem, CostRate, CostSettings, SubscriptionPlan, UsageEntry, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
-import { LockIcon } from './icons';
-import { STRIPE_PLANS } from '../config/stripe';
-import { subscriptionService } from '../services/subscriptionService';
+import { CostLineItem, CostRate, CostSettings, UsageEntry, UsageLedger, UsageProvider, UsageKind, UsageUnit } from '../types';
 
 interface PricingScreenProps {
-    onSelectPlan: (plan: SubscriptionPlan) => void;
     onClose?: () => void;
     usageLedger?: UsageLedger;
     costSettings?: CostSettings;
@@ -50,7 +46,6 @@ const formatCurrency = (value: number, currency: CostSettings['currency']) => {
 };
 
 const PricingScreen: React.FC<PricingScreenProps> = ({
-    onSelectPlan,
     onClose,
     usageLedger,
     costSettings,
@@ -269,15 +264,6 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
         popup.print();
     };
 
-    const handleSubscribe = async (priceId: string) => {
-        try {
-            await subscriptionService.checkout(priceId);
-        } catch (e: any) {
-            console.error("Subscription failed", e);
-            alert(`Failed to start checkout: ${e.message}`);
-        }
-    };
-
     return (
         <div className="min-h-screen bg-gray-900 text-white py-12 px-4 sm:px-6 lg:px-8 flex flex-col items-center justify-start relative overflow-x-hidden overflow-y-auto">
             {/* Background Ambience */}
@@ -305,63 +291,6 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
                     Close (Esc)
                 </button>
             )}
-
-            <div className="text-center max-w-3xl mx-auto mb-12 relative z-10">
-                <div className="inline-flex p-3 bg-gray-800 rounded-full mb-6 border border-gray-700 shadow-xl">
-                    <LockIcon className="w-8 h-8 text-indigo-400" />
-                </div>
-                <h1 className="text-4xl font-extrabold sm:text-5xl sm:tracking-tight mb-4">
-                    License Required
-                </h1>
-                <p className="text-xl text-gray-400 max-w-2xl mx-auto">
-                    AI Video Production Editor is a premium tool. <br />
-                    Purchase a lifetime license to unlock the full production suite.
-                </p>
-            </div>
-
-            <div className="w-full max-w-5xl relative z-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {Object.values(STRIPE_PLANS).map((plan) => (
-                    <div key={plan.id} className="flex flex-col bg-gray-800 rounded-2xl border border-gray-700 shadow-xl overflow-hidden transform transition-all hover:scale-[1.02] hover:border-indigo-500/50">
-                        {/* Header */}
-                        <div className="bg-gray-900/50 p-6 text-center border-b border-gray-700">
-                            <h3 className="text-xl font-bold text-white mb-2">{plan.name}</h3>
-                            <div className="flex items-center justify-center text-white">
-                                <span className="text-3xl font-extrabold tracking-tight">€{plan.price}</span>
-                                <span className="ml-2 text-sm font-medium text-gray-400">/ {plan.interval === 'one_time' ? 'once' : plan.interval}</span>
-                            </div>
-                        </div>
-
-                        {/* Features */}
-                        <div className="p-6 bg-gray-800 flex-grow">
-                            <ul className="space-y-3 mb-6">
-                                <li className="flex items-center text-sm text-gray-300">
-                                    <CheckIcon />
-                                    <span className="ml-3">Full Access to Studio</span>
-                                </li>
-                                {plan.id === 'byo' && (
-                                    <li className="flex items-center text-sm text-gray-300">
-                                        <CheckIcon />
-                                        <span className="ml-3">Bring Your Own Keys</span>
-                                    </li>
-                                )}
-                                {plan.id === 'studio' && (
-                                    <li className="flex items-center text-sm text-gray-300">
-                                        <CheckIcon />
-                                        <span className="ml-3">Priority Support</span>
-                                    </li>
-                                )}
-                            </ul>
-
-                            <button
-                                onClick={() => handleSubscribe(plan.priceId)}
-                                className="block w-full bg-indigo-600 hover:bg-indigo-500 text-white font-bold py-3 px-4 rounded-lg text-center transition-all shadow-lg shadow-indigo-500/30 active:scale-95"
-                            >
-                                {plan.interval === 'one_time' ? 'Buy License' : 'Subscribe'}
-                            </button>
-                        </div>
-                    </div>
-                ))}
-            </div>
 
             <div className="w-full max-w-4xl mt-10 relative z-10">
                 <div className="app-card p-6">
@@ -708,13 +637,5 @@ const PricingScreen: React.FC<PricingScreenProps> = ({
         </div>
     );
 };
-
-const CheckIcon: React.FC = () => (
-    <div className="flex-shrink-0 w-6 h-6 rounded-full bg-green-500/10 flex items-center justify-center">
-        <svg className="w-4 h-4 text-green-500" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor">
-            <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-        </svg>
-    </div>
-);
 
 export default PricingScreen;

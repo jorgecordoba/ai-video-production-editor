@@ -1,7 +1,7 @@
 /**
  * CPU reference of AI Photorealizer (same math as shader.ts and
  * `PhotorealizerCore::processPixel`, src/PhotorealizerCore.cpp). Used by
- * tests, the fx-lab parity page and as a fallback without WebGL2.
+ * tests and as a fallback without WebGL2.
  *
  * Images are RGBA float32, row 0 = bottom (OFX convention).
  */
