@@ -682,15 +682,6 @@ export const statProjectFile = async (folderPath: string) => {
   return api.statProject({ folderPath: resolvedFolderPath });
 };
 
-export const statProjectAsset = async (folderPath: string, relativePath: string) => {
-  const api = ensureProjectApi();
-  if (!api.statProjectPath) {
-    throw new Error('Project file status is only available in the desktop app.');
-  }
-  const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  return api.statProjectPath({ folderPath: resolvedFolderPath, relativePath });
-};
-
 export const readProjectBinaryFile = async (folderPath: string, relativePath: string) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
@@ -702,6 +693,25 @@ export const readProjectBinaryFile = async (folderPath: string, relativePath: st
   }
   const filePath = `${resolvedFolderPath.replace(/[/\\]+$/, '')}/${relativePath}`;
   return api.readFile({ filePath });
+};
+
+/** For the cloud copy (#79). */
+export const fingerprintProjectAsset = async (folderPath: string, relativePath: string) => {
+  const api = ensureProjectApi();
+  if (!api.fingerprintFile) throw new Error('The cloud copy is only available in the desktop app.');
+  return api.fingerprintFile({ folderPath: resolveProjectFolderPath(folderPath), relativePath });
+};
+
+/** A temporary folder inside the project for the files of a pull, until all have arrived. */
+export const projectPull = (folderPath: string) => {
+  const { clearPull, stagePull, applyPull } = ensureProjectApi();
+  if (!clearPull || !stagePull || !applyPull) throw new Error('The cloud copy is only available in the desktop app.');
+  const folder = resolveProjectFolderPath(folderPath);
+  return {
+    clear: () => clearPull({ folderPath: folder }),
+    stage: (relativePath: string, data: Uint8Array) => stagePull({ folderPath: folder, relativePath, data }),
+    apply: (relativePaths: string[], stamp: string) => applyPull({ folderPath: folder, relativePaths, stamp }),
+  };
 };
 
 const arrayBufferToBase64 = (value: Uint8Array) => {

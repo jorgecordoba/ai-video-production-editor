@@ -25,6 +25,7 @@ type ProjectRecord = {
       startFramePath?: string | null;
       endFramePath?: string | null;
       videoPath?: string | null;
+      videoVersionPaths?: string[];
       voiceoverPath?: string | null;
       motionReferencePath?: string | null;
       openPoseSourcePath?: string | null;
@@ -113,7 +114,7 @@ export const collectAssetPathsFromProjectJson = (raw: string) => {
 
   list(project.projectHub?.shotPrompts).forEach((shot) => {
     mapShotImages(shot as Partial<ShotPrompt>, addImage);
-    list(shot.imageVersionPaths).forEach((path) => pushPath(set, path));
+    [...list(shot.imageVersionPaths), ...list(shot.videoVersionPaths)].forEach((path) => pushPath(set, path));
     for (const path of [shot.imagePath, shot.sketchPath, shot.startFramePath, shot.endFramePath, shot.videoPath, shot.voiceoverPath, shot.motionReferencePath, shot.openPoseSourcePath, shot.openPoseReferencePath]) pushPath(set, path);
     list(shot.contextReferences).forEach((ctx) => pushPath(set, ctx.imagePath));
     [...list(shot.filmingReferences), ...list(shot.filmingAudioReferences)].forEach((ref) => pushPath(set, ref.path));

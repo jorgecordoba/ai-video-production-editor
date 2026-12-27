@@ -1,3 +1,4 @@
+import { limitedFetch } from '../utils/limitedFetch.ts';
 export type CloudProvider = 'dropbox' | 'google-drive';
 
 type CloudAuthPayload = {
@@ -252,7 +253,7 @@ const refreshDropboxToken = async (auth: CloudAuthPayload) => {
     refresh_token: auth.refreshToken,
     client_id: clientId,
   });
-  const response = await fetch('https://api.dropboxapi.com/oauth2/token', {
+  const response = await limitedFetch('https://api.dropboxapi.com/oauth2/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),
@@ -280,7 +281,7 @@ const refreshGoogleToken = async (auth: CloudAuthPayload) => {
     refresh_token: auth.refreshToken,
     client_id: clientId,
   });
-  const response = await fetch('https://oauth2.googleapis.com/token', {
+  const response = await limitedFetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: body.toString(),

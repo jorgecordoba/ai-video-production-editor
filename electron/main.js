@@ -89,6 +89,7 @@ const {
   assertBinaryTarget,
   writeProjectJsonAtomic,
 } = require('./project-file');
+const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
 /** A project file as a URL, or '' when its path leaves the project folder. */
 const toFileUrl = (rootPath, relativePath) => {
@@ -516,6 +517,31 @@ ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativeP
   const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertReadable(targetPath);
   return readProjectFile(folderPath, relativePath);
+});
+
+// The cloud copy (#79).
+ipcMain.handle('project:fingerprint', async (_event, { folderPath, relativePath }) => {
+  fileAccess.assertReadable(resolveProjectTarget(folderPath, relativePath).target);
+  return fingerprintProjectFile(folderPath, relativePath);
+});
+
+ipcMain.handle('project:clearPull', async (_event, { folderPath }) => {
+  fileAccess.assertWritable(resolveProjectTarget(folderPath, 'pull.png').target);
+  return clearPulledFiles(folderPath);
+});
+
+ipcMain.handle('project:stagePull', async (_event, { folderPath, relativePath, data }) => {
+  fileAccess.assertWritable(resolveProjectTarget(folderPath, relativePath).target);
+  if (!(data instanceof Uint8Array)) throw new Error('A pulled file is written as bytes.');
+  await stagePulledFile(folderPath, relativePath, data);
+});
+
+ipcMain.handle('project:applyPull', async (_event, { folderPath, relativePaths, stamp }) => {
+  if (!Array.isArray(relativePaths) || typeof stamp !== 'string' || !/^[\w-]{1,60}$/.test(stamp)) throw new Error('Invalid pull.');
+  for (const relativePath of relativePaths) {
+    for (const name of [relativePath, `conflicts/assets_${stamp}/${relativePath}`]) fileAccess.assertWritable(resolveProjectTarget(folderPath, name).target);
+  }
+  return applyPulledFiles(folderPath, relativePaths, stamp);
 });
 
 ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relativePath, data, encoding }) => {

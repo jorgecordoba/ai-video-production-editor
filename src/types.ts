@@ -2274,6 +2274,12 @@ export interface ElectronProjectApi {
   statProject?: (payload: { folderPath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
   statProjectPath?: (payload: { folderPath: string; relativePath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
   readProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<Uint8Array | null>;
+  /** Size and content hashes of a project file (cloud copy, #79). */
+  fingerprintFile?: (payload: { folderPath: string; relativePath: string }) => Promise<{ size: number; md5: string; dropbox: string } | null>;
+  /** A pull downloads into a temporary folder of the project, then puts everything in place. */
+  clearPull?: (payload: { folderPath: string }) => Promise<number>;
+  stagePull?: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
+  applyPull?: (payload: { folderPath: string; relativePaths: string[]; stamp: string }) => Promise<Array<{ path: string; reason: string }>>;
   writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64' }) => Promise<{ ok: boolean }>;
   deleteProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<{ ok: boolean }>;
   readFile?: (payload: { filePath: string }) => Promise<Uint8Array>;

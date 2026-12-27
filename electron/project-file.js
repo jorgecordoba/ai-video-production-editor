@@ -47,21 +47,27 @@ const readOwnFile = async (rootPath, name, fs = fsPromises) => {
 };
 
 /**
- * Any file of the project, or null when it is missing. One reached through a link that leaves the folder is refused, also
+ * Where a file of the project really is, or null when it is missing. One reached through a link that leaves the folder is refused, also
  * through a linked folder: its content would go to the cloud copy (#78). Writes still follow linked folders (#20).
  */
-const readProjectFile = async (rootPath, relativePath, fs = fsPromises) => {
+const ownFilePath = async (rootPath, relativePath, fs = fsPromises) => {
   const { target } = resolveProjectTarget(rootPath, relativePath);
   try {
     const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(target)]);
     if (!real.startsWith(folder.endsWith(path.sep) ? folder : folder + path.sep)) throw new Error(`${relativePath} is a link to a file outside the project folder.`);
     // Reading a pipe never ends.
     if (!(await fs.stat(real)).isFile()) throw new Error(`${relativePath} is not a file.`);
-    return await fs.readFile(real);
+    return real;
   } catch (error) {
     if (error && error.code === 'ENOENT') return null;
     throw error;
   }
+};
+
+/** Any file of the project, or null when it is missing. */
+const readProjectFile = async (rootPath, relativePath, fs = fsPromises) => {
+  const real = await ownFilePath(rootPath, relativePath, fs);
+  return real === null ? null : fs.readFile(real);
 };
 
 /** Bytes are for media: JSON is only written as checked text. In any folder, as one may be a link back to the project (#78). */
@@ -108,6 +114,7 @@ module.exports = {
   projectBackupFilePath,
   parseProjectJson,
   readOwnFile,
+  ownFilePath,
   readProjectFile,
   assertBinaryTarget,
   writeProjectJsonAtomic,

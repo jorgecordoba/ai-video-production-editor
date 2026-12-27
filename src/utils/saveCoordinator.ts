@@ -40,3 +40,31 @@ const sameSyncSettings = (before: unknown, after: unknown) => {
 export const changedSinceSnapshot = (before: Record<string, unknown>, after: Record<string, unknown>): string[] =>
   Array.from(new Set([...Object.keys(before), ...Object.keys(after)])).filter((key) => before[key] !== after[key]
     && !(key === 'sync' && sameSyncSettings(before[key], after[key])));
+
+/**
+ * Uploads and pulls, one at a time and apart from the saves: a first push can take an hour, and a save must not wait
+ * for it (#79). While one runs, only the last request of each project waits: it uploads what is on disk by then.
+ */
+export const createCloudQueue = () => {
+  const waiting = new Map<string, () => Promise<void>>();
+  let running = false;
+  return {
+    isBusy: () => running,
+    /** Forgets a request that has not started. */
+    drop: (key: string) => { waiting.delete(key); },
+    run: async (key: string, task: () => Promise<void>): Promise<void> => {
+      waiting.delete(key);
+      waiting.set(key, task);
+      if (running) return;
+      running = true;
+      try {
+        for (let next = waiting.entries().next().value; next; next = waiting.entries().next().value) {
+          waiting.delete(next[0]);
+          await next[1]().catch((error) => console.error('[cloud]', error));
+        }
+      } finally {
+        running = false;
+      }
+    },
+  };
+};

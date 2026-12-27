@@ -199,17 +199,18 @@ import {
     writeProjectMetaFile,
     deleteProjectMetaFile,
     readProjectBinaryFile,
-    writeProjectBinaryFile,
-    statProjectAsset,
+    fingerprintProjectAsset,
+    projectPull,
     collectMediaIntoProject,
     ProjectSaveCancelledError,
 } from './services/projectService';
 import { describeSkippedTakes, removeShotTakes, takesOf, takesToRetry, type SkippedTake, type TakeFailureDecision } from './utils/shotTakes';
 import { clipsAtTrackEnd, describeTimelineHandoff, describeTimelineReplace, earlierTakeMediaIds, libraryItemsForTakes, replaceClipsMedia, shotsWithEarlierTakesOnTimeline, withLibraryItems, type ShotTakeForTimeline, type ShotTakeUrls } from './utils/takesToTimeline';
 import { OpenedProjectDialog } from './components/OpenedProjectDialog';
+import { showable } from './utils/showable';
 import { changeCloudLink, describeCloudLink, isKnownCloudLink, ownCloudLink, rememberCloudLink, withCloudResult } from './utils/cloudLink';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
-import { changedSinceSnapshot, createSerialRunner } from './utils/saveCoordinator';
+import { changedSinceSnapshot, createCloudQueue, createSerialRunner } from './utils/saveCoordinator';
 import {
     generateImageWithFlux,
     editImageWithFlux,
@@ -250,8 +251,9 @@ import {
     toProjectSnapshot,
 } from './services/collaborativeProjectService';
 import { loginWithEmail, loginWithProvider, logoutStudio, onStudioAuthChange, resolveStudioUser } from './services/studioAuth';
-import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, uploadProjectJsonToCloud, uploadProjectAssetToCloud, downloadProjectAssetFromCloud } from './services/cloudSyncService';
-import { collectAssetPathsFromProjectJson, copyEach, type CopyFailure } from './services/projectAssetService';
+import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, findSameNameCopy, isCloudLinked, openCloudCopy, uploadProjectJsonToCloud } from './services/cloudSyncService';
+import { describeBytes, pullFiles, pushFiles, StoppedError } from './services/cloudCopyFiles';
+import { collectAssetPathsFromProjectJson, type CopyFailure } from './services/projectAssetService';
 import { createDefaultCategorizedMoodboard } from './data/moodboardTypes';
 import {
     buildSceneWallFromProjectContext,
@@ -415,6 +417,10 @@ const DEFAULT_PROJECT_COLLABORATION: ProjectCollaboration = {
     storageLinks: [],
 };
 
+/** A pull larger than this asks first; it always leaves some free space on the disk. */
+const LARGE_PULL_BYTES = 2 * 1024 ** 3;
+const PULL_SPARE_BYTES = 1024 ** 3;
+const formatCloudDate = (value?: string) => (value && !Number.isNaN(Date.parse(value)) ? new Date(value).toLocaleString() : 'unknown');
 /** Outside files listed in one question. */
 const OUTSIDE_FILES_SHOWN = 100;
 /** Longer than the 10 minutes a slow host is left alone (projectService). */
@@ -1208,6 +1214,10 @@ function App() {
     /** Files the last cloud copy left out; shown when the save itself had no problem. */
     const [cloudIssue, setCloudIssue] = useState<{ label: string; detail: string } | null>(null);
     /** Nothing asked or reported about the project left applies to the next one. */
+    /** The first push of a project found another one with its name in the cloud (#79). */
+    const [sameNameQuestion, setSameNameQuestion] = useState<{ provider: string; projectName: string; copy: { freeName: string; modifiedAt?: string }; resolve: (answer: 'new' | 'replace' | null) => void } | null>(null);
+    const sameNameQuestionRef = useRef(sameNameQuestion);
+    sameNameQuestionRef.current = sameNameQuestion;
     const clearOpenedQuestions = () => {
         setCloudIssue(null);
         setOpenedOutsideFiles([]);
@@ -1523,7 +1533,6 @@ function App() {
     }, [changeRequests, shotPrompts]);
     const autosaveTimerRef = useRef<number | null>(null);
     const lastAutoSaveRef = useRef<number>(0);
-    const suppressAutosaveRef = useRef(true);
     const isHydratingRef = useRef(false);
     const playbackRafRef = useRef<number | null>(null);
     const playheadRef = useRef(0);
@@ -3305,7 +3314,6 @@ function App() {
         if (!leavingConfirmed && !confirmLeavingRunningWork()) return false;
         try {
             isHydratingRef.current = true;
-            suppressAutosaveRef.current = true;
             let selectedPath = folderOverride || await selectProjectFile();
             if (!selectedPath) {
                 selectedPath = await selectProjectFolder();
@@ -3426,6 +3434,8 @@ function App() {
             setSelectedClipId(null);
             setPlayheadPosition(0);
             setIsPlaying(false);
+            // Results of the journal, takes not saved yet and a recovered project still need a save.
+            openedAsSavedRef.current = !project.journalRestoredCount && !project.pendingTakeCount && !project.recoveredFromBackup;
             setProjectPath(folderPath);
             setProjectName(project.name || project.storyBible?.title || 'Untitled Project');
             setLastSavedAt(project.savedAt || null);
@@ -3584,139 +3594,193 @@ function App() {
         }
     };
 
-    const pushProjectToCloud = useCallback(async (folderPath: string, { byHand = false } = {}) => {
-        if (!projectSync.provider) return;
-        const session = projectSessionRef.current;
+    /** One push or pull at a time, apart from the saves (#79). */
+    const cloudQueueRef = useRef(createCloudQueue());
+    const pushKey = (folderPath: string) => `push ${folderPath}`;
+    /** The folder whose pull was asked for: a push of it must not replace the cloud copy first. */
+    const pullWantedRef = useRef<string | null>(null);
+    /** The push that runs now. It stays stopped if the project is left afterwards. */
+    const runningPushRef = useRef<{ folderPath: string; byHand: boolean; stopped: boolean } | null>(null);
+    const pushNow = async (folderPath: string, session: number, sync: ProjectSyncConfig, projectName: string, byHand: boolean) => {
+        const isCurrent = () => session === projectSessionRef.current && (latestProjectStateRef.current.path ?? folderPath) === folderPath;
+        const showStatus = (status: Partial<typeof projectSyncStatus>) => {
+            if (isCurrent() && pullWantedRef.current !== folderPath) setProjectSyncStatus(prev => ({ ...prev, ...status }));
+        };
+        const running = { folderPath, byHand, stopped: false };
+        runningPushRef.current = running;
+        const isStopped = () => running.stopped || pullWantedRef.current === folderPath;
         try {
+            if (isStopped()) return;
             const raw = await readProjectMetaFile(folderPath, 'project.json');
-            if (!raw) {
-                throw new Error('Project file not found.');
+            if (!raw) throw new Error('Project file not found.');
+            // It may have waited for another push, which linked the project or outlived a change of settings.
+            let link = isCurrent() ? latestSaveStateRef.current.sync : sync;
+            if (!isCurrent()) {
+                // No longer open: the settings it was left with.
+                const saved = (JSON.parse(raw) as { sync?: ProjectSyncConfig }).sync;
+                if (!saved?.provider || saved.provider !== link.provider) return;
+                link = ownCloudLink(saved);
+                if (!isCloudLinked(link)) return;
             }
-            const result = await uploadProjectJsonToCloud(
-                projectSync.provider,
-                projectSync,
-                getProjectDisplayName(),
-                raw,
-            );
-            const assetPaths = collectAssetPathsFromProjectJson(raw);
-            let nextSync = result.sync;
-            // One file that cannot be read or uploaded does not stop the others (#78).
-            const { failed, left } = await copyEach(assetPaths, async (path, i) => {
-                let data: Uint8Array | null;
-                try {
-                    data = await readProjectBinaryFile(folderPath, path);
-                } catch (error) {
-                    return error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']*': (Error: )?/, '') : String(error);
-                }
-                if (!data) return 'The file is missing from the project folder.';
-                if (session === projectSessionRef.current) {
-                    setProjectSyncStatus(prev => ({
-                        ...prev,
-                        state: 'checking',
-                        message: `Uploading assets ${i + 1}/${assetPaths.length}...`,
+            const provider = link.provider;
+            let cloudName = projectName;
+            if (!provider || (!byHand && link.autoSync === false)) return;
+            // The settings, or project.json, may have changed since this was asked for: only a place the user has accepted.
+            if ((byHand || isCloudLinked(link)) && !isKnownCloudLink(link, projectName, folderPath)) throw new Error('This cloud link has not been accepted on this computer. Push by hand to see where it leads.');
+            if (!isCloudLinked(link)) {
+                const copy = await findSameNameCopy(provider, projectName);
+                if (copy) {
+                    if (!isCurrent()) return; // nobody to ask: the next push of that project asks
+                    showStatus({ state: 'idle', message: 'The cloud already has a project with this name.' });
+                    const answer = await new Promise<'new' | 'replace' | null>((resolve) => setSameNameQuestion({
+                        provider: provider === 'dropbox' ? 'Dropbox' : 'Google Drive',
+                        projectName,
+                        copy,
+                        resolve: (value) => { setSameNameQuestion(null); resolve(value); },
                     }));
+                    if (!answer || !isCurrent()) return;
+                    if (answer === 'replace') link = { ...link, ...copy.sync };
+                    else cloudName = copy.freeName;
                 }
-                nextSync = await uploadProjectAssetToCloud(
-                    projectSync.provider!,
-                    nextSync,
-                    getProjectDisplayName(),
-                    path,
-                    data,
-                );
-            }, 5);
-            // A save may have written project.json during the upload: only the link goes into the current one.
-            const writeLink = async () => {
-                const current = await readProjectMetaFile(folderPath, 'project.json') || raw;
-                const settings = session === projectSessionRef.current ? latestSaveStateRef.current.sync : projectSync;
-                const mergedRaw = mergeProjectSyncIntoRaw(current, withCloudResult(settings, nextSync));
-                if (mergedRaw === current) return;
-                await writeProjectMetaFile(folderPath, 'project.json', mergedRaw);
-                if (session === projectSessionRef.current) refreshProjectFileMtime(folderPath);
+            }
+            if (isStopped()) return;
+            showStatus({ state: 'checking', message: 'Comparing with the cloud copy...' });
+            const cloud = await openCloudCopy(provider, link, cloudName, true);
+            if (isStopped()) return;
+            // Into the state, and into the current project.json (a save may have written it meanwhile).
+            const writeLink = async (nextSync: ProjectSyncConfig) => {
+                rememberCloudLink(nextSync, projectName, folderPath);
+                // At once: a cloud check that sees the new date before the state does would call it someone else's change.
+                if (isCurrent()) setProjectSync((prev) => withCloudResult(prev, nextSync));
+                await saveRunnerRef.current.run(async () => {
+                    const current = await readProjectMetaFile(folderPath, 'project.json') || raw;
+                    // Not the settings of when the push started: they may have changed.
+                    const settings = isCurrent() ? latestSaveStateRef.current.sync : (JSON.parse(current) as { sync?: ProjectSyncConfig }).sync ?? link;
+                    const mergedRaw = mergeProjectSyncIntoRaw(current, withCloudResult(settings, nextSync));
+                    if (mergedRaw === current) return;
+                    await writeProjectMetaFile(folderPath, 'project.json', mergedRaw);
+                    if (isCurrent()) await refreshProjectFileMtime(folderPath);
+                });
             };
-            // A push after a save already runs inside the save queue; one started by hand joins it here.
-            await (byHand ? saveRunnerRef.current.run(writeLink) : writeLink());
-            rememberCloudLink(nextSync, getProjectDisplayName(), folderPath);
-            // Another project was opened meanwhile: this link is not its own.
-            if (session !== projectSessionRef.current) return;
-            setProjectSync((prev) => withCloudResult(prev, nextSync));
-            const issue = cloudCopyIssue(failed, left, 'uploaded');
+            // Before the files: an upload that is cut goes on in the same place, without asking about the name again.
+            if (!isCloudLinked(link)) await writeLink(cloud.sync);
+            const assetPaths = collectAssetPathsFromProjectJson(raw);
+            // The files first: if the app closes meanwhile, the project.json in the cloud still has all of its own.
+            const { failed, left } = await pushFiles(
+                cloud,
+                assetPaths,
+                (path) => fingerprintProjectAsset(folderPath, path),
+                (path) => readProjectBinaryFile(folderPath, path),
+                { isStopped, onProgress: (done, total, bytesLeft) => showStatus({ state: 'checking', message: `Uploading ${done}/${total} changed files, ${describeBytes(bytesLeft)} left...` }) },
+            );
+            // Without its files, a new project.json would leave the other computers with a broken project.
+            if (left) throw new Error(`The upload stopped after several failures in a row (${failed[failed.length - 1].reason.slice(0, 200)}). The next one goes on from here.`);
+            if (isStopped()) return;
+            const { sync: nextSync } = await uploadProjectJsonToCloud(provider, cloud.sync, cloudName, raw);
+            await writeLink(nextSync);
+            // Another project was opened meanwhile: this is not about it.
+            if (!isCurrent() || latestSaveStateRef.current.sync.provider !== provider) return;
+            const issue = cloudCopyIssue(failed, 0, 'uploaded');
             setCloudIssue(issue);
-            setProjectSyncStatus(prev => ({
-                ...prev,
-                state: left ? 'error' : 'up-to-date',
+            showStatus({
+                state: 'up-to-date',
                 message: issue ? `Project uploaded; ${issue.label}.` : assetPaths.length ? 'Project and assets uploaded.' : 'Project uploaded.',
                 incoming: undefined,
-            }));
+            });
         } catch (e) {
-            if (session !== projectSessionRef.current) return;
-            const msg = e instanceof Error ? e.message : 'Cloud upload failed.';
-            setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: msg }));
+            if (e instanceof StoppedError) return;
+            showStatus({ state: 'error', message: e instanceof Error ? e.message : 'Cloud upload failed.' });
         }
-    }, [projectSync, getProjectDisplayName, mergeProjectSyncIntoRaw, refreshProjectFileMtime]);
+    };
+    const pushNowRef = useRef(pushNow);
+    pushNowRef.current = pushNow;
 
-    const pullProjectFromCloud = useCallback(async () => {
-        if (!projectPath || !projectSync.provider) return;
-        // Asked before anything is written: the project is replaced at the end.
-        if (!confirmLeavingRunningWork()) return;
+    /** Runs in the background. Of several requests while another one runs, only the last is done. */
+    const pushProjectToCloud = useCallback((folderPath: string, { byHand = false } = {}) => {
+        if (!projectSync.provider) return;
         const session = projectSessionRef.current;
+        const name = getProjectDisplayName();
+        void cloudQueueRef.current.run(pushKey(folderPath), () => pushNowRef.current(folderPath, session, projectSync, name, byHand));
+    }, [projectSync, getProjectDisplayName]);
+
+    const pullNow = async (folderPath: string, session: number, wasIncoming: boolean, stateAtStart: typeof saveState) => {
+        const isCurrent = () => session === projectSessionRef.current && latestProjectStateRef.current.path === folderPath;
+        const sync = latestSaveStateRef.current.sync;
+        const projectName = getProjectDisplayName();
+        const asked = stateAtStart.sync;
+        const staging = projectPull(folderPath);
         try {
-            const download = await downloadProjectJsonFromCloud(
-                projectSync.provider,
-                projectSync,
-                getProjectDisplayName(),
-            );
-            if (session !== projectSessionRef.current) return;
+            if (!isCurrent() || !sync.provider) return;
+            // It may have waited for an upload, which can only have linked a project without a link.
+            const moved = sync.provider !== asked.provider || (isCloudLinked(asked) && (sync.remotePath !== asked.remotePath || sync.remoteFolderId !== asked.remoteFolderId || (asked.remoteFileId && sync.remoteFileId !== asked.remoteFileId)));
+            if (moved || !isKnownCloudLink(sync, projectName, folderPath)) throw new Error('The cloud link changed after the pull was asked for. Pull again.');
+            setProjectSyncStatus(prev => ({ ...prev, state: 'checking', message: 'Comparing with the cloud copy...' }));
+            const download = await downloadProjectJsonFromCloud(sync.provider, sync, projectName);
+            if (!isCurrent()) return;
             const pulled: unknown = JSON.parse(download.content);
             if (!pulled || typeof pulled !== 'object' || Array.isArray(pulled)) throw new Error('The file in the cloud is not a project. Nothing was changed.');
             const conflictStamp = new Date().toISOString().replace(/[:.]/g, '-');
-            let nextSync = download.sync;
-            const assetPaths = collectAssetPathsFromProjectJson(download.content);
-            // Files first and project.json last: if the project is left meanwhile, it stays as it was. A file
-            // that fails does not stop the others (#78).
-            const { failed, left } = await copyEach(assetPaths, async (path, i) => {
-                if (session !== projectSessionRef.current) return 'Another project was opened.';
-                setProjectSyncStatus(prev => ({
-                    ...prev,
-                    state: 'checking',
-                    message: `Downloading assets ${i + 1}/${assetPaths.length}...`,
-                }));
-                const asset = await downloadProjectAssetFromCloud(
-                    projectSync.provider!,
-                    nextSync,
-                    getProjectDisplayName(),
-                    path,
-                );
-                nextSync = asset.sync;
-                if (session !== projectSessionRef.current) return 'Another project was opened.';
-                const stat = await statProjectAsset(projectPath, path);
-                if (stat?.exists) {
-                    const localData = await readProjectBinaryFile(projectPath, path);
-                    if (localData) {
-                        await writeProjectBinaryFile(
-                            projectPath,
-                            `conflicts/assets_${conflictStamp}/${path}`,
-                            localData
-                        );
-                    }
-                }
-                await writeProjectBinaryFile(projectPath, path, new Uint8Array(asset.data));
-            });
+            const cloud = await openCloudCopy(sync.provider, download.sync, projectName, false);
+            const freeBytes = await staging.clear();
+            // Everything goes to a temporary folder first: until all has arrived, the project stays as it was (#79).
+            const { failed, left, copied } = await pullFiles(
+                cloud,
+                collectAssetPathsFromProjectJson(download.content),
+                (path) => fingerprintProjectAsset(folderPath, path),
+                (path, data) => staging.stage(path, data),
+                {
+                    isStopped: () => !isCurrent(),
+                    accept: (files, bytes) => {
+                        if (bytes && bytes > freeBytes - PULL_SPARE_BYTES) throw new Error(`The pull needs ${describeBytes(bytes)}, plus 1 GB to spare, and this disk has ${describeBytes(freeBytes)} free. Nothing was changed.`);
+                        if (bytes > LARGE_PULL_BYTES && !window.confirm(`Download ${files} files (${describeBytes(bytes)}) from the cloud copy?`)) throw new Error('Pull cancelled. Nothing was changed.');
+                    },
+                    onProgress: (done, total, bytesLeft) => setProjectSyncStatus(prev => ({ ...prev, state: 'checking', message: `Downloading ${done}/${total} files, ${describeBytes(bytesLeft)} left...` })),
+                },
+            );
+            if (!isCurrent()) return;
+            if (left) throw new Error(`The download stopped after several failures in a row (${failed[failed.length - 1].reason.slice(0, 200)}). Nothing was changed.`);
             // In the save queue, so that no save of the old state lands between the write and the reload.
             await saveRunnerRef.current.run(async () => {
-                if (session !== projectSessionRef.current) return;
-                const localRaw = await readProjectMetaFile(projectPath, 'project.json');
-                if (localRaw) await writeProjectMetaFile(projectPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
-                await writeProjectMetaFile(projectPath, 'project.json', mergeProjectSyncIntoRaw(download.content, nextSync));
-                rememberCloudLink(nextSync, getProjectDisplayName(), projectPath);
-                setProjectSync(nextSync);
-                if (await handleLoadProject(projectPath, true)) setCloudIssue(cloudCopyIssue(failed, left, 'downloaded'));
+                if (!isCurrent()) return;
+                if (changedSinceSnapshot(stateAtStart, latestSaveStateRef.current).length && !window.confirm('This project changed while the cloud copy was downloading. Replace it anyway?\n\nOnly what was saved is kept, in the conflicts folder.')) throw new Error('Pull cancelled. Nothing was changed.');
+                const localRaw = await readProjectMetaFile(folderPath, 'project.json');
+                if (localRaw) await writeProjectMetaFile(folderPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
+                const notPlaced = await staging.apply(copied, conflictStamp);
+                await writeProjectMetaFile(folderPath, 'project.json', mergeProjectSyncIntoRaw(download.content, cloud.sync));
+                rememberCloudLink(cloud.sync, projectName, folderPath);
+                // Another project was opened while the files were put in place: this one is complete on disk.
+                if (!isCurrent()) return;
+                if (await handleLoadProject(folderPath, true)) setCloudIssue(cloudCopyIssue([...failed, ...notPlaced], 0, 'downloaded'));
             });
         } catch (e) {
-            if (session !== projectSessionRef.current) return;
+            if (!isCurrent()) return;
             const msg = e instanceof Error ? e.message : 'Cloud download failed.';
-            setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: msg }));
+            setProjectSyncStatus(prev => ({ ...prev, state: wasIncoming ? 'incoming' : 'error', message: msg }));
+        } finally {
+            // Also after a failure or a project switch: what was saved meanwhile is not uploaded over the version the user wanted.
+            cloudQueueRef.current.drop(pushKey(folderPath));
+            await staging.clear().catch((error) => console.warn('[cloud] the temporary folder of the pull was not removed', error));
         }
-    }, [projectPath, projectSync, getProjectDisplayName, handleLoadProject]);
+    };
+    const pullNowRef = useRef(pullNow);
+    pullNowRef.current = pullNow;
+
+    const pullProjectFromCloud = () => {
+        if (!projectPath || !projectSync.provider || pullWantedRef.current === projectPath) return;
+        // Asked before anything is written: the project is replaced at the end.
+        if (!confirmLeavingRunningWork()) return;
+        const session = projectSessionRef.current;
+        const stateAtStart = latestSaveStateRef.current;
+        const wasIncoming = syncStatusRef.current.state === 'incoming';
+        // Before it, a push would put this version in the cloud, over the one the user wants.
+        pullWantedRef.current = projectPath;
+        cloudQueueRef.current.drop(pushKey(projectPath));
+        if (cloudQueueRef.current.isBusy()) setProjectSyncStatus(prev => ({ ...prev, state: 'checking', message: 'The pull starts when the current file ends.' }));
+        void cloudQueueRef.current.run('pull', async () => {
+            pullWantedRef.current = null;
+            await pullNowRef.current(projectPath, session, wasIncoming, stateAtStart);
+        });
+    };
 
     // Auto-sync is only on for a link the user has accepted here: handleLoadProject turns it off for
     // others, and changeProjectSync asks before it is turned on.
@@ -3739,6 +3803,12 @@ function App() {
         const turnsOn = next.provider && next.autoSync !== false && projectSync.autoSync === false;
         const hasRemote = next.remotePath || next.remoteFolderId || next.remoteFileId;
         if (turnsOn && hasRemote && !confirmCloudLink('Upload every save of this project to:', next)) return;
+        const otherProvider = next.provider !== projectSync.provider;
+        if (projectPath && (next.autoSync === false || otherProvider)) {
+            cloudQueueRef.current.drop(pushKey(projectPath));
+            const push = runningPushRef.current;
+            if (push?.folderPath === projectPath && (otherProvider || !push.byHand)) push.stopped = true;
+        }
         setProjectSync(next);
     };
 
@@ -3784,6 +3854,9 @@ function App() {
     /** Another project replaces the open one: remember what the open one had, then move on. */
     const startProjectSession = () => {
         lastSavedStateRef.current = null;
+        openedAsSavedRef.current = false;
+        resaveWantedRef.current = false;
+        sameNameQuestionRef.current?.resolve(null); // the cloud queue waits for it
         const latest = latestProjectStateRef.current;
         replacedProjectsRef.current.set(projectSessionRef.current, replacedProject(latest.path, latest.shots, latest.videoTasks));
         projectSessionRef.current += 1;
@@ -3904,6 +3977,12 @@ function App() {
     latestSaveStateRef.current = saveState;
     /** What the last save of the open project wrote. Null: nothing saved yet, or the last try failed. */
     const lastSavedStateRef = useRef<Record<string, unknown> | null>(null);
+    /** A project was just opened with nothing to write: its state is what the last save wrote. */
+    const openedAsSavedRef = useRef(false);
+    const currentSaveState = () => ({ ...latestSaveStateRef.current, projectPath, projectName, collaboration: projectCollaboration });
+    const changedSinceSave = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).length > 0;
+    /** A save was asked for even without changes: takes to try again, files to copy. */
+    const resaveWantedRef = useRef(false);
     const toSaveSnapshot = (state: typeof saveState, collaboration: ReturnType<typeof buildCollaborationForSave>): Parameters<typeof saveProjectToFolder>[1] => {
         const { shotPrompts: shots, ...rest } = state;
         return { ...rest, collaboration, projectHub: { shotPrompts: shots, lastShotNumber: highestShotNumberRef.current } };
@@ -4030,7 +4109,6 @@ function App() {
             setProjectName(savedName);
             lastSavedStateRef.current = { ...stateAtStart, projectPath: folderPath, projectName: savedName, collaboration: collaborationForSave };
             setLastAutoSavedAt(null);
-            suppressAutosaveRef.current = true;
             setProjectCollaboration(collaborationForSave);
             setProjectSyncStatus(prev => ({
                 ...prev,
@@ -4039,8 +4117,7 @@ function App() {
             }));
             refreshProjectFileMtime(folderPath);
             if (!opts?.asNew && projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
-                await pushProjectToCloud(folderPath);
-                if (session !== projectSessionRef.current) return { folderPath, savedAt, name: savedName };
+                pushProjectToCloud(folderPath);
             }
             upsertRecentProject({
                 path: folderPath,
@@ -4152,6 +4229,8 @@ function App() {
         // Another save is running or queued: it re-requests an autosave if state changed meanwhile.
         if (saveRunnerRef.current.isBusy()) return;
         if (projectSyncStatus.state === 'incoming') return;
+        // Saved by hand since this was scheduled: another save would only upload the same again.
+        if (!resaveWantedRef.current && !changedSinceSave()) return;
         const now = Date.now();
         const sinceLast = now - lastAutoSaveRef.current;
         if (sinceLast < autosaveSettings.minIntervalMs) {
@@ -4165,6 +4244,7 @@ function App() {
         await saveRunnerRef.current.run(async () => {
             if (session !== projectSessionRef.current) return; // the project was closed or replaced
             setIsAutoSaving(true);
+            resaveWantedRef.current = false;
             try {
                 const collaborationForSave = buildCollaborationForSave();
                 const stateAtStart = latestSaveStateRef.current;
@@ -4182,7 +4262,6 @@ function App() {
                 setLastAutoSavedAt(savedAt);
                 setPendingTakeCount(pendingTakes.length);
                 setRetryTakeCount(takesToRetry(pendingTakes));
-                suppressAutosaveRef.current = true;
                 setProjectCollaboration(collaborationForSave);
                 setProjectSyncStatus(prev => ({
                     ...prev,
@@ -4191,8 +4270,7 @@ function App() {
                 }));
                 refreshProjectFileMtime(projectPath);
                 if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
-                    await pushProjectToCloud(projectPath);
-                    if (session !== projectSessionRef.current) return;
+                    pushProjectToCloud(projectPath);
                 }
                 localStorage.setItem(
                     AUTOSAVE_META_KEY,
@@ -4286,6 +4364,7 @@ function App() {
     useEffect(() => {
         if (resaveRequest <= handledResaveRef.current || isProjectSaving || isAutoSaving) return;
         handledResaveRef.current = resaveRequest;
+        resaveWantedRef.current = true;
         scheduleAutoSave();
     }, [resaveRequest, isProjectSaving, isAutoSaving, scheduleAutoSave]);
 
@@ -4307,16 +4386,15 @@ function App() {
     }, [retryTakeCount, lastSavedAt, lastAutoSavedAt, projectPath, autosaveSettings.enabled]);
 
     useEffect(() => {
-        if (suppressAutosaveRef.current) {
-            suppressAutosaveRef.current = false;
-            return;
+        if (openedAsSavedRef.current) {
+            openedAsSavedRef.current = false;
+            lastSavedStateRef.current = currentSaveState();
         }
         if (isHydratingRef.current) return;
         if (!projectPath) return;
         // This also runs when a save or an upload ends and when the cloud status changes. Without a
         // change since the last save, saving again would upload the project every few seconds.
-        const saved = lastSavedStateRef.current;
-        if (saved && !changedSinceSnapshot(saved, { ...latestSaveStateRef.current, projectPath, projectName, collaboration: projectCollaboration }).length) return;
+        if (!changedSinceSave()) return;
         scheduleAutoSave();
     }, [
         projectPath,
@@ -4383,6 +4461,8 @@ function App() {
         const poll = async () => {
             if (!isActive) return;
             if (syncStatusRef.current.state === 'incoming') return;
+            // A push or a pull shows its own progress, and changes both files itself.
+            if (cloudQueueRef.current.isBusy()) return;
             const timestamp = new Date().toISOString();
             try {
                 setProjectSyncStatus(prev => ({ ...prev, state: 'checking', lastCheckedAt: timestamp }));
@@ -9584,7 +9664,7 @@ function App() {
                         onReloadProject={handleReloadProject}
                         onPushToCloud={() => {
                             if (projectPath && typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Upload this project to:')) {
-                                void pushProjectToCloud(projectPath, { byHand: true });
+                                pushProjectToCloud(projectPath, { byHand: true });
                             }
                         }}
                         onPullFromCloud={() => {
@@ -10330,7 +10410,25 @@ function App() {
                 />
             )}
 
-            {openedCloudLink ? (
+            {sameNameQuestion ? (
+                <OpenedProjectDialog
+                    title={`${sameNameQuestion.provider} already has a project named “${showable(sameNameQuestion.projectName)}”`}
+                    items={[`Last changed there: ${formatCloudDate(sameNameQuestion.copy.modifiedAt)}`]}
+                    safe={{ label: `Upload as “${showable(sameNameQuestion.copy.freeName)}”`, onClick: () => sameNameQuestion.resolve('new') }}
+                    accept={{ label: 'Replace the one in the cloud', onClick: () => sameNameQuestion.resolve('replace') }}
+                    later={{
+                        label: "Don't upload",
+                        onClick: () => {
+                            setProjectSync((prev) => ({ ...prev, autoSync: false }));
+                            if (projectPath) cloudQueueRef.current.drop(pushKey(projectPath));
+                            sameNameQuestion.resolve(null);
+                        },
+                    }}
+                >
+                    This project has not been uploaded from here before. Replace that copy only if it is this same project.
+                    To bring the cloud copy here instead, choose “Don't upload” (it turns auto-sync off) and then Pull.
+                </OpenedProjectDialog>
+            ) : openedCloudLink ? (
                 <OpenedProjectDialog
                     title="Keep uploading this project to the cloud?"
                     items={describeCloudLink(openedCloudLink.sync, openedCloudLink.name)}
