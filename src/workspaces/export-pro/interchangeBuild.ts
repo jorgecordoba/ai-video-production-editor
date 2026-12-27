@@ -8,7 +8,7 @@ import { sequenceFromTimeline, type TimelineSequenceInput } from '../../utils/se
 import { clipFileUrl, desktopSequenceSources } from '../../utils/sequenceSources';
 import type { ExportColorProfile, ExportContainer, ExportVideoCodec } from '../../utils/exportSettings';
 import { buildFcpxml } from '../../utils/fcpxmlExport';
-import { buildOpenTimelineIOFromTimeline } from '../../utils/openTimelineIOExport';
+import { buildOpenTimelineIO } from '../../utils/openTimelineIOExport';
 import { buildOpenColorIOManifest, type OpenColorIOConfigId } from '../../utils/openColorIO';
 import { buildVfxHandoffManifest } from '../../utils/vfxHandoffManifest';
 import { buildNatronPythonScriptFromVfxHandoffManifest, buildNukeScriptFromVfxHandoffManifest } from '../../utils/vfxScriptExport';
@@ -44,8 +44,6 @@ export async function buildInterchangeFile(
   const timeline = { projectName, fps: video.fps, width: video.width, height: video.height, mediaItems: media, timelineClips: clips, timelineTracks: tracks };
   const vfx = () => buildVfxHandoffManifest({ ...base, handleFrames: settings.interchange.vfxHandleFrames, mediaItems: media, timelineClips: clips, timelineTracks: tracks });
   switch (format) {
-    case 'otio':
-      return { format, fileName, mimeType: 'application/vnd.opentimelineio+json', text: buildOpenTimelineIOFromTimeline(timeline), note: 'OpenTimelineIO for editorial and VFX handoff.' };
     case 'nuke':
       return { format, fileName, mimeType: 'text/plain', text: buildNukeScriptFromVfxHandoffManifest(vfx()), note: 'Nuke script with Read nodes, handles and OCIO notes.' };
     case 'natron':
@@ -54,6 +52,7 @@ export async function buildInterchangeFile(
       return { format, fileName, mimeType: 'application/json', text: vfx(), note: 'VFX handoff manifest (Resolve, Nuke, Natron, OpenRV, Blender).' };
     case 'ocio-manifest':
       return { format, fileName, mimeType: 'application/json', text: buildOpenColorIOManifest(base), note: 'OCIO / ACES colour manifest.' };
+    case 'otio':
     case 'fcpxml':
     default: {
       const host = hostFolderFor(settings.interchange, project.projectPath).trim();
@@ -63,6 +62,10 @@ export async function buildInterchangeFile(
       const sequence = await sequenceFromTimeline({ ...timeline, projectName: settings.filename || projectName, markers: project.markers }, { ...sources, look });
       const outside = host && [...sequence.video, ...sequence.audio].some((track) => track.clips.some((clip) => !clip.path));
       const notes = [...sequence.notes, ...(host ? [`Its files point to ${host}.`] : []), ...(outside ? ['Files outside the project folder keep the path of this computer.'] : [])];
+      if (format === 'otio') {
+        const loud = [...sequence.video, ...sequence.audio].some((track) => track.clips.some((clip) => clip.volume !== 1));
+        return { format, fileName, mimeType: 'application/vnd.opentimelineio+json', text: buildOpenTimelineIO(sequence, fileUrl), note: ['OpenTimelineIO for DaVinci Resolve 18.5 and later, and other editors.', ...notes, ...(loud ? ['The format has no volumes: set them there.'] : [])].join(' ') };
+      }
       return { format, fileName, mimeType: 'application/xml', text: buildFcpxml(sequence, fileUrl), note: ['FCPXML 1.10 for DaVinci Resolve and Final Cut Pro.', ...notes].join(' ') };
     }
   }

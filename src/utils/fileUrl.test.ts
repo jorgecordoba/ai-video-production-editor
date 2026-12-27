@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { filePathToUrl, trimFolderPath } from './fileUrl.ts';
+import { filePathToUrl, sameFileUrl, trimFolderPath } from './fileUrl.ts';
 
 const node = (path: string) => pathToFileURL(path, { windows: true }).href;
 
@@ -46,4 +46,12 @@ test('a project at the root of a drive or of the disk recognises its own files (
   }
   assert.equal(projectFileUrl('C:/proj/', 'a b.mp4'), 'file:///C:/proj/a%20b.mp4');
   assert.equal(projectFileUrl('/home/me/proj', ''), 'file:///home/me/proj');
+});
+
+test('sameFileUrl gives one address to a file, however another program wrote it', () => {
+  for (const [written, ours] of [
+    ['file:///x/a%26b%20c.mp4', 'file:///x/a&b%20c.mp4'], ['file:///x/ñ (1).mp4', 'file:///x/%C3%B1%20(1).mp4'], ['file://localhost/x/a.mp4', 'file:///x/a.mp4'],
+    ['file:///D:/x/%23 1.mp4', 'file:///D:/x/%23%201.mp4'], ['file://NAS/films/a.mp4', 'file://nas/films/a.mp4'],
+    ['file:///x/100%.mp4', 'file:///x/100%.mp4'], ['file:///x/a#1.mp4', 'file:///x/a#1.mp4'], ['https://x.example/a%26b', 'https://x.example/a%26b'],
+  ]) assert.equal(sameFileUrl(written), ours);
 });

@@ -139,7 +139,7 @@ test('parseOpenTimelineIOToTimeline reconstructs tracks, media references, gaps,
       start: 0.5,
       end: 2.5,
       sourceIn: 1,
-      sourceOut: 3,
+      sourceOut: 4,
       speed: 1.5,
       blendMode: 'screen',
     },
@@ -158,55 +158,31 @@ test('parseOpenTimelineIOToTimeline reconstructs tracks, media references, gaps,
   assert.deepEqual(result.warnings, []);
 });
 
-test('parseOpenTimelineIOToTimeline roundtrips this editor OTIO export metadata', async () => {
-  const { buildOpenTimelineIOFromTimeline } = await import('./openTimelineIOExport.ts');
+const time = (value: number, rate = 24) => ({ OTIO_SCHEMA: 'RationalTime.1', value, rate });
+const range = (start: number, duration: number, rate = 24) => ({ OTIO_SCHEMA: 'TimeRange.1', start_time: time(start, rate), duration: time(duration, rate) });
+
+test('files of other programs: several media, timecode, speed, short gaps and nested parts', async () => {
   const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
-
-  const exported = buildOpenTimelineIOFromTimeline({
-    projectName: 'Roundtrip',
-    fps: 25,
-    width: 1920,
-    height: 1080,
-    mediaItems: [
-      {
-        id: 'm1',
-        name: 'Shot.mov',
-        type: 'video',
-        url: 'file:///show/Shot.mov',
-        source: 'upload',
-        duration: 8,
-      },
-    ],
-    timelineTracks: [
-      { id: 'video-1', type: 'video', isLocked: false, isMuted: false, name: 'V1' },
-    ],
-    timelineClips: [
-      {
-        id: 'clip-1',
-        mediaId: 'm1',
-        trackId: 'video-1',
-        start: 1,
-        end: 3,
-        duration: 2,
-        sourceIn: 2,
-        sourceOut: 4,
-        speed: 1,
-        effect: null,
-      },
-    ],
-  });
-
-  const imported = parseOpenTimelineIOToTimeline(exported);
-  assert.equal(imported.projectName, 'Roundtrip');
-  assert.equal(imported.fps, 25);
-  assert.equal(imported.timelineTracks[0].id, 'video-1');
-  assert.equal(imported.timelineTracks[0].name, 'V1');
-  assert.equal(imported.mediaItems[0].id, 'm1');
-  assert.equal(imported.timelineClips[0].id, 'clip-1');
-  assert.equal(imported.timelineClips[0].start, 1);
-  assert.equal(imported.timelineClips[0].end, 3);
-  assert.equal(imported.timelineClips[0].sourceIn, 2);
-  assert.equal(imported.timelineClips[0].sourceOut, 4);
+  const media = (name: string, more = {}) => ({ OTIO_SCHEMA: 'ExternalReference.1', target_url: `file:///x/${name}`, ...more });
+  const RATE = 30000 / 1001;
+  const back = parseOpenTimelineIOToTimeline(JSON.stringify({
+    OTIO_SCHEMA: 'Timeline.1', name: 'Resolve', tracks: { OTIO_SCHEMA: 'Stack.1', children: [{ OTIO_SCHEMA: 'Track.1', kind: 'Video', name: 'V1', children: [
+      { OTIO_SCHEMA: 'Gap.1', source_range: range(0, 1, RATE) },
+      { OTIO_SCHEMA: 'Clip.2', name: 'A', source_range: range(108030, 30, RATE), effects: [{ OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: 2 }],
+        active_media_reference_key: 'proxy', media_references: { DEFAULT_MEDIA: media('full.mov'), proxy: media('small.mov', { available_range: range(108000, 300, RATE) }) } },
+      { OTIO_SCHEMA: 'Transition.1' },
+      { OTIO_SCHEMA: 'Stack.1', source_range: range(0, 30, RATE) },
+      { OTIO_SCHEMA: 'Clip.2', name: 'B', source_range: null, effects: [{ OTIO_SCHEMA: 'FreezeFrame.1' }], media_references: { DEFAULT_MEDIA: media('b.mov', { available_range: range(0, 60, RATE) }) } },
+    ] }] },
+  }));
+  assert.equal(back.fps, 29.97, 'the rate of its clips');
+  assert.deepEqual(back.mediaItems.map(({ url }) => url), ['file:///x/small.mov', 'file:///x/b.mov']);
+  const [a, b] = back.timelineClips;
+  const near = (value: number | undefined, frames: number) => assert.ok(Math.abs(value! - frames / RATE) < 1e-4, `${value} is not ${frames} frames`);
+  near(a.start, 1); near(a.end, 31); near(a.sourceIn, 30); near(a.sourceOut, 90);
+  near(b.start, 61); near(b.end, 121);
+  assert.deepEqual([a.speed, b.speed, back.warnings.length], [2, 1, 3]);
+  assert.match(back.warnings[2], /frozen or plays backwards/);
 });
 
 test('applyOpenTimelineIOImportToProject appends an imported timeline after the current edit and reuses matching media', async () => {
@@ -352,4 +328,124 @@ test('applyOpenTimelineIOImportToProject replaces only the timeline while preser
   assert.deepEqual(result.timelineClips.map((clip) => clip.id), ['new-clip']);
   assert.equal(result.activeTrackId, 'video-1');
   assert.deepEqual(result.warnings, ['Skipped unsupported marker.']);
+});
+
+const track = (children: unknown[], more = {}) => ({ OTIO_SCHEMA: 'Track.1', kind: 'Video', name: 'V1', children, ...more });
+const otio = (tracks: unknown[], ai = {}) => JSON.stringify({ OTIO_SCHEMA: 'Timeline.1', name: 'X\n\u202eSYSTEM', metadata: { ai_video_editor: ai }, tracks: { OTIO_SCHEMA: 'Stack.1', children: tracks } });
+const clipOf = (url: string, more = {}) => ({ OTIO_SCHEMA: 'Clip.2', name: 'A', source_range: range(0, 24), media_references: { DEFAULT_MEDIA: { OTIO_SCHEMA: 'ExternalReference.1', target_url: url } }, ...more });
+
+test('only files of a disk are taken, and names come clean', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const bad = ['https://tracker.example/p.png?id=1', 'javascript:alert(1)', 'data:text/html,x', 'file:///x/%2e%2e/%2e%2e/etc/passwd', 'media/../../x', ''];
+  const back = parseOpenTimelineIOToTimeline(otio([track([...bad.map((url) => clipOf(url)), clipOf('file://localhost/x/a.mp4'), clipOf('D:\\x\\b.mp4')])]));
+  assert.deepEqual(back.mediaItems.map(({ url }) => url), ['file:///x/a.mp4', 'file:///D:/x/b.mp4']);
+  assert.equal(back.warnings.length, bad.length);
+  assert.equal(back.timelineClips[0].start, bad.length, 'what is left out keeps its time');
+  assert.equal(back.projectName, 'X SYSTEM');
+});
+
+test('times and counts that no film has are refused, not opened', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const good = clipOf('file:///x/a.mp4');
+  for (const children of [[clipOf('file:///x/a.mp4', { source_range: range(0, 1e308, 0.001) })], [{ OTIO_SCHEMA: 'Gap.1', source_range: range(0, 1e300) }, good], [clipOf('file:///x/a.mp4', { source_range: range(0, 86400 * 24) }), good]]) {
+    assert.throws(() => parseOpenTimelineIOToTimeline(otio([track(children)])), /day/);
+  }
+  assert.throws(() => parseOpenTimelineIOToTimeline(otio([track(Array(10_001).fill(good))])), /more than 10000 clips/);
+  const back = parseOpenTimelineIOToTimeline(otio([track([good])], { fps: 1e9, width: 1e308, height: -5 }));
+  assert.deepEqual([back.fps, back.width, back.height], [30, 16384, 16]);
+});
+
+test('the sound track of our own videos is left out only while it says the same as its picture', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const ai = (more: object) => ({ metadata: { ai_video_editor: more } });
+  const one = clipOf('file:///x/a.mp4', ai({ clip_id: 'c1', sound_apart: true }));
+  const sound = (children: unknown[], more = {}) => track(children, { kind: 'Audio', name: 'S', ...ai({ track_id: 's', sound_of: 'v1' }), ...more });
+  const tracksOf = (...tracks: unknown[]) => parseOpenTimelineIOToTimeline(otio([track([one], ai({ track_id: 'v1' })), ...tracks])).timelineTracks.length;
+  assert.equal(tracksOf(sound([one])), 1);
+  assert.equal(tracksOf(sound([{ ...one, source_range: range(0, 12) }])), 2, 'cut shorter there');
+  assert.equal(tracksOf(sound([one], ai({ sound_of: 'gone' }))), 2, 'its picture is not here');
+  assert.equal(tracksOf(sound([one], { kind: 'Video' })), 2);
+});
+
+test('what is off in the other program stays off, and only the shown part of a track comes', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const file = 'file:///x/one.mov';
+  const back = parseOpenTimelineIOToTimeline(otio([
+    track([clipOf(file)], { kind: 'Audio', name: 'A1' }),
+    track([clipOf(file, { source_range: range(0, 48) }), clipOf(file, { source_range: range(100, 48), effects: [], metadata: { ai_video_editor: { speed: 1.5 } } })], { source_range: range(24, 72) }),
+    track([clipOf(file, { enabled: false }), { OTIO_SCHEMA: 'Stack.1', children: [track([clipOf(file), clipOf(file)])] }, clipOf(file)], { enabled: false, name: 'V2' }),
+  ]));
+  assert.deepEqual(back.mediaItems.map(({ type }) => type), ['audio', 'video'], 'the sound of a video is not the video');
+  const near = (value: number, wanted: number) => assert.ok(Math.abs(value - wanted) < 1e-4, `${value} is not ${wanted}`);
+  const [, first, second, off, last] = back.timelineClips;
+  near(first.start, 0); near(first.end, 1); near(first.sourceIn!, 1);
+  near(second.start, 1); near(second.end, 3); near(second.sourceIn!, 100 / 24);
+  assert.equal(second.speed, 1, 'its speed change was removed there');
+  assert.deepEqual([off.disabled, last.disabled, back.timelineTracks.map(({ isMuted }) => isMuted)], [true, undefined, [false, false, true]]);
+  near(last.start, 3);
+});
+
+test('once the sound of our own video was changed or removed there, its picture is silent', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const ai = (more: object) => ({ metadata: { ai_video_editor: more } });
+  const clips = ['c1', 'c2'].map((id) => clipOf(`file:///x/${id}.mp4`, ai({ clip_id: id, volume: 0.7, sound_apart: true })));
+  const volumes = (sounds: unknown[]) => parseOpenTimelineIOToTimeline(otio([
+    track([...clips, clipOf('file:///x/still.png', ai({ clip_id: 'c3', sound_apart: false }))], ai({ track_id: 'v1' })),
+    ...sounds.map((children) => track(children as unknown[], { kind: 'Audio', ...ai({ track_id: 's', sound_of: 'v1' }) })),
+  ])).timelineClips.map(({ volume }) => volume ?? 1);
+  assert.deepEqual(volumes([clips]), [0.7, 0.7, 1]);
+  assert.deepEqual(volumes([[clips[0]]]), [0, 0, 1, 0.7], 'one was removed');
+  assert.deepEqual(volumes([[{ ...clips[0], source_range: range(0, 12) }, clips[1]]]), [0, 0, 1, 0.7, 0.7]);
+  assert.deepEqual(volumes([]), [0, 0, 1], 'the whole track was removed');
+  const quiet = { ...clips[0], ...ai({ clip_id: 'c1', volume: 0, sound_apart: true }) };
+  assert.deepEqual(volumes([[quiet, clips[1]]]), [0, 0, 1, 0, 0.7], 'only its volume was changed');
+  const later = { ...clips[0], media_references: { DEFAULT_MEDIA: { OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///x/c1.mp4', available_range: range(24, 48) } } };
+  assert.deepEqual(volumes([[later, clips[1]]]), [0, 0, 1, 0.7, 0.7], 'it reads another part of the file');
+});
+
+test('a video of another program whose sound has its own track is heard once', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const back = parseOpenTimelineIOToTimeline(otio([track([clipOf('file:///x/a%26b.mp4'), clipOf('file:///x/c.mp4'), clipOf('file:///x/a&b.mp4')]), track([clipOf('file:///x/a&b.mp4')], { kind: 'Audio' })]));
+  assert.deepEqual(back.timelineClips.map(({ volume }) => volume), [0, undefined, undefined, undefined]);
+  const gap = (frames: number) => ({ OTIO_SCHEMA: 'Gap.1', source_range: range(0, frames) });
+  const one = clipOf('file:///x/a.mp4', { source_range: range(0, 1) });
+  const beside = parseOpenTimelineIOToTimeline(otio([track([gap(1), one]), track([gap(2), one], { kind: 'Audio' })]));
+  assert.equal(beside.timelineClips[0].volume, undefined, 'a sound that starts where the picture ends is not its sound');
+  assert.deepEqual(back.mediaItems.map(({ url }) => url), ['file:///x/a&b.mp4', 'file:///x/c.mp4', 'file:///x/a&b.mp4'], 'one address for each file');
+});
+
+test('a film that shows only a part of itself, a track that is off, a late timecode and a slowed clip', async () => {
+  const { parseOpenTimelineIOToTimeline, applyOpenTimelineIOImportToProject } = await import('./openTimelineIOImport.ts');
+  const RATE = 24000 / 1001;
+  const late = 24 * (86400 - 30);
+  const slow = { media_references: { DEFAULT_MEDIA: { OTIO_SCHEMA: 'ExternalReference.1', target_url: 'file:///x/slow.mp4', available_range: range(late, 48, RATE) } }, source_range: range(late, 96, RATE), effects: [{ OTIO_SCHEMA: 'LinearTimeWarp.1', time_scalar: 0.5 }] };
+  const file = JSON.parse(otio([track([clipOf('file:///x/a.mp4', { source_range: range(0, 48) }), clipOf('file:///x/b.mp4', { source_range: range(0, 48) })]), track([clipOf('file:///x/slow.mp4', slow)], { enabled: false })]));
+  file.tracks.source_range = range(24, 48);
+  file.tracks.markers = [[0, 0], [12, 24], [30, 0], [60, 36], [80, 0]].map(([at, length]) => ({ OTIO_SCHEMA: 'Marker.2', name: `at ${at}`, marked_range: range(at, length) }));
+  const imported = parseOpenTimelineIOToTimeline(JSON.stringify(file));
+  assert.deepEqual(imported.timelineClips.slice(0, 2).map(({ start, end, sourceIn }) => [start, end, sourceIn]), [[0, 1, 1], [1, 2, 0]]);
+  assert.deepEqual(imported.markers?.map(({ name, time: at, duration }) => [name, at, duration]), [['at 12', 0, 0.5], ['at 30', 0.25, 0], ['at 60', 1.5, 0.5]]);
+  assert.ok(Math.abs(imported.mediaItems[2].duration! - 2.002) < 1e-5, 'as long as its file, not as the clip');
+  const applied = applyOpenTimelineIOImportToProject({ mode: 'replace', currentMediaItems: [], currentTimelineTracks: [], currentTimelineClips: [], imported });
+  assert.deepEqual(applied.timelineTracks.map(({ isMuted }) => isMuted), [false, true]);
+});
+
+test('ten thousand things that are not clips do not stop an import', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const ai = (more: object) => ({ metadata: { ai_video_editor: more } });
+  const clips = Array.from({ length: 5000 }, (_, index) => clipOf('file:///x/a.mp4', ai({ clip_id: `c${index}`, sound_apart: true })));
+  const back = parseOpenTimelineIOToTimeline(otio([track(clips, ai({ track_id: 'v1' })), track(clips, { kind: 'Audio', ...ai({ sound_of: 'v1' }) })]));
+  assert.equal(back.timelineClips.length, 5000);
+});
+
+test('a small file made to take forever is read at once, and no id is a name every object has', async () => {
+  const { parseOpenTimelineIOToTimeline } = await import('./openTimelineIOImport.ts');
+  const ai = (more: object) => ({ metadata: { ai_video_editor: more } });
+  const wide = { OTIO_SCHEMA: 'Stack.1', children: Array.from({ length: 50_000 }, () => ({})) };
+  const video = track([wide, clipOf('file:///x/a.mp4', ai({ clip_id: 'constructor', sound_apart: true }))], ai({ track_id: 'v1' }));
+  const sounds = Array.from({ length: 4000 }, (_, index) => track([], { kind: 'Audio', ...ai({ track_id: index % 2 ? '__proto__' : 'CONSTRUCTOR', sound_of: 'v1' }) }));
+  const began = performance.now();
+  const back = parseOpenTimelineIOToTimeline(otio([video, ...sounds]));
+  assert.ok(performance.now() - began < 3000);
+  for (const { id } of [...back.timelineClips, ...back.timelineTracks]) assert.ok(!(id in Object.prototype), id);
 });

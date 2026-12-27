@@ -116,8 +116,8 @@ type Draft = Omit<SequenceClip, 'path' | 'url' | 'mediaDuration' | 'duration' | 
 };
 
 /** A project file can hold any number: nothing here is longer than a day or has more clips than an editor takes. */
-const LONGEST = 24 * 3600;
-const MOST_CLIPS = 10_000;
+export const LONGEST = 24 * 3600;
+export const MOST_CLIPS = 10_000;
 const LOOKS_AT_ONCE = 4;
 
 const size = (value: number, standard: number) => {
@@ -128,12 +128,13 @@ const size = (value: number, standard: number) => {
 // eslint-disable-next-line no-control-regex
 const HIDDEN = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\ufffe\uffff\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
 const plain = (text: unknown) => (typeof text === 'string' || typeof text === 'number' ? String(text) : '').replace(HIDDEN, '');
-const label = (text: unknown, most = 96) => [...plain(text).replace(/\s+/g, ' ').trim()].slice(0, most).join('');
+/** A name in one line, without what is hidden in it. */
+export const label = (text: unknown, most = 96) => [...plain(text).replace(/\s+/g, ' ').trim()].slice(0, most).join('');
 const readable = (url: string) => { try { return label(decodeURI(url), 300); } catch { return label(url, 300); } };
 const isInside = (path: string | null): path is string => Boolean(path) && plain(path) === path && !/^[\\/]|^[a-z]:|\0/i.test(path!) && !path!.split(/[\\/]/).includes('..');
 
 /** A whole path on a disk. One that climbs or hides its slashes is not a file somebody chose. */
-const isPlainFile = (url: string) => plain(url) === url && /^file:\/\/(?:\/(?!\/)|[^/])/i.test(url) && !/%00|%5c|%2f|[\u0000-\u001f]/i.test(url) && !url.replace(/%2e/gi, '.').split(/[\\/?#]/).includes('..');
+export const isPlainFile = (url: string) => plain(url) === url && /^file:\/\/(?:\/(?!\/)|[^/])/i.test(url) && !/%00|%5c|%2f|[\u0000-\u001f]/i.test(url) && !url.replace(/%2e/gi, '.').split(/[\\/?#]/).includes('..');
 
 /** Which file a clip is: the one of the project, or else the first given one on the disk. */
 const locate = (draft: Draft, sources: SequenceSources): { path: string | null; url: string } | null => {

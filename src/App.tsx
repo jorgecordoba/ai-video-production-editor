@@ -4947,6 +4947,7 @@ function App() {
     };
 
     const handleImportTimelineOtio = async (file: File, mode: OpenTimelineIOImportMode = 'replace') => {
+        if (file.size > 50 * 1024 * 1024) throw new Error('This file is too large to be a timeline.');
         const imported = parseOpenTimelineIOToTimeline(await file.text());
         if (mode === 'replace' && timelineClips.length > 0) {
             const shouldReplace = window.confirm(`Replace the current timeline with "${imported.projectName}" from ${file.name}? Media already in the bin will be reused by URL.`);
@@ -4963,9 +4964,13 @@ function App() {
             imported,
         });
 
+        // A file made elsewhere can name any file of this computer: a save copies none of them until the user says so (#78).
+        keepOutsideFiles(applied.mediaItems, mediaItems);
+        askAboutOutsideFiles(filesLeftOutside().filter((url) => applied.mediaItems.some((item) => item.url === url)));
         setMediaItems(applied.mediaItems);
         setTimelineTracks(applied.timelineTracks.length > 0 ? applied.timelineTracks : INITIAL_TRACKS);
         setTimelineClips(applied.timelineClips);
+        if (mode === 'replace' || applied.markers.length) setSequenceMarkers((prev) => normalizeMarkers([...(mode === 'replace' ? [] : prev), ...applied.markers]));
         setSelectedClipId(null);
         setActiveTrackId(applied.activeTrackId || INITIAL_TRACKS[0]?.id || null);
         setPlayheadPosition(0);

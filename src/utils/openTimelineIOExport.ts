@@ -1,279 +1,86 @@
-import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
+/**
+ * OpenTimelineIO of a sequence (#100), as version 0.15 and later of the official library write it: `Clip.2` with
+ * `media_references`. DaVinci Resolve reads it since 18.5.
+ */
+import { timecodeStart } from './fcpxmlExport.ts';
+import { sequenceRate, type Sequence, type SequenceClip, type SequenceMarker, type SequenceTrack } from './sequence.ts';
 
-type OtioRationalTime = {
-  OTIO_SCHEMA: 'RationalTime.1';
-  value: number;
-  rate: number;
-};
+type FileUrl = (clip: Pick<SequenceClip, 'path' | 'url'>) => string;
 
-type OtioTimeRange = {
-  OTIO_SCHEMA: 'TimeRange.1';
-  start_time: OtioRationalTime;
-  duration: OtioRationalTime;
-};
+const KEY = 'DEFAULT_MEDIA';
+/** Whether the sound of a clip is written on a track of its own. */
+const isHeard = (clip: SequenceClip) => clip.kind === 'video' && clip.file.hasAudio !== false && clip.volume > 0;
+/** The colours the format names; ours on the left. */
+const MARKER_COLORS = new Map(Object.entries({ green: 'GREEN', red: 'RED', violet: 'PURPLE', orange: 'ORANGE', yellow: 'YELLOW', white: 'WHITE', blue: 'BLUE', cyan: 'CYAN' }));
 
-type OtioExternalReference = {
-  OTIO_SCHEMA: 'ExternalReference.1';
-  target_url: string;
-  available_range: OtioTimeRange;
-  metadata: Record<string, unknown>;
-};
+export const buildOpenTimelineIO = (sequence: Sequence, fileUrl: FileUrl): string => {
+  const rate = sequence.rate.num / sequence.rate.den;
+  const time = (frames: number) => ({ OTIO_SCHEMA: 'RationalTime.1', value: frames, rate });
+  const range = (start: number, duration: number) => ({ OTIO_SCHEMA: 'TimeRange.1', start_time: time(start), duration: time(duration) });
+  const item = (name: string, ours: Record<string, unknown>) => ({ name, metadata: { ai_video_editor: ours }, effects: [] as unknown[], markers: [] as unknown[], enabled: true });
 
-type OtioClip = {
-  OTIO_SCHEMA: 'Clip.2';
-  name: string;
-  media_reference: OtioExternalReference;
-  source_range: OtioTimeRange;
-  metadata: Record<string, unknown>;
-};
-
-type OtioGap = {
-  OTIO_SCHEMA: 'Gap.1';
-  name: string;
-  source_range: OtioTimeRange;
-  metadata: Record<string, unknown>;
-};
-
-type OtioTrack = {
-  OTIO_SCHEMA: 'Track.1';
-  name: string;
-  kind: 'Video' | 'Audio';
-  children: Array<OtioClip | OtioGap>;
-  metadata: Record<string, unknown>;
-};
-
-type OtioTimeline = {
-  OTIO_SCHEMA: 'Timeline.1';
-  name: string;
-  tracks: {
-    OTIO_SCHEMA: 'Stack.1';
-    name: string;
-    children: OtioTrack[];
-    metadata: Record<string, unknown>;
+  /** What there is of a file and where a clip starts in it, in the file's own frames and timecode, by which editors find it. */
+  const mediaOf = (clip: SequenceClip) => {
+    let own = sequence.rate;
+    try { if (clip.file.fps) own = sequenceRate(clip.file.fps); } catch { /* a rate no editor has: that of the sequence */ }
+    const ownRate = own.num / own.den;
+    const { n, d } = timecodeStart(clip.file.timecode, own);
+    const first = Math.round((n * own.num) / (d * own.den));
+    const inOwn = (frames: number) => { const value = (frames / rate) * ownRate; return Math.abs(value - Math.round(value)) < 1e-6 ? Math.round(value) : value; };
+    // A still has no length: it is as long as it is shown. A clip that reads the last part of a file, rounded up, is not cut.
+    const needed = Math.ceil(inOwn(clip.kind === 'image' ? clip.duration : clip.sourceIn + clip.duration * clip.speed) - (clip.speed === 1 ? 1e-6 : clip.speed));
+    const length = clip.kind === 'image' ? needed : Math.max(needed, Math.round((clip.file.duration ?? 0) * ownRate));
+    const at = (value: number) => ({ OTIO_SCHEMA: 'RationalTime.1', value, rate: ownRate });
+    return { from: at(first + inOwn(clip.sourceIn)), available: { OTIO_SCHEMA: 'TimeRange.1', start_time: at(first), duration: at(length) } };
   };
-  metadata: Record<string, unknown>;
-};
-
-export type OpenTimelineIOInput = {
-  projectName?: string;
-  fps?: number;
-  width?: number;
-  height?: number;
-  mediaItems: MediaItem[];
-  timelineClips: TimelineClip[];
-  timelineTracks?: TimelineTrack[];
-};
-
-type ExportableClip = {
-  clip: TimelineClip;
-  media: MediaItem;
-  sourceUrl: string;
-  timelineStart: number;
-  sourceStart: number;
-  duration: number;
-  availableDuration: number;
-};
-
-const normalizeFps = (fps?: number) => {
-  const numeric = Number(fps);
-  if (!Number.isFinite(numeric) || numeric <= 0) return 30;
-  return Math.round(numeric);
-};
-
-const secondsToFrames = (seconds: number, fps: number) => {
-  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
-  return Math.round(seconds * fps);
-};
-
-const rationalTime = (seconds: number, fps: number): OtioRationalTime => ({
-  OTIO_SCHEMA: 'RationalTime.1',
-  value: secondsToFrames(seconds, fps),
-  rate: fps,
-});
-
-const timeRange = (startSeconds: number, durationSeconds: number, fps: number): OtioTimeRange => ({
-  OTIO_SCHEMA: 'TimeRange.1',
-  start_time: rationalTime(startSeconds, fps),
-  duration: rationalTime(durationSeconds, fps),
-});
-
-const resolveInterchangeMediaSource = (media: MediaItem) => {
-  const candidates = [media.sourceUrl, media.url, media.originUrl]
-    .map((value) => String(value || '').trim())
-    .filter(Boolean);
-  const source = candidates.find((value) => /^(file|https?):\/\//i.test(value));
-  if (!source) {
-    throw new Error(`OTIO export needs a file:// or http(s) source for "${media.name || media.id}". Blob/data preview URLs cannot be relinked by NLEs or VFX tools.`);
-  }
-  return source;
-};
-
-const createTrackActivityResolver = (tracks?: TimelineTrack[]) => {
-  const list = Array.isArray(tracks) ? tracks : [];
-  const byId = new Map(list.map((track, index) => [track.id, { track, index }]));
-  const hasSoloVideo = list.some((track) => track.type === 'video' && track.isSolo);
-  const hasSoloAudio = list.some((track) => track.type === 'audio' && track.isSolo);
-
-  const isActive = (trackId: string, mediaType: MediaItem['type']) => {
-    const entry = byId.get(trackId);
-    if (!entry) return true;
-    if (entry.track.isMuted) return false;
-    if (mediaType === 'audio') return hasSoloAudio ? Boolean(entry.track.isSolo) : true;
-    return hasSoloVideo ? Boolean(entry.track.isSolo) : true;
-  };
-
-  const getTrack = (trackId: string) => byId.get(trackId)?.track;
-  const getTrackIndex = (trackId: string) => byId.get(trackId)?.index ?? Number.MAX_SAFE_INTEGER;
-
-  return { getTrack, getTrackIndex, isActive };
-};
-
-const getTrackKind = (track: TimelineTrack | undefined, mediaType: MediaItem['type']): 'Video' | 'Audio' => {
-  if (track?.type === 'audio' || mediaType === 'audio') return 'Audio';
-  return 'Video';
-};
-
-const buildOtioClip = (entry: ExportableClip, fps: number): OtioClip => ({
-  OTIO_SCHEMA: 'Clip.2',
-  name: entry.media.name || entry.clip.id,
-  media_reference: {
-    OTIO_SCHEMA: 'ExternalReference.1',
-    target_url: entry.sourceUrl,
-    available_range: timeRange(0, entry.availableDuration, fps),
-    metadata: {
-      ai_video_editor: {
-        media_id: entry.media.id,
-        media_type: entry.media.type,
-      },
-    },
-  },
-  source_range: timeRange(entry.sourceStart, entry.duration, fps),
-  metadata: {
-    ai_video_editor: {
-      clip_id: entry.clip.id,
-      media_id: entry.media.id,
-      track_id: entry.clip.trackId,
-      timeline_start: entry.timelineStart,
-      timeline_end: entry.timelineStart + entry.duration,
-      speed: Number(entry.clip.speed) || 1,
-      blend_mode: entry.clip.blendMode || 'normal',
-    },
-  },
-});
-
-const buildOtioGap = (duration: number, fps: number): OtioGap => ({
-  OTIO_SCHEMA: 'Gap.1',
-  name: 'Gap',
-  source_range: timeRange(0, duration, fps),
-  metadata: {},
-});
-
-export const buildOpenTimelineIOFromTimeline = ({
-  projectName = 'Timeline Export',
-  fps: rawFps = 30,
-  width = 1920,
-  height = 1080,
-  mediaItems,
-  timelineClips,
-  timelineTracks,
-}: OpenTimelineIOInput) => {
-  const fps = normalizeFps(rawFps);
-  const mediaById = new Map(mediaItems.map((item) => [item.id, item]));
-  const trackActivity = createTrackActivityResolver(timelineTracks);
-  const trackGroups = new Map<string, ExportableClip[]>();
-
-  timelineClips.forEach((clip) => {
-    const media = mediaById.get(clip.mediaId);
-    if (!media || !trackActivity.isActive(clip.trackId, media.type)) return;
-
-    const start = Number(clip.start);
-    const end = Number(clip.end);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return;
-
-    const duration = end - start;
-    const sourceStart = Math.max(0, Number(clip.sourceIn) || 0);
-    const availableDuration = Math.max(
-      duration,
-      Number(media.duration) || 0,
-      Number(clip.sourceOut) || 0,
-      Number(clip.duration) || 0,
-    );
-
-    const entries = trackGroups.get(clip.trackId) || [];
-    entries.push({
-      clip,
-      media,
-      sourceUrl: resolveInterchangeMediaSource(media),
-      timelineStart: Math.max(0, start),
-      sourceStart,
-      duration,
-      availableDuration,
+  const clipOf = (clip: SequenceClip, track: SequenceTrack) => {
+    const media = mediaOf(clip);
+    const made = item(clip.name, {
+      clip_id: clip.id, media_id: clip.mediaId, track_id: track.id, timeline_start: (clip.start * sequence.rate.den) / sequence.rate.num,
+      speed: clip.speed, volume: clip.volume, sound_apart: isHeard(clip), ...(clip.shot === undefined ? {} : { shot: clip.shot }),
     });
-    trackGroups.set(clip.trackId, entries);
-  });
-
-  const trackIds = Array.from(trackGroups.keys()).sort((a, b) => {
-    const indexDelta = trackActivity.getTrackIndex(a) - trackActivity.getTrackIndex(b);
-    return indexDelta !== 0 ? indexDelta : a.localeCompare(b);
-  });
-
-  const tracks = trackIds.map((trackId) => {
-    const entries = (trackGroups.get(trackId) || []).sort((a, b) => {
-      if (a.timelineStart !== b.timelineStart) return a.timelineStart - b.timelineStart;
-      return a.clip.id.localeCompare(b.clip.id);
-    });
-    const firstMediaType = entries[0]?.media.type || 'video';
-    const sourceTrack = trackActivity.getTrack(trackId);
-    const children: Array<OtioClip | OtioGap> = [];
-    let cursor = 0;
-
-    entries.forEach((entry) => {
-      if (entry.timelineStart > cursor) {
-        children.push(buildOtioGap(entry.timelineStart - cursor, fps));
-      }
-      children.push(buildOtioClip(entry, fps));
-      cursor = Math.max(cursor, entry.timelineStart + entry.duration);
-    });
-
-    const trackName = (sourceTrack as (TimelineTrack & { name?: string }) | undefined)?.name || trackId;
-
+    if (clip.speed !== 1) made.effects.push({ OTIO_SCHEMA: 'LinearTimeWarp.1', name: 'Speed', effect_name: 'LinearTimeWarp', time_scalar: clip.speed, metadata: {}, enabled: true });
     return {
-      OTIO_SCHEMA: 'Track.1' as const,
-      name: trackName,
-      kind: getTrackKind(sourceTrack, firstMediaType),
-      children,
-      metadata: {
-        ai_video_editor: {
-          track_id: trackId,
-          source_track_type: sourceTrack?.type || firstMediaType,
+      OTIO_SCHEMA: 'Clip.2', ...made,
+      source_range: { OTIO_SCHEMA: 'TimeRange.1', start_time: media.from, duration: time(clip.duration) },
+      media_references: {
+        [KEY]: {
+          OTIO_SCHEMA: 'ExternalReference.1', name: clip.name, target_url: fileUrl(clip),
+          available_range: media.available, available_image_bounds: null,
+          metadata: { ai_video_editor: { media_id: clip.mediaId, media_type: clip.kind, ...(clip.path ? { project_path: clip.path } : {}) } },
         },
       },
+      active_media_reference_key: KEY,
     };
+  };
+  const trackOf = (track: SequenceTrack, kind: 'Video' | 'Audio', more: Record<string, unknown> = {}) => {
+    const children: unknown[] = [];
+    let end = 0;
+    for (const clip of track.clips) {
+      if (clip.start > end) children.push({ OTIO_SCHEMA: 'Gap.1', ...item('Gap', {}), source_range: range(0, clip.start - end) });
+      children.push(clipOf(clip, track));
+      end = clip.start + clip.duration;
+    }
+    return { OTIO_SCHEMA: 'Track.1', ...item(track.name, { track_id: track.id, ...more }), kind, source_range: null, children };
+  };
+  /** A track holds either pictures or sounds here, so the sound of a video goes on a track of its own. */
+  const soundOf = (track: SequenceTrack) => {
+    const clips = track.clips.filter(isHeard);
+    return clips.length ? [trackOf({ id: `${track.id}-sound`, name: `${track.name} sound`, clips }, 'Audio', { sound_of: track.id })] : [];
+  };
+  const markerOf = (marker: SequenceMarker) => ({
+    OTIO_SCHEMA: 'Marker.2', name: marker.name, color: MARKER_COLORS.get(marker.color ?? '') ?? 'GREEN', comment: marker.comment ?? '',
+    marked_range: range(marker.frame, marker.duration ?? 0), metadata: {},
   });
 
-  if (tracks.length === 0) {
-    throw new Error('No exportable clips found for OTIO export.');
-  }
-
-  const timeline: OtioTimeline = {
+  return JSON.stringify({
     OTIO_SCHEMA: 'Timeline.1',
-    name: projectName,
+    name: sequence.name,
+    global_start_time: null,
+    metadata: { ai_video_editor: { interchange: 'OpenTimelineIO', schema_version: 2, fps: rate, width: sequence.width, height: sequence.height } },
     tracks: {
-      OTIO_SCHEMA: 'Stack.1',
-      name: 'Tracks',
-      children: tracks,
-      metadata: {},
+      OTIO_SCHEMA: 'Stack.1', ...item('tracks', {}), source_range: null, markers: sequence.markers.map(markerOf),
+      children: [...sequence.video.map((track) => trackOf(track, 'Video')), ...sequence.audio.map((track) => trackOf(track, 'Audio')), ...sequence.video.flatMap(soundOf)],
     },
-    metadata: {
-      ai_video_editor: {
-        interchange: 'OpenTimelineIO',
-        schema_version: 1,
-        fps,
-        width: Math.max(16, Math.round(Number(width) || 1920)),
-        height: Math.max(16, Math.round(Number(height) || 1080)),
-      },
-    },
-  };
-
-  return JSON.stringify(timeline);
+  });
 };

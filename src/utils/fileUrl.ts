@@ -47,3 +47,13 @@ export const isPlainDiskPath = (value: string) => /^[a-z]:[\\/]/i.test(value) ||
 
 /** A plain disk path as a file URL; URLs are returned as they are. */
 export const asFileUrl = (value: string) => (isPlainDiskPath(value) ? filePathToUrl(value) : value);
+
+/** A file URL written by another program, written as here: the same file has one address. One we cannot read stays as it is. */
+export const sameFileUrl = (url: string) => {
+  const parts = /^file:\/\/(?:localhost(?=\/))?([^/?#]*)(\/[^?#]*)$/i.exec(url);
+  if (!parts) return url;
+  try {
+    const path = decodeURIComponent(parts[2]);
+    return filePathToUrl(parts[1] ? `//${parts[1]}${path}` : path.replace(/^\/(?=[a-z]:)/i, ''));
+  } catch { return url; }
+};
