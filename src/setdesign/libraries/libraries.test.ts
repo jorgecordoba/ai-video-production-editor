@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
+import { defaultWrite } from './importer.ts';
 import { assetFolder, joinPath, safeRelativePath, toFileUrl } from './paths.ts';
 import { mapTextureFiles } from './zip.ts';
 import { gltfBounds, gltfUsesDraco } from './gltfBounds.ts';
@@ -81,4 +82,13 @@ test('registry: provider lookup and key metadata', () => {
     }
     assert.notEqual(provider.cost, 'paid');
   }
+});
+
+test('a downloaded file goes to the desktop app as base64 (#86)', async () => {
+  const written: Array<Record<string, unknown>> = [];
+  const scope = globalThis as { window?: unknown };
+  const before = scope.window;
+  scope.window = { electron: { project: { writeProjectFile: async (payload: Record<string, unknown>) => { written.push(payload); return { ok: true }; } } } };
+  try { assert.equal(await defaultWrite('/film', 'assets/3d/a.glb', new Uint8Array([0, 255, 1])), true); } finally { scope.window = before; }
+  assert.deepEqual(written, [{ folderPath: '/film', relativePath: 'assets/3d/a.glb', data: 'AP8B', encoding: 'base64' }]);
 });

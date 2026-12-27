@@ -5,6 +5,8 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { decode, parseFileUrl, realPathOf } = require('./file-access');
 
+const { realFolderOf } = require('./output-folders');
+
 const MEDIA_PATH_KEY = /^(file|image|video|audio|sketch|mask|frame|startFrame|endFrame)Path$/;
 const FOLDER_KEY = /^(folder|directory|projectFolder|outputFolder)(Path)?$/;
 /** No system takes a path this long, and working one out takes seconds. */
@@ -150,6 +152,8 @@ const OUTPUT_ARGS = {
   upscale_ai_set_output_folder: { key: 'path' },
   export_settings_set: { key: 'outputDirectory' },
   vr_spherical_metadata: { key: 'outputPath', isFile: true, readsOnly: 'inspectOnly' },
+  // A project's folder counts as opened by the user from then on, so files are saved there too (#85).
+  ...Object.fromEntries(['project_new', 'project_save', 'project_save_as', 'project_open'].map((tool) => [tool, { key: 'folderPath', isProject: true }])),
 };
 /** Every folder of it is looked up on disk, one by one. */
 const MAX_OUTPUT_PATH = 4096;
@@ -161,18 +165,6 @@ const isSameFile = async (first, second, guard) => {
     const [a, b] = await Promise.all([first, second].map((name) => fs.promises.stat(name, { bigint: true })));
     return a.dev === b.dev && a.ino === b.ino;
   } catch { return false; } // one of them does not exist, or is not read
-};
-
-/** Where a folder leads, also one that does not exist yet: through the nearest one that does. */
-const realFolderOf = async (folder) => {
-  let known = folder;
-  for (;;) {
-    const real = await realPathOf(known).catch(() => null);
-    if (real) return path.join(real, path.relative(known, folder));
-    if (await fs.promises.lstat(known).catch(() => null)) throw new Error(`${known} leads to a place that cannot be found.`);
-    if (path.dirname(known) === known) return folder;
-    known = path.dirname(known);
-  }
 };
 
 /** For a tool that chooses where files are written: its arguments with the full path, that folder, and the arguments that name files to read. */
@@ -200,21 +192,26 @@ const outputOf = async (tool, args, guard) => {
   const folder = output.isFile ? path.dirname(target) : target;
   // A private folder, or name, is not even asked about.
   guard.assertWritable(output.isFile && target !== input ? target : path.join(folder, 'any.mp4'));
-  return { args: out, reads, folder: { path: folder, real: await realFolderOf(folder), isFolder: true } };
+  return { args: out, reads, folder: { path: folder, real: await realFolderOf(folder), isFolder: true }, isProject: Boolean(output.isProject), isFile: Boolean(output.isFile) };
 };
 
 const FOLDER_NOTES = new Set(['.DS_Store', '.localized', 'desktop.ini', 'Thumbs.db']);
-/** Tools that write a project: into an empty folder, or the files already there would count as the user's choice (#80). */
-const assertNewProjectFolder = (tool, folder) => {
-  if (!['project_save', 'project_save_as', 'project_new'].includes(tool) || !folder) return;
-  if (/\.json$/i.test(folder)) throw new Error('Pass a folder, not a .json file.'); // the page would take the folder it is in
-  let names;
+/** Tools that open a project, or write one: into an empty folder, or the files already there would count as the user's choice (#80). */
+const assertProjectFolder = (tool, folder) => {
+  if (!['project_save', 'project_save_as', 'project_new', 'project_open'].includes(tool) || !folder) return;
+  if (/\.json[\\/]*$/i.test(folder)) throw new Error('Pass a folder, not a .json file.'); // the page would take the folder it is in
+  let names = null;
   try { names = fs.readdirSync(folder); } catch (error) {
-    if (error.code === 'ENOENT') return;
-    throw error;
+    if (error.code !== 'ENOENT') throw error;
   }
+  if (tool === 'project_open') {
+    // By the list of names: following a link there can contact another computer (#85).
+    if (!names?.includes('project.json')) throw new Error(`No project.json in ${folder}.`);
+    return;
+  }
+  if (!names) return;
   if (names.includes('project.json')) throw new Error(`${folder} already contains a project. Pick a new folder.`);
   if (names.some((name) => !FOLDER_NOTES.has(name))) throw new Error(`${folder} is not empty. Pick a new folder.`);
 };
 
-module.exports = { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertNewProjectFolder };
+module.exports = { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertProjectFolder };

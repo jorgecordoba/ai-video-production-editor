@@ -56,7 +56,7 @@ type ElectronProject = {
     onExportProgress?: (callback: (progress: Record<string, unknown>) => void) => void;
     removeExportProgressListener?: () => void;
     writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string }) => Promise<unknown>;
-    selectFolder?: () => Promise<string | null>;
+    selectFolder?: (options?: { isOutput?: boolean }) => Promise<string | null>;
     selectFile?: () => Promise<string | null>;
     openFolder?: (payload: { folderPath: string }) => Promise<unknown>;
 };
@@ -472,7 +472,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
 
     // ─── Pickers ────────────────────────────────────────────────────────
     const pickFolder = useCallback(async () => {
-        const folder = await electronProject()?.selectFolder?.();
+        const folder = await electronProject()?.selectFolder?.({ isOutput: true });
         if (folder) dispatch('export.settings.patch', { section: 'root', patch: { outputDirectory: folder } });
     }, [dispatch]);
     const pickFile = useCallback(async (target: 'overlay' | 'lut') => {

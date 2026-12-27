@@ -35,12 +35,26 @@ const safeUnlink = async (targetPath, fs = fsPromises) => {
   }
 };
 
+/** By the text of the links, before following any: on Windows following one can contact another computer (#82). */
+const assertLinksStay = async (rootPath, filePath) => {
+  let current = filePath;
+  for (let hops = 0; hops < 40; hops += 1) {
+    const target = await fsPromises.readlink(current).catch(() => null);
+    if (target === null) return; // not a link, or missing
+    current = path.resolve(path.dirname(current), target);
+    const folder = path.dirname(current);
+    if (folder !== path.resolve(rootPath) && folder !== await realPathOf(rootPath)) break;
+  }
+  throw new Error(`${path.basename(filePath)} is a link to a file outside the project folder.`);
+};
+
 /**
  * A file the app keeps in the project folder. In a folder from someone else it can be a link to a key: its text would
  * reach the page, or be copied into the backup (#20).
  */
 const readOwnFile = async (rootPath, name, fs = fsPromises) => {
   const filePath = path.join(rootPath, name);
+  await assertLinksStay(rootPath, filePath);
   const [folder, real] = await Promise.all([realPathOf(rootPath), realPathOf(filePath)]);
   if (path.dirname(real) !== folder) throw new Error(`${name} is a link to a file outside the project folder.`);
   // Reading a pipe never ends.

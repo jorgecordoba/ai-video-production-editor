@@ -15,10 +15,11 @@ let sessionCounter = 0;
 
 const safeName = (value) => String(value || 'fx').replace(/[^a-zA-Z0-9._-]+/g, '_').slice(0, 96) || 'fx';
 
-const bakeFolder = (folderPath, fileGuard) => {
+const bakeFolder = async (folderPath, fileGuard) => {
   if (!folderPath || typeof folderPath !== 'string') throw new Error('A project folder is required for FX bake.');
   const dir = path.join(folderPath, 'renders', 'fx');
   if (fileGuard) fileGuard.assertWritable(path.join(dir, 'bake.mov')); // before the folder is made: it may be a link, or on another computer
+  await fileGuard?.allowInside?.(folderPath, dir); // a link in the project (#85)
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 };
@@ -39,7 +40,7 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath, fileGuar
   };
   ipcMain.handle('fx:bakeDir', async (_event, { folderPath, name, extension }) => {
     try {
-      const dir = bakeFolder(folderPath, fileGuard);
+      const dir = await bakeFolder(folderPath, fileGuard);
       const outputPath = path.join(dir, `${safeName(name)}.${safeName(extension || 'mov')}`);
       return { ok: true, dir, path: outputPath, url: pathToFileURL(outputPath).href };
     } catch (error) {
@@ -54,7 +55,7 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath, fileGuar
 
   ipcMain.handle('fx:bakeImage', async (_event, { folderPath, name, bytes, ext }) => {
     try {
-      const dir = bakeFolder(folderPath, fileGuard);
+      const dir = await bakeFolder(folderPath, fileGuard);
       // Only still formats the app writes itself (PNG previews, OpenEXR renders).
       const extension = ext === 'exr' ? 'exr' : 'png';
       const outputPath = path.join(dir, `${safeName(name)}.${extension}`);
@@ -73,7 +74,7 @@ function registerFxBakeIpc(ipcMain, { getFfmpegPath, resolveSourcePath, fileGuar
       const h = Math.round(Number(height));
       const rate = Number(fps) || 24;
       if (!(w > 0 && h > 0) || w % 2 || h % 2) throw new Error(`Invalid bake size ${w}x${h} (must be even).`);
-      const dir = bakeFolder(folderPath, fileGuard);
+      const dir = await bakeFolder(folderPath, fileGuard);
       const outputPath = path.join(dir, `${safeName(name)}.mov`);
       const audioPath = audioMedia && resolveSourcePath ? resolveSourcePath(folderPath, audioMedia) : null;
 

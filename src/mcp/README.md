@@ -31,7 +31,8 @@ outside the project and the folders the user opened asks them first (`createFile
 `electron/consent.js`), so a tool does not need its own question. One that lists a folder calls `allowAgentFolder` first, and one that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
 
 A tool that writes where the agent says must be in `OUTPUT_ARGS` (`electron/agent-file-args.js`): the user is
-asked about that folder, apart from the files the agent may read.
+asked about that folder, apart from the files the agent may read. A project folder (`project_open`, `project_new`)
+and a single file (`vr_spherical_metadata`) have questions of their own: a yes to one is not a yes to another.
 
 ## Writing a module
 

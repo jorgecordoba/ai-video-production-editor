@@ -1689,6 +1689,9 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         audioCodec: options.audio.codec,
     });
     fileGuard.assertWritable(target.outputPath);
+    // Kept in the settings since another day, or a link in the project (#85).
+    if (options.outputDirectory) await fileGuard.allowOutput?.(options.outputDirectory);
+    await fileGuard.allowInside?.(options.outputDirectory || folderPath, target.directory);
     await fs.promises.mkdir(target.directory, { recursive: true });
     const isSequence = options.outputKind === 'sequence';
     // Frames of an image sequence are written over the old ones: a link among them would change the file it points to.
@@ -1839,6 +1842,7 @@ const renderTimeline = async (folderPath, project, settings, onProgress) => {
 
     const exportDir = path.dirname(outputPath);
     fileGuard.assertWritable(outputPath);
+    await fileGuard.allowInside?.(folderPath, exportDir);
     if (!fs.existsSync(exportDir)) {
         fs.mkdirSync(exportDir, { recursive: true });
     }

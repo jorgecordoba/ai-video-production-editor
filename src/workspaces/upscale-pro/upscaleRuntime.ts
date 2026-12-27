@@ -314,14 +314,14 @@ const finalizeImage = async (
 // ---------------------------------------------------------------------------
 
 type ElectronBridge = {
-  selectFolder?: () => Promise<string | null>;
-  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: string }) => Promise<{ ok: boolean }>;
+  selectFolder?: (options?: { isOutput?: boolean }) => Promise<string | null>;
+  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: string; isOutput?: boolean }) => Promise<{ ok: boolean }>;
   openFolder?: (payload: { folderPath: string }) => Promise<{ ok: boolean; error?: string | null }>;
 };
 
 export const electronBridge = (): ElectronBridge | null => {
   if (typeof window === 'undefined') return null;
-  const bridge = (window as unknown as { electron?: ElectronBridge }).electron;
+  const bridge = (window as unknown as { electron?: { project?: ElectronBridge } }).electron?.project;
   return bridge && typeof bridge === 'object' ? bridge : null;
 };
 
@@ -329,7 +329,7 @@ export const chooseOutputFolder = async (): Promise<string | null> => {
   const bridge = electronBridge();
   if (!bridge?.selectFolder) return null;
   try {
-    return await bridge.selectFolder();
+    return await bridge.selectFolder({ isOutput: true });
   } catch {
     return null;
   }
@@ -353,7 +353,7 @@ const saveToFolder = async (folder: string, fileName: string, url: string): Prom
   const response = await fetch(url);
   const blob = await response.blob();
   const base64 = await fileToBase64(new File([blob], fileName, { type: blob.type }));
-  await bridge.writeProjectFile({ folderPath: folder, relativePath: fileName, data: base64, encoding: 'base64' });
+  await bridge.writeProjectFile({ folderPath: folder, relativePath: fileName, data: base64, encoding: 'base64', isOutput: true });
   return `${folder.replace(/[\\/]+$/, '')}/${fileName}`;
 };
 

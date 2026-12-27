@@ -39,16 +39,17 @@ type Storage = { mode: 'project' | 'cache'; folder: string } | { mode: 'remote' 
 const MAX_TOTAL_BYTES = 600 * 1024 * 1024;
 
 type ElectronProject = {
-  writeProjectFile?: (p: { folderPath: string; relativePath: string; data: Uint8Array | string; encoding?: string }) => Promise<{ ok?: boolean }>;
+  writeProjectFile?: (p: { folderPath: string; relativePath: string; data: string; encoding?: 'base64' }) => Promise<{ ok?: boolean }>;
   statProjectPath?: (p: { folderPath: string; relativePath: string }) => Promise<{ exists?: boolean; size?: number }>;
 };
 const electronProject = (): ElectronProject | null =>
   (globalThis as { window?: { electron?: { project?: ElectronProject } } }).window?.electron?.project || null;
 
-const defaultWrite = async (folderPath: string, relativePath: string, data: Uint8Array) => {
+/** The desktop app takes text or base64, not bytes (#86). */
+export const defaultWrite = async (folderPath: string, relativePath: string, data: Uint8Array) => {
   const api = electronProject();
   if (!api?.writeProjectFile) return false;
-  const result = await api.writeProjectFile({ folderPath, relativePath, data });
+  const result = await api.writeProjectFile({ folderPath, relativePath, data: toBase64(data), encoding: 'base64' });
   return result?.ok !== false;
 };
 

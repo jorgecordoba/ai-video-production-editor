@@ -72,11 +72,24 @@ export const allowAssistantFiles = async (args: Record<string, unknown> | undefi
  */
 const agreedOutside = new Set<string>();
 export const allowOutsideFiles = async (urls: string[]) => {
-  const outside = [...new Set(urls)].filter((url) => !agreedOutside.has(url));
-  if (!outside.length) return;
+  const all = [...new Set(urls)].filter((url) => !agreedOutside.has(url));
+  // In parts: the main process refuses a call with too many names (#82).
+  for (let at = 0; at < all.length; at += OUTSIDE_PART) await allowOutsidePart(all.slice(at, at + OUTSIDE_PART));
+};
+const OUTSIDE_PART = 2000;
+const allowOutsidePart = async (outside: string[]): Promise<void> => {
+  let tooMany = false;
   const missing = new Set(await toolsApi()?.allowFiles?.({ outside }).catch(refused).catch((error: Error) => {
+    // One address can be read as several names.
+    tooMany = outside.length > 1 && /names too many files/.test(error.message);
+    if (tooMany) return [];
     throw new Error(`This project, or one in the Library, uses files from outside its folder. An agent can only go on when the user allows them: here, or by copying them into the project with the notice in the app. ${error.message}`);
   }));
+  if (tooMany) {
+    const half = Math.ceil(outside.length / 2);
+    await allowOutsidePart(outside.slice(0, half));
+    return allowOutsidePart(outside.slice(half));
+  }
   outside.forEach((url) => { if (!missing.has(url)) agreedOutside.add(url); });
 };
 

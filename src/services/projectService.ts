@@ -921,6 +921,9 @@ const savedTakeFiles = new Map<string, Map<string, string>>();
  */
 let outsideFiles = new Set<string>();
 let openFolderUrl = '';
+/** Files of the open project, when its folder has links that lead outside: each may be one of them (#82). Only an agent's use asks; for a save they are the project's own. */
+let maybeLinkedFiles: Set<string> | null = null;
+const libraryMaybeLinked = new Set<string>();
 /** Every project folder read in this session, as file URLs. */
 const projectFolders = new Set<string>();
 /** Addresses the user has accepted, also if a project read later names them again. */
@@ -937,6 +940,19 @@ const collectOutsideFiles = (value: unknown, folderUrl: string, found: Set<strin
     const entry = pending.pop();
     if (typeof entry === 'string') {
       if (!/^(data|blob):/i.test(entry) && !isPublicHttpsUrl(entry) && !projectRelativePath(asFileUrl(entry), folderUrl)) found.add(entry);
+    } else if (entry && typeof entry === 'object') {
+      for (const child of Object.values(entry)) pending.push(child);
+    }
+  }
+};
+
+/** Adds every file address of the folder in `value`. */
+const collectOwnFiles = (value: unknown, folderUrl: string, found: Set<string>) => {
+  const pending = [value];
+  while (pending.length) {
+    const entry = pending.pop();
+    if (typeof entry === 'string') {
+      if (!/^(data|blob):/i.test(entry) && projectRelativePath(asFileUrl(entry), folderUrl)) found.add(entry);
     } else if (entry && typeof entry === 'object') {
       for (const child of Object.values(entry)) pending.push(child);
     }
@@ -961,6 +977,7 @@ const collectMediaAddresses = (value: unknown, found: Set<string>) => {
 
 /** The same for what a collaborator sends: files this app already had stay as they were. */
 export const keepOutsideFiles = (incoming: unknown, current: unknown) => {
+  if (maybeLinkedFiles) collectOwnFiles(incoming, openFolderUrl, maybeLinkedFiles);
   const found = new Set<string>();
   collectOutsideFiles(incoming, openFolderUrl, found);
   if (!found.size) return;
@@ -978,11 +995,17 @@ export const copyOutsideFiles = (urls: string[]) => urls.forEach((url) => { outs
 /** An address a project keeps outside its folder, which the user has not accepted. */
 export const isLeftOutside = (url: string) => !acceptedFiles.has(url) && (outsideFiles.has(url) || libraryOutsideFiles.has(url));
 
+/** An agent needs the user's yes for it, if the main process finds that it leads outside. */
+export const mayLeadOutside = (url: string) => isLeftOutside(url) || Boolean(maybeLinkedFiles?.has(url)) || libraryMaybeLinked.has(url);
+
 /** Without what the browser ignores, and with its other way to write a dot. */
 const asBrowserReads = (url: string) => url.replace(/[\t\r\n]/g, '').replace(/^[\x00-\x20]+/, '').replace(/%2e/gi, '.');
 
 /** Those of the open project on this computer, however they are written: the set also has all its other texts. `withLibrary`: also those of the other projects in the Library. */
-export const filesLeftOutside = ({ withLibrary = false } = {}) => [...outsideFiles, ...(withLibrary ? libraryOutsideFiles : [])].filter((url) => isLeftOutside(url) && /^(file:|[\\/]|[a-z][:|][\\/])|(^|[\\/])\.\.[\\/]/i.test(asBrowserReads(url)));
+export const filesLeftOutside = ({ withLibrary = false } = {}) => [
+  ...[...outsideFiles, ...(withLibrary ? libraryOutsideFiles : [])].filter((url) => isLeftOutside(url) && /^(file:|[\\/]|[a-z][:|][\\/])|(^|[\\/])\.\.[\\/]/i.test(asBrowserReads(url))),
+  ...(maybeLinkedFiles || []), ...(withLibrary ? libraryMaybeLinked : []),
+];
 
 /** Before taking a Library item that a project keeps outside its folder: its name says nothing about which file it is. */
 export const confirmOutsideFile = (url: string) => {
@@ -995,6 +1018,7 @@ export const confirmOutsideFile = (url: string) => {
 /** The project was closed: what it kept outside says nothing about the next one. */
 export const forgetOutsideFiles = () => {
   outsideFiles = new Set();
+  maybeLinkedFiles = null;
   openFolderUrl = '';
   acceptedFiles.clear();
 };
@@ -2123,10 +2147,10 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project: loaded, taskJournals, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
+  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
     // Electron puts its own words before the message of the main process.
     throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
-  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; recoveredFromBackup?: boolean; recoveryReason?: string };
+  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string };
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
@@ -2421,6 +2445,8 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     // (also for the Library, which asks before importing one)
     const outside = new Set<string>();
     collectOutsideFiles(opened, projectUrl, outside);
+    const maybeLinked = hasLinksOutside ? new Set<string>() : null;
+    if (maybeLinked) collectOwnFiles(opened, projectUrl, maybeLinked);
     const add = (url: unknown) => { if (typeof url === 'string') addresses.add(url); };
     add(opened.storyBible?.posterUrl);
     opened.mediaItems.forEach((item) => add(item.url));
@@ -2435,6 +2461,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       // When the app opens it, and not before: if that fails, the open project keeps its own (#80).
       opened.adoptOutsideFiles = () => {
         outsideFiles = outside;
+        maybeLinkedFiles = maybeLinked;
         openFolderUrl = projectUrl;
         acceptedFiles.clear();
       };
@@ -2443,6 +2470,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       opened.pendingTakeCount = Math.max(0, opened.pendingTakeCount - kept.length);
     } else {
       opened.outsideFiles.forEach((url) => libraryOutsideFiles.add(url));
+      maybeLinked?.forEach((url) => libraryMaybeLinked.add(url));
     }
   }
   return opened;

@@ -10,6 +10,7 @@ import type { SceneMapState, ShotPrompt } from '../../types.ts';
 
 type Project = { setDesign: unknown; shotPrompts: ShotPrompt[]; sceneMap: SceneMapState; opened: number };
 
+let projectPath: string | null = null;
 const bind = (): Project => {
   resetSession();
   const overview = createDefaultSceneMapState();
@@ -27,7 +28,7 @@ const bind = (): Project => {
     getReferences: () => [],
     getSceneMap: () => project.sceneMap,
     setSceneMap: (next) => { project.sceneMap = next; },
-    getProjectPath: () => null,
+    getProjectPath: () => projectPath,
     getProjectName: () => 'Testszene',
     openSceneMap: () => { project.opened += 1; },
   });
@@ -174,6 +175,21 @@ test('shot list, storyboard link, scene tools and exports over MCP', async () =>
     const save = await call('scene_map_export', { format: 'json', saveToProject: true });
     assert.equal(save.ok, false, 'no project folder → clear error');
   });
+});
+
+test('an export is saved in the project folder through the desktop bridge (#86)', async () => {
+  const written: Array<Record<string, unknown>> = [];
+  const scope = globalThis as { window?: unknown };
+  projectPath = '/film';
+  try {
+    await withMcp(async (call) => {
+      const before = scope.window; // the harness has its own
+      scope.window = { electron: { project: { writeProjectFile: async (payload: Record<string, unknown>) => { written.push(payload); return { ok: true }; } } } };
+      for (const format of ['json', 'xlsx']) assert.equal(ok(await call('scene_map_export', { format, saveToProject: true })).saved, true);
+      scope.window = before;
+    });
+  } finally { projectPath = null; }
+  assert.deepEqual(written.map((entry) => [entry.folderPath, entry.encoding, typeof entry.data]), [['/film', 'utf8', 'string'], ['/film', 'base64', 'string']]);
 });
 
 test('classic overview tools and import into the camera plan', async () => {

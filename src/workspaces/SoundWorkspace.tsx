@@ -1,5 +1,5 @@
 import { allowOutsideFiles } from '../services/localAgentsService';
-import { isLeftOutside } from '../services/projectService';
+import { mayLeadOutside } from '../services/projectService';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MediaItem, RecentProject, ReferenceItem, ShotPrompt, TimelineTrack } from '../types';
 import type { SharedSequenceProps } from '../components/EditorPageShell';
@@ -135,7 +135,7 @@ const SoundWorkspace: React.FC<SoundWorkspaceProps> = (props) => {
       for (let i = 0; i < 40 && libraryRef.current.isLoading; i++) await new Promise((r) => setTimeout(r, 100));
       const assets = libraryRef.current.assets.filter((a) => a.kind === 'audio' && a.url);
       // Only known now that the other projects have been read (#80).
-      await allowOutsideFiles(assets.map((a) => a.url!).filter(isLeftOutside));
+      await allowOutsideFiles(assets.map((a) => a.url!).filter(mayLeadOutside));
       return { assets, loading: libraryRef.current.isLoading, error: libraryRef.current.error };
     },
   }), []);

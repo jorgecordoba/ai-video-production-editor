@@ -195,7 +195,7 @@ import {
     keepOutsideFiles,
     saveProjectToFolder,
     filesLeftOutside,
-    isLeftOutside,
+    mayLeadOutside,
     loadProjectFromFolder,
     writeRunwayTaskJournal,
     openProjectFolder,
@@ -8424,7 +8424,7 @@ function App() {
             await nextPaint();
         }),
         loadImage: async (url, maxSize) => {
-            if (isLeftOutside(url)) await allowAssistantFiles({ url });
+            if (mayLeadOutside(url)) await allowAssistantFiles({ url });
             return loadImageAsJpeg(url, maxSize);
         },
     }), [setReferencesWithHistory, setShotPromptsWithHistory, setMediaItemsInWholeHistory]);
@@ -8563,7 +8563,7 @@ function App() {
             executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
                 // Again after an answer: another project may have been opened while the user decided.
                 for (let asked = ''; ;) {
-                    const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(isLeftOutside) : [];
+                    const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(mayLeadOutside) : [];
                     // Items of other projects have ids with "recent-"; the screen can show any of them.
                     const withLibrary = name === 'studio_screenshot' || /library|recent-/i.test(`${name} ${JSON.stringify(args ?? {})}`);
                     // Leaving the project shows nothing of it.

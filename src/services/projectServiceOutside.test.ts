@@ -1,7 +1,7 @@
 // A project from someone else: its outside files, addresses, slow servers and cloud copy (#78).
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { confirmOutsideFile, copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, keepOutsideFiles, loadProjectFromFolder, saveProjectToFolder } from './projectService.ts';
+import { confirmOutsideFile, copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, keepOutsideFiles, loadProjectFromFolder, mayLeadOutside, saveProjectToFolder } from './projectService.ts';
 import { collectAssetPathsFromProjectJson, copyEach } from './projectAssetService.ts';
 
 /** What the app does: reads the project, and then it is the open one. */
@@ -444,4 +444,22 @@ test('before an agent works in a project, what it keeps outside is known without
   assert.equal(filesLeftOutside({ withLibrary: true }).includes('file:///home/me/other.png'), true);
   copyOutsideFiles(['file:///home/me/tax.png']);
   assert.equal(filesLeftOutside().includes('file:///home/me/tax.png'), false);
+});
+
+test('files of a folder with links that lead outside are asked about before an agent, and saved as always (#82)', async () => {
+  const api = (globalThis as any).window.electron.project;
+  saved['/work/film'] = { ...base, mediaItems: [{ ...media('x'), url: undefined, path: 'media/cover.png' }] };
+  disk.set('/work/film/media/cover.png', png);
+  const url = 'file:///work/film/media/cover.png';
+  await openProject('/work/film');
+  assert.deepEqual(filesLeftOutside(), [], 'without links nothing is asked');
+  (globalThis as any).window.electron.project = new Proxy(api, { get: (target, key) => (key === 'loadProject' ? async (payload: any) => ({ ...(await target.loadProject(payload)), hasLinksOutside: true }) : target[key]) });
+  const project = await openProject('/work/film');
+  assert.deepEqual(filesLeftOutside(), [url]);
+  assert.equal(mayLeadOutside(url), true);
+  assert.deepEqual(project.outsideFiles, [], 'a media folder on another disk is still part of the project');
+  keepOutsideFiles({ mediaItems: [media('file:///work/film/media/sent.png')] }, {});
+  assert.equal(mayLeadOutside('file:///work/film/media/sent.png'), true, 'also one from a collaborator');
+  forgetOutsideFiles();
+  assert.deepEqual(filesLeftOutside(), []);
 });

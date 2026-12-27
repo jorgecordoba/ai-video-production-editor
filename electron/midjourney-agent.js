@@ -528,6 +528,8 @@ const persist = async (folderPath, jobId, index, buffer, mimeType) => {
   const relativePath = path.join('references', 'midjourney', `${jobId}_${index}.${ext}`);
   const target = path.join(folderPath, relativePath);
   if (fileGuard) fileGuard.assertWritable(target);
+  // Paid images: after a no they are still shown, only not kept in that folder (#85).
+  if (fileGuard?.maySaveInside && !(await fileGuard.maySaveInside(folderPath, path.dirname(target)))) return null;
   await fs.mkdir(path.dirname(target), { recursive: true });
   await replaceLink(target);
   await fs.writeFile(target, buffer);

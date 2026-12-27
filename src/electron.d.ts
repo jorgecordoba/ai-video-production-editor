@@ -25,7 +25,7 @@ declare global {
                 prepareMedia: (payload: { filePath: string; fileName?: string; variant: 'proxy' | 'optimized' }) => Promise<{ ok: boolean; variant?: 'proxy' | 'optimized'; sourcePath?: string; path?: string; url?: string; durationSeconds?: number | null; error?: string }>;
             };
             project: {
-                selectFolder: () => Promise<string | null>;
+                selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
                 selectFile: () => Promise<string | null>;
                 probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
                 initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;

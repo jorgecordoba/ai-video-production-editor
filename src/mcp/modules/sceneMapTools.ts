@@ -274,7 +274,7 @@ const EXTRA_TOOLS: StudioTool[] = [
       const size = isText ? (out.data as string).length : (out.data as Uint8Array).length;
       if (args.saveToProject) {
         const folderPath = b?.getProjectPath?.();
-        const api = (globalThis as { window?: { electron?: { writeProjectFile?: (p: unknown) => Promise<unknown> } } }).window?.electron;
+        const api = (globalThis as { window?: { electron?: { project?: { writeProjectFile?: (p: unknown) => Promise<unknown> } } } }).window?.electron?.project;
         if (!folderPath || !api?.writeProjectFile) throw new Error('Saving needs a saved project in the desktop app.');
         const relativePath = `exports/scene-map/${out.fileName}`;
         await api.writeProjectFile({ folderPath, relativePath, data: isText ? out.data : bytesToBase64(out.data as Uint8Array), encoding: isText ? 'utf8' : 'base64' });

@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { filesNamedIn, folderToList, outputOf, resolveFileArgs, assertNewProjectFolder } = require('./agent-file-args');
+const { filesNamedIn, folderToList, outputOf, resolveFileArgs, assertProjectFolder } = require('./agent-file-args');
 const { createFileConsent } = require('./consent');
 const { createFileAccess } = require('./file-access');
 
@@ -130,13 +130,18 @@ test('an agent cannot make a folder with files count as opened by starting a pro
   const { dir, file, access } = setup(t);
   file('documents/tax.png'); file('film/project.json'); fs.mkdirSync(path.join(dir, 'empty')); file('mac/.DS_Store');
   for (const tool of ['project_new', 'project_save', 'project_save_as']) {
-    assert.throws(() => assertNewProjectFolder(tool, path.join(dir, 'documents')), /not empty/);
-    assert.throws(() => assertNewProjectFolder(tool, path.join(dir, 'film')), /already contains a project/);
-    assert.throws(() => assertNewProjectFolder(tool, path.join(dir, 'documents/x.json')), /not a .json/);
+    assert.throws(() => assertProjectFolder(tool, path.join(dir, 'documents')), /not empty/);
+    assert.throws(() => assertProjectFolder(tool, path.join(dir, 'film')), /already contains a project/);
+    assert.throws(() => assertProjectFolder(tool, path.join(dir, 'documents/x.json')), /not a .json/);
     for (const name of ['documents /', 'documents/\u00A0/', 'documents/x.json /']) assert.throws(() => resolveFileArgs({ folderPath: path.join(dir, name) }, access), /space/);
-    for (const name of ['empty', 'mac', 'new']) assertNewProjectFolder(tool, path.join(dir, name));
+    for (const name of ['empty', 'mac', 'new']) assertProjectFolder(tool, path.join(dir, name));
   }
-  assertNewProjectFolder('project_open', path.join(dir, 'documents'));
+  // The folder that is asked about is the one that opens, and its project.json is not followed (#85).
+  assert.throws(() => assertProjectFolder('project_open', path.join(dir, 'documents')), /No project.json/);
+  file('film/copy.json/project.json');
+  for (const name of ['film/copy.json', 'film/copy.json/']) assert.throws(() => assertProjectFolder('project_open', path.join(dir, name)), /not a .json/);
+  fs.mkdirSync(path.join(dir, 'linked')); fs.symlinkSync('/nowhere/project.json', path.join(dir, 'linked/project.json'));
+  for (const name of ['film', 'linked']) assertProjectFolder('project_open', path.join(dir, name));
 });
 
 test('another computer is not contacted before the user answers', async (t) => {
@@ -213,4 +218,24 @@ test('a folder with "\\" in its name does not open another one (#81)', { skip: p
   fs.mkdirSync(`${dir}/project\\outside`);
   fs.symlinkSync(`${dir}/project\\outside`, path.join(dir, 'project/out'));
   assert.equal(access.isOpened(path.join(dir, 'project/out'), { isFolder: true }), false);
+});
+
+test('an agent asks before it opens or makes a project in a folder the user has not opened (#85)', async (t) => {
+  const { dir, file, access } = setup(t);
+  file('home/other/project.json'); file('project/project.json');
+  access.allowFolder(path.join(dir, 'project'));
+  for (const tool of ['project_open', 'project_new', 'project_save', 'project_save_as']) {
+    const { folder, isProject } = await outputOf(tool, { folderPath: `${dir}/home/other` }, access);
+    assert.deepEqual([folder.path, isProject], [path.join(dir, 'home/other'), true], tool);
+    assert.equal((await outputOf(tool, {}, access)).folder, null, 'without a folder there is nothing to ask');
+  }
+});
+
+test('two folders of a Mac disk that tells capital letters apart are not the same (#85)', (t) => {
+  const { dir } = setup(t);
+  const access = createFileAccess({ storePath: path.join(dir, 'known.json'), platform: 'darwin' });
+  for (const name of ['Work', 'work']) fs.mkdirSync(path.join(dir, name));
+  access.allowFolder(path.join(dir, 'Work'));
+  const isOpened = (name) => access.isOpened(path.join(dir, name), { isFolder: true });
+  assert.deepEqual(['Work', 'Work/new', 'work', 'work/new'].map(isOpened), [true, true, false, false]);
 });

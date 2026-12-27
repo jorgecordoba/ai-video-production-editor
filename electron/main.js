@@ -16,6 +16,8 @@ const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
 const { createFileAccess, isLocalWebUrl } = require('./file-access');
 const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
+const { createOutputFolders, assertSameFolder } = require('./output-folders');
+const { findLinks, computersOf, holdsProject, someLeaves } = require('./project-links');
 const { createRedirectGuard } = require('./redirect-guard');
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
@@ -73,10 +75,13 @@ const PROJECT_FOLDERS = [
 ];
 
 const ensureProjectFolders = async (rootPath) => {
-  await Promise.all(
-    PROJECT_FOLDERS.map((folder) => fs.mkdir(path.join(rootPath, folder), { recursive: true }))
-  );
+  await Promise.all(PROJECT_FOLDERS.map(async (folder) => {
+    // Nothing is made through a link before the user is asked (#85); media on another disk is a normal way to work (#20).
+    const isLink = !isMediaPath(folder) && (await fs.lstat(path.join(rootPath, folder)).catch(() => null))?.isSymbolicLink();
+    if (!isLink) await fs.mkdir(path.join(rootPath, folder), { recursive: true });
+  }));
 };
+const isMediaPath = (relativePath) => /^media\//i.test(relativePath);
 
 const {
   PROJECT_FILE_NAME,
@@ -126,6 +131,21 @@ const allowComputers = async (event, computers, { ask, what }) => {
   fileAccess.trust(computers);
 };
 
+/** Only Windows contacts a computer by following a link, and not all the links of this folder could be read. */
+const uncheckedFolders = new Set();
+const allowUncheckedLinks = async (event, folderPath, { ask }) => {
+  if (process.platform !== 'win32' || uncheckedFolders.has(folderPath)) return;
+  if (!ask) throw new Error('Part of this project folder could not be checked. Open the project to decide.');
+  const yes = await askUser(event.sender, {
+    buttons: ['Cancel', 'Open project'],
+    title: 'Part of this project could not be checked',
+    message: 'Open this project without checking all its files?',
+    detail: `${folderPath}\n\nThe folder has too many files, or some that cannot be listed. A link among them could lead to another computer, and Windows may send it your sign-in. Open it only if you know where the project comes from.`,
+  });
+  if (!yes) throw new Error('Not opened: part of the project folder could not be checked.');
+  uncheckedFolders.add(folderPath);
+};
+
 /** Always in a studio window: a question of a hidden one (PDF export) could not be seen, and the rest would wait for it. */
 const askUser = async (sender, options) => {
   if (sender && sender.isDestroyed()) throw new Error('The window was closed.');
@@ -163,16 +183,44 @@ const allowAgentFiles = createFileConsent({
   },
 });
 
-/** The folders where an agent wants files written (#81). Apart from the ones it may read: a yes to one is not a yes to the other. */
-const allowAgentOutput = createFileConsent({
-  isOpened: ({ path: folder, real }) => [folder, real].every((name) => fileAccess.isOpened(name, { isFolder: true })),
-  ask: ({ lines }, { sender, by }) => askUser(sender, {
-    buttons: ['Cancel', 'Use this folder'],
-    title: 'An agent wants to choose where files are saved',
-    message: 'Let the app save files in this folder?',
-    detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\nIt is outside the project and the folders you opened. A file there with the same name can be replaced. For Export and Upscale, it stays set as your output folder until you change it, also after a restart. If you did not ask for this, cancel.`,
+const isOpenedOutput = ({ path: folder, real }) => [folder, real].every((name) => fileAccess.isOpened(name, { isFolder: true }));
+
+/** The folders where files may be saved, whoever asks (#85). */
+const outputFolders = createOutputFolders({
+  storePath: path.join(app.getPath('userData'), 'output-folders.json'),
+  isOpened: isOpenedOutput,
+  ask: ({ lines }, sender) => askUser(sender, {
+    buttons: ['Cancel', 'Save there'],
+    title: 'Save outside the project',
+    message: 'Save files in this folder?',
+    detail: `${lines.join('\n')}\n\nIt is outside the project and the folders you opened. It is set as the output folder, or the project has a link that leads there. A file there with the same name can be replaced. Allow it if you know this folder; the app remembers a yes.`,
   }),
 });
+
+/** The folders where an agent wants files written (#81), and those of the projects it opens or makes (#85). Apart from the ones it may read: a yes to one is not a yes to the other. */
+const askAboutAgentFolder = (isProject) => createFileConsent({
+  isOpened: isOpenedOutput,
+  ask: ({ lines }, { sender, by }) => askUser(sender, {
+    buttons: ['Cancel', 'Use this folder'],
+    title: isProject ? 'An agent wants to work in another project folder' : 'An agent wants to choose where files are saved',
+    message: isProject ? 'Let the agent use this folder for a project?' : 'Let the app save files in this folder?',
+    detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\nIt is outside the project and the folders you opened. ${isProject
+      ? 'The agent can then use and save files in it, and in the folders inside it, until the app closes.'
+      : 'A file there with the same name can be replaced. For Export and Upscale, it stays set as your output folder until you change it, also after a restart.'} If you did not ask for this, cancel.`,
+  }),
+});
+const askAboutAgentOutput = askAboutAgentFolder(false);
+const askAboutAgentFile = askAboutAgentFolder(false); // a yes for one file is not a yes for an output folder that stays
+const askAboutAgentProject = askAboutAgentFolder(true);
+const allowAgentOutput = async (folder, context) => {
+  if (isOpenedOutput(folder)) return;
+  await (context.isProject ? askAboutAgentProject : context.isFile ? askAboutAgentFile : askAboutAgentOutput)([folder], context);
+  await assertSameFolder(folder);
+  // Not asked again when the files are saved.
+  // Both names: a new folder below a link does not exist yet, so the app could not tell where it leads.
+  if (context.isProject) [folder.path, folder.real].forEach(fileAccess.allowFolder);
+  else if (!context.isFile) await outputFolders.remember(folder.path);
+};
 
 /** Every web request of the page, redirects included, and those of the local AI bridge. */
 const networkAllowed = createNetworkGate({
@@ -191,7 +239,8 @@ const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.
   try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
 })));
 
-setFileGuard(fileAccess);
+const outputGuard = { ...fileAccess, allowOutput: outputFolders.allow, allowInside: outputFolders.allowInside, maySaveInside: outputFolders.maySaveInside };
+setFileGuard(outputGuard);
 studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput);
 
 // In development Electron loads the Vite dev server; the packaged app loads its own files.
@@ -386,7 +435,8 @@ ipcMain.handle('voice:sampleCacheDir', async () => {
   }
 });
 
-ipcMain.handle('project:selectFolder', async () => {
+/** `isOutput`: picked to save files in, so the app remembers it for that. */
+ipcMain.handle('project:selectFolder', async (_event, { isOutput = false } = {}) => {
   const result = await dialog.showOpenDialog({
     properties: ['openDirectory', 'createDirectory'],
   });
@@ -394,6 +444,7 @@ ipcMain.handle('project:selectFolder', async () => {
     return null;
   }
   fileAccess.allowFolder(result.filePaths[0]);
+  if (isOutput) await outputFolders.remember(result.filePaths[0]).catch(() => undefined);
   return result.filePaths[0];
 });
 
@@ -434,7 +485,7 @@ ipcMain.handle('project:init', async (_event, { folderPath }) => {
   return { ok: true };
 });
 
-ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) => {
+ipcMain.handle('project:save', async (event, { folderPath, project, assets }) => {
   fileAccess.assertWritable(projectFilePath(folderPath));
   await ensureProjectFolders(folderPath);
 
@@ -443,6 +494,8 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
       const { target: targetPath, normalized } = resolveProjectTarget(folderPath, asset.relativePath);
       assertBinaryTarget(normalized); // project.json goes through writeProjectJsonAtomic
       fileAccess.assertWritable(targetPath);
+      // The script is in project.json too: without this copy the project is still whole.
+      if (!isMediaPath(normalized) && !(await outputFolders.maySaveInside(folderPath, path.dirname(targetPath), event.sender))) continue;
       await fs.mkdir(path.dirname(targetPath), { recursive: true });
       await replaceLink(targetPath);
       if (typeof asset.data === 'string') {
@@ -460,6 +513,12 @@ ipcMain.handle('project:save', async (_event, { folderPath, project, assets }) =
 /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
 ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
   await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { ask, what: 'project' });
+  // Not a project: nothing to look through, and reading it fails below.
+  const isProject = await holdsProject(folderPath, [PROJECT_FILE_NAME, PROJECT_FILE_BACKUP_NAME]);
+  const links = isProject ? await findLinks(folderPath) : { links: [], incomplete: true };
+  await allowComputers(event, computersOf(links.links, fileAccess), { ask, what: 'project' });
+  if (isProject && links.incomplete) await allowUncheckedLinks(event, folderPath, { ask });
+  const hasLinksOutside = await someLeaves(folderPath, links);
   let project;
   let unreadable = null;
   let recoveredFromBackup = false;
@@ -495,6 +554,7 @@ ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
   return {
     project,
     taskJournals,
+    hasLinksOutside,
     recoveredFromBackup,
     recoveryReason,
   };
@@ -543,7 +603,7 @@ ipcMain.handle('project:applyPull', async (_event, { folderPath, relativePaths, 
   return applyPulledFiles(folderPath, relativePaths, stamp);
 });
 
-ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relativePath, data, encoding }) => {
+ipcMain.handle('project:writeProjectFile', async (event, { folderPath, relativePath, data, encoding, isOutput }) => {
   const { target: targetPath, normalized: normalizedRelativePath } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertWritable(targetPath);
   const resolvedEncoding = encoding || 'utf8';
@@ -555,15 +615,19 @@ ipcMain.handle('project:writeProjectFile', async (_event, { folderPath, relative
     await writeProjectJsonAtomic(folderPath, parsedProject);
     return { ok: true };
   }
+  if (isOutput) await outputFolders.allow(folderPath, event.sender);
+  // A media folder linked to another disk is a normal way to work (#20).
+  if (isOutput || !isMediaPath(normalizedRelativePath)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
   await fs.mkdir(path.dirname(targetPath), { recursive: true });
   await replaceLink(targetPath);
   await fs.writeFile(targetPath, data, resolvedEncoding);
   return { ok: true };
 });
 
-ipcMain.handle('project:deleteProjectFile', async (_event, { folderPath, relativePath }) => {
-  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
+ipcMain.handle('project:deleteProjectFile', async (event, { folderPath, relativePath }) => {
+  const { target: targetPath, normalized } = resolveProjectTarget(folderPath, relativePath);
   fileAccess.assertWritable(targetPath);
+  if (!isMediaPath(normalized)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
   try {
     await fs.unlink(targetPath);
   } catch (error) {
@@ -629,7 +693,7 @@ ipcMain.handle('project:listSystemFonts', async () => {
   }
 });
 
-registerFxBakeIpc(ipcMain, { fileGuard: fileAccess, getFfmpegPath: () => ffmpegBinaryPath, resolveSourcePath });
+registerFxBakeIpc(ipcMain, { fileGuard: outputGuard, getFfmpegPath: () => ffmpegBinaryPath, resolveSourcePath });
 // Native OpenFX host sidecar (native/ofx-host): scan, proxy renders and bakes.
 const ofxIpc = registerOfxIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath, fileGuard: fileAccess });
 app.on('will-quit', () => ofxIpc.dispose());
@@ -799,7 +863,7 @@ ipcMain.handle('corridorKey:process', async (event, payload) => {
 
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
 localAi.register(ipcMain, { networkAllowed, fileAccess, openFolder });
-midjourneyAgent.setFileGuard(fileAccess);
+midjourneyAgent.setFileGuard(outputGuard);
 ipcMain.handle('localAgents:list', async () => localAgents.list());
 // A reload or a closed window cancels the turn it started (review 4, L7).
 ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => localAgents.prompt(payload)));

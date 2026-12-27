@@ -92,7 +92,7 @@ const NOT_A_COMPUTER = /^[.;]/; // a device (\\.\pipe) or a redirector that hide
 
 const PRIVATE_FOLDERS = /\/(\.(ssh|aws|gnupg|kube|docker|azure|config|claude|codex|gemini|antigravity|mozilla|thunderbird|password-store|ai-video-production-editor|local|gcloud|cargo|m2|gradle|nuget|npm|cursor|vscode|terraform\.d|huggingface|kaggle|composer)|library\/(preferences|cookies|safari|accounts|mail|messages|containers|group containers)|keychains|keyrings|appdata|application data|local settings|application support|launchagents|launchdaemons|(windows)?powershell)\//i;
 const SYSTEM_FOLDERS = /^\/(private\/)?(proc|sys|dev|etc)\//;
-const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json|allowed-programs\.json)$/i;
+const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json|allowed-programs\.json|output-folders\.json)$/i;
 // CODEX~1, VAULT~1.KDB: another name of the same folder or file. Not media (take~1.mp4), which is requested on every seek.
 const SHORT_NAME = /\/[^/.]{1,6}~\d{1,6}(\.(?!(mp4|mov|m4v|mkv|avi|mxf|mts|mp3|wav|m4a|aac|ogg|aif|png|jpg|gif|bmp|tif|exr|hdr)$)[^/.]{0,3})?(\/|$)/;
 /** Letters some disks take for another one (ſ for s). */
@@ -143,6 +143,8 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   const trusted = new Set();
   const roots = new Set();
   const opened = new Set();
+  /** The same as they are written on disk. A Mac disk can hold both "Project" and "project" (#85). */
+  const openedAsWritten = new Set();
   try { for (const host of JSON.parse(fs.readFileSync(storePath, 'utf8'))) if (typeof host === 'string' && !NOT_A_COMPUTER.test(host)) trusted.add(host); } catch { /* none yet */ }
 
   const realPath = (path) => {
@@ -156,7 +158,7 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
       const root = path ? canonicalPath(path, platform) : '/';
       if (root === '/' || hasOddLetter(path)) continue;
       roots.add(root);
-      if (isOpened) opened.add(root);
+      if (isOpened) { opened.add(root); openedAsWritten.add(canonicalPath(path, 'linux')); }
     }
   };
   for (const folder of openRoots) addRoot(folder, false);
@@ -226,6 +228,7 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
       const isInside = (name) => !hasOddLetter(name) && isBelow(`${canonicalPath(name, platform)}${isFolder ? '/' : ''}`, opened);
       if (!isInside(path)) return false; // before the disk, or another computer, is touched
       const real = realPath(path);
+      if (platform === 'darwin' && !isBelow(`${canonicalPath(real || path, 'linux')}${isFolder ? '/' : ''}`, openedAsWritten)) return false;
       return !real || isInside(real);
     },
     /** For the request filter: true for anything that is not a file. */

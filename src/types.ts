@@ -2265,7 +2265,7 @@ export type Invoice = {
 };
 
 export interface ElectronProjectApi {
-  selectFolder: () => Promise<string | null>;
+  selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
   selectFile: () => Promise<string | null>;
   probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
   initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
@@ -2280,7 +2280,7 @@ export interface ElectronProjectApi {
   clearPull?: (payload: { folderPath: string }) => Promise<number>;
   stagePull?: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
   applyPull?: (payload: { folderPath: string; relativePaths: string[]; stamp: string }) => Promise<Array<{ path: string; reason: string }>>;
-  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64' }) => Promise<{ ok: boolean }>;
+  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64'; /** The folder is one chosen for results, not a project (#85). */ isOutput?: boolean }) => Promise<{ ok: boolean }>;
   deleteProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<{ ok: boolean }>;
   readFile?: (payload: { filePath: string }) => Promise<Uint8Array>;
   prepareVideoForEditing?: (payload: { filePath: string; fileName?: string }) => Promise<{

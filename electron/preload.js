@@ -5,7 +5,7 @@ const { isAppPage, appPagesFromArgv } = require('./app-pages');
 // This file also runs on any other page the window goes to; those get nothing (app-pages.js).
 if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBridge.exposeInMainWorld('electron', {
   project: {
-    selectFolder: () => ipcRenderer.invoke('project:selectFolder'),
+    selectFolder: (options) => ipcRenderer.invoke('project:selectFolder', options),
     selectFile: () => ipcRenderer.invoke('project:selectFile'),
     probeFolder: (payload) => ipcRenderer.invoke('project:probe', payload),
     initFolder: (payload) => ipcRenderer.invoke('project:init', payload),

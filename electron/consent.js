@@ -110,7 +110,7 @@ const createFileConsent = ({ isOpened, ask }) => {
     const answer = await ask({ lines, total: wanted.length, folders: inFolders.length, isFolder }, context);
     if (!answer) {
       refusals += 1;
-      throw new Error(`The user did not allow this: ${wanted.length === 1 ? wanted[0].path : `${wanted.length} files`} outside the project and the folders they opened. Do not try again unless they ask.`);
+      throw Object.assign(new Error(`The user did not allow this: ${wanted.length === 1 ? wanted[0].path : `${wanted.length} files`} outside the project and the folders they opened. Do not try again unless they ask.`), { refused: true });
     }
     refusals = 0;
     wanted.forEach((entry) => (entry.isFolder ? folders : files).add(entry.real));
