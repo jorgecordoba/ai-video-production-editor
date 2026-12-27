@@ -4,7 +4,7 @@ What an agent needs in order to continue, on any machine. Keep it short and curr
 the State and Next steps sections at the end of every task. Don't append to them. The detail of
 each change and its test results goes to [ai_journal.md](ai_journal.md), which is the history.
 
-Updated: 2026-12-27, #75 (Usage & Cost keeps what each generation cost) done and pushed. Upstream merged up to `9fb4244` (Meshy 7.5) and pushed. Nothing else in progress.
+Updated: 2026-12-27, Web Studio Migration Plan approved and materialized in GitHub (Epics #92, #97, #102, #109, #115, #121; child issues #93–#123) and documented in `docs/plans/web-studio-migration-plan.md`. Previous work: #75 done and pushed; last upstream merge `9fb4244`.
 
 ## Goal of the fork (decided by the user, 2026-12-14)
 
@@ -36,7 +36,7 @@ When a task or an upstream feature runs against this goal, point it out to the u
   5. Report, and end with "¿Subo `<hash>` a la rama main de tu fork y sigo con …?".
 - **Commit and push only when the user asks.** Pushes go to `git push fork main`. If the user only answers "si", push and continue with the next item. Never amend, rebase or force-push.
   - **Exception (user, 2026-12-16), only for #43-#51:** run the nine parts in order and push each one to `main` without asking. QA tests every part, and a thorough QA run closes the plan; then tell the user, who will do their own in-depth test.
-- **Sync with upstream** using `git merge upstream/main` only: no rebase, no force-push.
+- **Upstream detachment (decided by the user, 2026-12-27):** stop periodic `git merge upstream/main` (formalized in #93); port desired models by hand. Keep full Git history, GPL-3.0 licence, `NOTICE`, and upstream attribution.
 - **Remote branches:** don't delete or change them without asking.
 - **Tokens:** never read or copy the CLIs' OAuth tokens. Agents sign in through their own CLI login (see docs/local-agents.md). From Codex's config, read only `config.toml`, and only for MCP server names.
 - **Agent text turns stay text-only:** no MCP, no fs, permissions rejected, restricted mode, temporary cwd.
@@ -140,6 +140,11 @@ The script and the shots were disconnected. Design decisions, for every part:
 - **Shot lines drive the shot (#57):** "Change lines" on the shot sheet updates the cast at once (`castForPassages` in `src/utils/shotCast.ts`: speakers of new lines and names in new action lines join, people only in removed lines leave, a name inside dialogue is not cast). Done (or leaving the edit for another shot) with other lines runs one text call, `rewriteShotFromScript` in Project Hub, that rewrites the action description and frame prompt; Ctrl+Z restores them. "No script" makes no call. The image is not regenerated.
 
 ## Next steps
+
+- **Web Studio Migration Plan (`docs/plans/web-studio-migration-plan.md`, approved 2026-12-27 — READ BEFORE WORKING ON ANY EPIC):**
+  - Transform the fork into a lean, modular, single-user **AI Film Production Studio** (keeping a Basic NLE of 3 video + 3 audio tracks with single-MP4 concat export + DaVinci Resolve FCPXML/OTIO handoff) on a pure **Node 22 + TypeScript Web Client-Server** architecture (OpenAPI 3.1, local `127.0.0.1` host first, Docker Compose second).
+  - **Epics (in execution order):** **#92** (Epic 1: Safety & baselines, #93–#96) → **#97** (Epic 2: Resolve Handoff & automated DTD/OTIO/FFprobe QA, #98–#101) → **#102** (Epic 3: Prune bloat & trim to Basic NLE, #103–#108) → **#109** (Epic 4: Boundaries, media identity & modularize `App.tsx`/`ProjectHubWorkspace.tsx`, #110–#114) ⇄ **#115** (Epic 5: Node 22/TS HTTP server, #116–#120) → **#121** (Epic 6: Docker & retire Electron, #122–#123).
+  - **Hard gates:** #95/#96 block all pruning (#102); #99–#101 block trimming Edit/Export (#108); #111 (media identity) blocks any HTTP save; #118 (durable paid jobs) blocks server-side providers (#119).
 
 Pending work is in the GitHub issues of the fork (`gh issue list -R jorgecordoba/ai-video-production-editor`). As of 2026-12-15 (after #35):
 
