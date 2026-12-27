@@ -2280,6 +2280,7 @@ export type Invoice = {
 export interface ElectronProjectApi {
   selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
   selectFile: () => Promise<string | null>;
+  mockMedia?: (payload: { folderPath: string; media: Array<{ path: string | null; url: string }> }) => Promise<boolean[]>;
   mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<import('./utils/sequence').MediaFacts>;
   probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
   initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;

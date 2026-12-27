@@ -2,6 +2,7 @@
  * The one sequence that every export reads (#98): the timeline of the basic editor and a rough cut of filmed shots become
  * the same tracks, clips and markers. Times are whole frames of the sequence, so cuts that touch keep touching.
  */
+import { mockNotes } from './mockNotes.ts';
 import type { MediaItem, ShotPrompt, TimelineClip, TimelineTrack } from '../types';
 import { clipSourceTimeAt, hasSpeedRamp } from '../playback/speedRamp.ts';
 import { asFileUrl } from './fileUrl.ts';
@@ -66,6 +67,8 @@ export type MediaFacts = {
   audioStreams?: number;
   /** The timecode a camera wrote in it, "01:00:00:00". */
   timecode?: string;
+  /** Made by the mock mode (#124). */
+  mock?: boolean;
 };
 export type SequenceSources = {
   /** The path of an address inside the project folder, or null. */
@@ -233,7 +236,8 @@ const finish = (frame: Frame, rate: SequenceRate, video: SequenceTrack[], audio:
   if (!clips.length) throw new SequenceProblems(['There is nothing to export: no clip on an active track, or no filmed shot.']);
   return {
     name: label(frame.projectName) || 'Sequence', rate, width: size(frame.width, 1920), height: size(frame.height, 1080),
-    duration: clips.reduce((most, clip) => Math.max(most, clip.start + clip.duration), 0), video, audio, markers, notes,
+    duration: clips.reduce((most, clip) => Math.max(most, clip.start + clip.duration), 0), video, audio, markers,
+    notes: [...mockNotes([...new Map(clips.filter((clip) => clip.file.mock).map((clip) => [clip.path ?? clip.url, clip.name])).values()]), ...notes],
   };
 };
 

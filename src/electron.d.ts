@@ -6,6 +6,12 @@ export { };
 declare global {
     interface Window {
         electron: {
+            providerMode?: {
+                mode: import('./utils/providerMode').ProviderMode;
+                live: string[];
+                get: () => Promise<import('./utils/providerMode').ProviderModeState>;
+                choose: (mode: 'mock' | 'live') => Promise<import('./utils/providerMode').ProviderModeState>;
+            };
             prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
             fx?: {
                 bakeDir: (payload: { folderPath: string; name: string; extension?: string }) => Promise<{ ok: boolean; dir?: string; path?: string; url?: string; error?: string }>;
@@ -27,6 +33,7 @@ declare global {
             project: {
                 selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
                 selectFile: () => Promise<string | null>;
+                mockMedia?: (payload: { folderPath: string; media: Array<{ path: string | null; url: string }> }) => Promise<boolean[]>;
                 mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<import('./utils/sequence').MediaFacts>;
                 probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
                 initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;

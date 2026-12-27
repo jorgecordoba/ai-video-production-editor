@@ -302,7 +302,7 @@ const pickFolder = async ({ title } = {}) => {
 };
 
 /** `networkAllowed(url, sender)`: asks the user about a computer on the network the first time (consent.js). */
-const register = (ipcMain, { networkAllowed, fileAccess, openFolder }) => {
+const register = (ipcMain, { networkAllowed, fileAccess, openFolder, refuse = () => undefined }) => {
   fileGuard = fileAccess;
   const ifAllowed = (run) => async (event, payload) => (!isAllowedLocalUrl(payload && payload.url) || await networkAllowed(String(payload && payload.url), event.sender)
     ? run(payload)
@@ -310,7 +310,7 @@ const register = (ipcMain, { networkAllowed, fileAccess, openFolder }) => {
   ipcMain.handle('localAi:request', ifAllowed(request));
   ipcMain.handle('localAi:stream', ifAllowed(stream));
   ipcMain.handle('localAi:cancelStream', (_event, payload) => cancelStream(payload));
-  ipcMain.handle('localModels:download', (_event, payload) => download(payload));
+  ipcMain.handle('localModels:download', async (_event, payload) => { refuse('Downloading a model'); return download(payload); });
   ipcMain.handle('localModels:cancel', (_event, payload) => cancelDownload(payload));
   ipcMain.handle('localModels:check', (_event, payload) => checkFiles(payload));
   ipcMain.handle('localModels:delete', (_event, payload) => deleteFiles(payload));

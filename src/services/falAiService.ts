@@ -583,7 +583,7 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
     } catch {
         // keep the requested duration
     }
-    recordUsage({ provider: 'fal', model, kind: 'video', units: duration, unitLabel: 'second', note: `fal job collected (${requestId})` });
+    recordUsage({ provider: 'fal', model, kind: 'video', units: duration, unitLabel: 'second', note: `fal job collected (${requestId})` }, requestId);
     return {
         id: `fal-video-${requestId}`,
         name: `fal_${describeFalModel(model).replace(/[^a-z0-9]+/gi, '_').toLowerCase().slice(0, 40) || 'video'}.mp4`,

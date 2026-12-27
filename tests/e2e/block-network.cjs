@@ -5,6 +5,8 @@
  * The provider price pages read on every start get an empty answer: nothing is sent.
  * A test that answers a provider itself (page.route) names it in E2E_FAKES. Its requests pass here, and
  * one the test does not answer finds no address (lib.mjs) and is written down.
+ * With E2E_ANSWERS_ITSELF the app answers https itself (its mock mode). Chromium shows those requests here too, so
+ * they pass, and one that is really sent finds no address and is written down.
  */
 const fs = require('node:fs');
 const { app } = require('electron');
@@ -13,6 +15,7 @@ const { isLoopback, refuseNetwork } = require('../support/refuse-network.cjs');
 
 const PORTS = new Set((process.env.E2E_PORTS || '').split(',').filter(Boolean).map(Number));
 const FAKES = new Set((process.env.E2E_FAKES || '').split(',').filter(Boolean));
+const ANSWERS_ITSELF = Boolean(process.env.E2E_ANSWERS_ITSELF);
 const allows = (host, port) => isLoopback(host) && PORTS.has(port);
 const log = (what) => fs.appendFileSync(process.env.E2E_BLOCKED_LOG, `${what}\n`);
 
@@ -38,12 +41,13 @@ const watch = (webRequest, event, listener) => {
 app.on('session-created', ({ webRequest }) => {
   watch(webRequest, 'onBeforeRequest', (details, callback, next) => {
     const { protocol, hostname, port } = new URL(details.url);
-    if (protocol === 'file:' || FAKES.has(hostname) || allows(hostname, Number(port || (/^(https|wss):$/.test(protocol) ? 443 : 80)))) return next(details, callback);
+    if (protocol === 'file:' || (ANSWERS_ITSELF && protocol === 'https:') || FAKES.has(hostname) || allows(hostname, Number(port || (/^(https|wss):$/.test(protocol) ? 443 : 80)))) return next(details, callback);
     log(`page ${details.method} ${details.url}`);
     return callback({ cancel: true });
   });
   watch(webRequest, 'onErrorOccurred', (details, _callback, next) => {
     if (FAKES.has(new URL(details.url).hostname)) log(`page ${details.method} ${details.url} (not answered by the test)`);
+    else if (ANSWERS_ITSELF && details.error === 'net::ERR_NAME_NOT_RESOLVED') log(`page ${details.method} ${details.url} (really sent)`);
     next(details);
   });
 });

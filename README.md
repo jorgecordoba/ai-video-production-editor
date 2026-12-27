@@ -256,6 +256,9 @@ npm run check:public-release
 npm run check:public-release:strict
 ```
 
+To try everything without keys or money, start it with
+`PROVIDER_MODE=mock npm run electron:dev` (see [docs/MOCK_MODE.md](docs/MOCK_MODE.md)).
+
 Screenshots in this README are generated with
 `node scripts/capture-screenshots.mjs` against the dev server.
 

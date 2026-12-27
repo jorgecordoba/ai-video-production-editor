@@ -33,9 +33,10 @@ export const clean = (...folders) => folders.forEach((folder) => {
  * - `localStorage`: values set before the app shows its start screen.
  * - `ports`: local ports a test serves itself; everything else is refused.
  * - `fakes`: hosts the test answers itself with page.route.
+ * - `answersItself`: the app is in its mock mode and answers https.
  * - `outside()`: what tried to leave the app. `close()` throws when there is any.
  */
-export const startApp = async ({ home, localStorage = {}, env = {}, ports = [], fakes = [], size = { width: 1600, height: 1000 } } = {}) => {
+export const startApp = async ({ home, localStorage = {}, env = {}, ports = [], fakes = [], answersItself = false, size = { width: 1600, height: 1000 } } = {}) => {
   // Elsewhere the app would find the user's own home folder and the dev server.
   if (process.platform !== 'linux') throw new Error('The E2E tests run on Linux only.');
   for (const file of ['dist/studio.html', 'dist-electron/main.js']) if (!existsSync(join(ROOT, file))) throw new Error(`${file} is missing: run "npm run build" first.`);
@@ -50,7 +51,7 @@ export const startApp = async ({ home, localStorage = {}, env = {}, ports = [], 
     args: ['-r', join(ROOT, 'tests/e2e/block-network.cjs'), ROOT, '--no-sandbox', `--user-data-dir=${at('user-data')}`, '--no-proxy-server',
       `--host-resolver-rules=MAP * ~NOTFOUND${ports.length ? ', EXCLUDE localhost, EXCLUDE 127.0.0.1' : ''}`],
     // Nothing of the user's own environment: no keys, no settings.
-    env: { PATH: at('bin'), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', LANG: 'en_US.UTF-8', TMPDIR: at('tmp'), HOME: ownHome, XDG_CONFIG_HOME: at('.config'), XDG_CACHE_HOME: at('.cache'), XDG_DATA_HOME: at('.local'), E2E_BLOCKED_LOG: blockedLog, E2E_PORTS: ports.join(','), E2E_FAKES: fakes.join(','), ...env },
+    env: { PATH: at('bin'), DISPLAY: process.env.DISPLAY ?? '', XAUTHORITY: process.env.XAUTHORITY ?? '', LANG: 'en_US.UTF-8', TMPDIR: at('tmp'), HOME: ownHome, XDG_CONFIG_HOME: at('.config'), XDG_CACHE_HOME: at('.cache'), XDG_DATA_HOME: at('.local'), E2E_BLOCKED_LOG: blockedLog, E2E_PORTS: ports.join(','), E2E_FAKES: fakes.join(','), E2E_ANSWERS_ITSELF: answersItself ? '1' : '', ...env },
   });
   const errors = [];
   const outside = () => readFileSync(blockedLog, 'utf8').split('\n').filter(Boolean);

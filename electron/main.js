@@ -12,6 +12,8 @@ const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { readMediaFacts } = require('./media-facts');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
+const { createProviderMode } = require('./mock/mock-gate');
+const { isMockFile } = require('./mock/mock-media');
 const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
@@ -54,6 +56,12 @@ const { untilRendererResets } = require('./renderer-lifecycle');
 const studioMcp = require('./studio-mcp-server');
 const agentConnect = require('./agent-connect');
 const localAi = require('./local-ai');
+
+// #124: what may leave this computer. Before any window or request; in the live mode it changes nothing.
+const providerMode = createProviderMode({ folder: app.getPath('userData'), ffmpeg: ffmpegBinaryPath });
+providerMode.guardFetch();
+providerMode.register(ipcMain);
+app.on('session-created', (created) => providerMode.install(created));
 
 process.on('uncaughtException', (error) => {
   console.error('Uncaught exception:', error);
@@ -289,7 +297,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      additionalArguments: [appPagesArgument(appPageBases())],
+      additionalArguments: [appPagesArgument(appPageBases()), providerMode.argument],
       // Off only in development: a page served from http://localhost cannot load the project's file:// media otherwise.
       // The packaged app is itself a file:// page, which Electron already lets read files and call the providers.
       webSecurity: app.isPackaged,
@@ -480,10 +488,32 @@ ipcMain.handle('project:mediaFacts', async (_event, { folderPath, path: inside, 
     const folder = typeof folderPath === 'string' ? folderPath : '';
     const file = resolveSourcePath(folder, { path: folder && typeof inside === 'string' ? inside : null, url: typeof url === 'string' ? url : null });
     if (!file || !(await fs.stat(file)).isFile()) return { exists: false, duration: null };
-    return { exists: true, ...(await readMediaFacts(ffmpegBinaryPath, file)) };
+    const [facts, mock] = await Promise.all([readMediaFacts(ffmpegBinaryPath, file), isMockFile(file)]);
+    return { exists: true, ...facts, ...(mock ? { mock } : {}) };
   } catch {
     return { exists: false, duration: null };
   }
+});
+
+/** Which of these files came from the mock mode (#124), in the same order. */
+const mockFilesSeen = new Map();
+ipcMain.handle('project:mockMedia', async (_event, { folderPath, media } = {}) => {
+  const folder = typeof folderPath === 'string' ? folderPath : '';
+  const found = [];
+  for (const entry of Array.isArray(media) ? media.slice(0, 10_000) : []) {
+    try {
+      const { path: inside, url } = entry;
+      const file = resolveSourcePath(folder, { path: folder && typeof inside === 'string' ? inside : null, url: typeof url === 'string' ? url : null });
+      const stat = await fs.stat(file);
+      const state = `${stat.size} ${stat.mtimeMs}`;
+      const seen = mockFilesSeen.get(file);
+      const mock = seen?.state === state ? seen.mock : stat.isFile() && await isMockFile(file);
+      if (mockFilesSeen.size > 20_000) mockFilesSeen.clear();
+      mockFilesSeen.set(file, { state, mock });
+      found.push(mock);
+    } catch { found.push(false); }
+  }
+  return found;
 });
 
 ipcMain.handle('project:probe', async (_event, { folderPath }) => {
@@ -874,26 +904,26 @@ ipcMain.handle('corridorKey:process', async (event, payload) => {
 });
 
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
-localAi.register(ipcMain, { networkAllowed, fileAccess, openFolder });
+localAi.register(ipcMain, { networkAllowed: (url, sender) => providerMode.staysHere(url) && networkAllowed(url, sender), fileAccess, openFolder, refuse: providerMode.refuse });
 midjourneyAgent.setFileGuard(outputGuard);
 ipcMain.handle('localAgents:list', async () => localAgents.list());
 // A reload or a closed window cancels the turn it started (review 4, L7).
-ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => localAgents.prompt(payload)));
+ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => { providerMode.refuse('A local agent'); return localAgents.prompt(payload); }));
 ipcMain.handle('localAgents:cancel', async (_event, payload) => localAgents.cancel(payload));
 ipcMain.handle('localAgents:stop', async (_event, payload) => localAgents.stop(payload));
 ipcMain.handle('localAgents:answerPermission', async (_event, payload) => localAgents.answerPermission(payload));
 ipcMain.handle('localAgents:openLogin', async (_event, payload) => localAgents.openLogin(payload));
 // Text-only agent turns (AI Writer, text steps) on separate short-lived sessions; see agent-writer.js.
-require('./agent-writer').register(ipcMain);
+require('./agent-writer').register(ipcMain, { refuse: () => providerMode.refuse('A local agent') });
 // External agents (Claude Code, Codex, Claude Desktop, scripts) reach the same tools over MCP / REST.
 agentConnect.register(ipcMain);
 
 // Jeff: the Midjourney browser agent (see midjourney-agent.js)
-ipcMain.handle('midjourney:status', async (_event, payload) => midjourneyAgent.status(payload || {}));
-ipcMain.handle('midjourney:connect', async () => midjourneyAgent.connect());
+ipcMain.handle('midjourney:status', async (_event, payload) => (providerMode.mode === 'live' ? midjourneyAgent.status(payload || {}) : { connected: false, checkedAt: Date.now(), error: null, visible: false }));
+ipcMain.handle('midjourney:connect', async () => { providerMode.refuse('Midjourney'); return midjourneyAgent.connect(); });
 ipcMain.handle('midjourney:disconnect', async () => midjourneyAgent.disconnect());
-ipcMain.handle('midjourney:toggleWindow', async (_event, payload) => midjourneyAgent.toggleWindow(Boolean(payload && payload.show)));
-ipcMain.handle('midjourney:generate', async (_event, payload) => midjourneyAgent.generate(payload));
+ipcMain.handle('midjourney:toggleWindow', async (_event, payload) => { providerMode.refuse('Midjourney'); return midjourneyAgent.toggleWindow(Boolean(payload && payload.show)); });
+ipcMain.handle('midjourney:generate', async (_event, payload) => { providerMode.refuse('Midjourney'); return midjourneyAgent.generate(payload); });
 ipcMain.handle('midjourney:cancel', async (_event, payload) => midjourneyAgent.cancel(payload || {}));
 ipcMain.handle('midjourney:setOptions', async (_event, payload) => midjourneyAgent.setOptions(payload || {}));
 ipcMain.handle('midjourney:listJobs', async () => midjourneyAgent.listJobs());
@@ -941,8 +971,9 @@ const pushComfyLog = (line) => {
 
 ipcMain.handle('mcp:init', async () => {
   if (!mcpClient) {
-    mcpClient = new McpClient();
     try {
+      providerMode.refuse('NotebookLM');
+      mcpClient = new McpClient();
       await mcpClient.start();
       return { ok: true };
     } catch (e) {
@@ -1076,7 +1107,7 @@ app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest({ urls: ['file://*/*', 'http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, (details, callback) => {
     const allowed = /^file:/i.test(details.url)
       ? fileAccess.requestAllowed(details.url) && fileAccess.linkAllowed(details.url)
-      : redirects.allows(details) && networkAllowed(details.url, details.webContents);
+      : providerMode.allowsAddress(details.url) && redirects.allows(details) && networkAllowed(details.url, details.webContents);
     if (typeof allowed === 'boolean') callback({ cancel: !allowed });
     else allowed.then((yes) => callback({ cancel: !yes }), () => callback({ cancel: true }));
   });

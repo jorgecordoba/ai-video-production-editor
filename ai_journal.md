@@ -3264,3 +3264,14 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Reviews:** with those of #101; Sol also found a stopped player that would seek for ever when two clips share a file at different times.
 - **Tests:** `npm test` 2471: 2467 pass, 0 fail, 4 skipped; `tsc` clean; E2E 5/5.
 - **QA (#101 and #125):** Personal - QA: both suites; a real render of the film, 150 of 150 pictures and sound in step; 298 steps and a clip at 0.25x right; no seeking while stopped. The timecode came from its report and is covered by a test.
+
+## 2026-12-27: #124, everything for $0 (mock mode)
+
+- **`PROVIDER_MODE=mock|mixed|live`** and `LIVE_ROUTE_ALLOWLIST`: a ceiling where the app is started; Settings -> Startup & assistant can only choose something safer, from the next start. A value or a file that is not understood counts as mock. Guide: `docs/MOCK_MODE.md`, code: `electron/mock/`.
+- **How:** main answers every https request of the windows itself (`session.protocol.handle`), and its own `fetch` the same way. fal, Runway, Gemini, Replicate, BytePlus, xAI and ElevenLabs are known; the rest gets a 501. A job is all in its id, so it can be collected after a restart. Local agents, Midjourney, NotebookLM and AI servers of the network are off.
+- **Never silently in a real cut:** the media says MOCK in the picture and in the file; the header says the mode; every export of a cut with such a file warns, in the live mode too.
+- **Tags** in a prompt: `[[mock:ambiguous]]`, `[[mock:slow]]`, `[[mock:slow=20]]`, `[[mock:fail=moderation|quota|server]]`.
+- **Electron:** `webRequest` also sees the requests that `protocol.handle` answers, so the network block of the E2E lets them pass and only counts what is really sent (`answersItself` in `tests/e2e/lib.mjs`); a check proves that it still finds one.
+- **Reviews:** Sol two rounds, Neon, Security (Claude) two rounds with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt). Fixed: a damaged settings file that started in live, ways round the list of routes in mixed, NotebookLM still running, sizes and queues without limit, media without its mark, wrong answer shapes. The last fixes (queue, usage of collected jobs, Gemini routes, waiting before an export) are covered by tests and were not reviewed again.
+- **Tests:** `npm test` 2490: 2486 pass, 0 fail, 4 skipped; `tsc` clean; E2E 9/9 with `tests/e2e/mock.mjs`; `npm run test:handoff` passes.
+- **QA:** Personal - QA: mode, Filming, Settings, tags, exports and a real local render pass. Found outside this change: #147 (a fal job refused at its result stays "not collected"), fal does not say that a lost request may have started (#127), and Scene Map fails with the `legacy` fixture (it goes away in #106).

@@ -2897,7 +2897,7 @@ export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onSta
     if (!videoUrl) throw new Error(`Replicate prediction ${id} finished but returned no video.`);
     let duration = pending.duration || 5;
     try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
-    recordUsage({ provider: 'replicate', model: pending.model || 'replicate', kind: 'video', units: duration, unitLabel: 'second', note: `Replicate prediction collected (${id})` });
+    recordUsage({ provider: 'replicate', model: pending.model || 'replicate', kind: 'video', units: duration, unitLabel: 'second', note: `Replicate prediction collected (${id})` }, id);
     return {
         id: `replicate-${id}`,
         name: 'replicate_video.mp4',

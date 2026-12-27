@@ -1,5 +1,7 @@
 
 import React, { useState, useEffect } from 'react';
+import ProviderModeSettings from './ProviderModeSettings';
+import { storedKey } from '../utils/providerMode';
 import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
@@ -110,18 +112,18 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [googleDriveConnected, setGoogleDriveConnected] = useState(false);
 
     useEffect(() => {
-        const storedGoogle = localStorage.getItem('gemini_api_key');
-        const storedReplicate = localStorage.getItem('replicate_api_key');
-        const storedXai = localStorage.getItem('xai_api_key');
-        const storedElevenLabs = localStorage.getItem('elevenlabs_api_key');
-        const storedSonauto = localStorage.getItem('sonauto_api_key');
-        const storedSonilo = localStorage.getItem('sonilo_api_key');
-        const storedFal = localStorage.getItem('fal_api_key');
-        const storedLtx = localStorage.getItem('ltx_api_key');
-        const storedRunway = localStorage.getItem('runway_api_key');
-        const storedWorldLabs = localStorage.getItem('worldlabs_api_key');
-        const storedBraveSearch = localStorage.getItem('brave_search_api_key');
-        const storedUnsplash = localStorage.getItem(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
+        const storedGoogle = storedKey('gemini_api_key');
+        const storedReplicate = storedKey('replicate_api_key');
+        const storedXai = storedKey('xai_api_key');
+        const storedElevenLabs = storedKey('elevenlabs_api_key');
+        const storedSonauto = storedKey('sonauto_api_key');
+        const storedSonilo = storedKey('sonilo_api_key');
+        const storedFal = storedKey('fal_api_key');
+        const storedLtx = storedKey('ltx_api_key');
+        const storedRunway = storedKey('runway_api_key');
+        const storedWorldLabs = storedKey('worldlabs_api_key');
+        const storedBraveSearch = storedKey('brave_search_api_key');
+        const storedUnsplash = storedKey(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
         const storedDropboxClient = getCloudClientId('dropbox');
         const storedGoogleDriveClient = getCloudClientId('google-drive');
 
@@ -174,24 +176,24 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
             setUnsplashKey(storedUnsplash);
             setUnsplashSaved(true);
         }
-        const storedHiggsfield = localStorage.getItem(HIGGSFIELD_API_KEY_STORAGE_KEY);
+        const storedHiggsfield = storedKey(HIGGSFIELD_API_KEY_STORAGE_KEY);
         if (storedHiggsfield) {
             setHiggsfieldKey(storedHiggsfield);
             setHiggsfieldSaved(true);
         }
-        const storedByteplus = localStorage.getItem(BYTEPLUS_API_KEY_STORAGE_KEY);
+        const storedByteplus = storedKey(BYTEPLUS_API_KEY_STORAGE_KEY);
         if (storedByteplus) {
             setByteplusKey(storedByteplus);
             setByteplusSaved(true);
         }
-        const storedMachgen = localStorage.getItem(MACHGEN_API_KEY_STORAGE_KEY);
+        const storedMachgen = storedKey(MACHGEN_API_KEY_STORAGE_KEY);
         if (storedMachgen) {
             setMachgenKey(storedMachgen);
             setMachgenSaved(true);
         }
-        const storedSandai = localStorage.getItem(SANDAI_API_KEY_STORAGE_KEY);
+        const storedSandai = storedKey(SANDAI_API_KEY_STORAGE_KEY);
         if (storedSandai) { setSandaiKey(storedSandai); setSandaiSaved(true); }
-        const storedWavespeed = localStorage.getItem(WAVESPEED_API_KEY_STORAGE_KEY);
+        const storedWavespeed = storedKey(WAVESPEED_API_KEY_STORAGE_KEY);
         if (storedWavespeed) { setWavespeedKey(storedWavespeed); setWavespeedSaved(true); }
         if (storedDropboxClient) {
             setDropboxClientId(storedDropboxClient);
@@ -779,6 +781,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                         <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => onRestartOnboarding?.()}>Start again</button>
                                     </div>
                                 </div>
+                                <ProviderModeSettings />
                                 <SplashSettingsSection />
                             </div>
                         )}

@@ -1,9 +1,15 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const { isAppPage, appPagesFromArgv } = require('./app-pages');
+const { modeFromArgv } = require('./mock/provider-mode');
 
 // This file also runs on any other page the window goes to; those get nothing (app-pages.js).
 if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBridge.exposeInMainWorld('electron', {
+  providerMode: {
+    ...modeFromArgv(process.argv),
+    get: () => ipcRenderer.invoke('providerMode:get'),
+    choose: (mode) => ipcRenderer.invoke('providerMode:choose', mode),
+  },
   project: {
     selectFolder: (options) => ipcRenderer.invoke('project:selectFolder', options),
     selectFile: () => ipcRenderer.invoke('project:selectFile'),
@@ -11,6 +17,7 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     initFolder: (payload) => ipcRenderer.invoke('project:init', payload),
     saveProject: (payload) => ipcRenderer.invoke('project:save', payload),
     loadProject: (payload) => ipcRenderer.invoke('project:load', payload),
+    mockMedia: (payload) => ipcRenderer.invoke('project:mockMedia', payload),
     mediaFacts: (payload) => ipcRenderer.invoke('project:mediaFacts', payload),
     statProject: (payload) => ipcRenderer.invoke('project:stat', payload),
     readProjectFile: (payload) => ipcRenderer.invoke('project:readProjectFile', payload),

@@ -82,7 +82,7 @@ type RunwayTask = {
 const recordRunwayTaskUsage = (task: RunwayTask, kind: UsageKind, note: string, estimate: () => void) => {
   const credits = task.cost?.credits;
   if (typeof credits === 'number' && Number.isFinite(credits) && credits >= 0) {
-    recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind, units: credits, unitLabel: 'credit', note: `${note} (charged by Runway, task ${task.id})` });
+    recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind, units: credits, unitLabel: 'credit', note: `${note} (charged by Runway, task ${task.id})` }, task.id);
     return;
   }
   estimate();
@@ -606,7 +606,7 @@ export const collectRunwayTask = (pending: RunwayPendingTask, onStatus?: (messag
         imageUsageRecorded.add(pending.taskId);
         recordRunwayTaskUsage(task, 'image', `${pending.label} (collected later)`, () => {
           if (pending.estimatedCredits && Number.isFinite(pending.estimatedCredits)) {
-            recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: pending.estimatedCredits, unitLabel: 'credit', note: `${pending.label} (collected later; estimated)` });
+            recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: 'image', units: pending.estimatedCredits, unitLabel: 'credit', note: `${pending.label} (collected later; estimated)` }, task.id);
           }
         });
       }

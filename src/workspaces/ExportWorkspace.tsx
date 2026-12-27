@@ -32,6 +32,7 @@ import {
     type SourceInfo,
 } from './export-pro/deliveryModel';
 import { ffmpegPreflight } from './export-pro/preflight';
+import { useMockNotes } from '../utils/mockMedia';
 import { finishRun, nextRunnableJob, queueSummary, updateJob, type ExportJob } from './export-pro/exportState';
 import { dispatchExportCommand, getExportState, setExportState, subscribeExportState } from './export-pro/exportStore';
 import type { ExportDispatch } from './export-pro/ExportFields';
@@ -477,21 +478,25 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         return true;
     };
     const relevantKinds = state.view === 'davinci' ? [state.davinciKind] : DESTINATION_KINDS.filter((kind) => state.enabledDestinations[kind]);
+    const { notes: mockWarnings, isChecking: isCheckingMedia } = useMockNotes(timelineClips, mediaItems, timelineTracks, projectPath);
     const exportBlockReason = (() => {
         if (timelineClips.length === 0) return 'The timeline is empty.';
         const desktopKinds = relevantKinds.filter((kind) => needsDesktop(kind, settings));
         if (desktopKinds.length > 0 && !hasElectron) return 'FFmpeg export only in the desktop app – in the browser: the quick (browser) preset, PNG still or interchange files.';
         if (desktopKinds.length > 0 && !projectPath) return 'Save the project to a folder first.';
+        if (isCheckingMedia) return 'Checking the media of the cut…';
         return null;
     })();
 
-    const preflight = useMemo(
+    const rendererWarnings = useMemo(
         () => (relevantKinds.some((kind) => kind !== 'interchange' && kind !== 'audio' && needsDesktop(kind, settings))
             ? ffmpegPreflight(timelineClips, mediaItems, timelineTracks).map((issue) => issue.message)
             : []),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [timelineClips, mediaItems, timelineTracks, relevantKinds.join(','), settings.engine, settings.still.format, hasElectron],
     );
+
+    const preflight = [...mockWarnings, ...rendererWarnings];
 
     const previewCanvas = recordingSize ?? (() => {
         const video = constrainVideo(settings.video);

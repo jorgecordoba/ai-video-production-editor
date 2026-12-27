@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AppLogoIcon, UndoIcon, RedoIcon, InfoIcon, SettingsIcon, FolderIcon, ChevronRightIcon } from './icons';
 import { Theme, User, UserProfile } from '../types';
 import { UIMode, UI_MODE_META } from '../config/uiModes';
+import { modeLabel, providerMode } from '../utils/providerMode';
 
 export type HeaderActivityTone = 'idle' | 'busy' | 'attention' | 'ready' | 'error';
 
@@ -189,6 +190,8 @@ const Header: React.FC<HeaderProps> = ({
         { id: 'pro', label: UI_MODE_META.pro.label, description: UI_MODE_META.pro.description },
     ];
 
+    const mode = modeLabel(providerMode());
+
     return (
         <header className="app-toolbar">
             <div className="app-toolbar__row">
@@ -221,6 +224,7 @@ const Header: React.FC<HeaderProps> = ({
                 </div>
 
                 <div className="app-toolbar__center">
+                    {mode && <span className="pk-chip pk-chip--warn mr-2 self-center whitespace-nowrap" role="status" data-testid="provider-mode" title={mode.title}>{mode.text}</span>}
                     <div className="relative" ref={projectMenuRef}>
                         <button
                             type="button"

@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import SplashHost from './splash/SplashHost';
 import { showRejectionBar } from './utils/rejectionBar';
+import { installMockKeys } from './utils/providerMode';
 
 const renderFatalError = (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error);
@@ -65,6 +66,8 @@ const installNativeDialogRefocus = () => {
 };
 
 installNativeDialogRefocus();
+// Before the app reads its keys.
+installMockKeys(Storage.prototype);
 
 const applyPlatformAttributes = () => {
   const root = document.documentElement;
