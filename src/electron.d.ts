@@ -27,6 +27,7 @@ declare global {
             project: {
                 selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
                 selectFile: () => Promise<string | null>;
+                mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<import('./utils/sequence').MediaFacts>;
                 probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
                 initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
                 saveProject: (payload: { folderPath: string; project: any; assets?: any[] }) => Promise<{ ok: boolean }>;

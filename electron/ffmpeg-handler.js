@@ -1096,6 +1096,13 @@ const CLASSIC_FIT_FILTER = (width, height) => `scale=${width}:${height}:force_or
  * A clip's place in whole output frames. Frame `endFrame` belongs to the next clip, so two clips
  * that touch share the boundary with no gap and no overlap, whatever the rounding of their times.
  */
+/** 23.976, 29.97 and 59.94 are short for 24000/1001, 30000/1001 and 60000/1001: rounded, an hour would be some frames off. */
+const exactRate = (value) => {
+    const fps = Math.max(1, Number(value) || 30);
+    const whole = Math.ceil(fps);
+    return whole !== fps && [24, 30, 48, 60, 120].includes(whole) && Math.abs(whole * 1000 / 1001 - fps) < 0.006 ? whole * 1000 / 1001 : fps;
+};
+
 const clipFrameWindow = (start, end, fps) => {
     const rawStartFrame = Math.round(Number(start) * fps);
     const startFrame = Math.max(0, rawStartFrame);
@@ -1627,7 +1634,7 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
     if (options.outputDirectory) fileGuard.assertKnownComputer(options.outputDirectory);
     const width = Math.max(16, Math.round((Number(settings?.width) || 1920) / 2) * 2);
     const height = Math.max(16, Math.round((Number(settings?.height) || 1080) / 2) * 2);
-    const fps = Math.max(1, Number(settings?.fps) || 30);
+    const fps = exactRate(settings?.fps);
     const bitrateKbps = Math.max(500, Number(settings?.bitrateKbps) || 12000);
     const isAudio = options.outputKind === 'audio';
     const isImage = options.outputKind === 'still' || options.outputKind === 'sequence';
@@ -1810,7 +1817,7 @@ const renderTimeline = async (folderPath, project, settings, onProgress) => {
     }
     const width = Math.max(16, Number(settings?.width) || 1920);
     const height = Math.max(16, Number(settings?.height) || 1080);
-    const fps = Math.max(1, Number(settings?.fps) || 30);
+    const fps = exactRate(settings?.fps);
     const bitrateKbps = Math.max(500, Number(settings?.bitrateKbps) || 12000);
     const requestedCodec = normalizeOutputCodec(settings?.videoCodec || 'h264');
     const requestedContainer = normalizeOutputContainer(settings?.container || 'mp4', requestedCodec);

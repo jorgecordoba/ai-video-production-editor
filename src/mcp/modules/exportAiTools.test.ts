@@ -14,7 +14,7 @@ test('export_ai: options, interchange to project, preflight, retry, seek', async
   resetExportStoreForTests();
   const opened: string[] = [];
   exportLib.override({
-    buildInterchangeFile: (format) => ({ fileName: `Sequenz.${format === 'fcpxml' ? 'fcpxml' : 'otio'}`, mimeType: 'application/xml', text: `<${format}/>`, note: 'n' }),
+    buildInterchangeFile: async (format) => ({ fileName: `Sequenz.${format === 'fcpxml' ? 'fcpxml' : 'otio'}`, mimeType: 'application/xml', text: `<${format}/>`, note: 'n' }),
     ffmpegPreflight: () => [{ clipId: 'c1', message: 'unsupported effect' }],
     ocioConfigs: [{ id: 'aces-2.0-studio', label: 'ACES 2.0 Studio' }],
     openFolder: async (path) => { opened.push(path); },
@@ -57,6 +57,22 @@ test('export_ai: options, interchange to project, preflight, retry, seek', async
     assert.deepEqual(seeks, [2.5]);
   } finally {
     dispose();
+    exportLib.override(null);
+    overrideProjectFileWriter(null);
+    mcp.dispose();
+  }
+});
+
+test('the film of one project is not written in another opened while its files were measured (#99)', async () => {
+  const written: string[] = [];
+  const { state, ctx } = createTestContext({ timelineClips: [clip], projectPath: '/proj', activeWorkspace: 'EXPORT' });
+  exportLib.override({ buildInterchangeFile: async () => { state.projectPath = '/other'; return { fileName: 'a.fcpxml', mimeType: '', text: '<a/>', note: '' }; } });
+  overrideProjectFileWriter(async (folder) => { written.push(folder); return true; });
+  const mcp = await createMcpHarness(ctx);
+  try {
+    const made = await mcp.call('export_ai_interchange', { format: 'fcpxml' });
+    assert.deepEqual([made.ok, written], [false, []]);
+  } finally {
     exportLib.override(null);
     overrideProjectFileWriter(null);
     mcp.dispose();

@@ -159,7 +159,9 @@ import type { EnvironmentViewSlot } from '../utils/environmentWorldModel';
 import { appendConceptReferenceToShotContext, appendPickedImageToShotContext, referenceForImageUrl, removeShotContextReference } from '../utils/shotContextComposer';
 import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS, buildRelightPrompt } from '../utils/relight';
 import type { RelightSettings } from '../utils/relight';
-import { buildFcpxmlFromShotPrompts, downloadTextFile } from '../utils/fcpxmlExport';
+import { buildFcpxml, downloadTextFile } from '../utils/fcpxmlExport';
+import { sequenceFromShots } from '../utils/sequence';
+import { clipFileUrl, desktopSequenceSources } from '../utils/sequenceSources';
 import { STYLE_PRESETS } from '../constants';
 import { STYLE_PRESETS as RICH_STYLE_PRESETS } from '../data/styleData';
 import { SHOT_TYPE_PRESETS } from '../data/shotTypeData';
@@ -17597,22 +17599,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         document.body.appendChild(iframe);
     };
 
-    const buildFcpxml = async () => {
-        return buildFcpxmlFromShotPrompts({
-            projectName: storyBible.title || 'Rough Cut',
-            fps: 30,
-            width: 1920,
-            height: 1080,
-            shots: shotPrompts,
-            getDuration: getVideoDuration,
-        });
-    };
-
     const handleExportXml = async (target: 'premiere' | 'resolve') => {
         try {
-            const xml = await buildFcpxml();
+            const cut = await sequenceFromShots({ projectName: storyBible.title || 'Rough Cut', shots: screenOrder(shotPrompts), labelOf: formatShotLabel }, desktopSequenceSources(projectPath));
+            const xml = buildFcpxml(cut, clipFileUrl(projectPath));
             const projectSegment = sanitizeFileSegment(storyBible.title || 'ai_video_studio');
             downloadTextFile(`${projectSegment}_${target}.fcpxml`, xml, 'application/xml');
+            pushUiStatus(['Rough cut exported.', ...cut.notes].join(' '));
         } catch (e) {
             const msg = e instanceof Error ? e.message : String(e);
             setError(msg);

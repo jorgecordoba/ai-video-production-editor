@@ -12,6 +12,7 @@ import { invokeLiveCommand } from '../liveCommands.ts';
 import { writeProjectTextFile } from '../projectFiles.ts';
 import { createServiceLoader } from '../serviceLoader.ts';
 import { numArg, registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
+import type { SequenceMarker } from '../../workspaces/edit-pro/markers.ts';
 import { enabledClips } from '../../workspaces/edit-pro/clipEnable.ts';
 
 /** Same values as the Export page's style select (local FFmpeg filter). */
@@ -21,7 +22,7 @@ const GPU_OPTIONS = ['auto', 'videotoolbox', 'nvenc', 'off'];
 const FORMATS = INTERCHANGE_FORMATS.map((entry) => entry.id);
 
 type ExportLib = {
-  buildInterchangeFile: (format: InterchangeFormat, settings: DeliverySettings, project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }) => { fileName: string; mimeType: string; text: string; note: string };
+  buildInterchangeFile: (format: InterchangeFormat, settings: DeliverySettings, project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[]; markers?: SequenceMarker[]; projectPath?: string | null }) => Promise<{ fileName: string; mimeType: string; text: string; note: string }>;
   ffmpegPreflight: (clips: TimelineClip[], media: MediaItem[], tracks: TimelineTrack[]) => Array<{ clipId: string; message: string }>;
   ocioConfigs: Array<{ id: string; label: string }>;
   openFolder: (path: string) => Promise<unknown>;
@@ -87,7 +88,9 @@ export const EXPORT_AI_TOOL_MODULE: StudioToolModule = {
       handler: async (args, ctx) => {
         const format = str(args, 'format') as InterchangeFormat;
         if (!FORMATS.includes(format)) throw new Error(`format must be one of ${FORMATS.join(', ')}.`);
-        const file = (await exportLib.get()).buildInterchangeFile(format, getExportState().settings, project(ctx));
+        const { projectPath } = ctx.getState();
+        const file = await (await exportLib.get()).buildInterchangeFile(format, getExportState().settings, { ...project(ctx), markers: ctx.getState().extras.markers as SequenceMarker[] | undefined, projectPath });
+        if (ctx.getState().projectPath !== projectPath) throw new Error('Another project was opened meanwhile: nothing was written.');
         const path = args.write === false ? null : await writeProjectTextFile(ctx, `exports/${file.fileName}`, file.text);
         const withText = args.includeText === true || args.write === false || !path;
         return { format, fileName: file.fileName, mimeType: file.mimeType, note: file.note, path, bytes: file.text.length, ...(withText ? { text: file.text } : {}) };

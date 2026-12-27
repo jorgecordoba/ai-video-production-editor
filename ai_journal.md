@@ -3222,3 +3222,17 @@ The user pasted a new independent review of `main` at `fdd0e19`. Its repro files
 - **Tests:** 20 in `sequence.test.ts`; `npm test` 2426: 2422 pass, 0 fail, 4 skipped; `tsc` clean.
 - **QA:** Personal - QA compared every frame of 14 timelines and rough cuts at five rates, with real files, against the rules of the player: 23/23, run again on the final code. A cut that falls between two frames may be one frame off.
 - **The plan grew** while this was done: #124 to #128 are parts of the epics in progress and are done in their place (#92 is open again for #124); #129 to #144 are later epics.
+
+## 2026-12-27: #99, FCPXML 1.10 for DaVinci Resolve
+
+- **The file:** `buildFcpxml` writes the sequence of #98: the lowest video track is the storyline with gaps, the others hang from it on lanes; files in `media-rep`; every time a fraction of whole frames; volume, constant speed, markers, the timecode of camera files (drop frame too).
+- **Measured, not guessed:** `electron/media-facts.js` reads length, size, rate, sound and timecode from `ffmpeg -i` (the app has no ffprobe). Only formats of a single file, so a playlist cannot lead anywhere, and only ffmpeg's own lines, so a comment inside a file cannot fake them. A shot of the rough cut is as long as its picture, not as the sound that outlasts it.
+- **Rates:** 23.976, 29.97 and 59.94 can be chosen and are kept (they were rounded to whole ones). Renders use 24000/1001 and so on; timecode at them counts without leaving numbers out.
+- **Project folder there:** a field of the Export page for a Resolve on another computer, a network share or outside a container. It belongs to one project, the note of the export names it, and agents cannot set it.
+- **Rough cut (Project Hub):** in the order of the screen, at the rate and size most takes have; a shot being filmed again is left out.
+- **Agents:** `export_ai_interchange` writes nothing when another project was opened while files were measured.
+- **Not certain:** Apple does not say where the clock of a time map starts for a file with timecode; it starts at 0 here, as in Apple's example. To check in a real Resolve.
+- **Found and left for later:** #145 (the render gives files of the project to ffmpeg without those limits) and #146 (Premiere does not read the XML offered for it).
+- **Reviews:** Sol three rounds, Neon, Security (Claude) with the `security-review` method by hand on the uncommitted diff (the skill only sees commits), Security (Alt) two rounds. All CRITICAL and HIGH fixed. Accepted: an agent that exports sees the addresses of the clips, which it already sees in the media list.
+- **Tests:** 21 more; `npm test` 2447: 2443 pass, 0 fail, 4 skipped; `tsc` clean; smoke test passes. 11 files at five rates are valid against Apple's DTD (not in the repo; the CI part is #101).
+- **QA:** Personal - QA, built app under xvfb, two rounds: export at 23.976, 24, 25 and 29.97, a real 29.97 render (240 frames at 30000/1001), rough cut, folder there, cancel. The last fixes (end of a time map, timecode at 29.97, ties, picture length by its times) came after it and are covered by tests and the smoke test.

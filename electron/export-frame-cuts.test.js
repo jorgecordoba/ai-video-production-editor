@@ -41,6 +41,8 @@ const CASES = [
     { name: 'off the grid', rate: 24, frames: [121, 121], fps: 30, cut: 121 / 24, end: 242 / 24 },
     // The user's project: 121 + 241 frames at 24 fps, clip 2 stated as 10.08 s.
     { name: 'same fps (user project times)', rate: 24, frames: [121, 241], fps: 24, cut: 5.041667, end: 15.121667 },
+    // American television: 29.97 is 30000/1001 (#99).
+    { name: '29.97', rate: '30000/1001', frames: [100, 100], fps: 29.97, cut: 100 * 1001 / 30000, end: 200 * 1001 / 30000 },
     // 147 frames (4.9 s) in a 5.0 s clip.
     { name: 'picture shorter than the clip', rate: 30, frames: [147, 147], fps: 30, cut: 5.0, end: 10.0 },
     // 2 s of picture, 2.12 s of audio: the file states 2.12 s.

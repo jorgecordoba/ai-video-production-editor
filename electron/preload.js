@@ -11,6 +11,7 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     initFolder: (payload) => ipcRenderer.invoke('project:init', payload),
     saveProject: (payload) => ipcRenderer.invoke('project:save', payload),
     loadProject: (payload) => ipcRenderer.invoke('project:load', payload),
+    mediaFacts: (payload) => ipcRenderer.invoke('project:mediaFacts', payload),
     statProject: (payload) => ipcRenderer.invoke('project:stat', payload),
     readProjectFile: (payload) => ipcRenderer.invoke('project:readProjectFile', payload),
     fingerprintFile: (payload) => ipcRenderer.invoke('project:fingerprint', payload),

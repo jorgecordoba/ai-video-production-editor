@@ -149,3 +149,8 @@ test('rangeFrameWindow keeps whole frames, at least one', () => {
     assert.deepEqual(ds.rangeFrameWindow({ start: 80 / 30, end: 5 }, 30), { startFrame: 80, endFrame: 150 });
     assert.deepEqual(ds.rangeFrameWindow({ start: 1, end: 1 }, 24), { startFrame: 24, endFrame: 25 });
 });
+
+test('the burned timecode starts with the frame of the film at 29.97 (#99)', () => {
+    assert.equal(ds.formatTimecode(3603.6, 30000 / 1001), '01:00:00:00');
+    assert.equal(ds.formatTimecode(1.5, 24), '00:00:01:12');
+});

@@ -27,7 +27,7 @@ export type SequenceClip = {
   /** The length of the whole file, measured, never less than what the clip uses. Null for a still. */
   mediaDuration: number | null;
   /** What the file says of itself. */
-  file: Omit<MediaFacts, 'exists' | 'duration'>;
+  file: Omit<MediaFacts, 'exists'>;
   /** 1 is as recorded. */
   volume: number;
   speed: number;
@@ -54,12 +54,16 @@ export type Sequence = {
 export type MediaFacts = {
   exists: boolean;
   duration: number | null;
+  /** The length of the picture alone, when a sound outlasts it. */
+  pictureDuration?: number;
   width?: number;
   height?: number;
   fps?: number;
   hasAudio?: boolean;
   audioRate?: number;
   audioChannels?: number;
+  /** How many sounds it holds, one per language or microphone. */
+  audioStreams?: number;
   /** The timecode a camera wrote in it, "01:00:00:00". */
   timecode?: string;
 };
@@ -78,8 +82,8 @@ export type TimelineSequenceInput = Frame & {
   /** In seconds. */
   markers?: Array<{ time: number; name?: string; duration?: number; comment?: string; color?: string }>;
 };
-/** The shots in the order they are shown; those without a take are left out. */
-export type ShotSequenceInput = Frame & { shots: ShotPrompt[]; labelOf?: (shot: ShotPrompt) => string };
+/** The shots in the order they are shown; those without a take are left out. Without a rate or a size, those most takes have. */
+export type ShotSequenceInput = Pick<Frame, 'projectName'> & Partial<Frame> & { shots: ShotPrompt[]; labelOf?: (shot: ShotPrompt) => string };
 
 const SHOWN_PROBLEMS = 20;
 /** An export that would lead to missing or wrong media: says everything that has to be put right. */
@@ -136,7 +140,8 @@ const locate = (draft: Draft, sources: SequenceSources): { path: string | null; 
   const known = draft.urls.filter((url): url is string => typeof url === 'string' && url !== '').map(asFileUrl);
   for (const url of known) {
     const path = sources.projectPath(url);
-    if (isInside(path)) return { path, url };
+    // "media/./a.mp4" is the same file: it is measured once.
+    if (isInside(path)) return { path: path.split('/').filter((name) => name && name !== '.').join('/'), url };
   }
   const url = known.find(isPlainFile);
   return url ? { path: null, url } : null;
@@ -165,7 +170,8 @@ const lookAtFiles = async (drafts: Draft[], sources: SequenceSources, problems: 
       for (const draft of file.drafts) looked.set(draft, { path: file.media.path, url: file.media.url, facts });
     }
   }));
-  return looked;
+  // In the order of the clips, not in that of the answers.
+  return new Map(drafts.flatMap((draft) => { const found = looked.get(draft); return found ? [[draft, found] as const] : []; }));
 };
 
 /** Fills in what only the file tells. */
@@ -176,7 +182,7 @@ const fit = (drafts: Draft[], looked: Looked, rate: SequenceRate, problems: Set<
     if (!found) continue;
     const { urls: _urls, whole: _whole, sourceEnd, duration, ...rest } = draft as Draft & { whole?: unknown };
     const { path, url, facts: { exists, duration: seconds, timecode, ...rates } } = found;
-    const file = { ...rates, ...(timecode && /^\d\d:\d\d:\d\d[:;]\d\d$/.test(timecode) ? { timecode } : {}) };
+    const file = { duration: seconds, ...rates, ...(timecode && /^\d\d:\d\d:\d\d[:;]\d\d$/.test(timecode) ? { timecode } : {}) };
     if (!exists) {
       problems.add(`"${rest.name}": the file ${path ? label(path, 300) : readable(url)} is missing.`);
       continue;
@@ -191,7 +197,8 @@ const fit = (drafts: Draft[], looked: Looked, rate: SequenceRate, problems: Set<
     }
     const exact = (seconds * rate.num) / rate.den;
     // A whole shot ends before the sound that outlasts its picture by a part of a frame, so that no cut shows black.
-    const length = duration ?? Math.max(1, Math.floor(exact + 1 / 3));
+    const shown = ((rates.pictureDuration ?? seconds) * rate.num) / rate.den;
+    const length = duration ?? Math.max(1, Math.floor(Math.min(exact, shown) + 1 / 3));
     // A frame that starts before the end of the file has a picture.
     const mediaDuration = Math.max(1, Math.ceil(exact - 0.01));
     let { sourceIn } = rest;
@@ -210,11 +217,14 @@ const fit = (drafts: Draft[], looked: Looked, rate: SequenceRate, problems: Set<
   }
   return clips;
 };
-const resolveClips = async (drafts: Draft[], rate: SequenceRate, sources: SequenceSources) => {
-  const problems = new Set<string>();
-  const clips = fit(drafts, await lookAtFiles(drafts, sources, problems), rate, problems);
-  if (problems.size) throw new SequenceProblems([...problems]);
-  return clips;
+/** The value that comes most often; of two, the first. */
+const mostOf = <T,>(values: T[]): T | undefined => {
+  const counts = new Map<string, { value: T; count: number }>();
+  for (const value of values) {
+    const seen = counts.get(JSON.stringify(value));
+    if (seen) seen.count += 1; else counts.set(JSON.stringify(value), { value, count: 1 });
+  }
+  return [...counts.values()].reduce<{ value: T; count: number } | undefined>((most, entry) => (!most || entry.count > most.count ? entry : most), undefined)?.value;
 };
 
 const finish = (frame: Frame, rate: SequenceRate, video: SequenceTrack[], audio: SequenceTrack[], markers: SequenceMarker[], notes: string[]): Sequence => {
@@ -379,14 +389,20 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
 
 /** The shown take of each filmed shot, one after another, as long as its file. A marker where each scene starts. */
 export const sequenceFromShots = async (input: ShotSequenceInput, sources: SequenceSources): Promise<Sequence> => {
-  const rate = sequenceRate(input.fps);
-  const filmed = input.shots.filter((shot) => shot?.videoUrl);
+  const filmed = input.shots.filter((shot) => shot?.videoUrl && !shot.isFilming);
   if (filmed.length > MOST_CLIPS) throw new SequenceProblems([`There are more than ${MOST_CLIPS} shots.`]);
   const drafts = filmed.map((shot): Draft => ({
     id: `shot-${label(shot.shot)}`, name: label(`Shot ${input.labelOf?.(shot) ?? shot.shot}: ${shot.description || shot.prompt || 'Video'}`), mediaId: `shot-${label(shot.shot)}`,
     kind: 'video', urls: [shot.videoUrl], start: 0, duration: null, sourceIn: 0, sourceEnd: 0, volume: 1, speed: 1, ...(Number.isFinite(shot.shot) ? { shot: shot.shot } : {}),
   }));
-  const resolved = await resolveClips(drafts, rate, sources);
+  const problems = new Set<string>();
+  const looked = await lookAtFiles(drafts, sources, problems);
+  const files = [...looked.values()].map(({ facts }) => facts);
+  const rates = files.flatMap(({ fps }) => { try { return [sequenceRate(fps!)]; } catch { return []; } });
+  const rate = input.fps ? sequenceRate(input.fps) : mostOf(rates) ?? sequenceRate(30);
+  const picture = mostOf(files.flatMap(({ width, height }) => (width && height ? [{ width, height }] : [])));
+  const resolved = fit(drafts, looked, rate, problems);
+  if (problems.size) throw new SequenceProblems([...problems]);
   let start = 0;
   const clips: SequenceClip[] = [];
   const markers: SequenceMarker[] = [];
@@ -398,5 +414,6 @@ export const sequenceFromShots = async (input: ShotSequenceInput, sources: Seque
     start += clip.duration;
   });
   const missing = input.shots.length - filmed.length;
-  return finish(input, rate, [{ id: 'video-1', name: 'V1', clips }], [], markers, missing ? [`${missing} shot${missing === 1 ? '' : 's'} without a take left out.`] : []);
+  const frame = { projectName: input.projectName, fps: 0, width: input.width ?? picture?.width ?? 1920, height: input.height ?? picture?.height ?? 1080 };
+  return finish(frame, rate, [{ id: 'video-1', name: 'V1', clips }], [], markers, missing ? [`${missing} shot${missing === 1 ? '' : 's'} without a take left out.`] : []);
 };

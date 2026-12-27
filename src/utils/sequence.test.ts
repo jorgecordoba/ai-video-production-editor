@@ -185,7 +185,7 @@ test('outside the project the original comes before its proxy, and a plain path 
   const one = (more: object) => sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 5)], { mediaItems: [{ ...item('a', 'video', ''), ...more }] }), sources);
   const made = await one({ url: 'file:///cache/proxy.mp4', sourceUrl: '/mnt/footage/a b.mov' });
   assert.equal(made.video[0].clips[0].url, 'file:///mnt/footage/a%20b.mov');
-  assert.deepEqual(made.video[0].clips[0].file, { hasAudio: false, fps: 24 });
+  assert.deepEqual(made.video[0].clips[0].file, { duration: 5, hasAudio: false, fps: 24 });
   looked.length = 0;
   for (const url of ['file:///p/media/%2e%2e/%2e%2e/etc/passwd', 'file:///p/..%5cx.mp4', 'file:////evil/share/a.mp4', 'file:relative.mp4', 'file:///a%00.mp4', 42]) assert.match((await problemsOf(one({ url })))[0], /not a file of the project/, String(url));
   assert.deepEqual(looked, [], 'they are never looked at');
@@ -278,4 +278,11 @@ test('thousands of nested clips, deep settings and hidden characters do not stop
   assert.match((await problemsOf(sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 1)], { mediaItems: [{ ...item('a', 'video', ''), url: 'https://x/a.mp4' }] }), hostile)))[0], /not a file/);
   const [shot] = (await sequenceFromShots({ ...frame, shots: [{ shot: '1\u0000\u202e', videoUrl: inProject('media/a.mp4') }] as any }, sources)).video[0].clips;
   assert.deepEqual([shot.id, shot.mediaId, shot.shot], ['shot-1', 'shot-1', undefined]);
+});
+
+test('a file named in two ways is measured once (#99)', async () => {
+  const { sources, looked } = disk({ 'media/a.mp4': 5 });
+  const made = await sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 2), clip('d', 'v1', 'b', 2, 4)], { mediaItems: [item('a', 'video', 'media/a.mp4'), item('b', 'video', 'media/././a.mp4')] }), sources);
+  assert.equal(looked.length, 1);
+  assert.deepEqual(made.video[0].clips.map(({ path }) => path), ['media/a.mp4', 'media/a.mp4']);
 });

@@ -13,8 +13,9 @@ import { startTask, type TaskHandle } from '../services/taskCenter';
 import { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import type { PreviewPlayerHandle } from '../components/PreviewPlayer';
 import { getQuickExportFormat, type ExportColorProfile, type ExportContainer, type ExportVideoCodec } from '../utils/exportSettings';
-import { buildFcpxmlFromTimeline, downloadTextFile } from '../utils/fcpxmlExport';
-import { buildOpenTimelineIOFromTimeline } from '../utils/openTimelineIOExport';
+import { downloadTextFile } from '../utils/fcpxmlExport';
+import { buildInterchangeFile } from './export-pro/interchangeBuild';
+import type { SequenceMarker } from './edit-pro/markers';
 import { buildOpenColorIOManifest, type OpenColorIOConfigId } from '../utils/openColorIO';
 import { buildVfxHandoffManifest } from '../utils/vfxHandoffManifest';
 import { buildNatronPythonScriptFromVfxHandoffManifest, buildNukeScriptFromVfxHandoffManifest } from '../utils/vfxScriptExport';
@@ -48,6 +49,8 @@ interface ExportWorkspaceProps {
     projectPath?: string | null;
     /** Optional Sound-workspace mix (project.soundMix); forwarded to the renderer's mixdown hook. */
     soundMix?: unknown;
+    /** Named points of the sequence, exported for other editors. */
+    sequenceMarkers?: SequenceMarker[];
 }
 
 const CANCELLED = 'Export cancelled.';
@@ -100,7 +103,7 @@ const useSourceInfo = (mediaItems: MediaItem[], timelineClips: TimelineClip[]): 
     return info;
 };
 
-const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, soundMix }) => {
+const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, soundMix, sequenceMarkers }) => {
     // Disabled clips (Edit page "D") are not exported; the sequence length still counts them.
     const timelineClips = useMemo(() => enabledClips(allTimelineClips), [allTimelineClips]);
     const state = useSyncExternalStore(subscribeExportState, getExportState, getExportState);
@@ -127,8 +130,8 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
     const fps = settings.video.fps;
 
     // Latest props/context for callbacks that outlive a render (runner, live commands).
-    const live = useRef({ mediaItems, timelineClips, timelineTracks, projectPath, soundMix, timelineDuration, timelineName, previewTime, sourceInfo });
-    live.current = { mediaItems, timelineClips, timelineTracks, projectPath, soundMix, timelineDuration, timelineName, previewTime, sourceInfo };
+    const live = useRef({ mediaItems, timelineClips, timelineTracks, projectPath, soundMix, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo });
+    live.current = { mediaItems, timelineClips, timelineTracks, projectPath, soundMix, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo };
 
     const dispatch: ExportDispatch = useCallback((id, args) => {
         const ctx = live.current;
@@ -196,47 +199,12 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
 
     const patchJob = useCallback((jobId: string, patch: Partial<ExportJob>) => setExportState((s) => updateJob(s, jobId, patch)), []);
 
-    const runInterchange = (job: ExportJob) => {
-        const { mediaItems: media, timelineClips: clips, timelineTracks: tracks } = live.current;
-        const s = job.settings;
-        const video = constrainVideo(s.video);
-        const projectName = sanitizeStem(s.filename);
-        const base = {
-            projectName,
-            filename: `${projectName}.${video.codec === 'prores' ? 'mov' : video.container}`,
-            fps: video.fps,
-            width: video.width,
-            height: video.height,
-            colorProfile: video.colorProfile as ExportColorProfile,
-            bitDepth: video.bitDepth,
-            videoCodec: video.codec as ExportVideoCodec,
-            container: (video.codec === 'prores' ? 'mov' : video.container) as ExportContainer,
-            ocioConfigId: s.interchange.ocioConfigId as OpenColorIOConfigId,
-            ocioConfigPath: s.interchange.ocioConfigPath,
-        };
-        if (job.interchangeFormat !== 'ocio-manifest' && clips.length === 0) throw new Error('The timeline is empty.');
-        const vfx = () => buildVfxHandoffManifest({ ...base, handleFrames: s.interchange.vfxHandleFrames, mediaItems: media, timelineClips: clips, timelineTracks: tracks });
-        switch (job.interchangeFormat) {
-            case 'otio':
-                downloadTextFile(job.fileName, buildOpenTimelineIOFromTimeline({ projectName, fps: video.fps, width: video.width, height: video.height, mediaItems: media, timelineClips: clips, timelineTracks: tracks }), 'application/vnd.opentimelineio+json');
-                return 'OpenTimelineIO for editorial and VFX handoff.';
-            case 'nuke':
-                downloadTextFile(job.fileName, buildNukeScriptFromVfxHandoffManifest(vfx()), 'text/plain');
-                return 'Nuke script with Read nodes, handles and OCIO notes.';
-            case 'natron':
-                downloadTextFile(job.fileName, buildNatronPythonScriptFromVfxHandoffManifest(vfx()), 'text/x-python');
-                return 'Natron Python script with project settings and Read nodes.';
-            case 'vfx-manifest':
-                downloadTextFile(job.fileName, vfx(), 'application/json');
-                return 'VFX handoff manifest (Resolve, Nuke, Natron, OpenRV, Blender).';
-            case 'ocio-manifest':
-                downloadTextFile(job.fileName, buildOpenColorIOManifest(base), 'application/json');
-                return 'OCIO/ACES color manifest.';
-            case 'fcpxml':
-            default:
-                downloadTextFile(job.fileName, buildFcpxmlFromTimeline({ projectName, fps: video.fps, width: video.width, height: video.height, mediaItems: media, timelineClips: clips, timelineTracks: tracks }), 'application/xml');
-                return 'FCPXML for Premiere and Resolve.';
-        }
+    const runInterchange = async (job: ExportJob) => {
+        const { mediaItems: media, timelineClips: clips, timelineTracks: tracks, projectPath: folder, markers } = live.current;
+        const file = await buildInterchangeFile(job.interchangeFormat ?? 'fcpxml', job.settings, { mediaItems: media, timelineClips: clips, timelineTracks: tracks, projectPath: folder, markers, cancelled: () => cancelRef.current });
+        if (cancelRef.current) throw new Error(CANCELLED);
+        downloadTextFile(job.fileName, file.text, file.mimeType);
+        return file.note;
     };
 
     /** "Quick (browser)": real-time MediaRecorder capture of the preview canvas (WebM, no audio). */
@@ -401,7 +369,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
             let outputPath: string;
             let detail = '';
             if (job.kind === 'interchange') {
-                detail = runInterchange(job);
+                detail = await runInterchange(job);
                 outputPath = job.fileName;
             } else if (job.kind === 'media' && job.settings.engine === 'browser') {
                 outputPath = await recordInBrowser(job, onProgress);
@@ -566,6 +534,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         state,
         dispatch,
         hasElectron,
+        projectPath,
         pickFolder: hasElectron ? () => { void pickFolder(); } : undefined,
         pickFile: hasElectron ? (target) => { void pickFile(target); } : undefined,
         viewer,

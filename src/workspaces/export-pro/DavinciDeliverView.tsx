@@ -60,7 +60,7 @@ const DavinciDeliverView: React.FC<{ vm: ExportViewModel }> = ({ vm }) => {
     const kind = state.davinciKind;
     const tab = state.davinciTab;
     const fps = settings.video.fps;
-    const env: FieldEnv = { settings, dispatch, hasElectron: vm.hasElectron, pickFolder: vm.pickFolder, pickFile: vm.pickFile };
+    const env: FieldEnv = { settings, dispatch, hasElectron: vm.hasElectron, projectPath: vm.projectPath, pickFolder: vm.pickFolder, pickFile: vm.pickFile };
     const summary = queueSummary(state.queue);
     const running = summary.running > 0;
     const duration = Math.max(0.001, vm.duration);

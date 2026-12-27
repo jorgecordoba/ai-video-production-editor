@@ -10,6 +10,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 }
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
+const { readMediaFacts } = require('./media-facts');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
@@ -470,6 +471,19 @@ ipcMain.handle('project:selectFile', async () => {
   }
   fileAccess.allowFolder(path.dirname(result.filePaths[0]));
   return result.filePaths[0];
+});
+
+// What a file of the project, or one linked from it, really is: the exports for other editors need it (#99).
+ipcMain.handle('project:mediaFacts', async (_event, { folderPath, path: inside, url } = {}) => {
+  try {
+    // Without a folder, a path would be looked for next to the app.
+    const folder = typeof folderPath === 'string' ? folderPath : '';
+    const file = resolveSourcePath(folder, { path: folder && typeof inside === 'string' ? inside : null, url: typeof url === 'string' ? url : null });
+    if (!file || !(await fs.stat(file)).isFile()) return { exists: false, duration: null };
+    return { exists: true, ...(await readMediaFacts(ffmpegBinaryPath, file)) };
+  } catch {
+    return { exists: false, duration: null };
+  }
 });
 
 ipcMain.handle('project:probe', async (_event, { folderPath }) => {

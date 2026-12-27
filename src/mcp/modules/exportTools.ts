@@ -118,7 +118,7 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
                     audio: { type: 'object' },
                     effects: { type: 'object', description: 'imageOverlay, timecode, name, outputLut, styleTransferPreset, styleTransferStrength.' },
                     metadata: { type: 'object', description: 'title, author, comment.' },
-                    interchange: { type: 'object', description: 'formats [fcpxml, otio, nuke, natron, vfx-manifest, ocio-manifest], vfxHandleFrames, ocioConfigId.' },
+                    interchange: { type: 'object', description: 'formats [fcpxml, otio, nuke, natron, vfx-manifest, ocio-manifest], vfxHandleFrames, ocioConfigId. The project folder on another computer is only set by the user.' },
                     still: { type: 'object', description: 'format png|exr|tiff|dpx.' },
                     sequence: { type: 'object', description: 'format png|exr|tiff|dpx.' },
                     audioOnly: { type: 'object', description: 'codec, sampleRate, channels, bitrateKbps, fromMixer.' },
@@ -149,6 +149,10 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
                 }
                 for (const section of SECTIONS) {
                     const patch = args[section];
+                    if (section === 'interchange' && patch && typeof patch === 'object') {
+                        // Exports would lead the editor to that folder, or to that computer: the user types it.
+                        if ('hostProjectFolder' in patch || 'hostProjectOf' in patch) throw new Error('interchange.hostProjectFolder can only be set by the user, in the Export page ("Project folder there").');
+                    }
                     if (patch && typeof patch === 'object') dispatchExportCommand('export.settings.patch', { section, patch: patch as Record<string, unknown> });
                 }
                 const state = getExportState();

@@ -20,6 +20,10 @@ export type GpuAcceleration = 'auto' | 'videotoolbox' | 'nvenc' | 'off';
 export type ExportEngine = 'ffmpeg' | 'browser';
 
 export const DESTINATION_KINDS: DestinationKind[] = ['media', 'interchange', 'still', 'sequence', 'audio'];
+/** The folder typed for this project; the one of another film would lead to files of the same name. */
+export const hostFolderFor = (interchange: DeliverySettings['interchange'], projectPath: string | null | undefined) =>
+    (typeof interchange.hostProjectFolder === 'string' && interchange.hostProjectOf === (projectPath ?? '') ? interchange.hostProjectFolder : '');
+
 export const INTERCHANGE_FORMATS: { id: InterchangeFormat; label: string; ext: string }[] = [
     { id: 'fcpxml', label: 'FCPXML (Premiere, Resolve, Final Cut)', ext: 'fcpxml' },
     { id: 'otio', label: 'OpenTimelineIO', ext: 'otio' },
@@ -77,7 +81,10 @@ export type DeliverySettings = {
     audio: AudioSettings;
     effects: EffectsSettings;
     metadata: { title: string; author: string; comment: string };
-    interchange: { formats: InterchangeFormat[]; vfxHandleFrames: number; ocioConfigId: string; ocioConfigPath: string };
+    interchange: { formats: InterchangeFormat[]; vfxHandleFrames: number; ocioConfigId: string; ocioConfigPath: string;
+        /** The project folder as the computer with the editor sees it; empty for this one. Only for the project it was typed for. */
+        hostProjectFolder: string; hostProjectOf: string;
+    };
     still: { format: ImageFormat };
     sequence: { format: ImageFormat };
     audioOnly: Omit<AudioSettings, 'enabled'>;
@@ -87,7 +94,7 @@ export type DeliverySettings = {
 export type SourceInfo = { width: number; height: number; fps?: number } | null;
 
 export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
-    filename: 'sequenz-01',
+    filename: 'sequence-01',
     outputDirectory: null,
     presetId: 'hq-1080-h264',
     engine: 'ffmpeg',
@@ -118,7 +125,7 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
         styleTransferStrength: 70,
     },
     metadata: { title: '', author: '', comment: '' },
-    interchange: { formats: ['fcpxml', 'otio'], vfxHandleFrames: 8, ocioConfigId: 'aces-2.0-studio', ocioConfigPath: '' },
+    interchange: { formats: ['fcpxml', 'otio'], vfxHandleFrames: 8, ocioConfigId: 'aces-2.0-studio', ocioConfigPath: '', hostProjectFolder: '', hostProjectOf: '' },
     still: { format: 'png' },
     sequence: { format: 'png' },
     audioOnly: { codec: 'pcm_s24le', sampleRate: 48000, channels: 2, bitrateKbps: 320, fromMixer: false },
@@ -231,7 +238,7 @@ export const applyPreset = (settings: DeliverySettings, presetId: string, source
             video.width = even(source?.width || settings.video.width || 1920);
             video.height = even(source?.height || settings.video.height || 1080);
         }
-        if (source?.fps && matchSource) video.fps = Math.round(source.fps);
+        if (source?.fps && matchSource) video.fps = deliveryFps(source.fps);
         next.video = video;
         next.audio = { ...settings.audio, ...(preset.audio || {}) };
     } else if (preset.kind === 'audio') {
@@ -241,6 +248,11 @@ export const applyPreset = (settings: DeliverySettings, presetId: string, source
     }
     return next;
 };
+
+/** The rates offered. The ones with a fraction are those of American television: 24000/1001, 30000/1001 and 60000/1001. */
+export const FRAME_RATES = [23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60];
+/** One of the rates with a fraction, or else a whole one. */
+export const deliveryFps = (fps: number) => FRAME_RATES.find((rate) => !Number.isInteger(rate) && Math.abs(rate - fps) < 0.006) ?? Math.max(1, Math.min(120, Math.round(fps) || 30));
 
 /** Codec ↔ container ↔ bit depth constraints (same rules as the HQ encoder). */
 export const constrainVideo = (video: VideoSettings): VideoSettings => {
@@ -260,7 +272,7 @@ export const constrainVideo = (video: VideoSettings): VideoSettings => {
     }
     next.width = even(next.width);
     next.height = even(next.height);
-    next.fps = Math.max(1, Math.min(120, Math.round(next.fps)));
+    next.fps = deliveryFps(next.fps);
     next.bitrateKbps = Math.max(500, Math.round(next.bitrateKbps));
     next.maxBitrateKbps = Math.max(next.bitrateKbps, Math.round(next.maxBitrateKbps));
     return next;
@@ -337,9 +349,12 @@ export const formatBytes = (bytes: number | null) => {
     return `${value.toFixed(digits)} ${units[index]}`;
 };
 
+/** 29.97 counts to 30 without leaving numbers out, so an hour of timecode lasts 3603.6 s. */
+const clockOf = (fps: number) => (Number.isInteger(deliveryFps(fps || 30)) ? 1 : 1.001);
+
 export const formatTimecode = (seconds: number, fps: number) => {
     const rate = Math.max(1, Math.round(fps || 30));
-    const totalFrames = Math.max(0, Math.round((Number(seconds) || 0) * rate));
+    const totalFrames = Math.max(0, Math.round(((Number(seconds) || 0) * rate) / clockOf(fps)));
     const pad = (n: number) => String(n).padStart(2, '0');
     const secs = Math.floor(totalFrames / rate);
     return `${pad(Math.floor(secs / 3600))}:${pad(Math.floor(secs / 60) % 60)}:${pad(secs % 60)}:${pad(totalFrames % rate)}`;
@@ -353,9 +368,10 @@ export const parseTimecode = (input: string, fps: number): number | null => {
     const parts = text.split(/[:;]/).map((part) => Number(part));
     if (parts.some((part) => !Number.isFinite(part))) return null;
     const rate = Math.max(1, Math.round(fps || 30));
-    if (parts.length === 4) return parts[0] * 3600 + parts[1] * 60 + parts[2] + parts[3] / rate;
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    const clock = clockOf(fps);
+    if (parts.length === 4) return (parts[0] * 3600 + parts[1] * 60 + parts[2] + parts[3] / rate) * clock;
+    if (parts.length === 3) return (parts[0] * 3600 + parts[1] * 60 + parts[2]) * clock;
+    if (parts.length === 2) return (parts[0] * 60 + parts[1]) * clock;
     return null;
 };
 

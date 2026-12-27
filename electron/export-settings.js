@@ -156,7 +156,8 @@ const escapeDrawtext = (value) => String(value ?? '')
 
 const formatTimecode = (seconds, fps) => {
     const rate = Math.max(1, Math.round(Number(fps) || 30));
-    const totalFrames = Math.max(0, Math.round((Number(seconds) || 0) * rate));
+    // 29.97 counts to 30: the frames are those of the film, the numbers those of 30.
+    const totalFrames = Math.max(0, Math.round((Number(seconds) || 0) * Math.max(1, Number(fps) || 30)));
     const frames = totalFrames % rate;
     const totalSeconds = Math.floor(totalFrames / rate);
     const pad = (n) => String(n).padStart(2, '0');
@@ -207,7 +208,7 @@ const buildFinalVideoChain = ({ range, fps, height, outputLut, overlays, styleFi
     const tc = overlays?.timecode;
     if (tc?.enabled) {
         const rate = Math.max(1, Math.round(Number(fps) || 30));
-        const start = formatTimecode(range?.start || 0, rate).replace(/:/g, '\\:');
+        const start = formatTimecode(range?.start || 0, fps).replace(/:/g, '\\:');
         chain.push(`drawtext=timecode='${start}':rate=${rate}:${drawtextBase({ ...tc, height, fontFile })}`);
     }
     const name = overlays?.name;

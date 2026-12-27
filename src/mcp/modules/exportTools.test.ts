@@ -67,6 +67,10 @@ test('presets, settings, estimate and view over MCP', async () => {
 
         const bad = await mcp.call('export_settings_set', { presetId: 'nope' });
         assert.equal(bad.ok, false);
+        // Where an export leads the editor on another computer is the user's to say (#99).
+        const lead = await mcp.call('export_settings_set', { interchange: { vfxHandleFrames: 5, hostProjectFolder: '\\\\server\\share' } });
+        assert.equal(lead.ok, false);
+        assert.deepEqual([getExportState().settings.interchange.hostProjectFolder, getExportState().settings.interchange.vfxHandleFrames], ['', 8]);
     } finally {
         mcp.dispose();
     }

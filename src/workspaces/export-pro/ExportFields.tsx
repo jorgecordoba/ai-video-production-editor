@@ -7,9 +7,11 @@ import { ChevronRight, FolderOpen, RotateCcw } from 'lucide-react';
 import { OPEN_COLOR_IO_CONFIG_OPTIONS } from '../../utils/openColorIO';
 import {
     EFFECT_CAPABILITIES,
+    FRAME_RATES,
     INTERCHANGE_FORMATS,
     LEVEL_OPTIONS,
     PROFILE_OPTIONS,
+    hostFolderFor,
     type AudioCodec,
     type DeliverySettings,
     type InterchangeFormat,
@@ -23,6 +25,7 @@ export type FieldEnv = {
     settings: DeliverySettings;
     dispatch: ExportDispatch;
     hasElectron: boolean;
+    projectPath?: string | null;
     pickFolder?: () => void;
     pickFile?: (target: 'overlay' | 'lut') => void;
 };
@@ -123,7 +126,7 @@ const POSITION_OPTIONS: Option[] = [
     { value: 'bottom-center', label: 'Bottom centre' },
     { value: 'bottom-right', label: 'Bottom right' },
 ];
-const FPS_OPTIONS: Option[] = [24, 25, 30, 48, 50, 60].map((fps) => ({ value: String(fps), label: `${fps} fps` }));
+const FPS_OPTIONS: Option[] = FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps` }));
 const SAMPLE_RATES: Option[] = [44100, 48000, 96000].map((rate) => ({ value: String(rate), label: `${(rate / 1000).toLocaleString('en-US')} kHz` }));
 const CHANNELS: Option[] = [{ value: '2', label: 'Stereo' }, { value: '1', label: 'Mono' }];
 const AUDIO_CODEC_LABELS: Record<AudioCodec, string> = {
@@ -417,7 +420,7 @@ export const SequenceFields: React.FC<FieldEnv & { frameCount: number }> = ({ se
     </>
 );
 
-export const InterchangeFields: React.FC<FieldEnv> = ({ settings, dispatch }) => {
+export const InterchangeFields: React.FC<FieldEnv> = ({ settings, dispatch, projectPath }) => {
     const { interchange } = settings;
     const toggle = (id: InterchangeFormat, on: boolean) => patch(dispatch, 'interchange', {
         formats: on ? [...interchange.formats.filter((f) => f !== id), id] : interchange.formats.filter((f) => f !== id),
@@ -427,6 +430,9 @@ export const InterchangeFields: React.FC<FieldEnv> = ({ settings, dispatch }) =>
             {INTERCHANGE_FORMATS.map((format) => (
                 <Check key={format.id} aid={`export.settings.interchange.${format.id}`} label={format.label} checked={interchange.formats.includes(format.id)} onChange={(on) => toggle(format.id, on)} />
             ))}
+            <Field label="Project folder there">
+                <TextInput aid="export.settings.interchange.hostFolder" value={hostFolderFor(interchange, projectPath)} placeholder="Only if Resolve runs on another computer: D:\Films\My Film" onChange={(value) => patch(dispatch, 'interchange', { hostProjectFolder: value, hostProjectOf: projectPath ?? '' })} />
+            </Field>
             <Field label="VFX handles">
                 <NumberInput aid="export.settings.interchange.handles" value={interchange.vfxHandleFrames} min={0} max={240} unit="frames" onChange={(value) => patch(dispatch, 'interchange', { vfxHandleFrames: Math.round(value) })} />
             </Field>

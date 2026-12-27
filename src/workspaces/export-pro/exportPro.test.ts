@@ -10,6 +10,7 @@ import {
     estimateOutputBytes,
     formatBytes,
     formatTimecode,
+    hostFolderFor,
     outputFileName,
     parseTimecode,
     resolveRange,
@@ -75,6 +76,17 @@ test('file size estimate uses bitrate × duration', () => {
     assert.equal(formatBytes(null), '< 1 MB');
 });
 
+test('the rates with a fraction are kept; the rest are whole', () => {
+    const at = (fps: number) => constrainVideo({ ...DEFAULT_DELIVERY_SETTINGS.video, fps }).fps;
+    assert.deepEqual([23.976, 24000 / 1001, 29.97, 59.94, 24, 24.6, 500, NaN].map(at), [23.976, 23.976, 29.97, 59.94, 24, 25, 120, 30]);
+    assert.equal(applyPreset(clone(), 'match-source-high', { width: 1920, height: 1080, fps: 30000 / 1001 }).video.fps, 29.97);
+});
+
+test('the folder on another computer is only for the project it was typed for', () => {
+    const interchange = { ...DEFAULT_DELIVERY_SETTINGS.interchange, hostProjectFolder: ' D:\\Films\\A ', hostProjectOf: '/films/a' };
+    assert.deepEqual([hostFolderFor(interchange, '/films/a'), hostFolderFor(interchange, '/films/b'), hostFolderFor({ ...interchange, hostProjectFolder: 5 as never }, '/films/a')], [' D:\\Films\\A ', '', '']);
+});
+
 test('range and timecode helpers', () => {
     assert.deepEqual(resolveRange({ mode: 'full', inPoint: 2, outPoint: 3 }, 10), { start: 0, end: 10, duration: 10 });
     assert.deepEqual(resolveRange({ mode: 'inout', inPoint: 2, outPoint: 5 }, 10), { start: 2, end: 5, duration: 3 });
@@ -83,6 +95,10 @@ test('range and timecode helpers', () => {
     assert.equal(formatTimecode(61.5, 24), '00:01:01:12');
     assert.equal(parseTimecode('00:01:01:12', 24), 61.5);
     assert.equal(parseTimecode('2,5', 25), 2.5);
+    // 29.97 counts to 30 without leaving numbers out.
+    assert.ok(Math.abs(parseTimecode('01:00:00:00', 29.97)! - 3603.6) < 1e-6);
+    assert.equal(formatTimecode(3603.6, 29.97), '01:00:00:00');
+    assert.equal(formatTimecode(parseTimecode('00:10:03:17', 23.976)!, 23.976), '00:10:03:17');
     assert.equal(parseTimecode('1:30', 25), 90);
     assert.equal(parseTimecode('x', 25), null);
 });

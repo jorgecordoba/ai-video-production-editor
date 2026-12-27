@@ -3,6 +3,7 @@ import React from 'react';
 import { FileCode, Film, Image, Images, Music, Play, RotateCcw, Trash2 } from 'lucide-react';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../../types';
 import {
+    FRAME_RATES,
     formatTimecode,
     parseTimecode,
     type DestinationKind,
@@ -16,6 +17,7 @@ export type ExportViewModel = {
     state: ExportPageState;
     dispatch: ExportDispatch;
     hasElectron: boolean;
+    projectPath?: string | null;
     pickFolder?: () => void;
     pickFile?: (target: 'overlay' | 'lut') => void;
     viewer: React.ReactNode;
@@ -88,7 +90,7 @@ export const FrameFields: React.FC<{ vm: ExportViewModel; withFps?: boolean }> =
             </Field>
             {withFps ? (
                 <Field label="Frame rate">
-                    <Select aid="export.settings.frame.fps" value={String(video.fps)} options={[24, 25, 30, 48, 50, 60].map((fps) => ({ value: String(fps), label: `${fps} fps` }))} onChange={(fps) => v({ fps: Number(fps) })} />
+                    <Select aid="export.settings.frame.fps" value={String(video.fps)} options={FRAME_RATES.map((fps) => ({ value: String(fps), label: `${fps} fps` }))} onChange={(fps) => v({ fps: Number(fps) })} />
                 </Field>
             ) : null}
         </>

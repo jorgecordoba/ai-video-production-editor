@@ -1,25 +1,26 @@
 /**
  * Builds the text of one interchange file (FCPXML, OTIO, Nuke, Natron, VFX
  * handoff manifest, OCIO manifest) from delivery settings and the timeline,
- * the same way the Export page's interchange job does, but returns the text
- * instead of downloading it (MCP: export_ai_interchange).
+ * for the Export page, which downloads it, and for agents (MCP: export_ai_interchange).
  */
 import type { MediaItem, TimelineClip, TimelineTrack } from '../../types';
+import { sequenceFromTimeline, type TimelineSequenceInput } from '../../utils/sequence';
+import { clipFileUrl, desktopSequenceSources } from '../../utils/sequenceSources';
 import type { ExportColorProfile, ExportContainer, ExportVideoCodec } from '../../utils/exportSettings';
-import { buildFcpxmlFromTimeline } from '../../utils/fcpxmlExport';
+import { buildFcpxml } from '../../utils/fcpxmlExport';
 import { buildOpenTimelineIOFromTimeline } from '../../utils/openTimelineIOExport';
 import { buildOpenColorIOManifest, type OpenColorIOConfigId } from '../../utils/openColorIO';
 import { buildVfxHandoffManifest } from '../../utils/vfxHandoffManifest';
 import { buildNatronPythonScriptFromVfxHandoffManifest, buildNukeScriptFromVfxHandoffManifest } from '../../utils/vfxScriptExport';
-import { constrainVideo, sanitizeStem, INTERCHANGE_FORMATS, type DeliverySettings, type InterchangeFormat } from './deliveryModel';
+import { constrainVideo, hostFolderFor, sanitizeStem, INTERCHANGE_FORMATS, type DeliverySettings, type InterchangeFormat } from './deliveryModel';
 
 export type InterchangeFile = { format: InterchangeFormat; fileName: string; mimeType: string; text: string; note: string };
 
-export function buildInterchangeFile(
+export async function buildInterchangeFile(
   format: InterchangeFormat,
   settings: DeliverySettings,
-  project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] },
-): InterchangeFile {
+  project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[]; markers?: TimelineSequenceInput['markers']; projectPath?: string | null; /** Stops measuring files. */ cancelled?: () => boolean },
+): Promise<InterchangeFile> {
   const meta = INTERCHANGE_FORMATS.find((entry) => entry.id === format);
   if (!meta) throw new Error(`Unknown interchange format ${format}.`);
   const { mediaItems: media, timelineClips: clips, timelineTracks: tracks } = project;
@@ -54,7 +55,15 @@ export function buildInterchangeFile(
     case 'ocio-manifest':
       return { format, fileName, mimeType: 'application/json', text: buildOpenColorIOManifest(base), note: 'OCIO / ACES colour manifest.' };
     case 'fcpxml':
-    default:
-      return { format, fileName, mimeType: 'application/xml', text: buildFcpxmlFromTimeline(timeline), note: 'FCPXML for Premiere and Resolve.' };
+    default: {
+      const host = hostFolderFor(settings.interchange, project.projectPath).trim();
+      const fileUrl = clipFileUrl(project.projectPath, host);
+      const sources = desktopSequenceSources(project.projectPath);
+      const look: typeof sources.look = async (media) => (project.cancelled?.() ? { exists: false, duration: null } : sources.look(media));
+      const sequence = await sequenceFromTimeline({ ...timeline, projectName: settings.filename || projectName, markers: project.markers }, { ...sources, look });
+      const outside = host && [...sequence.video, ...sequence.audio].some((track) => track.clips.some((clip) => !clip.path));
+      const notes = [...sequence.notes, ...(host ? [`Its files point to ${host}.`] : []), ...(outside ? ['Files outside the project folder keep the path of this computer.'] : [])];
+      return { format, fileName, mimeType: 'application/xml', text: buildFcpxml(sequence, fileUrl), note: ['FCPXML 1.10 for DaVinci Resolve and Final Cut Pro.', ...notes].join(' ') };
+    }
   }
 }
