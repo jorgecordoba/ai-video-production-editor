@@ -96,8 +96,9 @@ test('resolution label and service options', () => {
   assert.equal(resolutionLabel({ width: 3840, height: 2160 }), '4k');
   assert.equal(resolutionLabel({ width: 1080, height: 1920 }), '1080p');
   const t = computeTargetSize({ width: 960, height: 540 }, out({ mode: 'scale', scale: 4 }));
-  assert.deepEqual(toServiceOptions(t, 'video'), { scale: 4, resolution: '4k' });
-  assert.deepEqual(toServiceOptions(t, 'image'), { scale: 4, resolution: '3840x2160' });
+  assert.deepEqual(toServiceOptions(t, 'video'), { scale: 4, resolution: '3840x2160' });
+  assert.equal(toServiceOptions(t, 'video', 24).fps, 24);
+  assert.deepEqual(toServiceOptions(t, 'image'), { scale: 4 });
 });
 
 test('model catalogue: every kind has models and fallback rates cover them', () => {
@@ -161,8 +162,8 @@ test('sumPipelineCost uses the injected lookup and lists unknown rates', () => {
     const rate = UPSCALE_FALLBACK_RATES.find((r) => r.model === step.providerModel);
     return rate ? rate.unitCost * (step.units ?? 1) : null;
   });
-  // topaz-video 5 s × 0.0816 + rife clip 0.0408
-  assert.equal(cost.usd, Math.round((5 * 0.0816 + 0.0408) * 100000) / 100000);
+  // topaz-video 5 s × 0.08 + rife clip 0.04
+  assert.equal(cost.usd, 0.44);
   assert.deepEqual(sumPipelineCost(plan.steps, () => null).unknown.length, 2);
 });
 

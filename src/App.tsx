@@ -690,11 +690,11 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-qwen-edit', provider: 'replicate', model: 'qwen/qwen-image-edit-2511', kind: 'edit', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Qwen Image Edit 2511' },
     { id: 'replicate-qwen-multi', provider: 'replicate', model: 'qwen/qwen-edit-multiangle', kind: 'edit', unitCost: withMargin(0.035), unitLabel: 'image', label: 'Qwen Multi-Angle Edit' },
     { id: 'replicate-upscale-real', provider: 'replicate', model: 'nightmareai/real-esrgan', kind: 'edit', unitCost: withMargin(0.015), unitLabel: 'image', label: 'Real-ESRGAN Upscale' },
-    { id: 'replicate-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-upscaler', kind: 'edit', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Crystal Upscaler' },
+    { id: 'replicate-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-upscaler', kind: 'edit', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Crystal Upscaler (up to 4 MP)' },
     { id: 'replicate-upscale-clarity', provider: 'replicate', model: 'philz1337x/clarity-upscaler', kind: 'edit', unitCost: withMargin(0.02), unitLabel: 'image', label: 'Clarity Upscaler' },
-    { id: 'replicate-upscale-topaz', provider: 'replicate', model: 'topazlabs/image-upscale', kind: 'edit', unitCost: withMargin(0.06), unitLabel: 'image', label: 'Topaz Image Upscale' },
-    { id: 'replicate-video-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-video-upscaler', kind: 'edit', unitCost: withMargin(0.03), unitLabel: 'second', label: 'Crystal Video Upscale' },
-    { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: withMargin(0.08), unitLabel: 'second', label: 'Topaz Video Upscale' },
+    { id: 'replicate-upscale-topaz', provider: 'replicate', model: 'topazlabs/image-upscale', kind: 'edit', unitCost: withMargin(0.06), unitLabel: 'image', label: 'Topaz Image Upscale (up to 24 MP)' },
+    { id: 'replicate-video-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-video-upscaler', kind: 'edit', unitCost: withMargin(0.03), unitLabel: 'second', label: 'Crystal Video Upscale (1080p, 30 fps)' },
+    { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: withMargin(0.08), unitLabel: 'second', label: 'Topaz Video Upscale (1080p, 30 fps)' },
     { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: withMargin(0.2), unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
 
     // Replicate video generation

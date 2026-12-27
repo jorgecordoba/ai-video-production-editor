@@ -6,6 +6,7 @@
  */
 import { RUNWAY_AUDIO_CREDITS_PER_SECOND, RUNWAY_CREDITS_PER_SECOND } from '../services/runwayVideoPricing.ts';
 import { RUNWAY_IMAGE_CREDITS } from '../services/runwayImageRequest.ts';
+import { CRYSTAL_PIXELS, CRYSTAL_VIDEO_FPS, TOPAZ_MEGAPIXELS, TOPAZ_VIDEO_ROWS } from './upscalePrices.ts';
 import { BUILT_IN_PRICES, BUILT_IN_PRICES_DATE, BUILT_IN_RATE_PRICES, type LivePrice, type PriceKey } from './providerPrices.ts';
 
 /** Page ids: "fal:<endpoint>", "replicate:<owner>/<model>" or a provider with one page. */
@@ -81,7 +82,10 @@ const replicateAmount = (text: string, unit: string, tier?: string): number | nu
     const criteria = list(entry.criteria);
     return criteria.length === wanted.length && wanted.every((value) => criteria.some((criterion) => String(criterion.value) === value));
   });
-  for (const price of list(match?.prices)) {
+  return priceOfTier(match, unit);
+};
+const priceOfTier = (tier: ReplicateTier | undefined, unit: string): number | null => {
+  for (const price of list(tier?.prices)) {
     // The whole text is one amount: "$0.04+" or "$0.04 to $0.10" is not a price per image.
     const usd = typeof price.price === 'string' && /^\$[\d.]{1,16}$/.test(price.price) ? amount(price.price, '^$') : null;
     if (usd === null) continue;
@@ -92,6 +96,26 @@ const replicateAmount = (text: string, unit: string, tier?: string): number | nu
 };
 const replicate = (key: string, page: string, unit: string, ...tiers: string[]): Rule => ({
   key, page: `replicate:${page}`, read: (text) => (tiers.length ? tiers : [undefined]).map((tier) => replicateAmount(text, unit, tier)),
+});
+/** One price per range of a value (output pixels, frames per second): up to each limit, then one for the rest. */
+const replicateRanges = (key: PriceKey, page: string, unit: string, limits: readonly number[]): Rule => ({
+  key, page: `replicate:${page}`, read: (text) => {
+    const config = jsonAfter(text, 'billingConfig') as { current_tiers?: unknown } | null;
+    const tiers = list(config?.current_tiers) as Array<NonNullable<ReplicateTier>>;
+    return [...limits, null].map((limit, index) => priceOfTier(tiers.find((tier) => {
+      const criteria = list(tier.criteria);
+      const range = criteria.length === 1 && Array.isArray(criteria[0].value) ? criteria[0].value : [];
+      return range.length === 2 && range[0] === (limits[index - 1] ?? null) && range[1] === limit;
+    }), unit));
+  },
+});
+/** The table in the text above the prices. */
+const replicateTable = (key: PriceKey, page: string, patterns: string[]): Rule => ({
+  key, page: `replicate:${page}`, read: (text) => {
+    const config = jsonAfter(text, 'billingConfig') as { current_description?: unknown } | null;
+    const table = typeof config?.current_description === 'string' ? plain(config.current_description.slice(0, MAX_SECTION)) : '';
+    return patterns.map((pattern) => amount(table, pattern));
+  },
 });
 /** Models billed by run time: the price of a typical run. */
 const replicateRun = (key: string, page: string): Rule => ({ key, page: `replicate:${page}`, read: (text) => [amount(text, '"p50price":\\s*"$"')] });
@@ -237,6 +261,12 @@ export const PRICE_RULES: Rule[] = [
   replicate('rate:replicate-runway-gen4', 'runwayml/gen4-image-turbo', 'output image'),
   replicate('rate:replicate-flux-edit', 'black-forest-labs/flux-fill-dev', 'output image'),
   replicate('rate:replicate-upscale-real', 'nightmareai/real-esrgan', 'output image'),
+  replicateRun('rate:replicate-upscale-clarity', 'philz1337x/clarity-upscaler'),
+  replicateRanges('replicate:crystal-upscaler', 'philz1337x/crystal-upscaler', 'output image', CRYSTAL_PIXELS),
+  replicateRanges('replicate:crystal-video-upscaler', 'philz1337x/crystal-video-upscaler', 'output video megapixel per second', CRYSTAL_VIDEO_FPS),
+  // Megapixels, units, dollars.
+  replicateTable('replicate:topaz-image-upscale', 'topazlabs/image-upscale', TOPAZ_MEGAPIXELS.map((size) => `(?<![\\d.])${size} \\d{1,3} $(?! ?(?:\\+|-|–|to ))`)),
+  replicateTable('replicate:topaz-video-upscale', 'topazlabs/video-upscale', TOPAZ_VIDEO_ROWS.map((row) => `→ ${row}fps $ per 5 seconds`)),
 
   ...runwayVideo(),
   runwayImage('seedream5.5', '# credits per 1K', '# credits per 2K image', 'plus # credits per reference'),

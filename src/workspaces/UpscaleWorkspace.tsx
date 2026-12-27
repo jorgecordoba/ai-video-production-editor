@@ -10,9 +10,9 @@
  */
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Columns2, FlaskConical, Square, SquareSplitHorizontal } from 'lucide-react';
-import type { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt, UsageProvider } from '../types';
+import type { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
 import { useLibraryAssets, type LibraryAsset } from '../hooks/useLibraryAssets';
-import { estimateGenerationCost, formatUsd, rateTitle } from '../utils/generationPricing';
+import { formatUsd } from '../utils/generationPricing';
 import { RUNWAY_RUBY_OUTPUT_FORMATS, hasRunwayApiKey } from '../services/runwayService';
 import { useUpscaleAiLiveCommands } from './upscale-pro/useUpscaleAiLiveCommands';
 import { startTask, type TaskHandle } from '../services/taskCenter';
@@ -36,6 +36,7 @@ import {
   planPipeline,
   previewRange,
   sanitizeSettings,
+  stepPrice,
   sumPipelineCost,
   type PipelinePlan,
   type PipelineStep,
@@ -175,22 +176,20 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     const io = range ?? (input.kind === 'video' ? ioFor(input) : null);
     return planPipeline(s, {
       kind: input.kind,
-      source: { width: input.width || 1, height: input.height || 1 },
+      source: { width: input.width || 0, height: input.height || 0 },
       fps: input.fps || 24,
+      fpsEstimated: input.fpsEstimated,
       rangeSeconds: io ? io.end - io.start : 0,
       partialRange: Boolean(io && input.kind === 'video' && !isFullRange(io, input.duration, input.fps || 24)),
     });
   }, [ioFor]);
 
-  const stepEstimate = useCallback((step: PipelineStep) => (step.provider && step.costKind
-    ? estimateGenerationCost({ rates, provider: step.provider as UsageProvider, kind: step.costKind, model: step.providerModel, units: step.units })
-    : null), [rates]);
-  const stepCost = useCallback((step: PipelineStep): number | null => stepEstimate(step)?.hostedUsd ?? null, [stepEstimate]);
+  const stepCost = useCallback((step: PipelineStep): number | null => stepPrice(step, rates)?.usd ?? null, [rates]);
   /** Hover text of a cost: one line per paid step, with the day its price was read (#73). */
   const costTitleFor = useCallback((steps: PipelineStep[] | undefined) => (steps || [])
     .filter((step) => step.paid)
-    .map((step) => `${step.label}: ${rateTitle(stepEstimate(step)?.rate) ?? 'no price in the app'}`)
-    .join('\n') || undefined, [stepEstimate]);
+    .map((step) => `${step.label}: ${stepPrice(step, rates)?.title ?? 'no price in the app'}`)
+    .join('\n') || undefined, [rates]);
 
   const estimateInput = useCallback((input: QueueInput, s: UpscaleSettings, range?: Range | null) => {
     const plan = planFor(input, s, range);
@@ -204,6 +203,12 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     const cost = sumPipelineCost(plan.steps, stepCost);
     return { plan, size, bytes, cost, seconds };
   }, [planFor, ioFor, stepCost]);
+
+  /** A single frame of a video: the matching image model, one image. The same plan checks, prices and shows it. */
+  const estimateStill = useCallback((input: QueueInput, s: UpscaleSettings) => {
+    const imageModel = enhanceModelFor(s, 'video').id === 'crystal-video' ? 'crystal' : 'topaz';
+    return estimateInput({ ...input, kind: 'image' }, sanitizeSettings({ ...s, enhance: { ...s.enhance, imageModel }, interpolation: { enabled: false }, hdr: { ...s.hdr, enabled: false } }));
+  }, [estimateInput]);
 
   const activeEstimate = useMemo(() => (activeInput && activeInput.status === 'ready' ? estimateInput(activeInput, settings) : null), [activeInput, settings, estimateInput]);
   const displayTarget = useMemo(() => {
@@ -219,14 +224,9 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     if (!activeInput || activeInput.status !== 'ready') return null;
     if (activeInput.kind === 'image') return estimateInput(activeInput, settings);
     if (!previewSpan) return null;
-    if (previewLength === 0) {
-      // Single frame: the matching image model, one image.
-      const imageModel = enhanceModelFor(settings, 'video').id === 'crystal-video' ? 'crystal' : 'topaz';
-      const s = sanitizeSettings({ ...settings, enhance: { ...settings.enhance, imageModel }, interpolation: { enabled: false }, hdr: { ...settings.hdr, enabled: false } });
-      return estimateInput({ ...activeInput, kind: 'image' }, s);
-    }
+    if (previewLength === 0) return estimateStill(activeInput, settings);
     return estimateInput(activeInput, { ...settings, hdr: { ...settings.hdr, enabled: false } }, previewSpan);
-  }, [activeInput, settings, previewSpan, previewLength, estimateInput]);
+  }, [activeInput, settings, previewSpan, previewLength, estimateInput, estimateStill]);
 
   const keysMissing = apiKeyReady === false && !mock;
   const exportBlocked = !activeInput
@@ -238,6 +238,8 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         : null;
   const canExport = !exportBlocked && Boolean(activeEstimate && activeEstimate.plan.errors.length === 0);
   const canPreview = !exportBlocked && Boolean(previewEstimate && previewEstimate.plan.errors.length === 0);
+  /** Why "Render preview" is off: a single frame can be refused while the whole video is fine. */
+  const previewBlockedReason = exportBlocked ?? previewEstimate?.plan.errors[0];
 
   const costLabel = (cost: { usd: number; unknown: string[] } | undefined) => {
     if (!cost) return null;
@@ -360,22 +362,24 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
     const plan = purpose === 'preview' && input.kind === 'video' && frameTime === undefined
       ? planFor(input, { ...s, hdr: { ...s.hdr, enabled: false } }, range)
       : planFor(input, s, range ?? undefined);
-    const relevantErrors = frameTime !== undefined ? plan.errors.filter((e) => !e.includes('HDR')) : plan.errors;
-    if (relevantErrors.length) throw new Error(relevantErrors.join(' '));
+    // A still runs the image model on this input, whatever the preview on screen shows.
+    const priced = frameTime !== undefined ? estimateStill(input, s).plan : plan;
+    if (priced.errors.length) throw new Error(priced.errors.join(' '));
     const id = nextId('job');
-    const estimate = frameTime !== undefined ? previewEstimate?.cost.usd : sumPipelineCost(plan.steps, stepCost).usd;
+    const cost = sumPipelineCost(priced.steps, stepCost);
+    const estimate = cost.unknown.length ? undefined : cost.usd; // a part of the price would look like all of it
     const label = purpose === 'export'
       ? 'Export'
       : input.kind === 'image' ? 'Preview' : frameTime !== undefined ? `Still @ ${formatTimecode(frameTime, input.fps)}` : `${previewLength} s preview`;
     const job: UpscaleJob = {
       id, inputId: input.id, name: `${input.name} · ${label}`, kind: input.kind, purpose,
       range: frameTime !== undefined ? { start: frameTime, end: frameTime + 1 / (input.fps || 24) } : range,
-      status: 'queued', progress: 0, stepLabel: 'Queued', createdAt: Date.now(), estimatedUsd: estimate, costTitle: costTitleFor(frameTime !== undefined ? previewEstimate?.plan.steps : plan.steps), mock,
+      status: 'queued', progress: 0, stepLabel: 'Queued', createdAt: Date.now(), estimatedUsd: estimate, costTitle: costTitleFor(priced.steps), mock,
     };
     jobContextRef.current.set(id, { input, settings: s, plan, frameTime });
     dispatch({ type: 'add', job });
     return job;
-  }, [planFor, stepCost, costTitleFor, previewEstimate, previewLength, mock]);
+  }, [planFor, stepCost, costTitleFor, estimateStill, previewLength, mock]);
 
   const exportInput = useCallback((input: QueueInput, s: UpscaleSettings = settingsRef.current) => {
     if (input.status !== 'ready') throw new Error('Input is not ready yet.');
@@ -557,7 +561,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         seconds: est.seconds,
         estimatedBytes: est.bytes,
         estimatedSize: formatBytes(est.bytes),
-        estimatedUsd: L().mock ? 0 : est.cost.usd,
+        estimatedUsd: L().mock ? 0 : est.cost.unknown.length ? null : est.cost.usd,
         unknownCostSteps: est.cost.unknown,
         errors: est.plan.errors,
         warnings: est.plan.warnings,
@@ -671,7 +675,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
   const rangeLabel = activeInput && activeIo
     ? `${formatTimecode(activeIo.start, activeInput.fps)} – ${formatTimecode(activeIo.end, activeInput.fps)} (${(activeIo.end - activeIo.start).toFixed(2)} s)`
     : null;
-  const previewHint = previewEstimate ? (mock ? 'Test mode' : `approx. ${formatUsd(previewEstimate.cost.usd)}`) : null;
+  const previewHint = previewEstimate ? (previewEstimate.plan.errors.length ? 'can’t render this preview' : mock ? 'Test mode' : previewEstimate.cost.unknown.length ? 'price unknown' : `approx. ${formatUsd(previewEstimate.cost.usd)}`) : null;
 
   return (
     <div className="ups-root" tabIndex={-1} onKeyDown={onKeyDown} data-automation-id="upscale-workspace">
@@ -738,7 +742,8 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
           previewSpan={previewSpan}
           canPreview={canPreview}
           previewHint={previewHint}
-          previewHintTitle={mock ? undefined : costTitleFor(previewEstimate?.plan.steps)}
+          previewHintTitle={previewEstimate?.plan.errors.length ? previewEstimate.plan.errors[0] : mock ? undefined : costTitleFor(previewEstimate?.plan.steps)}
+          previewBlockedReason={previewBlockedReason}
           onTime={setTime}
           onPlaying={setPlaying}
           onIo={setIo}

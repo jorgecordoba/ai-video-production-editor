@@ -65,6 +65,6 @@ test('a total needs every price', () => {
 });
 
 test('every built-in image price is a positive number below $1', () => {
-  // The Omni row is a video price per million tokens and its tokens per second.
-  for (const [key, values] of Object.entries(BUILT_IN_PRICES)) if (!key.includes('omni')) for (const value of values) assert.ok(value > 0 && value < 1, key);
+  // The Omni row is a video price per million tokens and its tokens per second. Upscaling goes by the size, up to 200 megapixels.
+  for (const [key, values] of Object.entries(BUILT_IN_PRICES)) if (!/omni|upscale/.test(key)) for (const value of values) assert.ok(value > 0 && value < 1, key);
 });

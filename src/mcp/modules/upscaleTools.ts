@@ -17,6 +17,7 @@ import {
   OUTPUT_PRESETS,
   planPipeline,
   sanitizeSettings,
+  stepPrice,
   sumPipelineCost,
   type UpscaleSettings,
 } from '../../workspaces/upscale-pro/upscaleOps.ts';
@@ -81,11 +82,12 @@ export const applySettingsArgs = (base: UpscaleSettings, args: Record<string, un
 };
 
 /** Pure estimate for an explicit source (no page needed). Uses the default app rates. */
-export const estimateFor = (settings: UpscaleSettings, source: { kind: 'image' | 'video'; width: number; height: number; fps: number; seconds: number; partialRange?: boolean }) => {
+export const estimateFor = (settings: UpscaleSettings, source: { kind: 'image' | 'video'; width: number; height: number; fps: number; fpsEstimated?: boolean; seconds: number; partialRange?: boolean }) => {
   const plan = planPipeline(settings, {
     kind: source.kind,
     source: { width: source.width, height: source.height },
     fps: source.fps,
+    fpsEstimated: source.fpsEstimated,
     rangeSeconds: source.seconds,
     partialRange: Boolean(source.partialRange),
   });
@@ -101,20 +103,17 @@ export const estimateFor = (settings: UpscaleSettings, source: { kind: 'image' |
     audio: settings.export.audio,
     imageFormat: settings.export.imageFormat,
   });
-  const cost = sumPipelineCost(plan.steps, (step) => {
-    const rate = UPSCALE_FALLBACK_RATES.find((entry) => entry.model === step.providerModel);
-    return rate ? rate.unitCost * (step.units ?? 1) : null;
-  });
+  const cost = sumPipelineCost(plan.steps, (step) => stepPrice(step, [...UPSCALE_FALLBACK_RATES])?.usd ?? null);
   return {
     output: { width: size.width, height: size.height, fps: source.kind === 'video' ? plan.outputFps : null, limited: plan.target?.limited ?? false },
     steps: plan.steps.map((step) => ({ id: step.id, label: step.label, paid: step.paid, units: step.units ?? null, unit: step.unitLabel ?? null })),
     estimatedBytes: bytes,
     estimatedSize: formatBytes(bytes),
-    estimatedUsd: cost.usd,
+    estimatedUsd: cost.unknown.length ? null : cost.usd,
     unknownCostSteps: cost.unknown,
     errors: plan.errors,
     warnings: plan.warnings,
-    rateSource: 'app default rates',
+    rateSource: 'provider list prices for this output; app estimates for frame interpolation and HDR; rates the user typed in Settings are not used here',
   };
 };
 
@@ -153,7 +152,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
           kind: { type: 'string', enum: ['image', 'video'] },
           sourceWidth: { type: 'integer', minimum: 1 },
           sourceHeight: { type: 'integer', minimum: 1 },
-          seconds: { type: 'number', minimum: 0, description: 'Range length (videos).' },
+          seconds: { type: 'number', minimum: 0, description: 'Range length; required for videos.' },
           fps: { type: 'number', minimum: 1 },
           ...SETTINGS_PROPS,
         },
@@ -169,7 +168,8 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
           width: numArg(args, 'sourceWidth'),
           height: numArg(args, 'sourceHeight'),
           fps: numArg(args, 'fps', 24),
-          seconds: kind === 'video' ? numArg(args, 'seconds', 5) : 0,
+          fpsEstimated: kind === 'video' && args.fps === undefined,
+          seconds: kind === 'video' ? numArg(args, 'seconds') : 0,
         });
       },
     },

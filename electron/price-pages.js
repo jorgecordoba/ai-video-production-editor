@@ -101,6 +101,9 @@ const REPLICATE_MODELS = [
   'lightricks/ltx-2.3-fast',
   'lightricks/ltx-2.3-pro',
   'nightmareai/real-esrgan',
+  'philz1337x/clarity-upscaler',
+  'philz1337x/crystal-upscaler',
+  'philz1337x/crystal-video-upscaler',
   'prunaai/firered-image-edit',
   'prunaai/flux-2-turbo',
   'prunaai/p-video',
@@ -110,6 +113,8 @@ const REPLICATE_MODELS = [
   'qwen/qwen-image-2512',
   'qwen/qwen-image-edit-2511',
   'runwayml/gen4-image-turbo',
+  'topazlabs/image-upscale',
+  'topazlabs/video-upscale',
   'wan-video/wan-2.7-image-pro',
 ];
 

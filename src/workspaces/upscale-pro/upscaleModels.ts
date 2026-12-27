@@ -157,17 +157,17 @@ export const getHdrEngine = (id: string | null | undefined): HdrEngineSpec | und
   HDR_ENGINES.find((engine) => engine.id === id);
 
 /**
- * Fallback cost rates (USD incl. 2 % margin) mirroring the app defaults, used
- * only when the host passes no `costRates`. Shape matches `CostRate`.
+ * Cost rates that mirror the app defaults, used only when the host passes no `costRates`. The provider's price,
+ * by output size where it has one, goes before them (stepPrice in upscaleOps.ts).
  */
 export const UPSCALE_FALLBACK_RATES = [
-  { id: 'replicate-upscale-real', provider: 'replicate', model: 'nightmareai/real-esrgan', kind: 'edit', unitCost: 0.0153, unitLabel: 'image', label: 'Real-ESRGAN Upscale' },
-  { id: 'replicate-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-upscaler', kind: 'edit', unitCost: 0.0204, unitLabel: 'image', label: 'Crystal Upscaler' },
-  { id: 'replicate-upscale-clarity', provider: 'replicate', model: 'philz1337x/clarity-upscaler', kind: 'edit', unitCost: 0.0204, unitLabel: 'image', label: 'Clarity Upscaler' },
-  { id: 'replicate-upscale-topaz', provider: 'replicate', model: 'topazlabs/image-upscale', kind: 'edit', unitCost: 0.0612, unitLabel: 'image', label: 'Topaz Image Upscale' },
-  { id: 'replicate-video-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-video-upscaler', kind: 'edit', unitCost: 0.0306, unitLabel: 'second', label: 'Crystal Video Upscale' },
-  { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: 0.0816, unitLabel: 'second', label: 'Topaz Video Upscale' },
-  { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: 0.0408, unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
-  { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: 0.204, unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
-  { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: 0.51, unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
+  { id: 'replicate-upscale-real', provider: 'replicate', model: 'nightmareai/real-esrgan', kind: 'edit', unitCost: 0.015, unitLabel: 'image', label: 'Real-ESRGAN Upscale' },
+  { id: 'replicate-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-upscaler', kind: 'edit', unitCost: 0.02, unitLabel: 'image', label: 'Crystal Upscaler' },
+  { id: 'replicate-upscale-clarity', provider: 'replicate', model: 'philz1337x/clarity-upscaler', kind: 'edit', unitCost: 0.02, unitLabel: 'image', label: 'Clarity Upscaler' },
+  { id: 'replicate-upscale-topaz', provider: 'replicate', model: 'topazlabs/image-upscale', kind: 'edit', unitCost: 0.06, unitLabel: 'image', label: 'Topaz Image Upscale' },
+  { id: 'replicate-video-upscale-crystal', provider: 'replicate', model: 'philz1337x/crystal-video-upscaler', kind: 'edit', unitCost: 0.03, unitLabel: 'second', label: 'Crystal Video Upscale' },
+  { id: 'replicate-video-upscale-topaz', provider: 'replicate', model: 'topazlabs/video-upscale', kind: 'edit', unitCost: 0.08, unitLabel: 'second', label: 'Topaz Video Upscale' },
+  { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: 0.04, unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
+  { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: 0.2, unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
+  { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: 0.5, unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
 ] as const;

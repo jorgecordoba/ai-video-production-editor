@@ -1,3 +1,4 @@
+import { MAX_RETURNED_PIXELS, UPSCALERS, maxScaleFor, upscaledOutput } from '../utils/upscaleRequest';
 import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactFlow, {
@@ -445,7 +446,10 @@ const UpscaleNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
   const updateParam = (key: string, value: number | string) => {
     data.onChange?.({ params: { ...params, [key]: value } });
   };
-  const scale = Number.isFinite(Number(params.scale)) ? Number(params.scale) : 4;
+  const model = data.selected || 'Crystal Upscaler';
+  const isTopazVideo = model === 'Topaz Video Upscale';
+  const maxScale = maxScaleFor(model === 'Clarity Upscaler' ? UPSCALERS.clarity : model === 'Crystal Video Upscaler' ? UPSCALERS.crystalVideo : model === 'Topaz Upscale' ? UPSCALERS.topaz : model === 'Real-ESRGAN 4x' ? UPSCALERS.realEsrgan : UPSCALERS.crystal);
+  const scale = Math.min(maxScale, Number.isFinite(Number(params.scale)) ? Number(params.scale) : 4);
   return (
     <div className="bg-gray-900 border border-cyan-500/40 rounded-lg p-3 min-w-[230px] text-gray-200 space-y-2">
       <div className="text-xs uppercase tracking-[0.2em] text-cyan-300">Upscale</div>
@@ -460,12 +464,12 @@ const UpscaleNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
           </option>
         ))}
       </select>
-      <div className="text-[10px] text-gray-400">Scale</div>
-      <div className="flex items-center gap-2">
+      {!isTopazVideo && <div className="text-[10px] text-gray-400">Scale</div>}
+      {!isTopazVideo && <div className="flex items-center gap-2">
         <input
           type="range"
           min={1}
-          max={8}
+          max={maxScale}
           step={0.5}
           value={scale}
           onChange={(event) => updateParam('scale', Number(event.target.value))}
@@ -474,20 +478,20 @@ const UpscaleNode: React.FC<NodeProps<NodeData>> = ({ data }) => {
         <input
           type="number"
           min={1}
-          max={8}
+          max={maxScale}
           step={0.5}
           value={scale}
           onChange={(event) => updateParam('scale', Number(event.target.value) || 4)}
           className="w-16 bg-gray-800 text-white text-[10px] p-1 rounded border border-gray-700 focus:border-cyan-500"
         />
-      </div>
-      <div className="text-[10px] text-gray-400">Resolution (optional)</div>
-      <input
+      </div>}
+      {isTopazVideo && <div className="text-[10px] text-gray-400">Resolution (1080p when empty)</div>}
+      {isTopazVideo && <input
         value={params.resolution || ''}
         onChange={(event) => updateParam('resolution', event.target.value)}
-        placeholder="e.g. 1080p or 1920x1080"
+        placeholder="720p, 1080p or 4k"
         className="w-full bg-gray-800 text-white text-[10px] p-2 rounded border border-gray-700 focus:border-cyan-500"
-      />
+      />}
       <Handle type="target" position={Position.Left} id="image" />
       <Handle type="source" position={Position.Right} id="upscaled" />
     </div>
@@ -2707,8 +2711,13 @@ const NodeWorkspaceContent: React.FC<NodeWorkspaceProps> = ({
         return upscaleImageWithCrystal(payload, options);
       case 'Clarity Upscaler':
         return upscaleImageWithClarity(payload, options);
-      case 'Topaz Upscale':
+      case 'Topaz Upscale': {
+        const bitmap = await createImageBitmap(await (await fetch(`data:${payload.mimeType};base64,${payload.base64}`)).blob());
+        const { width, height } = upscaledOutput(UPSCALERS.topaz, bitmap, { width: 0, height: 0, scale: Math.min(maxScaleFor(UPSCALERS.topaz), options.scale ?? 1) });
+        bitmap.close();
+        if (width * height > MAX_RETURNED_PIXELS) throw new Error(`Topaz would return ${width}×${height}, too large for the app to open. Choose a smaller scale. Nothing was sent.`);
         return upscaleImageWithTopaz(payload, options);
+      }
       case 'Real-ESRGAN 4x':
         return upscaleImage(payload, options);
       case 'Crystal Video Upscaler':

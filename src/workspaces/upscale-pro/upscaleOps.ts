@@ -16,6 +16,11 @@ import {
   type ModelLimits,
   type UpscaleMediaKind,
 } from './upscaleModels.ts';
+import type { CostRate, UsageProvider } from '../../types';
+import { estimateGenerationCost, rateTitle } from '../../utils/generationPricing.ts';
+import { priceUpdatedText } from '../../utils/providerPrices.ts';
+import { CRYSTAL_VIDEO_FPS, isPricedByOutput, upscalePrice } from '../../utils/upscalePrices.ts';
+import { MAX_RETURNED_PIXELS, TOPAZ_VIDEO_DEFAULT_FPS, topazVideoFps, topazVideoSize, upscaledOutput, type UpscaledOutput, type UpscaleOptions } from '../../utils/upscaleRequest.ts';
 
 export type Size = { width: number; height: number };
 export type Rect = { x: number; y: number; width: number; height: number };
@@ -164,11 +169,10 @@ export const resolutionLabel = (size: Size): string => {
   return '8k';
 };
 
-/** Options the existing upscale services accept (`scale`, `resolution`). */
-export const toServiceOptions = (target: TargetSize, kind: UpscaleMediaKind): { scale: number; resolution?: string } => {
-  const scale = Math.max(1, Math.round(target.scale * 2) / 2);
-  if (kind === 'video') return { scale, resolution: resolutionLabel(target) };
-  return { scale, resolution: `${target.width}x${target.height}` };
+/** What the upscale services are asked for. `fps`: the clip's own, when it is known. */
+export const toServiceOptions = (target: TargetSize, kind: UpscaleMediaKind, fps?: number): UpscaleOptions => {
+  const scale = Math.max(1, target.scale);
+  return kind === 'video' ? { scale, resolution: `${target.width}x${target.height}`, ...(fps ? { fps } : {}) } : { scale };
 };
 
 // ---------------------------------------------------------------------------
@@ -279,6 +283,8 @@ export type PipelineStep = {
   units?: number;
   unitLabel?: 'image' | 'second' | 'clip';
   costKind?: 'edit' | 'video';
+  /** What the model returns, for the models billed by it (#74). */
+  output?: UpscaledOutput;
   estimatedMs: number;
 };
 
@@ -286,6 +292,8 @@ export type PipelineInput = {
   kind: UpscaleMediaKind;
   source: Size;
   fps: number;
+  /** `fps` is a guess: the clip was not played yet. */
+  fpsEstimated?: boolean;
   /** Seconds of the export range (videos). */
   rangeSeconds: number;
   /** True when the range is shorter than the whole clip (needs a capture). */
@@ -307,6 +315,7 @@ export const planPipeline = (settings: UpscaleSettings, input: PipelineInput): P
   const model = enhanceModelFor(settings, input.kind);
   const isVideo = input.kind === 'video';
   const seconds = Math.max(0, finite(input.rangeSeconds, 0));
+  const isFpsGuessed = isVideo && (Boolean(input.fpsEstimated) || !(Number.isFinite(input.fps) && input.fps > 0));
   let outputFps = isVideo ? Math.max(1, finite(input.fps, 24)) : 0;
   let target: TargetSize | null = null;
 
@@ -319,6 +328,24 @@ export const planPipeline = (settings: UpscaleSettings, input: PipelineInput): P
   if (settings.enhance.enabled) {
     target = computeTargetSize(input.source, settings.output, model.limits);
     warnings.push(...target.notes);
+    // A source whose size could not be read has no price: 0 × 0 says so.
+    const isSizeKnown = [input.source.width, input.source.height].every((edge) => Number.isFinite(edge) && edge > 0);
+    const returned = isSizeKnown ? upscaledOutput(model.providerModel, input.source, target) : { width: 0, height: 0 };
+    if (!isSizeKnown) warnings.push('The size of this file could not be read, so a price that depends on the size is not known.');
+    if (model.id === 'topaz-video') {
+      const size = topazVideoSize(Math.min(target.width, target.height));
+      if (isSizeKnown && Math.min(target.width, target.height) !== size.shortEdge) warnings.push(`${model.label} makes 720p, 1080p or 4K: this comes out, and is billed, as ${size.id.replace('k', 'K')} (${returned.width}×${returned.height}).`);
+      if (isFpsGuessed) warnings.push(`The clip's frame rate is not known yet, so ${model.label} makes ${TOPAZ_VIDEO_DEFAULT_FPS} fps. Play it for a moment to keep its own.`);
+      outputFps = topazVideoFps(isFpsGuessed ? undefined : outputFps);
+    }
+    if (model.id === 'topaz' && returned.width * returned.height > MAX_RETURNED_PIXELS) {
+      errors.push(`${model.label} enlarges 2×, 4× or 6×: it would return ${returned.width}×${returned.height}, too large for the app to open. Choose a smaller size.`);
+    } else if (model.id === 'topaz' && returned.width > target.width + 1) {
+      warnings.push(`${model.label} enlarges 2×, 4× or 6×: it makes, and bills, ${returned.width}×${returned.height}. The app then reduces it.`);
+    }
+    // Never a price below what will be charged: the clip may be 60 fps or more.
+    const isRateGuessed = model.id === 'crystal-video' && isFpsGuessed;
+    if (isRateGuessed) warnings.push(`The clip's frame rate is not known yet, so the price is the one for more than ${CRYSTAL_VIDEO_FPS[1]} fps, the highest. Play it for a moment to see its own.`);
     steps.push({
       id: 'enhance',
       label: `Upscaling · ${model.label}`,
@@ -328,6 +355,7 @@ export const planPipeline = (settings: UpscaleSettings, input: PipelineInput): P
       units: isVideo ? Math.max(1, Math.ceil(seconds)) : 1,
       unitLabel: isVideo ? 'second' : 'image',
       costKind: 'edit',
+      output: { ...returned, fps: isRateGuessed ? Infinity : outputFps, seconds },
       estimatedMs: isVideo ? Math.round(model.estimatedMs * Math.max(1, seconds / 5)) : model.estimatedMs,
     });
   }
@@ -724,6 +752,16 @@ export const SHARPEN_MAX_PIXELS = 40_000_000;
 // ---------------------------------------------------------------------------
 // Cost
 // ---------------------------------------------------------------------------
+
+/** Dollars of a paid step, and the hover text that says where the price comes from. A rate the user typed goes first, then the provider's price for this output. */
+export const stepPrice = (step: PipelineStep, rates: CostRate[]): { usd: number; title?: string } | null => {
+  if (!step.provider || !step.costKind) return null;
+  const estimate = estimateGenerationCost({ rates, provider: step.provider as UsageProvider, kind: step.costKind, model: step.providerModel, units: step.units });
+  const listed = estimate?.rate.priceDate !== 'user' && step.output ? upscalePrice(step.providerModel, step.output) : null;
+  if (!listed && estimate?.rate.priceDate !== 'user' && step.output && isPricedByOutput(step.providerModel)) return null;
+  if (listed) return { usd: Math.round(listed.usd * 100000) / 100000, title: `${priceUpdatedText(listed.date)} from the provider's list price. The provider bills the final amount.` };
+  return estimate ? { usd: estimate.hostedUsd, title: rateTitle(estimate.rate) } : null;
+};
 
 export type StepCostLookup = (step: PipelineStep) => number | null;
 

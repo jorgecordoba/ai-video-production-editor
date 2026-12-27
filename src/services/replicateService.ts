@@ -8,6 +8,7 @@ import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { byokProxyBinaryUrl, byokProxyJson, shouldUseByokProxy } from './byokProxyClient';
 import { startTask, type TaskKind } from './taskCenter';
+import { upscaleInput, type UpscaleOptions } from '../utils/upscaleRequest.ts';
 
 // Models
 const MODELS = {
@@ -429,7 +430,7 @@ const waitForPrediction = async (prediction: any, token: string | null, model: s
     }
 };
 
-/** Create a prediction (once through the proxy; direct submits retry rate limits and server errors). */
+/** Create a prediction (once through the proxy; direct submits retry rate limits). */
 const createPrediction = async (model: string, input: any, token: string | null): Promise<any> => {
     assertProviderOn('replicate'); // Settings → Models
     const modelParts = model.split('/');
@@ -476,7 +477,8 @@ const createPrediction = async (model: string, input: any, token: string | null)
 
         const errorText = await predictionResponse.text().catch(() => '');
         const status = predictionResponse.status;
-        const retryable = status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+        // Only a refusal: after a server error the first request may have been accepted, and a second one would be paid too.
+        const retryable = status === 429;
         if (!retryable || attempt >= maxRetries) {
             throw new Error(`Replicate API Error (${status}): ${errorText}`);
         }
@@ -1880,75 +1882,13 @@ export const inpaintWithZTurboInpaint = async (
     return item;
 };
 
-type UpscaleImageOptions = {
-    scale?: number;
-    resolution?: string;
-};
-
-type UpscaleVideoOptions = {
-    scale?: number;
-    resolution?: string;
-};
-
-const buildUpscalePayloads = (basePayloads: any[], opts?: UpscaleImageOptions | UpscaleVideoOptions) => {
-    const payloads: any[] = [];
-    const seen = new Set<string>();
-    const push = (payload: any) => {
-        const key = JSON.stringify(payload);
-        if (!seen.has(key)) {
-            seen.add(key);
-            payloads.push(payload);
-        }
-    };
-
-    const scaleValue = Number.isFinite(Number(opts?.scale)) ? Number(opts?.scale) : undefined;
-    const resolutionValue = typeof opts?.resolution === 'string' ? opts.resolution.trim() : '';
-
-    // Most specific payloads first: the caller stops at the first one the model accepts,
-    // so trying the bare base payload first would silently drop the requested size.
-    basePayloads.forEach((base) => {
-        if (scaleValue !== undefined && resolutionValue) {
-            push({ ...base, scale: scaleValue, resolution: resolutionValue });
-            push({ ...base, upscale: scaleValue, target_resolution: resolutionValue });
-        }
-        if (scaleValue !== undefined) {
-            push({ ...base, scale: scaleValue });
-            push({ ...base, upscale: scaleValue });
-            push({ ...base, factor: scaleValue });
-        }
-        if (resolutionValue) {
-            push({ ...base, resolution: resolutionValue });
-            push({ ...base, target_resolution: resolutionValue });
-            push({ ...base, output_resolution: resolutionValue });
-        }
-        push(base);
-    });
-
-    return payloads;
-};
-
 export const upscaleImage = async (
     image: { base64: string, mimeType: string },
-    opts?: UpscaleImageOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = buildUpscalePayloads(
-        [{ image: dataUri, scale: 4, face_enhance: true }],
-        opts
-    );
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.REAL_ESRGAN, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Real-ESRGAN upscale failed.');
-    }
+    const output = await runReplicate(MODELS.REAL_ESRGAN, { image: dataUri, ...upscaleInput(MODELS.REAL_ESRGAN, opts) });
+    if (!output) throw new Error('Real-ESRGAN upscale failed.');
 
     const item: MediaItem = {
         id: `upscale-${Date.now()}`,
@@ -1970,31 +1910,11 @@ export const upscaleImage = async (
 
 export const upscaleImageWithCrystal = async (
     image: { base64: string; mimeType: string },
-    opts?: UpscaleImageOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = buildUpscalePayloads(
-        [
-            { image: dataUri },
-            { input_image: dataUri },
-            { input: dataUri },
-        ],
-        opts
-    );
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.CRYSTAL_UPSCALER, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Crystal upscale failed.');
-    }
+    const output = await runReplicate(MODELS.CRYSTAL_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CRYSTAL_UPSCALER, opts) });
+    if (!output) throw new Error('Crystal upscale failed.');
 
     const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
     const item: MediaItem = {
@@ -2017,31 +1937,11 @@ export const upscaleImageWithCrystal = async (
 
 export const upscaleImageWithClarity = async (
     image: { base64: string; mimeType: string },
-    opts?: UpscaleImageOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = buildUpscalePayloads(
-        [
-            { image: dataUri },
-            { input_image: dataUri },
-            { input: dataUri },
-        ],
-        opts
-    );
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.CLARITY_UPSCALER, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Clarity upscale failed.');
-    }
+    const output = await runReplicate(MODELS.CLARITY_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CLARITY_UPSCALER, opts) });
+    if (!output) throw new Error('Clarity upscale failed.');
 
     const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
     const item: MediaItem = {
@@ -2064,34 +1964,11 @@ export const upscaleImageWithClarity = async (
 
 export const upscaleImageWithTopaz = async (
     image: { base64: string; mimeType: string },
-    opts?: UpscaleImageOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = buildUpscalePayloads(
-        [
-            { image: dataUri },
-            { input_image: dataUri },
-            { input: dataUri },
-            { image: dataUri, scale: 4 },
-            { input_image: dataUri, scale: 4 },
-            { input: dataUri, scale: 4 },
-        ],
-        opts
-    );
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.TOPAZ_UPSCALER, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Topaz upscale failed.');
-    }
+    const output = await runReplicate(MODELS.TOPAZ_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.TOPAZ_UPSCALER, opts) });
+    if (!output) throw new Error('Topaz upscale failed.');
 
     const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
     const item: MediaItem = {
@@ -2114,31 +1991,11 @@ export const upscaleImageWithTopaz = async (
 
 export const upscaleVideoWithCrystal = async (
     video: { base64: string; mimeType: string },
-    opts?: UpscaleVideoOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${video.mimeType};base64,${video.base64}`;
-    const payloads = buildUpscalePayloads(
-        [
-            { video: dataUri },
-            { input_video: dataUri },
-            { input: dataUri },
-        ],
-        opts
-    );
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.CRYSTAL_VIDEO_UPSCALER, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Crystal video upscale failed.');
-    }
+    const output = await runReplicate(MODELS.CRYSTAL_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.CRYSTAL_VIDEO_UPSCALER, opts) });
+    if (!output) throw new Error('Crystal video upscale failed.');
     const rawUrl = pickBestImageUrl(output);
     const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
 
@@ -2170,31 +2027,11 @@ export const upscaleVideoWithCrystal = async (
 
 export const upscaleVideoWithTopaz = async (
     video: { base64: string; mimeType: string },
-    opts?: UpscaleVideoOptions
+    opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${video.mimeType};base64,${video.base64}`;
-    const payloads = buildUpscalePayloads(
-        [
-            { video: dataUri },
-            { input_video: dataUri },
-            { input: dataUri },
-        ],
-        opts
-    );
-
-    let output: any;
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            output = await runReplicate(MODELS.TOPAZ_VIDEO_UPSCALER, payload);
-            break;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    if (!output) {
-        throw lastError || new Error('Topaz video upscale failed.');
-    }
+    const output = await runReplicate(MODELS.TOPAZ_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.TOPAZ_VIDEO_UPSCALER, opts) });
+    if (!output) throw new Error('Topaz video upscale failed.');
 
     const rawUrl = pickBestImageUrl(output);
     const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });

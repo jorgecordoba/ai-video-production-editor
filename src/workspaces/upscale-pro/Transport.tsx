@@ -13,6 +13,8 @@ type Props = {
   canPreview: boolean;
   previewHint: string | null;
   previewHintTitle?: string;
+  /** Shown on the button when the preview cannot be rendered. */
+  previewBlockedReason?: string;
   onTime: (time: number) => void;
   onPlaying: (playing: boolean) => void;
   onIo: (range: Range) => void;
@@ -28,7 +30,7 @@ const PREVIEW_LENGTHS = [
 ];
 
 const Transport: React.FC<Props> = ({
-  input, time, playing, io, previewLength, previewSpan, canPreview, previewHint, previewHintTitle,
+  input, time, playing, io, previewLength, previewSpan, canPreview, previewHint, previewHintTitle, previewBlockedReason,
   onTime, onPlaying, onIo, onPreviewLength, onRenderPreview,
 }) => {
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -104,7 +106,7 @@ const Transport: React.FC<Props> = ({
           </select>
         )}
         {previewHint && <span className="ups-faint" data-automation-id="upscale-preview-hint" title={previewHintTitle}>{previewHint}</span>}
-        <button type="button" className="ups-btn" disabled={!canPreview} onClick={onRenderPreview} data-automation-id="upscale-render-preview">
+        <button type="button" className="ups-btn" disabled={!canPreview} title={canPreview ? undefined : previewBlockedReason} onClick={onRenderPreview} data-automation-id="upscale-render-preview">
           <Sparkles /> Render preview
         </button>
       </div>

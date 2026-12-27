@@ -21,6 +21,7 @@ import {
 import { toLtxVideoUri, upscaleVideoToAcesHdrWithLtx } from '../../services/ltxService';
 import { convertVideoToHdrWithRunwayRuby, type RunwayRubyOutputFormat } from '../../services/runwayService';
 import { fileToBase64, getBase64FromUrl } from '../../utils/helpers';
+import type { UpscaleOptions } from '../../utils/upscaleRequest.ts';
 import { FxRenderer } from '../../fx/renderer';
 import { createFxInstance } from '../../fx/registry';
 import { OPTICS_LAB } from '../../fx/effects/opticsLab/index';
@@ -363,7 +364,7 @@ const saveToFolder = async (folder: string, fileName: string, url: string): Prom
 
 const IMAGE_FALLBACK_FOR_VIDEO: Record<string, EnhanceModelId> = { 'topaz-video': 'topaz', 'crystal-video': 'crystal' };
 
-const runEnhance = async (modelId: EnhanceModelId, payload: Payload, opts: { scale: number; resolution?: string }): Promise<MediaItem> => {
+const runEnhance = async (modelId: EnhanceModelId, payload: Payload, opts: UpscaleOptions): Promise<MediaItem> => {
   switch (modelId) {
     case 'real-esrgan': return upscaleImage(payload, opts);
     case 'crystal': return upscaleImageWithCrystal(payload, opts);
@@ -452,7 +453,7 @@ export const runUpscaleJob = async (req: RunRequest): Promise<RunResult> => {
         const model = getEnhanceModel(modelId)!;
         if (isFramePreview) notes.push(`Single-frame preview with the image model ${model.label}.`);
         const target = computeTargetSize(sourceSize, settings.output, model.limits);
-        const opts = toServiceOptions(target, currentKind);
+        const opts = toServiceOptions(target, currentKind, input.fpsEstimated ? undefined : input.fps);
         if (mock) {
           await sleep(1200);
           resultItem = { id: `mock-upscale-${Date.now()}`, name: `mock_${model.id}`, type: currentKind, url: currentUrl, source: 'generated' };

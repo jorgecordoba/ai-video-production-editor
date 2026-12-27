@@ -45,6 +45,11 @@ export const BUILT_IN_PRICES = {
   'replicate:flux-2-turbo': [0.15],
   'replicate:firered-image-edit': [0.045],
   'replicate:z-image': [0.16],
+  // Upscaling, by the output (upscalePrices.ts has the limits of each value).
+  'replicate:crystal-upscaler': [0.05, 0.1, 0.2, 0.4, 0.8, 1.6, 3.2], // per image
+  'replicate:topaz-image-upscale': [0.05, 0.05, 0.1, 0.1, 0.15, 0.2, 0.24, 0.29, 0.53, 0.82], // per image
+  'replicate:crystal-video-upscaler': [0.1, 0.2, 0.3], // per megapixel and second
+  'replicate:topaz-video-upscale': [0.027, 0.053, 0.093, 0.187, 0.373, 0.747], // for 5 seconds
   'machgen:flux-2-dev': [0.004], // per megapixel
   'machgen:hidream-o1': [0.003], // per megapixel
   // Video: dollars per million output tokens, then tokens per second at 360p, 720p, 1080p and 4K.
@@ -121,10 +126,11 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'replicate-runway-gen4': 0.03,
   'replicate-flux-edit': 0.04,
   'replicate-upscale-real': 0.002,
+  'replicate-upscale-clarity': 0.013, // billed by run time: a typical image
 };
 
-/** Cost rates that are one value of a row above. */
-const RATE_ROWS: Readonly<Record<string, readonly [PriceKey, number]>> = {
+/** Cost rates that are one value of a row above, times a number when it is for another amount. */
+const RATE_ROWS: Readonly<Record<string, readonly [PriceKey, number, number?]>> = {
   'gemini-flash-image': ['google:gemini-3.1-flash-image', 0],
   'gemini-nano-banana-21': ['google:gemini-nano-banana-2.1', 0],
   'gemini-nano-banana-3': ['google:gemini-nano-banana-3', 0],
@@ -167,6 +173,11 @@ const RATE_ROWS: Readonly<Record<string, readonly [PriceKey, number]>> = {
   'replicate-flux-klein': ['replicate:flux-2-klein-9b-base', 0],
   'replicate-flux-2-turbo': ['replicate:flux-2-turbo', 0],
   'replicate-firered-edit': ['replicate:firered-image-edit', 0],
+  // Usage & Cost has one rate per model: the smallest image, and video at 1080p and 30 fps.
+  'replicate-upscale-crystal': ['replicate:crystal-upscaler', 0],
+  'replicate-upscale-topaz': ['replicate:topaz-image-upscale', 0],
+  'replicate-video-upscale-crystal': ['replicate:crystal-video-upscaler', 0, (1920 * 1080) / 1_000_000],
+  'replicate-video-upscale-topaz': ['replicate:topaz-video-upscale', 2, 1 / 5],
   'machgen-flux2-dev': ['machgen:flux-2-dev', 0],
   'machgen-flux2-dev-edit': ['machgen:flux-2-dev', 0],
   'machgen-hidream-o1': ['machgen:hidream-o1', 0],
@@ -211,7 +222,7 @@ export const ratePrice = (rateId: string): { usd: number; date: string } | null 
   const row = RATE_ROWS[rateId];
   if (row) {
     const { values, date } = priceRow(row[0]);
-    return { usd: values[row[1]], date };
+    return { usd: values[row[1]] * (row[2] ?? 1), date };
   }
   const read = live.get(`rate:${rateId}`);
   if (read) return { usd: read.values[0], date: read.date };
