@@ -156,7 +156,11 @@ const checks = {
       await generate('A cat [[mock:ambiguous]]');
       await panel.getByText(/refused by moderation/i).first().waitFor({ state: 'detached' });
       await panel.getByRole('button', { name: 'Generate Video' }).waitFor();
+      const lost = page.getByTestId('lost-paid-requests');
+      await lost.getByText('We do not know if this was charged; check with fal').waitFor();
       await page.screenshot({ path: join(ROOT, 'test-results/mock-lost.png') });
+      await lost.getByRole('button', { name: /^Mark as checked/ }).click();
+      await lost.waitFor({ state: 'detached' });
       await save(page, folder);
     } finally { await session.close(); }
     assert.deepEqual(await mockFiles(folder), []);
@@ -270,7 +274,7 @@ const checks = {
     try {
       const again = second.page;
       await openProject(second, folder);
-      await again.getByText(/did not arrive: fal · Lost one/).first().waitFor();
+      await again.getByTestId('lost-paid-requests').getByText('fal · Lost one').waitFor();
       await again.screenshot({ path: join(ROOT, 'test-results/mock-killed.png') });
       const collect = async (what) => {
         const button = again.getByTestId('runway-pending-tasks').getByRole('button', { name: 'Collect' });

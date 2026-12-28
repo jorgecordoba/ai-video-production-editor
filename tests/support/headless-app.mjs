@@ -3,6 +3,7 @@
  * the project files in memory. Nothing is mounted, so a test that passes here proves that the state, the project
  * lifecycle and the agents' tools need no page. One app per process: `node --test` runs each test file in its own.
  */
+import taskJournal from '../../electron/task-journal.js';
 import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -38,6 +39,8 @@ const edited = (edits) => ({
   }),
 });
 
+const { joinTaskJournals, writeOver } = taskJournal;
+
 /** `modules`: export name → path from src/. The answer has each module under its name, and what the backend saw. */
 export const startHeadlessApp = async (modules, edits = {}) => {
   const disk = new Map();
@@ -52,12 +55,22 @@ export const startHeadlessApp = async (modules, edits = {}) => {
   const realFetch = globalThis.fetch;
   const queued = new Map();
   const notOffered = new Proxy({}, { get: () => async () => ({}) });
+  /** One at a time, as the backend does it. */
+  let turn = Promise.resolve();
+  const changeTasks = (folderPath, next) => (turn = turn.catch(() => undefined).then(async () => {
+    await answers.write?.('pending-tasks.json');
+    const written = files.get(`${folderPath}/pending-tasks.json`);
+    files.set(`${folderPath}/pending-tasks.json`, new Uint8Array(Buffer.from(JSON.stringify(next(written ? JSON.parse(Buffer.from(written).toString()) : null)))));
+    return { ok: true };
+  }));
   const project = {
     loadProject: async ({ folderPath }) => { await answers.load?.(folderPath); if (!disk.has(folderPath)) throw new Error('There is no project here.'); return { project: structuredClone(disk.get(folderPath)) }; },
     saveProject: async ({ folderPath, project: saved }) => { disk.set(folderPath, JSON.parse(JSON.stringify(saved))); saves.push(folderPath); return { ok: true }; },
     statProject: async ({ folderPath }) => ({ exists: disk.has(folderPath), mtimeMs: 1, size: 1 }),
     statProjectPath: async ({ folderPath, relativePath }) => ({ exists: !relativePath?.startsWith('media/') || files.has(`${folderPath}/${relativePath}`) }),
     writeProjectFile: async ({ folderPath, relativePath, data, encoding }) => { await answers.write?.(relativePath); files.set(`${folderPath}/${relativePath}`, new Uint8Array(Buffer.from(data, encoding))); return { ok: true }; },
+    writeTasks: async ({ folderPath, journal, known, taken }) => changeTasks(folderPath, (written) => writeOver(journal, written, { known, taken })),
+    addTasks: async ({ folderPath, journal, base }) => changeTasks(folderPath, (written) => joinTaskJournals(written ?? base, journal)),
     probeFolder: async ({ folderPath }) => ({ exists: disk.has(folderPath), folderExists: true, empty: !disk.has(folderPath) }),
     initFolder: async () => ({ ok: true }),
     readProjectFile: async ({ folderPath, relativePath }) => (relativePath === 'project.json' && disk.has(folderPath) ? new TextEncoder().encode(JSON.stringify(disk.get(folderPath))) : files.get(`${folderPath}/${relativePath}`) ?? null),

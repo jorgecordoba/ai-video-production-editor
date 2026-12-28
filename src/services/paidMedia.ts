@@ -32,7 +32,7 @@ export const forItsProject = async <T extends MediaItem | MediaItem[]>(make: (at
   const end = () => { for (const each of ends) each(); };
   running.set(work, scope);
   try {
-    const made = await make((each) => { ends.push(each); });
+    const made = await make(Object.assign((each: () => unknown) => { ends.push(each); }, { scope }));
     // Before the caller gets it: one that does not want it any more may free its address.
     if (!isLeft() || await keep(scope!, Array.isArray(made) ? made : [made])) end();
     return made;

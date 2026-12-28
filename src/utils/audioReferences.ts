@@ -196,6 +196,9 @@ const AUDIO_TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav
 /** A clip name as shown: no control or direction-override characters, at most 200 characters. */
 export const cleanAudioLabel = (label: string) => label.replace(/[\p{Cc}\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/gu, '').trim().slice(0, 200) || 'Audio';
 
+/** Of a sound at a provider, from its address. */
+export const soundExtension = (url: string) => /\.(mp3|wav|m4a|ogg|flac|aac)$/i.exec(URL.canParse(url) ? new URL(url).pathname : '')?.[1].toLowerCase() ?? 'mp3';
+
 /** The file extension to save a clip with: an audio extension from its type or name, mp3 otherwise. */
 export const audioFileExtension = (name: string, mimeType?: string) => {
   const fromType = Object.entries(AUDIO_TYPES).find(([, type]) => type === (mimeType || '').split(';')[0].trim().toLowerCase())?.[0];

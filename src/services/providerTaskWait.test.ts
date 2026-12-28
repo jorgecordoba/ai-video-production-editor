@@ -229,7 +229,7 @@ test('fal collect: a failed, expired or empty job is not kept', async () => {
   }
 });
 
-test('Higgsfield: a video job is announced when accepted and kept only when the wait stopped; image jobs are not', async () => {
+test('Higgsfield: a video job is announced when accepted and kept only when the wait stopped; an image is listed only then (#127)', async () => {
   store.set('higgsfield_api_key', 'id:secret');
   const { runHiggsfieldQueue } = await load('higgsfieldService');
   const video = 'kling-video/v3.0/std/image-to-video';
@@ -247,7 +247,11 @@ test('Higgsfield: a video job is announced when accepted and kept only when the 
   assert.deepEqual((await recordJobs(() => runHiggsfieldQueue(video, {}, { pollIntervalMs: 1 })))[1], { type: 'ended', taskId: 'hv-3', kept: false });
 
   scriptFetch([{ body: { request_id: 'hi-1', status: 'completed', images: [{ url: 'https://cdn/i.png' }] } }]);
-  assert.deepEqual(await recordJobs(() => runHiggsfieldQueue('higgsfield-ai/soul/standard', {}, { pollIntervalMs: 1 })), []);
+  assert.deepEqual(await recordJobs(() => runHiggsfieldQueue('higgsfield-ai/soul/standard', {}, { pollIntervalMs: 1 })), [{ type: 'ended', taskId: 'hi-1', kept: false }]);
+  scriptFetch([{ body: { request_id: 'hi-2', status: 'queued' } }, { body: { status: 'in_progress' } }]);
+  const [listed, waiting] = await recordJobs(() => runHiggsfieldQueue('higgsfield-ai/soul/standard', {}, { pollIntervalMs: 1, maxChecks: 1 }));
+  assert.deepEqual(listed.type === 'started' && [listed.task.taskId, listed.task.kind, listed.task.provider], ['hi-2', 'image', 'higgsfield']);
+  assert.deepEqual(waiting, { type: 'ended', taskId: 'hi-2', kept: true });
 });
 
 const hfTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
@@ -577,7 +581,7 @@ test('Replicate: an image of the maker "wan-video" is an image, and text is not 
   assert.deepEqual(await recordJobs(() => service.generateTextWithGemini3ProReplicate('p')), []);
 });
 
-test('what cannot be collected is written down with its id until its end (#118)', async () => {
+test('an image of MachGen or Higgsfield is written down until its end, and can be collected (#118, #127)', async () => {
   store.set('machgen_api_key', 'k');
   store.set('higgsfield_api_key', 'id:secret');
   const { generateImageWithMachgen } = await load('machgenService');
@@ -593,11 +597,11 @@ test('what cannot be collected is written down with its id until its end (#118)'
       log.length = 0;
       scriptFetch([{ body: taken }, { body: done }, { body: 'bytes' }]);
       await make();
-      assert.deepEqual(log, ['begin', 'accepted m-1 false', 'ended m-1']);
+      assert.deepEqual(log, ['begin', 'accepted m-1 true', 'ended m-1']);
       log.length = 0;
       scriptFetch([{ body: taken }, ...Array.from({ length: 9 }, () => new TypeError('offline'))]);
       await assert.rejects(make(), kept);
-      assert.deepEqual(log, ['begin', 'accepted m-1 false'], 'it may still end there');
+      assert.deepEqual(log, ['begin', 'accepted m-1 true'], 'it may still end there');
     }
   } finally { delete g.electron; }
 });
@@ -624,6 +628,21 @@ test('fal and Replicate: images left behind are collected, all of them (#118)', 
   const { collectReplicateImageJob } = await load('replicateService');
   scriptFetch([{ body: { id: 'p-1', status: 'succeeded', output: ['https://replicate.delivery/a.png'] } }]);
   assert.deepEqual((await collectReplicateImageJob(falTask({ taskId: 'p-1', provider: 'replicate', kind: 'image', model: 'black-forest-labs/flux', statusUrl: undefined }))).map((item: { id: string }) => item.id), ['replicate-image-p-1']);
+});
+
+test('MachGen and Higgsfield: images left behind are collected (#127)', async () => {
+  store.set('machgen_api_key', 'k');
+  store.set('higgsfield_api_key', 'id:secret');
+  const { collectTaskResults } = await load('runwayVideoModels');
+  const collect = async (provider: 'machgen' | 'higgsfield', replies: Reply[]) => {
+    scriptFetch(replies);
+    return (await collectTaskResults(falTask({ taskId: 'i-1', provider, kind: 'image', model: 'm', statusUrl: undefined }), null, () => {})).map((item: MediaItem) => [item.id, item.type]);
+  };
+  assert.deepEqual(await collect('higgsfield', [{ body: { status: 'completed', images: [{ url: 'https://cdn/1.png' }, { url: 'https://cdn/2.png' }, { url: 'file:///etc/passwd' }] } }, { body: 'x' }, { body: 'x' }]), [['hf-image-i-1', 'image'], ['hf-image-2-i-1', 'image']]);
+  assert.deepEqual(await collect('machgen', [{ body: { task_id: 'i-1', status: 'COMPLETED', task_output: { image: 'https://cdn/x.png' } } }, { body: 'x' }, { body: 'x' }]), [['machgen-image-i-1', 'image']]);
+  await assert.rejects(collect('machgen', [{ body: { status: 'RUNNING' } }]), kept);
+  await assert.rejects(collect('higgsfield', [{ body: { status: 'failed' } }]), /ended without a result/);
+  for (const provider of ['gemini', 'constructor']) await assert.rejects(collect(provider as 'machgen', []), /no image collect/);
 });
 
 test('a paid result with no Collect that arrives after its project was left is handed over for that project (#118)', async () => {

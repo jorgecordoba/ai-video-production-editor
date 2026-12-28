@@ -1,6 +1,7 @@
-import type { MediaItem, RunwayPendingTask } from '../types';
+import type { MediaItem, RunwayPendingTask, TaskProvider } from '../types';
 import type { GenerationCostEstimate } from '../utils/generationPricing';
 import { collectMediaIntoProject } from './projectService.ts';
+import { providerLabel } from './providerTasks.ts';
 import { collectRunwayTask, enhanceRunwaySeedanceDraft, generateVideoWithRunway, hasRunwayApiKey } from './runwayService.ts';
 import { estimateRunwayVideoCost, runwayVideoCostDetail } from './runwayVideoPricing.ts';
 import { buildRunwayGenerateInput, effectiveRunwayResolution, isRunwayVideoModel, RUNWAY_API_MODEL, runwayHasAudioToggle, runwayHasDraft, RUNWAY_DRAFT_ID_PREFIX, type RunwayGenerateRequest, type RunwayVideoModelId, type RunwayVideoSettings } from './runwayVideoOptions.ts';
@@ -84,11 +85,15 @@ export const enhanceRunwayDraftTask = async (
  * asked from fal, Higgsfield, BytePlus, MachGen, xAI, MAGI-2, Replicate and LTX jobs from their providers (review 4, #15); their services load only then.
  */
 export const collectTaskResults = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem[]> => {
-  if (pending.kind !== 'image' || (pending.provider !== 'fal' && pending.provider !== 'replicate')) return [await collectRunwayTaskResult(pending, projectPath, onStatus)];
-  const items = pending.provider === 'fal'
-    ? await (await import('./falAiService')).collectFalImageJob(pending, onStatus)
-    : await (await import('./replicateService')).collectReplicateImageJob(pending, onStatus);
-  return Promise.all(items.map((item) => keepRunwayVideo(item, projectPath, onStatus, pending.provider === 'fal' ? 'fal' : 'Replicate')));
+  const imageCollectors: Partial<Record<TaskProvider, () => Promise<MediaItem[]>>> = {
+    fal: async () => (await import('./falAiService')).collectFalImageJob(pending, onStatus),
+    replicate: async () => (await import('./replicateService')).collectReplicateImageJob(pending, onStatus),
+    higgsfield: async () => (await import('./higgsfieldService')).collectHiggsfieldImageJob(pending, onStatus),
+    machgen: async () => [await (await import('./machgenService')).collectMachgenImageJob(pending, onStatus)],
+  };
+  const collectImages = pending.kind === 'image' && pending.provider && Object.hasOwn(imageCollectors, pending.provider) && imageCollectors[pending.provider];
+  if (!collectImages) return [await collectRunwayTaskResult(pending, projectPath, onStatus)];
+  return Promise.all((await collectImages()).map((item) => keepRunwayVideo(item, projectPath, onStatus, providerLabel(pending.provider))));
 };
 
 /** The same for a task with one result: a video, or a Runway image. */

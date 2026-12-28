@@ -81,13 +81,14 @@ const withRetry = async <T>(
 };
 
 /** Paid images and videos (#118): tried again only when Google refused them for the quota. After any other failure the first may be paid. */
-const sendPaid = <T>(work: { kind: 'image' | 'video'; model: string; duration?: number; atEnd: AtEnd }, call: () => Promise<T>, idOf: (answer: T) => string | undefined = () => undefined): Promise<T> =>
-    submitPaid({ ...work, provider: 'gemini', label: `Google ${work.model}` }, async () => {
+const sendPaid = <T>(work: { kind: 'image' | 'video'; model: string; duration?: number; atEnd: AtEnd }, call: (sent: { httpOptions?: { headers: Record<string, string> } }) => Promise<T>, idOf: (answer: T) => string | undefined = () => undefined): Promise<T> =>
+    submitPaid({ ...work, provider: 'gemini', label: `Google ${work.model}` }, async (sent) => {
+        const headers = Object.keys(sent).length ? { httpOptions: { headers: sent } } : {};
         for (let attempt = 0; ; attempt += 1) {
             try {
-                return await call();
+                return await call(headers);
             } catch (error) {
-                if (attempt >= 4 || (errorStatus(error) !== 429 && !/RESOURCE_EXHAUSTED/.test(error instanceof Error ? error.message : ''))) throw error;
+                if (attempt >= 4 || mayHaveStarted(error) || (errorStatus(error) !== 429 && !/RESOURCE_EXHAUSTED/.test(error instanceof Error ? error.message : ''))) throw error;
                 await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt + Math.random() * 1000));
             }
         }
@@ -419,7 +420,7 @@ const generateVideoWithVeoInner = async (
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    const started: Operation<any> = await sendPaid({ kind: 'video', model, atEnd }, () => ai.models.generateVideos(requestPayload), (answer) => answer.name);
+    const started: Operation<any> = await sendPaid({ kind: 'video', model, atEnd }, (sent) => ai.models.generateVideos({ ...requestPayload, config: { ...requestPayload.config, ...sent } }), (answer) => answer.name);
     return started.name ? untilPaidTaskEnds(started.name, () => finishVeo(ai, started, model, prompt, onProgress), atEnd) : finishVeo(ai, started, model, prompt, onProgress);
     });
 };
@@ -638,7 +639,7 @@ export const generateVideoWithGeminiOmni = (
         let reply: ReturnType<typeof readGeminiOmniInteraction>;
         try {
             reply = await submitPaid({ provider: 'gemini', kind: 'video', model: GEMINI_OMNI_LABEL, label: GEMINI_OMNI_LABEL, duration: options.durationSeconds, saysLost: true, atEnd },
-                () => omniInteraction(GEMINI_OMNI_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) }, GEMINI_OMNI_REQUEST_TIMEOUT_MS, `${GEMINI_OMNI_LABEL} request`, apiKey),
+                (sent) => omniInteraction(GEMINI_OMNI_ENDPOINT, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(body) }, GEMINI_OMNI_REQUEST_TIMEOUT_MS, `${GEMINI_OMNI_LABEL} request`, apiKey),
                 (answer) => (geminiOmniPollableId(answer.id) ? { taskId: answer.id, isCollectable: false } : null));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
@@ -718,12 +719,13 @@ export const generateImageWithNano = async (
     const ai = getAiClient();
     const model = config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL;
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, (sent) => ai.models.generateContent({
         model,
         contents: {
             parts: [{ text: prompt }],
         },
         config: {
+            ...sent,
             responseModalities: [Modality.TEXT, Modality.IMAGE],
             imageConfig: {
                 aspectRatio: config?.aspectRatio || '1:1',
@@ -771,12 +773,13 @@ export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: s
     assertProviderOn('gemini'); // Settings → Models
     const ai = getAiClient();
     const model = GEMINI_3_PRO_IMAGE_MODEL;
-    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, (sent) => ai.models.generateContent({
         model,
         contents: {
             parts: [{ text: prompt }],
         },
         config: {
+            ...sent,
             imageConfig: {
                 aspectRatio: aspectRatio,
                 imageSize: imageSize
@@ -824,10 +827,11 @@ export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1'
     return forItsProject(async (atEnd) => {
     const ai = getAiClient();
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateImagesResponse = await sendPaid({ kind: 'image', model: 'imagen-4.0-generate-001', atEnd }, () => ai.models.generateImages({
+    const response: GenerateImagesResponse = await sendPaid({ kind: 'image', model: 'imagen-4.0-generate-001', atEnd }, (sent) => ai.models.generateImages({
         model: 'imagen-4.0-generate-001',
         prompt: prompt,
         config: {
+            ...sent,
             numberOfImages: 1,
             outputMimeType: 'image/jpeg',
             aspectRatio,
@@ -1029,12 +1033,12 @@ export const editImage = async (prompt: string, image: { base64: string; mimeTyp
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, (sent) => ai.models.generateContent({
         model,
         contents: {
             parts: parts,
         },
-        config: { responseModalities: [Modality.TEXT, Modality.IMAGE] },
+        config: { ...sent, responseModalities: [Modality.TEXT, Modality.IMAGE] },
     }));
 
     const candidate = response.candidates?.[0];
@@ -3375,10 +3379,10 @@ export const generateImageWithReferences = async (
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, (sent) => ai.models.generateContent({
         model: model,
         contents,
-        config: modelConfig,
+        config: { ...modelConfig, ...sent },
     }));
 
     const candidate = response.candidates?.[0];

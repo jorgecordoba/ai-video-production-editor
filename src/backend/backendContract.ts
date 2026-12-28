@@ -11,6 +11,7 @@ import { after, before, describe, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
 import Ajv2020 from 'ajv/dist/2020.js';
 import yaml from 'js-yaml';
+import { taskJournalKeys } from '../utils/runwayTaskJournal.ts';
 import type { StudioBackendClient } from './client.ts';
 
 type Schema = Record<string, any>;
@@ -238,8 +239,29 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     await client.paidJobs.taskEnded({ taskId: 't-4' });
     await client.paidJobs.begin({ ...work, jobId: 'contract-job-2' });
     assert.equal((await client.paidJobs.settle({ jobId: 'contract-job-2', state: 'failed' })).state, 'failed');
-    await client.paidJobs.seen({ jobIds: ['contract-job-2'] });
+    await client.paidJobs.begin({ ...work, jobId: 'contract-job-5' });
+    await client.paidJobs.settle({ jobId: 'contract-job-5', state: 'unknown' });
+    for (const time of ['first', 'second']) assert.deepEqual((await client.paidJobs.open({ folderPath })).map((job) => [job.jobId, job.state]), [['contract-job-5', 'unknown']], `asking does not clear it, the ${time} time`);
+    await client.paidJobs.checked({ jobIds: ['contract-job-2', 'contract-job-5'] });
+    assert.deepEqual(await client.paidJobs.open({ folderPath }), []);
     await assert.rejects(client.paidJobs.begin({ ...work, jobId: 'contract-job-3', folderPath: undefined, label: 'x' }).then(() => client.paidJobs.settle({ jobId: 'not-recorded', state: 'done' })), /not recorded/);
+  });
+
+  contractTest('the list of paid tasks keeps what another window wrote, and loses only what this one has seen (#127)', async () => {
+    const folderPath = await makeProject();
+    const task = (taskId: string) => ({ taskId, provider: 'fal' as const, kind: 'video' as const, label: 'fal · Kling', startedAt: '2026-12-28T10:00:00Z', duration: 5 });
+    const list = (...ids: string[]) => ({ version: 1 as const, shots: [], video: ids.map(task) });
+    const written = async () => (((await client.project.loadProject({ folderPath })).taskJournals as any)['pending-tasks.json'].video as Array<{ taskId: string }>).map(({ taskId }) => taskId).sort();
+    await client.project.addTasks({ folderPath, journal: list('new'), base: list('known') });
+    assert.deepEqual(await written(), ['known', 'new']);
+    await Promise.all(['a', 'b', 'c', 'd'].map((id) => client.project.addTasks({ folderPath, journal: list(id), base: list() })));
+    assert.deepEqual(await written(), ['a', 'b', 'c', 'd', 'known', 'new'], 'at the same instant');
+    await client.project.writeTasks({ folderPath, journal: list('mine', 'c'), known: taskJournalKeys(list('known', 'new', 'a', 'b', 'c')), taken: taskJournalKeys(list('known', 'new', 'a', 'b')) });
+    assert.deepEqual(await written(), ['c', 'd', 'mine']);
+    // A window that still has 'a', which was taken off, does not bring it back.
+    await client.project.writeTasks({ folderPath, journal: list('a', 'c', 'later'), known: taskJournalKeys(list('a', 'c')), taken: [] });
+    assert.deepEqual(await written(), ['c', 'd', 'later', 'mine']);
+    assert.deepEqual(readdirSync(folderPath).filter((name) => name.endsWith('.tmp')), []);
   });
 
   contractTest('the timeline goes to deliver/ for DaVinci Resolve, with the list of its files and no copy of them (#117)', async () => {

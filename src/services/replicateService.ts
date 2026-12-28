@@ -1,7 +1,9 @@
 
 import { httpError } from './providerTasks.ts';
-import { paidTaskEnder, submitPaid, wasInputRefused } from './paidSubmit.ts';
+import { givenTaskId, paidTaskEnder, paidTaskLeft, submitPaid, uncollectableEnded, wasInputRefused } from './paidSubmit.ts';
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
+import { soundExtension } from '../utils/audioReferences.ts';
+import { isProviderMedia } from '../utils/providerMedia.ts';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
@@ -315,7 +317,7 @@ const waitForPrediction = async (prediction: any, token: string, model: string, 
 };
 
 /** Create a prediction (retries rate limits). */
-const createPrediction = async (model: string, input: any, token: string): Promise<any> => {
+const createPrediction = async (model: string, input: any, token: string, sent: Record<string, string> = {}): Promise<any> => {
     const modelParts = model.split('/');
     const owner = modelParts[0];
     const nameWithVersion = modelParts.slice(1).join('/');
@@ -338,6 +340,7 @@ const createPrediction = async (model: string, input: any, token: string): Promi
             headers: {
                 'Authorization': `Bearer ${token}`,
                 'Content-Type': 'application/json',
+                ...sent,
             },
             body,
         });
@@ -377,7 +380,7 @@ const runReplicateInner = async <T>(model: string, input: any, deliver: (output:
     const label = `Replicate · ${describeReplicateModel(model)}`;
     const about = { provider: 'replicate' as const, model, kind, label, duration: kind === 'video' ? Number(input?.duration) || undefined : 0 };
     const statusUrlOf = (prediction: any) => providerJobUrl(prediction?.urls?.get, REPLICATE_HOSTS, `https://api.replicate.com/v1/predictions/${prediction.id}`);
-    const prediction = await submitPaid(about, () => createPrediction(model, input, token), (made: any) => (made?.id ? { taskId: String(made.id), statusUrl: statusUrlOf(made), isCollectable } : null));
+    const prediction = await submitPaid(about, (sent) => createPrediction(model, input, token, sent), (made: any) => ({ taskId: givenTaskId(made?.id), statusUrl: statusUrlOf(made), isCollectable }));
     const id = prediction?.id ? String(prediction.id) : null;
     // Listed as soon as Replicate creates it, so one the app stops waiting for can be collected later: a video from the
     // Video tasks list (review 4, #15), an image from the one of Images (#118). Replicate removes API results after an hour.
@@ -406,6 +409,7 @@ const runReplicateInner = async <T>(model: string, input: any, deliver: (output:
     } finally {
         if (id && isCollectable) providerJobs.emit({ scope, type: 'ended', taskId: id, kept });
         else if (id && !kept) ended(id);
+        else if (id) void paidTaskLeft(id);
     }
 };
 
@@ -2106,7 +2110,7 @@ export const generateVideoWithPVideo = async (
     };
 };
 
-const FAST_FLUX_TRAINER_MODEL = 'replicate/fast-flux-trainer';
+export const FAST_FLUX_TRAINER_MODEL = 'replicate/fast-flux-trainer';
 const FAST_FLUX_TRAINER_VERSION = '8b10720c9270af0fce9f3afef0f04077bd7865f2f86608f0f6a0b17f97c8f83f';
 
 export type ReplicateLoraTraining = {
@@ -2130,7 +2134,8 @@ const mapReplicateTraining = (payload: any): ReplicateLoraTraining => ({
 const requestReplicateTraining = async (
     url: string,
     method: 'GET' | 'POST',
-    body?: Record<string, any>
+    body?: Record<string, any>,
+    sent: Record<string, string> = {},
 ) => {
     const token = getReplicateKeyOptional();
     if (!token) {
@@ -2141,6 +2146,7 @@ const requestReplicateTraining = async (
         headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
+            ...sent,
         },
         body: body ? JSON.stringify(body) : undefined,
     });
@@ -2167,22 +2173,23 @@ export const startFastFluxLoraTraining = async (opts: {
     const url = `https://api.replicate.com/v1/models/${FAST_FLUX_TRAINER_MODEL}/versions/${FAST_FLUX_TRAINER_VERSION}/trainings`;
     if (!getReplicateKeyOptional()) throw new Error("Replicate API Token is missing. Please add it in settings.");
     assertProviderOn('replicate'); // Settings → Models
-    const payload = await submitPaid({ provider: 'replicate', kind: 'other', model: FAST_FLUX_TRAINER_MODEL, label: `Replicate · LoRA training of ${destination}` }, () => requestReplicateTraining(url, 'POST', {
+    const payload = await submitPaid({ provider: 'replicate', kind: 'other', model: FAST_FLUX_TRAINER_MODEL, label: `Replicate · LoRA training of ${destination}` }, (sent) => requestReplicateTraining(url, 'POST', {
         destination,
         input: {
             input_images: inputImagesUrl,
             trigger_word: triggerWord,
             lora_type: opts.loraType || 'subject',
         },
-    }));
+    }, sent), (made) => ({ taskId: givenTaskId(made?.id), isCollectable: false }));
     return mapReplicateTraining(payload);
 };
 
-export const getReplicateTraining = async (trainingId: string): Promise<ReplicateLoraTraining> => {
+export const getReplicateTraining = async (trainingId: string, { isEndSeen = true } = {}): Promise<ReplicateLoraTraining> => {
     const id = (trainingId || '').trim();
     if (!id) throw new Error('Training ID is required.');
-    const url = `https://api.replicate.com/v1/trainings/${id}`;
+    const url = `https://api.replicate.com/v1/trainings/${encodeURIComponent(id)}`;
     const payload = await requestReplicateTraining(url, 'GET');
+    if (isEndSeen && /^(succeeded|failed|canceled)$/.test(payload?.status)) void uncollectableEnded(id); // the user has seen how it ended
     return mapReplicateTraining(payload);
 };
 
@@ -2227,6 +2234,14 @@ export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onSta
         source: 'generated',
         duration,
     };
+};
+
+/** The same for a sound (#127), which has no list of its own: paidJobCheck.ts. */
+export const collectReplicateSoundJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+    const url = collectOutputUrls(await collectReplicateOutput(pending, onStatus)).find(isProviderMedia);
+    if (!url) throw new Error(`Replicate prediction ${pending.taskId} finished but returned no sound.`);
+    recordUsage({ provider: 'replicate', model: normalizeReplicateModelForUsage(pending.model || 'replicate'), kind: 'audio', units: 1, unitLabel: 'clip', note: `Replicate prediction collected (${pending.taskId})` }, pending.taskId);
+    return { id: `replicate-audio-${pending.taskId}`, name: `replicate_sound.${soundExtension(url)}`, type: 'audio', url, source: 'generated' };
 };
 
 /** The same for images (#118): all that the prediction made. */

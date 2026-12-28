@@ -555,17 +555,19 @@ test('loading reads pending-tasks.json and the older runway-tasks.json, keeping 
   const deleted: string[] = [];
   const written: string[] = [];
   const api = (globalThis as any).window.electron.project;
-  const previousWrite = api.writeProjectFile;
-  api.writeProjectFile = async (payload: { relativePath: string }) => { written.push(payload.relativePath); };
-  api.deleteProjectFile = async ({ relativePath }: { relativePath: string }) => { deleted.push(relativePath); return { ok: true }; };
+  api.adoptProject = async () => undefined;
+  api.writeTasks = async ({ known, taken }: { known: string[]; taken: string[] }) => { written.push(`${known.join()} | ${taken.join()}`); };
+  api.deleteProjectFile = async ({ relativePath }: { relativePath: string }) => { deleted.push(relativePath); delete files[relativePath]; return { ok: true }; };
   try {
     await writeRunwayTaskJournal('/r15', { version: 1, shots: [], video: [] });
-    await writeRunwayTaskJournal('/r15', { version: 1, shots: [], video: [] });
+    (await loadProjectFromFolder('/r15', { ask: true })).adoptOutsideFiles();
+    await writeRunwayTaskJournal('/r15', { version: 1, shots: [], video: [{ taskId: 'new', kind: 'video', label: 'x', startedAt: '', duration: 5 }] });
   } finally {
-    api.writeProjectFile = previousWrite;
+    delete api.writeTasks;
+    delete api.adoptProject;
     delete api.deleteProjectFile;
   }
-  assert.deepEqual(written, ['pending-tasks.json', 'pending-tasks.json']);
+  assert.deepEqual(written, [' | ', 'task rw-1,task fal-1 | task rw-1,task fal-1'], 'what this window saw there is what it may take off (#127)');
   assert.deepEqual(deleted, ['runway-tasks.json'], 'deleted once');
 });
 
@@ -760,7 +762,7 @@ test('a path that leaves the project folder is not turned into an address (#20)'
   assert.ok(loaded.mediaItems[1].url.endsWith('/pT/media/images/y.png'));
 });
 
-test('opening a project brings the tasks a provider took right before the app closed, once, and says what got no answer (#118)', async () => {
+test('opening a project brings the tasks a provider took right before the app closed, once (#118)', async () => {
   const task = (taskId: string) => ({ taskId, provider: 'fal', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-28T10:00:00Z', duration: 5 });
   saved['/paid'] = { version: 3, name: 'P', videoRunwayPendingTasks: [task('known')] };
   const jobs = [
@@ -771,5 +773,4 @@ test('opening a project brings the tasks a provider took right before the app cl
   const opened = await loadProjectFromFolder('/paid');
   assert.deepEqual(opened.videoRunwayPendingTasks?.map((entry) => entry.taskId), ['known', 'new']);
   assert.equal(opened.journalTaskCount, 1);
-  assert.deepEqual(opened.lostPaidJobs.map((job) => job.jobId), ['d']);
 });

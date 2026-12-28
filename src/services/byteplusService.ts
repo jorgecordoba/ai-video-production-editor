@@ -129,8 +129,8 @@ export const generateImageWithBytePlusSeedream = async (
   const task = startTask({ label: `${label} · BytePlus`, kind: 'image', provider: 'byteplus', estimatedMs: 45_000, message: 'Rendering…' });
   try {
     const headers = authHeaders();
-    const payload = await submitPaid({ provider: 'byteplus', kind: 'image', model, label: `${label} · BytePlus`, atEnd }, async () => {
-      const response = await fetch(`${BYTEPLUS_BASE_URL}/images/generations`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const payload = await submitPaid({ provider: 'byteplus', kind: 'image', model, label: `${label} · BytePlus`, atEnd }, async (sent) => {
+      const response = await fetch(`${BYTEPLUS_BASE_URL}/images/generations`, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(body) });
       if (!response.ok) throw httpError(`BytePlus ${label} error (${response.status}): ${await readError(response)}`, response.status);
       return (await response.json()) as { data?: Array<{ url?: string; error?: { message?: string } }> };
     });
@@ -222,8 +222,8 @@ export const generateVideoWithBytePlusSeedance25 = async (
   const scope = providerJobs.scope();
   try {
     const headers = authHeaders();
-    const id = await submitPaid({ provider: 'byteplus', kind: 'video', model: BYTEPLUS_MODELS.SEEDANCE_25, label: `${label} · BytePlus`, duration: duration > 0 ? duration : undefined }, async () => {
-      const created = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks`, { method: 'POST', headers, body: JSON.stringify(body) });
+    const id = await submitPaid({ provider: 'byteplus', kind: 'video', model: BYTEPLUS_MODELS.SEEDANCE_25, label: `${label} · BytePlus`, duration: duration > 0 ? duration : undefined, scope }, async (sent) => {
+      const created = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks`, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(body) });
       if (!created.ok) throw httpError(`BytePlus Seedance error (${created.status}): ${await readError(created)}`, created.status);
       const answer = (await created.json()) as { id?: string };
       if (!answer.id) throw new Error('BytePlus Seedance returned no task id.');

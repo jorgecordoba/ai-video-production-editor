@@ -1,5 +1,3 @@
-import { backend } from '../../backend/client.ts';
-import { lostPaidJobsMessage } from '../../services/paidSubmit.ts';
 import type { ProjectSyncConfig, RecentProject } from '../../types';
 import { createOpenRequests, prepareOpenedProject } from '../../utils/openedProject';
 import {
@@ -221,10 +219,6 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
             ...(project.newerVersion !== null ? [{ title: 'Read-only project', text: readOnlyMessage(project.newerVersion) }] : []),
             ...(project.recoveredFromBackup ? [{ title: 'The previous save was opened', text: recoveredMessage(project.recoveryReason, project.unreadableKept) }] : []),
         ];
-        if (project.lostPaidJobs.length) {
-            notes.push({ title: 'Check a paid request', text: lostPaidJobsMessage(project.lostPaidJobs) });
-            void backend().paidJobs?.seen({ jobIds: project.lostPaidJobs.map((job) => job.jobId) }).catch((error) => console.warn('[paid jobs]', error));
-        }
         // A pull or a reload of the same project says it again: it is about what is on disk now.
         setProjectNotice(notes.length ? { title: notes.map((note) => note.title).join('. '), text: notes.map((note) => note.text).join(' ') } : null);
         setProjectSyncStatus(project.newerVersion !== null

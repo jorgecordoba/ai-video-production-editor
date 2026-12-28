@@ -33,6 +33,7 @@ type LtxJobResponse = {
 type LtxRequestOptions = {
   method: 'GET' | 'POST';
   path: string;
+  headers?: Record<string, string>;
   body?: unknown;
 };
 
@@ -180,7 +181,7 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     return getLtxApiKeyOptional()?.trim() || null;
   };
 
-  const requestJson = async <T,>({ method, path, body }: LtxRequestOptions): Promise<T> => {
+  const requestJson = async <T,>({ method, path, body, headers: more }: LtxRequestOptions): Promise<T> => {
     const url = `${baseUrl}${path.startsWith('/') ? path : `/${path}`}`;
     const localKey = resolveApiKey();
 
@@ -191,6 +192,7 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     const headers: Record<string, string> = {
       Accept: 'application/json',
       Authorization: `Bearer ${localKey}`,
+      ...more,
     };
     const init: RequestInit = { method, headers };
     if (body !== undefined) {
@@ -210,11 +212,12 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     assertProviderOn('ltx'); // Settings → Models
     const payload = { video_uri: assertSupportedVideoUri(videoUri) };
     if (!resolveApiKey()) throw new Error('LTX API key is missing. Add it in Settings.');
-    return submitPaid({ provider: 'ltx', kind: 'video', model: LTX_VIDEO_TO_VIDEO_HDR_MODEL, label }, async () => {
+    return submitPaid({ provider: 'ltx', kind: 'video', model: LTX_VIDEO_TO_VIDEO_HDR_MODEL, label }, async (sent) => {
       const response = await requestJson<LtxSubmitResponse>({
         method: 'POST',
         path: `/${LTX_VIDEO_TO_VIDEO_HDR_ENDPOINT}`,
         body: payload,
+        headers: sent,
       });
       if (!response.id) {
         throw new Error('LTX HDR submit response did not include a job id.');

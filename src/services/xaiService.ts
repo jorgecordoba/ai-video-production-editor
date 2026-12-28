@@ -67,8 +67,9 @@ export const generateImageWithGrok = async (prompt: string): Promise<MediaItem> 
     n: 1,
   };
   assertXaiCanBeCalled('POST');
-  const response = await submitPaid({ provider: 'xai', kind: 'image', model: GROK_IMAGE_MODEL, label: 'xAI · Grok image', atEnd }, () => xaiFetch('/images/generations', {
+  const response = await submitPaid({ provider: 'xai', kind: 'image', model: GROK_IMAGE_MODEL, label: 'xAI · Grok image', atEnd }, (sent) => xaiFetch('/images/generations', {
     method: 'POST',
+    headers: sent,
     body: JSON.stringify(payload),
   }));
   const imageUrl = extractImageUrl(response);
@@ -159,9 +160,10 @@ export const generateVideoWithGrok = async (options: {
 
   assertXaiCanBeCalled('POST');
   const scope = providerJobs.scope();
-  const jobId = await submitPaid({ provider: 'xai', kind: 'video', model: GROK_VIDEO_MODEL, label: 'xAI · Grok video', duration }, async () => {
+  const jobId = await submitPaid({ provider: 'xai', kind: 'video', model: GROK_VIDEO_MODEL, label: 'xAI · Grok video', duration, scope }, async (sent) => {
     const answer = await xaiFetch('/videos/generations', {
       method: 'POST',
+      headers: sent,
       body: JSON.stringify(payload),
     });
     const id = answer?.request_id || answer?.id || answer?.data?.request_id;

@@ -53,8 +53,10 @@ test('the app is killed while it sends: nothing is sent again, and the user can 
   assert.equal(provider.requests, 1);
   const jobs = createPaidJobs({ dataFolder });
   assert.deepEqual((await jobs.openOf(folderPath)).map(({ jobId, state, label }) => ({ jobId, state, label })), [{ jobId: JOB, state: 'unknown', label: 'fal · Kling' }]);
-  await jobs.seen([JOB]);
-  assert.deepEqual(await jobs.openOf(folderPath), [], 'told once');
+  await jobs.clean();
+  assert.equal((await createPaidJobs({ dataFolder }).openOf(folderPath)).length, 1, 'until the user says that it was checked');
+  await jobs.checked([JOB]);
+  assert.deepEqual(await jobs.openOf(folderPath), []);
   assert.equal((await jobs.get(JOB)).state, 'unknown', 'and still not known');
 });
 
@@ -71,6 +73,22 @@ test('the app is killed after the provider took the job: its task is there to co
   assert.equal((await jobs.openOf(folderPath)).length, 1, 'until its own end');
   await jobs.taskEnded('task-1');
   assert.deepEqual(await jobs.openOf(folderPath), []);
+});
+
+test('a request leaves the server once, also after a restart, and again only when it was refused (#127)', async () => {
+  const dataFolder = makeFolder();
+  const jobs = createPaidJobs({ dataFolder });
+  await assert.rejects(jobs.leave(JOB), /not recorded/);
+  await jobs.begin(job(JOB));
+  assert.deepEqual(await Promise.all([jobs.leave(JOB), jobs.leave(JOB), jobs.leave(JOB)]), [true, false, false]);
+  await jobs.refused(JOB);
+  assert.deepEqual([await jobs.leave(JOB), await jobs.leave(JOB)], [true, false]);
+  assert.equal(await createPaidJobs({ dataFolder }).leave(JOB), false, 'after a restart');
+  await jobs.begin(job('job-0002'));
+  assert.equal(await createPaidJobs({ dataFolder }).leave('job-0002'), false, 'one of an earlier run, which may have left');
+  await jobs.lose(JOB);
+  await jobs.refused(JOB);
+  assert.deepEqual([(await jobs.get(JOB)).state, await jobs.leave(JOB)], ['unknown', false], 'what was lost stays so');
 });
 
 test('two at once with one id send one request', async () => {
@@ -111,7 +129,7 @@ test('a task that cannot be collected is told by its id when the page goes away 
   await jobs.lose('job-gone');
   await jobs.lose('job-here');
   assert.deepEqual((await jobs.openOf(folderPath)).map(({ state, task }) => `${state} ${task.taskId}`), ['unknown veo-1']);
-  await jobs.seen(['not-recorded', '../x', 'job-gone']);
+  await jobs.checked(['not-recorded', '../x', 'job-gone']);
   assert.deepEqual(await jobs.openOf(folderPath), [], 'one that is not there does not stop the others');
 });
 
@@ -121,7 +139,7 @@ test('an unanswered request whose project was renamed, or had no folder, is told
   await jobs.begin(job('job-moved', { folderPath: before }));
   await jobs.begin(job('job-alone'));
   for (const jobId of ['job-moved', 'job-alone']) await jobs.lose(jobId);
-  assert.deepEqual((await jobs.openOf(other)).map(({ jobId }) => jobId), ['job-alone']);
+  for (const folder of [other, '']) assert.deepEqual((await jobs.openOf(folder)).map(({ jobId }) => jobId), ['job-alone']);
   fs.renameSync(before, `${before}-renamed`);
   assert.equal((await jobs.openOf(other)).length, 2);
 });
@@ -133,8 +151,12 @@ test('no words of a provider are kept, and an answer that nobody saw is said lat
   assert.ok(!fs.readFileSync(path.join(dataFolder, 'paid-jobs', `${JOB}.json`), 'utf8').includes('secret'));
   assert.equal((await jobs.openOf(folderPath)).length, 1);
   await jobs.begin(job('job-0002', { folderPath }));
-  await jobs.settle({ jobId: 'job-0002', state: 'unknown', isSeen: true });
-  assert.equal((await jobs.openOf(folderPath)).length, 1, 'the page said it');
+  await jobs.settle({ jobId: 'job-0002', state: 'unknown' });
+  assert.equal((await jobs.openOf(folderPath)).length, 2);
+  // An earlier version said it once, and did not ask for more.
+  const file = path.join(dataFolder, 'paid-jobs', 'job-0002.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), isSeen: true }));
+  assert.equal((await jobs.openOf(folderPath)).length, 1);
 });
 
 test('without its record nothing is sent', async () => {
@@ -182,4 +204,18 @@ test('what is over goes after a month, and what may be paid stays', async () => 
   await jobs.clean();
   assert.equal(await jobs.get('job-done'), null);
   assert.deepEqual((await jobs.openOf(folderPath)).map(({ jobId }) => jobId).sort(), ['job-lost', 'job-runs']);
+});
+
+test('a task the app stopped waiting for is said, and one of a project that is gone says which (#127)', async () => {
+  const jobs = createPaidJobs({ dataFolder: makeFolder() });
+  const [folderPath, gone] = [makeFolder(), makeFolder()];
+  await jobs.begin(job(JOB, { folderPath: gone }));
+  await jobs.accepted({ jobId: JOB, task: { taskId: 't-1' }, isCollectable: false });
+  await jobs.begin(job('job-0002', { folderPath }));
+  await jobs.accepted({ jobId: 'job-0002', task: { taskId: 't-2' } });
+  assert.deepEqual(await jobs.taskLeft('t-1'), [JOB]);
+  assert.deepEqual(await jobs.taskLeft('t-2'), [], 'this one has a Collect');
+  assert.deepEqual((await jobs.openOf(gone)).map(({ state, otherFolder }) => [state, otherFolder]), [['unknown', undefined]]);
+  fs.rmSync(gone, { recursive: true });
+  assert.deepEqual((await jobs.openOf(folderPath)).map(({ state, otherFolder }) => [state, otherFolder]).sort(), [['running', undefined], ['unknown', gone]]);
 });

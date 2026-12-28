@@ -90,14 +90,16 @@ test('work that was sent before its page went away is lost, not refused: it may 
 
 test('a request that the page stops ends at the provider too, soon or late, and many names fit in one', async (t) => {
   const { root, films, ...folders } = makeFolders();
-  let stopped = 0;
-  const server = await startStudioServer({ ...folders, roots: [films], port: 0, env: { STUDIO_FAL_API_KEY: 'fal-key-1' }, slowMs: 100, sendOnce: ({ signal }) => new Promise((_resolve, reject) => { signal!.addEventListener('abort', () => { stopped += 1; reject(signal!.reason); }); }) });
+  let [sent, stopped] = [0, 0];
+  const server = await startStudioServer({ ...folders, roots: [films], port: 0, env: { STUDIO_FAL_API_KEY: 'fal-key-1' }, slowMs: 100, sendOnce: ({ signal }) => new Promise((_resolve, reject) => { sent += 1; signal!.addEventListener('abort', () => { stopped += 1; reject(signal!.reason); }); }) });
   const page = await open(server, await signIn(server));
   t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
-  for (const after of [50, 200]) {
+  for (const after of [0, 200]) {
+    const before = sent;
     const stopping = new AbortController();
     const asking = page.ask({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {} }, new Blob(['{}']), stopping.signal);
     asking.catch(() => undefined);
+    await until(() => sent > before, 'it left');
     await wait(after);
     stopping.abort();
     await assert.rejects(asking);

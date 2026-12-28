@@ -5,6 +5,7 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
+import { wasRefused } from '../electron/paid-jobs.js';
 import { MOCK_HOST } from '../electron/mock/provider-mode.js';
 import { KEPT_KEY, type KeyOwner } from '../src/backend/providerKeys.ts';
 import { isPublicHttpsUrl } from '../src/utils/publicUrl.ts';
@@ -55,6 +56,8 @@ const MOST_TEXT = 32 * 1024 * 1024;
 export type RelayRequest = {
   /** Of the page, to stop it with. */
   callId?: string;
+  /** The record of the paid work that this request starts. */
+  jobId?: string;
   url: string; method: string; headers: Record<string, string>; redirect?: string;
   /** Files of open projects: `marker` is in the body once or more, where the base64 of the file goes. */
   files?: Array<{ marker: string; address: string; digest: string }>;
@@ -145,9 +148,11 @@ type Options = {
   sendOnce?: SendOnce;
   /** Nothing more is sent then: nobody would get the answer, which may be paid. */
   isClosing?: () => boolean;
+  /** The record of paid work (paid-jobs.js). */
+  paidJobs: { leave: (jobId: string) => Promise<boolean>; refused: (jobId: string) => Promise<unknown>; lose: (jobId: string) => Promise<unknown> };
 };
 
-export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, sendOnce, isClosing = () => false }: Options) => {
+export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, sendOnce, isClosing = () => false, paidJobs }: Options) => {
   /** Where a provider said that a file should be sent: storage of others, by a signed address. */
   const uploads = new Set<string>();
   /** The request that is being sent. Its key may be changed before the answer comes, which must not show the old one. `hasLeft`: no mode answered in the place of the provider. */
@@ -177,6 +182,26 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
   /** The media of the mock mode has the address of no computer: the page plays it from here. */
   const mockMedia = (path: string, headers: Headers) => outside(new Request(`https://${MOCK_HOST}/${path}`, { headers: headers.get('range') ? { range: headers.get('range')! } : {} }));
 
+  /**
+   * Paid work leaves once (#127): the record says so before it does, so a second request with its id, from another tab or
+   * after a restart, goes nowhere. Without an answer it is `unknown` here already, whatever happens to the page.
+   */
+  const sendPaid = async (jobId: string, send: () => Promise<Response>): Promise<Response> => {
+    const note = (work: Promise<unknown>) => work.catch((error) => console.warn('[paid jobs] not recorded', error));
+    // Not a refusal: the page would take it for one of the provider, and the first request may be paid.
+    if (!await unsent(paidJobs.leave(jobId))) throw new Error('This paid request was sent before, so it was not sent again.');
+    let answer: Response;
+    try {
+      answer = await send();
+      if (answer.type === 'error') throw new Error('The connection was lost.');
+    } catch (error) {
+      await note(error instanceof Refused ? paidJobs.refused(jobId) : paidJobs.lose(jobId));
+      throw error;
+    }
+    if (wasRefused(answer)) await note(paidJobs.refused(jobId));
+    return answer;
+  };
+
   const relay = async (asked: RelayRequest, sent: Buffer, page: Page, signal?: AbortSignal): Promise<{ response: Response; url: string }> => {
     if (!asked || typeof asked.url !== 'string' || !/^(GET|HEAD|POST|PUT|PATCH|DELETE)$/.test(asked.method) || !URL.canParse(asked.url)) throw new Refused(400, 'This is not a request.');
     const url = new URL(asked.url);
@@ -203,7 +228,11 @@ export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, se
     const now = { key, hasLeft: false };
     const secrets = formsOf(key);
     const hide = (text: string) => secrets.reduce((hidden, secret) => hidden.replaceAll(secret, KEPT_KEY), text);
-    const answer = await sending.run(now, () => outside(new Request(url, { method: asked.method, headers, signal, redirect: asked.redirect === 'error' ? 'error' : 'follow', ...(isReading ? {} : { body: body as Uint8Array<ArrayBuffer> }) }))).catch((error) => { throw error instanceof Refused ? error : new Error(hide(error instanceof Error ? error.message : String(error))); });
+    const isPaid = !isReading && asked.jobId !== undefined;
+    // A provider that knows this header does not start the same work twice.
+    if (isPaid) headers['idempotency-key'] = String(asked.jobId);
+    const send = () => sending.run(now, () => outside(new Request(url, { method: asked.method, headers, signal, redirect: asked.redirect === 'error' ? 'error' : 'follow', ...(isReading ? {} : { body: body as Uint8Array<ArrayBuffer> }) })));
+    const answer = await (isPaid ? sendPaid(String(asked.jobId), send) : send()).catch((error) => { throw error instanceof Refused ? error : new Error(hide(error instanceof Error ? error.message : String(error))); });
     if (answer.type === 'error') throw new Error('The connection was lost.');
     const back = givenBack(answer.headers, hide);
     let { body: stream } = answer;

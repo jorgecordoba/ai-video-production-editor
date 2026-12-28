@@ -1,5 +1,7 @@
 import { httpError } from './providerTasks.ts';
-import { paidTaskEnder, submitPaid } from './paidSubmit.ts';
+import { isProviderMedia } from '../utils/providerMedia.ts';
+import { soundExtension } from '../utils/audioReferences.ts';
+import { paidTaskEnder, paidTaskLeft, submitPaid } from './paidSubmit.ts';
 import { isProviderAddress, providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -273,12 +275,13 @@ const runFalQueueInner = async (
         const jobUrl = `https://queue.fal.run/${model}/requests/${id}`;
         return { taskId: id, isCollectable: falTaskKind(model) !== 'audio', statusUrl: providerJobUrl(answer.status_url, FAL_HOSTS, `${jobUrl}/status`), responseUrl: providerJobUrl(answer.response_url, FAL_HOSTS, jobUrl) };
     };
-    const start = await submitPaid<FalQueueStatus>(falTaskAbout(model, input), async () => {
+    const start = await submitPaid<FalQueueStatus>(falTaskAbout(model, input), async (sent) => {
         const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'Authorization': `Key ${token}`,
                 'Content-Type': 'application/json',
+                ...sent,
             },
             body: JSON.stringify(input),
         });
@@ -426,6 +429,7 @@ export const runFalQueue = async (
         // Cancelled by the user: fal was told to drop it, nothing to collect.
         if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError && !cancelled });
         if (audioId && (cancelled || !(error instanceof TaskStillRunningError))) ended(audioId);
+        else if (audioId) void paidTaskLeft(audioId);
         throw error;
     }
 };
@@ -509,6 +513,20 @@ export const collectFalImageJob = async (pending: RunwayPendingTask, onStatus?: 
         url,
         source: 'generated',
     }));
+};
+
+/** The same for a sound (#127), which has no list of its own: paidJobCheck.ts. */
+export const collectFalSoundJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+    const { taskId, model = '' } = pending;
+    const urls: string[] = [];
+    const look = (value: unknown, depth = 0): void => {
+        if (typeof value === 'string') { if (/^https?:\/\/[^\s]+\.(mp3|wav|m4a|ogg|flac|aac)([?#]|$)/i.test(value) && isProviderMedia(value)) urls.push(value); }
+        else if (value && typeof value === 'object' && depth < 5) Object.values(value).forEach((entry) => look(entry, depth + 1));
+    };
+    look(await collectFalOutput(pending, onStatus));
+    if (!urls.length) throw new Error(`fal job ${taskId} finished but returned no sound.`);
+    recordUsage({ provider: 'fal', model, kind: 'audio', units: 1, unitLabel: 'clip', note: `fal job collected (${taskId})` }, taskId);
+    return { id: `fal-audio-${taskId}`, name: `fal_${describeFalModel(model).replace(/[^a-z0-9]+/gi, '_').toLowerCase().slice(0, 40) || 'sound'}.${soundExtension(urls[0])}`, type: 'audio', url: urls[0], source: 'generated' };
 };
 
 export const editImageWithFalQwenMultiAngle = async (

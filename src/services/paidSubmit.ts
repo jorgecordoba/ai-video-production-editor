@@ -1,11 +1,14 @@
-import { backend, type PaidJob } from '../backend/client.ts';
+import { backend } from '../backend/client.ts';
+import { paidJobHeaders } from '../backend/providerTransport.ts';
 import type { RunwayPendingTask, TaskProvider } from '../types';
 import { NO_ANSWER, NOTHING_SENT } from '../utils/providerMode.ts';
+import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
+import { lostPaidJobs } from './lostPaidJobs.ts';
 import { providerJobs, providerLabel, TaskStillRunningError } from './providerTasks.ts';
 import type { TaskKind } from './taskCenter';
 
 /** Who says when the end of the work is written down (paidMedia.ts). Without it: at once. */
-export type AtEnd = (end: () => unknown) => void;
+export type AtEnd = ((end: () => unknown) => void) & { /** The project it is made for. */ scope?: number };
 const atOnce: AtEnd = (end) => { end(); };
 
 /**
@@ -19,6 +22,8 @@ export type PaidWork = Pick<RunwayPendingTask, 'label'> & Partial<Omit<RunwayPen
   /** The error of a lost answer already says so in its own words. */
   saysLost?: boolean;
   atEnd?: AtEnd;
+  /** The project it is made for, when files are uploaded first: another one may be open by now. */
+  scope?: number;
 };
 
 /** The status that the provider answered. A number in the words of an error is not one: it may be of the connection. */
@@ -53,16 +58,6 @@ export class PaidAnswerLostError extends Error {
   }
 }
 
-/** What to say of the requests that were being sent when the app closed. */
-export const lostPaidJobsMessage = (jobs: readonly PaidJob[]) => {
-  const names = jobs.slice(0, 5).map((job) => {
-    const about = [job.createdAt && new Date(job.createdAt).toLocaleString(), job.task?.taskId && `its number there is ${job.task.taskId}`].filter(Boolean).join(', ');
-    return `${job.label || 'a request'}${about ? ` (${about})` : ''}`;
-  });
-  const more = jobs.length > names.length ? ` and ${jobs.length - names.length} more` : '';
-  return `${jobs.length === 1 ? 'A paid request was' : `${jobs.length} paid requests were`} not finished when the app closed, and the result did not arrive: ${names.join(', ')}${more}. ${jobs.length === 1 ? 'It' : 'They'} may have been charged. Check your account at the provider before you generate the same again.`;
-};
-
 /**
  * Says in the record that a task is over: its result is here, or there is none, or the user does not want it. Made when the
  * work begins: after another project was opened the result went nowhere, so the task stays for its own project.
@@ -76,7 +71,19 @@ export const paidTaskEnder = () => {
 };
 
 /** The same for a task that cannot be collected: its result reaches its project also after that was left (paidMedia.ts). */
-export const uncollectableEnded = (taskId: string) => { void backend().paidJobs?.taskEnded({ taskId }).catch((error) => console.warn('[paid jobs] an end was not recorded', error)); };
+export const uncollectableEnded = async (taskId: string) => { await backend().paidJobs?.taskEnded({ taskId }).catch((error) => console.warn('[paid jobs] an end was not recorded', error)); };
+
+/** The app stopped waiting for one that is on no list: the user is told that it is there (#127). */
+export const paidTaskLeft = async (taskId: string) => {
+  await backend().paidJobs?.taskEnded({ taskId, isLeft: true }).catch((error) => console.warn('[paid jobs] a task was not recorded as left', error));
+  void lostPaidJobs.refresh();
+};
+
+/** The id of a task that a provider accepted. Without one the user has to look there: it may be paid. */
+export const givenTaskId = (id: unknown): string => {
+  if ((typeof id !== 'string' && typeof id !== 'number') || id === '') throw new Error('it gave no number for the task');
+  return String(id);
+};
 
 /** The wait for a task that cannot be collected later. */
 export const untilPaidTaskEnds = async <T>(taskId: string, wait: () => Promise<T>, atEnd: AtEnd = atOnce): Promise<T> => {
@@ -85,37 +92,59 @@ export const untilPaidTaskEnds = async <T>(taskId: string, wait: () => Promise<T
     atEnd(() => uncollectableEnded(taskId));
     return result;
   } catch (error) {
-    if (!(error instanceof TaskStillRunningError)) atEnd(() => uncollectableEnded(taskId));
+    if (error instanceof TaskStillRunningError) await paidTaskLeft(taskId);
+    else atEnd(() => uncollectableEnded(taskId));
     throw error;
   }
+};
+
+/**
+ * The wait for a result that its own request puts in its project (paidMedia.ts), and that can be collected if that wait
+ * ends without it (#127): only then it goes to the list of the project it was asked for.
+ */
+export const untilCollectableEnds = async <T>(task: RunwayPendingTask, wait: () => Promise<T>, atEnd: AtEnd = atOnce): Promise<T> => {
+  const scope = atEnd.scope ?? providerJobs.scope();
+  const { taskId } = task;
+  // Its project may have been left and opened again: it is on its list by now, from the record.
+  const end = () => { void uncollectableEnded(taskId); providerJobs.emit({ type: 'ended', taskId, kept: false }); };
+  runwayTasksInFlight.add(taskId);
+  try {
+    const result = await wait();
+    atEnd(end);
+    return result;
+  } catch (error) {
+    if (error instanceof TaskStillRunningError) {
+      providerJobs.emit({ scope, type: 'started', task });
+      providerJobs.emit({ scope, type: 'ended', taskId, kept: true });
+    } else atEnd(end);
+    throw error;
+  } finally { runwayTasksInFlight.delete(taskId); }
 };
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /**
- * `send` makes the request and reads its answer. Check first what can be wrong without sending (the key, the model): an
+ * `send` makes the request, with the headers it is given on the one that is paid (#127), and reads its answer. Check first what can be wrong without sending (the key, the model): an
  * error here without an HTTP status counts as a lost answer. `taskOf`: the task to collect, when the provider works on
  * it after answering. One with `isCollectable: false` has no Collect: its end is said with `untilPaidTaskEnds`.
  */
-export const submitPaid = async <T>(work: PaidWork, send: () => Promise<T>, taskOf?: (answer: T) => Pick<RunwayPendingTask, 'taskId' | 'statusUrl' | 'responseUrl'> & { isCollectable?: boolean } | null): Promise<T> => {
+export const submitPaid = async <T>(work: PaidWork, send: (sent: Record<string, string>) => Promise<T>, taskOf?: (answer: T) => Pick<RunwayPendingTask, 'taskId' | 'statusUrl' | 'responseUrl'> & { isCollectable?: boolean } | null): Promise<T> => {
   const jobs = backend().paidJobs;
-  const { saysLost, atEnd = atOnce, ...about } = work;
+  const { saysLost, atEnd = atOnce, scope = atEnd.scope, ...about } = work;
   const jobId = crypto.randomUUID();
-  const scope = providerJobs.scope();
-  /** The user is told by the page that asked. After its project was left nobody is, so that project says it when it opens. */
-  const isSaid = () => scope === providerJobs.scope();
   if (jobs) {
-    const { isNew } = await jobs.begin({ jobId, provider: work.provider, label: work.label, kind: work.kind, model: work.model, folderPath: providerJobs.folder() ?? undefined });
+    const { isNew } = await jobs.begin({ jobId, provider: work.provider, label: work.label, kind: work.kind, model: work.model, folderPath: providerJobs.folder(scope) ?? undefined });
     if (!isNew) throw new Error(`${work.label}: this request was sent before. Nothing was sent now.`);
   }
   // The provider has answered by then: a record that cannot be written must not hide its answer.
   const note = async (write: () => Promise<unknown> | undefined) => { try { await write(); } catch (error) { console.warn('[paid jobs] not recorded', error); } };
   let answer: T;
   try {
-    answer = await send();
+    answer = await send(paidJobHeaders(jobId));
   } catch (error) {
     const isLost = mayHaveStarted(error);
-    await note(() => jobs?.settle({ jobId, state: isLost ? 'unknown' : 'failed', isSeen: isLost && isSaid() }));
+    await note(() => jobs?.settle({ jobId, state: isLost ? 'unknown' : 'failed' }));
+    if (isLost) void lostPaidJobs.refresh();
     if (!isLost && typeof error === 'object' && error) refusedRequests.add(error);
     throw isLost && !saysLost ? new PaidAnswerLostError(work, words(error)) : error;
   }
@@ -123,8 +152,9 @@ export const submitPaid = async <T>(work: PaidWork, send: () => Promise<T>, task
   try {
     taken = taskOf?.(answer) ?? null;
   } catch (error) {
-    await note(() => jobs?.settle({ jobId, state: 'unknown', isSeen: isSaid() }));
-    throw new PaidAnswerLostError(work, `the provider took it, but its answer cannot be read: ${words(error)}`);
+    await note(() => jobs?.settle({ jobId, state: 'unknown' }));
+    void lostPaidJobs.refresh();
+    throw saysLost ? error : new PaidAnswerLostError(work, `the provider took it, but its answer cannot be read: ${words(error)}`);
   }
   const { isCollectable = true, ...task } = taken ?? { taskId: '' };
   if (task.taskId) await note(() => jobs?.accepted({ jobId, isCollectable, task: JSON.parse(JSON.stringify({ startedAt: new Date().toISOString(), duration: 0, ...about, ...task })) }));

@@ -159,7 +159,7 @@ test('served: a new file of the project, the task journal and the question about
   assert.ok(isServedAddress(url));
   assert.deepEqual(readFileSync(new URL(fileAddress(url))), readFileSync(join(folder, relativePath)));
   assert.equal(mayLeadOutside(url), false);
-  await writeRunwayTaskJournal(folder, { savedAt: '', results: [{ url }] } as any);
+  await writeRunwayTaskJournal(folder, { version: 1, shots: [], video: [], media: [{ id: 'n', name: 'new', type: 'image', url, source: 'upload' }] });
   assert.ok(readFileSync(join(folder, 'pending-tasks.json'), 'utf8').includes(fileAddress(url)));
 });
 

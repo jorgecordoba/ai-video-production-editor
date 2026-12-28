@@ -1,3 +1,4 @@
+import { LostPaidRequests } from './components/LostPaidRequests';
 import { ProjectNotice } from './components/ProjectNotice';
 import PostPageBar from './components/PostPageBar';
 import { isPostPage } from './components/PostPageBar';
@@ -94,6 +95,7 @@ const App = observer(function App() {
                     {projectNotice && (
                         <ProjectNotice {...projectNotice} onOpenFolder={() => { void handleOpenProjectFolder(); }} onClose={() => setProjectNotice(null)} />
                     )}
+                    <LostPaidRequests projectPath={projectPath} />
                     <main className="app-main-surface">
                         <ActiveWorkspace />
                     </main>

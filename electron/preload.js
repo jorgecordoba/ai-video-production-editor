@@ -25,6 +25,8 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     clearPull: (payload) => ipcRenderer.invoke('project:clearPull', payload),
     stagePull: (payload) => ipcRenderer.invoke('project:stagePull', payload),
     applyPull: (payload) => ipcRenderer.invoke('project:applyPull', payload),
+    writeTasks: (payload) => ipcRenderer.invoke('project:writeTasks', payload),
+    addTasks: (payload) => ipcRenderer.invoke('project:addTasks', payload),
     adoptProject: (payload) => ipcRenderer.invoke('project:adoptProject', payload),
     writeProjectFile: (payload) => ipcRenderer.invoke('project:writeProjectFile', payload),
     deleteProjectFile: (payload) => ipcRenderer.invoke('project:deleteProjectFile', payload),
@@ -51,7 +53,7 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     settle: (payload) => ipcRenderer.invoke('paidJobs:settle', payload),
     taskEnded: (payload) => ipcRenderer.invoke('paidJobs:taskEnded', payload),
     open: (payload) => ipcRenderer.invoke('paidJobs:open', payload),
-    seen: (payload) => ipcRenderer.invoke('paidJobs:seen', payload),
+    checked: (payload) => ipcRenderer.invoke('paidJobs:checked', payload),
   },
   voice: {
     sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),

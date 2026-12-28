@@ -307,6 +307,40 @@ paths:
             application/json:
               schema: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } } }
         default: { $ref: '#/components/responses/Failed' }
+  /project/writeTasks:
+    post:
+      operationId: project.writeTasks
+      tags: [project]
+      summary: Writes the paid tasks and the results not saved yet, as this window has them. What another window added since stays
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, journal, known, taken], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, journal: { $ref: '#/components/schemas/TaskJournal' }, known: { type: array, items: { type: string }, description: The entries the file had when this window last read or wrote it } , taken: { type: array, items: { type: string }, description: The entries this window took off } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/addTasks:
+    post:
+      operationId: project.addTasks
+      tags: [project]
+      summary: Adds paid tasks and results to a project that is not open in this window
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, journal, base], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, journal: { $ref: '#/components/schemas/TaskJournal' }, base: { $ref: '#/components/schemas/TaskJournal' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
   /project/adoptProject:
     post:
       operationId: project.adoptProject
@@ -524,7 +558,6 @@ paths:
               properties:
                 jobId: { $ref: '#/components/schemas/PaidJobId' }
                 state: { enum: [done, failed, unknown] }
-                isSeen: { type: boolean, default: false, description: The user is being told that no answer came }
       responses:
         '200':
           description: The answer
@@ -546,6 +579,7 @@ paths:
               required: [taskId]
               properties:
                 taskId: { type: string }
+                isLeft: { type: boolean, description: 'It did not end: the app stopped waiting for it, and the user is told' }
       responses:
         '200':
           description: The answer
@@ -557,7 +591,7 @@ paths:
     post:
       operationId: paidJobs.open
       tags: [paidJobs]
-      summary: The tasks of the project that did not end, and its requests without an answer that the user does not know about
+      summary: The tasks of the project that did not end, and its requests without an answer that the user has not checked. An empty folder gives those of no project
       requestBody:
         required: true
         content:
@@ -566,7 +600,7 @@ paths:
               type: object
               required: [folderPath]
               properties:
-                folderPath: { $ref: '#/components/schemas/FolderPath' }
+                folderPath: { type: string }
       responses:
         '200':
           description: The answer
@@ -574,11 +608,11 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: '#/components/schemas/PaidJob' } }
         default: { $ref: '#/components/responses/Failed' }
-  /paidJobs/seen:
+  /paidJobs/checked:
     post:
-      operationId: paidJobs.seen
+      operationId: paidJobs.checked
       tags: [paidJobs]
-      summary: The user was told about these requests without an answer
+      summary: The user looked at the provider for these requests without an answer. Nothing else takes them off the list, besides their result
       requestBody:
         required: true
         content:
@@ -1476,6 +1510,7 @@ components:
     KeyOwner: { enum: [gemini, fal, replicate, runway, elevenlabs, xai, byteplus, higgsfield, machgen, ltx, sandai, wavespeed, brave, unsplash, huggingface] }
     KeyState: { type: object, description: 'Those that have a key, and where it is from', propertyNames: { $ref: '#/components/schemas/KeyOwner' }, additionalProperties: { enum: [stored, environment] } }
     FolderPath: { type: string, minLength: 1, description: A folder as this computer names it }
+    TaskJournal: { type: object, required: [version, shots, video], properties: { version: { const: 1 }, shots: { type: array, items: { type: object } }, video: { type: array, items: { type: object } }, delivered: { type: array, items: { type: object } }, media: { type: array, items: { type: object } } } }
     RelativePath: { type: string, minLength: 1, description: 'Inside the folder, with "/". One that leaves it is refused' }
     BrowsedFolder: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string }, isProject: { type: boolean }, isFile: { type: boolean } } }
     InFolder: { type: object, required: [folderPath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' } } }
@@ -1548,6 +1583,7 @@ components:
         kind: { type: string }
         task: { $ref: '#/components/schemas/PaidTask' }
         createdAt: { type: number }
+        otherFolder: { type: string, description: 'The folder of the project it was made for, when that is not the one asked for' }
         isNew: { type: boolean, description: Only in the answer of `begin` }
     ToolActivity: { type: object, required: [tool, source, at], properties: { phase: { enum: [start, end] }, callId: { type: string }, tool: { type: string }, source: { type: string }, client: { type: [string, 'null'] }, ok: { type: boolean }, error: { type: string }, at: { type: string } } }
     ConnectStatus:

@@ -1,5 +1,5 @@
 import { httpError } from './providerTasks.ts';
-import { submitPaid, uncollectableEnded } from './paidSubmit.ts';
+import { submitPaid, untilCollectableEnds } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
 import { isProviderAddress } from '../utils/providerJobUrl.ts';
 import type { MediaItem, RunwayPendingTask } from '../types';
@@ -87,43 +87,44 @@ const readMachgenTask = async (taskId: string): Promise<MachgenTaskStatus> => {
 /**
  * Submit a task and wait for it; reports progress in the Activity center. MachGen charges at
  * submit, so after that a failed status check is asked again, and a wait that ends without an
- * answer throws TaskStillRunningError with the task id (review 4, #15).
+ * answer throws TaskStillRunningError with the task id (review 4, #15). `follow` says where the task
+ * is listed meanwhile, and gives what is made of its end.
  */
-export const runMachgenTask = async (input: Record<string, unknown>, label: string, kind: 'image' | 'video', onAccepted?: (taskId: string) => void): Promise<MachgenTaskStatus> => {
+export const runMachgenTask = async <T,>(input: Record<string, unknown>, label: string, kind: 'image' | 'video', follow: (taskId: string, wait: () => Promise<MachgenTaskStatus>) => Promise<T>, scope = providerJobs.scope()): Promise<T> => {
   assertProviderOn('machgen'); // Settings → Models
   const task = startTask({ label: `MachGen · ${label}`, kind, provider: 'machgen', estimatedMs: kind === 'video' ? 90 * 1000 : 15 * 1000, message: 'Queued…' });
   try {
     const headers = { ...authHeaders(), 'Content-Type': 'application/json' };
-    const taskId = await submitPaid({ provider: 'machgen', kind, model: typeof input.model === 'string' ? input.model : undefined, label: `MachGen · ${label}` }, async () => {
-      const submit = await fetch(`${BASE_URL}/api/v0/generate`, { method: 'POST', headers, body: JSON.stringify(input) });
+    const taskId = await submitPaid({ provider: 'machgen', kind, model: typeof input.model === 'string' ? input.model : undefined, label: `MachGen · ${label}`, scope }, async (sent) => {
+      const submit = await fetch(`${BASE_URL}/api/v0/generate`, { method: 'POST', headers: { ...headers, ...sent }, body: JSON.stringify(input) });
       if (!submit.ok) throw httpError(`MachGen (${submit.status}): ${await readError(submit)}`, submit.status);
       const answer = (await submit.json()) as { task_id?: string };
       if (!answer.task_id) throw new Error('MachGen returned no task id.');
       return answer.task_id;
-    }, (id) => ({ taskId: id, isCollectable: kind === 'video' }));
-    onAccepted?.(taskId);
-    const started = Date.now();
-    const timeoutMs = kind === 'video' ? 30 * 60 * 1000 : 5 * 60 * 1000;
-    let failedChecks = 0;
-    for (;;) {
-      await sleep(kind === 'video' ? 2500 : 1200);
-      let state: MachgenTaskStatus;
-      try {
-        state = await readMachgenTask(taskId);
-        failedChecks = 0;
-      } catch (statusError) {
-        failedChecks += 1;
-        if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('machgen', `MachGen · ${label}`, taskId, statusError);
-        continue;
+    }, (id) => ({ taskId: id }));
+    const result = await follow(taskId, async () => {
+      const started = Date.now();
+      const timeoutMs = kind === 'video' ? 30 * 60 * 1000 : 5 * 60 * 1000;
+      let failedChecks = 0;
+      for (;;) {
+        await sleep(kind === 'video' ? 2500 : 1200);
+        let state: MachgenTaskStatus;
+        try {
+          state = await readMachgenTask(taskId);
+          failedChecks = 0;
+        } catch (statusError) {
+          failedChecks += 1;
+          if (!isTransientProviderError(statusError) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw statusCheckFailed('machgen', `MachGen · ${label}`, taskId, statusError);
+          continue;
+        }
+        if (state.status === 'COMPLETED') return state;
+        if (state.status === 'FAILED') throw new Error(`MachGen failed: ${state.error_msg || 'unknown error'}`);
+        task.update({ message: state.status === 'RUNNING' ? 'Rendering…' : 'Waiting in queue…' });
+        if (Date.now() - started > timeoutMs) throw waitRanOut('machgen', `MachGen · ${label}`, taskId, state.status);
       }
-      if (state.status === 'COMPLETED') {
-        task.complete();
-        return state;
-      }
-      if (state.status === 'FAILED') throw new Error(`MachGen failed: ${state.error_msg || 'unknown error'}`);
-      task.update({ message: state.status === 'RUNNING' ? 'Rendering…' : 'Waiting in queue…' });
-      if (Date.now() - started > timeoutMs) throw waitRanOut('machgen', `MachGen · ${label}`, taskId, state.status);
-    }
+    });
+    task.complete();
+    return result;
   } catch (error) {
     task.fail(error instanceof Error ? error.message : String(error));
     throw error;
@@ -178,9 +179,10 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
   let state: MachgenTaskStatus;
   let url: string;
   try {
-    state = await runMachgenTask(input, label, 'video', (taskId) => {
+    state = await runMachgenTask(input, label, 'video', (taskId, wait) => {
       announcedId = taskId;
       providerJobs.emit({ scope, type: 'started', task: { taskId, provider: 'machgen', model, kind: 'video', label: `MachGen · ${label}`, duration, startedAt: new Date().toISOString() } });
+      return wait();
     });
     try {
       url = await downloadAsset(state, 'video');
@@ -206,14 +208,10 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
   } as MediaItem;
 };
 
-/**
- * Collect a MachGen video task the app stopped waiting for (review 4, #15). MachGen does not
- * document how long it keeps results. Throws TaskStillRunningError (kept) while it runs or cannot
- * be asked or downloaded; a plain error when it failed or is gone (404/410).
- */
-export const collectMachgenVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+/** The file of a task the app stopped waiting for. The errors are those of its collect. */
+const collectMachgenResult = async (pending: RunwayPendingTask, kind: 'image' | 'video', onStatus?: (message: string) => void): Promise<{ url: string; state: MachgenTaskStatus }> => {
   const taskId = pending.taskId;
-  const label = pending.label || 'MachGen video';
+  const label = pending.label || `MachGen ${kind}`;
   const gone = (error: unknown) => {
     const code = errorStatus(error);
     return code === 404 || code === 410 ? new Error(`MachGen no longer has task ${taskId} (${code}).`) : null;
@@ -229,10 +227,22 @@ export const collectMachgenVideoJob = async (pending: RunwayPendingTask, onStatu
   if (state.status !== 'COMPLETED') throw waitRanOut('machgen', label, taskId, state.status);
   let url: string;
   try {
-    url = await downloadAsset({ ...state, task_id: state.task_id || taskId }, 'video');
+    url = await downloadAsset({ ...state, task_id: state.task_id || taskId }, kind);
   } catch (error) {
     throw gone(error) || statusCheckFailed('machgen', label, taskId, error);
   }
+  return { url, state };
+};
+
+/**
+ * Collect a MachGen video task the app stopped waiting for (review 4, #15). MachGen does not
+ * document how long it keeps results. Throws TaskStillRunningError (kept) while it runs or cannot
+ * be asked or downloaded; a plain error when it failed or is gone (404/410).
+ */
+export const collectMachgenVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  const taskId = pending.taskId;
+  const label = pending.label || 'MachGen video';
+  const { url, state } = await collectMachgenResult(pending, 'video', onStatus);
   const seconds = typeof state.metadata?.duration_secs === 'number' ? state.metadata.duration_secs : pending.duration || 5;
   recordUsage({ provider: 'machgen', model: pending.model || 'machgen', kind: 'video', units: seconds, unitLabel: 'second', note: `MachGen task collected (${taskId})` });
   return {
@@ -244,6 +254,14 @@ export const collectMachgenVideoJob = async (pending: RunwayPendingTask, onStatu
     duration: seconds,
     generatedBy: label,
   } as MediaItem;
+};
+
+/** The same for images (#127). */
+export const collectMachgenImageJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+  const { taskId, model = 'machgen', label = 'MachGen image' } = pending;
+  const { url } = await collectMachgenResult(pending, 'image', onStatus);
+  recordUsage({ provider: 'machgen', model, kind: 'image', units: 1, unitLabel: 'image', note: `MachGen task collected (${taskId})` }, taskId);
+  return { id: `machgen-image-${taskId}`, name: `machgen_${model.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.jpg`, type: 'image', url, source: 'generated', generatedBy: label };
 };
 
 const IMAGE_SIZES: Record<string, [number, number]> = {
@@ -276,15 +294,16 @@ export const generateImageWithMachgen = async (
     input.task_type = 'I2I';
     input.src_image_urls = urls;
   }
-  let taskId = '';
-  let url: string;
-  try {
-    url = await downloadAsset(await runMachgenTask(input, `${model} ${input.task_type}`, 'image', (id) => { taskId = id; }), 'image');
-    atEnd(() => uncollectableEnded(taskId));
-  } catch (error) {
-    if (taskId && !(error instanceof TaskStillRunningError)) atEnd(() => uncollectableEnded(taskId));
-    throw error;
-  }
+  const label = `${model} ${input.task_type}`;
+  // Put in the project by this request; if the wait ends without it, it is collected on the Images page (#127).
+  const url = await runMachgenTask(input, label, 'image', (taskId, wait) => untilCollectableEnds({ taskId, provider: 'machgen', model, kind: 'image', label: `MachGen · ${label}`, duration: 0, startedAt: new Date().toISOString() }, async () => {
+    const state = await wait();
+    try {
+      return await downloadAsset(state, 'image');
+    } catch (downloadError) {
+      throw statusCheckFailed('machgen', `MachGen · ${label}`, taskId, downloadError);
+    }
+  }, atEnd), atEnd.scope);
   recordUsage({ provider: 'machgen', model, kind: input.task_type === 'I2I' ? 'edit' : 'image', units: 1, unitLabel: 'image', note: `MachGen ${model} ${input.task_type}`,
     listed: listedImages(model === 'FLUX.2-dev' ? 'machgen-flux2-dev' : 'machgen-hidream-o1', { imageSize: opts.imageSize || '1K', aspectRatio: opts.aspectRatio || '16:9' }) });
   return {

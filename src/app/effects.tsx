@@ -74,7 +74,7 @@ export const ProjectWatch = observer(function ProjectWatch() {
     // stops waiting for them (review 4, #15); each to the project it was started in, also after another one is opened (#35 review).
     useEffect(() => {
         providerJobs.setScope(() => getProjectSession());
-        providerJobs.setFolder(() => app.now().projectPath);
+        providerJobs.setFolder((scope) => (scope === undefined || scope === getProjectSession() ? app.now().projectPath : replacedProjectsRef.current.get(scope)?.folderPath ?? null));
         paidMedia.setKeeper(keepLateMedia);
         const write = (scope: number | undefined, update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => {
             // The project it was started in is open again (A → B → A): its list is the open one. Writing

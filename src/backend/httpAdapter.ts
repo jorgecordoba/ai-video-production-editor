@@ -6,7 +6,7 @@ import type { StudioBackendClient } from './client.ts';
 import { HTTP_EVENTS, HTTP_OPERATIONS } from './httpOperations.ts';
 import { installKeptKeys, moveKeysToServer } from './pageKeys.ts';
 import type { KeyState } from './providerKeys.ts';
-import { relayedFetch, type AskRelay, type RelayAnswer } from './providerTransport.ts';
+import { relayedFetch, sendThroughServer, type AskRelay, type RelayAnswer } from './providerTransport.ts';
 import { MOCK_HOST } from '../utils/providerMode.ts';
 import { filePathToUrl, serveFolder } from '../utils/fileUrl.ts';
 
@@ -180,6 +180,7 @@ export const startHttpBackend = async () => {
     const { client, keys, ask } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own);
     installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);
     window.fetch = relayedFetch(ask, window.location.origin, own);
+    sendThroughServer(true);
     connected = client;
   } catch (error) { throw Object.assign(error as Error, { name: 'NoBackend' }); }
 };

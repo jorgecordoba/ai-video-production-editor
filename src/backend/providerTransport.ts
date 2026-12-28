@@ -37,6 +37,13 @@ export const withoutFiles = async (body: string) => {
   return { text, files };
 };
 
+/** Tells the server which record of paid work (#118) a request is of. It goes no further than the server. */
+const PAID_JOB_HEADER = 'X-Studio-Paid-Job';
+let hasServer = false;
+export const sendThroughServer = (isOn: boolean) => { hasServer = isOn; };
+/** For the one request of paid work that is paid: the server sends it once (#127). The desktop app has no server, and a provider would refuse the header. */
+export const paidJobHeaders = (jobId: string): Record<string, string> => (hasServer ? { [PAID_JOB_HEADER]: jobId } : {});
+
 const aborted = (signal: AbortSignal) => signal.reason ?? new DOMException('The request was stopped.', 'AbortError');
 /** Nothing went out, so it is no lost answer (paidSubmit.ts). */
 const stoppedBefore = (signal: AbortSignal) => { const { name, message } = aborted(signal) as Error; return new DOMException(`${message || 'The request was stopped.'} ${NOTHING_SENT}`, name || 'AbortError'); };
@@ -51,7 +58,8 @@ export const relayedFetch = (ask: AskRelay, ownOrigin: string, own: typeof fetch
   const { text, files } = typeof init?.body === 'string' ? await withoutFiles(init.body) : { text: null, files: [] };
   const body = text !== null ? new Blob([text]) : request.method === 'GET' || request.method === 'HEAD' ? undefined : await request.blob();
   if (signal.aborted) throw stoppedBefore(signal); // while the body was read
-  const about = { url: url.href, method: request.method, headers: Object.fromEntries(request.headers), redirect: request.redirect, ...(files.length ? { files } : {}) };
+  const { [PAID_JOB_HEADER.toLowerCase()]: jobId, ...headers } = Object.fromEntries(request.headers);
+  const about = { url: url.href, method: request.method, headers, ...(jobId ? { jobId } : {}), redirect: request.redirect, ...(files.length ? { files } : {}) };
   const asking = ask(about, body, signal).catch((error) => {
     // Without an answer it may have arrived. A TypeError, as `fetch` gives when the connection fails.
     if (!(error as { isRefusal?: boolean }).isRefusal) throw new TypeError(`${(error as Error).message} ${NO_ANSWER}`);

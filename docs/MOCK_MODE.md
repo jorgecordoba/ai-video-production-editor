@@ -28,7 +28,7 @@ Write one of these in the prompt:
 
 | Tag | What happens |
 | --- | --- |
-| `[[mock:ambiguous]]` | The connection is lost and nobody knows whether the work began. |
+| `[[mock:ambiguous]]` | The connection is lost and nobody knows whether the work began. The app says it at the top of the window, under "A paid request needs a check", until you click **Mark as checked**, and never sends it again by itself. |
 | `[[mock:slow]]` | The work takes a minute, or the seconds of `[[mock:slow=20]]`: close the app and collect it later. |
 | `[[mock:fail=moderation]]` | The provider refuses the prompt. |
 | `[[mock:fail=quota]]` | The account has no credit. |

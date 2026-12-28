@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { makeFakeAgent } from '../support/fake-agent.mjs';
@@ -189,6 +190,61 @@ const checks = {
       assert.ok(readdirSync(join(folder, 'media'), { recursive: true }).length >= before + 2);
       assert.deepEqual(studio.errors, []);
     } finally { await studio.close(); }
+  },
+
+  'a request without an answer is said until the user checks it, also after a restart, and is never sent again (#127)': async () => {
+    const folder = makeProject('legacy', join(work, 'lost'));
+    const home = tempFolder('home');
+    const records = () => readdirSync(join(home, 'server-data/paid-jobs')).map((name) => JSON.parse(readFileSync(join(home, 'server-data/paid-jobs', name), 'utf8')));
+    const options = { home, env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'wan-v27-t2v-fal' } }) } };
+    const lost = (page) => page.getByTestId('lost-paid-requests');
+    try {
+      const first = await startBrowserApp(options);
+      try {
+        const { page } = first;
+        await openProject(first, folder);
+        await goToWorkspace(page, 'video_gen');
+        await page.getByPlaceholder('Describe the action, subject, mood').fill('A cat [[mock:ambiguous]]');
+        await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Generate Video' }).click();
+        await lost(page).getByText('We do not know if this was charged; check with fal').waitFor();
+        await lost(page).getByRole('button', { name: /^Check again/ }).click();
+        await lost(page).getByText(/there is nothing new/).waitFor();
+        await page.screenshot({ path: join(ROOT, 'test-results/server-lost-request.png') });
+        await page.reload();
+        await lost(page).waitFor();
+      } finally { await first.close(); }
+      const second = await startBrowserApp(options);
+      try {
+        const { page } = second;
+        await openProject(second, folder);
+        await lost(page).waitFor();
+        assert.deepEqual(records().map(({ state, isChecked }) => [state, isChecked]), [['unknown', undefined]], 'one request, in all this time');
+        await lost(page).getByRole('button', { name: /^Mark as checked/ }).click();
+        await lost(page).waitFor({ state: 'detached' });
+        await page.reload();
+        await page.getByTestId('project-gate').waitFor({ state: 'detached' });
+        await page.waitForTimeout(500);
+        assert.equal(await lost(page).count(), 0);
+        assert.deepEqual(records().map(({ state, isChecked }) => [state, isChecked]), [['unknown', true]]);
+
+        // A sound that was being made when the app closed: its result is still at the provider.
+        const { writeId } = createRequire(import.meta.url)('../../electron/mock/mock-media.js');
+        const taskId = writeId({ kind: 'audio', seconds: 1, width: 640, height: 360, count: 1, outcome: 'ok', readyAt: Date.now() - 1000, seed: 'abcd', model: 'speech' });
+        writeFileSync(join(home, 'server-data/paid-jobs/lost-sound-1.json'), JSON.stringify({ jobId: 'lost-sound-1', state: 'unknown', createdAt: Date.now(), provider: 'runway', label: 'Runway speech', kind: 'audio', folderPath: folder, task: { taskId, provider: 'runway', kind: 'audio', label: 'Runway speech', startedAt: new Date().toISOString(), duration: 0, model: 'speech' } }));
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        const saved = readFileSync(join(folder, 'project.json'), 'utf8');
+        await lost(page).getByRole('button', { name: 'Check again: Runway speech' }).click();
+        await lost(page).waitFor({ state: 'detached' });
+        assert.equal(records().find(({ jobId }) => jobId === 'lost-sound-1').state, 'done');
+        const [sound] = JSON.parse(readFileSync(join(folder, 'pending-tasks.json'), 'utf8')).media;
+        assert.ok(existsSync(fileURLToPath(sound.url)) && sound.url.includes(encodeURI(folder)), 'its file is in the project');
+        assert.equal(readFileSync(join(folder, 'project.json'), 'utf8'), saved, 'and nobody saved');
+        await page.reload();
+        await page.getByTestId('project-gate').waitFor({ state: 'detached' });
+        await goToWorkspace(page, 'asset_library');
+        await page.getByText(/runway_speech/).first().waitFor();
+      } finally { await second.close(); }
+    } finally { clean(home); }
   },
 
   'the first key goes from the welcome window to the server, and a voice comes back whole (#119)': async () => {

@@ -80,7 +80,7 @@ export type ProviderJobEvent =
 
 const jobListeners = new Set<(event: ProviderJobEvent) => void>();
 let currentScope: () => number | undefined = () => undefined;
-let currentFolder: () => string | null = () => null;
+let currentFolder: (scope?: number) => string | null = () => null;
 
 export const providerJobs = {
   emit: ({ scope, ...event }: ProviderJobEvent) => { jobListeners.forEach((listener) => listener((scope === undefined ? event : { ...event, scope }) as ProviderJobEvent)); },
@@ -92,9 +92,9 @@ export const providerJobs = {
    */
   setScope: (getter: () => number | undefined) => { currentScope = getter; },
   scope: () => currentScope(),
-  /** The folder of the open project, for the record of paid work (#118). App sets the getter. */
-  setFolder: (getter: () => string | null) => { currentFolder = getter; },
-  folder: () => currentFolder(),
+  /** The folder of the open project, or of the one of a scope, for the record of paid work (#118). App sets the getter. */
+  setFolder: (getter: (scope?: number) => string | null) => { currentFolder = getter; },
+  folder: (scope?: number) => currentFolder(scope),
 };
 
 /** What a provider answered instead of doing it. Paid requests need its number apart from the words (paidSubmit.ts). */

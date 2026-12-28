@@ -1,7 +1,10 @@
 // Paid work is written down before it is sent, and what has no clear answer is never sent again (#118).
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { lostPaidJobsMessage, mayHaveStarted, paidTaskEnder, PaidAnswerLostError, submitPaid, untilPaidTaskEnds, wasInputRefused } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
+import { lostPaidJobs } from './lostPaidJobs.ts';
+import { givenTaskId, mayHaveStarted, paidTaskEnder, PaidAnswerLostError, submitPaid, untilCollectableEnds, untilPaidTaskEnds, wasInputRefused } from './paidSubmit.ts';
+import { runwayTasksInFlight } from '../utils/runwayPendingTasks.ts';
 import { httpError, providerJobs, TaskStillRunningError } from './providerTasks.ts';
 
 let log: string[] = [];
@@ -11,7 +14,7 @@ beforeEach(() => {
   log = [];
   answers = {};
   const note = (name: string) => async (payload: any) => { log.push([name, payload.state ?? payload.task?.taskId ?? payload.folderPath].filter(Boolean).join(' ')); return (answers as any)[name]?.() ?? { isNew: true }; };
-  scope.window = { electron: { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: async ({ taskId }: { taskId: string }) => { log.push(`ended ${taskId}`); return { ok: true }; } } } };
+  scope.window = { electron: { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: async ({ taskId, isLeft }: { taskId: string; isLeft?: boolean }) => { log.push(`${isLeft ? 'left' : 'ended'} ${taskId}`); return { ok: true }; } } } };
   providerJobs.setFolder(() => '/film');
 });
 afterEach(() => { delete scope.window; providerJobs.setFolder(() => null); });
@@ -80,26 +83,68 @@ test('the end of a task is written, unless it waits in the project that was left
     session = 2;
     ended('t-4');
     await waiting;
-    assert.deepEqual(log, ['ended t-1', 'ended t-2', 'ended t-5'], 'one that has no Collect waits nowhere');
+    assert.deepEqual(log, ['ended t-1', 'ended t-2', 'left t-3', 'ended t-5'], 'one that has no Collect waits nowhere');
   } finally { providerJobs.setScope(() => undefined); }
 });
 
-test('what the user reads when a project opens', () => {
-  assert.match(lostPaidJobsMessage([{ jobId: 'a', state: 'unknown', label: 'fal · Kling' }]), /^A paid request was not finished when the app closed, and the result did not arrive: fal · Kling\. It may have been charged\./);
-  assert.match(lostPaidJobsMessage([{ jobId: 'a', state: 'unknown', label: 'Google Veo', task: { taskId: 'operations/7' } as any }]), /Google Veo \(its number there is operations\/7\)/);
-  assert.match(lostPaidJobsMessage(Array.from({ length: 7 }, (_, index) => ({ jobId: String(index), state: 'unknown' as const, label: `n${index}` }))), /^7 paid requests.*n4 and 2 more/);
+test('an answer that is lost is on the list of its project until the user checked it, and nothing else takes it off (#127)', async () => {
+  const { paidJobs } = scope.window.electron;
+  const record = new Map<string, any>();
+  paidJobs.begin = async (job: any) => { record.set(job.jobId, { ...job, state: 'sending' }); return { isNew: true }; };
+  paidJobs.settle = async ({ jobId, state }: any) => { record.get(jobId).state = state; return {}; };
+  paidJobs.open = async ({ folderPath }: any) => [...record.values()].filter((job) => job.folderPath === folderPath && !job.isChecked);
+  paidJobs.checked = async ({ jobIds }: any) => { for (const id of jobIds) record.get(id).isChecked = true; return { ok: true }; };
+  const wait = () => new Promise((resolve) => { setTimeout(resolve, 5); });
+  const listed = () => lostPaidJobs.current().map((job) => `${job.label} ${job.state}`);
+  await assert.rejects(submitPaid(work, async () => { throw new TypeError('cut'); }), PaidAnswerLostError);
+  await wait();
+  assert.deepEqual(listed(), ['fal · Kling unknown']);
+  await assert.rejects(submitPaid({ ...work, label: 'refused' }, async () => { throw httpError('no (422)', 422); }));
+  // One that is lost after its project was left waits for that project.
+  await assert.rejects(submitPaid({ ...work, label: 'late' }, async () => { providerJobs.setFolder(() => '/other'); throw new TypeError('cut'); }));
+  await wait();
+  assert.deepEqual(listed(), []);
+  providerJobs.setFolder(() => '/film');
+  for (let time = 0; time < 3; time += 1) await lostPaidJobs.refresh();
+  assert.deepEqual(listed(), ['fal · Kling unknown', 'late unknown']);
+  await lostPaidJobs.checked(lostPaidJobs.current()[0].jobId);
+  assert.deepEqual(listed(), ['late unknown']);
+  // The answer for a project that was left meanwhile is not shown in this one.
+  const reading = lostPaidJobs.refresh();
+  providerJobs.setFolder(() => '/other');
+  await lostPaidJobs.refresh();
+  await reading;
+  assert.deepEqual(listed(), []);
 });
 
-test('an answer lost after its project was left is said by that project', async () => {
+test('an image that can be collected goes to the list of its project only when the wait ends without it (#127)', async () => {
+  const events: any[] = [];
+  const stop = providerJobs.subscribe((event) => events.push(event));
+  const task = { taskId: 't-1', provider: 'machgen', kind: 'image', label: 'x', startedAt: '', duration: 0 } as const;
+  try {
+    assert.equal(await untilCollectableEnds(task, async () => { assert.equal(runwayTasksInFlight.has('t-1'), true); return 'made'; }), 'made');
+    assert.deepEqual([events.splice(0), log.splice(0)], [[{ type: 'ended', taskId: 't-1', kept: false }], ['ended t-1']]);
+    await assert.rejects(untilCollectableEnds(task, async () => { throw new TaskStillRunningError('slow', 't-1', 'machgen'); }));
+    assert.deepEqual([events.map(({ type, kept }) => `${type} ${kept}`), log], [['started undefined', 'ended true'], []]);
+    assert.equal(runwayTasksInFlight.has('t-1'), false);
+  } finally { stop(); }
+});
+
+test('a request is of the project it was asked for, also when another one is open by the time it leaves (#127)', async () => {
+  const folders: unknown[] = [];
+  scope.window.electron.paidJobs.begin = async (job: any) => { folders.push(job.folderPath); return { isNew: true }; };
   let session = 1;
   providerJobs.setScope(() => session);
-  const seen: unknown[] = [];
-  const { paidJobs } = (globalThis as any).window.electron;
-  const { settle } = paidJobs;
-  paidJobs.settle = async (end: { isSeen?: boolean }) => { seen.push(end.isSeen); return {}; };
+  providerJobs.setFolder((of) => ((of ?? session) === 1 ? '/film' : '/other'));
   try {
-    await assert.rejects(submitPaid(work, async () => { throw new TypeError('cut'); }));
-    await assert.rejects(submitPaid(work, async () => { session = 2; throw new TypeError('cut'); }));
-    assert.deepEqual(seen, [true, false]);
-  } finally { paidJobs.settle = settle; providerJobs.setScope(() => undefined); }
+    await forItsProject(async (atEnd) => { session = 2; await submitPaid({ ...work, atEnd }, async () => 'x'); return [] as any[]; });
+    await submitPaid({ ...work, scope: 1 }, async () => 'x');
+    await submitPaid(work, async () => 'x');
+    assert.deepEqual(folders, ['/film', '/film', '/other']);
+  } finally { providerJobs.setScope(() => undefined); }
+});
+
+test('work that was taken without a number for its task may be paid', async () => {
+  await assert.rejects(submitPaid(work, async () => ({}), (answer: any) => ({ taskId: givenTaskId(answer.id) })), PaidAnswerLostError);
+  assert.match(log.at(-1)!, /unknown/);
 });

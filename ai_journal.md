@@ -3534,3 +3534,20 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - The writer's Cancel was under the layer that says that it is writing, so it could not be clicked. It is on that layer now (QA).
 - **Not done:** a tool that already runs in the page goes on after Stop, also when it is asking about a file: a no there ends it. Electron does not wait for its agents when it quits (as before; it goes with #123). Files that a chat agent asks the app to read or write have no question of ours: it runs as the user. The real programs were not tried, only ones that speak like them.
 - **Tests:** 1718 unit tests; nine E2E runs; the handoff of both versions. QA passed (browser and desktop). Leftovers of QA: the texts of the list of Settings with agents off, and a closed tab that keeps the agents busy for some 10 s.
+
+## 2026-12-28: #127, a paid request without an answer is never sent again, and only the user clears it
+
+- **What it is:** when a paid request is cut before the provider answers, nobody knows if it was charged. A notice at the top of the window lists those requests, each with a link to the account at the provider, **Check again** (asks for the result; sends nothing) and **Mark as checked**. It stays after a restart. Before, a text said it once.
+- **In the browser version** the server writes that the request leaves before it does, with the id of the paid work, sends that id as `Idempotency-Key`, and refuses a second one, also from another tab or after a restart.
+- **More can be collected:** images of Higgsfield and MachGen; sounds of fal, Replicate and Runway, and Ruby's HDR files, with Check again. A LoRA training and a Runway voice keep their number until they end.
+- **`pending-tasks.json` is joined, not replaced:** two tabs, or the desktop app and the server, no longer lose each other's paid tasks; what one took off does not come back from another.
+- **From the reviews (all fixed):**
+  - A result found with Check again was added by its address at the provider, which expires, and the request was closed: now it ends only with its file in the project (Neon, Sol).
+  - An answer of the provider without a number for the task counted as done (Sol). Google's quota words in a server error made the app send again (Sol).
+  - Changing project while a picture was being uploaded put the record in the other project (Sol, Neon).
+  - A broken or hostile `pending-tasks.json` stopped every later write of paid tasks, or froze the server (both Security). It is cleaned first, and written whole or not at all.
+  - A sound that took too long was not in the notice until the page was opened again (Sol).
+- **Found on the way:** in the mock mode of the browser version every result of Runway was refused ("finished without a video output"), because the page plays the mock's files from the local server.
+- **Not possible:** Collect for Omni (Google keeps nothing of those requests, by our own choice `store: false`) and for Veo (shut down). There is no spend reservation to hold yet (#138). The desktop app sends no `Idempotency-Key`: some providers refuse unknown headers from a page. It goes with #123.
+- **Not done:** the desktop app and the server writing the same list within the same millisecond can still lose an entry (each reads it again right before). The server cannot know which POST is paid, so one without an id is sent; the tests check that each paid function has it. A video task whose files another function uploads first is still written to the project that is open when it leaves (fal, Replicate).
+- **Tests:** 1739 unit tests; nine E2E runs, with a new one that restarts the server: the notice stays, the count of requests does not grow, and a sound left behind comes back without a save. QA passed in the browser version (two tabs, SIGKILL, change of project, keyboard); the desktop app only by the E2E runs. Leftovers of QA (LOW): with five notices the last one is below the edge of its list; an image refused for Google's quota says "Generating" for some 30 s while it waits and tries again (as before); once "Close Project" did nothing after many generations (not reproduced).

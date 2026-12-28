@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { createProviderMode } from '../electron/mock/mock-gate.js';
 import { KEPT_KEY, KEY_OWNERS } from '../src/backend/providerKeys.ts';
+import paidJobsModule from '../electron/paid-jobs.js';
 import { createKeys, type Keys } from './keys.ts';
 import { isPublicAddress, publicLookup, type SendOnce } from './outside.ts';
 import type { Page } from './pages.ts';
@@ -23,8 +24,10 @@ const setUp = async (t: TestContext, answer: (sent: Parameters<SendOnce>[0], key
   const providerMode = createProviderMode({ env: mode, folder, ffmpeg: '', warn: () => {} });
   const keys = await createKeys({ folder, env });
   const server = { isClosing: false };
+  const paidJobs = paidJobsModule.createPaidJobs({ dataFolder: folder });
   const { relay } = createRelay({
     keys,
+    paidJobs,
     isClosing: () => server.isClosing,
     inMode: providerMode.through,
     readFile: async (address) => { if (!address.startsWith('ours/')) throw new Error('Not ours'); return Buffer.from(`file ${address}`); },
@@ -32,9 +35,32 @@ const setUp = async (t: TestContext, answer: (sent: Parameters<SendOnce>[0], key
     assertLocal: async (url) => { if (!url.startsWith('http://127.0.0.1:')) throw new Error('Not allowed'); },
     sendOnce: async (request) => { sent.push({ url: request.url.href, method: request.method, headers: request.headers, body: Buffer.from(request.body ?? []).toString() }); return answer(request, keys); },
   });
-  return { keys, sent, server, ask: (url: string, asked: Partial<RelayRequest> = {}, body = '') => relay({ url, method: 'GET', headers: {}, ...asked }, Buffer.from(body), {} as Page) };
+  return { keys, sent, server, paidJobs, ask: (url: string, asked: Partial<RelayRequest> = {}, body = '') => relay({ url, method: 'GET', headers: {}, ...asked }, Buffer.from(body), {} as Page) };
 };
 const refused = (work: Promise<unknown>, reason: RegExp) => assert.rejects(work, (error: Error) => error.constructor.name === 'Refused' && reason.test(error.message));
+
+test('paid work leaves once with its record, which knows what became of it (#127)', async (t) => {
+  let reply: () => Response = () => Response.json({}, { status: 429 });
+  const { sent, paidJobs, ask, server } = await setUp(t, async () => reply());
+  const jobId = 'paid-job-0001';
+  const post = (more: Partial<RelayRequest> = {}) => ask('https://queue.fal.run/fal-ai/wan', { method: 'POST', jobId, ...more }, '{}');
+  await refused(post(), /not recorded/);
+  await paidJobs.begin({ jobId, provider: 'fal', label: 'x', kind: 'video' });
+  await refused(ask('https://queue.fal.run/fal-ai/wan', { method: 'DELETE', jobId }), /does not send this/);
+  assert.equal((await post()).response.status, 429);
+  server.isClosing = true;
+  await refused(post(), /stopping/);
+  server.isClosing = false;
+  reply = () => { throw new TypeError('cut'); };
+  await assert.rejects(post(), /cut/);
+  assert.equal((await paidJobs.get(jobId))!.state, 'unknown', 'without a word of the page');
+  reply = () => Response.json({ request_id: '1' });
+  await assert.rejects(post(), (error: Error) => error.constructor.name === 'Error' && /sent before/.test(error.message)); // a refusal would be taken for one that is not paid
+  assert.deepEqual(sent.map(({ headers }) => headers['idempotency-key']), [jobId, jobId]);
+  // The status of the work, and what is not paid, go as always.
+  for (const more of [{ method: 'GET' }, { jobId: undefined }]) assert.equal((await post(more)).response.status, 200);
+  assert.equal(sent.at(-1)!.headers['idempotency-key'], undefined);
+});
 
 test('the key is put in for its own provider only, in the header or the address, and never comes back', async (t) => {
   const { sent, ask } = await setUp(t, async ({ url }) => (url.hostname === 'queue.fal.run'

@@ -9,8 +9,7 @@ import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { asFileUrl, fileAddress, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
-import { unionTaskJournals } from '../utils/projectSessionGuard.ts';
-import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
+import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, taskJournalKeys, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   AngleMetadata,
   CharacterOutfit,
@@ -767,16 +766,20 @@ export const writeRunwayTaskJournal = (folderPath: string, journal: RunwayTaskJo
 
 /** Into the journal of a project that is not open here: another window may have written there since. `known` is what it had, for when it has no file. */
 export const addToRunwayTaskJournal = (folderPath: string, known: RunwayTaskJournal, extra: RunwayTaskJournal) => inJournalTurn(folderPath, async () => {
-  const data = await ensureProjectApi().readProjectFile?.({ folderPath: resolveProjectFolderPath(folderPath), relativePath: PENDING_TASK_JOURNAL_FILE });
-  const written = parseRunwayTaskJournal(data instanceof Uint8Array ? new TextDecoder().decode(data) : null);
-  await writeTaskJournal(folderPath, unionTaskJournals(written ?? known, extra));
+  await ensureProjectApi().addTasks({ folderPath: resolveProjectFolderPath(folderPath), journal: mapAddresses(extra, fileAddress), base: mapAddresses(known, fileAddress) });
 });
+
+/** What the journal of a project had when this window last read or wrote it (`inFile`), and what the window had then: what is missing since, there or here, was taken off (#127). */
+const journalSeen = new Map<string, { inFile: Set<string>; held: Set<string> }>();
 
 const writeTaskJournal = async (folderPath: string, journal: RunwayTaskJournal) => {
   const api = ensureProjectApi();
-  if (!api.writeProjectFile) return;
   const resolved = resolveProjectFolderPath(folderPath);
-  await api.writeProjectFile({ folderPath: resolved, relativePath: PENDING_TASK_JOURNAL_FILE, data: JSON.stringify(mapAddresses(journal, fileAddress), null, 2), encoding: 'utf8' });
+  const mapped = mapAddresses(journal, fileAddress);
+  const mine = new Set(taskJournalKeys(mapped));
+  const { inFile = [], held = [] } = journalSeen.get(takeRegistryKey(resolved)) ?? {};
+  await api.writeTasks({ folderPath: resolved, journal: mapped, known: [...inFile], taken: [...new Set([...inFile, ...held])].filter((key) => !mine.has(key)) });
+  journalSeen.set(takeRegistryKey(resolved), { inFile: mine, held: mine });
   if (foldersWithLegacyJournal.has(resolved) && api.deleteProjectFile) {
     await api.deleteProjectFile({ folderPath: resolved, relativePath: LEGACY_RUNWAY_TASK_JOURNAL_FILE });
     foldersWithLegacyJournal.delete(resolved);
@@ -2391,7 +2394,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, pendingJournal);
   // Takes and Library items delivered after the last save (review 6, M1).
   const delivered = restoreDeliveredResults(currentJournal.shots as ShotPrompt[], currentJournal.videoTasks, mediaItems, pendingJournal);
-  // Tasks a provider took right before the app closed, and requests that never got an answer (#118).
+  // Tasks a provider took right before the app closed (#118). Requests that never got an answer: lostPaidJobs.ts.
   const paidJobs = await backend().paidJobs?.open({ folderPath: resolvedFolderPath }).catch((error) => { console.warn('[project] the record of paid work could not be read', error); return []; }) ?? [];
   const knownTasks = new Set([
     ...(delivered.videoTasks ?? []), ...delivered.shots.flatMap((shot) => shot.runwayPendingTasks ?? []), ...(pendingJournal?.delivered ?? []).flatMap((entry) => entry.task ?? []),
@@ -2404,8 +2407,6 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     ...project,
     keptFields: { project: unknownFieldsOf(loaded, PROJECT_FIELDS), projectHub: unknownFieldsOf(loaded.projectHub, PROJECT_HUB_FIELDS) } satisfies KeptProjectFields,
     videoRunwayPendingTasks: withJournal.videoTasks,
-    /** Paid requests without an answer, which the user has not been told about (#118). */
-    lostPaidJobs: paidJobs.filter((job) => job.state === 'unknown'),
     /** Runway tasks found only in the task journal (accepted after the last save). */
     journalTaskCount: withJournal.added,
     /**
@@ -2464,6 +2465,11 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
         outsideFiles = outside;
         maybeLinkedFiles = maybeLinked;
         openFolderUrl = projectUrl;
+        // What the record of paid work gave comes back from there while it runs, so it is not put in the file again after another window took it off.
+        const inFile = new Set([...taskJournalKeys(pendingJournal), ...recordedTasks.map(({ taskId }) => `task ${taskId}`)]);
+        // Also from an older file or a save: another window may have put those in the journal since.
+        const tasks = [...(withJournal.videoTasks ?? []), ...withJournal.shots.flatMap((shot) => shot.runwayPendingTasks ?? [])];
+        journalSeen.set(takeRegistryKey(resolvedFolderPath), { inFile, held: new Set([...inFile, ...taskJournalKeys({ version: 1, shots: [], video: tasks })]) });
         if (saveCount !== undefined) void api.adoptProject?.({ folderPath: resolvedFolderPath, saveCount }).catch((error) => console.warn('[project] the server did not note that it was opened', error));
         acceptedFiles.clear();
       };

@@ -6,6 +6,8 @@
  * sending → running (accepted, the provider works on it) → done | failed
  * sending → unknown: it was sent and no answer came. It may be paid, so only the user sends it again.
  *
+ * Only the user takes an `unknown` one off the list (#127): `checked`, or its result arrives.
+ *
  * A task that the app cannot collect later stays `sending`, with its id, until its result is here: if the page goes away
  * the user is told. The end of every task is written with `taskEnded`, whatever the lists of the projects say.
  *
@@ -125,10 +127,21 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
   /** The provider took it: from now on it can be collected, whatever happens here. One that cannot is only known by its id. */
   const accepted = ({ jobId, task, isCollectable = true }) => { const known = taskOf(task); return change(jobId, (job) => (ENDED.has(job.state) ? null : { ...job, state: isCollectable ? 'running' : job.state, task: known })); };
 
-  /** How it ended. `isSeen`: the user is being told that no answer came, so it is not said again when the project opens. */
-  const settle = ({ jobId, state, isSeen = false }) => {
+  /**
+   * Right before the request leaves the local server (#127). False when it left before, whoever asks and after a restart too:
+   * it may be paid. A refused one (`refused`) may leave again, as when the provider had too much to do.
+   */
+  const leave = async (jobId) => {
+    let isFirst = false;
+    await change(jobId, (job) => { isFirst = job.state === 'sending' && !job.sentAt; return isFirst ? { ...job, sentAt: now() } : null; });
+    return isFirst;
+  };
+  const refused = (jobId) => change(jobId, (job) => (job.state === 'sending' && job.sentAt ? { ...job, sentAt: undefined } : null));
+
+  /** How it ended. */
+  const settle = ({ jobId, state }) => {
     if (!['done', 'failed', 'unknown'].includes(state)) throw new Error('Not an end of a paid job.');
-    return change(jobId, (job) => (ENDED.has(job.state) || (state === 'unknown' && job.state === 'running') ? null : { ...job, state, isSeen: state === 'unknown' && isSeen === true }));
+    return change(jobId, (job) => (ENDED.has(job.state) || (state === 'unknown' && job.state === 'running') ? null : { ...job, state }));
   };
 
   /** The page that was sending is gone: its answer will not come. */
@@ -150,13 +163,16 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
   /** Its folder was renamed or moved, or it never had one: any project that opens tells the user. */
   const hasNoProject = async ({ folderPath }) => !folderPath || fs.stat(folderPath).then(() => false, (error) => error?.code === 'ENOENT');
 
-  /** What a project has to know when it opens: the tasks that did not end, and requests without an answer. */
+  /** `isSeen`: said once by an earlier version, which did not ask for more. */
+  const isChecked = (job) => Boolean(job.isChecked || job.isSeen);
+
+  /** What a project has to know: the tasks that did not end, and requests without an answer. Without a folder, the ones that are of no project. */
   const openOf = async (folderPath) => {
-    const real = await fs.realpath(folderPath).catch(() => path.resolve(folderPath));
+    const real = folderPath ? await fs.realpath(folderPath).catch(() => path.resolve(folderPath)) : null;
     const found = [];
     for (const job of await all()) {
-      const isLost = job.state === 'unknown' && !job.isSeen;
-      if (job.folderPath === real ? isLost || job.state === 'running' : isLost && await hasNoProject(job)) found.push(job);
+      const isLost = job.state === 'unknown' && !isChecked(job);
+      if (job.folderPath === real ? isLost || job.state === 'running' : isLost && await hasNoProject(job)) found.push(job.folderPath && job.folderPath !== real ? { ...job, otherFolder: job.folderPath } : job);
     }
     return found;
   };
@@ -168,10 +184,17 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
     return jobIds;
   };
 
-  /** The user was told about a request without an answer. */
-  const seen = async (jobIds) => {
+  /** The app stopped waiting for a task that no list has: the user is told (#127). One that can be collected is on its list. */
+  const taskLeft = async (taskId) => {
+    const jobIds = (await all()).filter((job) => job.state === 'sending' && typeof taskId === 'string' && job.task?.taskId === taskId).map((job) => job.jobId);
+    for (const jobId of jobIds) await lose(jobId);
+    return jobIds;
+  };
+
+  /** The user looked at the provider for these requests without an answer. */
+  const checked = async (jobIds) => {
     for (const jobId of new Set(jobIds.slice(0, 1000))) {
-      if (await read(jobId).catch(() => null)) await change(jobId, (job) => (job.state === 'unknown' ? { ...job, isSeen: true } : null));
+      if (await read(jobId).catch(() => null)) await change(jobId, (job) => (job.state === 'unknown' ? { ...job, isChecked: true } : null));
     }
   };
 
@@ -179,7 +202,7 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
   const clean = async () => {
     over.clear();
     for (const job of await all()) {
-      const isOver = ENDED.has(job.state) || job.isSeen;
+      const isOver = ENDED.has(job.state) || isChecked(job);
       if (isOver && now() - (job.updatedAt ?? job.createdAt) > KEEP_MS) await inTurn(job.jobId, () => fs.unlink(fileOf(job.jobId)).catch(() => undefined));
     }
   };
@@ -201,7 +224,7 @@ const createPaidJobs = ({ dataFolder, now = Date.now }) => {
     return { ...await settle({ jobId: job.jobId, state: 'done' }), answer: result?.answer };
   };
 
-  return { begin, accepted, settle, lose, get: (jobId) => read(jobId), openOf, taskEnded, seen, clean, submitOnce };
+  return { begin, leave, refused, accepted, settle, lose, get: (jobId) => read(jobId), openOf, taskEnded, taskLeft, checked, clean, submitOnce };
 };
 
 module.exports = { createPaidJobs, wasRefused };

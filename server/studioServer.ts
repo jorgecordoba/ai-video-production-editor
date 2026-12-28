@@ -213,7 +213,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     // What is saved is written as it comes: the page turned its addresses back, and an old one that it could not stays readable as such.
     const change = id === 'project.exportStoryboardPdf' ? asFiles : id !== 'studioTools.reply' ? asFile
       : (text: string) => { try { return asFile(text); } catch { return text; } }; // an agent waits for this answer
-    const payload = /^project\.(save|write|stage)/.test(id) ? sent : mapAddresses(sent, change);
+    const payload = /^project\.(save|write|stage|addTasks)/.test(id) ? sent : mapAddresses(sent, change);
     for (const place of placesOf(id, payload)) await roots.assertInside(place);
     if (id.startsWith('localAi.') && typeof payload?.url === 'string' && isLocalWebUrl(payload.url)) {
       if (isThisServer(payload.url)) throw new Error('This address is the app itself.');
@@ -226,6 +226,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     return answer;
   };
   const { relay, mockMedia } = createRelay({
+    paidJobs: services.paidJobs,
     keys,
     mediaRoot: () => mediaRoot,
     inMode: providerMode.through,

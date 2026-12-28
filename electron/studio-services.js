@@ -27,6 +27,7 @@ const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
 const { registerFilmExportIpc } = require('./film-export');
 const { createHandoff } = require('./resolve-handoff');
+const { joinTaskJournals, writeOver } = require('./task-journal');
 const { createPaidJobs } = require('./paid-jobs');
 const { registerPricePagesIpc } = require('./price-pages');
 const localAgents = require('./local-agents');
@@ -311,6 +312,47 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
   })));
 
+  /** One that is there but cannot be read now (busy, no permission) is not written over: it may have paid tasks. */
+  const textOfTasks = async (folderPath) => {
+    try { return (await readOwnFile(folderPath, PENDING_TASKS_NAME)).toString('utf8'); } catch (error) {
+      // Missing, a link that leaves the folder, not a file, or longer than any list.
+      if (!error?.code || ['ENOENT', 'ENOTDIR', 'ELOOP', 'too large'].includes(error.code)) return null;
+      throw error;
+    }
+  };
+  /** One at a time in each project, with what the file has at that moment (task-journal.js). */
+  const changeTasks = (event, folderPath, next) => inTurn(folderPath, async () => {
+    const { target } = resolveProjectTarget(folderPath, PENDING_TASKS_NAME);
+    fileAccess.assertWritable(target);
+    await assertFolderNotNewer(folderPath);
+    await outputFolders.allowInside(folderPath, path.dirname(target), event.sender);
+    await fs.mkdir(path.dirname(target), { recursive: true });
+    // Whole or not at all: a file cut short by a crash would lose every task in it. A link in its place is replaced, not followed.
+    const temp = `${target}.${randomUUID()}.tmp`;
+    try {
+      let text = await textOfTasks(folderPath);
+      // The desktop app and the server can have the same project: what the other one wrote meanwhile is read again.
+      for (let tries = 0; ; tries += 1) {
+        let written = null;
+        try { written = JSON.parse(text?.replace(/^\uFEFF/, '') ?? 'null'); } catch { /* cut short */ }
+        await fs.writeFile(temp, JSON.stringify(next(written)), 'utf8');
+        const now = await textOfTasks(folderPath);
+        if (now === text || tries === 9) break;
+        text = now;
+      }
+      await fs.rename(temp, target);
+    } catch (error) { await fs.rm(temp, { force: true }).catch(() => undefined); throw error; }
+    return { ok: true };
+  });
+  ipc.handle('project:writeTasks', async (event, { folderPath, journal, known, taken } = {}) => {
+    if (journal?.version !== 1) throw new Error('This is not a list of tasks.');
+    return changeTasks(event, folderPath, (written) => writeOver(journal, written, { known, taken }));
+  });
+  ipc.handle('project:addTasks', async (event, { folderPath, journal, base } = {}) => {
+    if (journal?.version !== 1) throw new Error('This is not a list of tasks.');
+    return changeTasks(event, folderPath, (written) => joinTaskJournals(written ?? base, journal));
+  });
+
   const outputGuard = { ...reading, allowOutput: outputFolders.allow, allowInside: outputFolders.allowInside, maySaveInside: outputFolders.maySaveInside };
   setFileGuard(outputGuard);
   studioMcp.register(ipc, { dataFolder, version, windowOf, foldersOf });
@@ -384,7 +426,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     page.stop();
     sending.delete(sender);
   };
-  const paidJobAnswer = ({ jobId, state, provider, label, kind, task, createdAt }) => JSON.parse(JSON.stringify({ jobId, state, provider, label, kind, task, createdAt }));
+  const paidJobAnswer = ({ jobId, state, provider, label, kind, task, createdAt, otherFolder }) => JSON.parse(JSON.stringify({ jobId, state, provider, label, kind, task, createdAt, otherFolder }));
   ipc.handle('paidJobs:begin', async (event, payload) => {
     if (event.sender?.isDestroyed?.()) throw new Error('The page was closed. Nothing was sent.');
     const jobId = payload?.jobId;
@@ -414,9 +456,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   });
   ipc.handle('paidJobs:accepted', async (event, payload) => { const job = await paidJobs.accepted(payload ?? {}); if (job.state !== 'sending') noLongerSending(event.sender, job.jobId); return paidJobAnswer(job); });
   ipc.handle('paidJobs:settle', async (event, payload) => { const job = await paidJobs.settle(payload ?? {}); noLongerSending(event.sender, job.jobId); return paidJobAnswer(job); });
-  ipc.handle('paidJobs:taskEnded', async (event, { taskId } = {}) => { for (const jobId of await paidJobs.taskEnded(taskId)) noLongerSending(event.sender, jobId); return { ok: true }; });
-  ipc.handle('paidJobs:open', async (_event, { folderPath } = {}) => (typeof folderPath === 'string' && folderPath ? (await paidJobs.openOf(folderPath)).map(paidJobAnswer) : []));
-  ipc.handle('paidJobs:seen', async (_event, { jobIds } = {}) => { await paidJobs.seen(Array.isArray(jobIds) ? jobIds : []); return { ok: true }; });
+  ipc.handle('paidJobs:taskEnded', async (event, { taskId, isLeft } = {}) => { for (const jobId of await (isLeft ? paidJobs.taskLeft(taskId) : paidJobs.taskEnded(taskId))) noLongerSending(event.sender, jobId); return { ok: true }; });
+  ipc.handle('paidJobs:open', async (_event, { folderPath } = {}) => (folderPath && fileAccess.assertKnownComputer(folderPath), await paidJobs.openOf(typeof folderPath === 'string' ? folderPath : '')).map(paidJobAnswer));
+  ipc.handle('paidJobs:checked', async (_event, { jobIds } = {}) => { await paidJobs.checked(Array.isArray(jobIds) ? jobIds : []); return { ok: true }; });
 
   /** Which of these files came from the mock mode (#124), in the same order. */
   const mockFilesSeen = new Map();
@@ -854,6 +896,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     assertReadable: reading.assertReadable,
     networkAllowed,
     programAllowed,
+    paidJobs,
     /** Resolves when the agents have ended: an app that quits does not wait for it. */
     dispose: () => {
       filmExports.stopAll();

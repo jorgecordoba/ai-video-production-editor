@@ -6,6 +6,7 @@
  * A call that fails rejects with an Error whose message can be shown as it is. A group that is missing is not offered
  * here: in a plain browser there is none.
  */
+import type { RunwayTaskJournal } from '../utils/runwayTaskJournal';
 import type { MediaItem, RunwayPendingTask, TimelineClip, TimelineTrack } from '../types';
 import type { AgentActivityItem } from '../services/agentActivity.ts';
 import type { WriterAgentId, WriterAgentInfo } from '../services/agentWriterClient.ts';
@@ -37,20 +38,20 @@ export type LoadedProjectFile = {
 };
 
 /** `unknown`: it was sent and no answer came. It may be paid, so only the user sends it again. */
-export type PaidJob = { jobId: string; state: 'sending' | 'running' | 'done' | 'failed' | 'unknown'; provider?: string; label?: string; kind?: string; task?: RunwayPendingTask; createdAt?: number };
+export type PaidJob = { jobId: string; state: 'sending' | 'running' | 'done' | 'failed' | 'unknown'; provider?: string; label?: string; kind?: string; task?: RunwayPendingTask; createdAt?: number; /** Of the project it was made for, when that is not the open one. */ otherFolder?: string };
 /** Paid work, written down before it is sent and again when the provider takes it (#118). */
 export interface PaidJobsBackend {
   /** When `isNew` is false the job was sent before, and nothing may be sent. */
   begin: (payload: { jobId: string; provider: string; label: string; kind: string; model?: string; folderPath?: string }) => Promise<PaidJob & { isNew: boolean }>;
   /** `isCollectable: false`: only its id is known, and the user is told when the page goes away before its end. */
   accepted: (payload: { jobId: string; task: RunwayPendingTask; isCollectable?: boolean }) => Promise<PaidJob>;
-  /** `isSeen`: the user is being told that no answer came. */
-  settle: (payload: { jobId: string; state: 'done' | 'failed' | 'unknown'; isSeen?: boolean }) => Promise<PaidJob>;
-  /** The task has given its result, has none, or is not wanted. Until then the project gets it again when it opens. */
-  taskEnded: (payload: { taskId: string }) => Promise<Answer>;
-  /** Of a project: the tasks that did not end, and the requests without an answer that the user has not been told about. */
+  settle: (payload: { jobId: string; state: 'done' | 'failed' | 'unknown' }) => Promise<PaidJob>;
+  /** The task has given its result, has none, or is not wanted. Until then the project gets it again when it opens. `isLeft`: it did not end, the app stopped waiting for it. */
+  taskEnded: (payload: { taskId: string; isLeft?: boolean }) => Promise<Answer>;
+  /** Of a project: the tasks that did not end, and the requests without an answer that the user has not checked. With an empty `folderPath`, those of no project. */
   open: (payload: { folderPath: string }) => Promise<PaidJob[]>;
-  seen: (payload: { jobIds: string[] }) => Promise<Answer>;
+  /** The user looked at the provider for them: the only thing that takes an `unknown` one off the list, besides its result (#127). */
+  checked: (payload: { jobIds: string[] }) => Promise<Answer>;
 }
 
 export interface ProjectBackend {
@@ -73,6 +74,10 @@ export interface ProjectBackend {
   clearPull: (payload: { folderPath: string }) => Promise<number>;
   stagePull: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
   /** This window works from now on with the project as `loadProject` gave it. Until then its saves are still those of the one it had. */
+  /** The list of paid tasks and results not saved yet, as this window has it. What another window added since stays, and what it took off does not come back: `known` is what the file had when this window last read or wrote it, `taken` what this window took off (`taskJournalKeys`). */
+  writeTasks: (payload: { folderPath: string; journal: RunwayTaskJournal; known: string[]; taken: string[] }) => Promise<Answer>;
+  /** Into the list of a project that is not open here. `base` is what it had, for when it has no file. */
+  addTasks: (payload: { folderPath: string; journal: RunwayTaskJournal; base: RunwayTaskJournal }) => Promise<Answer>;
   adoptProject?: (payload: { folderPath: string; saveCount: number }) => Promise<void>;
   /** `project`: the new project.json, written with them. */
   applyPull: (payload: { folderPath: string; relativePaths: string[]; stamp: string; project?: string }) => Promise<Array<{ path: string; reason: string }>>;

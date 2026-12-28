@@ -1,9 +1,9 @@
 /** The operations and events of the contract that the local server offers, for both of its ends: httpAdapter.ts and server/. */
 const GROUPS = {
-  project: ['selectFolder', 'selectFile', 'probeFolder', 'initFolder', 'saveProject', 'loadProject', 'statProject', 'statProjectPath', 'readProjectFile', 'writeProjectFile', 'deleteProjectFile',
+  project: ['selectFolder', 'selectFile', 'probeFolder', 'initFolder', 'saveProject', 'loadProject', 'statProject', 'statProjectPath', 'readProjectFile', 'writeProjectFile', 'deleteProjectFile', 'writeTasks', 'addTasks',
     'fingerprintFile', 'clearPull', 'stagePull', 'applyPull', 'adoptProject', 'readFile', 'mediaFacts', 'mockMedia', 'prepareVideoForEditing', 'openFolder', 'outputFolders', 'exportFilm', 'cancelExport', 'exportStoryboardPdf'],
   handoff: ['write'],
-  paidJobs: ['begin', 'accepted', 'settle', 'taskEnded', 'open', 'seen'],
+  paidJobs: ['begin', 'accepted', 'settle', 'taskEnded', 'open', 'checked'],
   providerMode: ['get', 'choose'],
   prices: ['fetchPages'],
   voice: ['sampleCacheDir'],
