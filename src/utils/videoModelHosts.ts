@@ -2,7 +2,7 @@
  * Which provider (and so which API key) runs each Filming video model, and how the model picker
  * groups them. The display `provider` on a model option is only a label ("Bytedance" for Kling on
  * Replicate, "FAL" for a catalog model that may run on Higgsfield); this module follows the real
- * request routing in ProjectHubWorkspace.renderVideoAttempt and the services it calls.
+ * request routing in renderVideoAttempt (src/hub/filmShot.ts) and the services it calls.
  *
  * Grouping and the shared types live in modelHosts.ts; live lookups in services/modelAvailability.ts.
  */
@@ -13,7 +13,7 @@ export type { KeyedHost, PickerOption } from './modelHosts.ts';
 export type VideoHostEnv = ModelEnv;
 export type VideoModelHost = HostResolution;
 
-// Filming (ProjectHubWorkspace.renderVideoAttempt) and the Video workspace (VideoGenerationWorkspace's
+// Filming (src/hub/filmShot.ts) and the Video workspace (VideoGenerationWorkspace's
 // generate switch) name the same models differently; both sets of ids are listed.
 
 /** Models served by replicateService (the Kling and Wan ids are labelled "Bytedance"). */

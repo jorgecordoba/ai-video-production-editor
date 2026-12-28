@@ -577,7 +577,6 @@ export type StudioAgentSnapshot = {
   activeWorkspace?: Workspace;
   activeProjectPhase?: string | null;
   selectedClipId?: string | null;
-  playheadPosition?: number;
   timelineClipCount: number;
   timelineTrackCount?: number;
   storyboardShotCount?: number;

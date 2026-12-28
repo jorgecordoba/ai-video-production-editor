@@ -1,0 +1,91 @@
+/**
+ * The app without its page (#112): the real modules of src/, bundled for Node, over a made-up desktop backend that keeps
+ * the project files in memory. Nothing is mounted, so a test that passes here proves that the state, the project
+ * lifecycle and the agents' tools need no page. One app per process: `node --test` runs each test file in its own.
+ */
+import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { build } from 'esbuild';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
+
+const storage = () => {
+  const values = new Map();
+  return { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => { values.set(key, String(value)); }, removeItem: (key) => { values.delete(key); }, clear: () => values.clear(), key: (index) => [...values.keys()][index] ?? null, get length() { return values.size; } };
+};
+
+/** `import.meta.glob(pattern, { eager: true })`, which Vite turns into imports, is one import per file here too; `?url` is only a name. */
+const vite = {
+  name: 'vite',
+  setup: ({ onLoad, onResolve }) => {
+    onResolve({ filter: /\?(url|raw|worker)$/ }, ({ path }) => ({ path, namespace: 'address' }));
+    onLoad({ filter: /./, namespace: 'address' }, ({ path }) => ({ contents: `export default ${JSON.stringify(path)};` }));
+    onLoad({ filter: /[\\/]src[\\/]app[\\/]agentTools\.ts$/ }, ({ path }) => ({
+      loader: 'ts',
+      contents: readFileSync(path, 'utf8').replace(/import\.meta\.glob\('([^']+)', \{ eager: true \}\);/g, (_, pattern) => globSync(pattern, { cwd: dirname(path) }).filter((file) => !file.includes('.test.')).map((file) => `import ${JSON.stringify(file)};`).join('\n')),
+    }));
+  },
+};
+
+/** `modules`: export name → path from src/. The answer has each module under its name, and what the backend saw. */
+export const startHeadlessApp = async (modules) => {
+  const disk = new Map();
+  const asked = [];
+  const saves = [];
+  const requests = [];
+  /** `fetch`: what the network answers (a Response, or JSON). Unset: the request is written down and fails.
+   *  `load`: waits before a project is read. `allowFiles`: the main process's question about files an agent reaches. */
+  const answers = { confirm: true, fetch: null, load: null, allowFiles: null };
+  const realFetch = globalThis.fetch;
+  const notOffered = new Proxy({}, { get: () => async () => ({}) });
+  const project = {
+    loadProject: async ({ folderPath }) => { await answers.load?.(folderPath); if (!disk.has(folderPath)) throw new Error('There is no project here.'); return { project: structuredClone(disk.get(folderPath)) }; },
+    saveProject: async ({ folderPath, project: saved }) => { disk.set(folderPath, JSON.parse(JSON.stringify(saved))); saves.push(folderPath); return { ok: true }; },
+    statProject: async ({ folderPath }) => ({ exists: disk.has(folderPath), mtimeMs: 1, size: 1 }),
+    statProjectPath: async () => ({ exists: true }),
+    probeFolder: async ({ folderPath }) => ({ exists: disk.has(folderPath), folderExists: true, empty: !disk.has(folderPath) }),
+    initFolder: async () => ({ ok: true }),
+    readProjectFile: async ({ folderPath, relativePath }) => (relativePath === 'project.json' && disk.has(folderPath) ? new TextEncoder().encode(JSON.stringify(disk.get(folderPath))) : null),
+  };
+  const electron = { project: new Proxy(project, { get: (target, key) => target[key] ?? (async () => ({})) }), media: notOffered, studioTools: { allowFiles: async (names) => answers.allowFiles?.(names) ?? [] } };
+  const listeners = { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true };
+  Object.assign(globalThis, listeners, {
+    window: globalThis, localStorage: storage(), sessionStorage: storage(), electron,
+    requestAnimationFrame: (run) => setTimeout(() => run(performance.now()), 0), cancelAnimationFrame: clearTimeout,
+    confirm: (question) => { asked.push(question); return answers.confirm; }, alert: (text) => { asked.push(text); },
+    location: { href: 'file:///app/index.html', protocol: 'file:', search: '', hash: '', origin: 'null', reload: () => {} },
+  });
+  globalThis.fetch = async (address, options) => {
+    const url = String(address?.url ?? address);
+    if (/^(data|blob):/.test(url)) return realFetch(address, options);
+    const body = typeof options?.body === 'string' ? options.body : address instanceof Request ? await address.clone().text() : '';
+    requests.push({ url, body });
+    const answer = await answers.fetch?.(url, body);
+    if (answer === undefined || answer === null) throw new Error('There is no network here.');
+    return answer instanceof Response ? answer : Response.json(answer);
+  };
+  globalThis.FileReader = class {
+    readAsDataURL(blob) {
+      blob.arrayBuffer().then((bytes) => { this.result = `data:${blob.type || 'application/octet-stream'};base64,${Buffer.from(bytes).toString('base64')}`; this.onload?.({ target: this }); this.onloadend?.({ target: this }); });
+    }
+  };
+  // No document: a part of the app that needs the page fails here instead of passing by chance.
+
+  const folder = mkdtempSync(join(tmpdir(), 'studio-headless-'));
+  const outfile = join(folder, 'app.mjs');
+  try {
+    await build({
+      stdin: { contents: Object.entries(modules).map(([name, path]) => `export * as ${name} from './src/${path}';`).join('\n'), resolveDir: ROOT, loader: 'ts' },
+      outfile, bundle: true, format: 'esm', platform: 'node', jsx: 'automatic', logLevel: 'error',
+      define: { 'import.meta.env': '{"MODE":"test","DEV":false,"PROD":true}' },
+      loader: { '.png': 'dataurl', '.jpg': 'dataurl', '.svg': 'dataurl', '.webp': 'dataurl', '.css': 'empty' },
+      plugins: [vite],
+      banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
+    });
+    return { ...await import(pathToFileURL(outfile).href), disk, saves, asked, answers, requests };
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+};

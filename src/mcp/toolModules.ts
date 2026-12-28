@@ -1,13 +1,13 @@
 /**
  * MCP tool modules for the "ai-video-studio" server.
  *
- * Every page/feature contributes a module with JSON-schema tools. App.tsx
+ * Every page/feature contributes a module with JSON-schema tools. src/app/agentTools.ts
  * merges all modules into the tool list it publishes to the local MCP server
  * (see `registerStudioTools` in services/localAgentsService.ts), so new
  * features become agent-drivable without touching the App tool table.
  *
  * Handlers get a `StudioToolContext`: read access to the current project
- * state plus a small set of write actions provided by App.tsx. UI-only state
+ * state plus a small set of write actions provided by src/app/agentTools.ts. UI-only state
  * (e.g. an export queue that lives in a page component) is reached through
  * live commands (see liveCommands.ts).
  */

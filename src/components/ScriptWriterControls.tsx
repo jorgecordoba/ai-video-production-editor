@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ScriptWriterState } from '../hooks/useScriptWriter';
+import type { ScriptWriterState } from '../hub/scriptWriter.ts';
 import { openLocalAgentLogin } from '../services/localAgentsService';
 import { AGENT_TEXT_PROVIDER_ISOLATION, isAgentTextProvider } from '../services/agentLlmService';
 import { SCRIPT_AGENT_PROVIDERS, SCRIPT_PROVIDER_LABELS, type ScriptProvider } from '../services/scriptWriter';

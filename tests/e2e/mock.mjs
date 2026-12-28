@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeProject } from '../fixtures/make-projects.mjs';
-import { ROOT, clean, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
+import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
 const { isMockFile } = createRequire(import.meta.url)('../../electron/mock/mock-media.js');
 const work = tempFolder('mock');
@@ -83,6 +83,64 @@ const checks = {
       await second.page.getByTestId('mock-notice').getByText('1 file of this cut is mock media').first().waitFor();
       await second.page.screenshot({ path: join(ROOT, 'test-results/mock-export.png') });
     } finally { await second.close(); }
+  },
+
+  'a window of paid work never covers another page, and nothing is paid by a key meant for something else': async () => {
+    const folder = makeProject('legacy', join(work, 'windows'));
+    // A take that cannot be read any more: a save asks what to do with it.
+    const project = readProject(folder);
+    project.projectHub.shotPrompts[0].pendingVideoVersions = [{ url: 'https://gone.example.com/take.mp4' }];
+    writeFileSync(join(folder, 'project.json'), JSON.stringify(project));
+    const session = await start();
+    const { page } = session;
+    const review = page.getByTestId('filming-review.cancel');
+    const regenerate = page.getByRole('button', { name: /Regenerate/ }).first();
+    const focused = () => page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+    const toStoryboard = async () => {
+      await goToWorkspace(page, 'project');
+      await goToPhase(page, 'storyboard');
+      await page.getByText('1.1', { exact: true }).first().click();
+      await regenerate.waitFor();
+    };
+    try {
+      await openProject(session, folder);
+      await toStoryboard();
+      await regenerate.click();
+      await review.waitFor();
+      await page.keyboard.press('Control+Shift+2');
+      await review.waitFor({ state: 'detached' });
+
+      // The page is left while the step is being prepared: it is asked there, and Enter is a no.
+      await toStoryboard();
+      await regenerate.evaluate((button) => {
+        button.click();
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: '@', code: 'Digit2', ctrlKey: true, shiftKey: true, bubbles: true }));
+      });
+      await review.waitFor();
+      assert.equal(await regenerate.count(), 0, 'the Storyboard was left');
+      assert.equal(await focused(), 'filming-review.cancel');
+      await review.click();
+      await review.waitFor({ state: 'detached' });
+
+      // Space goes down before the window opens and comes up over its pay button.
+      await toStoryboard();
+      await page.evaluate(() => document.activeElement?.blur());
+      await page.keyboard.down('Space');
+      await regenerate.evaluate((button) => button.click());
+      await review.waitFor();
+      assert.equal(await focused(), 'filming-review.film');
+      await page.keyboard.up('Space');
+      await review.click();
+      assert.deepEqual(await mockFiles(folder), []);
+
+      await page.keyboard.press('Control+s');
+      const question = page.getByRole('button', { name: 'Save and keep them pending' });
+      await question.waitFor();
+      await question.click();
+      await until(page, 'the save', async () => readProject(folder).savedAt !== project.savedAt);
+      assert.equal(readProject(folder).projectHub.shotPrompts[0].pendingVideoVersions.length, 1, 'the take stays');
+      await page.screenshot({ path: join(ROOT, 'test-results/mock-windows.png') });
+    } finally { await session.close(); }
   },
 
   'a refusal and a lost connection leave no take': async () => {

@@ -76,5 +76,5 @@ renderer; `folderPath` gets `~` expanded. Edits go through the history stacks, s
 | `electron/studio-mcp-stdio.js` | stdio ⇄ HTTP bridge |
 | `electron/agent-connect.js` | Connect / disconnect per client, status |
 | `src/services/projectAgentTools.ts` | Project Space tools (pure merge logic is unit-tested) |
-| `src/App.tsx` | Publishes the tool registry while the app runs |
+| `src/app/agentTools.ts` | Publishes the tool registry while the app runs |
 | `src/components/StudioConnectPanel.tsx` | Settings → Claude & Codex |

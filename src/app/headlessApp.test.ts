@@ -1,0 +1,269 @@
+// The app with no page (#112): opening, saving, autosave and the agents' project tools over the real state.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { startHeadlessApp } from '../../tests/support/headless-app.mjs';
+import { rememberCloudLink } from '../utils/cloudLink.ts';
+
+const app = await startHeadlessApp({
+  session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
+  cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviews: 'hub/reviews.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
+  store: 'state/store.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts',
+});
+const { projectAgentExecutor: agent } = app.tools;
+const { projectStore } = app.session;
+const state = app.state.app;
+const shotTexts = () => projectStore.now().shotPrompts.map((shot) => shot.description);
+const onDisk = (folder: string) => app.disk.get(folder).projectHub?.shotPrompts ?? app.disk.get(folder).shotPrompts;
+const wait = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (done: () => unknown, what: string) => { for (let tries = 0; tries < 400; tries += 1) { if (done()) return; await wait(); } assert.fail(what); };
+const project = async (folder: string, ...descriptions: string[]) => {
+  await agent.project_new({});
+  await agent.project_upsert_shots({ shots: descriptions.map((description) => ({ description })) });
+  await agent.project_save_as({ folderPath: folder, name: folder.slice(3) });
+};
+app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+
+test('an agent writes a project, saves it, starts another and opens the first again', async () => {
+  await project('/p/one', 'The harbour', 'The boat');
+  assert.deepEqual(onDisk('/p/one').map((shot) => shot.description), ['The harbour', 'The boat']);
+  await agent.project_upsert_reference({ type: 'character', name: 'Marta', description: 'A sailor, 40 years old' });
+  await agent.project_save({});
+  await project('/p/two', 'Another film');
+  assert.deepEqual([state.now().projectPath, shotTexts(), projectStore.now().references.length], ['/p/two', ['Another film'], 0]);
+  await agent.project_open({ folderPath: '/p/one' });
+  assert.deepEqual(shotTexts(), ['The harbour', 'The boat']);
+  assert.equal(projectStore.now().references[0].name, 'Marta');
+  const overview = await agent.project_get_overview({});
+  assert.match(JSON.stringify(overview), /\/p\/one/);
+});
+
+test('models and generation tools answer without Project Hub on the screen', async () => {
+  const models = await agent.project_list_models({});
+  assert.ok(JSON.stringify(models).includes('nano-banana-2-fal'));
+  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+  assert.equal(app.hub.hub.now().referenceImageModel, 'nano-banana-2-fal');
+});
+
+test('the project on the screen stays whole until the next one is ready, and when that one cannot be opened', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  const shown = () => JSON.stringify([projectStore.now(), { ...state.now(), isProjectLoading: false, activityDrawerOpen: null }]);
+  const before = shown();
+  let read = () => {};
+  app.answers.load = () => new Promise<void>((resolve) => { read = resolve; });
+  const opening = app.open.handleLoadProject('/p/two', false);
+  await until(() => state.now().isProjectLoading, 'the project is not being read');
+  await wait(20);
+  assert.equal(shown(), before, 'something changed before the project was read');
+  read();
+  await opening;
+  assert.deepEqual([state.now().projectPath, shotTexts()], ['/p/two', ['Another film']]);
+
+  app.answers.load = null;
+  const whole = shown();
+  app.disk.set('/p/broken', { ...app.disk.get('/p/two'), version: 'x', projectHub: 7, timeline: 'no', mediaItems: 5, references: 'x' });
+  await app.open.handleLoadProject('/p/missing', false);
+  assert.match(app.asked.at(-1), /Project load failed/);
+  assert.equal(shown(), whole);
+  assert.equal(state.now().isProjectLoading, false);
+});
+
+test('of two projects asked for, the last one stays', async () => {
+  const waiting = new Map<string, () => void>();
+  app.answers.load = (folder: string) => new Promise<void>((resolve) => waiting.set(folder, resolve));
+  const first = app.open.handleLoadProject('/p/one', false);
+  await until(() => waiting.has('/p/one'), 'the first is not read');
+  const second = app.open.handleLoadProject('/p/two', false);
+  await until(() => waiting.has('/p/two'), 'the second is not read');
+  waiting.get('/p/two')!();
+  await second;
+  waiting.get('/p/one')!();
+  await first;
+  app.answers.load = null;
+  assert.equal(state.now().projectPath, '/p/two');
+  assert.deepEqual(shotTexts(), ['Another film']);
+});
+
+test('autosave runs once for a change, and never for a project nobody touched', async () => {
+  app.state.setAutosaveSettings({ enabled: true, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+  await agent.project_open({ folderPath: '/p/one' });
+  app.saves.length = 0;
+  app.save.saveSoonIfChanged(); // what the page does after every change
+  await wait(30);
+  assert.deepEqual(app.saves, [], 'opening is not a change');
+
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'The harbour at night' }] });
+  app.save.saveSoonIfChanged();
+  await until(() => app.saves.length, 'the change was not saved');
+  assert.equal(onDisk('/p/one')[0].description, 'The harbour at night');
+  await until(() => !state.now().isAutoSaving, 'the save did not end');
+  app.save.saveSoonIfChanged(); // a save that ends runs it again
+  app.state.setProjectSyncStatus((status: object) => ({ ...status, message: 'Checked.' }));
+  app.save.saveSoonIfChanged();
+  await wait(30);
+  assert.deepEqual(app.saves, ['/p/one'], 'saved again without a change');
+  app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+});
+
+test('a save does not wait for the upload it starts (#79)', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  localStorage.setItem('cloud_dropbox_auth_v1', JSON.stringify({ accessToken: 'fake' }));
+  const link = { ...state.now().projectSync, provider: 'dropbox', autoSync: true, remotePath: '/One/project.json' } as const;
+  rememberCloudLink(link, 'one', '/p/one'); // accepted on this computer
+  app.state.setProjectSync(link);
+  let answer: ((value: unknown) => void) | null = null;
+  app.answers.fetch = () => new Promise((resolve) => { answer = resolve; });
+  await agent.project_upsert_shots({ shots: [{ shot: 2, description: 'The boat leaves' }] });
+  await agent.project_save({});
+  assert.equal(onDisk('/p/one')[1].description, 'The boat leaves');
+  assert.equal(app.cloud.cloudQueueRef.current.isBusy(), true, 'the upload goes on by itself');
+  await until(() => answer, 'the upload sent nothing');
+  answer!(new Response('no', { status: 400 }));
+  app.answers.fetch = null;
+  await until(() => !app.cloud.cloudQueueRef.current.isBusy(), 'the upload never ended');
+  app.state.setProjectSync((sync: object) => ({ ...sync, provider: undefined }));
+});
+
+test('the screen is only given to an agent after the question about what it shows (#80)', async () => {
+  const { executor } = app.tools.buildStudioTools();
+  app.disk.set('/p/outside', { ...app.disk.get('/p/two'), storyBible: { ...app.disk.get('/p/two').storyBible, posterUrl: 'file:///home/other/secret.png' } });
+  app.answers.confirm = false; // not copied into the project
+  await agent.project_open({ folderPath: '/p/outside' });
+  app.answers.confirm = true;
+  const questions: string[] = [];
+  let settle = (_: string[]) => {};
+  app.answers.allowFiles = (names: { outside?: string[] }) => { questions.push(...(names.outside || [])); return new Promise((resolve) => { settle = resolve; }); };
+  let shown = false;
+  const screenshot = executor.studio_screenshot({}, { source: 'agent' }).then(() => { shown = true; });
+  await until(() => questions.length, 'nothing was asked');
+  assert.deepEqual(questions, ['file:///home/other/secret.png']);
+  await wait(20);
+  assert.equal(shown, false);
+  settle([]);
+  await screenshot;
+  app.answers.allowFiles = async () => { throw new Error('no'); };
+  assert.ok(shown);
+  app.answers.allowFiles = null;
+});
+
+test('paid work is written down with its amount of now (#75)', () => {
+  const { entries } = state.now().usageLedger;
+  const record = { id: 'u1', provider: 'gemini', kind: 'image', model: 'gemini-3.1-flash-image', units: 2, unitLabel: 'image', createdAt: '2026-12-27T00:00:00Z' };
+  app.usage.recordUsage(record as never);
+  const rate = app.rates.getEffectiveCostRates().find((entry) => entry.model === record.model)!;
+  const saved = state.now().usageLedger.entries.at(-1)!;
+  assert.equal(state.now().usageLedger.entries.length, entries.length + 1);
+  assert.equal(saved.usd, rate.unitCost * 2);
+  // The price its provider gave for this request, when there is one, and only as the amount.
+  app.usage.recordUsage({ ...record, id: 'u2', listed: { usd: 0.5 } } as never);
+  assert.equal(state.now().usageLedger.entries.at(-1)!.usd, 0.5);
+  assert.ok(!('listed' in state.now().usageLedger.entries.at(-1)!));
+});
+
+test('new rates have new ids: a project keeps its saved rates by id (#76)', () => {
+  const rates = app.rates.getEffectiveCostRates();
+  const model = (id: string) => rates.find((rate) => rate.id === id)?.model;
+  assert.deepEqual([model('replicate-rife'), model('replicate-rife-interpolation')], ['sczhou/rife', 'pollinations/rife-video-interpolation']);
+});
+
+test('undo takes back one change of an agent', async () => {
+  await agent.project_open({ folderPath: '/p/two' });
+  await agent.project_upsert_shots({ shots: [{ description: 'One more' }] });
+  assert.equal(shotTexts().length, 2);
+  app.session.undoProject('PROJECT' as never);
+  assert.deepEqual(shotTexts(), ['Another film']);
+});
+
+test('nothing worked out for one project is left for the next, with no page to clear it (#112 review)', async () => {
+  const { hub, setDirectorTreatment, setSkipImageReview, setSkipFilmingReview, setScriptReport, setReferenceLoraUrl } = app.hub;
+  await agent.project_open({ folderPath: '/p/one' });
+  setDirectorTreatment({ shots: [{ shotNumber: 1, prompt: 'SECRET OF ONE', description: 'SECRET OF ONE' }] } as never);
+  setScriptReport({ summary: 'of one' } as never);
+  setReferenceLoraUrl('https://example.com/one.safetensors');
+  setSkipImageReview(true);
+  setSkipFilmingReview(true);
+  let refused: unknown = null;
+  app.reviews.askFilmingBatchReview({ headline: '', cost: '', lines: [] } as never).then((approved) => { refused = approved; });
+  await until(() => hub.now().filmingBatchReview, 'no window opened');
+
+  await agent.project_open({ folderPath: '/p/two' });
+  assert.equal(refused, false, 'a review of the project left is a no');
+  assert.equal(hub.now().filmingBatchReview, null);
+  const { directorTreatment, scriptReport, referenceLoraUrl, skipImageReview, skipFilmingReview } = hub.now();
+  assert.deepEqual([directorTreatment, scriptReport, referenceLoraUrl, skipImageReview, skipFilmingReview], [null, null, '', false, false]);
+  app.director.handleApplyDirectorToStoryboard();
+  assert.doesNotMatch(JSON.stringify(projectStore.now()), /SECRET OF ONE/);
+});
+
+test('the same project read again keeps what the user had on the screen', async () => {
+  app.hub.setExtraShotIdea('A gull lands on the mast');
+  await app.open.handleLoadProject('/p/two', false);
+  assert.equal(app.hub.hub.now().extraShotIdea, 'A gull lands on the mast');
+  await agent.project_new({});
+  assert.equal(app.hub.hub.now().extraShotIdea, '');
+});
+
+test('a file read slowly for one project is not written into another', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  let finish = (_: string) => {};
+  const inProject = app.writers.keepToProject();
+  const reading = inProject(new Promise<string>((resolve) => { finish = resolve; }));
+  await agent.project_open({ folderPath: '/p/two' });
+  finish('INT. HOUSE');
+  await assert.rejects(reading, /Another project was opened/);
+});
+
+test('a save asked for by a long task writes the project of now', async () => {
+  await agent.project_open({ folderPath: '/p/two' });
+  const asStarted = app.store.rememberStart();
+  app.session.setStoryBible((bible: object) => ({ ...bible, logline: 'Written meanwhile', scriptScenes: [{ id: 's9', number: 9 }] }) as never);
+  assert.equal(asStarted(() => app.save.getSaveState().storyBible.logline), 'Written meanwhile');
+  assert.equal(asStarted(() => app.writers.getSessionWriters().getScriptScenes().length), 1);
+});
+
+test('opening another project answers the question of takes a save waits for', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  let decided = '';
+  app.state.setTakeFailurePrompt({ failures: [], resolve: (decision: string) => { decided = decision; } } as never);
+  await agent.project_open({ folderPath: '/p/two' });
+  assert.equal(decided, 'keep', 'nothing is removed, and later saves do not wait for ever');
+  assert.equal(state.now().takeFailurePrompt, null);
+});
+
+test('what providers charge reaches the project with no page open', () => {
+  const before = state.now().usageLedger.entries.length;
+  app.tracker.recordUsage({ provider: 'fal', model: 'no-such-model', kind: 'image', units: 1, unitLabel: 'image' } as never);
+  assert.equal(state.now().usageLedger.entries.length, before + 1);
+});
+
+test('playing the timeline does not change what the header shows of the agent', () => {
+  const { reads } = app.store.track(() => app.agentState.studioAgent.getState());
+  app.state.setPlayheadPosition(12.5);
+  assert.equal(app.store.readsChanged(reads), false);
+});
+
+test('typing in one scene compares only that scene again', () => {
+  const script = (last: string) => ['INT. HOUSE - DAY', '', 'Ana opens the door.', '', 'EXT. PIER - NIGHT', '', last].join('\n');
+  app.session.resetShotPrompts([1, 2].map((number) => ({ shot: number, sceneNumber: number, prompt: 'p', scriptPassages: [{ kind: 'action', text: 'Something that is gone' }] })) as never);
+  app.session.setStoryBible((bible: object) => ({ ...bible, script: script('A gull.') }) as never);
+  const before = app.sync.getSyncByScene();
+  assert.deepEqual([...before.keys()], [1, 2]);
+  app.session.setStoryBible((bible: object) => ({ ...bible, script: script('A gull lands.') }) as never);
+  const after = app.sync.getSyncByScene();
+  assert.equal(after.get(1), before.get(1));
+  assert.notEqual(after.get(2), before.get(2));
+});
+
+test('work that ends after another project was opened says nothing there', async () => {
+  const { hub, setIsLoading } = app.hub;
+  await agent.project_open({ folderPath: '/p/one' });
+  const { setError, handleError, pushUiStatus, setIsLoading: loadingOfOne } = app.status.messagesOfProject();
+  setError('Of one');
+  assert.equal(hub.now().error, 'Of one');
+  await agent.project_open({ folderPath: '/p/two' });
+  setIsLoading('Writing two');
+  setError('late');
+  handleError(new Error('late'));
+  pushUiStatus('late');
+  loadingOfOne(false);
+  assert.deepEqual([hub.now().error, hub.now().isLoading, app.status.lastErrorRef.current], [null, 'Writing two', null]);
+});

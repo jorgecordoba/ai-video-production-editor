@@ -61,7 +61,7 @@ Good for AI filmmakers, directors, and product-minded contributors.
 
 Start here:
 
-- `src/workspaces/ProjectHubWorkspace.tsx`
+- `src/hub/`
 - `src/services/studioAgentTaskService.ts`
 - `src/services/studioAutomationService.ts`
 - `src/components/StudioAgentStrip.tsx`
@@ -147,3 +147,19 @@ A strong first PR usually:
 - names the checks that passed.
 
 If the change touches a provider API, link the provider documentation used.
+
+## Where The App's State Lives
+
+Since #112 the state, the project and the agents' tools work without any page on the screen:
+
+| Folder | What it has |
+|---|---|
+| `src/state/` | The store: `createStore`, `derived` (a value worked out from stores) and `observer` (a component that renders again only when something it read changed). |
+| `src/project/session.ts` | The open project: story, references, shots, library and timeline, with their undo. |
+| `src/project/lifecycle/` | Opening, saving, autosave, cloud copies and what happens when another project replaces the open one. |
+| `src/app/` | The rest of the window: navigation, settings, the agents' tools (`agentTools.ts`) and the paid-work record. |
+| `src/hub/` | Project Hub: one file per job (`shotImage.ts`, `filmShot.ts`, `outfits.ts`…) and its pages in `pages/`. |
+
+- **Reading state:** `store.get()` in a render or at the start of an action, `store.now()` for the value of this moment after waiting for something.
+- **Work that waits** (`await`) starts with `rememberStart()`. What it calls after the wait goes inside `asStarted(...)`, so it uses the settings and the project it started with, not those of a project opened meanwhile.
+- **Tests without a page:** `tests/support/headless-app.mjs` runs the real modules over projects kept in memory. See `src/app/headlessApp.test.ts`.

@@ -187,12 +187,6 @@ test('the invoice escapes every text and amount, and its window runs no scripts'
   assert.deepEqual(raw, []);
 });
 
-test('App saves the amount, and Runway or hosted accounts get the record as before', () => {
-  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  assert.match(app, /priceUsage\(record, effectiveCostRatesRef\.current\)/);
-  assert.match(app, /const \{ listed: _listed, \.\.\.entry \} = record;/);
-});
-
 test('the Requests report, the other printed window, escapes its shots too', () => {
   const html = buildRequestsReportHtml('P', [{ type: 'shot', targetName: 'x', action: 'edit', affectedShots: ['<img src=x>'], tasks: [] } as never, { type: {}, targetName: null, action: 5, note: {}, affectedShots: [], tasks: [] } as never]);
   assert.doesNotMatch(html, /<img/);

@@ -5,7 +5,7 @@ import type {
   StudioAgentTask,
   StudioAgentTaskStep,
 } from '../types';
-import type { StudioAgentRuntimeState } from '../hooks/useStudioAgentRuntime';
+import type { StudioAgentRuntimeState } from '../app/studioAgentRuntime.ts';
 
 type StudioAgentStripProps = {
   state: StudioAgentRuntimeState;

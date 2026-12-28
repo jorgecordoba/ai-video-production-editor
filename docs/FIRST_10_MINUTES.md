@@ -115,7 +115,7 @@ Suggested first test:
 Start with the [Capability Map](CAPABILITY_MAP.md). It links public product
 capabilities to code areas, including:
 
-- `src/workspaces/ProjectHubWorkspace.tsx`
+- `src/hub/`
 - `src/services/studioAgentTaskService.ts`
 - `src/services/studioAutomationService.ts`
 - `src/services/geminiEmbeddingService.ts`

@@ -30,7 +30,8 @@ const trapTab = (event: React.KeyboardEvent<HTMLDivElement>) => {
   else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
 };
 
-/** For half a second after the window opens, Enter and Space do nothing: they were meant for what was there before. */
+/** For half a second after the window opens, Enter and Space do nothing: they were meant for what was there before.
+ * Also when they are let go: that is when Space presses a button. */
 const useKeyShield = () => {
   const openedAt = useRef(performance.now());
   return (event: React.KeyboardEvent) => {
@@ -40,7 +41,7 @@ const useKeyShield = () => {
 
 const ShellFrame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, children }) => {
   const shield = useKeyShield();
-  return <div role="dialog" aria-modal="true" aria-label={title} onKeyDownCapture={shield} onKeyDown={trapTab} className="flex max-h-[90vh] w-[min(92vw,860px)] flex-col rounded-lg border border-gray-700 bg-gray-900 shadow-2xl">{children}</div>;
+  return <div role="dialog" aria-modal="true" aria-label={title} onKeyDownCapture={shield} onKeyUpCapture={shield} onKeyDown={trapTab} className="flex max-h-[90vh] w-[min(92vw,860px)] flex-col rounded-lg border border-gray-700 bg-gray-900 shadow-2xl">{children}</div>;
 };
 
 const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode; footer: React.ReactNode }> = ({ title, testId, children, footer }) => createPortal(
@@ -58,7 +59,9 @@ const Shell: React.FC<{ title: string; testId: string; children: React.ReactNode
 export const FilmingReviewPanel: React.FC<{
   request: FilmingReviewRequest;
   onDecide: (decision: FilmingReviewDecision) => void;
-}> = ({ request, onDecide }) => {
+  /** Enter must not pay. */
+  focusCancel?: boolean;
+}> = ({ request, onDecide, focusCancel }) => {
   const [excluded, setExcluded] = useState<string[]>(() => [...(request.initiallyExcluded || [])]);
   // The text as the app would send it with the current ticks; the user's own text once they type.
   const baseline = useMemo(() => (request.promptFor ? request.promptFor(excluded) : request.prompt), [request, excluded]);
@@ -74,7 +77,7 @@ export const FilmingReviewPanel: React.FC<{
   const problem = !empty && request.problemFor ? request.problemFor(excluded, prompt) : null;
   const warning = request.warningFor?.(prompt) || null;
   // With a warning, Enter must not pay: Cancel has the focus.
-  useEffect(() => { (warning || request.focusCancel ? cancelButton : filmButton).current?.focus(); }, []);
+  useEffect(() => { (warning || request.focusCancel || focusCancel ? cancelButton : filmButton).current?.focus(); }, []);
   const cost = request.costFor ? request.costFor(excluded) : request.costPerTake;
   const frames = request.images.filter((image) => image.kind !== 'reference');
   const refs = request.images.filter((image) => image.kind === 'reference');
@@ -213,7 +216,9 @@ export const FilmingBatchReviewPanel: React.FC<{
   onDecide: (approved: boolean) => void;
   /** 'image': "Generate all" for storyboard images (#33). */
   variant?: 'video' | 'image';
-}> = ({ summary, onDecide, variant }) => {
+  focusCancel?: boolean;
+}> = ({ summary, onDecide, variant, focusCancel }) => {
+  const onCancel = Boolean(summary.warnings?.length || summary.focusCancel || focusCancel);
   useEscape(() => onDecide(false));
   const isImage = variant === 'image';
   return (
@@ -222,8 +227,8 @@ export const FilmingBatchReviewPanel: React.FC<{
       testId={isImage ? 'image-batch-review' : 'filming-batch-review'}
       footer={(
         <>
-          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={Boolean(summary.warnings?.length || summary.focusCancel)}>Cancel</button>
-          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!summary.warnings?.length && !summary.focusCancel}>{isImage ? 'Generate all' : 'Film all'}</button>
+          <button type="button" className="app-button app-secondary" data-testid="filming-batch-review.cancel" onClick={() => onDecide(false)} autoFocus={onCancel}>Cancel</button>
+          <button type="button" className="app-button app-primary" data-testid="filming-batch-review.film" onClick={() => onDecide(true)} autoFocus={!onCancel}>{isImage ? 'Generate all' : 'Film all'}</button>
         </>
       )}
     >

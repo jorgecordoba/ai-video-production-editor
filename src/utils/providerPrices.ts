@@ -60,8 +60,8 @@ export const BUILT_IN_PRICES = {
 export type PriceKey = keyof typeof BUILT_IN_PRICES;
 
 /**
- * Prices for the app's cost rates (App.tsx), by rate id: dollars per second of video, per image or
- * per request. The rates in App.tsx stay as they are, because a saved rate that still has that
+ * Prices for the app's cost rates (src/app/costRates.ts), by rate id: dollars per second of video, per image or
+ * per request. The rates in src/app/costRates.ts stay as they are, because a saved rate that still has that
  * value is one the user never changed (withProviderPrices).
  */
 export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {

@@ -3,7 +3,7 @@
  * Project Hub (Concept, Storyboard, outfits, angles) and the Image workspace. The `provider` label
  * on an option is display text only: "Seedream 5.0 Pro (FAL)" may run on BytePlus, "Nano Banana 2"
  * on Replicate when Google models run through Replicate. This follows the real dispatch:
- * ProjectHubWorkspace.generateReferenceImage / renderStoryboardAttempt / renderWithEditModel and
+ * Project Hub's (src/hub) generateReferenceImage / renderStoryboardAttempt / renderWithEditModel and
  * ImageGenerationWorkspace's generate switch, and the services they call.
  */
 import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';

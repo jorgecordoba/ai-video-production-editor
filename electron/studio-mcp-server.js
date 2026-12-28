@@ -271,7 +271,7 @@ const openWorkspace = async (workspace, settleMs) => {
   await delay(settleMs);
 };
 
-/** What is on screen can be a file outside the project, or a folder nobody opened: the page asks about it (App.tsx) right before it is read (#80). */
+/** What is on screen can be a file outside the project, or a folder nobody opened: the page asks about it (src/app/agentTools.ts) right before it is read (#80). */
 const allowWhatIsShown = async () => { await waitForTools(); await callTool('studio_screenshot', {}, 'mcp'); };
 
 /** One capture of the window or a rectangle of it (CSS px). */

@@ -49,3 +49,20 @@ React components that run again for one key (always the same number):
 - **What is counted:** from the click or the key to the first frame painted with the new content. 16 ms is one frame of a 60 Hz screen: above it, typing lags behind the fingers.
 - **Budgets** are in `tests/e2e/perf.mjs`; `npm run test:perf -- --check` fails above them. They are checked at the end of Epic 4 (#112, #114) and before Electron is removed (#123), on this same computer: another one gives other numbers. With three runs, the 95 % of a phase is its slowest run, so a single value a little above is not a regression.
 - The images of the project are tiny, so decoding large pictures is not part of these numbers.
+
+### After #112 (2026-12-28)
+
+`App.tsx` and `ProjectHubWorkspace.tsx` read stores. The numbers of components below are always the same; the times are medians of runs made one after the other on this computer, before (#111) and after.
+
+| What | Before | After |
+|---|---:|---:|
+| Components for a key in Script, logline | 92 | 49 |
+| Components for a key in Script, the script itself | 155 | 98 |
+| Components for a key in Filming, video prompt | 1,048 | 52 |
+| A key in Script, logline (ms) | 22.3 | 18 |
+| A key in Script, the script itself (ms) | 33.7 | 25.8 |
+| A key in Filming, video prompt (ms) | 65.1 | 42 |
+| Script → Storyboard (ms) | 607 | 552 |
+| Storyboard → Filming (ms) | 227 | 210 |
+
+This computer was slower that day than for the table above, so only the two columns can be compared. The budgets are for #114, which splits the phases and gives the fields their own drafts.

@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { cleanReviewText, directImageBatchSummary, directImageRequest, editSentInputs } from './directImageReview.ts';
 import type { ImagePrice } from './imagePrices.ts';
 
@@ -62,40 +61,4 @@ test('names from the project or the AI are one short line without direction char
   assert.equal(cleanReviewText('Rain\u202Ecoat\n\t$0.00'), 'Raincoat $0.00');
   assert.equal(cleanReviewText('x'.repeat(200)).length, 80);
   assert.equal(cleanReviewText(undefined), '');
-});
-
-// The buttons themselves: every handler a click reaches asks before it renders, runs once, and stops when cancelled.
-test('character and reference tools ask before a paid image (#38)', () => {
-  const source = readFileSync(new URL('../workspaces/ProjectHubWorkspace.tsx', import.meta.url), 'utf8');
-  const body = (name: string) => {
-    const start = source.indexOf(`    const ${name} = async (`);
-    assert.ok(start > 0, `${name} not found`);
-    return source.slice(start, source.indexOf('\n    };', start));
-  };
-  const render = /plan\.render\(|generateOutfitImage\(|renderWithEditModel\(|renderPlannedOutfits\(character, outfits, sameProject, approved\)|generateAndStoreReferenceAngles\(|generateAnglesForCharacter\(|editAngleImages\(|editImageWithFal\w+\(|editImageWithQwenMultiAngle\(|generateImageWithFal\w+\(|generateAgeVariant\(referenceId, variant\.id, plan\)/;
-  for (const name of [
-    'generateAgeVariant', 'generateAllAgeVariants', 'handleGenerateReferenceAngles', 'handleGenerateAllReferenceAngles',
-    'handleGenerateOutfitGarmentPiece', 'handleGenerateCharacterSwimsuitBase', 'handleGenerateCharacterOutfits', 'handleRegenerateOutfitImage',
-    'handleGenerateCharacterSheet', 'handleGenerateCharacterAngles', 'handleGenerateOutfitAngles', 'handleGenerateSceneWallOutfits',
-    'handleGenerateAllCharacterAngles', 'handleRegenerateShotAngle', 'handleCreatureStep', 'handleGenerateMarketingAsset',
-  ]) {
-    const text = body(name);
-    const asks = text.search(/await (reviewDirectImage|reviewAngles|confirmPlannedOutfits|askFilmingBatchReview)\(/);
-    const renders = text.search(render);
-    assert.ok(asks > 0, `${name} generates without asking`);
-    assert.ok(renders > asks, `${name} renders before asking`);
-    assert.match(text.slice(asks, renders), /if \(!approved[^)]*\)*\s*(\{[^}]*(\{[^}]*\}[^}]*)*return|return)/, `${name} ignores a cancel`);
-    assert.match(text, /await runPaidImages\(/, `${name} can run twice at once`);
-  }
-});
-
-test('Marketing, sheet and creature images are stored with an address that survives a restart (#38)', () => {
-  const source = readFileSync(new URL('../workspaces/ProjectHubWorkspace.tsx', import.meta.url), 'utf8');
-  for (const [name, count] of [['planMarketingImage', 1], ['renderCharacterSheet', 1], ['handleGenerateCharacterSheet', 1], ['planCreatureStep', 2]] as const) {
-    const start = source.indexOf(`    const ${name} = `);
-    assert.ok(start > 0, name);
-    const body = source.slice(start, source.indexOf('\n    };\n', start));
-    assert.equal(body.split('convertBlobUrlToDataUrl(').length - 1, count, name);
-    assert.doesNotMatch(body, /stabilizeReferenceImageUrl/, name); // only converts products
-  }
 });

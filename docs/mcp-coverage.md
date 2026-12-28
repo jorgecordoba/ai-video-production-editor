@@ -13,7 +13,7 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 
 ## So funktioniert es
 
-- Jede Seite hat ein Modul `src/mcp/modules/<bereich>Tools.ts` mit Test. App.tsx lädt alle Module per `import.meta.glob` und veröffentlicht sie zusammen mit den alten Tools.
+- Jede Seite hat ein Modul `src/mcp/modules/<bereich>Tools.ts` mit Test. src/app/agentTools.ts lädt alle Module per `import.meta.glob` und veröffentlicht sie zusammen mit den alten Tools.
 - **Projektdaten** wie Review lesen und schreiben die Tools direkt über `ctx.getState().extras` und `ctx.actions.setExtra`. Die Schlüssel stehen in `src/mcp/projectExtras.ts`. Dafür muss die Seite nicht offen sein.
 - **Seitenzustand** wie Generierungs-Einstellungen, Referenzlisten oder Jobs: Die Seite meldet ihn per `useLivePage(ns, spec)` (`src/mcp/livePage.ts`) als Live-Commands `<ns>.get/.set/.action`. `createLivePageModule` (`src/mcp/livePageTools.ts`) macht daraus die Tools `<präfix>get_state`, `<präfix>set` und ein Tool je Button. Die Tools öffnen die Seite bei Bedarf und rufen denselben Handler wie der Button.
 - **Gemeinsame Logik statt Kopie:** Für Review und Requests rufen Seite und Tool jetzt dieselbe Funktion auf: `services/reviewLogic.ts`.

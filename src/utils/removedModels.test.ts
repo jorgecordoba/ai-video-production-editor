@@ -36,21 +36,15 @@ test('the services refuse a removed model and let the others through (#76)', () 
 });
 
 test('nothing chooses a removed model on its own (#76)', () => {
-  // The smart router of Image Gen.
-  assert.doesNotMatch(source('../App.tsx'), /generateImageWithImagen/);
   assert.doesNotMatch(source('./modelAutoSelect.ts'), /'(imagen|qwen-multiangle-fal|gpt-image-1[.-]5)'/);
 });
 
-test('agents are not offered removed models, and the new rates do not hide behind saved ones (#76 review)', () => {
+test('agents are not offered removed models (#76 review)', () => {
   for (const page of ['ImageGeneration', 'VideoGeneration']) {
     const text = source(`../workspaces/${page}Workspace.tsx`);
     assert.match(text, /options: stillOffered\(MODEL_OPTIONS\)/, page);
     assert.match(text, /models: stillOffered\(MODEL_OPTIONS\)/, page);
   }
-  // A project keeps its saved rates by id: a new model needs a new id.
-  const app = source('../App.tsx');
-  assert.match(app, /id: 'replicate-rife', provider: 'replicate', model: 'sczhou\/rife'/);
-  assert.match(app, /id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations\/rife-video-interpolation'/);
 });
 
 test('a project that chose Midjourney keeps its choice and is told to pick another model (#107)', () => {

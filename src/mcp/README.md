@@ -1,7 +1,7 @@
 # MCP tool modules ("ai-video-studio")
 
 Every new feature is reachable from the local MCP server. A feature adds one
-module file; App.tsx publishes all modules automatically.
+module file; src/app/agentTools.ts publishes all modules automatically.
 
 ```
 src/mcp/

@@ -6,7 +6,7 @@ import { withVideoVersion } from './shotTakes.ts';
  * Runway tasks are billed once started, but the app only learns their result by asking.
  * Each task is recorded on its shot as soon as Runway accepts it and removed once its result
  * is on the shot (or the task definitely ended), so a task the app stopped waiting for can be
- * collected later. Pure helpers; ProjectHubWorkspace wires them to the shot state.
+ * collected later. Pure helpers; src/hub/runwayTasks.ts wires them to the shot state.
  */
 
 export const addRunwayPendingTask = (shots: ShotPrompt[], shotNumber: number, task: RunwayPendingTask): ShotPrompt[] =>

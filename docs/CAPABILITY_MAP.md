@@ -13,11 +13,11 @@ first, then come back here when you want code pointers.
 
 | Capability | What it does | Main code areas |
 | --- | --- | --- |
-| Project Hub | Central script-to-filming workspace for story, references, Director, storyboard, filming, review, and marketing phases. | `src/workspaces/ProjectHubWorkspace.tsx` |
+| Project Hub | Central script-to-filming workspace for story, references, Director, storyboard, filming, review, and marketing phases. | `src/hub/` |
 | Studio Agent tasks | Builds resumable multi-step production runs such as script, concepts, Director pass, storyboard images, and storyboard videos. | `src/services/studioAgentTaskService.ts`, `src/components/StudioAgentStrip.tsx`, `src/hooks/useStudioAgentRuntime.ts` |
-| Director pass | Converts script or scene material into a Director treatment and shot plan. | `src/services/geminiService.ts`, `src/workspaces/ProjectHubWorkspace.tsx`, `src/workspaces/ImageGenerationWorkspace.tsx` |
-| Scene Wall | Organizes larger scripts into scene-level planning blocks. | `src/workspaces/SceneWallWorkspace.tsx`, `src/workspaces/ProjectHubWorkspace.tsx` |
-| Storyboard and filming | Generates storyboard images and video shots from approved project context. | `src/workspaces/ProjectHubWorkspace.tsx`, `src/services/studioAutomationService.ts` |
+| Director pass | Converts script or scene material into a Director treatment and shot plan. | `src/services/geminiService.ts`, `src/hub/`, `src/workspaces/ImageGenerationWorkspace.tsx` |
+| Scene Wall | Organizes larger scripts into scene-level planning blocks. | `src/workspaces/SceneWallWorkspace.tsx`, `src/hub/` |
+| Storyboard and filming | Generates storyboard images and video shots from approved project context. | `src/hub/`, `src/services/studioAutomationService.ts` |
 | Review and requests | Converts review feedback into actionable shot tasks and director requests. | `src/workspaces/ReviewWorkspace.tsx`, `src/workspaces/RequestsWorkspace.tsx` |
 
 ## Continuity and Production Memory
@@ -66,7 +66,7 @@ first, then come back here when you want code pointers.
 | If you want to help with... | Start here |
 | --- | --- |
 | A provider/model adapter | `src/services`, then open or create a `provider-api` issue. |
-| The script-to-filming flow | `src/workspaces/ProjectHubWorkspace.tsx` and `src/services/studioAgentTaskService.ts`. |
+| The script-to-filming flow | `src/hub/` and `src/services/studioAgentTaskService.ts`. |
 | Continuity and review | `src/services/geminiEmbeddingService.ts`, `src/workspaces/ReviewWorkspace.tsx`. |
 | Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `electron/film-export.js`. |
 | Docs and onboarding | `README.md`, `docs/ui-production-workflow-guide.md`, `examples/demo-project`. |

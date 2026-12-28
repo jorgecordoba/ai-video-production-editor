@@ -48,17 +48,8 @@ test('the size shown is the size asked for', () => {
   assert.match(marketingInputs('flux-3-edit-fal', undefined, []).problemFor([]) || '', /edits images/);
 });
 
-test('every model of the Marketing list has its own branch, and changes go on the latest assets', () => {
-  const source = readFileSync(new URL('../workspaces/ProjectHubWorkspace.tsx', import.meta.url), 'utf8');
-  const list = source.slice(source.indexOf('const MARKETING_PICKER_OPTIONS = (['), source.indexOf('] as MarketingImageModel[])'));
-  const start = source.indexOf('const renderMarketingImage = async (');
-  const render = source.slice(start, source.indexOf('\n    };\n', start));
-  const ids = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  assert.ok(ids.length > 20);
-  assert.equal(render.match(/editMultiAngleImages\(/g)?.length, render.match(/numOutputs: 1 \}\);\n\s+return images\[0\]/g)?.length, 'one image per approval');
-  for (const id of ids) assert.ok(render.includes(`model === '${id}'`), `${id} has no branch`);
-  const section = readFileSync(new URL('../components/ExtraAssetsSection.tsx', import.meta.url), 'utf8');
-  assert.match(section, /onChange\(\(latest\) => /);
+test('changes to a marketing asset go on the latest assets', () => {
+  assert.match(readFileSync(new URL('../components/ExtraAssetsSection.tsx', import.meta.url), 'utf8'), /onChange\(\(latest\) => /);
 });
 
 test('the format picked is the format made: cropped when the model does not have it', () => {

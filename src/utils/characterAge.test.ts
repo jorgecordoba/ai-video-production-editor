@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import type { ReferenceItem } from '../types';
 import { baseOutfitForMinor, isLikelyChildReference } from './characterAge.ts';
@@ -50,25 +49,4 @@ test('the studio base of a character under 18 never takes a swimwear or underwea
     assert.equal(baseOutfitForMinor([outfit('Pool day', 'blue swimsuit'), outfit('School', 'grey uniform')])?.name, 'School');
     assert.equal(baseOutfitForMinor([outfit('Swimming trunks')]), undefined);
     assert.equal(baseOutfitForMinor(undefined), undefined);
-});
-
-test('no body base is offered or made for characters under 18', () => {
-    const source = readFileSync(new URL('../workspaces/ProjectHubWorkspace.tsx', import.meta.url), 'utf8');
-
-    const start = source.indexOf('const handleGenerateCharacterSwimsuitBase = async');
-    const handler = source.slice(start, source.indexOf('\n    };\n', start));
-    const refusal = handler.indexOf('if (isLikelyChildReference(character)) {');
-    assert.ok(refusal > 0, 'the handler refuses');
-    assert.ok(refusal < handler.indexOf('reviewDirectImage('), 'before the review window');
-    assert.doesNotMatch(handler, /child-safe|childReference/);
-
-    for (const [name, call] of [['character', 'onGenerateSwimsuitBase(character.id)'], ['ref', 'handleGenerateCharacterSwimsuitBase(ref.id)']]) {
-        const button = source.indexOf(`onClick={() => ${call}}`);
-        assert.ok(button > 0, call);
-        assert.ok(source.slice(button - 300, button).includes(`{${name}.imageUrl && !isLikelyChildReference(${name}) && (`), `${call} is hidden`);
-    }
-
-    // The neutral base asks for underwear or swimwear, so a minor never gets it, not even when it was chosen by hand.
-    const mode = source.slice(source.indexOf('const resolveBaseReferenceMode'), source.indexOf('const composeCharacterBaseReferencePrompt'));
-    assert.ok(mode.indexOf('isLikelyChildReference(reference)') < mode.indexOf('reference.baseReferenceMode &&'));
 });

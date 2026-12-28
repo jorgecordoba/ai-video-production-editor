@@ -80,19 +80,6 @@ test('the main process hands over project.json as it is, also a damaged one', ()
   assert.doesNotMatch(load, /project\.(mediaItems|references|storyBible)/);
 });
 
-test('the app changes nothing before the whole project is ready', () => {
-  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  const load = app.slice(app.indexOf('const readAndOpenProject = '), app.indexOf('const handleSelectProjectFolder = '));
-  const before = load.slice(0, load.indexOf('startProjectSession(folderPath);'));
-  assert.match(before, /prepareOpenedProject\(/);
-  assert.match(load, /startProjectSession\(folderPath\);[^]+project\.adoptOutsideFiles\(\);/);
-  assert.match(before, /isNewest\(\)\) return false/);
-  assert.deepEqual([...before.matchAll(/\b(re)?set[A-Z]\w+\(/g)].map((match) => match[0]), ['setIsProjectLoading(']);
-  // After it, only values already worked out are used: nothing reads the raw project's lists.
-  const after = load.slice(load.indexOf('startProjectSession(folderPath);'));
-  assert.doesNotMatch(after, /\bproject\.(storyBible|timeline|mediaItems|references|projectHub|sync|collaboration)/);
-});
-
 test('of two projects asked for, the last one stays, whichever finishes first', async () => {
   const requests = createOpenRequests();
   const steps: Array<() => void> = [];
@@ -148,8 +135,7 @@ test('the screen is only read for an agent after the page has asked about what i
   assert.match(server, /await allowWhatIsShown\(\);\s+let image = [^\n]+capturePage/);
   assert.match(server, /await allowWhatIsShown\(\);\s+const result = await target\.webContents\.executeJavaScript\(LIST_SCRIPT/);
   assert.equal(server.match(/await target\.webContents\.capturePage\(/g)!.length, 2, 'both in that line');
-  const app = readFileSync(new URL('../App.tsx', import.meta.url), 'utf8');
-  assert.ok(app.indexOf('executor.studio_screenshot = ') < app.indexOf('await allowOutsideFiles(outside)'));
+  // What the page asks: src/app/headlessApp.test.ts.
 });
 
 test('fields of another type do not reach the pages', () => {

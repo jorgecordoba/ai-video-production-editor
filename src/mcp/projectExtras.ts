@@ -2,7 +2,7 @@
  * Project fields that MCP tool modules read from `ctx.getState().extras` and
  * write with `ctx.actions.setExtra(key, value)`.
  *
- * App.tsx maps every key below to its React state (see the "MCP tool modules"
+ * src/app/agentTools.ts maps every key below to its React state (see the "MCP tool modules"
  * block there): reads come from the latest state, `setExtra` calls the
  * matching setter. Handlers read once, compute the next value and write once.
  */
@@ -31,7 +31,7 @@ export type ProjectExtras = {
 
 export type ProjectExtraKey = keyof ProjectExtras;
 
-/** Keys App.tsx must route to a React setter when `setExtra` is called. */
+/** Keys src/app/agentTools.ts must route to a React setter when `setExtra` is called. */
 export const WRITABLE_PROJECT_EXTRAS: ProjectExtraKey[] = [
   'storyBible',
   'shotPrompts',
