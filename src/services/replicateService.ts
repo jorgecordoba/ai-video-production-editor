@@ -57,7 +57,6 @@ const MODELS = {
     LTX_AUDIO_TO_VIDEO: "lightricks/audio-to-video", // Lightricks Audio-to-Video
     P_VIDEO: "prunaai/p-video", // P-Video
     GPT_IMAGE_1_5: "openai/gpt-image-1.5", // OpenAI GPT Image 1.5
-    LYRIA_2: "google/lyria-2", // Google Lyria 2
     RUNWAY_GEN4_TURBO: "runwayml/gen4-image-turbo", // Runway Gen-4 Image Turbo
     // Not an official model of Replicate: it runs only with its version. It replaces sczhou/rife (#76).
     RIFE: "pollinations/rife-video-interpolation:e4df805c481234a312c9e28f862ea0fb70bc01c9deb0e1fcd2965a2e5d866d52", // RIFE frame interpolation
@@ -2111,7 +2110,7 @@ export const generateVideoWithPVideo = async (
 };
 
 export const FAST_FLUX_TRAINER_MODEL = 'replicate/fast-flux-trainer';
-const FAST_FLUX_TRAINER_VERSION = '8b10720c9270af0fce9f3afef0f04077bd7865f2f86608f0f6a0b17f97c8f83f';
+const FAST_FLUX_TRAINER_VERSION = '080f17375c73ef43e1009da9d560ab5f935176c61a0c7a88866c8b8387057675';
 
 export type ReplicateLoraTraining = {
     id: string;

@@ -38,6 +38,7 @@
     "electron:dev": "node scripts/build-main.js && concurrently \"npm run dev\" \"wait-on tcp:5173 && electron .\"",
     "electron:build": "npm run build && electron-builder",
     "test": "node scripts/run-tests.mjs",
+    "schemas:check": "node --no-warnings scripts/update-provider-schemas.mjs --check && node --no-warnings scripts/update-runway-spec.mjs --check",
     "test:e2e": "node tests/e2e/smoke.mjs && node --no-warnings tests/e2e/edit.mjs && node --no-warnings tests/e2e/parity.mjs && node tests/e2e/mock.mjs && node tests/e2e/drafts.mjs",
     "test:e2e:browser": "node --no-warnings tests/e2e/server.mjs && E2E_BROWSER=1 node tests/e2e/smoke.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/edit.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/parity.mjs",
     "test:handoff": "node --no-warnings tests/handoff/run.mjs",
