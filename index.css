@@ -5191,9 +5191,9 @@ body[data-theme="light"] .project-hub :is(.text-amber-100, .text-amber-200, [cla
 body[data-theme="light"] .shot-tile__thumb { box-shadow: inset 0 0 0 1px rgb(15 23 42 / 0.08), 0 1px 2px rgb(15 23 42 / 0.12); }
 .shot-tile__thumb img, .shot-tile__thumb video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .shot-tile__placeholder { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: rgb(255 255 255 / 0.35); background: linear-gradient(160deg, rgb(var(--app-muted-rgb) / 0.25), rgb(var(--app-muted-rgb) / 0.08)); }
-.shot-tile__label { position: absolute; top: 0.3rem; left: 0.3rem; padding: 0.1rem 0.4rem; border-radius: 999px; background: rgb(0 0 0 / 0.6); color: #fff; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: var(--fs-2xs); font-weight: 600; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.shot-tile__label { position: absolute; top: 0.3rem; left: 0.3rem; padding: 0.1rem 0.4rem; border-radius: 999px; background: rgb(0 0 0 / 0.68); color: #fff; font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: var(--fs-2xs); font-weight: 600; }
 .shot-tile__status { position: absolute; right: 0.3rem; bottom: 0.3rem; display: flex; gap: 0.2rem; }
-.shot-tile__status .pk-chip { height: 1.15rem; padding: 0 0.4rem; background: rgb(0 0 0 / 0.6); color: #fff; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.shot-tile__status .pk-chip { height: 1.15rem; padding: 0 0.4rem; background: rgb(0 0 0 / 0.68); color: #fff; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .shot-tile__status .pk-chip--ok { background: rgb(87 184 148 / 0.85); }
 .shot-tile__status .pk-chip--warn { background: rgb(var(--app-warm-rgb) / 0.85); color: #1a1a1a; }
 .shot-tile__status .pk-chip--accent { background: var(--app-accent); }
@@ -5206,6 +5206,8 @@ body[data-theme="light"] .shot-tile__thumb { box-shadow: inset 0 0 0 1px rgb(15 
 .shot-tile:focus-visible { outline: none; }
 .shot-tile:focus-visible .shot-tile__thumb { box-shadow: 0 0 0 2px var(--app-accent), 0 0 0 5px var(--app-glow); }
 
+/* A project has hundreds of shots: those out of view are neither laid out nor painted (#114). Not the ones with a ring or a shadow, which it would cut. */
+.shot-tile:not(.shot-tile--active, .shot-tile--selected, :hover, :focus-visible) { content-visibility: auto; contain-intrinsic-size: auto 10.5rem auto 9rem; }
 /* Portrait formats: narrower tile columns, height-capped letterboxed frames so the controls stay reachable */
 .shot-page__grid--portrait { grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); }
 .shot-page__inspector .shot-frame--portrait { aspect-ratio: auto !important; height: 24rem; }

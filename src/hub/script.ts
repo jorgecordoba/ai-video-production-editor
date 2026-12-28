@@ -1,3 +1,4 @@
+import { whenScriptEditorShows } from './scriptEditor.ts';
 import type { ScriptDoctorImprovement, ScriptLength, ScriptQualityReport } from '../types';
 import {
     analyzeScriptQuality,
@@ -25,7 +26,6 @@ import {
     setEditInstruction,
     setIsApplyingScriptDoctor,
     setIsDirectorAudioTranscribing,
-    setIsLoading,
     setPlotSuggestions,
     setScriptDoctorPreview,
     setScriptDoctorStatus,
@@ -36,12 +36,11 @@ import {
     setStyleSuggestions,
 } from './state.ts';
 import { updateBible } from './storyBible.ts';
-import { handleError, messagesOfProject, setError } from './status.ts';
+import { messagesOfProject } from './status.ts';
 import { getScriptWriter } from './scriptWriter.ts';
 import { projectStore } from '../project/session.ts';
 import { getSessionWriters, keepToProject } from '../project/lifecycle/sessionWriters.ts';
 import { app } from '../app/appState.ts';
-import { scriptTextAreaRef } from './inputs.ts';
 import { derived, rememberStart } from '../state/store.ts';
 import { getDirectorPersonaMeta, getStylePrompt } from './personas.ts';
 import { runScriptBreakdown } from './scriptBreakdown.ts';
@@ -280,11 +279,7 @@ export const resolveAudioMimeType = (file: File) => {
     return 'audio/mpeg';
 };
 
-export const focusScriptEditorSoon = () => {
-    window.setTimeout(() => {
-        scriptTextAreaRef.current?.focus();
-    }, 0);
-};
+export const focusScriptEditorSoon = () => whenScriptEditorShows((area) => area.focus());
 
 export const applyDirectorTranscriptToScript = (mode: 'replace' | 'append') => {
     const { directorAudioTranscript, directorAudioSourceName } = hub.get();

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
  * A CSS grid that is never taller than `rows` rows of its own items; the rest scrolls inside it.
@@ -16,7 +16,8 @@ const RowLimitedGrid: React.FC<{
   const ref = useRef<HTMLDivElement | null>(null);
   const itemCount = React.Children.count(children);
 
-  useEffect(() => {
+  // Before the first paint: at full height every picture would be near the screen and be read from the disk.
+  useLayoutEffect(() => {
     const grid = ref.current;
     if (!grid) return;
     // Only the first tile is observed: writing maxHeight on the grid while observing the grid

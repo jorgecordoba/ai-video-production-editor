@@ -8,7 +8,7 @@ import type { FilmingVideoModel } from './models.ts';
 import { shotAlreadyFilmingMessage } from '../utils/projectLocks';
 import { hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight } from '../utils/runwayPendingTasks';
 import { liveVideoHostEnv } from '../services/modelAvailability';
-import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, resolveVideoModelHost } from '../utils/videoModelHosts';
+import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool } from '../utils/videoModelHosts';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
 import {
     attachedAudioNames,
@@ -80,6 +80,7 @@ import { claimShotFilming, isShotBeingFilmed } from './paidWork.ts';
 import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_MODELS_WITH_OWN_REQUEST, FILMING_VIDEO_MODEL_OPTIONS, FILMING_VIDEO_MODELS } from './models.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
+import { assertVideoModelRuns } from './filmShotChecks.ts';
 
 /**
  * Resolves true when the shot was filmed, false when nothing was started (no frame, the user
@@ -118,28 +119,14 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     // The shot's own model and settings from its Advanced window, else the toolbar's.
     const filming = resolveShotFilmingSettings(shot);
     const videoModel = filming.videoModel as FilmingVideoModel;
-    // Fail before any paid step (motion prompt, context suggestions) when the model cannot run.
-    {
-        const modelEnv = liveVideoHostEnv();
-        if (videoModel === 'auto') {
-            autoVideoModelPool(withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto' && id !== GEMINI_OMNI_FLASH_MODEL), getGoogleModelProvider()), modelEnv, AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[]);
-        } else {
-            // Seedance 2.5 Omni with video/audio references always runs on fal (BytePlus takes those only as
-            // hosted URLs); the references are known only later, so the fal route also passes here and
-            // the provider guard in the service refuses the host actually used if it is off.
-            const host = videoModel === 'seedance-2.5-omni-fal' && !resolveVideoModelHost(videoModel, modelEnv).available
-                ? resolveVideoModelHost(videoModel, { ...modelEnv, byteDanceOnBytePlus: () => false })
-                : resolveVideoModelHost(videoModel, modelEnv);
-            if (!host.available) throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel} cannot run: ${host.reason}. Nothing was sent.`);
-        }
-    }
+    assertVideoModelRuns(videoModel);
     const {
         durationSeconds: videoDurationSeconds,
         ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
         pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
         klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingUseReferenceVideoForO3,
     } = filming;
-    const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, referenceImageLimit, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
+    const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
     if (requiresShotAudio && !shot.voiceoverUrl) {
         throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || 'This model'} requires a voiceover audio track for shot ${shot.shot}.`);
     }

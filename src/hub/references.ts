@@ -64,7 +64,13 @@ export const updateReferenceItem = (referenceId: string, updates: Partial<Refere
     )));
 };
 
-export const patchReference = (id: string, updates: Partial<ReferenceItem> | ((ref: ReferenceItem) => Partial<ReferenceItem>)) =>
+/** The reference with what is being typed in it: what a button sends, as its page may have been drawn before. */
+export const currentReference = (ref: ReferenceItem): ReferenceItem => projectStore.now().references.find((item) => item.id === ref.id) ?? ref;
+
+/** What to change in a reference; a function when it depends on what is there now, such as a list with a text being typed. */
+export type ReferenceChange = Partial<ReferenceItem> | ((now: ReferenceItem) => Partial<ReferenceItem>);
+
+export const patchReference = (id: string, updates: ReferenceChange) =>
     {
     const setReferences = getSessionWriters().setReferences;
     return setReferences((prev) => prev.map((ref) => (ref.id === id ? { ...ref, ...(typeof updates === 'function' ? updates(ref) : updates) } : ref)));

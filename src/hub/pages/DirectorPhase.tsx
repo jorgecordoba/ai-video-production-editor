@@ -26,6 +26,7 @@ import {
 import { getDetectedScriptSceneCount, getDirectorSceneScope, getDirectorSceneSelectionEnabled, handleUseMissingShotSceneScope } from '../sceneScope.ts';
 import { directorAudioInputRef } from '../inputs.ts';
 import { applyDirectorTranscriptToScript, handleDirectorAudioUpload } from '../script.ts';
+import { DraftInput } from '../components/DraftField.tsx';
 import { observer } from '../../state/observer.ts';
 import { app } from '../../app/appState.ts';
 import { getDirectorPersonas } from '../personas.ts';
@@ -194,10 +195,10 @@ export const DirectorPhase = observer(function DirectorPhase() {
 
                         {directorSceneTargetMode === 'list' && (
                             <div className="flex flex-col gap-2">
-                                <input
+                                <DraftInput
                                     type="text"
                                     value={directorSceneListInput}
-                                    onChange={(e) => setDirectorSceneListInput(e.target.value)}
+                                    onCommit={(text) => setDirectorSceneListInput(text)}
                                     placeholder="1,2,7-10,33"
                                     className="w-full bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
                                 />
@@ -214,10 +215,10 @@ export const DirectorPhase = observer(function DirectorPhase() {
                         )}
                         {directorTreatment && (
                             <div className="flex flex-wrap items-center gap-2">
-                                <input
+                                <DraftInput
                                     type="text"
                                     value={directorSnapshotName}
-                                    onChange={(e) => setDirectorSnapshotName(e.target.value)}
+                                    onCommit={(text) => setDirectorSnapshotName(text)}
                                     placeholder="Snapshot name (optional)"
                                     className="flex-1 min-w-[220px] bg-gray-800 border border-gray-700 rounded px-3 py-2 text-xs text-white"
                                 />

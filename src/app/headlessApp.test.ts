@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -266,4 +266,36 @@ test('work that ends after another project was opened says nothing there', async
   pushUiStatus('late');
   loadingOfOne(false);
   assert.deepEqual([hub.now().error, hub.now().isLoading], [null, 'Writing two']);
+});
+
+test('a text being typed is in the save, in what an agent reads, and stays in its own project', async () => {
+  await project('/p/typing', 'A pier');
+  await project('/p/other', 'A street');
+  const type = (logline: string) => app.store.keepDraft({}, () => app.session.setStoryBible((prev: object) => ({ ...prev, logline })));
+  const saved = (folder: string) => (app.disk.get(folder).projectHub?.storyBible ?? app.disk.get(folder).storyBible).logline;
+  await agent.project_open({ folderPath: '/p/typing' });
+  type('A boat that never');
+  await app.save.handleSaveProject();
+  assert.equal(saved('/p/typing'), 'A boat that never');
+  type('A boat that never sails');
+  assert.match(JSON.stringify(await agent.project_get_overview({})), /never sails/);
+  type('A boat, again');
+  await app.save.handleSaveProject();
+  type('typed while the other opens');
+  await agent.project_open({ folderPath: '/p/other' });
+  app.store.settleDrafts();
+  assert.notEqual(projectStore.now().storyBible.logline, 'typed while the other opens');
+});
+
+test('a text typed in one project is kept when paid work of the project left before ends (#114)', async () => {
+  await project('/p/left', 'A pier');
+  await project('/p/now', 'A street');
+  await agent.project_open({ folderPath: '/p/left' });
+  const asStarted = app.store.rememberStart();
+  await agent.project_open({ folderPath: '/p/now' });
+  await agent.project_upsert_reference({ type: 'character', name: 'Marta', description: 'A sailor, 40 years old' });
+  const { id } = projectStore.now().references[0];
+  app.store.keepDraft({}, () => app.references.updateReferenceItem(id, { designNotes: 'typed meanwhile' }));
+  asStarted(() => projectStore.now());
+  assert.equal(projectStore.now().references[0].designNotes, 'typed meanwhile');
 });

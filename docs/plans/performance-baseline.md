@@ -66,3 +66,22 @@ React components that run again for one key (always the same number):
 | Storyboard → Filming (ms) | 227 | 210 |
 
 This computer was slower that day than for the table above, so only the two columns can be compared. The budgets are for #114, which splits the phases and gives the fields their own drafts.
+
+### After #114 (2026-12-28)
+
+Every budget is met (`npm run test:perf -- --check`, three runs). The first column is the build of #113, on the same computer the same day.
+
+| What | Before | After (median / 95 %) | Budget |
+|---|---:|---:|---:|
+| Open the project (ms) | 117 | 119 / 120 | 200 |
+| Script → Storyboard (ms) | 316 | 93 / 105 | 150 |
+| Storyboard → Filming (ms) | 107 | 84 / 87 | 100 |
+| Filming → Concept (ms) | 41 | 41 / 45 | 60 |
+| Concept → Script (ms) | 14 | 14 / 16 | 60 |
+| A key in the logline (ms) | 7.9 | 6.4 / 8.6 | 16 |
+| A key in the script (ms) | 10.8 | 6.7 / 8.4 | 16 |
+| A key in the video prompt (ms) | 20 | 6.4 / 7.2 | 16 |
+| Components for a key: logline, script, video prompt | 49, 98, 51 | 1, 1, 1 | 30 |
+
+- **Typing:** the field keeps its text; the page is drawn once, when the typing pauses.
+- **Changing phase:** React was never the slow part (about 50 ms). The 300 pictures were: all read from the disk at once, each with a blurred label. Now only those near the screen are read, laid out and painted. In `<img>`, `loading="lazy"` has to come before `src`: React sets them in that order, and the other way round the picture is asked for first.

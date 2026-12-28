@@ -5,6 +5,7 @@
  * The provider price pages read on every start get an empty answer: nothing is sent.
  * A test that answers a provider itself (page.route) names it in E2E_FAKES. Its requests pass here, and
  * one the test does not answer finds no address (lib.mjs) and is written down.
+ * A test names a file of the app that cannot be read in globalThis.e2eMissingFile.
  * With E2E_ANSWERS_ITSELF the app answers https itself (its mock mode). Chromium shows those requests here too, so
  * they pass, and one that is really sent finds no address and is written down.
  */
@@ -41,6 +42,7 @@ const watch = (webRequest, event, listener) => {
 app.on('session-created', ({ webRequest }) => {
   watch(webRequest, 'onBeforeRequest', (details, callback, next) => {
     const { protocol, hostname, port } = new URL(details.url);
+    if (protocol === 'file:' && globalThis.e2eMissingFile && details.url.includes(globalThis.e2eMissingFile)) return callback({ cancel: true });
     if (protocol === 'file:' || (ANSWERS_ITSELF && protocol === 'https:') || FAKES.has(hostname) || allows(hostname, Number(port || (/^(https|wss):$/.test(protocol) ? 443 : 80)))) return next(details, callback);
     log(`page ${details.method} ${details.url}`);
     return callback({ cancel: true });

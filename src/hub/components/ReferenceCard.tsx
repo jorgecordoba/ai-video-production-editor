@@ -1,3 +1,4 @@
+import { DraftInput, DraftTextarea } from './DraftField.tsx';
 import type { ReferenceItem } from '../../types';
 import React from 'react';
 import { useRef, useState } from 'react';
@@ -135,17 +136,17 @@ export const ReferenceCard: React.FC<{
             </div>
 
             <div className="ref-card__body">
-                <input
+                <DraftInput
                     type="text"
                     value={reference.name}
-                    onChange={e => onUpdate(reference.id, { name: e.target.value })}
+                    onCommit={(text) => onUpdate(reference.id, { name: text })}
                     className="ref-card__name"
                     placeholder="Name"
                     aria-label="Reference name"
                 />
-                <textarea
+                <DraftTextarea
                     value={reference.description}
-                    onChange={e => onUpdate(reference.id, { description: e.target.value })}
+                    onCommit={(text) => onUpdate(reference.id, { description: text })}
                     placeholder="Brief description…"
                     rows={2}
                     className="ref-card__desc"

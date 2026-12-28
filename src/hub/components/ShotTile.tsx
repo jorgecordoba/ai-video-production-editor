@@ -36,7 +36,7 @@ export const ShotTile = React.memo(function ShotTile({ shot, label, active, mode
                 {mode === 'filming' && hasVideo ? (
                     <video src={shot.videoUrl} muted playsInline preload="metadata" />
                 ) : image ? (
-                    <img src={image} alt="" draggable={false} />
+                    <img loading="lazy" decoding="async" src={image} alt="" draggable={false} />
                 ) : (
                     <span className="shot-tile__placeholder"><FilmIcon className="w-5 h-5" /></span>
                 )}

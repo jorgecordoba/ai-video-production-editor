@@ -7,7 +7,7 @@ import type { ReferenceItem, ShotPrompt } from '../types.ts';
 
 const app = await startHeadlessApp({
   session: 'project/session.ts', state: 'hub/state.ts', ages: 'hub/ageVariants.ts', angles: 'hub/angles.ts', outfits: 'hub/outfits.ts',
-  sheets: 'hub/characterSheets.ts', outfitAngles: 'hub/outfitAngles.ts', shotImage: 'hub/shotImage.ts', marketing: 'hub/marketing.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', concepts: 'hub/concepts.ts', referenceRender: 'hub/referenceRender.ts', models: 'hub/models.ts', prompts: 'hub/prompts/references.ts',
+  sheets: 'hub/characterSheets.ts', outfitAngles: 'hub/outfitAngles.ts', shotImage: 'hub/shotImage.ts', shotAngle: 'hub/shotAngle.ts', marketing: 'hub/marketing.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', concepts: 'hub/concepts.ts', referenceRender: 'hub/referenceRender.ts', models: 'hub/models.ts', prompts: 'hub/prompts/references.ts',
 });
 const { hub } = app.state;
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -38,7 +38,7 @@ const review = async () => {
 };
 
 const twoAges = { ageVariants: [{ id: 'a8', label: 'Young', age: 24, imageUrl: null }, { id: 'a9', label: 'Old', age: 72, imageUrl: null }] };
-const { ages, angles, outfits, sheets, outfitAngles, shotImage, marketing } = app;
+const { ages, angles, outfits, sheets, outfitAngles, shotImage, shotAngle, marketing } = app;
 /** Planning an outfit or a location asks the text AI: that is the only request allowed before the review. */
 const plan = { candidates: [{ content: { role: 'model', parts: [{ text: JSON.stringify({ outfits: [{ name: 'Coat', description: 'A coat', prompt: 'a coat' }] }) }] } }] };
 const BUTTONS: Array<[string, () => Promise<unknown>, { references?: ReferenceItem[]; planned?: true }?]> = [
@@ -57,7 +57,7 @@ const BUTTONS: Array<[string, () => Promise<unknown>, { references?: ReferenceIt
   ['the angles of an outfit', () => outfitAngles.handleGenerateOutfitAngles('c1', 'o1')],
   ['the outfits of everyone', () => outfitAngles.handleGenerateSceneWallOutfits(), { planned: true }],
   ['the angles of everyone', () => outfitAngles.handleGenerateAllCharacterAngles(), { references: [person('c1'), person('c2')] }],
-  ['a new angle of a shot', () => shotImage.handleRegenerateShotAngle(1)],
+  ['a new angle of a shot', () => shotAngle.handleRegenerateShotAngle(1)],
   ['a marketing image', () => marketing.handleGenerateMarketingAsset('poster')],
 ];
 
@@ -227,7 +227,7 @@ test('a new angle of a shot whose frame is still being read when another project
   app.requests.length = 0;
   let give = (_: unknown) => {};
   app.answers.fetch = (url: string) => (url.includes('slow.png') ? new Promise((resolve) => { give = resolve; }) : null);
-  const run = shotImage.handleRegenerateShotAngle(1);
+  const run = shotAngle.handleRegenerateShotAngle(1);
   (await review()).answer(true);
   for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
   app.session.nextProjectSession();

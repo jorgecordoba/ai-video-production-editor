@@ -1,6 +1,6 @@
 import type { MediaItem, ReferenceItem, RunwayPendingTask, ShotPrompt, StoryBible, TimelineClip, TimelineTrack, Workspace } from '../types';
 import { createDefaultWorldbuildingState } from '../data/worldbuildingTypes.ts';
-import { createStore, type Update } from '../state/store.ts';
+import { createStore, settleDrafts, type Update } from '../state/store.ts';
 import { selectAppHistoryDomain, type AppHistoryDomain } from '../utils/appHistoryDomain.ts';
 import {
   applyToWholeHistory,
@@ -91,22 +91,24 @@ export const createProjectSession = () => {
 
   const withHistory = <T>(show: (value: T, canUndo: boolean, canRedo: boolean) => Partial<ProjectSession>, initial: T, carry?: HistoryCarry<T>) => {
     let history: HistoryState<T> = createHistoryState(initial);
-    const move = (next: HistoryState<T>) => {
+    const change = (make: () => HistoryState<T>) => {
+      settleDrafts(); // first: the change is made over a text that is being typed, not over what was there before it
+      const next = make();
       if (next === history) return;
       history = next;
       projectStore.patch(show(next.present, next.past.length > 0, next.future.length > 0));
     };
     return {
-      set: (update: Update<T>) => move(pushHistoryState(history, update)),
-      undo: () => move(undoHistoryState(history, carry)),
-      redo: () => move(redoHistoryState(history, carry)),
-      reset: (value: T) => move(createHistoryState(value)),
+      set: (update: Update<T>) => change(() => pushHistoryState(history, update)),
+      undo: () => change(() => undoHistoryState(history, carry)),
+      redo: () => change(() => redoHistoryState(history, carry)),
+      reset: (value: T) => change(() => createHistoryState(value)),
       /** Change the present without an undo step. */
-      setWithoutHistory: (update: Update<T>) => move(replaceHistoryPresent(history, update)),
+      setWithoutHistory: (update: Update<T>) => change(() => replaceHistoryPresent(history, update)),
       /** Change every state of the history: undo and redo keep the change. */
-      setInWholeHistory: (update: (value: T) => T) => move(applyToWholeHistory(history, update)),
+      setInWholeHistory: (update: (value: T) => T) => change(() => applyToWholeHistory(history, update)),
       /** One gesture (from pointer down to pointer up) is one undo step. */
-      batch: (phase: 'begin' | 'end') => move(phase === 'begin' ? beginHistoryBatch(history) : endHistoryBatch(history)),
+      batch: (phase: 'begin' | 'end') => change(() => (phase === 'begin' ? beginHistoryBatch(history) : endHistoryBatch(history))),
     };
   };
 
@@ -131,6 +133,7 @@ export const createProjectSession = () => {
   };
 
   const inDomain = <T>(domain: AppHistoryDomain, set: (update: Update<T>) => void) => (update: Update<T>) => {
+    settleDrafts(); // a text being typed is an earlier change, maybe of another part
     lastDomain = domain;
     set(update);
   };

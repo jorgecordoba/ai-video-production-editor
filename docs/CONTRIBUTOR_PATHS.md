@@ -163,4 +163,5 @@ Since #112 the state, the project and the agents' tools work without any page on
 
 - **Reading state:** `store.get()` in a render or at the start of an action, `store.now()` for the value of this moment after waiting for something.
 - **Work that waits** (`await`) starts with `rememberStart()`. What it calls after the wait goes inside `asStarted(...)`, so it uses the settings and the project it started with, not those of a project opened meanwhile.
+- **Text fields** of Project Hub are `DraftTextarea` or `DraftInput` (`src/hub/components/DraftField.tsx`). The stores collect what is being typed before anybody reads or changes them; state kept outside a store calls `settleDrafts()` first.
 - **Tests without a page:** `tests/support/headless-app.mjs` runs the real modules over projects kept in memory. See `src/app/headlessApp.test.ts`.

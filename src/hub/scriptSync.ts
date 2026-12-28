@@ -1,3 +1,4 @@
+import { whenScriptEditorShows } from './scriptEditor.ts';
 import type { ScriptPassage, ShotPrompt } from '../types';
 import type { SyncPlan } from '../utils/scriptSync';
 import { applySceneRepair, planSceneRepair, scenesWithRepeatedLabels } from '../utils/sceneIdentity';
@@ -38,7 +39,6 @@ import { getLatestShotsRef } from './runwayTasks.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept } from './conceptMatch.ts';
 import { handleDeleteShots, isShotBusyForReplace } from './shotEdit.ts';
 import { commitScriptRevision } from './script.ts';
-import { scriptTextAreaRef } from './inputs.ts';
 
 export const getSceneRepairPlan = derived(() => {
     const { storyBible, shotPrompts } = projectStore.get();
@@ -288,12 +288,11 @@ export const handleEditSceneInScript = () => {
     const script = storyBible.script.replace(/\r\n?/g, '\n');
     const at = locateScenes(script).find((block) => block.sceneNumber === scriptPanelScene)?.start ?? 0;
     setActivePhase('script');
-    window.setTimeout(() => {
-        const area = scriptTextAreaRef.current;
-        if (!area || area.value !== script) return;
+    whenScriptEditorShows((area) => {
+        if (area.value !== script) return;
         area.focus({ preventScroll: true });
         area.setSelectionRange(at, at);
         area.scrollTop = Math.max(0, (at / Math.max(1, area.value.length)) * area.scrollHeight - 60);
         area.scrollIntoView({ block: 'nearest' });
-    }, 80);
+    });
 };

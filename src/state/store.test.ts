@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createReader, createStore, derived, latest, readsChanged, rememberStart, subscribeToStores, track } from './store.ts';
+import { createReader, createStore, derived, forgetDraft, keepDraft, latest, readsChanged, rememberStart, settleDrafts, subscribeToStores, track } from './store.ts';
 
 const people = () => createStore({ name: 'Ana', age: 30, tags: ['a'] });
 
@@ -152,4 +152,51 @@ test('latest() reads the values of now inside work that keeps to its start', () 
   const asStarted = rememberStart();
   store.setter('age')(31);
   assert.deepEqual(asStarted(() => [label(), latest(label), store.get().age]), ['Ana 30', 'Ana 31', 30]);
+});
+
+const typing = (store: ReturnType<typeof people>, name: string) => { const field = {}; keepDraft(field, () => store.setter('name')(name)); return field; };
+
+test('a text being typed is there for whoever reads or changes a store, and wakes up nobody until then', () => {
+  const store = people();
+  const length = derived(() => store.get().name.length);
+  let notices = 0;
+  const stop = subscribeToStores(() => { notices += 1; });
+  typing(store, 'Ana Belen');
+  assert.equal(track(() => store.get().name).value, 'Ana', 'a render changes nothing');
+  assert.equal(notices, 0);
+  assert.equal(store.get().name, 'Ana Belen');
+  assert.equal(notices, 1);
+  typing(store, 'Eva');
+  assert.equal(store.now().name, 'Eva');
+  typing(store, 'Marta');
+  assert.equal(length(), 5);
+  typing(store, 'Lu');
+  assert.equal(rememberStart()(() => store.get().name), 'Lu', 'work that starts has it');
+  typing(store, 'Lucas');
+  store.setter('name')((name) => `${name}!`);
+  assert.equal(store.get().name, 'Lucas!', 'a change is made over what was typed');
+  typing(store, 'Noa');
+  store.patch({ age: 1 });
+  assert.deepEqual([store.get().name, store.get().age], ['Noa', 1]);
+  stop();
+});
+
+test('two texts being typed both arrive, each once, and a forgotten one does not', () => {
+  const store = people();
+  let commits = 0;
+  keepDraft({}, () => { commits += 1; store.setter('name')('Bea'); });
+  keepDraft({}, () => { commits += 1; store.setter('age')(7); });
+  forgetDraft(typing(store, 'never'));
+  settleDrafts();
+  settleDrafts();
+  assert.deepEqual([store.get().name, store.get().age, commits], ['Bea', 7, 2]);
+});
+
+test('a text that cannot be put in its place does not stop the others nor who asked', (t) => {
+  const said = t.mock.method(console, 'error', () => {});
+  const store = people();
+  keepDraft({}, () => { throw new Error('no'); });
+  typing(store, 'Bea');
+  assert.equal(store.now().name, 'Bea');
+  assert.equal(said.mock.callCount(), 1);
 });

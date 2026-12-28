@@ -1,8 +1,10 @@
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { PhaseBoundary } from '../hub/components/PhaseBoundary.tsx';
+import { phasePage, preloadPhasePages } from '../hub/pages/phasePages.ts';
 import type { ProductionPhase } from '../hub/types.ts';
 import { ScriptLineSpeakDialog } from '../components/filming/ScriptLineSpeakDialog';
 import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { characterVoicePatch, resolveCharacterVoice } from '../utils/characterVoice';
-import ProjectWorldbuildingPanel from '../components/ProjectWorldbuildingPanel';
 import LiveConversation from '../components/LiveConversation';
 import { projectStore, setStoryBible } from '../project/session.ts';
 import {
@@ -31,16 +33,12 @@ import { setError } from '../hub/status.ts';
 import {
     getActivePhaseLabel,
     getActiveToolParent,
-    getBackFromWorldbuildingPhase,
-    getConceptLandingPhase,
     getIsToolPhase,
-    getNextFromWorldbuildingPhase,
     getPhaseLabel,
     getPhases,
 } from '../hub/phase.ts';
-import { updateBible } from '../hub/storyBible.ts';
 import { handleGenerateCharacterOutfits, handleGenerateCharacterSwimsuitBase, handleRegenerateOutfitImage, setOutfitImageModel } from '../hub/outfits.ts';
-import { getActiveCharacter, updateCharacterOutfit } from '../hub/references.ts';
+import { getActiveCharacter, patchReference, updateCharacterOutfit } from '../hub/references.ts';
 import { handleGenerateOutfitAngles } from '../hub/outfitAngles.ts';
 import { getAngleSameLabel, setAngleImageModel } from '../hub/angles.ts';
 import { deliverShotImageEdit, handleRelightApply, markRetouching } from '../hub/relight.ts';
@@ -54,14 +52,6 @@ import { CharacterSheetModal } from '../hub/components/CharacterSheetModal.tsx';
 import { FullResModal } from '../hub/components/FullResModal.tsx';
 import { LibraryPickerModal } from '../hub/components/LibraryPickerModal.tsx';
 import { HubNav } from '../hub/components/HubNav.tsx';
-import { LibraryPhase } from '../hub/pages/LibraryPhase.tsx';
-import { ScriptPhase } from '../hub/pages/ScriptPhase.tsx';
-import { DirectorPhase } from '../hub/pages/DirectorPhase.tsx';
-import { ConceptPhase } from '../hub/pages/ConceptPhase.tsx';
-import { StoryboardPhase } from '../hub/pages/StoryboardPhase.tsx';
-import { FilmingPhase } from '../hub/pages/FilmingPhase.tsx';
-import { MarketingPhase } from '../hub/pages/MarketingPhase.tsx';
-import { ReviewPhase } from '../hub/pages/ReviewPhase.tsx';
 import { CompareWindow } from '../hub/components/CompareWindow.tsx';
 import { observer } from '../state/observer.ts';
 import { app } from '../app/appState.ts';
@@ -112,9 +102,6 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
     const isToolPhase = getIsToolPhase();
     const currentPhaseIndex = getCurrentPhaseIndex();
     const activePhaseLabel = getActivePhaseLabel();
-    const backFromWorldbuildingPhase = getBackFromWorldbuildingPhase();
-    const nextFromWorldbuildingPhase = getNextFromWorldbuildingPhase();
-    const conceptLandingPhase = getConceptLandingPhase();
     const isMultiAngleModel = getIsMultiAngleModel();
     const sameAsImageModelLabel = getSameAsImageModelLabel();
     const angleSameLabel = getAngleSameLabel();
@@ -124,6 +111,12 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
     const activeCharacter = getActiveCharacter();
     const filteredLibraryAssets = getFilteredLibraryAssets();
     const directorLiveSystemInstruction = getDirectorLiveSystemInstruction();
+    const [attempt, setAttempt] = useState(0);
+    const PhasePage = useMemo(() => phasePage(activePhase), [activePhase, attempt]);
+    useEffect(() => {
+        const timer = setTimeout(preloadPhasePages, 500);
+        return () => clearTimeout(timer);
+    }, []);
     return (
         <div className="project-hub h-full flex flex-col">
             <HubPageLeft />
@@ -196,60 +189,12 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                         </header>
 
 
-                        {/* Library Phase */}
-                        {activePhase === 'library' && (
-                            <LibraryPhase />
-                        )}
-
-                        {/* Script Phase */}
-                        {activePhase === 'script' && (
-                            <ScriptPhase />
-                        )}
-
-                        {/* Worldbuilding Phase */}
-                        {activePhase === 'worldbuilding' && (
-                            <ProjectWorldbuildingPanel
-                                value={storyBible.worldbuilding}
-                                onChange={(next) => updateBible({ worldbuilding: next })}
-                                onBack={() => setActivePhase(backFromWorldbuildingPhase)}
-                                backLabel={getPhaseLabel(backFromWorldbuildingPhase)}
-                                onNext={() => setActivePhase(nextFromWorldbuildingPhase)}
-                                nextLabel={getPhaseLabel(nextFromWorldbuildingPhase)}
-                                onOpenConcept={() => setActivePhase(conceptLandingPhase)}
-                                conceptLabel={getPhaseLabel(conceptLandingPhase)}
-                                scriptReady={Boolean(storyBible.script?.trim())}
-                                conceptCount={references.length}
-                            />
-                        )}
-
-
-                        {/* Director Phase */}
-                        {activePhase === 'director' && (
-                            <DirectorPhase />
-                        )}
-
-                        {/* Concept Phase */}
-                        {activePhase === 'concept' && (
-                            <ConceptPhase />
-                        )}
-
-                        {/* Storyboard Phase */}
-                        {activePhase === 'storyboard' && (
-                            <StoryboardPhase />
-                        )}
-
-                        {/* Filming Phase */}
-                        {activePhase === 'filming' && (
-                            <FilmingPhase />
-                        )}
-
-
-
-                        {activePhase === 'marketing' && (
-                            <MarketingPhase />
-                        )}
-                        {activePhase === 'review' && (
-                            <ReviewPhase />
+                        {PhasePage && (
+                            <PhaseBoundary key={`${activePhase}-${attempt}`} label={activePhaseLabel} onRetry={() => setAttempt((count) => count + 1)}>
+                            <Suspense fallback={<div className="project-hub__loading" role="status"><span className="pk-spinner" /><span>Opening {activePhaseLabel}…</span></div>}>
+                                <PhasePage />
+                            </Suspense>
+                            </PhaseBoundary>
                         )}
 
                         {!isToolPhase && nextPhase && activePhase !== 'library' && (
@@ -304,7 +249,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                 <CharacterSheetModal
                     character={activeCharacter}
                     onClose={() => setActiveCharacterSheetId(null)}
-                    onUpdate={(id, updates) => setReferences(prev => prev.map(ref => ref.id === id ? { ...ref, ...updates } : ref))}
+                    onUpdate={patchReference}
                     onUpdateOutfit={updateCharacterOutfit}
                     onGenerateOutfits={handleGenerateCharacterOutfits}
                     onGenerateSwimsuitBase={handleGenerateCharacterSwimsuitBase}
