@@ -26,10 +26,10 @@ import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_VIDEO_MODEL_OPTION
 import { messagesOfProject, setError } from './status.ts';
 import { rememberStart } from '../state/store.ts';
 import { formatShotLabel } from './scenes.ts';
-import { askFilmingBatchReview } from './reviews.ts';
+import { reviewGate } from './reviewGate.ts';
 import { hub, setIsLoading } from './state.ts';
 import { handleGenerateShotVideo } from './filmShot.ts';
-import { shotFilmingGuard } from './paidWork.ts';
+import { claimFilmBatch, isShotBeingFilmed } from './paidWork.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
 import { projectStore } from '../project/session.ts';
 import { getContinuityPriorityQueue } from './continuity.ts';
@@ -60,20 +60,18 @@ export const shotFilmingBlocker = (shot: ShotPrompt) => {
  * (review 4, #17: the batch used the toolbar model for every check and stopped silently).
  */
 /** review: a user click on Film all / Re-film: one summary to confirm first (agents skip it). */
-export const filmBatchRunning = { current: false };
-
 export const filmShotsInTurn = async (candidates: ShotPrompt[], loadingMessage: string, nothingReady: string, opts: { review?: boolean } = {}) => {
     // One batch at a time (a second Film all while one runs or waits for its review would pay twice).
-    if (filmBatchRunning.current) {
+    const release = claimFilmBatch();
+    if (!release) {
         const message = 'Another batch is being filmed; wait for it to finish.';
         setError(message);
         return { generatedCount: 0, error: message };
     }
-    filmBatchRunning.current = true;
     try {
         return await filmShotsInTurnNow(candidates, loadingMessage, nothingReady, opts);
     } finally {
-        filmBatchRunning.current = false;
+        release();
     }
 };
 
@@ -139,13 +137,13 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
             note: omniMixed.length ? `Shot${omniMixed.length === 1 ? '' : 's'} ${omniMixed.map(formatShotLabel).join(', ')}: ${GEMINI_OMNI_MIX_NOTE} Each shot's Advanced window shows its images and Final prompt.` : undefined,
         };
         if (useGeminiContextMemory && isGeminiEmbedding2Configured()) summary.cost += ' Context memory may add reference images at film time (Runway models that bill per image cost more then).';
-        if (!await askFilmingBatchReview(summary)) {
+        if (!await reviewGate.askBatch(summary)) {
             pushUiStatus('Filming cancelled, no video was rendered.');
             return { generatedCount: 0, error: 'Filming cancelled, no video was rendered.' };
         }
         omniShots.filter((shot) => geminiOmniShotAudioWarning(shot)).forEach((shot) => omniWarningsSeen.add(shot.shot));
         // While the summary was open a shot may have been filmed or started: it is not filmed again.
-        const stillReady = shotsStillReady(readyShots, latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber))
+        const stillReady = shotsStillReady(readyShots, latestShotsRef.current, isShotBeingFilmed)
             .filter((shot) => !hasUncollectedRunwayTake(latestShotsRef.current.find((entry) => entry.shot === shot.shot) ?? shot));
         if (stillReady.length < readyShots.length) {
             pushUiStatus(`${readyShots.length - stillReady.length} shot${readyShots.length - stillReady.length === 1 ? ' was' : 's were'} filmed or started while the summary was open; not filmed again.`);
@@ -160,7 +158,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
     try {
         // Checked again right before each shot: one filmed meanwhile (by an agent or a click) is not paid twice.
         ({ generatedCount, failures } = await runFilmBatch(readyShots, async (shot) => {
-            const [stillReady] = shotsStillReady([shot], latestShotsRef.current, (shotNumber) => shotFilmingGuard.has(shotNumber));
+            const [stillReady] = shotsStillReady([shot], latestShotsRef.current, isShotBeingFilmed);
             if (!stillReady) throw new Error('filmed or being filmed elsewhere while the batch ran; not filmed again.');
             return asStarted(() => handleGenerateShotVideo(shot.shot, { omniWarningSeen: omniWarningsSeen.has(shot.shot) }));
         }, (...args: Parameters<typeof formatShotLabel>) => asStarted(() => formatShotLabel(...args)),

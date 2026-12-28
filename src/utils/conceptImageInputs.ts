@@ -1,9 +1,7 @@
 /**
  * Which images a Concept render sends, per image model (#54): the previous version of the
- * reference (the "base") and the moodboard. It mirrors the model branches of Project Hub's
- * generateReferenceImage and the limits of the services they call (some slice the list there),
- * so the review shows what reaches the model. generateReferenceImage receives only the ticked
- * images.
+ * reference (the "base") and the moodboard. The review
+ * shows this list and the render sends it (hub/referenceRender.ts), so the two cannot differ.
  */
 import { imagesTotal, imagePriceTitle, type ImagePrice } from './imagePrices.ts';
 

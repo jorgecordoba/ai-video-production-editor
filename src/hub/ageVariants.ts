@@ -7,10 +7,10 @@ import { hub } from './state.ts';
 import { getStylePrompt } from './personas.ts';
 import { rememberStart } from '../state/store.ts';
 import { reviewDirectImage, runPaidImages } from './paidImages.ts';
-import { setError } from './status.ts';
+import { handleError, setError } from './status.ts';
 import { stabilizeReferenceImageUrl } from './images.ts';
 import { projectStore } from '../project/session.ts';
-import { askFilmingBatchReview } from './reviews.ts';
+import { reviewGate } from './reviewGate.ts';
 import { projectImagePrice } from './referenceModels.ts';
 
 export const AGE_PRESETS: Array<{ label: string; age: number }> = [
@@ -63,45 +63,46 @@ export const planAgeVariant = (reference: ReferenceItem, variant: CharacterAgeVa
     });
 };
 
-export const generateAgeVariant = async (referenceId: string, variantId: string, approvedPlan?: ReturnType<typeof planReferenceRender>) => {
+export const generateAgeVariant = (referenceId: string, variantId: string) => runPaidImages(`age:${variantId}`, () => makeAgeVariant(referenceId, variantId));
+
+/** Its caller holds `age:<variant>`. */
+const makeAgeVariant = async (referenceId: string, variantId: string, approvedPlan?: ReturnType<typeof planReferenceRender>) => {
     const { references } = projectStore.get();
     const asStarted = rememberStart();
-    await runPaidImages(`age:${variantId}`, async (sameProject) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        const variant = reference?.ageVariants?.find((v) => v.id === variantId);
-        if (!reference || !variant) return;
-        if (!reference.imageUrl) { setError(`Generate a base reference for ${reference.name} first — ages are derived from it.`); return; }
-        asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: true }));
-        try {
-            const plan = approvedPlan ?? asStarted(() => planAgeVariant(reference, variant));
-            const approved = approvedPlan
-                ? { text: plan.request.prompt, excluded: [] }
-                : await asStarted(() => reviewDirectImage(plan.request));
-            if (!approved) { asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: false })); return; }
-            const image = await plan.render(approved);
-            const stableUrl = await stabilizeReferenceImageUrl(reference, image.url);
-            const extra = (image.imageVersions || []).filter((url) => url && url !== image.url);
-            asStarted(() => setAgeVariantState(referenceId, variantId, { imageUrl: stableUrl, imageVersions: [stableUrl, ...extra], isGenerating: false, generatedBy: plan.request.modelLabel }));
-        } catch (error) {
-            asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: false }));
-            throw error;
-        }
-    });
+    const reference = references.find(ref => ref.id === referenceId);
+    const variant = reference?.ageVariants?.find((v) => v.id === variantId);
+    if (!reference || !variant) return;
+    if (!reference.imageUrl) { setError(`Generate a base reference for ${reference.name} first — ages are derived from it.`); return; }
+    asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: true }));
+    try {
+        const plan = approvedPlan ?? asStarted(() => planAgeVariant(reference, variant));
+        const approved = approvedPlan
+            ? { text: plan.request.prompt, excluded: [] }
+            : await asStarted(() => reviewDirectImage(plan.request));
+        if (!approved) { asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: false })); return; }
+        const image = await plan.render(approved);
+        const stableUrl = await stabilizeReferenceImageUrl(reference, image.url);
+        const extra = (image.imageVersions || []).filter((url) => url && url !== image.url);
+        asStarted(() => setAgeVariantState(referenceId, variantId, { imageUrl: stableUrl, imageVersions: [stableUrl, ...extra], isGenerating: false, generatedBy: plan.request.modelLabel }));
+    } catch (error) {
+        asStarted(() => setAgeVariantState(referenceId, variantId, { isGenerating: false }));
+        throw error;
+    }
 };
 
 export const generateAllAgeVariants = async (referenceId: string) => {
     const { references } = projectStore.get();
     const { referenceAspectRatio } = hub.get();
     const asStarted = rememberStart();
-    await runPaidImages(`ages:${referenceId}`, async (sameProject) => {
-        const reference = references.find(ref => ref.id === referenceId);
-        const pending = (reference?.ageVariants || []).filter((variant) => !variant.imageUrl && !variant.isGenerating);
+    const reference = references.find(ref => ref.id === referenceId);
+    const pending = (reference?.ageVariants || []).filter((variant) => !variant.imageUrl && !variant.isGenerating);
+    await runPaidImages([`ages:${referenceId}`, ...pending.map(({ id }) => `age:${id}`)], async (sameProject) => {
         if (!reference?.imageUrl || pending.length === 0) return;
-        if (pending.length === 1) { await asStarted(() => generateAgeVariant(referenceId, pending[0].id)); return; }
+        if (pending.length === 1) { await makeAgeVariant(referenceId, pending[0].id); return; }
         const plans = pending.map((variant) => ({ variant, plan: asStarted(() => planAgeVariant(reference, variant)) }));
         const problem = plans.map(({ plan }) => plan.request.problemFor?.([], plan.request.prompt)).find(Boolean);
         if (problem) throw new Error(problem);
-        const approved = await askFilmingBatchReview(directImageBatchSummary({
+        const approved = await reviewGate.askBatch(directImageBatchSummary({
             what: 'age image',
             modelLabel: [...new Set(plans.map(({ plan }) => plan.request.modelLabel))].join(', '),
             lines: plans.map(({ variant, plan }) => ({
@@ -118,7 +119,13 @@ export const generateAllAgeVariants = async (referenceId: string) => {
             if (!sameProject()) return;
             // Removed or made on its own meanwhile: not paid.
             const now = projectStore.now().references.find((ref) => ref.id === referenceId)?.ageVariants?.find((entry) => entry.id === variant.id);
-            if (now && !now.imageUrl) await asStarted(() => generateAgeVariant(referenceId, variant.id, plan));
+            if (!now || now.imageUrl) continue;
+            try {
+                await asStarted(() => makeAgeVariant(referenceId, variant.id, plan));
+            } catch (error) {
+                if (!sameProject()) throw error;
+                handleError(error); // the others are still made
+            }
         }
     });
 };

@@ -7,7 +7,7 @@ import type { ReferenceItem, ShotPrompt } from '../types.ts';
 
 const app = await startHeadlessApp({
   session: 'project/session.ts', state: 'hub/state.ts', ages: 'hub/ageVariants.ts', angles: 'hub/angles.ts', outfits: 'hub/outfits.ts',
-  sheets: 'hub/characterSheets.ts', outfitAngles: 'hub/outfitAngles.ts', shotImage: 'hub/shotImage.ts', marketing: 'hub/marketing.ts', models: 'hub/models.ts', prompts: 'hub/prompts/references.ts',
+  sheets: 'hub/characterSheets.ts', outfitAngles: 'hub/outfitAngles.ts', shotImage: 'hub/shotImage.ts', marketing: 'hub/marketing.ts', automation: 'hub/automation.ts', status: 'hub/status.ts', concepts: 'hub/concepts.ts', referenceRender: 'hub/referenceRender.ts', models: 'hub/models.ts', prompts: 'hub/prompts/references.ts',
 });
 const { hub } = app.state;
 const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -28,9 +28,9 @@ const open = (references: ReferenceItem[]) => {
 const turn = () => new Promise((resolve) => setTimeout(resolve, 5));
 const review = async () => {
   for (let tries = 0; tries < 200; tries += 1) {
-    const { filmingReview, filmingBatchReview } = hub.now();
-    if (filmingReview || filmingBatchReview) {
-      return { answer: (approved: boolean) => (filmingReview ? filmingReview.resolve({ approved, excludedUrls: [], prompt: filmingReview.request.prompt } as never) : filmingBatchReview!.resolve(approved)) };
+    const { openReview } = hub.now();
+    if (openReview) {
+      return { answer: (approved: boolean) => (openReview.kind === 'one' ? openReview.resolve({ approved, excludedUrls: [], prompt: openReview.request.prompt } as never) : openReview.resolve(approved)) };
     }
     await turn();
   }
@@ -74,11 +74,11 @@ for (const [name, click, { references = [person('c1')], planned = undefined } = 
     const asked = await review();
     assert.deepEqual(paid(), [], 'nothing leaves before the answer');
     await click();
-    assert.ok(hub.now().filmingReview || hub.now().filmingBatchReview, 'the second click does not take the window away');
+    assert.ok(hub.now().openReview, 'the second click does not take the window away');
     asked.answer(false);
     await run;
     await turn();
-    assert.equal(hub.now().filmingReview ?? hub.now().filmingBatchReview, null, 'the second click asked nothing');
+    assert.equal(hub.now().openReview, null, 'the second click asked nothing');
     assert.deepEqual(paid(), []);
     assert.equal(JSON.stringify(app.session.projectStore.now().references.map((ref) => [ref.imageUrl, ref.outfits?.length, ref.characterSheetUrl])), before);
 
@@ -105,7 +105,7 @@ test('the body base is refused for characters under 18, before any window', asyn
   open([person('c1', { prompt: 'A girl, 9 years old', description: 'A girl, 9 years old' })]);
   app.requests.length = 0;
   await outfits.handleGenerateCharacterSwimsuitBase('c1');
-  assert.equal(hub.now().filmingReview, null);
+  assert.equal(hub.now().openReview, null);
   assert.match(String(hub.now().error), /18/);
   assert.deepEqual(app.requests, []);
   // The neutral base asks for underwear or swimwear: not even when it was chosen by hand.
@@ -148,4 +148,142 @@ test('Marketing, sheet and creature images are stored with an address that survi
   const { references: [made], storyBible } = app.session.projectStore.now();
   for (const url of [made.characterSheetUrl, made.creature?.clayUrl, storyBible.extraAssets?.assets[0].imageUrl, await byAgent]) assert.match(String(url), /^data:image\/png/);
   assert.notEqual(storyBible.extraAssets?.assets[0].imageUrl, null);
+});
+
+test('a click and an agent never pay for the same image twice (#113)', async () => {
+  const { projectAutomation: agent } = app.automation;
+  const place = person('e1', { type: 'environment', name: 'Harbour', outfits: [] });
+  const both: Array<[string, () => Promise<unknown>, () => Promise<unknown>, ReferenceItem[]]> = [
+    ['the sheet', () => sheets.handleGenerateCharacterSheet('c1'), () => agent.generateCharacterSheet({ referenceId: 'c1' }), [person('c1')]],
+    ['an outfit', () => outfits.handleRegenerateOutfitImage('c1', 'o1'), () => agent.renderOutfit({ characterId: 'c1', outfitId: 'o1' }), [person('c1')]],
+    ['the outfits', () => outfits.handleGenerateCharacterOutfits('c1'), () => agent.planOutfits({ characterId: 'c1' }), [person('c1')]],
+    ['the angles', () => angles.handleGenerateReferenceAngles('e1'), () => agent.generateEnvironmentAngles({}), [place]],
+  ];
+  for (const [name, click, ask, references] of both) {
+    // The agent first: the click asks nothing and sends nothing.
+    open(references);
+    app.requests.length = 0;
+    let end = (_: unknown) => {};
+    app.answers.fetch = () => new Promise((resolve) => { end = resolve; });
+    const made = ask().catch(() => undefined);
+    for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
+    const sent = app.requests.length;
+    assert.ok(sent > 0, `${name}: the agent sent it`);
+    await click();
+    assert.equal(hub.now().openReview, null, `${name}: the click asked`);
+    assert.equal(app.requests.length, sent, `${name}: the click paid`);
+    app.answers.fetch = () => ({ error: 'broken' });
+    end({ error: 'broken' });
+    await made;
+
+    // The click first, still asking: the agent is told.
+    open(references);
+    app.answers.fetch = (url: string) => (isPlan(url) ? plan : null);
+    const clicked = click();
+    const asked = await review();
+    app.requests.length = 0;
+    await assert.rejects(ask(), /already being generated/, name);
+    assert.deepEqual(app.requests, [], `${name}: the agent paid`);
+    asked.answer(false);
+    await clicked;
+  }
+});
+
+test('all the ages and one of them: the same image is not asked for twice (#113)', async () => {
+  open([person('c1', twoAges)]);
+  app.answers.fetch = null;
+  app.requests.length = 0;
+  const all = ages.generateAllAgeVariants('c1');
+  const asked = await review();
+  await ages.generateAgeVariant('c1', 'a8');
+  asked.answer(false);
+  await all;
+  await turn();
+  assert.equal(hub.now().openReview, null, 'the one asked nothing');
+  assert.deepEqual(app.requests, []);
+});
+
+test('Concept: a card that "Generate all" is making is not paid again by a click or an agent (#113)', async () => {
+  open([person('c1', { imageUrl: null, outfits: [] })]);
+  app.requests.length = 0;
+  let end = (_: unknown) => {};
+  app.answers.fetch = () => new Promise((resolve) => { end = resolve; });
+  const all = app.concepts.runGenerateProjectConcepts().catch(() => undefined);
+  for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
+  const sent = app.requests.length;
+  assert.ok(sent > 0);
+  await app.referenceRender.generateConceptReferenceImage('c1', () => 'A sailor');
+  assert.equal(hub.now().openReview, null);
+  await assert.rejects(app.automation.projectAutomation.generateReferenceImage({ referenceId: 'c1' }), /already being generated/);
+  assert.equal(app.requests.length, sent);
+  app.answers.fetch = () => ({ error: 'broken' });
+  end({ error: 'broken' });
+  await all;
+});
+
+test('a new angle of a shot whose frame is still being read when another project opens is not paid (#113)', async () => {
+  open([person('c1')]);
+  app.session.setShotPrompts((all: ShotPrompt[]) => all.map((entry) => ({ ...entry, imageUrl: 'https://cdn.example.com/slow.png' })));
+  app.requests.length = 0;
+  let give = (_: unknown) => {};
+  app.answers.fetch = (url: string) => (url.includes('slow.png') ? new Promise((resolve) => { give = resolve; }) : null);
+  const run = shotImage.handleRegenerateShotAngle(1);
+  (await review()).answer(true);
+  for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
+  app.session.nextProjectSession();
+  give(new Response(Buffer.from(PIXEL.split(',')[1], 'base64'), { headers: { 'content-type': 'image/png' } }));
+  await run;
+  assert.deepEqual(app.requests.filter(({ url }) => !url.includes('slow.png')), []);
+});
+
+test('an outfit that waits its turn in a set is not paid for by an agent meanwhile (#113 review)', async () => {
+  const second = { ...outfit, id: 'o2', name: 'Suit' };
+  open([person('c1', { outfits: [outfit, second] })]);
+  app.requests.length = 0;
+  let end = (_: unknown) => {};
+  app.answers.fetch = () => new Promise((resolve) => { end = resolve; });
+  const set = outfits.renderPlannedOutfits(person('c1'), [outfit, second] as never, () => true);
+  for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
+  await assert.rejects(app.automation.projectAutomation.renderOutfit({ characterId: 'c1', outfitId: 'o2' }), /already being generated/);
+  assert.equal(app.requests.length, 1);
+  app.answers.fetch = () => ({ error: 'broken' });
+  end({ error: 'broken' });
+  await set;
+});
+
+test('an agent hears about its own reference image and its own outfits, not about another error (#113 review)', async () => {
+  const agent = app.automation.projectAutomation;
+  open([person('c1', { imageUrl: null, outfits: [] })]);
+  let end = (_: unknown) => {};
+  app.requests.length = 0;
+  app.answers.fetch = (url: string) => (url.startsWith('https://cdn.example.com/') ? new Response(Buffer.from(PIXEL.split(',')[1], 'base64'), { headers: { 'content-type': 'image/png' } }) : new Promise((resolve) => { end = resolve; }));
+  const making = agent.generateReferenceImage({ referenceId: 'c1' });
+  for (let tries = 0; tries < 200 && !app.requests.length; tries += 1) await turn();
+  app.status.setError('A shot failed elsewhere.');
+  end({ images: [{ url: 'https://cdn.example.com/made.png' }] });
+  await making;
+  assert.ok(app.session.projectStore.now().references[0].imageUrl);
+
+  app.answers.fetch = () => null;
+  await assert.rejects(agent.generateReferenceImage({ referenceId: 'c1' }), /no network/);
+  open([person('c1', { imageUrl: null })]);
+  await assert.rejects(agent.planOutfits({ characterId: 'c1' }), /Generate a base character image/);
+});
+
+test('Concept, "Generate all": one batch at a time, and a card made while its review was open is not paid again (#113 review)', async () => {
+  open([person('c1', { imageUrl: null, outfits: [] }), person('c2', { imageUrl: null, outfits: [] })]);
+  app.requests.length = 0;
+  app.answers.fetch = (url: string) => (url.startsWith('https://cdn.example.com/') ? new Response(Buffer.from(PIXEL.split(',')[1], 'base64'), { headers: { 'content-type': 'image/png' } }) : { images: [{ url: 'https://cdn.example.com/made.png' }] });
+  const all = app.concepts.handleGenerateAllConcepts();
+  const asked = await review();
+  await app.concepts.handleGenerateAllConcepts();
+  await app.automation.projectAutomation.generateReferenceImage({ referenceId: 'c1' });
+  const paid = () => app.requests.filter(({ url }) => !url.startsWith('https://cdn.example.com/')).length;
+  assert.equal(paid(), 1);
+  asked.answer(true);
+  await all;
+  await turn();
+  assert.equal(paid(), 2, 'only the other one');
+  assert.equal(hub.now().openReview, null, 'the second click asked nothing');
+  await assert.rejects(app.automation.projectAutomation.generateReferenceImage({ referenceId: 'nobody' }), /Unknown reference/);
 });

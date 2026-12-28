@@ -1,7 +1,7 @@
 import type { ExtraAsset, MediaItem } from '../types';
 import type { MarketingReference } from '../utils/marketingImageInputs';
 import type { AspectRatioOption } from './types.ts';
-import type { MarketingImageModel, ModelAspectRatio } from './models.ts';
+import type { MarketingImageModel } from './models.ts';
 import { getLocalModel } from '../services/localModelService';
 import { marketingAspect, marketingImageSize, marketingInputs, marketingSizeLabel } from '../utils/marketingImageInputs';
 import { buildExtraAssetPrompt } from '../data/extraAssetTypes';
@@ -9,62 +9,17 @@ import { cleanReviewText, directImageRequest } from '../utils/directImageReview'
 import { imagePrice } from '../utils/imagePrices';
 import { resolveImageModelHost } from '../utils/imageModelHosts';
 import { liveImageModelEnv } from '../services/modelAvailability';
-import {
-    editImageWithFireRed,
-    editImageWithQwen,
-    generateImageWithFlux,
-    generateImageWithFlux2Turbo,
-    generateImageWithFluxKlein,
-    generateImageWithGemini3ProReplicateOnly,
-    generateImageWithGptImage15,
-    generateImageWithNanoBananaPro,
-    generateImageWithQwenImage,
-    generateImageWithSeedream,
-    generateImageWithSeedreamReferences,
-    generateImageWithWan27ImagePro,
-    generateImageWithZImage,
-    generateImageWithZTurbo,
-} from '../services/replicateService';
-import {
-    GEMINI_NANO_BANANA_21_IMAGE_MODEL,
-    GEMINI_NANO_BANANA_3_IMAGE_MODEL,
-    generateImageWithGemini3Pro,
-    generateImageWithImagen,
-    generateImageWithNano,
-    generateImageWithReferences,
-} from '../services/geminiService';
-import { isReplicateGoogleProvider } from '../services/googleModelProvider';
-import { generateImageWithGrok } from '../services/xaiService';
-import {
-    editImageWithFalFlux3,
-    editImageWithFalGptImage2,
-    editImageWithFalKrea3,
-    editImageWithFalNanoBanana2,
-    editImageWithFalSeedreamV5Pro,
-    editImageWithFalWanV27Pro,
-    generateImageWithFalFlux3,
-    generateImageWithFalGptImage2,
-    generateImageWithFalGrokImagine,
-    generateImageWithFalIdeogramV4,
-    generateImageWithFalKrea2,
-    generateImageWithFalKrea3,
-    generateImageWithFalNanoBanana2,
-    generateImageWithFalQwenImageMax,
-    generateImageWithFalSeedreamV5Lite,
-    generateImageWithFalSeedreamV5Pro,
-    generateImageWithFalWanV27Pro,
-    toFlux3Options,
-} from '../services/falAiService';
 import { projectStore, setStoryBible } from '../project/session.ts';
 import { rememberStart } from '../state/store.ts';
 import { imageLoader, reviewDirectImage, runPaidImages } from './paidImages.ts';
-import { assertImageModelCanRun, isLocalImageModel, MARKETING_MODEL_LABELS, seedreamVersionOf } from './models.ts';
+import { assertImageModelCanRun, isLocalImageModel, MARKETING_MODEL_LABELS } from './models.ts';
 import { convertBlobUrlToDataUrl, cropImageToAspectRatio } from './images.ts';
 import { hub } from './state.ts';
 import { pushUiStatus } from './status.ts';
-import { generateWithLocalImageModel, renderMachgenImage, renderQwenImage21 } from './editModels.ts';
-import { editMultiAngleImages } from './referenceRender.ts';
-import { getSeedreamSize } from './filmingSettings.ts';
+import { generateImage } from '../services/imageGenerationDispatch.ts';
+import { isRunwayImageModel } from '../services/runwayImageRequest.ts';
+import { isHiggsfieldImageModel } from '../services/higgsfieldService.ts';
+import { LOCAL_START_IMAGE_STRENGTH } from './editModels.ts';
 
 /** The project images a marketing asset can use: up to three characters, one location and one shot. */
 export const marketingReferences = (asset: ExtraAsset): MarketingReference[] => {
@@ -187,262 +142,16 @@ export const renderMarketingImage = async (
     refs: { base64: string; mimeType: string }[],
 ): Promise<MediaItem> => {
     const { imageSize } = hub.get();
-    const seedreamSize = getSeedreamSize();
-    const asStarted = rememberStart();
-    const modelAspectRatio = aspectRatio as ModelAspectRatio; // already one this model makes (marketingAspect)
-
-    if (model === 'nano-banana-pro') {
-        return generateImageWithNanoBananaPro(text, modelAspectRatio, marketingImageSize(model, imageSize), refs);
-    }
-
-    if (model === 'imagen') {
-        return generateImageWithImagen(text, modelAspectRatio);
-    }
-
-    if (model === 'gemini-pro') {
-        if (isReplicateGoogleProvider()) {
-            return generateImageWithGemini3ProReplicateOnly(text, modelAspectRatio, imageSize, refs);
-        }
-        if (refs.length > 0) {
-            return generateImageWithReferences(
-                text,
-                refs,
-                undefined,
-                'gemini-3-pro-image',
-                { aspectRatio: modelAspectRatio, imageSize }
-            );
-        }
-        return generateImageWithGemini3Pro(text, modelAspectRatio, imageSize);
-    }
-
-    if (model === 'grok-image') {
-        return generateImageWithGrok(text);
-    }
-
-    if (model === 'grok-image-fal') {
-        return generateImageWithFalGrokImagine(text, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'wan-2.7-image-pro') {
-        return generateImageWithWan27ImagePro(
-            text,
-            modelAspectRatio,
-            imageSize,
-            refs.length > 0 ? refs : undefined
-        );
-    }
-
-    if (model === 'wan-2.7-pro-fal') {
-        if (refs.length > 0) {
-            const edited = await editImageWithFalWanV27Pro(text, refs.slice(0, 4), {
-                aspectRatio: modelAspectRatio,
-                numOutputs: 1,
-            });
-            if (!edited.length) {
-                throw new Error('FAL WAN 2.7 Pro Edit returned no images.');
-            }
-            return edited[0];
-        }
-        return generateImageWithFalWanV27Pro(text, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'nano-banana-2-fal' || model === 'nano-banana-21-fal') {
-        const version = model === 'nano-banana-21-fal' ? '2.1' : '2';
-        if (refs.length > 0) {
-            const edited = await editImageWithFalNanoBanana2(text, refs, {
-                aspectRatio: modelAspectRatio,
-                resolution: imageSize,
-                numOutputs: 1,
-                version,
-            });
-            if (!edited.length) {
-                throw new Error(`FAL Nano Banana ${version} Edit returned no images.`);
-            }
-            return edited[0];
-        }
-        return generateImageWithFalNanoBanana2(text, {
-            aspectRatio: modelAspectRatio,
-            resolution: imageSize,
-            version,
-        });
-    }
-
-    if (model === 'firered') {
-        const fireRedInputs = base
-            ? [base, ...refs]
-            : refs;
-        if (fireRedInputs.length === 0) {
-            throw new Error('FireRed Edit requires a base image or at least one linked reference image.');
-        }
-        return editImageWithFireRed(text, fireRedInputs, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'z-image') {
-        return generateImageWithZImage(text, modelAspectRatio);
-    }
-
-    if (model === 'qwen-image-21-fal') {
-        return asStarted(() => renderQwenImage21(text, refs, modelAspectRatio));
-    }
-
-    if (model === 'machgen-flux2-dev' || model === 'machgen-hidream-o1') {
-        return asStarted(() => renderMachgenImage(model, text, refs, modelAspectRatio));
-    }
-
-    if (isLocalImageModel(model)) {
-        const baseRef = base ? [base] : [];
-        return asStarted(() => generateWithLocalImageModel(model, text, modelAspectRatio, baseRef));
-    }
-
-    if (model === 'nano' || model === 'nano-21' || model === 'nano-3') {
-        const nanoModel = model === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : model === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
-        if (refs.length > 0) {
-            return generateImageWithReferences(
-                text,
-                refs,
-                undefined,
-                nanoModel,
-                { aspectRatio: modelAspectRatio, imageSize }
-            );
-        }
-        return generateImageWithNano(text, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
-    }
-
-    if (model === 'qwen-2512') {
-        const baseImage = base;
-        return generateImageWithQwenImage(text, modelAspectRatio, baseImage);
-    }
-
-    if (model === 'qwen-max-fal') {
-        return generateImageWithFalQwenImageMax(text, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'qwen-multiangle') {
-        if (!base) {
-            throw new Error('Qwen Multi-Angle requires a base image. Upload an image first.');
-        }
-        const baseImage = base;
-        const images = await asStarted(() => editMultiAngleImages(text, baseImage, { useFal: false, numOutputs: 1 }));
-        return images[0];
-    }
-
-    if (model === 'qwen-multiangle-fal') {
-        if (!base) {
-            throw new Error('Qwen Image Max Edit (FAL) requires a base image. Upload an image first.');
-        }
-        const baseImage = base;
-        const images = await asStarted(() => editMultiAngleImages(text, baseImage, { useFal: true, numOutputs: 1 }));
-        return images[0];
-    }
-
-    if (model === 'qwen') {
-        if (!base) {
-            throw new Error('Qwen 2511 requires a base image. Upload an image first.');
-        }
-        const baseImage = base;
-        return editImageWithQwen(text, baseImage, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'z-turbo') {
-        return generateImageWithZTurbo(text, modelAspectRatio);
-    }
-
-    if (model === 'flux') {
-        return generateImageWithFlux(text, modelAspectRatio);
-    }
-
-    if (model === 'flux-klein') {
-        const baseImage = base;
-        return generateImageWithFluxKlein(text, modelAspectRatio, baseImage);
-    }
-
-    if (model === 'flux-2-turbo') {
-        const baseImage = base;
-        return generateImageWithFlux2Turbo(text, modelAspectRatio, baseImage);
-    }
-
-    if (model === 'gpt-image-1.5') {
-        return generateImageWithGptImage15(text, modelAspectRatio);
-    }
-
-    if (model === 'seedream-v5-lite-fal') {
-        return generateImageWithFalSeedreamV5Lite(text, { aspectRatio: modelAspectRatio });
-    }
-
-    if (model === 'seedream') {
-        if (refs.length > 0) {
-            return generateImageWithSeedreamReferences(text, refs, modelAspectRatio, seedreamSize);
-        }
-        return generateImageWithSeedream(text, modelAspectRatio, seedreamSize);
-    }
-
-    if (model === 'gpt-image-2-fal' || model === 'gpt-image-2-fal-t2i') {
-        if (model === 'gpt-image-2-fal' && refs.length > 0) {
-            const edited = await editImageWithFalGptImage2(text, refs.slice(0, 4), {
-                aspectRatio: modelAspectRatio,
-                numOutputs: 1,
-                quality: 'high',
-                outputFormat: 'png',
-            });
-            if (!edited.length) {
-                throw new Error('FAL GPT Image 2 Edit returned no images.');
-            }
-            return edited[0];
-        }
-        return generateImageWithFalGptImage2(text, {
-            aspectRatio: modelAspectRatio,
-            numOutputs: 1,
-            quality: 'high',
-            outputFormat: 'png',
-        });
-    }
-
-    if (model === 'seedream-v5-pro-fal' || model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-fal' || model === 'seedream-v55-edit-fal') {
-        if ((model === 'seedream-v5-pro-edit-fal' || model === 'seedream-v55-edit-fal') && refs.length > 0) {
-            const edited = await editImageWithFalSeedreamV5Pro(text, refs.slice(0, 10), { version: seedreamVersionOf(model), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
-            if (!edited.length) {
-                throw new Error('Seedream Edit returned no images.');
-            }
-            return edited[0];
-        }
-        return generateImageWithFalSeedreamV5Pro(text, { version: seedreamVersionOf(model), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
-    }
-
-    if (model === 'krea-2-large-fal' || model === 'krea-2-turbo-fal') {
-        return generateImageWithFalKrea2(text, {
-            variant: model === 'krea-2-large-fal' ? 'large' : 'turbo',
-            aspectRatio: modelAspectRatio === '3:4' ? '4:5' : modelAspectRatio,
-            styleReferences: model === 'krea-2-large-fal' && refs.length > 0 ? refs.slice(0, 3) : undefined,
-        });
-    }
-
-    if (model === 'ideogram-v4-fal') {
-        return generateImageWithFalIdeogramV4(text, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
-    }
-
-    if (model === 'krea-3-fal' || model === 'krea-3-edit-fal') {
-        const krea3Options = { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' as const : 'berry' as const };
-        if (model === 'krea-3-edit-fal' && refs.length > 0) {
-            const edited = await editImageWithFalKrea3(text, refs.slice(0, 8), krea3Options);
-            if (!edited.length) {
-                throw new Error('FAL Krea 3 Edit returned no images.');
-            }
-            return edited[0];
-        }
-        return generateImageWithFalKrea3(text, krea3Options);
-    }
-
-    if (model === 'flux-3-fal' || model === 'flux-3-edit-fal') {
-        if (model === 'flux-3-edit-fal' && refs.length > 0) {
-            const edited = await editImageWithFalFlux3(text, refs.slice(0, 10), toFlux3Options(aspectRatio, imageSize));
-            if (!edited.length) {
-                throw new Error('FAL FLUX.3 Edit returned no images.');
-            }
-            return edited[0];
-        }
-        return generateImageWithFalFlux3(text, toFlux3Options(aspectRatio, imageSize));
-    }
-
     // Never another paid model instead of the picked one (#32).
-    throw new Error(`${MARKETING_MODEL_LABELS[model] || model} cannot make marketing images here. Pick another model. Nothing was sent.`);
+    if (isRunwayImageModel(model) || isHiggsfieldImageModel(model)) throw new Error(`${MARKETING_MODEL_LABELS[model] || model} cannot make marketing images here. Pick another model. Nothing was sent.`);
+    const references = base ? [base, ...refs] : refs;
+    return generateImage({
+        // Here GPT Image 2 also works from the text alone.
+        model: model === 'gpt-image-2-fal' && references.length === 0 ? 'gpt-image-2-fal-t2i' : model,
+        prompt: text,
+        aspectRatio, // already one this model makes (marketingAspect)
+        size: marketingImageSize(model, imageSize),
+        references,
+        strength: LOCAL_START_IMAGE_STRENGTH,
+    });
 };

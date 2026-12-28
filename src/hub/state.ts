@@ -2,7 +2,7 @@ import type { ShotFilter } from '../utils/sceneOverview';
 import type { DirectorTreatment, ReviewFeedback, ScriptDoctorImprovement, ScriptLength, ScriptQualityReport } from '../types';
 import type { FilmingModelSettings } from '../utils/filmingShotSettings';
 import type { GeminiOmniAspect, GeminiOmniResolution } from '../services/geminiOmniVideo';
-import type { FilmingBatchSummary, FilmingReviewDecision, FilmingReviewRequest } from '../utils/filmingReview';
+import type { OpenReview } from './reviewGate.ts';
 import type { ScriptLineSpeakRequest } from '../components/filming/ScriptLineSpeakDialog';
 import type {
     AspectRatioOption,
@@ -108,8 +108,8 @@ export const hub = createStore({
     useFilmingContinuityAutoRefine: false as boolean,
     skipFilmingReview: false as boolean,
     // The open review panel (one shot, or the Film-all summary) and the promise waiting on it.
-    filmingReview: null as { key: number; request: FilmingReviewRequest; resolve: (decision: FilmingReviewDecision) => void } | null,
-    filmingBatchReview: null as { key: number; summary: FilmingBatchSummary; resolve: (approved: boolean) => void; variant?: 'video' | 'image' } | null,
+    /** What waits for an answer before it is paid (reviewGate.ts). */
+    openReview: null as OpenReview | null,
     geminiContextShotId: null as number | null,
     geminiFilmingContextShotId: null as number | null,
     geminiContinuityReviewRunning: false,
@@ -296,8 +296,7 @@ export const setUseStoryboardContinuityAutoRefine = hub.setter('useStoryboardCon
 export const setSkipImageReview = hub.setter('skipImageReview');
 export const setUseFilmingContinuityAutoRefine = hub.setter('useFilmingContinuityAutoRefine');
 export const setSkipFilmingReview = hub.setter('skipFilmingReview');
-export const setFilmingReview = hub.setter('filmingReview');
-export const setFilmingBatchReview = hub.setter('filmingBatchReview');
+export const setOpenReview = hub.setter('openReview');
 export const setGeminiContextShotId = hub.setter('geminiContextShotId');
 export const setGeminiFilmingContextShotId = hub.setter('geminiFilmingContextShotId');
 export const setGeminiContinuityReviewRunning = hub.setter('geminiContinuityReviewRunning');

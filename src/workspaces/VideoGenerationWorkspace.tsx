@@ -6,9 +6,7 @@ import { registerModelList } from '../services/modelToggles';
 import { stillOffered } from '../utils/removedModels';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
-import { generateVideoWithGeminiOmni, generateVideoWithVeo } from '../services/geminiService';
-import { geminiOmniAudioWarning, geminiOmniImagesText, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, GEMINI_OMNI_RESOLUTIONS, geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
-import { generateVideoWithGrok } from '../services/xaiService';
+import { geminiOmniAudioWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, GEMINI_OMNI_RESOLUTIONS, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
 import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptions } from '../components/RunwayVideoControls';
@@ -17,54 +15,21 @@ import { liveModelEnv } from '../services/modelAvailability';
 import { autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, VIDEO_WORKSPACE_RANKING_IDS } from '../utils/videoModelHosts';
 import type { ModelEnv } from '../utils/modelHosts';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
-import {
-  generateVideoWithSeedance,
-  generateVideoWithWanI2V,
-  generateVideoWithKling26,
-  generateVideoWithKling,
-  generateVideoWithKlingMotionControl,
-  generateVideoWithLtx,
-  generateVideoWithLtx23Fast,
-  generateVideoWithLtx23Pro,
-  generateVideoWithLtxAudioToVideo,
-  generateVideoWithPVideo,
-} from '../services/replicateService';
-import {
-  generateVideoWithFalCreatifyAurora,
-  generateVideoWithFalGrokImagineI2V,
-  generateVideoWithFalHappyHorseImage,
-  generateVideoWithFalHappyHorseText,
-  generateVideoWithFalKlingO3,
-  generateVideoWithFalKlingV3Image,
-  generateVideoWithFalPixverseC1Reference,
-  generateVideoWithFalSeedanceImage,
-  generateVideoWithFalSeedanceReference,
-  generateVideoWithFalSeedance25Text,
-  generateVideoWithFalSeedance25Image,
-  generateVideoWithFalSeedance25Reference,
-  generateVideoWithFalKlingV3Text,
-  generateVideoWithFalWanV27Image,
-  generateVideoWithFalWanV27Text,
-  generateVideoWithFalWan30Image,
-  generateVideoWithFalWan30Text,
-  generateVideoWithFalFlux3Text,
-  generateVideoWithFalFlux3Image,
-} from '../services/falAiService';
 import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
 import { audioReferenceLimitText, audioReferencePayloads, planAudioReferences, type AudioReference } from '../utils/audioReferences';
 import { AudioReferenceList } from '../components/AudioReferenceList';
 import { isOfferableLibraryAudioUrl } from '../utils/libraryImages';
 import { RUNWAY_API_MODEL } from '../services/runwayVideoOptions';
 import { RUNWAY_VIDEO_SPECS as RUNWAY_API_SPECS, runwayInputImageCount } from '../services/runwayVideoRequest';
-import { LibraryAsset, useLibraryAssets } from '../hooks/useLibraryAssets';
+import { useLibraryAssets } from '../hooks/useLibraryAssets';
 import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickVideoModel } from '../utils/modelAutoSelect';
-import { runLocalModel } from '../services/localModelService';
-import { MAGI2_ASPECT_RATIOS, MAGI2_DURATIONS, describeMagi2Cost, generateVideoWithMagi2 } from '../services/magi2Editor';
-import { MACHGEN_VIDEO_MODELS, generateVideoWithMachgen, getMachgenApiKey, type MachgenVideoModelId } from '../services/machgenService';
-import { videoSizeForAspect } from '../services/localWorkflowFill';
-import { generateCatalogVideo } from '../services/videoCatalogRouter';
+import { MAGI2_ASPECT_RATIOS, MAGI2_DURATIONS, describeMagi2Cost } from '../services/magi2Editor';
+import { MACHGEN_VIDEO_MODELS, getMachgenApiKey, type MachgenVideoModelId } from '../services/machgenService';
+import { generateVideo } from '../services/videoGenerationDispatch';
+import { parseCsvList, parseKlingMultiPrompt } from '../utils/klingText';
+import { videoPageJob } from './videoGen/videoJob';
 import { getFalVideoCatalogEntry } from '../services/falVideoCatalog';
 
 /**
@@ -1144,32 +1109,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   }, [seedImage, onConsumeSeed]);
 
   const handleGenerate = async () => {
-    const parseKlingMultiPrompt = (value: string): Array<{ prompt: string; duration?: number }> => {
-      const lines = (value || '')
-        .split('\n')
-        .map((line) => line.trim())
-        .filter(Boolean);
-      return lines
-        .map((line) => {
-          const durationMatch = line.match(/^(\d+(?:\.\d+)?)\s*[\|:]\s*(.+)$/);
-          if (durationMatch) {
-            const duration = Number(durationMatch[1]);
-            const prompt = durationMatch[2].trim();
-            return {
-              prompt,
-              duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
-            };
-          }
-          return { prompt: line };
-        })
-        .filter((entry) => !!entry.prompt);
-    };
-    const parseCsvIds = (value: string) =>
-      (value || '')
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean);
-
     if (!prompt.trim()) {
       setStatus('Please enter a prompt.');
       return;
@@ -1324,23 +1263,16 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           availableAspectRatios.includes(aspectRatio) ? aspectRatio : 'auto',
         )
         : undefined;
-      const seedanceStoryboardReference = usesStoryboardCollageFallback
-        ? (storyboardCollageReference
-          ? { base64: storyboardCollageReference.base64, mimeType: storyboardCollageReference.mimeType }
-          : reference || storyboardReferencePayloads[0])
-        : reference;
-      const pixverseImageReferences = dedupeStoryboardSourceItems([
-        ...(primaryReferenceSourceUrl ? [{ url: primaryReferenceSourceUrl, name: 'subject' }] : []),
-        ...storyboardReferenceAssets.map((item, index) => ({
-          url: item.url,
-          name: item.name || `Reference ${index + 1}`,
-        })),
-      ]).slice(0, 4);
       const veoElementReferences = supportsVeoElements && elementReferenceAssets.length > 0
         ? await Promise.all(
           elementReferenceAssets.slice(0, 3).map((item) => getBase64FromUrl(item.url))
         )
         : [];
+      const startImage = usesStoryboardCollageFallback
+        ? (storyboardCollageReference
+          ? { base64: storyboardCollageReference.base64, mimeType: storyboardCollageReference.mimeType }
+          : reference || storyboardReferencePayloads[0])
+        : reference || veoElementReferences[0];
       const elementHint = supportsVeoElements && elements.length > 0
         ? `Include elements: ${elements.join(', ')}.`
         : '';
@@ -1348,7 +1280,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         ? `Element reference anchors: ${elementReferenceAssets.slice(0, 3).map((item, index) => `${index + 1}) ${safeReferenceName(item.name) || `Reference ${index + 1}`}`).join('; ')}.`
         : '';
       const klingMultiPrompt = parseKlingMultiPrompt(klingMultiPromptText);
-      const klingVoiceIds = parseCsvIds(klingVoiceIdsText);
+      const klingVoiceIds = parseCsvList(klingVoiceIdsText);
       const klingElements = supportsKlingAdvanced && elements.length > 0
         ? elements.map((entry) => ({ type: 'text' as const, prompt: entry }))
         : undefined;
@@ -1365,11 +1297,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         ? prompt.trim()
         : [structured ? structured.prompt : [prompt.trim(), activeFormat?.lookSuffix].filter(Boolean).join('. '), elementHint, elementReferenceHint, endFrameHint].filter(Boolean).join(' ');
       if (structured && structured.notes.length > 0) setStatus(structured.notes.join(' '));
-      const veoStartReference = reference || veoElementReferences[0];
 
       let item: MediaItem;
       // Auto picks only cloud models that can run with the saved keys (see autoVideoModelPool).
-      const autoHasStartFrame = Boolean(reference || seedanceStoryboardReference);
+      const autoHasStartFrame = Boolean(reference || startImage);
       const autoPool = modelId === 'auto'
         ? autoVideoModelPool(autoVideoCandidates(), runHostEnv('auto'), autoVideoFallbacksHere(autoHasStartFrame))
         : null;
@@ -1384,401 +1315,35 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         : null;
       const resolvedModelId: VideoModelId = autoPick ? autoPick.model : modelId;
       // Per-model shaping happens last, once the model is known (see PromptPreview under the prompt box).
-      const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || seedanceStoryboardReference), durationSeconds: normalizedDurationSeconds });
+      const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || startImage), durationSeconds: normalizedDurationSeconds });
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       if (isRunwayVideoModel(resolvedModelId)) {
         const referenceAudio = runwayAudioPlan.sent.length ? await audioReferencePayloads(runwayAudioPlan.sent, getBase64FromUrl) : undefined;
         item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, referenceAudio, aspectRatio, duration: normalizedDurationSeconds });
-      } else switch (resolvedModelId) {
-        case 'veo-fast':
-          item = await generateVideoWithVeo(
-            shapedPrompt,
-            (message) => setStatus(message),
-            availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16') : '16:9',
-            veoStartReference,
-            'veo-3.1-fast-generate-preview'
-          );
-          break;
-        case 'veo':
-          item = await generateVideoWithVeo(
-            shapedPrompt,
-            (message) => setStatus(message),
-            availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16') : '16:9',
-            veoStartReference,
-            'veo-3.1-generate-preview'
-          );
-          break;
-        case 'gemini-omni-flash': {
-          // The end frame goes only beside a start frame (the Gemini API takes no end frame alone).
-          const omniEnd = reference ? endFrameReference : undefined;
-          // References beside the frames (#71): the added text says which image is which.
-          const omniReferences = storyboardSourceItems
-            .map((source, index) => ({ source, payload: storyboardReferencePayloads[index] }))
-            .filter(({ source }) => source.url !== primaryReferenceSourceUrl);
-          const omniImagesText = geminiOmniImagesText([
-            ...(reference ? [{ label: 'start frame', purpose: '', isStartFrame: true }] : []),
-            ...omniReferences.map(({ source }) => ({ label: source.name, purpose: 'reference for its look' })),
-          ], Boolean(omniEnd));
-          item = await generateVideoWithGeminiOmni([shapedPrompt, omniImagesText].filter(Boolean).join('\n\n'), {
-            aspectRatio: geminiOmniAspectOrDefault(aspectRatio),
-            resolution: omniResolution,
-            durationSeconds: geminiOmniDuration(normalizedDurationSeconds, Boolean(omniEnd)),
-            startFrame: reference,
-            endFrame: omniEnd,
-            references: omniReferences.map(({ payload }) => payload),
-          }, (message) => setStatus(message));
-          break;
-        }
-        case 'grok-video': {
-          const publicReferenceUrl = referenceUrl && /^https?:\/\//.test(referenceUrl) ? referenceUrl : undefined;
-          item = await generateVideoWithGrok({
-            prompt: shapedPrompt,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1') : '16:9',
-            resolution: '720p',
-            imageUrl: publicReferenceUrl,
-            onProgress: (message) => setStatus(message),
-          });
-          break;
-        }
-        case 'seedance':
-          item = await generateVideoWithSeedance(shapedPrompt, seedanceStoryboardReference);
-          break;
-        case 'seedance-2-fal':
-          if (!seedanceStoryboardReference) throw new Error('Seedance 2.0 requires a start frame or storyboard reference.');
-          item = await generateVideoWithFalSeedanceImage(shapedPrompt, seedanceStoryboardReference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as 'auto' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16') : 'auto',
-            resolution: '720p',
-            generateAudio: seedanceGenerateAudio,
-          });
-          break;
-        case 'seedance-2-omni-fal':
-          item = await generateVideoWithFalSeedanceReference(shapedPrompt, {
-            images: storyboardReferencePayloads.length > 0 ? storyboardReferencePayloads.slice(0, 9) : undefined,
-            videos: motionReference ? [motionReference] : undefined,
-            audios: optionalAudioReference ? [optionalAudioReference] : undefined,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as 'auto' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16') : 'auto',
-            resolution: '720p',
-            generateAudio: seedanceOmniGenerateAudio,
-          });
-          break;
-        case 'seedance-25-t2v-fal':
-          item = await generateVideoWithFalSeedance25Text(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as 'auto' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16') : 'auto',
-            resolution: seedanceResolution,
-            generateAudio: seedanceGenerateAudio,
-          });
-          break;
-        case 'seedance-25-i2v-fal':
-          if (!seedanceStoryboardReference) throw new Error('Seedance 2.5 I2V requires a start frame or storyboard reference.');
-          item = await generateVideoWithFalSeedance25Image(shapedPrompt, seedanceStoryboardReference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            resolution: seedanceResolution,
-            generateAudio: seedanceGenerateAudio,
-          });
-          break;
-        case 'seedance-25-ref-fal':
-          item = await generateVideoWithFalSeedance25Reference(shapedPrompt, {
-            images: storyboardReferencePayloads.length > 0 ? storyboardReferencePayloads.slice(0, 30) : undefined,
-            videos: motionReference ? [motionReference] : undefined,
-            audios: optionalAudioReference ? [optionalAudioReference] : undefined,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as 'auto' | '21:9' | '16:9' | '4:3' | '1:1' | '3:4' | '9:16') : 'auto',
-            resolution: seedanceResolution,
-            generateAudio: seedanceOmniGenerateAudio,
-          });
-          break;
-        case 'wan-i2v':
-          if (!reference) throw new Error('Wan I2V requires a reference image.');
-          item = await generateVideoWithWanI2V(shapedPrompt, reference, {
-            fps: 16,
-            numFrames: Math.max(33, Math.round(normalizedDurationSeconds * 16) + 1),
-          });
-          break;
-        case 'wan-v27-t2v-fal':
-          item = await generateVideoWithFalWanV27Text(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: optionalAudioReference,
-          });
-          break;
-        case 'wan-v27-i2v-fal':
-          if (!reference) throw new Error('WAN 2.7 I2V requires a reference image.');
-          item = await generateVideoWithFalWanV27Image(shapedPrompt, reference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: optionalAudioReference,
-          });
-          break;
-        case 'wan-30-t2v-fal':
-          item = await generateVideoWithFalWan30Text(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: true,
-          });
-          break;
-        case 'wan-30-i2v-fal':
-          if (!reference) throw new Error('Wan 3.0 I2V requires a start frame.');
-          item = await generateVideoWithFalWan30Image(shapedPrompt, reference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: true,
-          });
-          break;
-        case 'wan-22-5b-local':
-        case 'ltx-23-local':
-        case 'ltx-25-local': {
-          const [width, height] = videoSizeForAspect(availableAspectRatios.includes(aspectRatio) ? aspectRatio : '16:9');
-          item = await runLocalModel(resolvedModelId, reference ? 'i2v' : 't2v', {
-            prompt: shapedPrompt,
-            width,
-            height,
-            durationSeconds: normalizedDurationSeconds,
-            fps: 24,
-            images: reference ? [reference] : undefined,
-          }, (message) => setStatus(message));
-          break;
-        }
-        case 'minimax-h3-fal':
-        case 'hailuo-2.3-fal':
-        case 'happy-wan-fal':
-        case 'happy-wan-prime-fal':
-        case 'kling-4.5-fal':
-          // Catalog models (fal or Higgsfield); prompt expansion is off in the catalog entry.
-          item = await generateCatalogVideo(resolvedModelId, shapedPrompt, {
-            image: reference || undefined,
-            endImage: reference && supportsEndFrame ? endFrameReference || undefined : undefined,
-            duration: normalizedDurationSeconds,
-            aspectRatio,
-          });
-          break;
-        case 'magi-2':
-          // Start frame (+ end frame) or a motion / clay reference video (e.g. a previs render).
-          setStatus(`MAGI-2: ${describeMagi2Cost(normalizedDurationSeconds)} will be billed by the provider…`);
-          item = await generateVideoWithMagi2(shapedPrompt, {
-            image: reference || undefined,
-            endImage: reference && supportsEndFrame && !motionReference ? endFrameReference || undefined : undefined,
-            referenceVideo: motionReference || undefined,
-            duration: normalizedDurationSeconds,
-            aspectRatio,
-            audio: !burstMode,
-          }, (message) => setStatus(message));
-          break;
-        case 'machgen-minimax-h3-turbo':
-        case 'machgen-minimax-h3':
-        case 'machgen-ltx-23-pro':
-        case 'machgen-vidu-q3-turbo':
-        case 'machgen-wan22-a14b': {
-          const machgenModel = MACHGEN_VIDEO_IDS[resolvedModelId];
-          if (!machgenModel) throw new Error(`Unknown MachGen model: ${resolvedModelId}`);
-          item = await generateVideoWithMachgen(machgenModel, shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio,
-            startImage: reference || undefined,
-            endImage: reference && supportsEndFrame ? endFrameReference || undefined : undefined,
-            // Burst Frame: silent, and the 20-shot list must reach the model unchanged.
-            ...(burstMode ? { audio: false, enhancePrompt: false } : {}),
-          });
-          break;
-        }
-        case 'flux-3-t2v-fal':
-          item = await generateVideoWithFalFlux3Text(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: true,
-          });
-          break;
-        case 'flux-3-i2v-fal':
-          if (!reference) throw new Error('FLUX.3 I2V requires a start frame.');
-          item = await generateVideoWithFalFlux3Image(shapedPrompt, reference, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-            audio: true,
-          });
-          break;
-        case 'happy-horse-t2v-fal':
-          item = await generateVideoWithFalHappyHorseText(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '1080p',
-          });
-          break;
-        case 'happy-horse-i2v-fal':
-          if (!reference) throw new Error('Happy Horse I2V requires a reference image.');
-          item = await generateVideoWithFalHappyHorseImage(shapedPrompt, reference, {
-            duration: normalizedDurationSeconds,
-            resolution: '1080p',
-          });
-          break;
-        case 'kling-26':
-          item = await generateVideoWithKling26(shapedPrompt, {
-            startImage: reference,
-            aspectRatio: aspectRatio as any,
-            duration: normalizedDurationSeconds >= 8 ? 10 : 5,
-            generateAudio: true,
-          });
-          break;
-        case 'kling-25':
-          if (!reference) throw new Error('Kling 2.5 requires a reference image.');
-          item = await generateVideoWithKling(shapedPrompt, reference);
-          break;
-        case 'kling-o3-pro-fal':
-          if (!reference) throw new Error('Kling O3 Pro requires a reference image.');
-          if (klingUseReferenceVideoForO3 && !motionReference) {
-            throw new Error('Kling O3 reference mode requires a reference video.');
-          }
-          item = await generateVideoWithFalKlingO3(shapedPrompt, reference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            generateAudio: klingGenerateAudio,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1') : '16:9',
-            multiPrompt: klingMultiPrompt.length > 0 ? klingMultiPrompt : undefined,
-            shotType: klingShotType === 'static' ? 'static' : 'dynamic',
-            elements: klingElements,
-            referenceVideo: klingUseReferenceVideoForO3 ? motionReference : undefined,
-          });
-          break;
-        case 'kling-v3-pro-i2v-fal':
-          if (!reference) throw new Error('Kling v3 Pro (Image-to-Video) requires a reference image.');
-          item = await generateVideoWithFalKlingV3Image(shapedPrompt, reference, {
-            endImage: endFrameReference,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1') : '16:9',
-            generateAudio: klingGenerateAudio,
-            negativePrompt: klingNegativePrompt.trim() || undefined,
-            cfgScale: Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5,
-            voiceIds: klingVoiceIds.length > 0 ? klingVoiceIds : undefined,
-            multiPrompt: klingMultiPrompt.length > 0 ? klingMultiPrompt : undefined,
-            shotType: klingShotType,
-            elements: klingElements,
-          });
-          break;
-        case 'kling-v3-pro-t2v-fal':
-          item = await generateVideoWithFalKlingV3Text(shapedPrompt, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1') : '16:9',
-            generateAudio: klingGenerateAudio,
-            negativePrompt: klingNegativePrompt.trim() || undefined,
-            cfgScale: Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5,
-            voiceIds: klingVoiceIds.length > 0 ? klingVoiceIds : undefined,
-            multiPrompt: klingMultiPrompt.length > 0 ? klingMultiPrompt : undefined,
-            shotType: klingShotType,
-            elements: klingElements,
-          });
-          break;
-        case 'pixverse-c1-ref-fal':
-          if (pixverseImageReferences.length === 0) {
-            throw new Error('PixVerse C1 Reference requires a start frame or storyboard references.');
-          }
-          item = await generateVideoWithFalPixverseC1Reference(
-            shapedPrompt,
-            await Promise.all(pixverseImageReferences.map(async (entry, index) => ({
-              refName: index === 0 ? 'subject' : `background_${index}`,
-              type: index === 0 ? 'subject' as const : 'background' as const,
-              image: reference && entry.url === primaryReferenceSourceUrl
-                ? reference
-                : await getBase64FromUrl(entry.url),
-            }))),
-            {
-              duration: normalizedDurationSeconds,
-              aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '3:2' | '2:3' | '21:9') : '16:9',
-              resolution: '720p',
-              generateAudio: pixverseGenerateAudio,
-            },
-          );
-          break;
-        case 'grok-imagine-i2v-fal':
-          if (!reference) throw new Error('Grok Imagine I2V requires a reference image.');
-          item = await generateVideoWithFalGrokImagineI2V(shapedPrompt, reference, {
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '1:1' | '4:3' | '3:4') : '16:9',
-            resolution: '720p',
-          });
-          break;
-        case 'aurora-fal':
-          if (!reference) throw new Error('Creatify Aurora requires a reference image.');
-          if (!audioReference) throw new Error('Creatify Aurora requires an audio track.');
-          item = await generateVideoWithFalCreatifyAurora(reference, audioReference, {
-            prompt: shapedPrompt,
-            resolution: '720p',
-          });
-          break;
-        case 'kling-motion':
-          if (!reference || !motionReference) throw new Error('Kling Motion Control requires image + video.');
-          item = await generateVideoWithKlingMotionControl(shapedPrompt, reference, motionReference, {
-            mode: 'std',
-            characterOrientation: 'image',
-            keepOriginalSound: false,
-          });
-          break;
-        case 'ltx':
-          item = await generateVideoWithLtx(shapedPrompt, {
-            image: reference,
-            duration: normalizedDurationSeconds as 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20,
-            resolution: '1080p',
-            generateAudio: true,
-          });
-          break;
-        case 'ltx-23-fast':
-          item = await generateVideoWithLtx23Fast(shapedPrompt, {
-            image: reference,
-            lastFrameImage: supportsEndFrame ? endFrameReference : undefined,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16') : '16:9',
-            duration: normalizedDurationSeconds as 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20,
-            resolution: ltxResolution,
-            fps: ltxFps,
-          });
-          break;
-        case 'ltx-23-pro':
-          item = await generateVideoWithLtx23Pro(shapedPrompt, {
-            image: reference,
-            lastFrameImage: supportsEndFrame ? endFrameReference : undefined,
-            audio: optionalAudioReference,
-            task: optionalAudioReference ? 'audio_to_video' : reference ? 'image_to_video' : 'text_to_video',
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16') : '16:9',
-            duration: normalizedDurationSeconds as 6 | 8 | 10,
-            resolution: ltxResolution,
-            fps: ltxFps,
-            cameraMotion: ltxCameraMotion,
-            generateAudio: ltxGenerateAudio,
-          });
-          break;
-        case 'ltx-audio':
-          if (!audioReference) throw new Error('LTX Audio-to-Video requires an audio file.');
-          item = await generateVideoWithLtxAudioToVideo(audioReference, {
-            prompt: shapedPrompt,
-            image: reference,
-            duration: normalizedDurationSeconds as 6 | 8 | 10,
-            resolution: ltxAudioResolution,
-          });
-          break;
-        case 'p-video':
-          item = await generateVideoWithPVideo(shapedPrompt, {
-            image: reference,
-            audio: optionalAudioReference,
-            duration: normalizedDurationSeconds,
-            aspectRatio: availableAspectRatios.includes(aspectRatio) ? (aspectRatio as '16:9' | '9:16' | '4:3' | '3:4' | '3:2' | '2:3' | '1:1') : '16:9',
-            resolution: pVideoResolution,
-            fps: pVideoFps,
-            draftMode: pVideoDraftMode,
-            promptUpsampling: pVideoPromptUpsampling,
-          });
-          break;
-        default:
-          throw new Error('Unsupported model selection.');
+      } else {
+        if (resolvedModelId === 'magi-2') setStatus(`MAGI-2: ${describeMagi2Cost(normalizedDurationSeconds)} will be billed by the provider…`);
+        item = await generateVideo(videoPageJob({
+          modelId: resolvedModelId,
+          prompt: shapedPrompt,
+          duration: normalizedDurationSeconds,
+          aspectRatio,
+          availableAspectRatios,
+          startImage,
+          startImageSource: primaryReferenceSourceUrl,
+          startImageUrl: referenceUrl,
+          endImage: endFrameReference,
+          supportsEndFrame,
+          references: storyboardSourceItems.map((source, index) => ({ ...source, payload: storyboardReferencePayloads[index] })),
+          motionVideo: motionReference,
+          audio: audioReference ?? optionalAudioReference,
+          burstMode,
+          kling: { negativePrompt: klingNegativePrompt.trim(), cfgScale: klingCfgScale, voiceIds: klingVoiceIds, multiPrompt: klingMultiPrompt, shotType: klingShotType, elements: klingElements, useReferenceVideo: klingUseReferenceVideoForO3 },
+          settings: {
+            ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, omniResolution,
+            seedanceResolution, seedanceGenerateAudio, seedanceOmniGenerateAudio, pixverseGenerateAudio, klingGenerateAudio,
+          },
+          onStatus: setStatus,
+        }));
       }
 
       const itemWithMeta = { ...item, generatedBy: isRunwayVideoModel(resolvedModelId) ? item.generatedBy : modelOption?.label };

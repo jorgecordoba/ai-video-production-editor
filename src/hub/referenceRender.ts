@@ -3,109 +3,39 @@ import type { FilmingReviewImage, FilmingReviewRequest } from '../utils/filmingR
 import type { RunwayImageModelId } from '../services/runwayImageRequest';
 import type { AspectRatioOption } from './types.ts';
 import type { AngleImageModel, ReferenceImageModel } from './models.ts';
-import {
-    editImageWithFalFlux3,
-    editImageWithFalGptImage2,
-    editImageWithFalKrea3,
-    editImageWithFalNanoBanana2,
-    editImageWithFalQwenMultiAngle,
-    editImageWithFalSeedreamV5Pro,
-    editImageWithFalWanV27Pro,
-    generateImageWithFalFlux3,
-    generateImageWithFalGptImage2,
-    generateImageWithFalGrokImagine,
-    generateImageWithFalIdeogramV4,
-    generateImageWithFalKrea2,
-    generateImageWithFalKrea3,
-    generateImageWithFalNanoBanana2,
-    generateImageWithFalQwenImageMax,
-    generateImageWithFalSeedreamV5Lite,
-    generateImageWithFalSeedreamV5Pro,
-    generateImageWithFalWanV27Pro,
-    toFlux3Options,
-} from '../services/falAiService';
-import {
-    editImageWithFireRed,
-    editImageWithQwen,
-    editImageWithQwenMultiAngle,
-    generateImageWithFlux,
-    generateImageWithFlux2Turbo,
-    generateImageWithFluxKlein,
-    generateImageWithGptImage15,
-    generateImageWithQwenImage,
-    generateImageWithSeedream,
-    generateImageWithSeedreamReferences,
-    generateImageWithWan27ImagePro,
-    generateImageWithZImage,
-    generateImageWithZTurbo,
-} from '../services/replicateService';
 import { providerJobs } from '../services/providerTasks';
 import { adaptPromptForModel, promptStyleGuide } from '../services/promptStyle';
-import { generateImageWithHiggsfield, isHiggsfieldImageModel } from '../services/higgsfieldService';
 import { isRunwayImageModel, RUNWAY_IMAGE_SPECS, runwayImageRequestProblem } from '../services/runwayImageRequest';
-import { generateImageWithRunway } from '../services/runwayService';
-import {
-    GEMINI_NANO_BANANA_21_IMAGE_MODEL,
-    GEMINI_NANO_BANANA_3_IMAGE_MODEL,
-    generateImageWithGemini3Pro,
-    generateImageWithImagen,
-    generateImageWithNano,
-    generateImageWithReferences,
-    generateReferenceDetails,
-} from '../services/geminiService';
-import { generateImageWithGrok } from '../services/xaiService';
-import { getBase64FromUrl } from '../utils/helpers';
-import { BASE_REQUIRED, conceptInputProblem, conceptSentInputs } from '../utils/conceptImageInputs';
-import { getLocalModel } from '../services/localModelService';
+import { generateReferenceDetails } from '../services/geminiService';
+import { BASE_REQUIRED, conceptInputProblem } from '../utils/conceptImageInputs';
 import { directImageRequest } from '../utils/directImageReview';
 import { redactSecrets } from '../utils/rejectionBar';
 import { isGeminiStoryboardModel, storyboardOutputSize } from '../utils/storyboardImageReview';
 import { imagePriceTitle } from '../utils/imagePrices';
-import { excludableUrls, reviewPromptOverride } from '../utils/filmingReview';
-import { getIsMultiAngleModel, getUseFalMultiAngle, isReferenceModelMultiAngleMode, projectImagePrice } from './referenceModels.ts';
+import { conceptInputs, getIsMultiAngleModel, isReferenceModelMultiAngleMode, projectImagePrice } from './referenceModels.ts';
 import { rememberStart } from '../state/store.ts';
-import { editModelInputs, imageLoader } from './paidImages.ts';
+import { editModelInputs, imageLoader, projectSwitched } from './paidImages.ts';
 import { handleError, pushUiStatus } from './status.ts';
-import { generateWithLocalImageModel, renderMachgenImage, renderQwenImage21 } from './editModels.ts';
+import { LOCAL_START_IMAGE_STRENGTH } from './editModels.ts';
+import { generateAngles, generateImage } from '../services/imageGenerationDispatch.ts';
 import {
     angleModelLabel,
     assertImageModelCanRun,
-    isLocalImageModel,
     pickAutoReferenceModel,
     REFERENCE_MODEL_LABELS,
     resolveModelAspectRatio,
-    seedreamVersionOf,
 } from './models.ts';
 import { applyCinemascopeCrop, stabilizeReferenceImageUrl } from './images.ts';
-import { hub, setSkipImageReview } from './state.ts';
+import { hub } from './state.ts';
 import { getMoodboardItems } from './moodboard.ts';
-import { getSeedreamSize } from './filmingSettings.ts';
 import { isCinemascopeRatio } from './prompts/style.ts';
 import { projectStore } from '../project/session.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getStylePrompt } from './personas.ts';
-import { askFilmingReview } from './reviews.ts';
+import { reviewGate } from './reviewGate.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { composeReferencePrompt } from './prompts/references.ts';
-
-export const editMultiAngleImages = async (
-    prompt: string,
-    baseImage: { base64: string; mimeType: string } | Array<{ base64: string; mimeType: string }>,
-    // useFal: which route to take; defaults to the Concept/Storyboard reference model.
-    opts?: { numOutputs?: number; useFal?: boolean }
-) => {
-    const useFalMultiAngle = getUseFalMultiAngle();
-    const { useFal = useFalMultiAngle, ...editOpts } = opts || {};
-    if (useFal) {
-        return editImageWithFalQwenMultiAngle(prompt, baseImage, editOpts);
-    }
-    const [firstImage] = Array.isArray(baseImage) ? baseImage : [baseImage];
-    if (!firstImage) {
-        throw new Error('Qwen Multi-Angle requires at least one reference image.');
-    }
-    return editImageWithQwenMultiAngle(prompt, firstImage, editOpts);
-};
 
 export const generateReferenceImage = async (
     prompt: string,
@@ -122,15 +52,8 @@ export const generateReferenceImage = async (
 ): Promise<MediaItem> => {
     const { referenceImageModel, referenceLoraUrl, referenceLoraScale, imageSize } = hub.get();
     const moodboardItems = getMoodboardItems();
-    const seedreamSize = getSeedreamSize();
-    const asStarted = rememberStart();
     const loadImage = imageLoader();
     const moodUrls = opts?.moodboardUrls ?? moodboardItems.map((item) => item.url);
-    const loadMood = async (base?: string) => [
-        ...(base ? [await loadImage(base)] : []),
-        ...(await Promise.all(moodUrls.map((url) => loadImage(url)))),
-    ];
-    const moodFallback = async () => (moodUrls[0] ? loadImage(moodUrls[0]) : undefined);
     // The project open when this started (before references load): a Runway task is kept there (#35 review).
     const jobScope = providerJobs.scope();
     const modelAspectRatio = resolveModelAspectRatio(aspectRatio);
@@ -141,221 +64,30 @@ export const generateReferenceImage = async (
         ? pickAutoReferenceModel({ prompt, hasReferences: Boolean(baseImageUrl) })
         : requestedReferenceModel;
     if (requestedReferenceModel === 'auto') console.info(`Auto model: ${selectedReferenceModel}`);
-    const selectedIsMultiAngleModel = isReferenceModelMultiAngleMode(selectedReferenceModel);
     // Every model reads prompts differently (Gemini prose vs. Seedream directives…).
     if (!opts?.exactPrompt) prompt = adaptPromptForModel(selectedReferenceModel, prompt, { kind: 'image', aspectRatio, hasReferences: Boolean(baseImageUrl) });
     const loraOptions = referenceLoraUrl.trim()
         ? { loraUrl: referenceLoraUrl.trim(), loraScale: Number.isFinite(referenceLoraScale) ? referenceLoraScale : 0.75 }
         : undefined;
-    let image: MediaItem;
-    if (isHiggsfieldImageModel(selectedReferenceModel)) {
-        image = await generateImageWithHiggsfield(selectedReferenceModel, prompt, { aspectRatio });
-    } else if (isRunwayImageModel(selectedReferenceModel)) {
-        // The base image and the moodboard as references (#34); over the model's limit they are not sent.
-        // Only the images that are sent are loaded: one left out cannot stop the render.
-        const refUrls = [baseImageUrl, ...moodUrls].filter((url): url is string => Boolean(url));
-        const maxRefs = RUNWAY_IMAGE_SPECS[selectedReferenceModel].maxReferences;
-        if (refUrls.length > maxRefs) pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${maxRefs} reference images: the first ${maxRefs} of ${refUrls.length} (base image, then moodboard) are sent.`);
-        const refs = await Promise.all(refUrls.slice(0, maxRefs).map((url) => loadImage(url)));
-        image = await generateImageWithRunway({ model: selectedReferenceModel, prompt, aspectRatio: modelAspectRatio, size: imageSize, references: refs, scope: jobScope });
-    } else if (selectedReferenceModel === 'imagen') {
-        image = await generateImageWithImagen(prompt, modelAspectRatio);
-    } else if (selectedReferenceModel === 'gemini-pro') {
-        const refs = await loadMood(baseImageUrl);
-        image = refs.length > 0
-            ? await generateImageWithReferences(
-                prompt,
-                refs,
-                undefined,
-                'gemini-3-pro-image',
-                { aspectRatio: modelAspectRatio, imageSize }
-            )
-            : await generateImageWithGemini3Pro(prompt, modelAspectRatio, imageSize);
-    } else if (selectedReferenceModel === 'grok-image') {
-        image = await generateImageWithGrok(prompt);
-    } else if (selectedReferenceModel === 'grok-image-fal') {
-        image = await generateImageWithFalGrokImagine(prompt, { aspectRatio: modelAspectRatio });
-    } else if (selectedReferenceModel === 'wan-2.7-image-pro') {
-        const refs = await loadMood(baseImageUrl);
-        image = await generateImageWithWan27ImagePro(
-            prompt,
-            modelAspectRatio,
-            imageSize,
-            refs.length > 0 ? refs : undefined
-        );
-    } else if (selectedReferenceModel === 'wan-2.7-pro-fal') {
-        const refs = await loadMood(baseImageUrl);
-        if (refs.length > 0) {
-            const edited = await editImageWithFalWanV27Pro(prompt, refs.slice(0, 4), {
-                aspectRatio: modelAspectRatio,
-                numOutputs: 1,
-            });
-            if (!edited.length) {
-                throw new Error('FAL WAN 2.7 Pro Edit returned no images.');
-            }
-            image = edited[0];
-        } else {
-            image = await generateImageWithFalWanV27Pro(prompt, { aspectRatio: modelAspectRatio });
-        }
-    } else if (selectedReferenceModel === 'nano-banana-2-fal' || selectedReferenceModel === 'nano-banana-21-fal') {
-        const version = selectedReferenceModel === 'nano-banana-21-fal' ? '2.1' : '2';
-        const refs = await loadMood(baseImageUrl);
-        if (refs.length > 0) {
-            const edited = await editImageWithFalNanoBanana2(prompt, refs, {
-                aspectRatio: modelAspectRatio,
-                resolution: imageSize,
-                numOutputs: 1,
-                version,
-            });
-            if (!edited.length) {
-                throw new Error(`FAL Nano Banana ${version} Edit returned no images.`);
-            }
-            image = edited[0];
-        } else {
-            image = await generateImageWithFalNanoBanana2(prompt, {
-                aspectRatio: modelAspectRatio,
-                resolution: imageSize,
-                version,
-            });
-        }
-    } else if (selectedReferenceModel === 'firered') {
-        const refs = await loadMood(baseImageUrl);
-        if (refs.length === 0) {
-            throw new Error('FireRed Edit requires a base image or at least one moodboard reference.');
-        }
-        image = await editImageWithFireRed(prompt, refs, { aspectRatio: modelAspectRatio });
-    } else if (selectedReferenceModel === 'z-image') {
-        image = await generateImageWithZImage(prompt, modelAspectRatio, loraOptions);
-    } else if (selectedReferenceModel === 'qwen-image-21-fal') {
-        const mood = await loadMood(baseImageUrl);
-        image = await asStarted(() => renderQwenImage21(prompt, mood, modelAspectRatio));
-    } else if (selectedReferenceModel === 'machgen-flux2-dev' || selectedReferenceModel === 'machgen-hidream-o1') {
-        const mood = await loadMood(baseImageUrl);
-        image = await asStarted(() => renderMachgenImage(selectedReferenceModel, prompt, mood, modelAspectRatio));
-    } else if (isLocalImageModel(selectedReferenceModel)) {
-        const baseRef = baseImageUrl ? [await loadImage(baseImageUrl)] : [];
-        image = await asStarted(() => generateWithLocalImageModel(selectedReferenceModel, prompt, modelAspectRatio, baseRef));
-    } else if (selectedReferenceModel === 'nano' || selectedReferenceModel === 'nano-21' || selectedReferenceModel === 'nano-3') {
-        const nanoModel = selectedReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : selectedReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : 'gemini-3.1-flash-image';
-        const refs = await loadMood(baseImageUrl);
-        image = refs.length > 0
-            ? await generateImageWithReferences(
-                prompt,
-                refs,
-                undefined,
-                nanoModel,
-                { aspectRatio: modelAspectRatio, imageSize }
-            )
-            : await generateImageWithNano(prompt, { aspectRatio: modelAspectRatio, imageSize, model: nanoModel });
-    } else if (selectedReferenceModel === 'qwen-2512') {
-        const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
-        image = await generateImageWithQwenImage(prompt, modelAspectRatio, baseImage);
-    } else if (selectedReferenceModel === 'qwen-max-fal') {
-        image = await generateImageWithFalQwenImageMax(prompt, { aspectRatio: modelAspectRatio });
-    } else if (selectedIsMultiAngleModel) {
-        if (!baseImageUrl) {
-            throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
-        }
-        const baseImage = await loadImage(baseImageUrl);
-        const images = await asStarted(() => editMultiAngleImages(prompt, baseImage, { numOutputs: 1, useFal: selectedReferenceModel === 'qwen-multiangle-fal' }));
-        image = images[0];
-    } else if (selectedReferenceModel === 'qwen') {
-        if (!baseImageUrl) {
-            throw new Error('Qwen 2511 requires a base image. Upload or generate an image first.');
-        }
-        const baseImage = await loadImage(baseImageUrl);
-        image = await editImageWithQwen(prompt, baseImage, { aspectRatio: modelAspectRatio });
-    } else if (selectedReferenceModel === 'z-turbo') {
-        image = await generateImageWithZTurbo(prompt, modelAspectRatio, loraOptions);
-    } else if (selectedReferenceModel === 'flux') {
-        image = await generateImageWithFlux(prompt, modelAspectRatio, loraOptions);
-    } else if (selectedReferenceModel === 'flux-klein') {
-        const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
-        image = await generateImageWithFluxKlein(prompt, modelAspectRatio, baseImage, loraOptions);
-    } else if (selectedReferenceModel === 'flux-2-turbo') {
-        const baseImage = baseImageUrl ? await loadImage(baseImageUrl) : await moodFallback();
-        image = await generateImageWithFlux2Turbo(prompt, modelAspectRatio, baseImage, loraOptions);
-    } else if (selectedReferenceModel === 'gpt-image-2-fal') {
-        const refs = await loadMood(baseImageUrl);
-        if (refs.length === 0) {
-            throw new Error('GPT Image 2 needs a base image or at least one moodboard reference for concept generation.');
-        }
-        const edited = await editImageWithFalGptImage2(prompt, refs.slice(0, 4), {
-            aspectRatio: modelAspectRatio,
-            numOutputs: 1,
-            quality: 'high',
-            outputFormat: 'png',
-        });
-        if (!edited.length) {
-            throw new Error('FAL GPT Image 2 returned no concept images.');
-        }
-        image = edited[0];
-    } else if (selectedReferenceModel === 'gpt-image-1.5') {
-        image = await generateImageWithGptImage15(prompt, modelAspectRatio);
-    } else if (selectedReferenceModel === 'seedream-v5-lite-fal') {
-        image = await generateImageWithFalSeedreamV5Lite(prompt, { aspectRatio: modelAspectRatio });
-    } else if (selectedReferenceModel === 'seedream') {
-        const refs = await loadMood(baseImageUrl);
-        image = refs.length > 0
-            ? await generateImageWithSeedreamReferences(prompt, refs, modelAspectRatio, seedreamSize)
-            : await generateImageWithSeedream(prompt, modelAspectRatio, seedreamSize);
-    } else if (selectedReferenceModel === 'gpt-image-2-fal-t2i') {
-        image = await generateImageWithFalGptImage2(prompt, {
-            aspectRatio: modelAspectRatio,
-            numOutputs: 1,
-            quality: 'high',
-            outputFormat: 'png',
-        });
-    } else if (selectedReferenceModel === 'seedream-v5-pro-fal' || selectedReferenceModel === 'seedream-v55-fal') {
-        image = await generateImageWithFalSeedreamV5Pro(prompt, { version: seedreamVersionOf(selectedReferenceModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
-    } else if (selectedReferenceModel === 'seedream-v5-pro-edit-fal' || selectedReferenceModel === 'seedream-v55-edit-fal') {
-        const refs = await loadMood(baseImageUrl);
-        if (refs.length > 0) {
-            const edited = await editImageWithFalSeedreamV5Pro(prompt, refs.slice(0, 10), { version: seedreamVersionOf(selectedReferenceModel), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
-            if (!edited.length) {
-                throw new Error('Seedream Edit returned no images.');
-            }
-            image = edited[0];
-        } else {
-            image = await generateImageWithFalSeedreamV5Pro(prompt, { version: seedreamVersionOf(selectedReferenceModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
-        }
-    } else if (selectedReferenceModel === 'krea-2-large-fal' || selectedReferenceModel === 'krea-2-turbo-fal') {
-        const kreaAspect = modelAspectRatio === '3:4' ? '4:5' : modelAspectRatio;
-        const styleRefs = selectedReferenceModel === 'krea-2-large-fal' ? (await loadMood(baseImageUrl)).slice(0, 3) : [];
-        image = await generateImageWithFalKrea2(prompt, {
-            variant: selectedReferenceModel === 'krea-2-large-fal' ? 'large' : 'turbo',
-            aspectRatio: kreaAspect,
-            styleReferences: styleRefs.length > 0 ? styleRefs : undefined,
-        });
-    } else if (selectedReferenceModel === 'ideogram-v4-fal') {
-        image = await generateImageWithFalIdeogramV4(prompt, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
-    } else if (selectedReferenceModel === 'krea-3-fal' || selectedReferenceModel === 'krea-3-edit-fal') {
-        const krea3Options = { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' as const : 'berry' as const };
-        const refs = selectedReferenceModel === 'krea-3-edit-fal' ? await loadMood(baseImageUrl) : [];
-        if (refs.length > 0) {
-            const edited = await editImageWithFalKrea3(prompt, refs.slice(0, 8), krea3Options);
-            if (!edited.length) {
-                throw new Error('FAL Krea 3 Edit returned no images.');
-            }
-            image = edited[0];
-        } else {
-            image = await generateImageWithFalKrea3(prompt, krea3Options);
-        }
-    } else if (selectedReferenceModel === 'flux-3-fal' || selectedReferenceModel === 'flux-3-edit-fal') {
-        const refs = selectedReferenceModel === 'flux-3-edit-fal' ? await loadMood(baseImageUrl) : [];
-        if (refs.length > 0) {
-            const edited = await editImageWithFalFlux3(prompt, refs.slice(0, 10), toFlux3Options(aspectRatio, imageSize));
-            if (!edited.length) {
-                throw new Error('FAL FLUX.3 Edit returned no images.');
-            }
-            image = edited[0];
-        } else {
-            image = await generateImageWithFalFlux3(prompt, toFlux3Options(aspectRatio, imageSize));
-        }
-    } else {
-        // A stale or agent-supplied id: refuse instead of billing Nano Banana 2 (#32).
-        throw new Error(`Unknown image model "${String(selectedReferenceModel)}". Nothing was sent.`);
+    if (BASE_REQUIRED.has(selectedReferenceModel) && !baseImageUrl) throw new Error(`${REFERENCE_MODEL_LABELS[selectedReferenceModel]} requires a base image. Upload or generate an image first.`);
+    // Only the images that are sent are loaded: one left out cannot stop the render.
+    const sentUrls = conceptInputs(selectedReferenceModel, baseImageUrl, moodUrls);
+    const offered = moodUrls.length + (baseImageUrl ? 1 : 0);
+    if (isRunwayImageModel(selectedReferenceModel) && offered > sentUrls.length) {
+        pushUiStatus(`${RUNWAY_IMAGE_SPECS[selectedReferenceModel].label} takes up to ${sentUrls.length} reference images: the first ${sentUrls.length} of ${offered} (base image, then moodboard) are sent.`);
     }
+    const image = await generateImage({
+        model: selectedReferenceModel,
+        prompt,
+        aspectRatio: modelAspectRatio,
+        // Runway makes the model's ratio, and the app crops it.
+        frame: isRunwayImageModel(selectedReferenceModel) ? undefined : aspectRatio,
+        size: imageSize,
+        references: await Promise.all(sentUrls.map((url) => loadImage(url))),
+        lora: loraOptions,
+        strength: LOCAL_START_IMAGE_STRENGTH,
+        scope: jobScope,
+    });
     return await applyCinemascopeCrop(image, aspectRatio);
 };
 
@@ -394,8 +126,8 @@ export const generateReferenceImageWithAngles = async (
         throw new Error('Qwen Multi-Angle requires a base image. Upload or generate an image first.');
     }
 
-    const baseImage = await getBase64FromUrl(baseImageUrl);
-    const images = await asStarted(() => editMultiAngleImages(prompt, baseImage, { useFal: selectedReferenceModel === 'qwen-multiangle-fal' }));
+    const baseImage = await imageLoader()(baseImageUrl);
+    const images = await generateAngles(selectedReferenceModel, prompt, [baseImage]);
     if (images.length === 0) {
         throw new Error('Qwen multi-angle returned no images.');
     }
@@ -441,18 +173,10 @@ export const planReferenceRender = (input: {
     const baseRequired = BASE_REQUIRED.has(model);
     if (baseRequired && !base) throw new Error(`${modelLabel} edits an existing image, and this one starts from text only. Pick another model.`);
     const fixed = Boolean(base?.fixed) || baseRequired;
-    const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
     const moodUrls = [...new Set(moodboardItems.map((item) => item.url).filter((url) => url && url !== base?.url))];
     const baseFor = (excluded: readonly string[]) => (base && (fixed || !excluded.includes(base.url)) ? base.url : undefined);
     const moodFor = (excluded: readonly string[]) => moodUrls.filter((url) => !excluded.includes(url));
-    const sentFor = (excluded: readonly string[]) => {
-        const baseUrl = baseFor(excluded);
-        return conceptSentInputs(model, baseUrl, moodFor(excluded), {
-            runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
-            textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
-            isLocal: localCanEdit,
-        });
-    };
+    const sentFor = (excluded: readonly string[]) => conceptInputs(model, baseFor(excluded), moodFor(excluded));
     const request = directImageRequest({
         subject: input.subject,
         requestedModel: requested,
@@ -593,6 +317,7 @@ export const generateConceptReferenceImage = async (
     const asStarted = rememberStart();
     const busyIds = conceptBusyIds.current;
     if (busyIds.has(referenceId)) {
+        if (options?.review === false) throw new Error('This reference is already being generated.'); // for the agent
         pushUiStatus('This reference is already being generated.');
         return;
     }
@@ -608,7 +333,11 @@ export const generateConceptReferenceImage = async (
         // A model that cannot run (no key, switched off) stops before the AI prompt step and the review.
         assertImageModelCanRun(requested, REFERENCE_MODEL_LABELS[requested] || requested);
         const reference = await ensureReferencePrompt(referenceId, sameProject);
-        if (!reference || !sameProject()) { setBusy(false); return; }
+        if (!reference || !sameProject()) {
+            setBusy(false);
+            if (options?.review === false) throw reference ? projectSwitched() : new Error('Unknown reference.');
+            return;
+        }
         const text = compose(reference);
         const previous = reference.imageUrl || undefined;
         const keepPrevious = options?.keepPrevious ?? options?.review === false;
@@ -625,15 +354,9 @@ export const generateConceptReferenceImage = async (
         const multiAngle = isReferenceModelMultiAngleMode(model);
         const baseRequired = BASE_REQUIRED.has(model);
         if (baseRequired && !previous) throw new Error(`${REFERENCE_MODEL_LABELS[model] || model} edits an existing image: upload or generate one first.`);
-        const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
-        const inputOptions = {
-            runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
-            textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
-            isLocal: localCanEdit,
-        };
         const baseFor = (excluded: readonly string[]) => (previous && (baseRequired || !excluded.includes(previous)) ? previous : undefined);
         const moodFor = (excluded: readonly string[]) => moodUrls.filter((url) => !excluded.includes(url));
-        const sentFor = (excluded: readonly string[]) => conceptSentInputs(model, baseFor(excluded), moodFor(excluded), inputOptions);
+        const sentFor = (excluded: readonly string[]) => conceptInputs(model, baseFor(excluded), moodFor(excluded));
         // The text the model reads: the multi-angle edit takes it as written, the rest are shaped per model.
         const textFor = (excluded: readonly string[]) => (multiAngle
             ? text
@@ -686,13 +409,11 @@ export const generateConceptReferenceImage = async (
                     isGeminiStoryboardModel(model) ? 'When images are sent, Gemini also reads a fixed label before them: "Use the following images as Style/Character/Environment/Product References:".' : '',
                 ].filter(Boolean),
             };
-            const decision = await askFilmingReview(request);
-            if (!decision.approved || !sameProject()) { setBusy(false); return; }
-            if (decision.dontAskAgain) setSkipImageReview(true);
-            excluded = excludableUrls(request, decision.excludedUrls);
-            const override = reviewPromptOverride(request, decision);
-            edited = override !== null;
-            finalText = override ?? textFor(excluded);
+            const approval = await reviewGate.ask(request);
+            if (!approval || !sameProject()) { setBusy(false); return; }
+            excluded = approval.excluded;
+            edited = approval.editedText !== null;
+            finalText = approval.editedText ?? textFor(excluded);
         } else {
             const problem = inputProblem(excluded);
             if (problem) throw new Error(problem);
@@ -706,6 +427,7 @@ export const generateConceptReferenceImage = async (
             busyIds.delete(referenceId);
             console.warn('Concept image finished after another project was opened; it was not added.');
             pushUiStatus(`A Concept image (${reference.name || 'reference'}) finished after another project was opened; it was not added.`);
+            if (options?.review === false) throw projectSwitched();
         };
         if (!sameProject()) { late(); return; }
         const finalImage = await finalizeReferenceImage(reference, image, angleUrls);
@@ -719,6 +441,7 @@ export const generateConceptReferenceImage = async (
         } : ref));
     } catch (error) {
         setBusy(false);
+        if (options?.review === false) throw error; // the agent hears about its own image
         if (sameProject()) handleError(error);
         else console.warn('Concept image failed after another project was opened.', error);
     }

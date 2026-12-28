@@ -24,7 +24,7 @@ import { formatCameraAngleHintFromAngles, resolveBaseReferenceMode } from './pro
 import { buildAngleMetaFromPresets, CHARACTER_ANGLE_PRESETS, DEFAULT_CHARACTER_ANGLE_IDS, getReferenceAngleMeta } from './prompts/presets.ts';
 import { rememberStart } from '../state/store.ts';
 import { applyCinemascopeCropToImages, conceptSessionGuard, editImageReview, finalizeReferenceImage, planReferenceRender } from './referenceRender.ts';
-import { imageLoader, projectSwitched, reviewDirectImage, runPaidImages } from './paidImages.ts';
+import { imageLoader, projectSwitched, reviewDirectImage, runPaidImages, runPaidImagesForAgent } from './paidImages.ts';
 import { editAngleImages } from './editModels.ts';
 import { hub } from './state.ts';
 import { convertBlobUrlToDataUrl } from './images.ts';
@@ -245,19 +245,10 @@ export const runCreatureStep = async (
     opts?: { materialId?: string },
 ): Promise<Partial<NonNullable<ReferenceItem['creature']>>> => {
     const asStarted = rememberStart();
-    let updates: Partial<NonNullable<ReferenceItem['creature']>> = {};
-    let failure: unknown;
-    // The same guard as the buttons: an agent and a click never pay for the same creature at once.
-    await runPaidImages(`creature:${reference.id}`, async () => {
-        try {
-            const plan = asStarted(() => planCreatureStep(reference, creature, step, opts));
-            updates = await plan.render({ text: plan.request.prompt, excluded: [] });
-        } catch (error) {
-            failure = error; // for the agent, not for the status bar
-        }
-    }, { throwWhenBusy: true });
-    if (failure) throw failure;
-    return updates;
+    return runPaidImagesForAgent(`creature:${reference.id}`, async () => {
+        const plan = asStarted(() => planCreatureStep(reference, creature, step, opts));
+        return plan.render({ text: plan.request.prompt, excluded: [] });
+    });
 };
 
 export const handleCreatureStep = async (characterId: string, step: CreatureStep, opts?: { materialId?: string }) => {

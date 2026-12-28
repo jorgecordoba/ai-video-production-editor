@@ -1,11 +1,10 @@
 import { whenProjectChanges } from '../project/session.ts';
-import { filmingReviewQueue, pendingReverseRendersRef } from './reviews.ts';
+import { pendingReverseRendersRef, reviewGate } from './reviewGate.ts';
 import { conceptBusyIds } from './referenceRender.ts';
 import { rewritingShots } from './shotEdit.ts';
 import { paidVoiceSamplesRef } from './filmingAudio.ts';
 import { mergeAnchorRef } from './scenes.ts';
 import { hub } from './state.ts';
-import { lastErrorRef } from './status.ts';
 
 /** Closes every window of Project Hub. What waits for an answer gets a no. */
 export const closeHubWindows = () => {
@@ -45,10 +44,8 @@ const empty = Object.fromEntries(OF_ONE_PROJECT.map((key) => [key, atStart[key]]
 whenProjectChanges(({ sameFolder }) => {
     // Reverse-angle re-renders queued for the previous project are dropped (#33).
     pendingReverseRendersRef.current.clear();
-    filmingReviewQueue.cancelAll();
-    filmingReviewQueue.reopen();
+    reviewGate.cancelAll();
     hub.now().scriptLineDialog?.resolve(null);
-    lastErrorRef.current = null; // agents report it
     // New ones: a run still going in the old project neither blocks nor unlocks anything here.
     conceptBusyIds.current = new Set();
     rewritingShots.current = new Set();

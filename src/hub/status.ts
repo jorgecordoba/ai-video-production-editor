@@ -4,13 +4,8 @@ import { setErrorState, setIsLoading } from './state.ts';
 import { setApiKeyReady } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 
-// The latest error, readable right away: agent bindings report it instead of a silent "done".
-export const lastErrorRef: { current: string | null } = { current: null };
-
 export const setError = (message: string | null) => {
-    const value = message && redactSecrets(message);
-    lastErrorRef.current = value;
-    setErrorState(value);
+    setErrorState(message && redactSecrets(message));
 };
 
 export const pushUiStatus = (message: string) => {

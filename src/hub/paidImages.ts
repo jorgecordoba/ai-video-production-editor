@@ -1,31 +1,25 @@
 import type { FilmingReviewRequest } from '../utils/filmingReview';
 import { redactSecrets } from '../utils/rejectionBar';
 import { getBase64FromUrl } from '../utils/helpers';
-import { excludableUrls, reviewPromptOverride } from '../utils/filmingReview';
 import { getLocalModel } from '../services/localModelService';
 import { editSentInputs } from '../utils/directImageReview';
 import { handleError, pushUiStatus } from './status.ts';
 import { conceptSessionGuard } from './referenceRender.ts';
-import { paidImageRunsOf } from './paidWork.ts';
-import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
-import { askFilmingReview } from './reviews.ts';
-import { hub, setSkipImageReview } from './state.ts';
+import { claimPaidImages } from './paidWork.ts';
+import { reviewGate } from './reviewGate.ts';
+import { hub } from './state.ts';
 import { isLocalImageModel } from './models.ts';
 
 /**
  * Runs a click's paid images once (#38): a second click while it plans, asks or renders does
  * nothing. An error after another project was opened stays in the console.
  */
-export const runPaidImages = async (keys: string | string[], task: (sameProject: () => boolean) => Promise<void>, options?: { /** Agents get an error instead of a message. */ throwWhenBusy?: boolean }) => {
-    const isProjectSessionCurrent = getSessionWriters().isCurrent;
-    const busy = paidImageRunsOf(isProjectSessionCurrent);
-    const wanted = Array.isArray(keys) ? keys : [keys];
-    if (wanted.some((key) => busy.has(key))) {
-        if (options?.throwWhenBusy) throw new Error('This is already being generated.');
+export const runPaidImages = async (keys: string | string[], task: (sameProject: () => boolean) => Promise<void>) => {
+    const release = claimPaidImages(keys);
+    if (!release) {
         pushUiStatus('This is already being generated; wait until it finishes.');
         return;
     }
-    wanted.forEach((key) => busy.add(key));
     const sameProject = conceptSessionGuard();
     try {
         await task(sameProject);
@@ -33,7 +27,18 @@ export const runPaidImages = async (keys: string | string[], task: (sameProject:
         if (sameProject()) handleError(error);
         else console.warn('An image failed after another project was opened.', redactSecrets(error instanceof Error ? error.message : String(error)));
     } finally {
-        wanted.forEach((key) => busy.delete(key));
+        release();
+    }
+};
+
+/** The same for an agent, with the same keys as the buttons, so that a click and an agent never pay for one image twice (#113). What goes wrong is thrown. */
+export const runPaidImagesForAgent = async <T>(keys: string | string[], task: (sameProject: () => boolean) => Promise<T>): Promise<T> => {
+    const release = claimPaidImages(keys);
+    if (!release) throw new Error('This is already being generated.');
+    try {
+        return await task(conceptSessionGuard());
+    } finally {
+        release();
     }
 };
 
@@ -60,13 +65,11 @@ export const reviewDirectImage = async (request: FilmingReviewRequest, options?:
         if (problem) throw new Error(problem);
         return { text: request.prompt, excluded: [], edited: false };
     }
-    const sameProject = conceptSessionGuard();
-    const decision = await askFilmingReview(request);
-    if (!decision.approved || !sameProject()) return null;
-    if (decision.dontAskAgain) setSkipImageReview(true);
-    const excluded = excludableUrls(request, decision.excludedUrls);
-    const override = request.lockedText ? null : reviewPromptOverride(request, decision);
-    return { text: override ?? request.promptFor?.(excluded) ?? request.prompt, excluded, edited: override !== null };
+    const approval = await reviewGate.ask(request);
+    if (!approval) return null;
+    const { excluded } = approval;
+    const editedText = request.lockedText ? null : approval.editedText;
+    return { text: editedText ?? request.promptFor?.(excluded) ?? request.prompt, excluded, edited: editedText !== null };
 };
 
 /** The images an edit model receives; a local workflow takes as many as it has inputs. */

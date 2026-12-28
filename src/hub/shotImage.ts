@@ -5,14 +5,7 @@ import type { RunwayImageModelId } from '../services/runwayImageRequest';
 import type { ReferenceImageModel } from './models.ts';
 import { providerJobs } from '../services/providerTasks';
 import { establishingShotOf, previousInScreenOrder } from '../utils/shotOrder';
-import {
-    GEMINI_NANO_BANANA_21_IMAGE_MODEL,
-    GEMINI_NANO_BANANA_3_IMAGE_MODEL,
-    generateImageWithImagen,
-    generateImageWithReferences,
-    refineStoryboardPromptForContinuity,
-    shouldUsePreviousShotContext,
-} from '../services/geminiService';
+import { refineStoryboardPromptForContinuity, shouldUsePreviousShotContext } from '../services/geminiService';
 import { isGeminiEmbedding2Configured } from '../services/geminiEmbeddingService';
 import { castFitsShot, withoutCastIdentityCopies, withoutOffCastCharacters } from '../utils/shotCast';
 import { describeLocationView, pickReferenceAngleForYaw, pickReferenceImageForYaw, yawDistance } from '../utils/environmentAngles';
@@ -32,48 +25,10 @@ import { adaptPromptForModel } from '../services/promptStyle';
 import { isDrawThingsEditModel, probeDrawThings } from '../services/drawThingsService';
 import { imagePriceTitle } from '../utils/imagePrices';
 import { isRunwayImageModel, runwayImageRequestProblem } from '../services/runwayImageRequest';
-import { excludableUrls, filmingTakeRecord, reviewPromptOverride, withTakeRecords } from '../utils/filmingReview';
-import { generateImageWithRunway } from '../services/runwayService';
-import {
-    editImageWithFireRed,
-    editImageWithQwen,
-    editImageWithQwenMultiAngle,
-    generateImageWithFlux,
-    generateImageWithFlux2Turbo,
-    generateImageWithFluxKlein,
-    generateImageWithGptImage15,
-    generateImageWithQwenImage,
-    generateImageWithSeedream,
-    generateImageWithSeedreamReferences,
-    generateImageWithWan27ImagePro,
-    generateImageWithZImage,
-    generateImageWithZTurbo,
-} from '../services/replicateService';
-import {
-    editImageWithFalFlux3,
-    editImageWithFalGptImage2,
-    editImageWithFalKrea3,
-    editImageWithFalNanoBanana2,
-    editImageWithFalSeedreamV5Pro,
-    editImageWithFalWanV27Pro,
-    generateImageWithFalFlux3,
-    generateImageWithFalGptImage2,
-    generateImageWithFalGrokImagine,
-    generateImageWithFalIdeogramV4,
-    generateImageWithFalKrea2,
-    generateImageWithFalKrea3,
-    generateImageWithFalNanoBanana2,
-    generateImageWithFalQwenImageMax,
-    generateImageWithFalSeedreamV5Lite,
-    generateImageWithFalSeedreamV5Pro,
-    generateImageWithFalWanV27Pro,
-    toFlux3Options,
-} from '../services/falAiService';
-import { generateImageWithHiggsfield, isHiggsfieldImageModel } from '../services/higgsfieldService';
-import { generateImageWithGrok } from '../services/xaiService';
+import { filmingTakeRecord, withTakeRecords } from '../utils/filmingReview';
 import { isGeminiImageOutcomeError } from '../utils/geminiImageResponse';
 import { rememberStart } from '../state/store.ts';
-import { askFilmingReview, filmingReviewScope, pendingReverseRendersRef } from './reviews.ts';
+import { pendingReverseRendersRef, reviewGate } from './reviewGate.ts';
 import {
     handleSuggestGeminiContextForShot,
     mergeShotContextReferences,
@@ -84,32 +39,31 @@ import { alignShotToConcept, buildContextReferencesFromConcept, findRefByName, m
 import { getOutfitLabelsForShot, resolveOutfitSelectionsForShot, resolveShotCharacterViews, resolveShotReferenceImages } from './wardrobe.ts';
 import { formatShotLabel } from './scenes.ts';
 import { projectImagePrice } from './referenceModels.ts';
-import { hub, setSkipImageReview } from './state.ts';
-import { editImageReview, editMultiAngleImages } from './referenceRender.ts';
-import { generateWithLocalImageModel, renderMachgenImage, renderQwenImage21 } from './editModels.ts';
+import { hub } from './state.ts';
+import { editImageReview } from './referenceRender.ts';
+import { LOCAL_START_IMAGE_STRENGTH } from './editModels.ts';
+import { generateAngles, generateImage } from '../services/imageGenerationDispatch.ts';
 import { generateReferenceAngleForYaw, handleRunGeminiContinuityReview } from './continuity.ts';
 import { handleError, pushUiStatus, setError } from './status.ts';
 import { applyShotVersion, buildVersionList } from './versions.ts';
 import {
     angleModelLabel,
     assertImageModelCanRun,
-    isLocalImageModel,
     pickAutoReferenceModel,
     REFERENCE_MODEL_LABELS,
     resolveModelAspectRatio,
-    seedreamVersionOf,
     STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS,
 } from './models.ts';
 import { CAMERA_PRESETS, LENS_PRESETS } from './prompts/presets.ts';
 import { buildAspectRatioPromptHint, resolveLightingPresetId, resolveShotTypePresetId } from './prompts/style.ts';
 import { formatCameraAngleHintFromAngles } from './prompts/references.ts';
 import { applyCinemascopeCrop } from './images.ts';
-import { projectStore } from '../project/session.ts';
+import { getProjectSession, projectStore } from '../project/session.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getStylePrompt } from './personas.ts';
-import { getSeedreamSize } from './filmingSettings.ts';
-import { reviewDirectImage, runPaidImages } from './paidImages.ts';
+import { imageLoader, reviewDirectImage, runPaidImages, runPaidImagesForAgent } from './paidImages.ts';
+import { claimPaidImages } from './paidWork.ts';
 
 /**
  * One storyboard image. `review` (a user's click) opens "What will be sent" first (#33): model
@@ -117,10 +71,33 @@ import { reviewDirectImage, runPaidImages } from './paidImages.ts';
  * cost. Gemini's helpers (previous shot, context memory) are suggestions there; nothing they
  * decide is saved unless the image is generated. Batches and agents never open a panel.
  */
-export const handleGenerateShotImage = async (
-    shotNumber: number,
-    opts: { review?: boolean; carried?: { excludedUrls: string[]; model: ReferenceImageModel } } = {},
-): Promise<StoryboardImageOutcome> => {
+export const handleGenerateShotImage = async (shotNumber: number, opts: ShotImageOptions = {}): Promise<StoryboardImageOutcome> => {
+    // A second click before the card shows its spinner, or an agent while the review is open, would pay twice (#113).
+    const release = claimPaidImages(`shot:${shotNumber}`);
+    if (!release) {
+        const error = 'The image of this shot is already being generated; wait until it finishes.';
+        pushUiStatus(error); // not an error of the image being made
+        return { status: 'failed', error };
+    }
+    let outcome: StoryboardImageOutcome;
+    try {
+        outcome = await renderShotImage(shotNumber, opts);
+    } finally {
+        release();
+    }
+    // The review of the render asked for the reverse angle: one more image with what was approved, without
+    // self-refine, so it never queues another. Not for another project (#33).
+    const carried = pendingReverseRendersRef.current.get(shotNumber);
+    if (carried?.project === getProjectSession()) {
+        pendingReverseRendersRef.current.delete(shotNumber);
+        await handleGenerateShotImage(shotNumber, { carried }); // the first image is there also when this one fails
+    }
+    return outcome;
+};
+
+type ShotImageOptions = { review?: boolean; carried?: { excludedUrls: string[]; model: ReferenceImageModel } };
+
+const renderShotImage = async (shotNumber: number, opts: ShotImageOptions): Promise<StoryboardImageOutcome> => {
     const {
         referenceImageModel,
         useGeminiContextMemory,
@@ -138,7 +115,6 @@ export const handleGenerateShotImage = async (
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const isProjectSessionCurrent = getSessionWriters().isCurrent;
     const stylePrompt = getStylePrompt();
-    const seedreamSize = getSeedreamSize();
     const asStarted = rememberStart();
     // The shot as it is now (a batch may start it after its summary was approved).
     const shot = latestShotsRef.current.find(s => s.shot === shotNumber);
@@ -146,11 +122,11 @@ export const handleGenerateShotImage = async (
 
     setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: true, isEditing: false } : s));
     // The project this render belongs to: a review is not opened or approved after a switch.
-    const reviewScopeAtStart = filmingReviewScope.current;
+    const projectAtStart = getProjectSession();
     // The project session now, for paid tasks this render starts (#35 review).
     const jobScope = providerJobs.scope();
     // The ref alone misses a switch made after leaving Project Hub; App's session check does not.
-    const sameProject = () => filmingReviewScope.current === reviewScopeAtStart && (isProjectSessionCurrent?.() ?? true);
+    const sameProject = () => getProjectSession() === projectAtStart && (isProjectSessionCurrent?.() ?? true);
     // After a project switch the shot number belongs to another project: it is not touched (#33).
     const stopGenerating = () => {
         if (sameProject()) setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isGenerating: false } : s));
@@ -445,7 +421,7 @@ export const handleGenerateShotImage = async (
         ];
         const reviewReferences: FilmingReviewImage[] = orderedReferenceUrls.map((url) => ({ url, kind: 'reference' as const, ...(referenceMeta.get(url) || { label: 'Reference', purpose: 'Reference' }) }));
         const suffixFor = (kind: StoryboardSuffixKind, referenceCount: number) => storyboardPromptSuffix(kind, { inputCount: compositionItems.length + referenceCount, hasComposition: compositionItems.length > 0, poseMap: Boolean(poseData) });
-        // Exactly what the model branch below sends: which images, and the text with its suffix.
+        // Exactly what the model is sent: which images, and the text with its suffix.
         // Draw Things: asked once, so the review, the render and the record agree on what it gets.
         const drawThingsEdit = pinnedModel === 'draw-things' && !(poseData || sketchData)
             ? isDrawThingsEditModel((await probeDrawThings()).model)
@@ -506,14 +482,13 @@ export const handleGenerateShotImage = async (
             if (!sameProject()) {
                 return { status: 'cancelled' };
             }
-            const decision = await askFilmingReview(request);
-            if (!decision.approved || !sameProject()) {
+            const approval = await reviewGate.ask(request);
+            if (!approval || !sameProject()) {
                 stopGenerating();
                 return { status: 'cancelled' };
             }
-            if (decision.dontAskAgain) setSkipImageReview(true);
-            excludedUrls = excludableUrls(request, decision.excludedUrls);
-            exactText = reviewPromptOverride(request, decision);
+            excludedUrls = approval.excluded;
+            exactText = approval.editedText;
         }
         const sentReferenceUrls = keptReferenceUrls(orderedReferenceUrls, excludedUrls);
         const loadedReferences = (await Promise.all(sentReferenceUrls.map(async (url) => {
@@ -531,14 +506,9 @@ export const handleGenerateShotImage = async (
             const names = failedUrls.map((url) => referenceMeta.get(url)?.label || 'a reference').join(', ');
             throw new Error(`Could not load ${names}. Nothing was sent; untick it in the review or fix the image, then generate again.`);
         }
-        const contextImages = loadedReferences.map((entry) => entry.data);
-        const referenceImages = contextImages;
-        const compositionData = poseData || sketchData;
-        const supplementalReferences = poseData && sketchData
-            ? [sketchData, ...referenceImages]
-            : referenceImages;
-        const qwenInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
-        const gptInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
+        const payloads = new Map(loadedReferences.map((entry) => [entry.url, entry.data]));
+        if (poseData && shot.openPoseReferenceUrl) payloads.set(shot.openPoseReferenceUrl, poseData);
+        if (sketchData && shot.sketchUrl) payloads.set(shot.sketchUrl, sketchData);
         const loraOptions = referenceLoraUrl.trim()
             ? { loraUrl: referenceLoraUrl.trim(), loraScale: Number.isFinite(referenceLoraScale) ? referenceLoraScale : 0.75 }
             : undefined;
@@ -557,218 +527,29 @@ export const handleGenerateShotImage = async (
         const sentImagesForRecord: FilmingReviewImage[] = renderPlan.sent;
 
         const renderStoryboardAttempt = async (rawPrompt: string, exact = false) => {
-            const activeReferenceModel = pinnedModel;
-            // Follows the model Auto picked, not the 'auto' setting.
-            const modelToUse = activeReferenceModel === 'gemini-pro' ? 'gemini-3-pro-image' : 'gemini-3.1-flash-image';
             const fullPrompt = exact ? rawPrompt : shapeFor(rawPrompt, loadedReferences.length);
-            const seedreamInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
-            // The suffix each edit model gets (storyboardPromptSuffix); an edited text is sent as written.
-            const withSuffix = (kind: StoryboardSuffixKind) => (exact ? rawPrompt : fullPrompt + suffixFor(kind, loadedReferences.length));
-            const seedreamPrompt = withSuffix('seedream');
-            const wanInputs = qwenInputs.slice(0, 4);
-            const wanPrompt = withSuffix('wan');
-            const qwenPrompt = withSuffix('qwen');
-            const fireRedPrompt = withSuffix('fireRed');
-            const qwen2512Prompt = withSuffix('qwen2512');
-            const gptImage2Prompt = withSuffix('gpt');
-
-            let imageMedia: MediaItem;
-            if (isRunwayImageModel(activeReferenceModel)) {
-                // Runway text_to_image (#34): composition first, then the references, as the plan shows.
-                imageMedia = await generateImageWithRunway({ model: activeReferenceModel, prompt: withSuffix(gptInputs.length ? 'gpt' : 'none'), aspectRatio: effectiveAspectRatio, size: imageSize, references: gptInputs, scope: jobScope });
-            } else if (activeReferenceModel === 'qwen-2512') {
-                const baseImage = qwenInputs[0];
-                imageMedia = await generateImageWithQwenImage(qwen2512Prompt, modelAspectRatio, baseImage);
-            } else if (activeReferenceModel === 'qwen-max-fal') {
-                imageMedia = await generateImageWithFalQwenImageMax(fullPrompt, { aspectRatio: modelAspectRatio });
-            } else if (activeReferenceModel === 'seedream-v5-lite-fal') {
-                imageMedia = await generateImageWithFalSeedreamV5Lite(fullPrompt, { aspectRatio: modelAspectRatio });
-            } else if (activeReferenceModel === 'seedream-v5-pro-fal' || activeReferenceModel === 'seedream-v55-fal') {
-                imageMedia = await generateImageWithFalSeedreamV5Pro(fullPrompt, { version: seedreamVersionOf(activeReferenceModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
-            } else if (activeReferenceModel === 'seedream-v5-pro-edit-fal' || activeReferenceModel === 'seedream-v55-edit-fal') {
-                if (gptInputs.length === 0) {
-                    imageMedia = await generateImageWithFalSeedreamV5Pro(fullPrompt, { version: seedreamVersionOf(activeReferenceModel), aspectRatio: modelAspectRatio, resolution: imageSize === '1K' ? '1K' : '2K', outputFormat: 'png' });
-                } else {
-                    const edited = await editImageWithFalSeedreamV5Pro(gptImage2Prompt, gptInputs.slice(0, 10), { version: seedreamVersionOf(activeReferenceModel), aspectRatio: modelAspectRatio, numOutputs: 1, outputFormat: 'png' });
-                    if (!edited.length) {
-                        throw new Error('Seedream Edit returned no images.');
-                    }
-                    imageMedia = edited[0];
-                }
-            } else if (isHiggsfieldImageModel(activeReferenceModel)) {
-                imageMedia = await generateImageWithHiggsfield(activeReferenceModel, fullPrompt, { aspectRatio: effectiveAspectRatio });
-            } else if (activeReferenceModel === 'krea-2-large-fal' || activeReferenceModel === 'krea-2-turbo-fal') {
-                const kreaAspect = modelAspectRatio === '3:4' ? '4:5' : modelAspectRatio;
-                imageMedia = await generateImageWithFalKrea2(fullPrompt, {
-                    variant: activeReferenceModel === 'krea-2-large-fal' ? 'large' : 'turbo',
-                    aspectRatio: kreaAspect,
-                    styleReferences: activeReferenceModel === 'krea-2-large-fal' && gptInputs.length > 0 ? gptInputs.slice(0, 3) : undefined,
-                });
-            } else if (activeReferenceModel === 'ideogram-v4-fal') {
-                imageMedia = await generateImageWithFalIdeogramV4(fullPrompt, { aspectRatio: modelAspectRatio, renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY' });
-            } else if (activeReferenceModel === 'krea-3-fal' || (activeReferenceModel === 'krea-3-edit-fal' && gptInputs.length === 0)) {
-                imageMedia = await generateImageWithFalKrea3(fullPrompt, { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' : 'berry' });
-            } else if (activeReferenceModel === 'krea-3-edit-fal') {
-                imageMedia = (await editImageWithFalKrea3(gptImage2Prompt, gptInputs.slice(0, 8), { aspectRatio: modelAspectRatio, variant: imageSize === '1K' ? 'jam' : 'berry' }))[0];
-            } else if (activeReferenceModel === 'flux-3-fal' || (activeReferenceModel === 'flux-3-edit-fal' && gptInputs.length === 0)) {
-                imageMedia = await generateImageWithFalFlux3(fullPrompt, toFlux3Options(effectiveAspectRatio, imageSize));
-            } else if (activeReferenceModel === 'flux-3-edit-fal') {
-                imageMedia = (await editImageWithFalFlux3(gptImage2Prompt, gptInputs.slice(0, 10), toFlux3Options(effectiveAspectRatio, imageSize)))[0];
-            } else if (activeReferenceModel === 'qwen-multiangle' || activeReferenceModel === 'qwen-multiangle-fal') {
-                if (qwenInputs.length === 0) {
-                    throw new Error('Qwen Multi-Angle requires at least one reference or sketch image for storyboards.');
-                }
-                const falInputs = qwenInputs.slice(0, 4);
-                const activeUsesFal = activeReferenceModel === 'qwen-multiangle-fal';
-                const images = await asStarted(() => editMultiAngleImages(
-                    qwenPrompt,
-                    activeUsesFal ? falInputs : falInputs[0],
-                    { numOutputs: 1, useFal: activeUsesFal }
-                ));
-                imageMedia = images[0];
-            } else if (activeReferenceModel === 'qwen') {
-                if (qwenInputs.length === 0) {
-                    throw new Error('Qwen 2511 requires at least one reference or sketch image for storyboards.');
-                }
-                const [baseImage, ...extraImages] = qwenInputs;
-                imageMedia = await editImageWithQwen(qwenPrompt, baseImage, {
-                    aspectRatio: modelAspectRatio,
-                    extraImages,
-                });
-            } else if (activeReferenceModel === 'gpt-image-2-fal-t2i') {
-                imageMedia = await generateImageWithFalGptImage2(fullPrompt, {
-                    aspectRatio: modelAspectRatio,
-                    numOutputs: 1,
-                    quality: 'high',
-                    outputFormat: 'png',
-                });
-            } else if (activeReferenceModel === 'gpt-image-2-fal') {
-                if (gptInputs.length === 0) {
-                    throw new Error('GPT Image 2 needs at least one reference, sketch, pose, or previous-shot image for storyboard generation.');
-                }
-                const edited = await editImageWithFalGptImage2(gptImage2Prompt, gptInputs.slice(0, 4), {
-                    aspectRatio: modelAspectRatio,
-                    numOutputs: 1,
-                    quality: 'high',
-                    outputFormat: 'png',
-                });
-                if (!edited.length) {
-                    throw new Error('FAL GPT Image 2 returned no storyboard images.');
-                }
-                imageMedia = edited[0];
-            } else if (activeReferenceModel === 'gpt-image-1.5') {
-                imageMedia = await generateImageWithGptImage15(fullPrompt, modelAspectRatio, gptInputs);
-            } else if (activeReferenceModel === 'grok-image') {
-                imageMedia = await generateImageWithGrok(fullPrompt);
-            } else if (activeReferenceModel === 'grok-image-fal') {
-                imageMedia = await generateImageWithFalGrokImagine(fullPrompt, { aspectRatio: modelAspectRatio });
-            } else if (activeReferenceModel === 'wan-2.7-image-pro') {
-                imageMedia = await generateImageWithWan27ImagePro(
-                    fullPrompt,
-                    modelAspectRatio,
-                    imageSize,
-                    qwenInputs.length > 0 ? qwenInputs.slice(0, 9) : undefined
-                );
-            } else if (activeReferenceModel === 'wan-2.7-pro-fal') {
-                if (wanInputs.length > 0) {
-                    const edited = await editImageWithFalWanV27Pro(wanPrompt, wanInputs, {
-                        aspectRatio: modelAspectRatio,
-                        numOutputs: 1,
-                    });
-                    if (!edited.length) {
-                        throw new Error('FAL WAN 2.7 Pro Edit returned no images.');
-                    }
-                    imageMedia = edited[0];
-                } else {
-                    imageMedia = await generateImageWithFalWanV27Pro(fullPrompt, { aspectRatio: modelAspectRatio });
-                }
-            } else if (activeReferenceModel === 'nano-banana-2-fal' || activeReferenceModel === 'nano-banana-21-fal') {
-                const version = activeReferenceModel === 'nano-banana-21-fal' ? '2.1' : '2';
-                const falInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
-                if (falInputs.length > 0) {
-                    const edited = await editImageWithFalNanoBanana2(fullPrompt, falInputs, {
-                        aspectRatio: modelAspectRatio,
-                        resolution: imageSize,
-                        numOutputs: 1,
-                        version,
-                    });
-                    if (!edited.length) {
-                        throw new Error(`FAL Nano Banana ${version} Edit returned no images.`);
-                    }
-                    imageMedia = edited[0];
-                } else {
-                    imageMedia = await generateImageWithFalNanoBanana2(fullPrompt, {
-                        aspectRatio: modelAspectRatio,
-                        resolution: imageSize,
-                        version,
-                    });
-                }
-            } else if (activeReferenceModel === 'qwen-image-21-fal') {
-                // Sketch/pose first, then the shot's concept refs.
-                imageMedia = await asStarted(() => renderQwenImage21(gptImage2Prompt, gptInputs, modelAspectRatio));
-            } else if (activeReferenceModel === 'machgen-flux2-dev' || activeReferenceModel === 'machgen-hidream-o1') {
-                imageMedia = await asStarted(() => renderMachgenImage(activeReferenceModel, activeReferenceModel === 'machgen-flux2-dev' ? gptImage2Prompt : fullPrompt, gptInputs, modelAspectRatio));
-            } else if (isLocalImageModel(activeReferenceModel)) {
-                // Draw Things' HTTP API takes one start image: the sketch/pose, or — when an edit model
-                // (Kontext, Klein, Qwen Edit) is loaded and the shot has no sketch — its first concept ref.
-                // ComfyUI edit models get the sketch plus every concept ref.
-                let localInputs = compositionData ? [compositionData, ...supplementalReferences] : supplementalReferences;
-                let asReference = false;
-                if (activeReferenceModel === 'draw-things') {
-                    asReference = !compositionData && supplementalReferences.length > 0 && drawThingsEdit;
-                    localInputs = compositionData ? [compositionData] : asReference ? supplementalReferences.slice(0, 1) : [];
-                }
-                imageMedia = await asStarted(() => generateWithLocalImageModel(activeReferenceModel, asReference ? gptImage2Prompt : fullPrompt, modelAspectRatio, localInputs, { asReference }));
-            } else if (activeReferenceModel === 'firered') {
-                if (qwenInputs.length === 0) {
-                    throw new Error('FireRed Edit requires at least one reference, sketch, pose, or previous-shot image for storyboards.');
-                }
-                imageMedia = await editImageWithFireRed(fireRedPrompt, qwenInputs, { aspectRatio: modelAspectRatio });
-            } else if (activeReferenceModel === 'z-image') {
-                imageMedia = await generateImageWithZImage(fullPrompt, modelAspectRatio, loraOptions);
-            } else if (activeReferenceModel === 'flux-klein') {
-                const baseImage = supplementalReferences[0];
-                imageMedia = await generateImageWithFluxKlein(fullPrompt, modelAspectRatio, baseImage, loraOptions);
-            } else if (activeReferenceModel === 'flux-2-turbo') {
-                const baseImage = supplementalReferences[0];
-                imageMedia = await generateImageWithFlux2Turbo(fullPrompt, modelAspectRatio, baseImage, loraOptions);
-            } else if (activeReferenceModel === 'imagen') {
-                // Text-only, as in Concept (before, Imagen fell through to Nano Banana).
-                imageMedia = await generateImageWithImagen(fullPrompt, modelAspectRatio);
-            } else if (activeReferenceModel === 'z-turbo') {
-                // Text-only on Replicate, as in Concept.
-                imageMedia = await generateImageWithZTurbo(fullPrompt, modelAspectRatio, loraOptions);
-            } else if (activeReferenceModel === 'flux') {
-                imageMedia = await generateImageWithFlux(fullPrompt, modelAspectRatio, loraOptions);
-            } else if (activeReferenceModel === 'seedream') {
-                if (seedreamInputs.length > 0) {
-                    imageMedia = await generateImageWithSeedreamReferences(
-                        seedreamPrompt,
-                        seedreamInputs,
-                        modelAspectRatio,
-                        seedreamSize
-                    );
-                } else {
-                    imageMedia = await generateImageWithSeedream(
-                        fullPrompt,
-                        modelAspectRatio,
-                        seedreamSize
-                    );
-                }
-            } else {
-                imageMedia = await generateImageWithReferences(
-                    fullPrompt,
-                    // Gemini takes up to 14 images, the composition image included: the review plan's cut (#66).
-                    isGeminiStoryboardModel(activeReferenceModel) ? supplementalReferences.slice(0, Math.max(0, 14 - (compositionData ? 1 : 0))) : supplementalReferences,
-                    compositionData,
-                    activeReferenceModel === 'nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : activeReferenceModel === 'nano-21' ? GEMINI_NANO_BANANA_21_IMAGE_MODEL : modelToUse,
-                    { aspectRatio: modelAspectRatio, imageSize: imageSize }
-                );
-            }
+            // The closing instruction this model gets (storyboardPromptSuffix); an edited text is sent as written.
+            const promptText = exact ? rawPrompt : fullPrompt + suffixFor(renderPlan.suffix, loadedReferences.length);
+            // Exactly the images of the plan the review showed. Gemini reads the first sketch or pose map apart from the references.
+            const sentImages = renderPlan.sent.map((image) => payloads.get(image.url)!);
+            const apart = isGeminiStoryboardModel(pinnedModel) && compositionItems.length > 0;
+            const imageMedia = await generateImage({
+                model: pinnedModel,
+                prompt: promptText,
+                aspectRatio: modelAspectRatio,
+                frame: effectiveAspectRatio,
+                size: imageSize,
+                references: apart ? sentImages.slice(1) : sentImages,
+                composition: apart ? sentImages[0] : undefined,
+                lora: loraOptions,
+                // Draw Things redraws a sketch in part; a concept image is only its reference.
+                strength: compositionItems.length > 0 ? LOCAL_START_IMAGE_STRENGTH : 1,
+                scope: jobScope,
+            });
 
             return {
                 // The text the model read: the shaped prompt with its suffix, or the edited text as written.
-                promptText: withSuffix(renderPlan.suffix),
+                promptText,
                 image: await applyCinemascopeCrop(imageMedia, effectiveAspectRatio),
             };
         };
@@ -857,15 +638,17 @@ export const handleGenerateShotImage = async (
                 const locationUnticked = Boolean(environmentRef) && [environmentRef!.imageUrl, ...(environmentRef!.multiAngleMeta || []).map((angle) => angle.url)]
                     .some((url) => Boolean(url) && excludedUrls.includes(url!));
                 // Another project is open: nothing is queued for it (#33).
-                if (environmentRef?.imageUrl && !locationUnticked && filmingReviewScope.current === reviewScopeAtStart) {
+                if (environmentRef?.imageUrl && !locationUnticked && getProjectSession() === projectAtStart) {
                     const yaw = review.reverseAngle.yaw;
                     try {
-                        const hasView = (environmentRef.multiAngleMeta || []).some((angle) => angle.url && typeof angle.yaw === 'number' && yawDistance(angle.yaw, yaw) <= 45);
-                        if (!hasView) await asStarted(() => generateReferenceAngleForYaw(environmentRef, yaw, review.reverseAngle.reason, { stillCurrent: sameProject }));
+                        // As it is now: its angles may have been made while this image was.
+                        const anglesNow = projectStore.now().references.find((ref) => ref.id === environmentRef.id)?.multiAngleMeta || [];
+                        const hasView = anglesNow.some((angle) => angle.url && typeof angle.yaw === 'number' && yawDistance(angle.yaw, yaw) <= 45);
+                        if (!hasView) await asStarted(() => runPaidImagesForAgent(`angles:${environmentRef.id}`, () => generateReferenceAngleForYaw(environmentRef, yaw, review.reverseAngle.reason, { stillCurrent: sameProject })));
                         // The view took a while: no shot of another project is turned (#33).
                         if (!sameProject()) break;
                         setShotPrompts((prev) => prev.map((entry) => (entry.shot === shotNumber ? { ...entry, cameraYaw: yaw } : entry)));
-                        pendingReverseRendersRef.current.set(shotNumber, { excludedUrls, model: pinnedModel, scope: reviewScopeAtStart });
+                        pendingReverseRendersRef.current.set(shotNumber, { excludedUrls, model: pinnedModel, project: projectAtStart });
                         attemptResults[currentIndex].refinementSummary = `Reverse angle (${yaw}°) of ${environmentRef.name}${hasView ? '' : ' generated'}; re-rendering.`;
                         break;
                     } catch (angleError) {
@@ -1060,8 +843,8 @@ export const handleRegenerateShotAngle = async (shotNumber: number) => {
                 setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, isAngleGenerating: false } : s));
                 return;
             }
-            const baseImage = await getBase64FromUrl(shot.imageUrl);
-            const images = await editImageWithQwenMultiAngle(approved.text, baseImage, { numOutputs: 1 });
+            const baseImage = await asStarted(() => imageLoader())(shot.imageUrl);
+            const images = await generateAngles('qwen-multiangle', approved.text, [baseImage], 1);
             const updated = await applyCinemascopeCrop(images[0], effectiveAspectRatio);
             setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? {
                 ...s,

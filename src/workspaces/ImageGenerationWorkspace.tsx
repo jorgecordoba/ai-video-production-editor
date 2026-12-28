@@ -1,6 +1,5 @@
 import { allowLibraryItem } from '../mcp/libraryItem';
 import { backend } from '../backend/client.ts';
-import { generateImageWithHiggsfield } from '../services/higgsfieldService';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
 import { registerModelList } from '../services/modelToggles';
@@ -10,62 +9,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
 import type { UIMode } from '../config/uiModes';
 import { SparklesIcon, UploadIcon, TrashIcon, DownloadIcon } from '../components/icons';
-import {
-  generateImageWithGemini3Pro,
-  generateImageWithImagen,
-  generateImageWithNano,
-  GEMINI_NANO_BANANA_3_IMAGE_MODEL,
-  generateImageWithReferences,
-  relightImageWithGemini3Pro,
-  analyzeImage,
-  generateViMaxStoryboard,
-} from '../services/geminiService';
-import {
-  generateImageWithFlux,
-  generateImageWithFlux2Turbo,
-  generateImageWithFluxKlein,
-  generateImageWithRunwayGen4Turbo,
-  generateImageWithGemini3ProReplicate,
-  generateImageWithGptImage15,
-  getReplicateTraining,
-  generateImageWithQwenImage,
-  generateImageWithSeedream,
-  generateImageWithSeedreamReferences,
-  generateImageWithWan27ImagePro,
-  startFastFluxLoraTraining,
-  generateImageWithZTurboImg2Img,
-  generateImageWithZTurbo,
-  generateImageWithZImage,
-  editImageWithFireRed,
-  relightImageWithReplicate,
-} from '../services/replicateService';
-import {
-  editImageWithFalGptImage2,
-  generateImageWithFalGptImage2,
-  editImageWithFalGptImage25,
-  generateImageWithFalGptImage25,
-  editImageWithFalNanoBanana2,
-  editImageWithFalQwenMultiAngle,
-  editImageWithFalWanV27Pro,
-  generateImageWithFalNanoBanana2,
-  generateImageWithFalQwenImageMax,
-  generateImageWithFalQwenImage21,
-  editImageWithFalQwenImage21,
-  generateImageWithFalSeedreamV5Lite,
-  generateImageWithFalSeedreamV5Pro,
-  editImageWithFalSeedreamV5Pro,
-  generateImageWithFalKrea2,
-  generateImageWithFalIdeogramV4,
-  generateImageWithFalKrea3,
-  editImageWithFalKrea3,
-  generateImageWithFalFlux3,
-  editImageWithFalFlux3,
-  generateImageWithFalFlux3Klein,
-  editImageWithFalFlux3Klein,
-  toFlux3Options,
-  generateImageWithFalWanV27Pro
-} from '../services/falAiService';
-import { generateImageWithGrok } from '../services/xaiService';
+import { relightImageWithGemini3Pro, analyzeImage, generateViMaxStoryboard } from '../services/geminiService';
+import { getReplicateTraining, startFastFluxLoraTraining, relightImageWithReplicate } from '../services/replicateService';
 import { fileToBase64, getBase64FromUrl } from '../utils/helpers';
 import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS, buildRelightPrompt } from '../utils/relight';
 import type { RelightSettings } from '../utils/relight';
@@ -82,8 +27,9 @@ import { imagePrice, imagePriceTitle } from '../utils/imagePrices';
 import { ratePrice } from '../utils/providerPrices';
 import { imageWorkspacePrice } from '../utils/imageWorkspacePrice';
 import { usePricesVersion } from '../hooks/usePricesVersion';
-import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes, type RunwayImageModelId } from '../services/runwayImageRequest';
-import { generateImageWithRunway } from '../services/runwayService';
+import { generateImage } from '../services/imageGenerationDispatch.ts';
+import { ASPECT_RATIOS, MODEL_ASPECT_RATIOS, MODEL_REFERENCE_LIMITS, imagePageJob, type AspectRatioOption, type ImageModelId } from './imageGen/imageJob.ts';
+import { estimateRunwayImageCost, isRunwayImageModel, RUNWAY_IMAGE_MODEL_IDS, RUNWAY_IMAGE_SPECS, runwayImageOutputLabel, runwayImageSizeFor, runwayImageSizes } from '../services/runwayImageRequest';
 import { providerJobs } from '../services/providerTasks';
 import { RUNWAY_CREDITS_USAGE_MODEL } from '../services/runwayVideoPricing';
 import { formatSmartModelEta, routeSmartModel, type SmartModelCandidate, type SmartModelRoute } from '../utils/smartModelRouter';
@@ -106,9 +52,6 @@ import {
   testComfyUiConnection,
   uploadComfyImage,
 } from '../services/comfyUiService';
-import { generateImageWithMachgen } from '../services/machgenService';
-import { runLocalModel, sizeForAspect } from '../services/localModelService';
-import { generateImageWithDrawThings } from '../services/drawThingsService';
 import { getPreferredImageModel } from '../services/localSetupService';
 
 import logoGemini from '../assets/logos/logo_gemini_1772276093848.png';
@@ -141,70 +84,6 @@ interface ImageGenerationWorkspaceProps {
   isProjectSessionCurrent?: () => boolean;
 }
 
-type ImageModelId =
-  | 'auto'
-  | 'gemini-flash'
-  | 'gemini-nano-3'
-  | 'gemini-pro'
-  | 'imagen'
-  | 'grok-image'
-  | 'gen4-turbo'
-  | 'flux-pro'
-  | 'flux-2-klein'
-  | 'flux-2-turbo'
-  | 'seedream'
-  | 'wan-v27-image-pro-replicate'
-  | 'seedream-v5-lite-fal'
-  | 'soul-2-hf'
-  | 'soul-standard-hf'
-  | 'soul-cinema-hf'
-  | 'seedream-v55-fal'
-  | 'seedream-v55-fal-edit'
-  | 'seedream-v5-pro-fal'
-  | 'seedream-v5-pro-fal-edit'
-  | 'krea-2-large-fal'
-  | 'krea-2-turbo-fal'
-  | 'ideogram-v4-fal'
-  | 'machgen-flux2-dev'
-  | 'machgen-hidream-o1'
-  | 'krea-3-fal'
-  | 'krea-3-fal-edit'
-  | 'flux-3-fal'
-  | 'flux-3-fal-edit'
-  | 'flux-3-klein-fal'
-  | 'flux-3-klein-fal-edit'
-  | 'wan-v27-pro-fal'
-  | 'wan-v27-pro-edit-fal'
-  | 'nano-banana-2-fal'
-  | 'nano-banana-2-fal-edit'
-  | 'firered'
-  | 'qwen'
-  | 'qwen-max-fal-t2i'
-  | 'qwen-max-fal-edit'
-  | 'qwen-21-fal'
-  | 'qwen-21-fal-edit'
-  | 'gpt-image-2-fal'
-  | 'gpt-image-2-fal-edit'
-  | 'gpt-image-26-flare-fal'
-  | 'gpt-image-26-flare-fal-edit'
-  | 'gpt-image-26-sunburst-fal'
-  | 'gpt-image-26-sunburst-fal-edit'
-  | 'gpt-image-25-flare-fal'
-  | 'gpt-image-25-flare-fal-edit'
-  | 'gpt-image-25-sunburst-fal'
-  | 'gpt-image-25-sunburst-fal-edit'
-  | 'gpt-image-1-5'
-  | 'z-image'
-  | 'z-turbo'
-  | 'z-turbo-img2img'
-  | 'comfyui'
-  | 'flux-3-klein-local'
-  | 'qwen-image-21-local'
-  | 'qwen-image-21-turbo-local'
-  | 'z-image-turbo-local'
-  | 'flux-2-klein-4b-local'
-  | 'draw-things'
-  | RunwayImageModelId;
 
 const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; icon?: string; goodFor?: string }> = [
   { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', goodFor: 'People → Nano Banana / GPT Image 2, creatures and stylised art → Krea 2, environments → Seedream 5 Pro, typography → Ideogram 4' },
@@ -280,145 +159,9 @@ const LOCAL_IMAGE_MODEL_IDS = new Set<ImageModelId>(['flux-3-klein-local', 'qwen
 const autoImageCandidates = (): ImageModelId[] =>
   MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'comfyui' && !LOCAL_IMAGE_MODEL_IDS.has(id) && isAutoImageCandidate(id));
 
-const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9', '235:100', '239:100'] as const;
 const IMAGE_SIZES = ['1K', '2K', '4K'] as const;
-const IMAGEN_ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4'] as const;
-export type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
-const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = {
-  // Runway sends the closest of its ratios for the size (runwayImageRatio).
-  ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, [...ASPECT_RATIOS]])) as Record<RunwayImageModelId, AspectRatioOption[]>),
-  auto: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gemini-flash': [...IMAGEN_ASPECT_RATIOS],
-  'gemini-nano-3': [...IMAGEN_ASPECT_RATIOS],
-  // Gemini API image ratios: 1:1 2:3 3:2 3:4 4:3 4:5 5:4 9:16 16:9 21:9 (+ extreme 1:4/4:1/1:8/8:1) — no 2:1 or 2.35/2.39.
-  'gemini-pro': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  imagen: [...IMAGEN_ASPECT_RATIOS],
-  'grok-image': ['4:3'],
-  'gen4-turbo': [...ASPECT_RATIOS],
-  'flux-pro': [...ASPECT_RATIOS],
-  'flux-2-klein': [...ASPECT_RATIOS],
-  'flux-2-turbo': [...ASPECT_RATIOS],
-  seedream: [...ASPECT_RATIOS],
-  'wan-v27-image-pro-replicate': [...ASPECT_RATIOS],
-  'seedream-v5-lite-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'soul-2-hf': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'soul-standard-hf': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'soul-cinema-hf': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'seedream-v55-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'seedream-v55-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'seedream-v5-pro-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'seedream-v5-pro-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'krea-2-large-fal': ['16:9', '9:16', '1:1', '4:3', '235:100'],
-  'krea-2-turbo-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'ideogram-v4-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'machgen-flux2-dev': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'machgen-hidream-o1': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'krea-3-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'krea-3-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'flux-3-fal': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9', '235:100'],
-  'flux-3-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9', '235:100'],
-  'flux-3-klein-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'flux-3-klein-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'wan-v27-pro-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'wan-v27-pro-edit-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'nano-banana-2-fal': ['21:9', '16:9', '9:16', '1:1', '4:3', '3:4'],
-  'nano-banana-2-fal-edit': ['21:9', '16:9', '9:16', '1:1', '4:3', '3:4'],
-  firered: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  qwen: [...ASPECT_RATIOS],
-  'qwen-max-fal-t2i': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'qwen-max-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'qwen-21-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'qwen-21-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-2-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-2-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-26-flare-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-26-flare-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-26-sunburst-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-26-sunburst-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-25-flare-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-25-flare-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-25-sunburst-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-25-sunburst-fal-edit': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'gpt-image-1-5': [...ASPECT_RATIOS],
-  'z-image': [...ASPECT_RATIOS],
-  'z-turbo': [...ASPECT_RATIOS],
-  'z-turbo-img2img': [...ASPECT_RATIOS],
-  comfyui: [...ASPECT_RATIOS],
-  'flux-3-klein-local': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9'],
-  'qwen-image-21-local': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9'],
-  'qwen-image-21-turbo-local': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9'],
-  'z-image-turbo-local': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9'],
-  'flux-2-klein-4b-local': ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9'],
-  'draw-things': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-};
 
 // Camera/Lens data moved to ../data/cameraData.ts
-const MODEL_REFERENCE_LIMITS: Record<ImageModelId, number> = {
-  ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, RUNWAY_IMAGE_SPECS[id].maxReferences])) as Record<RunwayImageModelId, number>),
-  auto: 10,
-  'gemini-flash': 10,
-  'gemini-nano-3': 14,
-  'gemini-pro': 8,
-  imagen: 0,
-  'grok-image': 0,
-  'gen4-turbo': 0,
-  'flux-pro': 0,
-  'flux-2-klein': 1,
-  'flux-2-turbo': 1,
-  seedream: 8,
-  'wan-v27-image-pro-replicate': 9,
-  'seedream-v5-lite-fal': 0,
-  'soul-2-hf': 0,
-  'soul-standard-hf': 0,
-  'soul-cinema-hf': 0,
-  'seedream-v55-fal': 0,
-  'seedream-v55-fal-edit': 10,
-  'seedream-v5-pro-fal': 0,
-  'seedream-v5-pro-fal-edit': 10,
-  'krea-2-large-fal': 3,
-  'krea-2-turbo-fal': 0,
-  'ideogram-v4-fal': 0,
-  'machgen-flux2-dev': 4,
-  'machgen-hidream-o1': 0,
-  'krea-3-fal': 0,
-  'krea-3-fal-edit': 8,
-  'flux-3-fal': 0,
-  'flux-3-fal-edit': 10,
-  'flux-3-klein-fal': 0,
-  'flux-3-klein-fal-edit': 10,
-  'wan-v27-pro-fal': 0,
-  'wan-v27-pro-edit-fal': 4,
-  'nano-banana-2-fal': 0,
-  'nano-banana-2-fal-edit': 14,
-  firered: 8,
-  qwen: 8,
-  'qwen-max-fal-t2i': 0,
-  'qwen-max-fal-edit': 1,
-  'qwen-21-fal': 0,
-  'qwen-21-fal-edit': 10,
-  'gpt-image-2-fal': 0,
-  'gpt-image-2-fal-edit': 8,
-  'gpt-image-26-flare-fal': 0,
-  'gpt-image-26-flare-fal-edit': 16,
-  'gpt-image-26-sunburst-fal': 0,
-  'gpt-image-26-sunburst-fal-edit': 16,
-  'gpt-image-25-flare-fal': 0,
-  'gpt-image-25-flare-fal-edit': 16,
-  'gpt-image-25-sunburst-fal': 0,
-  'gpt-image-25-sunburst-fal-edit': 16,
-  'gpt-image-1-5': 6,
-  'z-image': 0,
-  'z-turbo': 0,
-  'z-turbo-img2img': 1,
-  comfyui: 1,
-  // As many references as the model's edit workflow has image inputs.
-  'flux-3-klein-local': 1,
-  'qwen-image-21-local': 2,
-  'qwen-image-21-turbo-local': 1,
-  'z-image-turbo-local': 0,
-  'flux-2-klein-4b-local': 1,
-  'draw-things': 1,
-};
 type ImageModelPricing = {
   provider: CostRate['provider'];
   kind: CostRate['kind'];
@@ -1201,9 +944,6 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const supportsLora = LORA_SUPPORTED_MODELS.has(modelId);
   const hasMoodboard = moodboard.length > 0;
   const isComfyUi = modelId === 'comfyui';
-  const imagenAspectRatio = (IMAGEN_ASPECT_RATIOS as readonly string[]).includes(effectiveAspectRatio)
-    ? (effectiveAspectRatio as (typeof IMAGEN_ASPECT_RATIOS)[number])
-    : '16:9';
   const activeReferenceSource = isComfyUi
     ? contextReferences
     : contextReferences.length > 0
@@ -2549,26 +2289,10 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
           })
         )
         : [];
-      const singleReference = referenceImages[0];
       const loraOptions = supportsLora && loraUrl.trim()
         ? { loraUrl: loraUrl.trim(), loraScale }
         : undefined;
       let item: MediaItem;
-      const qwenMaxAspectRatio = (
-        ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(effectiveAspectRatio)
-          ? effectiveAspectRatio
-          : '16:9'
-      ) as '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
-      const fireRedAspectRatio = (
-        ['16:9', '9:16', '1:1', '4:3', '3:4'].includes(effectiveAspectRatio)
-          ? effectiveAspectRatio
-          : '16:9'
-      ) as '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
-      const falNanoAspectRatio = (
-        ['21:9', '16:9', '9:16', '1:1', '4:3', '3:4'].includes(effectiveAspectRatio)
-          ? effectiveAspectRatio
-          : '16:9'
-      ) as '21:9' | '16:9' | '9:16' | '1:1' | '4:3' | '3:4';
       // Auto picks only among cloud models that can run with the saved keys.
       const autoPool = modelId === 'auto'
         ? autoImageModelPool(autoImageCandidates(), dispatchEnv, AUTO_IMAGE_FALLBACKS as readonly ImageModelId[])
@@ -2580,414 +2304,112 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       // Per-model shaping happens last, once the model is known (see PromptPreview under the prompt box).
       const shapedPrompt = adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'image', aspectRatio: effectiveAspectRatio, hasReferences: referenceImages.length > 0, negatives: negativePrompt.trim() ? [negativePrompt.trim()] : undefined });
-      switch (resolvedModelId) {
-        case 'gemini-flash':
-        case 'gemini-nano-3': {
-          // No Gemini key: say so; never swap to Nano Banana Pro on Replicate (#32).
-          if (geminiFallsBackToReplicate) throw new Error(`${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId} needs a Gemini key. Nothing was generated.`);
-          const nanoModel = resolvedModelId === 'gemini-nano-3' ? GEMINI_NANO_BANANA_3_IMAGE_MODEL : 'gemini-3.1-flash-image';
-          item = referenceImages.length
-            ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, nanoModel, {
-              aspectRatio: effectiveAspectRatio as any,
-              imageSize,
-            })
-            : await generateImageWithNano(shapedPrompt, {
-              aspectRatio: effectiveAspectRatio as any,
-              imageSize,
-              model: nanoModel,
-            });
-          break;
+      if (resolvedModelId === 'comfyui') {
+        const baseUrl = normalizeComfyUrl(comfyUrl);
+        if (!baseUrl) {
+          throw new Error('Add a ComfyUI server URL before generating.');
         }
-        case 'gemini-pro':
-          if (geminiFallsBackToReplicate) {
-            setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
-            item = await generateImageWithGemini3ProReplicate(
-              shapedPrompt,
-              effectiveAspectRatio,
-              imageSize,
-              referenceImages.length ? referenceImages : undefined
-            );
-          } else {
-            item = referenceImages.length
-              ? await generateImageWithReferences(shapedPrompt, referenceImages, undefined, 'gemini-3-pro-image', {
-                aspectRatio: effectiveAspectRatio as any,
-                imageSize,
-              })
-              : await generateImageWithGemini3Pro(shapedPrompt, effectiveAspectRatio as any, imageSize);
-          }
-          break;
-        case 'imagen':
-          item = await generateImageWithImagen(shapedPrompt, imagenAspectRatio as any);
-          break;
-        case 'grok-image':
-          item = await generateImageWithGrok(shapedPrompt);
-          break;
-        case 'gen4-turbo':
-          item = await generateImageWithRunwayGen4Turbo(shapedPrompt, effectiveAspectRatio as any);
-          break;
-        case 'flux-pro':
-          item = await generateImageWithFlux(shapedPrompt, effectiveAspectRatio as any, loraOptions);
-          break;
-        case 'flux-2-klein':
-          item = await generateImageWithFluxKlein(shapedPrompt, effectiveAspectRatio as any, singleReference, loraOptions);
-          break;
-        case 'flux-2-turbo':
-          item = await generateImageWithFlux2Turbo(shapedPrompt, effectiveAspectRatio as any, singleReference, loraOptions);
-          break;
-        case 'seedream':
-          item = referenceImages.length
-            ? await generateImageWithSeedreamReferences(
-              shapedPrompt,
-              referenceImages,
-              effectiveAspectRatio,
-              imageSize === '4K' ? '4K' : '2K'
-            )
-            : await generateImageWithSeedream(shapedPrompt, effectiveAspectRatio as any, imageSize === '4K' ? '4K' : '2K');
-          break;
-        case 'wan-v27-image-pro-replicate':
-          item = await generateImageWithWan27ImagePro(shapedPrompt, effectiveAspectRatio, imageSize, referenceImages.length ? referenceImages : undefined);
-          break;
-        case 'seedream-v5-lite-fal':
-          item = await generateImageWithFalSeedreamV5Lite(shapedPrompt, { aspectRatio: qwenMaxAspectRatio });
-          break;
-        case 'seedream-v55-fal':
-        case 'seedream-v5-pro-fal':
-          item = await generateImageWithFalSeedreamV5Pro(shapedPrompt, {
-            version: resolvedModelId === 'seedream-v55-fal' ? '5.5' : '5.0-pro',
-            aspectRatio: qwenMaxAspectRatio,
-            resolution: imageSize === '1K' ? '1K' : '2K',
-            outputFormat: 'png',
-          });
-          break;
-        case 'seedream-v55-fal-edit':
-        case 'seedream-v5-pro-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error(`${resolvedModelId === 'seedream-v55-fal-edit' ? 'Seedream 5.5' : 'Seedream 5.0 Pro'} Edit requires at least one reference image.`);
-          }
-          {
-            const edited = await editImageWithFalSeedreamV5Pro(shapedPrompt, referenceImages.slice(0, 10), {
-              version: resolvedModelId === 'seedream-v55-fal-edit' ? '5.5' : '5.0-pro',
-              aspectRatio: qwenMaxAspectRatio,
-              numOutputs: 1,
-              outputFormat: 'png',
-            });
-            if (!edited.length) {
-              throw new Error('Seedream Edit returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'krea-2-large-fal':
-          item = await generateImageWithFalKrea2(shapedPrompt, {
-            variant: 'large',
-            aspectRatio: effectiveAspectRatio === '235:100'
-              ? '2.35:1'
-              : (['16:9', '9:16', '1:1', '4:3'].includes(effectiveAspectRatio) ? effectiveAspectRatio as '16:9' | '9:16' | '1:1' | '4:3' : '16:9'),
-            styleReferences: referenceImages.length ? referenceImages.slice(0, 3) : undefined,
-          });
-          break;
-        case 'krea-2-turbo-fal':
-          item = await generateImageWithFalKrea2(shapedPrompt, {
-            variant: 'turbo',
-            aspectRatio: qwenMaxAspectRatio === '3:4' ? '2:3' : qwenMaxAspectRatio,
-          });
-          break;
-        case 'ideogram-v4-fal':
-          item = await generateImageWithFalIdeogramV4(shapedPrompt, {
-            aspectRatio: qwenMaxAspectRatio,
-            renderingSpeed: imageSize === '1K' ? 'TURBO' : 'QUALITY',
-          });
-          break;
-        case 'machgen-flux2-dev':
-        case 'machgen-hidream-o1':
-          item = await generateImageWithMachgen(resolvedModelId === 'machgen-flux2-dev' ? 'FLUX.2-dev' : 'HiDream-O1-Image', shapedPrompt, {
-            aspectRatio: effectiveAspectRatio,
-            imageSize: imageSize === '4K' ? '4K' : imageSize === '2K' ? '2K' : '1K',
-            references: resolvedModelId === 'machgen-flux2-dev' && referenceImages.length > 0 ? referenceImages.slice(0, 4) : undefined,
-          });
-          break;
-        case 'krea-3-fal':
-          item = await generateImageWithFalKrea3(shapedPrompt, {
-            aspectRatio: qwenMaxAspectRatio,
-            variant: imageSize === '1K' ? 'jam' : 'berry',
-            negativePrompt: negativePrompt.trim() || undefined,
-          });
-          break;
-        case 'krea-3-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('Krea 3 Edit (FAL) requires at least one reference image.');
-          }
-          item = (await editImageWithFalKrea3(shapedPrompt, referenceImages.slice(0, 8), {
-            aspectRatio: qwenMaxAspectRatio,
-            variant: imageSize === '1K' ? 'jam' : 'berry',
-          }))[0];
-          break;
-        case 'flux-3-fal':
-          item = await generateImageWithFalFlux3(shapedPrompt, toFlux3Options(effectiveAspectRatio, imageSize));
-          break;
-        case 'flux-3-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('FLUX.3 Edit (FAL) requires at least one reference image.');
-          }
-          item = (await editImageWithFalFlux3(shapedPrompt, referenceImages.slice(0, 10), toFlux3Options(effectiveAspectRatio, imageSize)))[0];
-          break;
-        case 'flux-3-klein-fal':
-          item = await generateImageWithFalFlux3Klein(shapedPrompt, { aspectRatio: qwenMaxAspectRatio });
-          break;
-        case 'flux-3-klein-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('FLUX.3 Klein Edit (FAL) requires at least one reference image.');
-          }
-          item = (await editImageWithFalFlux3Klein(shapedPrompt, referenceImages.slice(0, 10), { aspectRatio: qwenMaxAspectRatio }))[0];
-          break;
-        case 'wan-v27-pro-fal':
-          item = await generateImageWithFalWanV27Pro(shapedPrompt, { aspectRatio: qwenMaxAspectRatio });
-          break;
-        case 'wan-v27-pro-edit-fal':
-          if (referenceImages.length === 0) {
-            throw new Error('WAN 2.7 Pro Edit (FAL) requires at least one reference image.');
-          }
-          {
-            const edited = await editImageWithFalWanV27Pro(shapedPrompt, referenceImages.slice(0, 4), {
-              aspectRatio: qwenMaxAspectRatio,
-              numOutputs: 1,
-            });
-            if (!edited.length) {
-              throw new Error('WAN 2.7 Pro Edit (FAL) returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'nano-banana-2-fal':
-          item = await generateImageWithFalNanoBanana2(shapedPrompt, {
-            aspectRatio: falNanoAspectRatio,
-            resolution: imageSize,
-          });
-          break;
-        case 'nano-banana-2-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('Nano Banana 2 Edit (FAL) requires at least one reference image.');
-          }
-          {
-            const edited = await editImageWithFalNanoBanana2(shapedPrompt, referenceImages, {
-              aspectRatio: falNanoAspectRatio,
-              resolution: imageSize,
-              numOutputs: 1,
-            });
-            if (!edited.length) {
-              throw new Error('Nano Banana 2 Edit (FAL) returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'firered':
-          if (referenceImages.length === 0) {
-            throw new Error('FireRed Edit requires at least one reference image or moodboard image.');
-          }
-          item = await editImageWithFireRed(shapedPrompt, referenceImages, { aspectRatio: fireRedAspectRatio });
-          break;
-        case 'qwen':
-          item = await generateImageWithQwenImage(shapedPrompt, effectiveAspectRatio as any, singleReference);
-          break;
-        case 'qwen-max-fal-t2i':
-          item = await generateImageWithFalQwenImageMax(shapedPrompt, { aspectRatio: qwenMaxAspectRatio });
-          break;
-        case 'qwen-max-fal-edit':
-          if (!singleReference) {
-            throw new Error('Qwen Image Max Edit (FAL) requires one reference image.');
-          }
-          {
-            const edited = await editImageWithFalQwenMultiAngle(shapedPrompt, singleReference, { numOutputs: 1 });
-            if (!edited.length) {
-              throw new Error('Qwen Image Max Edit (FAL) returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'qwen-21-fal':
-          item = await generateImageWithFalQwenImage21(shapedPrompt, {
-            aspectRatio: qwenMaxAspectRatio,
-            imageSize: imageSize === '1K' ? '1K' : '2K',
-            negativePrompt: negativePrompt.trim() || undefined,
-          });
-          break;
-        case 'qwen-21-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('Qwen Image 2.1 Edit (FAL) requires at least one reference image.');
-          }
-          item = (await editImageWithFalQwenImage21(shapedPrompt, referenceImages.slice(0, 10), {
-            aspectRatio: qwenMaxAspectRatio,
-            imageSize: imageSize === '1K' ? '1K' : '2K',
-            negativePrompt: negativePrompt.trim() || undefined,
-          }))[0];
-          break;
-        case 'gpt-image-2-fal':
-          item = await generateImageWithFalGptImage2(shapedPrompt, {
-            aspectRatio: qwenMaxAspectRatio,
-            numOutputs: 1,
-            quality: 'high',
-            outputFormat: 'png',
-          });
-          break;
-        case 'gpt-image-2-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error('GPT Image 2 Edit (FAL) requires at least one reference image.');
-          }
-          {
-            const edited = await editImageWithFalGptImage2(shapedPrompt, referenceImages, {
-              aspectRatio: qwenMaxAspectRatio,
-              numOutputs: 1,
-              quality: 'high',
-              outputFormat: 'png',
-            });
-            if (!edited.length) {
-              throw new Error('GPT Image 2 Edit (FAL) returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'gpt-image-26-flare-fal':
-        case 'gpt-image-26-sunburst-fal':
-        case 'gpt-image-25-flare-fal':
-        case 'gpt-image-25-sunburst-fal':
-          item = await generateImageWithFalGptImage25(shapedPrompt, {
-            variant: resolvedModelId.includes('sunburst') ? 'sunburst' : 'flare',
-            version: resolvedModelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
-            aspectRatio: qwenMaxAspectRatio,
-            numOutputs: 1,
-            quality: 'high',
-            outputFormat: 'png',
-          });
-          break;
-        case 'gpt-image-26-flare-fal-edit':
-        case 'gpt-image-26-sunburst-fal-edit':
-        case 'gpt-image-25-flare-fal-edit':
-        case 'gpt-image-25-sunburst-fal-edit':
-          if (referenceImages.length === 0) {
-            throw new Error(`${MODEL_OPTIONS.find((m) => m.id === resolvedModelId)?.label || 'GPT Image Edit (FAL)'} requires at least one reference image.`);
-          }
-          {
-            const edited = await editImageWithFalGptImage25(shapedPrompt, referenceImages, {
-              variant: resolvedModelId.includes('sunburst') ? 'sunburst' : 'flare',
-              version: resolvedModelId.startsWith('gpt-image-26-') ? '2.6' : '2.5',
-              aspectRatio: qwenMaxAspectRatio,
-              numOutputs: 1,
-              quality: 'high',
-              outputFormat: 'png',
-            });
-            if (!edited.length) {
-              throw new Error('GPT Image Edit (FAL) returned no images.');
-            }
-            item = edited[0];
-          }
-          break;
-        case 'soul-2-hf':
-        case 'soul-standard-hf':
-        case 'soul-cinema-hf':
-          item = await generateImageWithHiggsfield(resolvedModelId, shapedPrompt, { aspectRatio: effectiveAspectRatio, resolution: '1080p' });
-          break;
-        case 'gpt-image-1-5':
-          item = await generateImageWithGptImage15(shapedPrompt, effectiveAspectRatio as any, referenceImages);
-          break;
-        case 'z-image':
-          item = await generateImageWithZImage(shapedPrompt, effectiveAspectRatio as any, loraOptions);
-          break;
-        case 'z-turbo':
-          item = await generateImageWithZTurbo(shapedPrompt, effectiveAspectRatio as any, loraOptions);
-          break;
-        case 'z-turbo-img2img':
-          if (!singleReference) {
-            throw new Error('Z-Image Turbo Img2Img requires a reference image.');
-          }
-          item = await generateImageWithZTurboImg2Img(shapedPrompt, effectiveAspectRatio as any, singleReference, loraOptions);
-          break;
-        case 'flux-3-klein-local':
-        case 'qwen-image-21-local':
-        case 'qwen-image-21-turbo-local':
-        case 'z-image-turbo-local':
-        case 'flux-2-klein-4b-local': {
-          const [width, height] = sizeForAspect(effectiveAspectRatio, imageSize);
-          const localModelId = resolvedModelId;
-          item = await runLocalModel(localModelId, referenceImages.length > 0 ? 'edit' : 't2i', {
-            prompt: shapedPrompt,
-            negativePrompt: negativePrompt.trim() || undefined,
-            width,
-            height,
-            images: referenceImages,
-            // Used when the optional enhancer file is installed.
-            enhance: true,
-          }, (message) => setStatus(message));
-          break;
+        if (!comfyCheckpoint) {
+          throw new Error('Select a ComfyUI checkpoint before generating.');
         }
-        case 'draw-things': {
-          const [width, height] = sizeForAspect(effectiveAspectRatio, imageSize);
-          item = await generateImageWithDrawThings({
-            prompt: shapedPrompt,
-            negativePrompt: negativePrompt.trim() || undefined,
-            width,
-            height,
-            image: referenceImages[0],
-          });
-          break;
-        }
-        case 'comfyui': {
-          const baseUrl = normalizeComfyUrl(comfyUrl);
-          if (!baseUrl) {
-            throw new Error('Add a ComfyUI server URL before generating.');
-          }
-          if (!comfyCheckpoint) {
-            throw new Error('Select a ComfyUI checkpoint before generating.');
-          }
-          const { width, height } = resolveComfyDimensions(effectiveAspectRatio, imageSize);
-          let initImage;
-          if (mergedLimited[0]) {
-            const reference = mergedLimited[0];
-            const blob = reference.file
-              ? reference.file
-              : await fetch(reference.url).then((response) => response.blob());
-            const uploaded = await uploadComfyImage(baseUrl, blob, `ref-${Date.now()}.png`);
-            initImage = {
-              name: uploaded?.name || uploaded?.filename || uploaded?.path || 'input.png',
-              subfolder: uploaded?.subfolder || uploaded?.folder,
-              type: uploaded?.type,
-            };
-          }
-          const seedValue =
-            typeof comfySeed === 'number'
-              ? comfySeed
-              : Math.floor(Math.random() * 1000000000);
-          const workflowOptions = {
-            baseUrl,
-            prompt: shapedPrompt,
-            negativePrompt,
-            width,
-            height,
-            steps: comfySteps,
-            cfg: comfyCfg,
-            sampler: comfySampler,
-            scheduler: comfyScheduler,
-            seed: seedValue,
-            denoise: initImage ? comfyDenoise : 1,
-            checkpoint: comfyCheckpoint,
-            vae: comfyVae,
-            clip: comfyClip,
-            lora: comfyLora,
-            loraStrength: comfyLoraScale,
-            loraStack: comfyEffectiveLoraStack,
-            freefuse: {
-              enabled: comfyFreeFuseActive,
-              backgroundText: comfyFreeFuseBackgroundText,
-            },
-            initImage,
+        const { width, height } = resolveComfyDimensions(effectiveAspectRatio, imageSize);
+        let initImage;
+        if (mergedLimited[0]) {
+          const reference = mergedLimited[0];
+          const blob = reference.file
+            ? reference.file
+            : await fetch(reference.url).then((response) => response.blob());
+          const uploaded = await uploadComfyImage(baseUrl, blob, `ref-${Date.now()}.png`);
+          initImage = {
+            name: uploaded?.name || uploaded?.filename || uploaded?.path || 'input.png',
+            subfolder: uploaded?.subfolder || uploaded?.folder,
+            type: uploaded?.type,
           };
-          let workflowOverride: Record<string, any> | undefined;
-          if (comfyWorkflowMode === 'custom') {
-            if (!comfyWorkflowJson.trim()) {
-              throw new Error('Import a ComfyUI workflow JSON for custom mode.');
+        }
+        const seedValue =
+          typeof comfySeed === 'number'
+            ? comfySeed
+            : Math.floor(Math.random() * 1000000000);
+        const workflowOptions = {
+          baseUrl,
+          prompt: shapedPrompt,
+          negativePrompt,
+          width,
+          height,
+          steps: comfySteps,
+          cfg: comfyCfg,
+          sampler: comfySampler,
+          scheduler: comfyScheduler,
+          seed: seedValue,
+          denoise: initImage ? comfyDenoise : 1,
+          checkpoint: comfyCheckpoint,
+          vae: comfyVae,
+          clip: comfyClip,
+          lora: comfyLora,
+          loraStrength: comfyLoraScale,
+          loraStack: comfyEffectiveLoraStack,
+          freefuse: {
+            enabled: comfyFreeFuseActive,
+            backgroundText: comfyFreeFuseBackgroundText,
+          },
+          initImage,
+        };
+        let workflowOverride: Record<string, any> | undefined;
+        if (comfyWorkflowMode === 'custom') {
+          if (!comfyWorkflowJson.trim()) {
+            throw new Error('Import a ComfyUI workflow JSON for custom mode.');
+          }
+          try {
+            const parsed = JSON.parse(comfyWorkflowJson);
+            workflowOverride = buildWorkflowOverrides(parsed, {
+              prompt: shapedPrompt,
+              negativePrompt,
+              width,
+              height,
+              steps: comfySteps,
+              cfg: comfyCfg,
+              sampler: comfySampler,
+              scheduler: comfyScheduler,
+              seed: seedValue,
+              denoise: initImage ? comfyDenoise : 1,
+              checkpoint: comfyCheckpoint,
+              vae: comfyVae,
+              clip: comfyClip,
+              lora: comfyLora,
+              loraStrength: comfyLoraScale,
+              loraStack: comfyEffectiveLoraStack,
+              initImage,
+            }, comfyPatchMap);
+          } catch (error) {
+            throw new Error('Custom workflow JSON is invalid.');
+          }
+        }
+        let currentItem = await generateComfyImage(workflowOptions, workflowOverride);
+        if (comfyChainEnabled && comfyChainSteps.length > 0) {
+          for (const step of comfyChainSteps) {
+            let stepInit;
+            if (step.useInitImage) {
+              const blob = await fetch(currentItem.url).then((response) => response.blob());
+              const uploaded = await uploadComfyImage(baseUrl, blob, `chain-${Date.now()}.png`);
+              stepInit = {
+                name: uploaded?.name || uploaded?.filename || uploaded?.path || 'input.png',
+                subfolder: uploaded?.subfolder || uploaded?.folder,
+                type: uploaded?.type,
+              };
             }
-            try {
-              const parsed = JSON.parse(comfyWorkflowJson);
-              workflowOverride = buildWorkflowOverrides(parsed, {
+            const stepOptions = {
+              ...workflowOptions,
+              seed: seedValue,
+              initImage: stepInit,
+              denoise: stepInit ? comfyDenoise : 1,
+            };
+            let stepOverride: Record<string, any> | undefined;
+            if (step.mode === 'custom') {
+              if (!step.workflowJson.trim()) {
+                throw new Error(`Chain step "${step.name}" is missing workflow JSON.`);
+              }
+              const parsed = JSON.parse(step.workflowJson);
+              stepOverride = buildWorkflowOverrides(parsed, {
                 prompt: shapedPrompt,
                 negativePrompt,
                 width,
@@ -2997,76 +2419,35 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                 sampler: comfySampler,
                 scheduler: comfyScheduler,
                 seed: seedValue,
-                denoise: initImage ? comfyDenoise : 1,
+                denoise: stepInit ? comfyDenoise : 1,
                 checkpoint: comfyCheckpoint,
                 vae: comfyVae,
                 clip: comfyClip,
                 lora: comfyLora,
                 loraStrength: comfyLoraScale,
                 loraStack: comfyEffectiveLoraStack,
-                initImage,
-              }, comfyPatchMap);
-            } catch (error) {
-              throw new Error('Custom workflow JSON is invalid.');
-            }
-          }
-          let currentItem = await generateComfyImage(workflowOptions, workflowOverride);
-          if (comfyChainEnabled && comfyChainSteps.length > 0) {
-            for (const step of comfyChainSteps) {
-              let stepInit;
-              if (step.useInitImage) {
-                const blob = await fetch(currentItem.url).then((response) => response.blob());
-                const uploaded = await uploadComfyImage(baseUrl, blob, `chain-${Date.now()}.png`);
-                stepInit = {
-                  name: uploaded?.name || uploaded?.filename || uploaded?.path || 'input.png',
-                  subfolder: uploaded?.subfolder || uploaded?.folder,
-                  type: uploaded?.type,
-                };
-              }
-              const stepOptions = {
-                ...workflowOptions,
-                seed: seedValue,
                 initImage: stepInit,
-                denoise: stepInit ? comfyDenoise : 1,
-              };
-              let stepOverride: Record<string, any> | undefined;
-              if (step.mode === 'custom') {
-                if (!step.workflowJson.trim()) {
-                  throw new Error(`Chain step "${step.name}" is missing workflow JSON.`);
-                }
-                const parsed = JSON.parse(step.workflowJson);
-                stepOverride = buildWorkflowOverrides(parsed, {
-                  prompt: shapedPrompt,
-                  negativePrompt,
-                  width,
-                  height,
-                  steps: comfySteps,
-                  cfg: comfyCfg,
-                  sampler: comfySampler,
-                  scheduler: comfyScheduler,
-                  seed: seedValue,
-                  denoise: stepInit ? comfyDenoise : 1,
-                  checkpoint: comfyCheckpoint,
-                  vae: comfyVae,
-                  clip: comfyClip,
-                  lora: comfyLora,
-                  loraStrength: comfyLoraScale,
-                  loraStack: comfyEffectiveLoraStack,
-                  initImage: stepInit,
-                }, step.patchMap);
-              }
-              currentItem = await generateComfyImage(stepOptions, stepOverride);
+              }, step.patchMap);
             }
+            currentItem = await generateComfyImage(stepOptions, stepOverride);
           }
-          item = currentItem;
-          break;
         }
-        default:
-          if (isRunwayImageModel(resolvedModelId)) {
-            item = await generateImageWithRunway({ model: resolvedModelId, prompt: shapedPrompt, aspectRatio: effectiveAspectRatio, size: imageSize, references: referenceImages, scope: jobScope });
-            break;
-          }
-          throw new Error('Unsupported model selection.');
+        item = currentItem;
+      } else {
+        if (resolvedModelId === 'gemini-pro' && geminiFallsBackToReplicate) setStatus('No Gemini key found. Using Nano Banana Pro via Replicate...');
+        item = await generateImage(imagePageJob({
+          modelId: resolvedModelId,
+          label: MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId,
+          prompt: shapedPrompt,
+          references: referenceImages,
+          aspectRatio: effectiveAspectRatio,
+          imageSize,
+          loraOptions,
+          negativePrompt,
+          geminiFallsBackToReplicate,
+          scope: jobScope,
+          onStatus: setStatus,
+        }));
       }
       const modelLabel = MODEL_OPTIONS.find((option) => option.id === modelId)?.label;
       const itemWithMeta = { ...item, generatedBy: modelLabel, prompt: shapedPrompt };
@@ -3093,14 +2474,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
         },
         ...prev,
       ].slice(0, 20));
-      const aspectNote =
-        modelId === 'imagen' && imagenAspectRatio !== effectiveAspectRatio
-          ? ' Imagen uses 16:9 for custom ratios.'
-          : modelId === 'grok-image'
-            ? ' Grok Image uses a fixed 1024x768 (4:3) output.'
-            : modelId === 'firered' && fireRedAspectRatio !== effectiveAspectRatio
-              ? ' FireRed uses 16:9 for unsupported ratios.'
-            : '';
+      const aspectNote = modelId === 'grok-image' ? ' Grok Image uses a fixed 1024x768 (4:3) output.' : '';
       const referenceSourceLabel = contextReferences.length > 0 ? 'Context references' : hasMoodboard ? 'Moodboard references' : '';
       const referenceNote = referenceSourceLabel && !supportsReferences
         ? ` ${referenceSourceLabel} were ignored by this model.`

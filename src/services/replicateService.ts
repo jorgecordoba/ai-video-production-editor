@@ -969,7 +969,6 @@ export const generateImageWithNanoBananaPro = async (
 
 /** Gemini 3 Pro Image through Replicate is Nano Banana Pro (google/gemini-3-pro there is a text model). */
 export const generateImageWithGemini3ProReplicate = generateImageWithNanoBananaPro;
-export const generateImageWithGemini3ProReplicateOnly = generateImageWithNanoBananaPro;
 
 export const generateImageWithQwenImage = async (
     prompt: string,

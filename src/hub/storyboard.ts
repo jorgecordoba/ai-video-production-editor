@@ -16,7 +16,7 @@ import { handleError, pushUiStatus, setError } from './status.ts';
 import { archiveMediaOfShotsGone, confirmReplacingShots } from './shotEdit.ts';
 import { hub, setIsLoading, setStoryboardSceneView } from './state.ts';
 import { alignShotToConcept, buildContextReferencesFromConcept } from './conceptMatch.ts';
-import { getHighestShotNumber, projectStore } from '../project/session.ts';
+import { getHighestShotNumber, getProjectSession, projectStore } from '../project/session.ts';
 import { app, setSceneWallState } from '../app/appState.ts';
 import { formatSceneNumberRanges } from './sceneNumbers.ts';
 import { getDirectorSceneScope, getDirectorSceneSelectionEnabled, getScriptSceneBlocks } from './sceneScope.ts';
@@ -25,7 +25,7 @@ import { getStylePrompt } from './personas.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { getLatestShotsRef } from './runwayTasks.ts';
 import { getSceneWallEnabled, getSceneWallFeatureAvailable } from '../app/access.ts';
-import { askFilmingBatchReview, filmingReviewScope } from './reviews.ts';
+import { reviewGate } from './reviewGate.ts';
 import { projectImagePrice } from './referenceModels.ts';
 import { handleGenerateShotImage } from './shotImage.ts';
 import { assertImageModelCanRun, REFERENCE_MODEL_LABELS, STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS } from './models.ts';
@@ -376,7 +376,7 @@ export const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { 
 
     // A user's click: one summary of every shot before anything is sent (#33), also after "Don't
     // ask again" (that skips the single-image review only). Agents skip it.
-    const batchScope = filmingReviewScope.current;
+    const batchProject = getProjectSession();
     // A model that cannot run, such as one that left the app (#107), stops before the confirmation.
     try {
         assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
@@ -388,7 +388,7 @@ export const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { 
     if (opts.review) {
         const modelLabel = referenceImageModel === 'auto' ? 'Auto (picked per shot)' : (REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel);
         const selfRefine = useStoryboardContinuityAutoRefine && useGeminiContextMemory && isGeminiEmbedding2Configured();
-        const approved = await askFilmingBatchReview(storyboardBatchSummary(
+        const approved = await reviewGate.askBatch(storyboardBatchSummary(
             shotsToGenerate.map((shot) => ({
                 shotLabel: `Shot ${formatShotLabel(shot)}`,
                 modelLabel,
@@ -397,7 +397,7 @@ export const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { 
             selfRefine ? STORYBOARD_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0,
             useGeminiContextMemory && isGeminiEmbedding2Configured(),
         ), 'image');
-        if (!approved || filmingReviewScope.current !== batchScope) return { generatedCount: 0, error: 'Cancelled in the review.' };
+        if (!approved) return { generatedCount: 0, error: 'Cancelled in the review.' };
     }
     // Cards show their own spinners; no hub-wide overlay, so the rest of the app stays usable.
     const parallel = 2;
@@ -406,7 +406,7 @@ export const handleGenerateAllShotImages = async (shots?: ShotPrompt[], opts: { 
     const worker = async () => {
         while (pending.length > 0) {
             // Another project opened: the rest of the batch is not sent (#33).
-            if (filmingReviewScope.current !== batchScope || isProjectSessionCurrent?.() === false) return;
+            if (getProjectSession() !== batchProject || isProjectSessionCurrent?.() === false) return;
             const shot = pending.shift();
             if (!shot) return;
             // Checked right before each shot: one given an image or started meanwhile (an agent, a

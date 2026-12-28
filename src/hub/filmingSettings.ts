@@ -74,7 +74,6 @@ export const getFilmingModelFlags = derived(() => {
     return filmingModelFlags(videoModel, globalFilmingSettings);
 });
 
-export const getSeedreamSize = derived(() => hub.get().imageSize === '4K' ? '4K' : '2K');
 
 /** Cost per take for Runway models (the only ones with a price table in Filming). */
 export const filmingRunwayEstimate = (model: string, filming: FilmingModelSettings, seconds: number, imageCount: number, burst: boolean) => {

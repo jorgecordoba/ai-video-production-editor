@@ -4,7 +4,7 @@ import type { FilmingVideoModel, OutfitImageModel, ReferenceImageModel } from '.
 import { assertNotRemoved, stillOffered } from '../utils/removedModels';
 import './projectChange.ts';
 import { projectStore } from '../project/session.ts';
-import { lastErrorRef, setError } from './status.ts';
+import { setError } from './status.ts';
 import {
     angleModelLabel,
     ASPECT_RATIO_VALUES,
@@ -23,7 +23,8 @@ import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { reviewShotVideoTakes } from './takeReviews.ts';
 import { creatureStepModels, renderCharacterSheet, runCreatureStep } from './characterSheets.ts';
 import { buildShotVideoPromptContext } from './prompts/shotPromptText.ts';
-import { paidImageRunsOf } from './paidWork.ts';
+import { isImageBeingMade } from './paidWork.ts';
+import { projectSwitched, runPaidImagesForAgent } from './paidImages.ts';
 import {
     collectOutfitReferenceUrls,
     generateOutfitImage,
@@ -55,13 +56,6 @@ export const findEnvironmentTargets = (environmentName?: string) => {
             : 'No environment has a base image yet. Generate the environment concepts first.');
     }
     return targets;
-};
-
-/** Run a hub action and turn the error it would only show in the UI into a thrown error. */
-export const runReportingErrors = async (action: () => Promise<unknown>) => {
-    lastErrorRef.current = null;
-    await action();
-    if (lastErrorRef.current) throw new Error(lastErrorRef.current);
 };
 
 export const toOption = (option: { id: string; label: string; provider: string; goodFor?: string }) => ({ id: option.id, label: option.label, provider: option.provider, goodFor: option.goodFor });
@@ -101,15 +95,16 @@ export const setModelsTool: ProjectHubStudioAutomationBindings['setModels'] = ({
 export const generateShotImageTool: ProjectHubStudioAutomationBindings['generateShotImage'] = async ({ shot }) => {
     const { referenceImageModel } = hub.get();
     const asStarted = rememberStart();
-    await runReportingErrors(() => asStarted(() => handleGenerateShotImage(shot)));
+    // Its own outcome: the error on the screen can be of another image.
+    const outcome = await asStarted(() => handleGenerateShotImage(shot));
+    if (outcome.status !== 'generated') throw new Error(outcome.status === 'failed' ? outcome.error : 'Another project was opened; the image was not added.');
     return { detail: `Shot ${shot} rendered with ${REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel}.` };
 };
 
 export const generateShotVideoTool: ProjectHubStudioAutomationBindings['generateShotVideo'] = async ({ shot }) => {
     const { videoModel } = hub.get();
     const asStarted = rememberStart();
-    let filmed = false;
-    await runReportingErrors(async () => { filmed = await asStarted(() => handleGenerateShotVideo(shot)); });
+    const filmed = await asStarted(() => handleGenerateShotVideo(shot)); // It throws what goes wrong.
     if (!filmed) throw new Error(`Shot ${shot} was not filmed: it needs a storyboard or start frame for this model.`);
     return { detail: `Shot ${shot} filmed with ${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || videoModel}.` };
 };
@@ -150,7 +145,7 @@ export const generateReferenceAngleTool: ProjectHubStudioAutomationBindings['gen
     const { references } = projectStore.get();
     const reference = references.find((ref) => ref.id === referenceId);
     if (!reference) throw new Error('Unknown reference.');
-    return { url: await generateReferenceAngleForYaw(reference, yaw, note) };
+    return { url: await runPaidImagesForAgent(`angles:${referenceId}`, () => generateReferenceAngleForYaw(reference, yaw, note)) };
 };
 
 export const generateCharacterSheetTool: ProjectHubStudioAutomationBindings['generateCharacterSheet'] = async ({ referenceId, model }) => {
@@ -158,11 +153,13 @@ export const generateCharacterSheetTool: ProjectHubStudioAutomationBindings['gen
     const setReferences = getSessionWriters().setReferences;
     const reference = references.find((ref) => ref.id === referenceId);
     if (!reference) throw new Error('Unknown reference.');
-    const url = await renderCharacterSheet(reference, model);
-    setReferences((prev) => prev.map((ref) => (ref.id === referenceId
-        ? { ...ref, characterSheetUrl: url, characterSheetVersions: [...(ref.characterSheetVersions || []), url] }
-        : ref)));
-    return { url };
+    return runPaidImagesForAgent(`sheet:${referenceId}`, async () => {
+        const url = await renderCharacterSheet(reference, model);
+        setReferences((prev) => prev.map((ref) => (ref.id === referenceId
+            ? { ...ref, characterSheetUrl: url, characterSheetVersions: [...(ref.characterSheetVersions || []), url] }
+            : ref)));
+        return { url };
+    });
 };
 
 export const getShotVideoPromptContextTool: ProjectHubStudioAutomationBindings['getShotVideoPromptContext'] = ({ shot }) => {
@@ -178,10 +175,7 @@ export const runCreatureStepTool: ProjectHubStudioAutomationBindings['runCreatur
     return runCreatureStep(reference, creature, step, { materialId });
 };
 
-export const isCreatureBusyTool: ProjectHubStudioAutomationBindings['isCreatureBusy'] = (referenceId) => {
-    const isProjectSessionCurrent = getSessionWriters().isCurrent;
-    return paidImageRunsOf(isProjectSessionCurrent).has(`creature:${referenceId}`);
-};
+export const isCreatureBusyTool: ProjectHubStudioAutomationBindings['isCreatureBusy'] = (referenceId) => isImageBeingMade(`creature:${referenceId}`);
 
 export const creatureStepModelsTool: ProjectHubStudioAutomationBindings['creatureStepModels'] = () => creatureStepModels();
 
@@ -216,28 +210,30 @@ export const renderOutfitTool: ProjectHubStudioAutomationBindings['renderOutfit'
     const outfit = character?.outfits?.find((item) => item.id === outfitId);
     if (!character || !outfit) throw new Error('Unknown character or outfit.');
     if (!character.imageUrl) throw new Error(`${character.name} has no base reference image yet; render it first.`);
-    updateCharacterOutfit(characterId, outfitId, { isGenerating: true });
-    try {
-        const outfitPrompt = outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit));
-        const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt);
-        asStarted(() => updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
-    } catch (error) {
-        asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false }));
-        throw error;
-    }
+    await runPaidImagesForAgent(`outfit:${outfitId}`, async () => {
+        updateCharacterOutfit(characterId, outfitId, { isGenerating: true });
+        try {
+            const outfitPrompt = outfitPromptFor(character, outfit, collectOutfitReferenceUrls(character, outfit));
+            const imageMedia = await generateOutfitImage(character, outfit, outfitPrompt);
+            asStarted(() => updateCharacterOutfit(characterId, outfitId, { imageUrl: imageMedia.url, isGenerating: false, multiAngleUrls: undefined, multiAngleMeta: undefined }));
+        } catch (error) {
+            asStarted(() => updateCharacterOutfit(characterId, outfitId, { isGenerating: false }));
+            throw error;
+        }
+    });
     return { detail: `${outfit.name} rendered from ${character.name}'s base reference with ${outfitModelLabel(asStarted(() => resolveOutfitModel()))}.` };
 };
 
 export const planOutfitsTool: ProjectHubStudioAutomationBindings['planOutfits'] = async ({ characterId, count }) => {
     const asStarted = rememberStart();
-    await runReportingErrors(() => asStarted(() => handleGenerateCharacterOutfits(characterId, { count, review: false })));
+    await asStarted(() => handleGenerateCharacterOutfits(characterId, { count, review: false }));
     return { detail: 'Outfits planned from the script and rendered.' };
 };
 
 export const generateReferenceImageTool: ProjectHubStudioAutomationBindings['generateReferenceImage'] = async ({ referenceId, instruction }) => {
     const { referenceImageModel } = hub.get();
     const asStarted = rememberStart();
-    await runReportingErrors(() => asStarted(() => regenerateReferenceImage(referenceId, { ...(instruction ? { promptSuffix: instruction } : {}), review: false })));
+    await asStarted(() => regenerateReferenceImage(referenceId, { ...(instruction ? { promptSuffix: instruction } : {}), review: false }));
     return { detail: `Reference image rendered with ${REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel}.` };
 };
 
@@ -261,7 +257,10 @@ export const generateEnvironmentAnglesTool: ProjectHubStudioAutomationBindings['
     const failures: string[] = [];
     for (const reference of targets) {
         try {
-            generatedCount += await asStarted(() => generateAndStoreReferenceAngles(reference));
+            generatedCount += await asStarted(() => runPaidImagesForAgent(`angles:${reference.id}`, async (sameProject) => {
+                if (!sameProject()) throw projectSwitched();
+                return generateAndStoreReferenceAngles(reference);
+            }));
         } catch (error) {
             failures.push(`${reference.name}: ${error instanceof Error ? error.message : String(error)}`);
         }

@@ -1,6 +1,7 @@
 /**
  * What a Marketing image sends (#38): which of the asset's own image and the project's references
- * each model takes, and the text for them. Mirrors renderMarketingImage in Project Hub.
+ * each model takes, and the text for them. The review
+ * shows it and hub/marketing.ts sends it.
  */
 import { conceptInputProblem } from './conceptImageInputs.ts';
 

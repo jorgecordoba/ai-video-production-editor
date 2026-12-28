@@ -158,6 +158,7 @@ Since #112 the state, the project and the agents' tools work without any page on
 | `src/project/session.ts` | The open project: story, references, shots, library and timeline, with their undo. |
 | `src/project/lifecycle/` | Opening, saving, autosave, cloud copies and what happens when another project replaces the open one. |
 | `src/app/` | The rest of the window: navigation, settings, the agents' tools (`agentTools.ts`) and the paid-work record. |
+| `src/services/imageGenerationDispatch.ts`, `videoGenerationDispatch.ts` | What each model is sent. No page has its own list; `generationDispatch.test.ts` compares every request with the recorded one. |
 | `src/hub/` | Project Hub: one file per job (`shotImage.ts`, `filmShot.ts`, `outfits.ts`…) and its pages in `pages/`. |
 
 - **Reading state:** `store.get()` in a render or at the start of an action, `store.now()` for the value of this moment after waiting for something.

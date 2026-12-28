@@ -1,3 +1,7 @@
+import { conceptSentInputs } from '../utils/conceptImageInputs.ts';
+import { getLocalModel } from '../services/localModelService.ts';
+import { isHiggsfieldImageModel } from '../services/higgsfieldService.ts';
+import { isRunwayImageModel, RUNWAY_IMAGE_SPECS } from '../services/runwayImageRequest.ts';
 import type { AspectRatioOption } from './types.ts';
 import type { ReferenceImageModel } from './models.ts';
 import { imagePrice } from '../utils/imagePrices';
@@ -6,14 +10,13 @@ import { liveImageModelEnv } from '../services/modelAvailability';
 import { derived } from '../state/store.ts';
 import { LENS_PRESETS } from './prompts/presets.ts';
 import { hub } from './state.ts';
-import { REFERENCE_MODEL_LABELS } from './models.ts';
+import { isLocalImageModel, REFERENCE_MODEL_LABELS } from './models.ts';
 import { app } from '../app/appState.ts';
 
 export const getSelectedLensPreset = derived(() => LENS_PRESETS.find(preset => preset.id === hub.get().lensPresetId));
 
 export const getIsMultiAngleModel = derived(() => hub.get().referenceImageModel === 'qwen-multiangle' || hub.get().referenceImageModel === 'qwen-multiangle-fal');
 
-export const getUseFalMultiAngle = derived(() => hub.get().referenceImageModel === 'qwen-multiangle-fal');
 
 export const getReferenceModelLabel = derived(() => REFERENCE_MODEL_LABELS[hub.get().referenceImageModel] || hub.get().referenceImageModel);
 
@@ -40,3 +43,13 @@ export const isReferenceModelBaseImageOnly = (model: ReferenceImageModel) => (
 );
 
 export const getAgentConceptFallbackModel = (): ReferenceImageModel => 'nano';
+
+/** The images a Concept render sends, in order: what the review shows is what goes. */
+export const conceptInputs = (model: ReferenceImageModel, base: string | undefined, moodboard: readonly string[]) => {
+    const localCanEdit = model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit);
+    return conceptSentInputs(model, base, moodboard, {
+        runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
+        textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
+        isLocal: isLocalImageModel(model) && localCanEdit,
+    });
+};

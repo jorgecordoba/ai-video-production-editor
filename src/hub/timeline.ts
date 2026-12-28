@@ -7,10 +7,10 @@ import { resolveShotFilmingSettings } from './filmingSettings.ts';
 import { formatShotLabel } from './scenes.ts';
 import { setError } from './status.ts';
 import { handleReplaceShotOnTimeline, handleSendTakesToTimeline } from '../app/timelineActions.ts';
-import { filmingReviewScope } from './reviews.ts';
+import { claimTimelineSend } from './paidWork.ts';
 import { setTimelineNotice } from './state.ts';
 import { openRoughCut } from './appLinks.ts';
-import { projectStore } from '../project/session.ts';
+import { getProjectSession, projectStore } from '../project/session.ts';
 
 /** A shot's shown take with its real length (the shot's duration setting when the video can't be read). */
 export const takeForTimeline = async (shot: ShotPrompt): Promise<ShotTakeForTimeline> => {
@@ -29,40 +29,39 @@ export const takeForTimeline = async (shot: ShotPrompt): Promise<ShotTakeForTime
 };
 
 /** Send the shown takes of `shots` (in screen order) to the Edit timeline (#29). */
-// One send at a time: two sends of one take would each name a new Library item (review #29).
-export const timelineSendRunning = { current: false };
-
 export const sendShotsToTimeline = async (shots: ShotPrompt[], openEdit: boolean) => {
     const filmed = screenOrder(shots).filter((shot) => shot.videoUrl && !shot.isFilming);
     if (!filmed.length) return setError('No filmed take to send to the timeline.');
-    if (!handleSendTakesToTimeline || timelineSendRunning.current) return;
-    timelineSendRunning.current = true;
+    if (!handleSendTakesToTimeline) return;
+    const release = claimTimelineSend();
+    if (!release) return;
     // A project opened while the durations are read must not receive this project's takes.
-    const scope = filmingReviewScope.current;
+    const project = getProjectSession();
     try {
         const takes = await Promise.all(filmed.map(takeForTimeline));
-        if (filmingReviewScope.current !== scope) return;
+        if (getProjectSession() !== project) return;
         setTimelineNotice(handleSendTakesToTimeline(takes, { openEdit }));
     } catch (sendError) {
         setError(sendError instanceof Error ? sendError.message : String(sendError));
     } finally {
-        timelineSendRunning.current = false;
+        release();
     }
 };
 
 /** Replace the shot's earlier takes on the timeline with its shown take (#30); only on the user's click. */
 export const replaceShotOnTimeline = async (shot: ShotPrompt) => {
-    if (!shot.videoUrl || shot.isFilming || !handleReplaceShotOnTimeline || timelineSendRunning.current) return;
-    timelineSendRunning.current = true;
-    const scope = filmingReviewScope.current;
+    if (!shot.videoUrl || shot.isFilming || !handleReplaceShotOnTimeline) return;
+    const release = claimTimelineSend();
+    if (!release) return;
+    const project = getProjectSession();
     try {
         const take = await takeForTimeline(shot);
-        if (filmingReviewScope.current !== scope) return;
+        if (getProjectSession() !== project) return;
         setTimelineNotice(handleReplaceShotOnTimeline(take));
     } catch (replaceError) {
         setError(replaceError instanceof Error ? replaceError.message : String(replaceError));
     } finally {
-        timelineSendRunning.current = false;
+        release();
     }
 };
 

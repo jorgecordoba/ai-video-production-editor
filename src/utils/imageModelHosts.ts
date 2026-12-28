@@ -2,9 +2,8 @@
  * Which provider (and so which API key) runs each image model, for the image model pickers in
  * Project Hub (Concept, Storyboard, outfits, angles) and the Image workspace. The `provider` label
  * on an option is display text only: "Seedream 5.0 Pro (FAL)" may run on BytePlus, "Nano Banana 2"
- * on Replicate when Google models run through Replicate. This follows the real dispatch:
- * Project Hub's (src/hub) generateReferenceImage / renderStoryboardAttempt / renderWithEditModel and
- * ImageGenerationWorkspace's generate switch, and the services they call.
+ * on Replicate when Google models run through Replicate. This follows the one dispatch
+ * (services/imageGenerationDispatch.ts), what each page asks of it, and the services it calls.
  */
 import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 

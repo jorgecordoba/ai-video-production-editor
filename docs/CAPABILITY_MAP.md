@@ -67,6 +67,7 @@ first, then come back here when you want code pointers.
 | --- | --- |
 | A provider/model adapter | `src/services`, then open or create a `provider-api` issue. |
 | The script-to-filming flow | `src/hub/` and `src/services/studioAgentTaskService.ts`. |
+| An image or video model | `src/services/imageGenerationDispatch.ts` or `src/services/videoGenerationDispatch.ts`: the one place that says what each model is sent, for every page. |
 | Continuity and review | `src/services/geminiEmbeddingService.ts`, `src/workspaces/ReviewWorkspace.tsx`. |
 | Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `electron/film-export.js`. |
 | Docs and onboarding | `README.md`, `docs/ui-production-workflow-guide.md`, `examples/demo-project`. |

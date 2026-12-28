@@ -15,7 +15,7 @@ import { applyCinemascopeCropToImages, conceptSessionGuard, editImageReview, fin
 import { projectSwitched, reviewDirectImage, runPaidImages } from './paidImages.ts';
 import { editAngleImages } from './editModels.ts';
 import { hub, setAngleImageModelState, setIsLoading } from './state.ts';
-import { askFilmingBatchReview } from './reviews.ts';
+import { reviewGate } from './reviewGate.ts';
 import { projectImagePrice } from './referenceModels.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { setError } from './status.ts';
@@ -294,7 +294,7 @@ export const reviewAngles = async <T extends { name: string; baseUrl: string; jo
         }));
         return approved ? items.map((entry) => (entry === item ? { ...entry, jobs: [{ ...job, prompt: approved.text }] } : entry)) : null;
     }
-    const approved = await askFilmingBatchReview(directImageBatchSummary({
+    const approved = await reviewGate.askBatch(directImageBatchSummary({
         what: 'angle',
         modelLabel: angleModelLabel(model),
         lines: jobs.map(({ item, job }) => ({ label: `${item.name} · ${job.label}`, price: asStarted(() => projectImagePrice(model, referenceAspectRatio, 1)), text: job.prompt })),

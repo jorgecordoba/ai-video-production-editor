@@ -4,9 +4,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startHeadlessApp } from '../../tests/support/headless-app.mjs';
 import type { ShotPrompt } from '../types.ts';
+import type { OpenReview } from './reviewGate.ts';
 
 const app = await startHeadlessApp({
-  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts',
+  session: 'project/session.ts', writers: 'project/lifecycle/sessionWriters.ts', state: 'hub/state.ts', automation: 'hub/automation.ts', filmShot: 'hub/filmShot.ts', tiles: 'hub/shotTiles.ts', batch: 'hub/filmBatch.ts', gate: 'hub/reviewGate.ts', shotImage: 'hub/shotImage.ts', appState: 'app/appState.ts',
 });
 const { hub } = app.state;
 const { projectStore } = app.session;
@@ -34,7 +35,7 @@ test('an agent makes the image of a shot with nothing on the screen', async () =
   assert.ok(shots()[0].imageUrl);
   assert.equal(shots()[0].isGenerating, false);
   assert.equal(shots()[1].imageUrl, undefined);
-  assert.equal(hub.now().filmingReview, null, 'the agent asked: no window');
+  assert.equal(hub.now().openReview, null, 'the agent asked: no window');
 });
 
 test('an image that arrives after another project was opened is not put on its shot of the same number', async () => {
@@ -56,10 +57,10 @@ test('filming asks before it pays, holds the shot while it asks, and lets it go 
   app.answers.fetch = null;
   app.requests.length = 0;
   const filming = app.filmShot.handleGenerateShotVideo(1, { review: true });
-  await until(() => hub.now().filmingReview, 'no window opened');
+  await until(() => hub.now().openReview, 'no window opened');
   assert.deepEqual(app.requests, []);
   await assert.rejects(app.filmShot.handleGenerateShotVideo(1, { review: true }), /being filmed|already/i);
-  const { request, resolve } = hub.now().filmingReview!;
+  const { request, resolve } = hub.now().openReview as OpenReview & { kind: 'one' };
   assert.match(request.prompt, /The camera moves/);
   resolve({ approved: false } as never);
   await filming;
@@ -122,4 +123,97 @@ test('a batch that ends after another project was opened leaves its messages alo
   await batch;
   assert.equal(hub.now().isLoading, 'Writing the other script');
   assert.equal(hub.now().error, null);
+});
+
+test('the shot with the same number of another project can be filmed; back in the first one it is still held (#113)', async () => {
+  const goTo = (folder: string) => { open(shot(1, { imageUrl: PIXEL })); app.appState.setProjectPath(folder); };
+  const takes: Array<(value: unknown) => void> = [];
+  app.requests.length = 0;
+  app.answers.fetch = (url: string) => (isPicture(url) ? picture() : new Promise((resolve) => { takes.push(resolve); }));
+  goTo('/films/a');
+  const ofA = app.batch.filmShotsInTurn(shots(), 'Filming', 'Nothing ready.');
+  await until(() => takes.length === 1, 'the shot of the first project was not sent');
+
+  goTo('/films/b');
+  const ofB = app.batch.filmShotsInTurn(shots(), 'Filming', 'Nothing ready.');
+  await until(() => takes.length === 2, `the shot of the second project was refused: ${hub.now().error}`);
+
+  goTo('/films/a');
+  await assert.rejects(app.filmShot.handleGenerateShotVideo(1), /already being filmed/);
+  assert.match(String((await app.batch.filmShotsInTurn(shots(), 'Filming', 'Nothing ready.')).error), /Another batch/);
+  assert.equal(takes.length, 2, 'nothing is paid twice');
+
+  takes.forEach((answer) => answer({ error: 'broken' }));
+  await Promise.all([ofA, ofB]);
+  const again = app.filmShot.handleGenerateShotVideo(1).catch(() => undefined);
+  await until(() => takes.length === 3, 'it can be filmed when the first take ended');
+  takes[2]({ error: 'broken' });
+  await again;
+  app.appState.setProjectPath(null);
+});
+
+test('the review gate: one at a time from any phase, and "Don\'t ask again" is of what was asked and of its project (#113)', async () => {
+  open(shot(1));
+  const { reviewGate } = app.gate;
+  const image = { url: 'ana', label: 'Ana', purpose: 'Identity', kind: 'reference' };
+  const request = (variant: 'image' | 'video') => ({ variant, prompt: `The ${variant}`, images: [{ url: 'start', label: 'Start', purpose: '', kind: 'start' }, image], motionReferences: [], boundElements: [] }) as never;
+  const asked = () => hub.now().openReview as OpenReview & { kind: 'one' };
+  const first = reviewGate.ask(request('image'));
+  const second = reviewGate.askBatch({ headline: '', cost: '', lines: [] } as never);
+  const third = reviewGate.ask(request('video'));
+  await until(asked, 'no window opened');
+  assert.equal(asked().request.prompt, 'The image');
+  asked().resolve({ approved: true, prompt: 'My text', edited: true, excludedUrls: ['ana', 'start'], dontAskAgain: true });
+  assert.deepEqual(await first, { excluded: ['ana'], editedText: 'My text' }, 'a frame of the shot cannot be left out');
+  assert.deepEqual([hub.now().skipImageReview, hub.now().skipFilmingReview], [true, false]);
+  await until(() => hub.now().openReview?.kind === 'batch', 'the second one waited');
+  (hub.now().openReview as OpenReview & { kind: 'batch' }).resolve(true);
+  assert.equal(await second, true);
+  await until(() => asked()?.kind === 'one', 'the third one waited');
+  const old = asked();
+  open(shot(1));
+  assert.equal(await third, null, 'another project: no');
+  old.resolve({ approved: true, prompt: '', excludedUrls: [], dontAskAgain: true });
+  assert.equal(hub.now().skipFilmingReview, false);
+  assert.equal(hub.now().openReview, null);
+});
+
+test('the image of a shot is paid once: a second click, or an agent while the review is open, is refused (#113)', async () => {
+  open(shot(1));
+  app.requests.length = 0;
+  app.answers.fetch = null;
+  const first = app.shotImage.handleGenerateShotImage(1, { review: true });
+  const second = await app.shotImage.handleGenerateShotImage(1, { review: true });
+  assert.equal(second.status, 'failed');
+  await until(() => hub.now().openReview, 'no window opened');
+  await assert.rejects(app.automation.projectAutomation.generateShotImage({ shot: 1 }), /already being generated/);
+  assert.deepEqual(app.requests, []);
+  (hub.now().openReview as OpenReview & { kind: 'one' }).resolve({ approved: false });
+  await first;
+  assert.equal(shots()[0].isGenerating, false);
+});
+
+test('a reverse angle asked for by the review of an image is made once that image is done, with no page (#113)', async () => {
+  open(shot(1));
+  app.requests.length = 0;
+  app.answers.fetch = (url: string) => (isPicture(url) ? picture() : made);
+  const waiting = app.gate.pendingReverseRendersRef.current;
+  waiting.set(1, { excludedUrls: [], model: 'nano-banana-2-fal', project: app.session.getProjectSession() });
+  await app.shotImage.handleGenerateShotImage(1);
+  assert.equal(app.requests.filter(({ url }) => !isPicture(url)).length, 2, 'both were made when it answers');
+  assert.equal(shots()[0].isGenerating, false);
+  assert.equal(waiting.size, 0);
+});
+
+test('an agent hears about its own image, not about a click that was refused meanwhile (#113 review)', async () => {
+  open(shot(1));
+  app.requests.length = 0;
+  let answer = (_: unknown) => {};
+  app.answers.fetch = (url: string) => (isPicture(url) ? picture() : new Promise((resolve) => { answer = resolve; }));
+  const making = app.automation.projectAutomation.generateShotImage({ shot: 1 });
+  await until(() => app.requests.length, 'nothing was sent');
+  assert.equal((await app.shotImage.handleGenerateShotImage(1, { review: true })).status, 'failed');
+  answer(made);
+  await making;
+  assert.ok(shots()[0].imageUrl);
 });

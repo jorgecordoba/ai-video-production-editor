@@ -20,7 +20,7 @@ import lensTiltShift45 from '../assets/lenses/tilt-shift-45.png';
 import lensProbe24 from '../assets/lenses/probe-24.png';
 import lensVintage58 from '../assets/lenses/vintage-58.png';
 
-import { AspectRatioOption } from '../workspaces/ImageGenerationWorkspace';
+import { AspectRatioOption } from '../workspaces/imageGen/imageJob';
 
 export type CameraPreset = {
     id: string;

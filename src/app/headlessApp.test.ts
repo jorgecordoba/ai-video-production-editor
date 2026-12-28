@@ -6,7 +6,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 
 const app = await startHeadlessApp({
   session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
-  cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviews: 'hub/reviews.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
+  cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
   store: 'state/store.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
@@ -182,12 +182,12 @@ test('nothing worked out for one project is left for the next, with no page to c
   setSkipImageReview(true);
   setSkipFilmingReview(true);
   let refused: unknown = null;
-  app.reviews.askFilmingBatchReview({ headline: '', cost: '', lines: [] } as never).then((approved) => { refused = approved; });
-  await until(() => hub.now().filmingBatchReview, 'no window opened');
+  app.reviewGate.reviewGate.askBatch({ headline: '', cost: '', lines: [] } as never).then((approved) => { refused = approved; });
+  await until(() => hub.now().openReview, 'no window opened');
 
   await agent.project_open({ folderPath: '/p/two' });
   assert.equal(refused, false, 'a review of the project left is a no');
-  assert.equal(hub.now().filmingBatchReview, null);
+  assert.equal(hub.now().openReview, null);
   const { directorTreatment, scriptReport, referenceLoraUrl, skipImageReview, skipFilmingReview } = hub.now();
   assert.deepEqual([directorTreatment, scriptReport, referenceLoraUrl, skipImageReview, skipFilmingReview], [null, null, '', false, false]);
   app.director.handleApplyDirectorToStoryboard();
@@ -265,5 +265,5 @@ test('work that ends after another project was opened says nothing there', async
   handleError(new Error('late'));
   pushUiStatus('late');
   loadingOfOne(false);
-  assert.deepEqual([hub.now().error, hub.now().isLoading, app.status.lastErrorRef.current], [null, 'Writing two', null]);
+  assert.deepEqual([hub.now().error, hub.now().isLoading], [null, 'Writing two']);
 });

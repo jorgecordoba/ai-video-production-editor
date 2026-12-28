@@ -4,12 +4,13 @@
  * Storyboard (#33) and Concept (#54): one image opens the full review, several open one list
  * with the total.
  */
+import { modelTable } from './modelTable.ts';
 import type { FilmingBatchSummary, FilmingReviewImage, FilmingReviewRequest } from './filmingReview.ts';
 import { imagesTotal, imagePriceTitle, imagePriceTitles, type ImagePrice } from './imagePrices.ts';
 import { isGeminiStoryboardModel, storyboardOutputSize } from './storyboardImageReview.ts';
 
 /** Images each edit model takes in Project Hub's renderWithEditModel and editAngleImages; others take all. */
-const EDIT_LIMITS: Record<string, number> = {
+const EDIT_LIMITS: Record<string, number> = modelTable({
   'qwen-multiangle': 1,
   'nano-banana-21-fal': 14,
   'qwen-image-21-fal': 10,
@@ -26,11 +27,11 @@ const EDIT_LIMITS: Record<string, number> = {
   'wan-2.7-image-pro': 9,
   'wan-2.7-pro-fal': 4,
   'draw-things': 1,
-};
+});
 
 /** The images an edit model really receives, in send order. `localMax`: what a local workflow has inputs for. */
-export const editSentInputs = (model: string, urls: readonly string[], localMax?: number): string[] =>
-  urls.slice(0, localMax ?? EDIT_LIMITS[model] ?? urls.length);
+export const editSentInputs = <T = string>(model: string, images: readonly T[], localMax?: number): T[] =>
+  images.slice(0, localMax ?? EDIT_LIMITS[model] ?? images.length);
 
 /** A name from the project or the AI as one short line: no control or text-direction characters. */
 export const cleanReviewText = (text: string | undefined, max = 80): string => {

@@ -13,7 +13,6 @@ import { conceptReferenceToBurst, sceneConceptReferences } from '../services/bur
 import { burstPromptFromArgs, checkBurstFramePrompt } from '../services/burstFrame';
 import { setError } from './status.ts';
 import './projectChange.ts';
-import { filmingReviewScope, pendingReverseRendersRef } from './reviews.ts';
 import {
     hub,
     setActiveCharacterSheetId,
@@ -74,7 +73,6 @@ import { getDirectorPersonas } from './personas.ts';
 import { getDirectorStoryboardSnapshots } from './director.ts';
 import { getActiveCharacter } from './references.ts';
 import { burstLiveRef } from './burst.ts';
-import { handleGenerateShotImage } from './shotImage.ts';
 
 /** What is chosen follows the project: shots and scenes that go away, personas, the phase asked for. */
 const KeepSelection = observer(function KeepSelection() {
@@ -637,23 +635,6 @@ const AgentCommands = observer(function AgentCommands() {
     return null;
 });
 
-const ReverseRenders = observer(function ReverseRenders() {
-    const { shotPrompts } = projectStore.get();
-    // Shots whose review asked for a reverse angle re-render once their current render is done.
-    useEffect(() => {
-        for (const [shotNumber, carried] of [...pendingReverseRendersRef.current]) {
-            const entry = shotPrompts.find((item) => item.shot === shotNumber);
-            // Queued in another project (or the shot is gone): dropped, never rendered here (#33).
-            if (!entry || carried.scope !== filmingReviewScope.current) { pendingReverseRendersRef.current.delete(shotNumber); continue; }
-            if (entry.isGenerating) continue;
-            pendingReverseRendersRef.current.delete(shotNumber);
-            // One image with what was approved; no self-refine, so it never queues another.
-            void handleGenerateShotImage(shotNumber, { carried });
-        }
-    }, [shotPrompts]);
-    return null;
-});
-
 /** What the Project Hub does with or without its page: follows the project, keeps its preferences, answers the agents. */
 export const HubRuntime = () => {
     useEffect(refreshAgents, []);
@@ -665,7 +646,6 @@ export const HubRuntime = () => {
             <Notices />
             <ShotLines />
             <AgentCommands />
-            <ReverseRenders />
             <HubReviews />
         </>
     );

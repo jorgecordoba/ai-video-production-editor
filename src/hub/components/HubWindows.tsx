@@ -4,7 +4,7 @@ import { observer } from '../../state/observer.ts';
 import { closeHubWindows } from '../projectChange.ts';
 import { app } from '../../app/appState.ts';
 import { hub } from '../state.ts';
-import { filmingReviewQueue } from '../reviews.ts';
+import { reviewGate } from '../reviewGate.ts';
 
 /** It opened while the user was somewhere else: the next Enter or Space was not meant to pay. */
 const wasNotExpected = () => app.now().activeWorkspace !== 'PROJECT' || Boolean((document.activeElement as HTMLElement | null)?.matches?.('input, textarea, select, [contenteditable="true"]'));
@@ -22,20 +22,17 @@ const BatchReview: React.FC<Omit<React.ComponentProps<typeof FilmingBatchReviewP
  * that is ready after the user went to another page is asked there, and nothing is paid until they answer.
  */
 export const HubReviews = observer(function HubReviews() {
-    const { filmingReview, filmingBatchReview } = hub.get();
-    return (
-        <>
-            {filmingReview && <OneReview key={filmingReview.key} request={filmingReview.request} onDecide={filmingReview.resolve} />}
-            {filmingBatchReview && <BatchReview key={filmingBatchReview.key} summary={filmingBatchReview.summary} onDecide={filmingBatchReview.resolve} variant={filmingBatchReview.variant} />}
-        </>
-    );
+    const { openReview } = hub.get();
+    if (!openReview) return null;
+    return openReview.kind === 'one'
+        ? <OneReview key={openReview.key} request={openReview.request} onDecide={openReview.resolve} />
+        : <BatchReview key={openReview.key} summary={openReview.summary} onDecide={openReview.resolve} variant={openReview.variant} />;
 });
 
 /** The page was left: its windows are closed and an open review is a no, so nothing covers the next page. */
 export const HubPageLeft = () => {
     useEffect(() => () => {
-        filmingReviewQueue.cancelAll();
-        filmingReviewQueue.reopen();
+        reviewGate.cancelAll();
         closeHubWindows();
     }, []);
     return null;

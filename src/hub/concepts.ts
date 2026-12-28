@@ -1,6 +1,5 @@
 import type { ReferenceItem } from '../types';
-import { conceptBatchSummary, conceptSentInputs } from '../utils/conceptImageInputs';
-import { isRunwayImageModel, RUNWAY_IMAGE_SPECS } from '../services/runwayImageRequest';
+import { conceptBatchSummary } from '../utils/conceptImageInputs';
 import { generateReferenceDetails } from '../services/geminiService';
 import { promptStyleGuide } from '../services/promptStyle';
 import { TaskStillRunningError } from '../services/providerTasks';
@@ -13,10 +12,12 @@ import {
     getAgentConceptFallbackModel,
     getReferenceModelLabel,
     isReferenceModelBaseImageOnly,
+    conceptInputs,
     isReferenceModelMultiAngleMode,
     projectImagePrice,
 } from './referenceModels.ts';
-import { askFilmingBatchReview } from './reviews.ts';
+import { claimPaidImages } from './paidWork.ts';
+import { reviewGate } from './reviewGate.ts';
 import { handleError, setError } from './status.ts';
 import { applyReferenceVersion } from './versions.ts';
 import { assertImageModelCanRun, REFERENCE_MODEL_LABELS } from './models.ts';
@@ -39,10 +40,22 @@ export const addPreset = (preset: string) => {
 };
 
 // --- Concept Phase Logic ---
-export const generateAllConceptsInternal = async (
-    sourceReferences?: ReferenceItem[],
-    options?: { allowModelFallback?: boolean; review?: boolean }
-) => {
+type ConceptBatchResult = { generatedCount: number; fallbackCount?: number; reusedCount?: number; alreadyComplete?: boolean; error?: string };
+
+export const generateAllConceptsInternal = async (sourceReferences?: ReferenceItem[], options?: ConceptBatchOptions): Promise<ConceptBatchResult> => {
+    // One batch at a time, also while its review is open (#113).
+    const release = claimPaidImages('concepts');
+    if (!release) return { generatedCount: 0, error: 'The concept images are already being generated.' };
+    try {
+        return await generateConceptBatch(sourceReferences, options);
+    } finally {
+        release();
+    }
+};
+
+type ConceptBatchOptions = { allowModelFallback?: boolean; review?: boolean };
+
+const generateConceptBatch = async (sourceReferences?: ReferenceItem[], options?: ConceptBatchOptions): Promise<ConceptBatchResult> => {
     const { references, storyBible } = projectStore.get();
     const { referenceImageModel, referenceAspectRatio } = hub.get();
     const referenceModelLabel = getReferenceModelLabel();
@@ -71,13 +84,11 @@ export const generateAllConceptsInternal = async (
             throw new Error(`${referenceModelLabel} edits an existing image, and these references have none. Upload images or pick another model.`);
         }
         // Asked once, also after "Don't ask again" (that skips only the single review), like Storyboard.
-        const approved = await askFilmingBatchReview(conceptBatchSummary(
+        const approved = await reviewGate.askBatch(conceptBatchSummary(
             pendingReferences.map((ref) => ({ type: ref.type, name: ref.name, needsPrompt: !ref.prompt })),
             referenceModelLabel,
             // These cards have no image yet: only the moodboard goes along.
-            projectImagePrice(referenceImageModel, referenceAspectRatio, conceptSentInputs(referenceImageModel, undefined, moodboardItems.map((item) => item.url), {
-                runwayMax: isRunwayImageModel(referenceImageModel) ? RUNWAY_IMAGE_SPECS[referenceImageModel].maxReferences : null,
-            }).length),
+            projectImagePrice(referenceImageModel, referenceAspectRatio, conceptInputs(referenceImageModel, undefined, moodboardItems.map((item) => item.url)).length),
         ), 'image');
         if (!approved || !sameProject()) return { generatedCount: 0, error: 'Cancelled.' };
     }
@@ -86,11 +97,15 @@ export const generateAllConceptsInternal = async (
     let fallbackCount = 0;
     let blockedError: string | null = null;
     let lateAfterSwitch = false;
-    for (const ref of referencesToProcess) {
-        if (ref.imageUrl) continue;
+    for (const { id } of pendingReferences) {
         if (!sameProject()) break;
+        // As it is now: it may have been removed, or made on its own while the review was open.
+        const ref = projectStore.now().references.find((entry) => entry.id === id);
+        if (!ref || ref.imageUrl) continue;
         // A card already rendering on its own is left to that render.
-        if (conceptBusyIds.current.has(ref.id)) continue;
+        const busyIds = conceptBusyIds.current;
+        if (busyIds.has(ref.id)) continue;
+        busyIds.add(ref.id);
         try {
             let currentRef = ref;
             if (!currentRef.prompt) {
@@ -148,6 +163,8 @@ export const generateAllConceptsInternal = async (
                 handleError(e);
                 break;
             }
+        } finally {
+            busyIds.delete(ref.id);
         }
     }
     if (!sameProject()) {
