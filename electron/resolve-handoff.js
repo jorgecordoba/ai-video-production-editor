@@ -8,6 +8,7 @@ const { randomBytes } = require('crypto');
 const { buildHandoff, RESOLVE_FORMATS } = require('../src/utils/resolveFiles.ts');
 const { filmName } = require('../src/utils/filmSettings.ts');
 const { projectFileUrl, projectRelativePath } = require('../src/utils/fileUrl.ts');
+const { onHost } = require('../src/utils/hostFolder.ts');
 
 const FOLDER = 'deliver';
 /** A page can send anything: no project comes near this. */
@@ -19,8 +20,8 @@ const list = (value) => {
 };
 const text = (value) => (typeof value === 'string' ? value : '');
 
-/** `look({ folderPath, path, url })`: whether a file is there, and what it is, measured. `guard`: of the files the app may write. */
-const createHandoff = ({ look, guard }) => {
+/** `look({ folderPath, path, url })`: whether a file is there, and what it is, measured. `guard`: of the files the app may write. `around`: where the projects are outside this container. */
+const createHandoff = ({ look, guard, around = null }) => {
   let isBusy = false; // it measures every file with FFmpeg
 
   return async ({ folderPath, project, formats, settings, hostFolder, includeText } = {}, sender, signal) => {
@@ -37,7 +38,7 @@ const createHandoff = ({ look, guard }) => {
     };
     const write = async () => {
       const folderUrl = projectFileUrl(folderPath, '');
-      const { files, paths } = await buildHandoff(formats, { name, width: Number(settings?.width) || 1920, height: Number(settings?.height) || 1080, fps: Number(settings?.fps) || 24, hostFolder: text(hostFolder) },
+      const { files, paths } = await buildHandoff(formats, { name, width: Number(settings?.width) || 1920, height: Number(settings?.height) || 1080, fps: Number(settings?.fps) || 24, hostFolder: text(hostFolder).trim() || onHost(around, folderPath) || '', around },
         { mediaItems: list(project?.mediaItems), timelineClips: list(project?.timelineClips), timelineTracks: list(project?.timelineTracks), markers: list(project?.markers) }, folderPath, {
           projectPath: (url) => projectRelativePath(url, folderUrl),
           look: ({ path: inside, url }) => { signal?.throwIfAborted(); return look({ folderPath, path: inside, url }); },

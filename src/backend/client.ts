@@ -14,6 +14,7 @@ import type { LocalAgentEvent, LocalAgentId, LocalAgentInfo, StudioToolSource } 
 import type { DownloadProgressEvent } from '../services/localModelService.ts';
 import type { StudioConnectActivity, StudioConnectClientId, StudioConnectStatus } from '../services/studioConnectService.ts';
 import type { KeyOwner, KeyState } from './providerKeys.ts';
+import type { HostFolder } from '../utils/hostFolder.ts';
 import type { ProviderMode, ProviderModeState } from '../utils/providerMode.ts';
 import type { MediaFacts } from '../utils/sequence.ts';
 import { electronBackend } from './electronAdapter.ts';
@@ -184,10 +185,20 @@ export type BrowsedFolders = { path: string | null; parent: string | null; folde
 
 export type ProvidersBackend = { status: () => Promise<KeyState>; setKey: (payload: { provider: KeyOwner; key: string }) => Promise<KeyState>; deleteKey: (payload: { provider: KeyOwner }) => Promise<KeyState>; onKeys: (callback: (keys: KeyState) => void) => Unsubscribe };
 
+/** What the desktop app kept on this computer (#122). `folder` is null when there is nothing; `looked` says where. */
+export type DesktopSettings = { folder: string | null; preferences: string[]; keys: KeyOwner[]; looked?: string[] };
+export type DesktopBackend = {
+  look: () => Promise<DesktopSettings>;
+  /** The preferences come to the page; the keys stay in the server. */
+  take: (payload: { preferences: boolean; keys: KeyOwner[] }) => Promise<{ preferences: Record<string, string>; refused: Array<{ provider: KeyOwner; reason: string }> }>;
+};
+
 export interface StudioBackendClient {
   kind: 'electron' | 'http';
   /** Where the files of the projects are served from, as in "http://127.0.0.1:4310/api/v1/projects". Without it they are played from the disk. Such a backend turns the addresses it is given back with `fileAddress` (#111). */
   mediaRoot?: string;
+  /** The server is in a container: where its projects are on the computer around it. */
+  hostFolder?: HostFolder;
   project?: ProjectBackend;
   providerMode?: ProviderModeBackend;
   prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
@@ -203,6 +214,8 @@ export interface StudioBackendClient {
   studioConnect?: StudioConnectBackend;
   /** The keys of the providers, which stay in the local server (#119). The desktop app has them in its localStorage. */
   providers?: ProvidersBackend;
+  /** Settings of the desktop app, for the browser version. */
+  desktop?: DesktopBackend;
   /** The local server asks in the page; the desktop app has the windows of the system. */
   consent?: { onQuestion: (callback: (question: BackendQuestion) => void) => Unsubscribe; answer: (payload: { questionId: string; accepted: boolean; remember?: boolean; path?: string }) => Promise<void> };
   folders?: { browse: (payload: { path?: string; extensions?: string[] }) => Promise<BrowsedFolders>; create: (payload: { path: string; name: string }) => Promise<BrowsedFolder> };

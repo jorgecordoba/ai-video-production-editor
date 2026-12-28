@@ -3,6 +3,7 @@ import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { buildFcpxml } from './fcpxmlExport.ts';
 import { filmName, hostFolderFor, type FilmSettings } from './filmSettings.ts';
 import { isPlainDiskPath, trimFolderPath } from './fileUrl.ts';
+import { onHost, type HostFolder } from './hostFolder.ts';
 import { buildOpenTimelineIO } from './openTimelineIOExport.ts';
 import { sequenceFromTimeline, type Sequence, type SequenceSources, type TimelineSequenceInput } from './sequence.ts';
 import { clipFileUrl, desktopSequenceSources } from './sequenceSources.ts';
@@ -26,19 +27,20 @@ const pathsOf = (sequence: Sequence, folder: string | null | undefined, host: st
   return [...files.values()];
 };
 
-type Handoff = { name: string; width: number; height: number; fps: number; hostFolder: string };
+type Handoff = { name: string; width: number; height: number; fps: number; hostFolder: string; /** For files outside the project. */ around?: HostFolder | null };
 /** Of a project in `folder`, whose media `sources` finds and measures. `paths` is the text of the list of its files. */
-export async function buildHandoff(formats: readonly ResolveFormat[], { name, width, height, fps, hostFolder }: Handoff, project: FilmProject, folder: string | null | undefined, sources: SequenceSources): Promise<{ files: ResolveFile[]; paths: string }> {
+export async function buildHandoff(formats: readonly ResolveFormat[], { name, width, height, fps, hostFolder, around }: Handoff, project: FilmProject, folder: string | null | undefined, sources: SequenceSources): Promise<{ files: ResolveFile[]; paths: string }> {
   const { mediaItems, timelineClips, timelineTracks, markers } = project;
   if (!timelineClips.length) throw new Error('The timeline is empty.');
   const host = hostFolder.trim();
-  const fileUrl = clipFileUrl(folder, host);
+  const fileUrl = clipFileUrl(folder, host, around);
   const sequence = await sequenceFromTimeline({ projectName: name, fps, width, height, mediaItems, timelineClips, timelineTracks, markers }, sources);
   const clips = [...sequence.video, ...sequence.audio].flatMap((track) => track.clips);
   const notes = [
     ...sequence.notes,
     ...(host ? [`Its files point to ${host}.`] : []),
-    ...(host && clips.some((clip) => !clip.path) ? ['Files outside the project folder keep the path of this computer.'] : []),
+    // Around a container, `host` can be the folder there, and then the others are on that computer too.
+    ...(host && host !== onHost(around, folder) && clips.some((clip) => !clip.path) ? ['Files outside the project folder keep the path of this computer.'] : []),
   ];
   const hasVolumes = clips.some((clip) => clip.volume !== 1);
   const files = formats.map((format): ResolveFile => (format === 'fcpxml'

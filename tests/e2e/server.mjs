@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { gunzipSync } from 'node:zlib';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { makeFakeAgent } from '../support/fake-agent.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startBrowserApp, tempFolder } from './lib.mjs';
@@ -527,6 +528,53 @@ const checks = {
       await stranger.goto(studio.origin);
       await stranger.getByText('Open the address that the server printed when it started').waitFor();
       await stranger.screenshot({ path: join(ROOT, 'test-results/server-no-session.png') });
+    } finally { await studio.close(); }
+  },
+
+  'the settings of the desktop app, and the paths of the computer around a container (#122)': async () => {
+    const root = join(work, 'around');
+    mkdirSync(root);
+    const folder = makeProject('moved', join(root, 'Película')); // as the recent one of that profile
+    const profile = join(work, 'desktop');
+    const store = join(profile, 'Local Storage/leveldb');
+    mkdirSync(store, { recursive: true });
+    for (const [name, text] of Object.entries(JSON.parse(readFileSync(join(ROOT, 'tests/fixtures/desktop-storage.json'), 'utf8')))) writeFileSync(join(store, name), gunzipSync(Buffer.from(text, 'base64')));
+    const studio = await startBrowserApp({ roots: [root], localStorage: AUTOSAVE_OFF, env: { STUDIO_DESKTOP_DATA: profile, STUDIO_HOST_PROJECTS_ROOT: 'C:\\Films' } });
+    try {
+      const { page } = studio;
+      const answers = [];
+      page.on('response', async (response) => { if (/\/(desktop|calls|keys)\//.test(response.url())) answers.push(await response.text().catch(() => '')); });
+      await openProject(studio, folder);
+      const stored = (name) => page.evaluate((key) => window.localStorage.getItem(key), name);
+      const theme = await stored('ui_theme_v1');
+      const openCard = async () => { await page.keyboard.press('Control+,'); await page.locator('.settings').waitFor(); await page.locator('.settings__item', { hasText: 'Startup' }).click(); };
+      await openCard();
+      const card = page.locator('[data-automation-id="settings.desktop-import"]');
+      await card.locator('[data-automation-id="settings.desktop-import.look"]').click();
+      await card.getByText(`Found in ${profile}`).waitFor();
+      assert.equal(await stored('ui_theme_v1'), theme, 'looking changes nothing');
+      await card.getByLabel(/fal.ai key/).uncheck();
+      await card.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(ROOT, 'test-results/server-desktop-settings.png') });
+      await card.locator('[data-automation-id="settings.desktop-import.take"]').click();
+      await card.getByText('Save your project first.').waitFor();
+      const kept = JSON.parse(readFileSync(join(studio.home, 'server-data/provider-keys.json'), 'utf8'));
+      assert.deepEqual(kept, { gemini: 'made-up-new-key', huggingface: 'made-up-hf-token' });
+      assert.doesNotMatch(await page.evaluate(() => JSON.stringify({ ...window.localStorage })) + answers.join(''), /made-up/, 'no key comes to the page');
+      await page.keyboard.press('Control+s'); // writes the recent projects of this page
+      page.on('dialog', (dialog) => { void dialog.accept(); });
+      await card.locator('[data-automation-id="settings.desktop-import.reload"]').click();
+      await page.locator('.settings').waitFor({ state: 'detached' });
+
+      await page.getByTestId('project-gate').waitFor({ state: 'detached' }); // the last project opens by itself
+      assert.equal(await stored('ui_theme_v1'), 'light');
+      assert.match(await stored('custom_style_presets'), /Lluvia/);
+      await goToWorkspace(page, 'export');
+      assert.equal(await page.locator('[data-automation-id="export.hostFolder"]').getAttribute('placeholder'), 'C:\\Films\\Película');
+      await page.locator('[data-automation-id="export.start"]').click();
+      await page.getByText('Saved: C:\\Films\\Película\\exports\\').waitFor();
+      assert.equal(await page.locator('[data-automation-id="export.openFolder"]').count(), 0);
+      assert.deepEqual(studio.errors, []);
     } finally { await studio.close(); }
   },
 };

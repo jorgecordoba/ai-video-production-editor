@@ -57,7 +57,7 @@ export const createGuards = (host: string, now: () => number = Date.now) => {
     openSession: (code: string) => {
       const until = starts.get(code);
       starts.delete(code);
-      if (!until || until < now()) throw new Refused(403, 'This start address was used already, or is too old. Press Enter where the server runs to get another one.');
+      if (!until || until < now()) throw new Refused(403, 'This start address was used already, or is too old. Press Enter where the server runs to get another one (in Docker: docker compose kill -s USR2 studio, and read its log).');
       return { cookie: `${COOKIE}=${session}; HttpOnly; SameSite=Strict; Path=${API}`, page: `/#studio-key=${key}` };
     },
   };

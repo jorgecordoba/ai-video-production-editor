@@ -13,7 +13,7 @@ const NAMED: Record<string, string> = {
   'localModels.remove': 'localModels:delete',
   'studioTools.reply': 'studioTools:result',
 };
-export const channelOf = new Map(HTTP_OPERATIONS.filter((id) => !/^(folders|consent|providers)\./.test(id)).map((id) => [id, NAMED[id] ?? id.replace('.', ':')]));
+export const channelOf = new Map(HTTP_OPERATIONS.filter((id) => !/^(folders|consent|providers|desktop)\./.test(id)).map((id) => [id, NAMED[id] ?? id.replace('.', ':')]));
 
 /** Those of the programs of agents on this computer: refused where there are none (`--no-agents`, Docker). */
 export const isForAgents = (id: string) => /^(localAgents|studioConnect)\./.test(id);

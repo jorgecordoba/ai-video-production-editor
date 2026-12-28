@@ -15,13 +15,19 @@ const HELP = `AI Video Studio, local server
   --data FOLDER   Where the app keeps its settings. Also STUDIO_DATA.
   --no-open       Do not open the browser.
   --no-agents     Without the agents of this computer (Claude Code, Codex, Antigravity) nor /mcp. Also STUDIO_AGENTS=off.
-                  In a container they are off unless STUDIO_AGENTS=on.`;
+                  In a container they are off unless STUDIO_AGENTS=on.
+
+  STUDIO_DESKTOP_DATA          Where the desktop app keeps its settings, for Settings → Startup → Settings of the desktop app.
+  STUDIO_HOST_PROJECTS_ROOT    In a container: the folder of the projects as the computer around it sees it (docs/DOCKER.md).
+  STUDIO_LISTEN                In a container: the address to listen on.`;
+
+const isInContainer = () => Boolean(process.env.KUBERNETES_SERVICE_HOST) || ['/.dockerenv', '/run/.containerenv'].some((mark) => existsSync(mark));
 
 /** An isolated server has none: their programs and sign-ins are in the computer around it. */
 const hasAgents = () => {
   const chosen = (process.env.STUDIO_AGENTS ?? '').trim().toLowerCase();
   if (chosen) return ['on', '1', 'true', 'yes'].includes(chosen);
-  return !process.env.KUBERNETES_SERVICE_HOST && !['/.dockerenv', '/run/.containerenv'].some((mark) => existsSync(mark));
+  return !isInContainer();
 };
 
 const defaultData = () => (process.platform === 'win32' ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'ai-video-studio-server')
@@ -45,8 +51,14 @@ const main = async () => {
   const roots = named.length ? named : [homedir()];
   const agents = !values['no-agents'] && hasAgents();
   const dataFolder = resolve(values.data ?? process.env.STUDIO_DATA ?? defaultData());
+  // Outside a container it would be open to the whole network.
+  const listen = process.env.STUDIO_LISTEN || undefined;
+  if (listen && !isInContainer()) throw new Error('STUDIO_LISTEN is only for a container, whose port is published on 127.0.0.1.');
+  if (process.env.STUDIO_BROWSER_SANDBOX === 'off' && !isInContainer()) throw new Error('STUDIO_BROWSER_SANDBOX=off is only for a container.');
   const server = await startStudioServer({
     dataFolder,
+    hostRoot: process.env.STUDIO_HOST_PROJECTS_ROOT || undefined,
+    listen,
     roots,
     port,
     dist: join(__dirname, '..', 'dist'),
@@ -59,7 +71,7 @@ const main = async () => {
     console.log(`\nOpen this address in your browser. It works once:\n  ${address}`);
     return address;
   };
-  console.log(`AI Video Studio is at ${server.origin}, only for this computer.\nProjects can be in: ${roots.map((folder) => resolve(folder)).join(', ')}`);
+  console.log(`AI Video Studio is at ${server.origin}, ${listen ? 'from outside this container only if its port is published. Publish it on 127.0.0.1, as docker-compose.yml does' : 'only for this computer'}.\nProjects can be in: ${roots.map((folder) => resolve(folder)).join(', ')}`);
   console.log(agents ? `Agents of this computer can use it at ${server.origin}/mcp (Settings → Claude & Codex).` : 'Agents of this computer are off.');
   invite();
   const page = join(dataFolder, `start-${randomBytes(6).toString('hex')}.html`);
@@ -75,6 +87,8 @@ const main = async () => {
     console.log('Press Enter for another address, Ctrl+C to stop.');
     process.stdin.on('data', invite);
   }
+  // In a container nobody can press Enter: `docker compose kill -s USR2 studio`, and then its log.
+  if (process.platform !== 'win32') process.on('SIGUSR2', invite);
   let isStopping = false;
   for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
     if (isStopping) process.exit(1);

@@ -91,3 +91,45 @@ jobs:
         run: npm run test:handoff
       - name: The same, made by the local server
         run: npm run test:handoff:server
+
+  # The image as a user starts it: the files for Resolve must name the media of the computer around the container (#122).
+  docker:
+    name: Docker image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and start
+        run: |
+          mkdir "$RUNNER_TEMP/Mis películas"
+          printf 'STUDIO_HOST_PROJECTS_ROOT="%s"\nSTUDIO_UID=%s\nSTUDIO_GID=%s\n' "$RUNNER_TEMP/Mis películas" "$(id -u)" "$(id -g)" > .env
+          docker compose up --build --detach
+          for _ in $(seq 30); do docker compose logs studio | grep 'start=' > /dev/null && exit; sleep 1; done
+          exit 1
+
+      - name: Page, FCPXML, OTIO, MP4 and PDF
+        run: |
+          docker compose kill -s USR2 studio
+          sleep 1
+          node --no-warnings tests/docker/smoke.mjs "$(docker compose logs studio | grep -o 'http:.*start=[^ ]*' | tail -1)" "$RUNNER_TEMP/Mis películas"
+
+      - name: ffprobe is there, nobody else can reach it, and it stops when asked
+        run: |
+          docker compose exec -T studio ffprobe -version | sed -n 1p
+          docker compose port studio 4310 | grep -x '127.0.0.1:4310'
+          test "$(docker compose exec -T studio id -u)" = "$(id -u)"
+          time docker compose stop --timeout 20
+          test "$(docker inspect -f '{{.State.ExitCode}}' "$(docker compose ps -aq studio)")" = 0
+
+      - name: Log
+        if: failure()
+        run: docker compose logs studio | sed 's/start=.*/start=…/'

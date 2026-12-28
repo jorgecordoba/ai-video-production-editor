@@ -1,0 +1,19 @@
+# Only what the build takes: no keys, projects or history can get into the image by mistake.
+*
+!package.json
+!package-lock.json
+!index.html
+!index.css
+!tsconfig*.json
+!vite.config.ts
+!LICENSE
+!NOTICE
+!src
+!server
+!electron
+!public
+!scripts/build-main.js
+**/.env*
+**/*.test.ts
+**/*.test.js
+**/__fixtures__

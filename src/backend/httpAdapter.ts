@@ -128,7 +128,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     }
   };
 
-  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; agents: boolean; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
+  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; agents: boolean; hostFolder?: StudioBackendClient['hostFolder']; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
   const mediaRoot = `${base}/projects`;
   // The app's own folders: voice samples and the copies it plays.
   for (const { folderPath, projectId } of start.folders) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
@@ -136,7 +136,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   if (start.mode !== 'live') serveFolder(`https://${MOCK_HOST}`, mediaRoot, 'mock-media');
   void listen();
 
-  const client: any = { kind: 'http', mediaRoot, session: {} };
+  const client: any = { kind: 'http', mediaRoot, session: {}, ...(start.hostFolder ? { hostFolder: start.hostFolder } : {}) };
   for (const id of HTTP_OPERATIONS) {
     const [group, method] = id.split('.');
     (client[group] ??= {})[method] = (payload?: unknown) => call(id, payload);

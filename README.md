@@ -185,10 +185,10 @@ in Settings, choose a project folder.
 ```bash
 npm install
 cp .env.example .env.local   # optional overrides
+npm start                    # the browser version, on this computer only; builds it when needed: server/README.md
 npm run dev                  # browser studio at http://localhost:5173/
 npm run electron:dev         # desktop app against the dev server
 npm run build:web            # production web build
-npm run server               # the browser version, on this computer only (npm run build first): server/README.md
 npm run electron:build       # distributable desktop packages
 ```
 

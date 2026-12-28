@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { basename, dirname, extname, join, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { serve, type ServerType } from '@hono/node-server';
@@ -17,7 +17,9 @@ import studioMcp from '../electron/studio-mcp-server.js';
 import { createProviderMode } from '../electron/mock/mock-gate.js';
 import { createStudioServices } from '../electron/studio-services.js';
 import { mapAddresses } from '../src/utils/fileUrl.ts';
+import { hostFolderOf } from '../src/utils/hostFolder.ts';
 import { API, createGuards, Refused } from './guards.ts';
+import { createDesktopSettings, desktopFolders } from './desktopSettings.ts';
 import { createKeys } from './keys.ts';
 import { createMedia, readWhole } from './media.ts';
 import { channelOf, isForAgents, placesOf } from './operations.ts';
@@ -57,6 +59,10 @@ export type ServerOptions = {
   openPath?: (folder: string) => Promise<string>;
   /** Claude Code, Codex and Antigravity of this computer, and `/mcp`. */
   agents?: boolean;
+  /** The first of `roots` as the computer around this container sees it: for the files that DaVinci Resolve opens there. */
+  hostRoot?: string;
+  /** The address it listens on. Its own (127.0.0.1) unless it is in a container, which publishes the port there. */
+  listen?: string;
   /** Only tests change these. `sendOnce`: how a request leaves this computer. */
   sendOnce?: SendOnce;
   graceMs?: number;
@@ -114,7 +120,9 @@ const answerOf = (value: unknown): Response => {
   return value === undefined ? new Response(null, { status: 204 }) : Response.json(value);
 };
 
-export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, agents = false, graceMs, slowMs = SLOW_MS, env = process.env, sendOnce }: ServerOptions) => {
+export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, agents = false, hostRoot, listen = '127.0.0.1', graceMs, slowMs = SLOW_MS, env = process.env, sendOnce }: ServerOptions) => {
+  if (hostRoot && rootFolders.length !== 1) throw new Error('STUDIO_HOST_PROJECTS_ROOT is for one folder of projects.');
+  const around = hostRoot ? hostFolderOf(resolve(rootFolders[0]), hostRoot) : null;
   await mkdir(dataFolder, { recursive: true, mode: 0o700 });
   const keys = await createKeys({ folder: dataFolder, env });
   const providerMode = createProviderMode({ env, folder: dataFolder, ffmpeg: ffmpegBinaryPath });
@@ -180,6 +188,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     version: undefined,
     windowOf: (page: Page | null) => { const open = page && pages.living(page.id); return open ? { webContents: open } : null; },
     foldersOf: (paths: string[]) => [...new Set(paths.map((path) => dirname(path)))].map((folderPath) => ({ folderPath, projectId: media.serve(folderPath) })),
+    around,
     isStrict: true,
     isInRoots: (real: string) => roots.holds(real),
   });
@@ -293,7 +302,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   app.post(`${API}/session`, async () => {
     const state = await handlers.get('providerMode:get')!({ sender: null as never }, undefined) as { mode: string };
     const [, ...live] = providerMode.argument.split('=')[1].split(',');
-    return Response.json({ mode: state.mode, live, agents, keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
+    return Response.json({ mode: state.mode, live, agents, ...(around ? { hostFolder: around } : {}), keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
   });
   app.get(`${API}/events`, (c) => {
     const page = pageOf(c);
@@ -357,6 +366,13 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     for (const page of pages.all()) page.tell('providers.onKeys', status);
     return Response.json(status);
   });
+  const desktop = createDesktopSettings({ folders: desktopFolders(env), keys, around });
+  app.post(`${API}/desktop/look`, async () => Response.json(await desktop.look()));
+  app.post(`${API}/desktop/take`, async (c) => {
+    const taken = await desktop.take((await payloadOf(c.req.raw, SMALL)) ?? {});
+    for (const page of pages.all()) page.tell('providers.onKeys', keys.status());
+    return Response.json(taken);
+  });
   /** What the provider answers, also a refusal, is inside a 200: only what the server itself refuses is an error here. */
   app.post(`${API}/providers/request`, async (c) => {
     pageOf(c);
@@ -407,7 +423,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     if (agents && /^\/(mcp|api\/(tools|health))(?=[/?]|$)/.test(request.url ?? '')) void studioMcp.handleRequest(request, answer); else forPage(request, answer);
   })) as typeof createServer;
   const server = await new Promise<ServerType>((resolve, reject) => {
-    const made = serve({ fetch: app.fetch, port, hostname: '127.0.0.1', serverOptions: { maxHeaderSize: 256 * 1024 }, createServer: doors }, () => resolve(made));
+    const made = serve({ fetch: app.fetch, port, hostname: listen, serverOptions: { maxHeaderSize: 256 * 1024 }, createServer: doors }, () => resolve(made));
     made.once('error', reject);
   });
   ownPort = (server.address() as AddressInfo).port;

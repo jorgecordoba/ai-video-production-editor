@@ -30,6 +30,7 @@
   ],
   "main": "dist-electron/main.js",
   "scripts": {
+    "start": "node scripts/start-server.mjs",
     "dev": "vite",
     "build": "tsc -p tsconfig.build.json && tsc -p tsconfig.server.json && vite build && node scripts/build-main.js",
     "build:web": "tsc -p tsconfig.build.json && vite build",

@@ -13,6 +13,7 @@ import { projectStore } from '../project/session.ts';
 import { hub, setIsLoading, setReviewFeedback } from './state.ts';
 import { handleError, messagesOfProject, pushUiStatus, setError } from './status.ts';
 import { app } from '../app/appState.ts';
+import { onHost } from '../utils/hostFolder.ts';
 import { getSessionWriters, keepToProject } from '../project/lifecycle/sessionWriters.ts';
 
 export const escapeHtml = (value: string) => {
@@ -447,7 +448,7 @@ export const handleExportXml = async (target: 'premiere' | 'resolve') => {
     const { projectPath } = app.get();
     try {
         const cut = await sequenceFromShots({ projectName: storyBible.title || 'Rough Cut', shots: screenOrder(shotPrompts), labelOf: formatShotLabel }, desktopSequenceSources(projectPath));
-        const xml = buildFcpxml(cut, clipFileUrl(projectPath));
+        const xml = buildFcpxml(cut, clipFileUrl(projectPath, onHost(backend().hostFolder, projectPath), backend().hostFolder));
         const projectSegment = sanitizeFileSegment(storyBible.title || 'ai_video_studio');
         downloadTextFile(`${projectSegment}_${target}.fcpxml`, xml, 'application/xml');
         pushUiStatus(['Rough cut exported.', ...cut.notes].join(' '));

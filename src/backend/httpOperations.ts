@@ -16,6 +16,7 @@ const GROUPS = {
   folders: ['browse', 'create'],
   consent: ['answer'],
   providers: ['status', 'setKey', 'deleteKey'],
+  desktop: ['look', 'take'],
 };
 export const HTTP_OPERATIONS = Object.entries(GROUPS).flatMap(([group, names]) => names.map((name) => `${group}.${name}`));
 

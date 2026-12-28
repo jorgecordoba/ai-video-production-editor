@@ -1,0 +1,31 @@
+# The browser version in Docker: docs/DOCKER.md. Its variables go in a file named .env, here.
+services:
+  studio:
+    build: .
+    init: true
+    user: "${STUDIO_UID:-1000}:${STUDIO_GID:-1000}"
+    # Only this computer. The port is the same inside: the page is only answered at its own address.
+    ports:
+      - "127.0.0.1:${STUDIO_PORT:-4310}:${STUDIO_PORT:-4310}"
+    environment:
+      # Of the container. The port above is what this computer sees.
+      STUDIO_LISTEN: 0.0.0.0
+      STUDIO_PORT: "${STUDIO_PORT:-4310}"
+      # Written in the .fcpxml and .otio files, so DaVinci Resolve finds the media.
+      STUDIO_HOST_PROJECTS_ROOT: "${STUDIO_HOST_PROJECTS_ROOT:?Set it to the folder of your projects, such as D:\\Films or /home/ann/Films}"
+    volumes:
+      - type: bind
+        # STUDIO_PROJECTS: only when Docker names that folder in another way, as in WSL (/mnt/d/Films).
+        source: "${STUDIO_PROJECTS:-${STUDIO_HOST_PROJECTS_ROOT}}"
+        target: /projects
+        bind:
+          create_host_path: false
+      - data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    cap_drop: [ALL]
+    pids_limit: 1000
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  data:

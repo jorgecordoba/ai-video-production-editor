@@ -9,6 +9,7 @@ import { removedFromClips, removedNotice } from '../playback/basicClip';
 import { cancelFilm, canExportFilm, exportFilm, setFilmSettings, writeResolveFile } from '../services/filmExport';
 import { endOfTimeline } from '../utils/basicTimeline';
 import { downloadTextFile } from '../utils/fcpxmlExport';
+import { onHost } from '../utils/hostFolder';
 import { FILM_QUALITIES, FILM_RATES, FILM_SIZES, filmName, hostFolderFor, jobOf, type FilmQuality } from '../utils/filmSettings';
 import type { SequenceMarker } from '../utils/markers';
 import { useMockNotes } from '../utils/mockMedia';
@@ -103,10 +104,10 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
             : <button type="button" className="app-button app-primary" disabled={Boolean(filmBlocked)} onClick={() => { void exportFilm(project); }} data-automation-id="export.start">Export {name}.mp4</button>}
           {isRunning && <progress max={100} value={job.percent} aria-label="Progress of the export" />}
           {isRunning && <span>{Math.round(job.percent)} %</span>}
-          {!isRunning && job.status === 'done' && job.outputPath && <button type="button" className="app-button" onClick={() => { void backend().project?.openFolder?.({ folderPath: folderOf(job.outputPath!) }); }} data-automation-id="export.openFolder">Open its folder</button>}
+          {!isRunning && job.status === 'done' && job.outputPath && !backend().hostFolder && <button type="button" className="app-button" onClick={() => { void backend().project?.openFolder?.({ folderPath: folderOf(job.outputPath!) }); }} data-automation-id="export.openFolder">Open its folder</button>}
         </div>
         <p className={job.status === 'error' ? 'film__error' : 'film__status'} role="status" data-automation-id="export.status">
-          {isRunning ? 'You can go on working: it keeps going on other pages.' : job.status === 'done' ? `Saved: ${job.outputPath}` : job.status === 'cancelled' ? 'Export cancelled.' : job.status === 'error' ? job.error : filmBlocked}
+          {isRunning ? 'You can go on working: it keeps going on other pages.' : job.status === 'done' ? `Saved: ${onHost(backend().hostFolder, job.outputPath) ?? job.outputPath}` : job.status === 'cancelled' ? 'Export cancelled.' : job.status === 'error' ? job.error : filmBlocked}
         </p>
       </section>
 
@@ -115,7 +116,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         <p>The timeline as a file that opens there with each clip, cut, volume and marker. The clips stay where they are; nothing is copied. It goes to the deliver folder of the project, in place of an earlier one of the same name, with a list of the files it uses.</p>
         <div className="film__fields">
           <label className="film__wide">Project folder there
-            <input className="app-input" value={hostFolderFor(settings, projectPath)} placeholder="Only if Resolve runs on another computer: D:\Films\My Film" onChange={(event) => setFilmSettings({ hostFolder: event.target.value, hostFolderOf: projectPath ?? '' })} data-automation-id="export.hostFolder" />
+            <input className="app-input" value={hostFolderFor(settings, projectPath)} placeholder={onHost(backend().hostFolder, projectPath) ?? 'Only if Resolve runs on another computer: D:\\Films\\My Film'} onChange={(event) => setFilmSettings({ hostFolder: event.target.value, hostFolderOf: projectPath ?? '' })} data-automation-id="export.hostFolder" />
           </label>
         </div>
         <div className="film__actions">

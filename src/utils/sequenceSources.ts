@@ -1,4 +1,5 @@
 /** How the desktop app finds and measures the files of a sequence (#99). */
+import { onHost, type HostFolder } from './hostFolder.ts';
 import type { SequenceClip, SequenceSources } from './sequence.ts';
 import { backend } from '../backend/client.ts';
 import { filePathToUrl, isPlainDiskPath, projectFileUrl, projectRelativePath } from './fileUrl.ts';
@@ -19,7 +20,7 @@ export const desktopSequenceSources = (projectFolder: string | null | undefined)
  * The address of a clip's file for the editor that opens the export. Files of the project are written from the project's
  * folder as that computer sees it: another drive letter, a network share, or the folder outside a container.
  */
-export const clipFileUrl = (projectFolder: string | null | undefined, hostFolder?: string | null) => {
+export const clipFileUrl = (projectFolder: string | null | undefined, hostFolder?: string | null, around?: HostFolder | null) => {
   const host = typeof hostFolder === 'string' ? hostFolder.trim() : '';
   // Marks that turn the text around could show another folder than the one it leads to.
   // eslint-disable-next-line no-control-regex
@@ -27,6 +28,8 @@ export const clipFileUrl = (projectFolder: string | null | undefined, hostFolder
   const folder = host || projectFolder;
   return ({ path, url }: Pick<SequenceClip, 'path' | 'url'>) => {
     if (path && folder) return projectFileUrl(folder, path);
-    return isPlainDiskPath(url) ? filePathToUrl(url) : url;
+    const inside = isPlainDiskPath(url) ? null : projectRelativePath(url, 'file:///');
+    const outside = onHost(around, inside ? `/${inside}` : url);
+    return outside ? filePathToUrl(outside) : isPlainDiskPath(url) ? filePathToUrl(url) : url;
   };
 };

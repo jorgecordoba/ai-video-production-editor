@@ -1318,7 +1318,7 @@ paths:
           description: The mode of the providers, which of them have a key, and the folders of the app itself with their id in the addresses of files
           content:
             application/json:
-              schema: { type: object, required: [mode, live, agents, keys, folders], properties: { agents: { type: boolean, description: 'Without them, localAgents and studioConnect are refused' }, mode: { $ref: '#/components/schemas/ProviderMode' }, keys: { $ref: '#/components/schemas/KeyState' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
+              schema: { type: object, required: [mode, live, agents, keys, folders], properties: { agents: { type: boolean, description: 'Without them, localAgents and studioConnect are refused' }, hostFolder: { type: object, description: 'In a container: the folder of the projects, and where it is on the computer around it', required: [here, there], properties: { here: { type: string }, there: { type: string } } }, mode: { $ref: '#/components/schemas/ProviderMode' }, keys: { $ref: '#/components/schemas/KeyState' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
         default: { $ref: '#/components/responses/Failed' }
   /calls/{callId}:
     get:
@@ -1390,6 +1390,50 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/KeyState' }
+        default: { $ref: '#/components/responses/Failed' }
+  /desktop/look:
+    post:
+      operationId: desktop.look
+      tags: [providers]
+      summary: Which settings the desktop app left on this computer, by name
+      description: Read when the user asks. No value is given.
+      x-http-only: true
+      responses:
+        '200':
+          description: What there is. `folder` is null when there is nothing, and `looked` says where it was looked for
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder, preferences, keys]
+                properties:
+                  folder: { type: [string, 'null'] }
+                  preferences: { type: array, items: { type: string } }
+                  keys: { type: array, items: { $ref: '#/components/schemas/KeyOwner' } }
+                  looked: { type: array, items: { type: string } }
+        default: { $ref: '#/components/responses/Failed' }
+  /desktop/take:
+    post:
+      operationId: desktop.take
+      tags: [providers]
+      summary: Brings the preferences to the page, and the keys that were chosen to the server
+      x-http-only: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [preferences, keys], properties: { preferences: { type: boolean }, keys: { type: array, items: { $ref: '#/components/schemas/KeyOwner' } } } }
+      responses:
+        '200':
+          description: The preferences by their name in the page, and the keys that could not be kept. A key is never here
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [preferences, refused]
+                properties:
+                  preferences: { type: object, additionalProperties: { type: string } }
+                  refused: { type: array, items: { type: object, properties: { provider: { $ref: '#/components/schemas/KeyOwner' }, reason: { type: string } } } }
         default: { $ref: '#/components/responses/Failed' }
   /providers/request:
     post:

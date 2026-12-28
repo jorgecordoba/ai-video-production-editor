@@ -2,6 +2,7 @@
 import { STARTUP_PAGES } from '../config/workspaceNav';
 import React, { useState, useEffect, useRef } from 'react';
 import OutputFoldersSettings from './OutputFoldersSettings';
+import DesktopSettingsImport from './DesktopSettingsImport';
 import ProviderModeSettings from './ProviderModeSettings';
 import { saveKey } from '../backend/pageKeys.ts';
 import { KEPT_KEY } from '../backend/providerKeys.ts';
@@ -623,6 +624,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                         <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => onRestartOnboarding?.()}>Start again</button>
                                     </div>
                                 </div>
+                                <DesktopSettingsImport />
                                 <ProviderModeSettings />
                                 <OutputFoldersSettings />
                                 <SplashSettingsSection />

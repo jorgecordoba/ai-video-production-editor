@@ -80,7 +80,7 @@ const {
 } = require('./project-file');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
-const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerMode, ask: askUser, pick, openPath, printPdf, isOwnHost = () => false, version, windowOf, foldersOf, isStrict = false, isInRoots = (_real) => true }) => {
+const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerMode, ask: askUser, pick, openPath, printPdf, isOwnHost = () => false, version, windowOf, foldersOf, isStrict = false, isInRoots = (_real) => true, around }) => {
   /** What a project may make the app read (file-access.js). The data and temp folders sit under private ones. */
   const fileAccess = createFileAccess({
     storePath: path.join(dataFolder, 'known-computers.json'),
@@ -408,7 +408,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     }
   };
   ipc.handle('project:mediaFacts', async (_event, payload) => factsOf(payload));
-  const writeHandoff = createHandoff({ look: factsOf, guard: outputGuard });
+  const writeHandoff = createHandoff({ look: factsOf, guard: outputGuard, around });
   const untilHandoffEnds = (sender, payload) => {
     const stop = new AbortController();
     return untilRendererResets(sender, () => stop.abort(), () => writeHandoff(payload, sender, stop.signal));

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import { AppLogoIcon, UndoIcon, RedoIcon, InfoIcon, SettingsIcon, FolderIcon, ChevronRightIcon } from './icons';
 import { Theme, UserProfile } from '../types';
 import { UIMode, UI_MODE_META } from '../config/uiModes';
@@ -300,13 +301,15 @@ const Header: React.FC<HeaderProps> = ({
                                             Save Project As…
                                         </button>
                                     )}
-                                    <button
-                                        onClick={() => { onOpenProjectFolder?.(); setShowProjectMenu(false); }}
-                                        disabled={!projectPath}
-                                        className="app-menu-item"
-                                    >
-                                        Reveal in Finder
-                                    </button>
+                                    {!backend().hostFolder && ( // a container opens no folder of the computer around it
+                                        <button
+                                            onClick={() => { onOpenProjectFolder?.(); setShowProjectMenu(false); }}
+                                            disabled={!projectPath}
+                                            className="app-menu-item"
+                                        >
+                                            Open its folder
+                                        </button>
+                                    )}
                                     {onOpenRecentProject && (recentProjects || []).some((entry) => entry.path !== projectPath) && (
                                         <>
                                             <p className="app-menu-title mt-2">Open recent</p>

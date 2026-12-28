@@ -9,6 +9,8 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { gunzipSync } from 'node:zlib';
 import { contract, operations, testBackendContract, usable } from '../src/backend/backendContract.ts';
 import { connectHttpBackend, type HttpConnection } from '../src/backend/httpAdapter.ts';
 import { HTTP_EVENTS, HTTP_OPERATIONS } from '../src/backend/httpOperations.ts';
@@ -73,6 +75,45 @@ test('the contract has every operation and event of the server, and the server t
   const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer', 'calls.stop', 'providers.request', 'mcp.message'];
   assert.deepEqual([...operations.values()].filter((entry) => !later(entry)).map((entry) => entry.operationId).sort(), [...HTTP_OPERATIONS, ...own].sort());
   assert.deepEqual(Object.entries(contract['x-events']).filter(([, entry]) => !later(entry)).map(([name]) => name).sort(), [...HTTP_EVENTS, 'calls.onDone'].sort());
+});
+
+test('in a container, the files for Resolve name the media as the computer around it does, and the desktop app gives its settings (#122)', async (t) => {
+  const { root, films, dataFolder, dist } = makeFolders();
+  const store = join(root, 'desktop/Local Storage/leveldb');
+  mkdirSync(store, { recursive: true });
+  for (const [name, text] of Object.entries(JSON.parse(readFileSync(new URL('../tests/fixtures/desktop-storage.json', import.meta.url), 'utf8')))) writeFileSync(join(store, name), gunzipSync(Buffer.from(text as string, 'base64')));
+  const start = (more = {}) => startStudioServer({ dataFolder, dist, roots: [films], port: 0, env: { STUDIO_DESKTOP_DATA: join(root, 'desktop') }, hostRoot: 'D:\\Films', ...more });
+  await assert.rejects(start({ roots: [films, dist] }), /one folder/);
+  await assert.rejects(start({ hostRoot: 'Films' }), /full path/);
+  const server = await start({ listen: '0.0.0.0' });
+  const session = await signIn(server);
+  const page = await open(server, session);
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+  assert.match(server.origin, /^http:\/\/127\.0\.0\.1:/, 'its address is the one of this computer, wherever it listens');
+  assert.equal((await raw(server.origin, 'GET', '/', { host: '192.168.1.5:4310' })).status, 403);
+  assert.deepEqual(page.client.hostFolder, { here: films, there: 'D:\\Films' });
+
+  const folderPath = join(films, 'My film');
+  mkdirSync(join(folderPath, 'media'), { recursive: true });
+  writeFileSync(join(folderPath, 'media/a ñ.png'), PNG);
+  const project = { version: 3, mediaItems: [{ id: 'm', name: 'a', type: 'image', path: 'media/a ñ.png', url: pathToFileURL(join(folderPath, 'media/a ñ.png')).href }], timelineTracks: [{ id: 'v', type: 'video' }], timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v', start: 0, end: 1 }] };
+  writeFileSync(join(folderPath, 'project.json'), JSON.stringify(project));
+  await page.client.project!.loadProject({ folderPath, ask: true });
+  const write = (hostFolder: string) => page.client.handoff!.write({ folderPath, project, formats: ['fcpxml', 'otio'], settings: { filename: 'film', width: 64, height: 36, fps: 24 }, hostFolder } as never);
+  const read = (files: string[]) => files.map((file) => readFileSync(join(folderPath, file), 'utf8'));
+  for (const text of read((await write('')).files).slice(0, 2)) {
+    assert.ok(text.includes('file:///D:/Films/My%20film/media/a%20%C3%B1.png'), text);
+    assert.ok(!text.includes(films), 'no path of the container');
+  }
+  assert.ok(read((await write('E:\\Other')).files)[0].includes('file:///E:/Other/media/a%20%C3%B1.png'), 'the one the user writes wins');
+
+  const seen = await page.client.desktop!.look();
+  assert.deepEqual([...seen.keys].sort(), ['fal', 'gemini', 'huggingface']);
+  const taken = await page.client.desktop!.take({ preferences: true, keys: ['gemini'] });
+  assert.equal(taken.preferences.ui_theme_v1, 'light');
+  assert.doesNotMatch(JSON.stringify([seen, taken]), /made-up/);
+  const saved = JSON.parse(readFileSync(join(dataFolder, 'provider-keys.json'), 'utf8'));
+  assert.deepEqual(saved, { gemini: 'made-up-new-key' }, 'only the one that was chosen');
 });
 
 test('work that was sent before its page went away is lost, not refused: it may be paid', async (t) => {

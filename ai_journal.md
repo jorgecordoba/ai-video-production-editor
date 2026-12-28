@@ -3568,3 +3568,16 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
   - Export could not tell that a cut had mock media, when a take still had the address of the mock mode.
 - **Fixed too:** a reloaded tab opens its own project, not the last one of any tab. The question about paid work that is still running counts only the work of the open project. A file that an agent imports by its path plays at once in the browser version, not only after a reload. "Reveal in Finder" is "Open its folder".
 - **Not done:** the small leftovers are in #151.
+
+## 2026-12-28: #122, settings of the desktop app, `npm start` and Docker
+
+- **Settings → Startup → "Settings of the desktop app"** (browser version): brings preferences, presets, recent projects and API keys, only when the user asks. It reads the files of the desktop app as they are on the disk (`server/desktopStorage.ts`, a small reader of Chromium's Local Storage; tried with a real Electron profile) and writes nothing there. The page learns which keys there are, never their value: they go from there to the server's own key file. Sign-ins of cloud storage are not taken. The preferences are written as the page opens again: before that, a save of the project would have written the old list of recent projects over the new one.
+- **`npm start`** builds what is missing or old, and starts the server.
+- **Docker** (`Dockerfile`, `docker-compose.yml`, `docs/DOCKER.md`): page, server, FFmpeg with ffprobe, and Chromium for the storyboard PDF, published on 127.0.0.1 only. `STUDIO_HOST_PROJECTS_ROOT` is the folder of the projects as the computer names it: `.fcpxml`, `.otio` and the list of files name the media there (`src/utils/hostFolder.ts`), Export says where the film is on that computer, and the recent projects of the desktop app are found by their paths in the container. Local agents are off there.
+- **From the reviews (all fixed):**
+  - A project folder that is a whole drive or `/` gave wrong paths, and the new CI job could fail for a closed pipe (Neon).
+  - Damaged settings of the local models could carry the Hugging Face token to the page (both Security). A small made-up file could use up the server's memory, and a pipe or a link was opened (both Security).
+  - The PDF's Chromium gets a content policy, a time limit and none of the server's environment; without its sandbox (only in a container) it opens no SVG file.
+- **Accepted:** in the container Chromium has no sandbox of its own, which would need more rights. The guide says to open only projects one trusts, and how to rebuild with updates.
+- **Tests:** 1762 unit tests; nine E2E runs, with a new one for the import and the host paths; the image's own test in CI. QA passed with a real desktop profile, also with the app open (what was changed there in the last half minute may not be on the disk yet). Docker itself was only tried in CI. A project of an old format open in two tabs is still written when one of them leaves it, so the other one has to be reloaded.
+- **Sol did not review it:** no allowance until 17:11.

@@ -19,6 +19,7 @@ release
 .env
 .env.*
 !.env.example
+docker-compose.override.yml
 *.p12
 *.pfx
 *.pem
