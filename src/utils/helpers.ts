@@ -1,3 +1,5 @@
+import { backend } from '../backend/client.ts';
+import { noteFileRead } from '../backend/providerTransport.ts';
 import { waveformPeaks } from './waveformPeaks.ts';
 
 export const fileToBase64 = (file: File): Promise<string> => {
@@ -89,6 +91,8 @@ export const getBase64FromUrl = async (url: string): Promise<{ base64: string; m
   if (blob.type.startsWith('text/html')) throw new Error('The image could not be loaded: its address returned a web page.');
   // Use the existing fileToBase64 helper
   const base64 = await fileToBase64(new File([blob], "reference", { type: blob.type }));
+  const { mediaRoot } = backend();
+  if (mediaRoot && url.startsWith(`${mediaRoot}/`)) noteFileRead(base64, url);
   return { base64, mimeType: blob.type };
 };
 

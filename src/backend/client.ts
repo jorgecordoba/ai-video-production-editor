@@ -12,6 +12,7 @@ import type { WriterAgentId, WriterAgentInfo } from '../services/agentWriterClie
 import type { LocalAgentEvent, LocalAgentId, LocalAgentInfo, StudioToolSource } from '../services/localAgentsService.ts';
 import type { DownloadProgressEvent } from '../services/localModelService.ts';
 import type { StudioConnectActivity, StudioConnectClientId, StudioConnectStatus } from '../services/studioConnectService.ts';
+import type { KeyOwner, KeyState } from './providerKeys.ts';
 import type { ProviderMode, ProviderModeState } from '../utils/providerMode.ts';
 import type { MediaFacts } from '../utils/sequence.ts';
 import { electronBackend } from './electronAdapter.ts';
@@ -173,6 +174,8 @@ export type BackendQuestion = {
 export type BrowsedFolder = { name: string; path: string; isProject?: boolean; isFile?: boolean };
 export type BrowsedFolders = { path: string | null; parent: string | null; folders: BrowsedFolder[]; isCut?: boolean };
 
+export type ProvidersBackend = { status: () => Promise<KeyState>; setKey: (payload: { provider: KeyOwner; key: string }) => Promise<KeyState>; deleteKey: (payload: { provider: KeyOwner }) => Promise<KeyState>; onKeys: (callback: (keys: KeyState) => void) => Unsubscribe };
+
 export interface StudioBackendClient {
   kind: 'electron' | 'http';
   /** Where the files of the projects are served from, as in "http://127.0.0.1:4310/api/v1/projects". Without it they are played from the disk. Such a backend turns the addresses it is given back with `fileAddress` (#111). */
@@ -190,6 +193,8 @@ export interface StudioBackendClient {
   localModels?: LocalModelsBackend;
   studioTools?: StudioToolsBackend;
   studioConnect?: StudioConnectBackend;
+  /** The keys of the providers, which stay in the local server (#119). The desktop app has them in its localStorage. */
+  providers?: ProvidersBackend;
   /** The local server asks in the page; the desktop app has the windows of the system. */
   consent?: { onQuestion: (callback: (question: BackendQuestion) => void) => Unsubscribe; answer: (payload: { questionId: string; accepted: boolean; remember?: boolean; path?: string }) => Promise<void> };
   folders?: { browse: (payload: { path?: string; extensions?: string[] }) => Promise<BrowsedFolders>; create: (payload: { path: string; name: string }) => Promise<BrowsedFolder> };

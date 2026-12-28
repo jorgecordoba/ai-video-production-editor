@@ -1,4 +1,3 @@
-import { env } from '../config/env';
 import type { ResearchHit, ResearchProvider } from '../types';
 
 export type BraveSearchKind = 'web' | 'news' | 'image';
@@ -28,7 +27,7 @@ const getBrowserBraveApiKey = () => {
 };
 
 export const getBraveSearchApiKey = () =>
-  env.brave.apiKey || getBrowserBraveApiKey();
+  getBrowserBraveApiKey();
 
 const getEndpoint = (kind: BraveSearchKind) => {
   if (kind === 'news') return `${BRAVE_SEARCH_BASE_URL}/news/search`;

@@ -3493,3 +3493,24 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - The record of such a result says "done" only after its file is in its project (`atEnd`). What fails in between is said by the project when it opens.
 - Left for #127: two windows that write in the same journal at the same instant, or one that has the project open, can drop an entry of the Library (the file stays in `media/`). LoRA trainings and created voices count as done when the provider gives their id.
 - Not done: work of a project that was never saved is recorded, but no project offers it.
+
+## 2026-12-28: #119, the providers and the local AI programs through the server, with the keys
+
+- **What it is:** in the browser version every request to a provider or to a local AI program goes to `POST /providers/request`, and the server sends it (`server/relay.ts`, `server/outside.ts`). No CORS, no 4.4 MB limit, no key in the browser. The desktop app works as before.
+- **One change for all the providers,** not one per provider as the issue asked: the services were not touched (they call `fetch`, and the Google library does too), so what differs per provider is one line in a list of hosts, methods and paths. `server/providers.test.ts` runs the real service of each of the 14 and checks what would be sent. It found that the path of Sand AI's tasks was missing.
+- **Keys:** `provider-keys.json` in the data folder, mode 600 (on Windows only the user, by `icacls`; tested with a stand-in, not on Windows), or `STUDIO_<NAME>` / `STUDIO_<NAME>_FILE`. Keys that an earlier version left in the browser move to the server at the start. The Hugging Face token too: it was inside the settings of the local models.
+- **Files of the project are not sent twice:** the page names them, with the SHA-256 of what it read, and the server reads them from the disk.
+- **Out:** `providerFetch.ts`, the Runway proxy of the dev server and `VITE_BRAVE_SEARCH_API_KEY`, which put a real key in the built page.
+- **From the reviews (all fixed):**
+  - A key changed while a request was waiting would have shown the old one in the answer: each request hides the key it was sent with (Sol).
+  - Work that had been sent could be told as "Nothing was sent" when the page was gone for the server, and work that had not left as "may be charged" (a file that cannot be read; any refusal in a Gemini call, because the Google library drops the status) (Neon, Sol, Security Claude).
+  - A file replaced by another of the same size would have been sent instead of the approved one: the digest (Sol).
+  - Saving Settings in one tab deleted a key added in another: only the fields changed there are saved. Settings could not be saved without a key either, so the last one could not be removed (Sol, Neon).
+  - A key that could not be written (a full disk) was deleted from the browser: it stays and is tried again at the next start (Sol, Security Claude).
+  - Stopping a request now stops it at the provider too (Sol, Neon).
+  - A project could make the server read any program of this computer. The user is asked once for each program that is not at the usual address of ComfyUI, Ollama, LM Studio, Draw Things or the asset library (Security Claude).
+  - A key repeated by a provider in another form (in an address, in JSON, inside an SVG, in an error) is hidden too; upload addresses only take a PUT and never lead to a host that gets a key; in the test and mock modes no other computer is reached; Brave searches, which are paid, do not leave in the mixed mode (both Security).
+  - Second and third rounds: other spellings of this computer (`localhost.`, `[::ffff:127.0.0.1]`) and the local AI bridge skipped the question about local programs (both Security, Neon); a paid answer of more than 32 MB was thrown away in the mixed mode (Security Claude); a request stopped while its "comes later" answer was arriving went on (Sol); the words of a lost answer could look like a refusal (Sol); three races with the Hugging Face field and the keys (Sol, Neon).
+- **QA:** keys, two tabs, old keys, ComfyUI on another port, the token and the desktop app pass. After a Cancel the page said that ComfyUI was not running; it says that the user did not allow it.
+- **Tests:** 1701 unit tests; nine E2E runs; the handoff of both versions. New in the browser E2E: keys in Settings, the welcome window, an image, a video and a voice in the mock mode, and a local program that is asked about. Only Chrome was tried; no real key was used.
+- **Not done:** live voice talk never worked anywhere (#149). Cloud sync in the browser version stays out, as the plan says. The server does not know yet which paid work a request is of (#127).

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { StudioAgentApprovalMode, StudioAgentControlMode, Theme, Workspace } from '../types';
+import { saveKey } from '../backend/pageKeys.ts';
+import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { CheckCircleIcon, LockIcon, MagicWandIcon } from './icons';
 import { UIMode } from '../config/uiModes';
 import { detectLocalServices, getPreferredImageModel, LOCAL_SERVICE_GUIDE, setPreferredImageModel } from '../services/localSetupService';
@@ -111,17 +113,18 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
     const initial = readQuickKeys();
     return Object.fromEntries(QUICK_KEYS.map((key) => [key.id, Boolean(initial[key.id])]));
   });
+  const [quickKeysError, setQuickKeysError] = useState('');
   const saveTimers = React.useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const updateQuickKey = (key: QuickKey, value: string) => {
     setQuickKeys((prev) => ({ ...prev, [key.id]: value }));
     setQuickKeysSaved((prev) => ({ ...prev, [key.id]: false }));
     clearTimeout(saveTimers.current[key.id]);
-    saveTimers.current[key.id] = setTimeout(() => {
+    saveTimers.current[key.id] = setTimeout(async () => {
       const trimmed = value.trim();
       try {
-        if (trimmed) localStorage.setItem(key.storageKey, trimmed);
-        else localStorage.removeItem(key.storageKey);
-      } catch { /* storage unavailable */ }
+        await saveKey(key.storageKey, trimmed);
+      } catch (error) { setQuickKeysError(error instanceof Error ? error.message : String(error)); return; }
+      setQuickKeysError('');
       setQuickKeysSaved((prev) => ({ ...prev, [key.id]: Boolean(trimmed) }));
       onApiKeysChanged?.();
     }, 500);
@@ -315,6 +318,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
                         <input
                           type="password"
                           value={value}
+                          onFocus={(event) => { if (value === KEPT_KEY) event.target.select(); }}
                           onChange={(event) => updateQuickKey(key, event.target.value)}
                           placeholder={key.placeholder}
                           aria-label={`${key.label} API key`}
@@ -328,11 +332,12 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
                 })}
               </div>
 
+              {quickKeysError && <p className="text-xs text-red-400" role="alert">{quickKeysError}</p>}
               <div className="flex items-center justify-between gap-3 flex-wrap">
                 <span className={`text-xs font-medium ${connected ? 'text-emerald-400' : 'text-amber-400'}`}>
                   {connected
-                    ? `✓ ${quickKeyCount > 0 ? `${quickKeyCount} of ${QUICK_KEYS.length} connected` : localImagesReady ? 'Local models connected' : 'Connected'} — keys stay on this Mac.`
-                    : '○ No key yet — paste one, or run models on this Mac below. Keys stay on this Mac.'}
+                    ? `✓ ${quickKeyCount > 0 ? `${quickKeyCount} of ${QUICK_KEYS.length} connected` : localImagesReady ? 'Local models connected' : 'Connected'} — keys stay on this computer.`
+                    : '○ No key yet — paste one, or run models on this Mac below. Keys stay on this computer.'}
                 </span>
                 <button type="button" className="text-xs app-muted hover:text-white underline underline-offset-2" onClick={onOpenApiSettings}>
                   All providers →

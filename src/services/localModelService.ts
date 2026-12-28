@@ -1,5 +1,8 @@
 import type { MediaItem } from '../types';
+import { playableHere } from './localMedia.ts';
 import { backend } from '../backend/client.ts';
+import { separateHuggingFaceToken } from '../backend/pageKeys.ts';
+import { PROVIDER_KEYS } from '../backend/providerKeys.ts';
 import { assertProviderOn } from './modelToggles.ts';
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry, type LocalWorkflowKind } from '../data/localModelCatalog';
 import { uploadComfyImage } from './comfyUiService';
@@ -20,17 +23,21 @@ const COMFY_CONFIG_KEY = 'comfyui_config_v1';
 export type LocalModelSettings = {
   /** ComfyUI's "models" folder (the one with diffusion_models/, text_encoders/, vae/ …). */
   modelsRoot: string;
-  /** Needed for gated repositories (e.g. FLUX.3 Klein); only sent to huggingface.co. */
-  hfToken: string;
 };
 
 export const getLocalModelSettings = (): LocalModelSettings => {
   try {
     const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    return { modelsRoot: String(parsed.modelsRoot || ''), hfToken: String(parsed.hfToken || '') };
+    return { modelsRoot: String(parsed.modelsRoot || '') };
   } catch {
-    return { modelsRoot: '', hfToken: '' };
+    return { modelsRoot: '' };
   }
+};
+
+/** Needed for gated repositories (e.g. FLUX.3 Klein); only sent to huggingface.co. */
+export const getHuggingFaceToken = () => {
+  separateHuggingFaceToken(localStorage);
+  return localStorage.getItem(PROVIDER_KEYS.huggingface) ?? '';
 };
 
 export const setLocalModelSettings = (patch: Partial<LocalModelSettings>) => {
@@ -117,7 +124,7 @@ const activeDownloads = new Map<string, { cancelled: boolean; currentId: string 
 export const downloadLocalModel = async (model: LocalModelEntry, onProgress: (progress: ModelDownloadProgress) => void) => {
   const bridge = localModelsBridge();
   if (!bridge) throw new Error('Model downloads need the desktop app.');
-  const { modelsRoot, hfToken } = getLocalModelSettings();
+  const { modelsRoot } = getLocalModelSettings();
   if (!modelsRoot) throw new Error('Choose ComfyUI\'s models folder first.');
   if (activeDownloads.has(model.id)) return;
   const files = requiredFiles(model);
@@ -139,7 +146,7 @@ export const downloadLocalModel = async (model: LocalModelEntry, onProgress: (pr
         onProgress({ modelId: model.id, file: file.name, fileIndex: index, fileCount: files.length, received: done + (event.received || 0), total, bytesPerSecond: event.bytesPerSecond });
       });
       onProgress({ modelId: model.id, file: file.name, fileIndex: index, fileCount: files.length, received: done, total });
-      const result = await bridge.download({ id, url: file.url, root: modelsRoot, relativePath, token: hfToken || undefined, expectedSize: file.size });
+      const result = await bridge.download({ id, url: file.url, root: modelsRoot, relativePath, token: getHuggingFaceToken() || undefined, expectedSize: file.size });
       unsubscribe();
       if (result.cancelled || state.cancelled) throw new Error('cancelled');
       if (!result.ok) throw new Error(`${file.name}: ${result.error || 'download failed'}`);
@@ -300,7 +307,7 @@ export const runLocalModel = async (
         id: `local-${model.id}-${Date.now()}`,
         name: `${model.id}_${options.prompt.slice(0, 16) || 'local'}.${isVideo ? 'mp4' : 'png'}`,
         type: isVideo ? 'video' : 'image',
-        url: url.toString(),
+        url: await playableHere(url.toString()),
         source: 'generated',
         generatedBy: `${model.label} (local)`,
         prompt: options.prompt,

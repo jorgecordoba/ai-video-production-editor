@@ -1,9 +1,10 @@
 // The local server over real HTTP: the contract of every backend, and who and what it refuses (#116).
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import https from 'node:https';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
-import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { createServer as createHttpServer, request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,9 +67,60 @@ testBackendContract('HTTP', async (approvedFolder) => {
 
 test('the contract has every operation and event of the server, and the server those of the contract', () => {
   const later = (entry: any) => entry['x-planned'];
-  const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer'];
+  const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer', 'calls.stop', 'providers.request'];
   assert.deepEqual([...operations.values()].filter((entry) => !later(entry)).map((entry) => entry.operationId).sort(), [...HTTP_OPERATIONS, ...own].sort());
   assert.deepEqual(Object.entries(contract['x-events']).filter(([, entry]) => !later(entry)).map(([name]) => name).sort(), [...HTTP_EVENTS, 'calls.onDone'].sort());
+});
+
+test('work that was sent before its page went away is lost, not refused: it may be paid', async (t) => {
+  const { root, films, ...folders } = makeFolders();
+  const sent: string[] = [];
+  const server = await startStudioServer({ ...folders, roots: [films], port: 0, env: { STUDIO_FAL_API_KEY: 'fal-key-1' }, graceMs: 20, slowMs: 60, sendOnce: async ({ url }) => { sent.push(url.href); await wait(150); return Response.json({}); } });
+  t.after(async () => { await server.close(); rmSync(root, { recursive: true, force: true }); });
+  const { cookie, key } = await signIn(server);
+  const about = Buffer.from(JSON.stringify({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {} })).toString('base64url');
+  const { status, headers } = await raw(server.origin, 'POST', '/api/v1/providers/request', { cookie, 'x-studio-key': key, origin: server.origin, 'sec-fetch-site': 'same-origin', 'x-studio-request': '1', 'x-studio-page': 'a-page-without-events', 'x-studio-relay': about }, '{}');
+  assert.deepEqual(sent, ['https://queue.fal.run/fal-ai/wan']);
+  assert.equal(status, 200);
+  assert.match(JSON.parse(Buffer.from(String(headers['x-studio-relay']), 'base64url').toString()).lost, /page was closed/);
+});
+
+test('a request that the page stops ends at the provider too, soon or late, and many names fit in one', async (t) => {
+  const { root, films, ...folders } = makeFolders();
+  let stopped = 0;
+  const server = await startStudioServer({ ...folders, roots: [films], port: 0, env: { STUDIO_FAL_API_KEY: 'fal-key-1' }, slowMs: 100, sendOnce: ({ signal }) => new Promise((_resolve, reject) => { signal!.addEventListener('abort', () => { stopped += 1; reject(signal!.reason); }); }) });
+  const page = await open(server, await signIn(server));
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+  for (const after of [50, 200]) {
+    const stopping = new AbortController();
+    const asking = page.ask({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {} }, new Blob(['{}']), stopping.signal);
+    asking.catch(() => undefined);
+    await wait(after);
+    stopping.abort();
+    await assert.rejects(asking);
+  }
+  await until(() => stopped === 2, 'both ended');
+  // The page stops it when it has only the start of the answer that says that it will come later.
+  const session = await signIn(server);
+  const cut = await connectHttpBackend(`${server.origin}/api/v1`, session.key, async (input, init) => {
+    const reply = await asPage(server, session.cookie)(input, init);
+    return reply.status === 202 ? Object.assign(reply, { json: () => { cutting.abort(); return Promise.reject(new Error('cut')); } }) : reply;
+  });
+  const cutting = new AbortController();
+  await assert.rejects(cut.ask({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {} }, new Blob(['{}']), cutting.signal));
+  await until(() => stopped === 3, 'that one too');
+  cut.close();
+  const { answer } = await page.ask({ url: 'https://queue.fal.run/fal-ai/wan', method: 'POST', headers: {}, files: Array.from({ length: 100 }, () => ({ marker: `studio-file-${randomUUID()}`, address: `${server.origin}/api/v1/projects/p/files/media/images/a%20long%20name%20of%20a%20picture.png`, digest: '0'.repeat(64) })) }, new Blob(['{}']));
+  assert.match((answer as { refused: string }).refused, /no place/);
+});
+
+test('a test run reaches no other computer of the network', async (t) => {
+  const { root, films, ...folders } = makeFolders();
+  const server = await startStudioServer({ ...folders, roots: [films], port: 0, env: { STUDIO_TEST_MODE: '1' } });
+  const page = await open(server, await signIn(server));
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+  const { answer } = await page.ask({ url: 'http://192.168.1.20:8188/prompt', method: 'POST', headers: {}, redirect: 'follow' }, new Blob(['{}']));
+  assert.match((answer as { refused: string }).refused, /not used in the mock mode/);
 });
 
 describe('the server', () => {
@@ -507,6 +559,37 @@ describe('the server', () => {
     for (const address of [url, url.replace('127.0.0.1', 'localhost'), url.replace('127.0.0.1', '127.0.0.2'), url.replace('127.0.0.1', '[::1]'), url.replace('127.0.0.1', '0.0.0.0')]) await assert.rejects(page.client.localAi!.request({ url: address, method: 'POST' }), /the app itself/, address);
     await assert.rejects(page.client.localAgents!.prompt({ agent: 'codex', text: 'x' }), /not work in the browser version yet/);
     assert.deepEqual(await page.client.localAgents!.list(), []);
+  });
+
+  test('a program of this computer that is not at a usual address is asked about, once', async () => {
+    const seen: string[] = [];
+    const programs = await Promise.all([1, 2].map(async () => { const program = createHttpServer((request, reply) => { seen.push(`${request.method} ${request.url}`); reply.end('{}'); }); program.listen(0, '127.0.0.1'); await once(program, 'listening'); return program; }));
+    const [first, second] = programs.map((program) => `http://127.0.0.1:${(program.address() as { port: number }).port}`);
+    const get = (url: string) => page.ask({ url, method: 'GET', headers: {}, redirect: 'follow' });
+    asked = [];
+    answer = ({ message }) => ({ accepted: message.includes(first.slice(7)) });
+    assert.equal(((await get(`${first}/a`)).answer as { status: number }).status, 200);
+    assert.equal(((await get(`${first}/b`)).answer as { status: number }).status, 200);
+    assert.match(((await get(`${second}/c`)).answer as { refused: string }).refused, /not allowed the app to connect/);
+    assert.deepEqual(seen, ['GET /a', 'GET /b']);
+    assert.equal(asked.length, 2);
+    // The same one, written in other ways.
+    for (const name of ['[::ffff:127.0.0.1]', 'localhost.']) assert.match(((await get(`${second.replace('127.0.0.1', name)}/d`)).answer as { refused: string }).refused, /not allowed the app to connect/, name);
+    await assert.rejects(page.client.localAi!.request({ url: `${second}/e`, method: 'GET' }), /not allowed the app to connect/);
+    assert.equal(seen.length, 2);
+    answer = () => ({ accepted: false });
+    programs.forEach((program) => program.close());
+  });
+
+  test('a model is downloaded with the Hugging Face token of the server, whatever the page says', async (t) => {
+    const heads: Array<Record<string, string>> = [];
+    t.mock.method(https, 'get', (_url: URL, { headers }: { headers: Record<string, string> }) => { heads.push(headers); throw new Error('Not today'); });
+    const download = () => page.client.localModels!.download({ id: 'm', url: 'https://huggingface.co/a/b/resolve/main/m.safetensors', root: films, relativePath: 'vae/m.safetensors', token: 'of-the-page' });
+    await download();
+    await page.client.providers!.setKey({ provider: 'huggingface', key: 'hf_of_the_server' });
+    await download();
+    assert.deepEqual(heads.map(({ Authorization }) => Authorization), [undefined, 'Bearer hf_of_the_server']);
+    await page.client.providers!.deleteKey({ provider: 'huggingface' });
   });
 
   test('the folder picker shows folders and projects, not hidden ones nor ways out', async () => {

@@ -3,7 +3,6 @@ import { httpError } from './providerTasks.ts';
 import { paidTaskEnder, submitPaid, wasInputRefused } from './paidSubmit.ts';
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
-import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { buildNanoBananaProReplicateInput } from '../utils/nanoBananaProInput';
 import { assertProviderOn } from './modelToggles.ts';
@@ -177,7 +176,7 @@ const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: bo
         }
         headers['Authorization'] = `Bearer ${localKey}`;
     }
-    const response = await providerFetch(url, { headers });
+    const response = await fetch(url, { headers });
 
     if (!response.ok) {
         const body = await response.text().catch(() => '');
@@ -268,7 +267,7 @@ const REPLICATE_HOSTS = ['api.replicate.com'];
 
 /** GET a prediction (its address checked with providerJobUrl) with the user's token. */
 const getPrediction = async (url: string, token: string): Promise<any> => {
-    const response = await providerFetch(url, {
+    const response = await fetch(url, {
         headers: {
             'Authorization': `Bearer ${token}`,
             'Content-Type': 'application/json',
@@ -334,7 +333,7 @@ const createPrediction = async (model: string, input: any, token: string): Promi
         const body = version
             ? JSON.stringify({ version, input })
             : JSON.stringify({ input });
-        const predictionResponse = await providerFetch(apiUrl, {
+        const predictionResponse = await fetch(apiUrl, {
             method: 'POST',
             headers: {
                 'Authorization': `Bearer ${token}`,
@@ -2137,7 +2136,7 @@ const requestReplicateTraining = async (
     if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
     }
-    const response = await providerFetch(url, {
+    const response = await fetch(url, {
         method,
         headers: {
             'Authorization': `Bearer ${token}`,

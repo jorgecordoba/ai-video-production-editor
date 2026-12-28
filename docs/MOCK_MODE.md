@@ -11,6 +11,8 @@ The app can answer the AI providers itself. Reviewing, generating, takes, failur
 | | `mock` | Nothing. |
 | `LIVE_ROUTE_ALLOWLIST` | `runway, fal:bytedance/seedance-2.5/*, gemini:veo-3.1-*` | For `mixed`. A model can be named only for fal, gemini and replicate. |
 
+`STUDIO_TEST_MODE=1` is `mock` whatever else is set: for runs that must not be able to pay, also of the local server.
+
 `PROVIDER_MODE` is a ceiling: Settings can only choose something safer. A value that is not one of these counts as `mock`, and a route that is not understood stays off.
 
 ## What you get

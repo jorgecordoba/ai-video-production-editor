@@ -1,5 +1,6 @@
 import { backend, type PaidJob } from '../backend/client.ts';
 import type { RunwayPendingTask, TaskProvider } from '../types';
+import { NO_ANSWER, NOTHING_SENT } from '../utils/providerMode.ts';
 import { providerJobs, providerLabel, TaskStillRunningError } from './providerTasks.ts';
 import type { TaskKind } from './taskCenter';
 
@@ -23,11 +24,16 @@ export type PaidWork = Pick<RunwayPendingTask, 'label'> & Partial<Omit<RunwayPen
 /** The status that the provider answered. A number in the words of an error is not one: it may be of the connection. */
 const answeredWith = (error: unknown) => Number((error as { status?: unknown } | null)?.status) || 0;
 
+/** How the errors of the local server end, also inside those of the Google library, which drops their status. */
+const endsWith = (error: unknown, words: string) => error instanceof Error && error.message.replace(/ sending request$/, '').endsWith(words);
+
 /** Did the request perhaps start work? Only a refusal (4xx, but not 408) says that it did not. */
 export const mayHaveStarted = (error: unknown) => {
   if (error instanceof PaidAnswerLostError || error instanceof TaskStillRunningError) return true;
   const status = answeredWith(error);
   if (status) return status === 408 || status < 400 || status >= 500;
+  if (endsWith(error, NO_ANSWER)) return true;
+  if (endsWith(error, NOTHING_SENT)) return false;
   return !/RESOURCE_EXHAUSTED|PERMISSION_DENIED|INVALID_ARGUMENT/.test(error instanceof Error ? error.message : '');
 };
 

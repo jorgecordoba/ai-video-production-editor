@@ -18,7 +18,7 @@ const { readMediaFacts } = require('./media-facts');
 const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { isMockFile } = require('./mock/mock-media');
 const { resolveProjectTarget, replaceLink, openPlainFile } = require('./project-paths');
-const { createFileAccess } = require('./file-access');
+const { createFileAccess, hostNameOf, isLoopback } = require('./file-access');
 const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
 const { createOutputFolders, assertSameFolder, realFolderOf } = require('./output-folders');
 const { findLinks, computersOf, holdsProject, someLeaves, linksOutside } = require('./project-links');
@@ -231,6 +231,28 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
       title: 'Connect to another computer',
       message: `Connect to "${host}" on your network?`,
       detail: 'The app is about to send a request to this address. Allow it if it is yours, such as a ComfyUI or Ollama server. If you do not know it, cancel: a project, an agent or a web link may have asked for it.\n\nThe app remembers a yes. After a Cancel it asks again when you restart it.',
+    }),
+  });
+
+  /** Where the local AI programs answer unless the user changes it: ComfyUI, Ollama, LM Studio, Draw Things and the library's own. */
+  const USUAL_PORTS = new Set(['8188', '11434', '1234', '7860', '8777']);
+  const knownPrograms = new Set();
+  /**
+   * The local server asks about any other program of this computer. In the desktop app the browser tells that program
+   * who asks, and hides its answer when it does not agree; a request of the server has neither.
+   */
+  const programAllowed = createNetworkGate({
+    unknownHost: (url) => {
+      const { port, protocol } = new URL(url);
+      const program = `${hostNameOf(url)}:${port || (protocol === 'https:' ? 443 : 80)}`;
+      return isLoopback(hostNameOf(url)) && !USUAL_PORTS.has(port) && !knownPrograms.has(program) ? program : '';
+    },
+    trust: (hosts) => hosts.forEach((host) => knownPrograms.add(host)),
+    ask: (host, sender) => askUser(sender, {
+      buttons: ['Cancel', 'Connect'],
+      title: 'Connect to a program',
+      message: `Connect to the program at "${host}" on this computer?`,
+      detail: 'Allow it if it is yours, such as a ComfyUI or Ollama server with an address of your own. If you do not know it, cancel: a project or an agent may have asked for it.\n\nThe app asks again when you restart it.',
     }),
   });
 
@@ -830,6 +852,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     /** Throws for what may not be read. */
     assertReadable: reading.assertReadable,
     networkAllowed,
+    programAllowed,
     dispose: () => {
       filmExports.stopAll();
       localAgents.dispose();

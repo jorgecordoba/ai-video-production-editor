@@ -193,8 +193,8 @@ npm run electron:build       # distributable desktop packages
 ```
 
 Requirements: Node.js 20.19+ or 22.12+, npm 10+, Python 3 for the optional local
-audio tools. Local project storage, folder pickers and some integrations need
-the Electron app; the browser build is for development and previews.
+audio tools. To use it in your browser instead of a
+window of its own, see [the local server](server/README.md) (local agents do not work there yet).
 
 Checks before a release:
 

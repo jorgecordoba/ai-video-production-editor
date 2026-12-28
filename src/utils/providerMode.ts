@@ -60,3 +60,8 @@ export const modeLabel = (mode: ProviderMode, live: string[] = bridge().live): {
   if (mode === 'mock') return { text: 'Mock mode', title: 'Every provider is answered by the app itself: nothing is sent and nothing is paid. The media says MOCK.' };
   return { text: live.length ? `Mixed mode: ${[...new Set(live.map((route) => route.split(':')[0]))].join(', ')} live` : 'Mixed mode: nothing live', title: 'Only new work for the routes in LIVE_ROUTE_ALLOWLIST is sent and paid. The app itself answers the rest, with media that says MOCK.' };
 };
+
+/** Ends the error of a request that did not leave this computer. Libraries that wrap an error keep its words, not its status. */
+export const NOTHING_SENT = 'Nothing was sent.';
+/** Ends the error of one that may have arrived. */
+export const NO_ANSWER = 'No answer came.';

@@ -5,19 +5,23 @@ import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono, type Context } from 'hono';
 import { setBroadcast } from '../electron/broadcast.js';
+import { isLocalWebUrl } from '../electron/file-access.js';
 import { ffmpegBinaryPath } from '../electron/ffmpeg-handler.js';
 import { createProviderMode } from '../electron/mock/mock-gate.js';
 import { createStudioServices } from '../electron/studio-services.js';
 import { mapAddresses } from '../src/utils/fileUrl.ts';
 import { API, createGuards, Refused } from './guards.ts';
-import { createMedia } from './media.ts';
+import { createKeys } from './keys.ts';
+import { createMedia, readWhole } from './media.ts';
 import { answeredHere, channelOf, placesOf } from './operations.ts';
+import type { SendOnce } from './outside.ts';
 import { createPages, createQuestions, type Page } from './pages.ts';
 import { createPdfPrinter } from './pdf.ts';
+import { createRelay, MOCK_FOLDER, type RelayRequest } from './relay.ts';
 import { createRoots } from './roots.ts';
 
 const MB = 1024 * 1024;
@@ -30,7 +34,7 @@ const MOST_CALLS = 500;
 const SMALL = MB;
 
 const PAGE_TYPES: Record<string, string | undefined> = { __proto__: null as never, html: 'text/html; charset=utf-8', js: 'text/javascript; charset=utf-8', mjs: 'text/javascript; charset=utf-8', css: 'text/css; charset=utf-8', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', ico: 'image/x-icon', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', ttf: 'font/ttf', json: 'application/json', wasm: 'application/wasm', mp4: 'video/mp4', webm: 'video/webm', mp3: 'audio/mpeg', wav: 'audio/wav' };
-/** Nothing is sent to a provider from the page: that comes through the server, with its keys (#119). Pictures and players may show a public address. */
+/** Nothing is sent to a provider from the page: that goes through the server, which has the keys (relay.ts). Pictures and players may show a public address. */
 const PAGE_POLICY = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "style-src 'self' 'unsafe-inline'", "connect-src 'self' blob: data:",
   "img-src 'self' https: blob: data:", "media-src 'self' https: blob: data:", "font-src 'self' data:", "worker-src 'self' blob:", "frame-src 'self' blob:",
@@ -48,7 +52,8 @@ export type ServerOptions = {
   /** The built page. */
   dist: string;
   openPath?: (folder: string) => Promise<string>;
-  /** Only tests change these. */
+  /** Only tests change these. `sendOnce`: how a request leaves this computer. */
+  sendOnce?: SendOnce;
   graceMs?: number;
   slowMs?: number;
   env?: NodeJS.ProcessEnv;
@@ -104,8 +109,9 @@ const answerOf = (value: unknown): Response => {
   return value === undefined ? new Response(null, { status: 204 }) : Response.json(value);
 };
 
-export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, graceMs, slowMs = SLOW_MS, env = process.env }: ServerOptions) => {
-  await mkdir(dataFolder, { recursive: true });
+export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, graceMs, slowMs = SLOW_MS, env = process.env, sendOnce }: ServerOptions) => {
+  await mkdir(dataFolder, { recursive: true, mode: 0o700 });
+  const keys = await createKeys({ folder: dataFolder, env });
   const providerMode = createProviderMode({ env, folder: dataFolder, ffmpeg: ffmpegBinaryPath });
   providerMode.guardFetch();
 
@@ -193,6 +199,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   /** In a page of HTML too. */
   const asFiles = (text: string) => { const root = `${mediaRoot.replace(/[.]/g, '\\.')}/[\\w-]+/files/`; return (mediaRoot && text.includes(mediaRoot) ? text.replaceAll(new RegExp(`(?<=")${root}[^"]+(?=")|${root}[^"'\\s<>)]+`, 'g'), (address) => asFile(address.replaceAll('&#39;', "'").replaceAll('&amp;', '&')).replaceAll('&', '&amp;')) : text); };
 
+  const notAllowed = (url: string) => `You have not allowed the app to connect to the program at "${new URL(url).host}".`;
   const run = async (id: string, page: Page, sent: any) => {
     const here = answeredHere.get(id);
     if (here) return here();
@@ -201,19 +208,44 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
       : (text: string) => { try { return asFile(text); } catch { return text; } }; // an agent waits for this answer
     const payload = /^project\.(save|write|stage)/.test(id) ? sent : mapAddresses(sent, change);
     for (const place of placesOf(id, payload)) await roots.assertInside(place);
-    if (id.startsWith('localAi.') && typeof payload?.url === 'string' && isThisServer(payload.url)) throw new Error('This address is the app itself.');
+    if (id.startsWith('localAi.') && typeof payload?.url === 'string' && isLocalWebUrl(payload.url)) {
+      if (isThisServer(payload.url)) throw new Error('This address is the app itself.');
+      if (!await services.programAllowed(payload.url, page)) throw new Error(notAllowed(payload.url));
+    }
+    if (id === 'localModels.download') payload.token = keys.get('huggingface'); // electron/local-ai.js sends it to huggingface.co only
     const answer = await handlers.get(channelOf.get(id)!)!({ sender: page }, payload);
     if (id === 'project.loadProject') return { ...(answer as object), projectId: media.serve(payload.folderPath) };
     if (id === 'studioTools.reply') return undefined;
     return answer;
   };
+  const { relay, mockMedia } = createRelay({
+    keys,
+    mediaRoot: () => mediaRoot,
+    inMode: providerMode.through,
+    readFile: async (address) => {
+      const file = asFile(address);
+      if (file === address) throw new Refused(403, 'This file is not one of an open project.');
+      return readWhole(await roots.assertInside(fileURLToPath(file)), services.assertReadable);
+    },
+    assertLocal: async (url, page) => {
+      if (!isLocalWebUrl(url)) throw new Refused(403, 'Only https addresses are used outside this computer.');
+      if (isThisServer(url)) throw new Refused(403, 'This address is the app itself.');
+      if (!providerMode.staysHere(url)) throw new Refused(403, `Other computers are not used in the ${providerMode.mode} mode.`);
+      if (!await services.programAllowed(url, page)) throw new Refused(403, notAllowed(url));
+      if (!await services.networkAllowed(url, page)) throw new Refused(403, `You have not allowed the app to connect to "${new URL(url).hostname}".`);
+    },
+    sendOnce,
+  });
   let ownPort = 0;
   const isThisServer = (address: string) => { try { const url = new URL(address); return Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === ownPort && /^(127\.|0\.0\.0\.0|localhost|.*\.localhost|\[)/.test(url.hostname); } catch { return false; } };
 
   /** Answers that took long, until the page that asked comes for them. */
-  const calls = new Map<string, { page: Page; answer: Promise<Response>; isDone: boolean; taken: () => void }>();
+  const calls = new Map<string, { page: Page; answer: Promise<Response>; isDone: boolean; taken: () => void; stop: () => void; end: () => void }>();
+  /** Requests for a provider that have no answer yet, by the name the page gave them. */
+  const stops = new Map<string, { page: Page; stop: () => void }>();
   let running = 0;
-  const soonOrLater = async (page: Page, start: () => Promise<Response>) => {
+  /** `whenGone`: the answer for a page that went away after it started. `stop`: ends it when nobody waits for it any more. */
+  const soonOrLater = async (page: Page, start: () => Promise<Response>, { whenGone = () => errorAnswer(400, 'The page was closed.'), stop = () => {}, isStopped = (): boolean => false, callId = randomBytes(16).toString('base64url') } = {}) => {
     // Before it starts: what was refused must not happen later.
     if (running + [...calls.values()].filter((call) => call.isDone).length >= MOST_CALLS) return errorAnswer(429, 'Too much is being done at once. Try again in a moment.');
     running += 1;
@@ -222,10 +254,10 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     const soon = await Promise.race([work, new Promise<null>((resolve) => { timer = setTimeout(resolve, slowMs, null); })]);
     clearTimeout(timer);
     if (soon) return soon;
-    if (page.isDestroyed()) return errorAnswer(400, 'The page was closed.'); // nobody would come for the answer
-    const callId = randomBytes(16).toString('base64url');
-    const forget = () => { calls.delete(callId); };
-    const call = { page, answer: work, isDone: false, taken: () => { page.removeListener('destroyed', forget); forget(); } };
+    if (isStopped()) return whenGone();
+    if (page.isDestroyed()) { stop(); return whenGone(); } // nobody would come for the answer
+    const forget = () => { calls.delete(callId); stop(); };
+    const call = { page, answer: work, isDone: false, end: stop, stop: () => { page.removeListener('destroyed', forget); forget(); }, taken: () => { page.removeListener('destroyed', forget); calls.delete(callId); } };
     calls.set(callId, call);
     page.once('destroyed', forget);
     void work.then(() => { call.isDone = true; page.tell('calls.onDone', { callId }); });
@@ -252,7 +284,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   app.post(`${API}/session`, async () => {
     const state = await handlers.get('providerMode:get')!({ sender: null as never }, undefined) as { mode: string };
     const [, ...live] = providerMode.argument.split('=')[1].split(',');
-    return Response.json({ mode: state.mode, live, folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
+    return Response.json({ mode: state.mode, live, keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
   });
   app.get(`${API}/events`, (c) => {
     const page = pageOf(c);
@@ -273,8 +305,12 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     c.req.raw.signal.addEventListener('abort', () => close(), { once: true });
     return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
   });
-  app.get(`${API}/projects/:id/files/*`, (c) => {
+  app.get(`${API}/projects/:id/files/*`, async (c) => {
     const { pathname } = new URL(c.req.url);
+    if (c.req.param('id') === MOCK_FOLDER && providerMode.mode !== 'live') {
+      const { status, headers, body } = await mockMedia(pathname.slice(`${API}/projects/${MOCK_FOLDER}/files/`.length), c.req.raw.headers);
+      return new Response(body, { status, headers: { ...Object.fromEntries(['content-type', 'content-length', 'content-range', 'accept-ranges'].flatMap((name) => (headers.has(name) ? [[name, headers.get(name)!]] : []))), 'Content-Security-Policy': "default-src 'none'; sandbox" } });
+    }
     return media.read(c.req.param('id'), pathname.slice(`${API}/projects/${c.req.param('id')}/files/`.length), c.req.raw.headers, c.req.method === 'HEAD');
   });
   app.get(`${API}/calls/:id`, async (c) => {
@@ -283,7 +319,14 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     if (!call || call.page !== pageOf(c)) throw new Refused(404, 'There is no such answer.');
     if (!call.isDone) return Response.json({ callId: id }, { status: 202 });
     call.taken();
+    // It is still coming: a page that goes away in the middle stops it.
+    c.req.raw.signal.addEventListener('abort', call.end, { once: true });
     return call.answer;
+  });
+  app.delete(`${API}/calls/:id`, (c) => {
+    const page = pageOf(c);
+    for (const waiting of [stops, calls]) { const one = waiting.get(c.req.param('id')); if (one?.page === page) one.stop(); }
+    return c.body(null, 204);
   });
   app.post(`${API}/folders/browse`, async (c) => {
     const { path, extensions } = (await payloadOf(c.req.raw, SMALL)) ?? {};
@@ -298,6 +341,34 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     const { questionId, ...answer } = (await payloadOf(c.req.raw, SMALL)) ?? {};
     await questions.answer(page, String(questionId), answer);
     return new Response(null, { status: 204 });
+  });
+  app.post(`${API}/providers/status`, () => Response.json(keys.status()));
+  for (const [name, change] of [['setKey', ({ provider, key }: any) => keys.set(provider, key)], ['deleteKey', ({ provider }: any) => keys.remove(provider)]] as const) app.post(`${API}/providers/${name}`, async (c) => {
+    const status = await change((await payloadOf(c.req.raw, SMALL)) ?? {});
+    for (const page of pages.all()) page.tell('providers.onKeys', status);
+    return Response.json(status);
+  });
+  /** What the provider answers, also a refusal, is inside a 200: only what the server itself refuses is an error here. */
+  app.post(`${API}/providers/request`, async (c) => {
+    pageOf(c);
+    let asked: RelayRequest;
+    try { asked = JSON.parse(Buffer.from(c.req.header('x-studio-relay') ?? '', 'base64url').toString('utf8')); } catch { throw new Refused(400, 'This is not a request.'); }
+    const body = await readBody(c.req.raw, MOST_FILES);
+    const said = (told: object, stream: BodyInit | null = null) => new Response(stream, { headers: { 'Content-Type': 'application/octet-stream', 'X-Studio-Relay': Buffer.from(JSON.stringify(told)).toString('base64url') } });
+    const page = pageOf(c);
+    const stopping = new AbortController();
+    const stop = () => stopping.abort();
+    c.req.raw.signal.addEventListener('abort', stop, { once: true });
+    if (c.req.raw.signal.aborted) stop();
+    const callId = String(asked?.callId ?? randomBytes(16).toString('base64url'));
+    if (!/^[\w-]{16,64}$/.test(callId) || stops.has(callId) || calls.has(callId)) throw new Refused(400, 'This is not a request.');
+    return soonOrLater(page, () => {
+      stops.set(callId, { page, stop });
+      return relay(asked, body, page, stopping.signal).finally(() => stops.delete(callId)).then(
+        ({ response, url }) => said({ status: response.status, statusText: response.statusText, headers: [...response.headers], url }, response.body),
+        (error) => said(error instanceof Refused ? { refused: error.message } : { lost: messageOf(error) }),
+      );
+    }, { stop, isStopped: () => stopping.signal.aborted, callId, whenGone: () => said({ lost: 'The page was closed for the server before there was an answer.' }) }); // it was sent, so it may be paid
   });
   app.post(`${API}/:group/:method`, async (c) => {
     const id = `${c.req.param('group')}.${c.req.param('method')}`;
@@ -323,7 +394,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   });
 
   const server = await new Promise<ServerType>((resolve, reject) => {
-    const made = serve({ fetch: app.fetch, port, hostname: '127.0.0.1' }, () => resolve(made));
+    const made = serve({ fetch: app.fetch, port, hostname: '127.0.0.1', serverOptions: { maxHeaderSize: 256 * 1024 } }, () => resolve(made));
     made.once('error', reject);
   });
   ownPort = (server.address() as AddressInfo).port;

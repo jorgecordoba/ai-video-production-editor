@@ -1,7 +1,6 @@
 import { httpError } from './providerTasks.ts';
 import { submitPaid } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
-import { providerFetch } from './providerFetch.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { getVideoDuration } from '../utils/helpers';
@@ -40,7 +39,7 @@ const xaiFetch = async (
   }
   headers.set('Accept', 'application/json');
 
-  const response = await providerFetch(url, { ...options, headers });
+  const response = await fetch(url, { ...options, headers });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     const message = body || response.statusText;

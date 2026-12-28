@@ -59,6 +59,7 @@ test('mixed sends new work only for the routes of the list', () => {
   assert.equal(may('https://api.x.ai/v1/videos/abc', 'GET'), true);
   assert.equal(may('https://mock.invalid/x', 'GET'), false);
   assert.equal(mayLeave(readCeiling({ PROVIDER_MODE: 'mock' }), 'https://example.com/', 'GET'), false);
+  assert.equal(mayLeave(readCeiling({ PROVIDER_MODE: 'mixed', LIVE_ROUTE_ALLOWLIST: 'fal' }), 'https://api.search.brave.com/res/v1/web/search?q=x', 'GET'), false, 'a paid search');
 });
 
 test('a job is all in its id, so it can be collected after the app was closed', async () => {

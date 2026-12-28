@@ -4,10 +4,14 @@
  */
 import type { StudioBackendClient } from './client.ts';
 import { HTTP_EVENTS, HTTP_OPERATIONS } from './httpOperations.ts';
+import { installKeptKeys, moveKeysToServer } from './pageKeys.ts';
+import type { KeyState } from './providerKeys.ts';
+import { relayedFetch, type AskRelay, type RelayAnswer } from './providerTransport.ts';
+import { MOCK_HOST } from '../utils/providerMode.ts';
 import { filePathToUrl, serveFolder } from '../utils/fileUrl.ts';
 
 type Listener = (value: any) => void;
-export type HttpConnection = { client: StudioBackendClient; close: () => void };
+export type HttpConnection = { client: StudioBackendClient; keys: KeyState; ask: AskRelay; close: () => void };
 const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer => value instanceof Uint8Array || value instanceof ArrayBuffer;
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
@@ -49,19 +53,22 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     if (response.ok) return response;
     if (response.status === 401) end();
     const answer = await response.json().catch(() => null);
-    throw new Error(answer?.error?.message ?? 'The app\'s server gave no reason for refusing this.');
+    throw Object.assign(new Error(answer?.error?.message ?? 'The app\'s server gave no reason for refusing this.'), { isRefusal: response.status < 500 && response.status !== 408 }); // otherwise it may have gone on
   };
   const postJson = (path: string, payload?: unknown) => send(path, { method: 'POST', ...(payload === undefined ? {} : hasBytes(payload) ? { body: formOf(payload) } : { body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }) });
 
   /** An answer that was not ready: fetched when the server says so, and asked about now and then in case that was missed. */
-  const later = async (callId: string): Promise<Response> => {
+  const later = async (callId: string, signal?: AbortSignal): Promise<Response> => {
     for (;;) {
       if (!closing.signal.aborted && !ready.delete(callId)) await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 15_000);
         waiting.set(callId, () => { clearTimeout(timer); resolve(); });
+        signal?.addEventListener('abort', () => waiting.get(callId)?.(), { once: true });
+        if (signal?.aborted) waiting.get(callId)!();
       });
       waiting.delete(callId);
       if (closing.signal.aborted) throw new Error('The connection was closed.');
+      if (signal?.aborted) throw new Error('The request was stopped.');
       const response = await send(`/calls/${callId}`);
       if (response.status !== 202) return response;
     }
@@ -72,6 +79,23 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     if (response.status === 204) return id === 'project.readProjectFile' ? null : undefined;
     if (/^application\/json\b/.test(response.headers.get('content-type') ?? '')) return response.json();
     return new Uint8Array(await response.arrayBuffer());
+  };
+
+  /** One request for a provider (providerTransport.ts). */
+  const ask: AskRelay = async (about, body, signal) => {
+    // The server knows it by this from the start: it can be stopped whatever of its answer has come.
+    const callId = crypto.randomUUID();
+    const stop = () => { void send(`/calls/${callId}`, { method: 'DELETE' }).catch(() => undefined); };
+    signal?.addEventListener('abort', stop, { once: true });
+    try { return await relayed({ ...about, callId }, body, signal); } finally { signal?.removeEventListener('abort', stop); }
+  };
+  const relayed: AskRelay = async (about, body, signal) => {
+    const told = btoa(Array.from(new TextEncoder().encode(JSON.stringify(about)), (byte) => String.fromCharCode(byte)).join('')).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
+    let response = await send('/providers/request', { method: 'POST', signal, body: body ?? null, headers: { 'X-Studio-Relay': told, 'Content-Type': 'application/octet-stream' } });
+    // Once it has a number it was sent: whatever fails now is no refusal.
+    if (response.status === 202) response = await later((await response.json()).callId, signal).catch((error) => { throw new Error(error.message); });
+    const answer = Uint8Array.from(atob((response.headers.get('x-studio-relay') ?? '').replaceAll('-', '+').replaceAll('_', '/')), (letter) => letter.charCodeAt(0));
+    return { answer: JSON.parse(new TextDecoder().decode(answer)) as RelayAnswer, body: response.body };
   };
 
   const listen = async () => {
@@ -104,10 +128,12 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     }
   };
 
-  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; folders: Array<{ folderPath: string; projectId: string }> };
+  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
   const mediaRoot = `${base}/projects`;
   // The app's own folders: voice samples and the copies it plays.
   for (const { folderPath, projectId } of start.folders) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
+  // The mock mode's own media (server/relay.ts): it is saved and compared by the address that its provider gave.
+  if (start.mode !== 'live') serveFolder(`https://${MOCK_HOST}`, mediaRoot, 'mock-media');
   void listen();
 
   const client: any = { kind: 'http', mediaRoot, session: {} };
@@ -130,7 +156,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   client.project.clearPull = async (payload: unknown) => (await clearPull(payload)) ?? Infinity; // JSON has no Infinity
   const { reply } = client.studioTools;
   client.studioTools.reply = (payload: unknown) => { void reply(payload).catch((error: Error) => console.error('An answer for an agent was lost:', error.message)); };
-  return { client, close: () => { closing.abort(); for (const wake of [...waiting.values()]) wake(); } };
+  return { client, keys: start.keys, ask, close: () => { closing.abort(); for (const wake of [...waiting.values()]) wake(); } };
 };
 
 const KEY = 'studio-server-key';
@@ -147,5 +173,11 @@ export const startHttpBackend = async () => {
     localStorage.setItem(KEY, given); // of this origin, with its port, for its other tabs too
     window.history.replaceState(null, '', window.location.pathname);
   }
-  try { connected = (await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '')).client; } catch (error) { throw Object.assign(error as Error, { name: 'NoBackend' }); }
+  const own = window.fetch.bind(window);
+  try {
+    const { client, keys, ask } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own);
+    installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);
+    window.fetch = relayedFetch(ask, window.location.origin, own);
+    connected = client;
+  } catch (error) { throw Object.assign(error as Error, { name: 'NoBackend' }); }
 };

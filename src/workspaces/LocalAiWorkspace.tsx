@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   RECOMMENDED_LOCAL_LLMS,
   LOCAL_LLM_DEFAULT_URLS,
@@ -21,6 +21,7 @@ import {
   checkModelInstalled,
   downloadLocalModel,
   getComfyBaseUrl,
+  getHuggingFaceToken,
   getLocalModelSettings,
   isLocalModelDownloadAvailable,
   localModelsBridge,
@@ -31,6 +32,8 @@ import {
   type ModelInstallState,
 } from '../services/localModelService';
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry } from '../data/localModelCatalog';
+import { saveKey } from '../backend/pageKeys.ts';
+import { KEPT_KEY, PROVIDER_KEYS } from '../backend/providerKeys.ts';
 import { DRAW_THINGS_DEFAULT_URL, getDrawThingsUrl, probeDrawThings, setDrawThingsUrl } from '../services/drawThingsService';
 import { comfyUnreachableHint, getComfyUiHealth } from '../services/comfyUiService';
 import AgentTextProviderOptions from '../components/AgentTextProviderOptions';
@@ -286,7 +289,10 @@ const ImageModelsPanel: React.FC = () => {
   const [progress, setProgress] = useState<Record<string, ModelDownloadProgress | { error: string }>>({});
   const [withEnhancer, setWithEnhancer] = useState<Record<string, boolean>>({});
   const [folderError, setFolderError] = useState('');
+  const [token, setToken] = useState(getHuggingFaceToken);
+  const [tokenError, setTokenError] = useState('');
   const [comfyOnline, setComfyOnline] = useState<boolean | null>(null);
+  const [comfyRefusal, setComfyRefusal] = useState('');
   const canDownload = isLocalModelDownloadAvailable();
   const comfyUrl = getComfyBaseUrl();
 
@@ -298,12 +304,31 @@ const ImageModelsPanel: React.FC = () => {
 
   useEffect(() => { void refreshStates(); }, [refreshStates]);
   useEffect(() => {
-    getComfyUiHealth(comfyUrl).then(() => setComfyOnline(true)).catch(() => setComfyOnline(false));
+    getComfyUiHealth(comfyUrl).then(() => setComfyOnline(true)).catch((error) => {
+      setComfyOnline(false);
+      setComfyRefusal(/not allowed the app/.test(error?.message) ? error.message : '');
+    });
   }, [comfyUrl]);
 
   const saveSettings = (patch: Partial<typeof settings>) => {
     setFolderError('');
     setSettings(setLocalModelSettings(patch));
+  };
+
+  /** Leaving the field by clicking Download: the download waits for it. */
+  const tokenSave = useRef(Promise.resolve());
+  const askedToken = useRef(token);
+  const saveToken = () => {
+    if (token === askedToken.current) return; // another tab may have saved one since
+    askedToken.current = token;
+    setTokenError('');
+    tokenSave.current = tokenSave.current.catch(() => undefined).then(async () => {
+      await saveKey(PROVIDER_KEYS.huggingface, token);
+      if (askedToken.current !== token) return;
+      askedToken.current = getHuggingFaceToken();
+      setToken((now) => (now === token ? askedToken.current : now));
+    });
+    tokenSave.current.catch((error) => { askedToken.current = KEPT_KEY; setTokenError(error instanceof Error ? error.message : String(error)); });
   };
 
   const pickFolder = async () => {
@@ -320,6 +345,7 @@ const ImageModelsPanel: React.FC = () => {
     const entry = withEnhancer[model.id] ? { ...model, files: model.files.map((file) => ({ ...file, optional: false })) } : model;
     setProgress((prev) => ({ ...prev, [model.id]: { modelId: model.id, file: '', fileIndex: 0, fileCount: entry.files.length, received: 0, total: modelDownloadSize(entry) } }));
     try {
+      await tokenSave.current;
       await downloadLocalModel(entry, (update) => setProgress((prev) => ({ ...prev, [model.id]: update })));
       setProgress((prev) => {
         const next = { ...prev };
@@ -375,12 +401,14 @@ const ImageModelsPanel: React.FC = () => {
         <p className={`local-ai-status ${comfyOnline ? 'local-ai-status--ok' : ''}`}>
           {comfyOnline === null ? 'Checking ComfyUI…'
             : comfyOnline ? `ComfyUI is running at ${comfyUrl}.`
+              : comfyRefusal ? `${comfyRefusal} You are asked again when the app starts again.`
               : <>ComfyUI is not running at {comfyUrl}. Install <a href="https://www.comfy.org/download" target="_blank" rel="noreferrer">ComfyUI Desktop</a> (its models folder is in Documents/ComfyUI/models) or start your own, then come back. The address is set in Images → ComfyUI.{comfyUnreachableHint(comfyUrl)}</>}
         </p>
         <label className="local-ai-field">
           <span>Hugging Face token (only for gated models such as FLUX.3 Klein)</span>
-          <input className="app-input" type="password" value={settings.hfToken} placeholder="hf_…" onChange={(event) => saveSettings({ hfToken: event.target.value.trim() })} />
+          <input className="app-input" type="password" value={token} placeholder="hf_…" onFocus={(event) => { if (token === KEPT_KEY) event.target.select(); }} onChange={(event) => setToken(event.target.value.trim())} onBlur={saveToken} />
         </label>
+        {tokenError && <p className="local-ai-status" role="alert">{tokenError}</p>}
         <p className="local-ai-hint">Create a read token at huggingface.co/settings/tokens and accept the model's license on its Hugging Face page once. The token is only sent to huggingface.co.</p>
       </div>
 

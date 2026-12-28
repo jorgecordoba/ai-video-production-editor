@@ -5,6 +5,8 @@
  * - mixed: only new work for the routes in LIVE_ROUTE_ALLOWLIST; the rest is answered here.
  * - mock:  nothing. Every provider is answered here, for $0.
  *
+ * STUDIO_TEST_MODE=1 is `mock`, whatever PROVIDER_MODE says.
+ *
  * LIVE_ROUTE_ALLOWLIST is a list with commas: `runway`, `fal:bytedance/seedance-2.5/*`, `gemini:veo-3.1-*`. A model can
  * be named only for fal, gemini and replicate, whose addresses carry it.
  */
@@ -48,6 +50,8 @@ const routeOf = (address) => {
 /** Anything that is set and not understood is the safest: a typing mistake must not spend money. */
 const readCeiling = (env = {}) => {
   const written = String(env.PROVIDER_MODE ?? '').trim().toLowerCase();
+  // Of the plan (section 4): a test run pays nothing, whatever else is set.
+  if (!/^(0|false|no|off)?$/i.test(String(env.STUDIO_TEST_MODE ?? '').trim())) return { mode: 'mock', allowed: [], problems: [] };
   const mode = !env.PROVIDER_MODE ? 'live' : MODES.includes(written) ? written : 'mock';
   const problems = env.PROVIDER_MODE && mode !== written ? [`PROVIDER_MODE="${env.PROVIDER_MODE}" is not mock, mixed or live: nothing is sent.`] : [];
   const allowed = [];
@@ -74,7 +78,8 @@ const mayLeave = ({ mode, allowed }, address, method = 'GET', inside = null) => 
   let url;
   try { url = new URL(address); } catch { return false; }
   if (mode === 'mock' || url.hostname === MOCK_HOST || MOCK_ID.test(address)) return false;
-  // Reading spends nothing: results, prices, the state of work that was sent.
+  if (url.hostname === 'api.search.brave.com') return false; // each search is paid
+  // Other reading spends nothing: results, prices, the state of work that was sent.
   if (/^(GET|HEAD|OPTIONS)$/i.test(method)) return true;
   const { provider, model = null } = namesModelInside(address) ? { provider: 'gemini', model: inside } : routeOf(address);
   const rules = allowed.filter((rule) => rule.provider === provider);

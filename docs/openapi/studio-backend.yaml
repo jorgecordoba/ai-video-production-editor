@@ -1269,10 +1269,10 @@ paths:
       x-http-only: true
       responses:
         '200':
-          description: The mode of the providers, and the folders of the app itself with their id in the addresses of files
+          description: The mode of the providers, which of them have a key, and the folders of the app itself with their id in the addresses of files
           content:
             application/json:
-              schema: { type: object, required: [mode, live, folders], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
+              schema: { type: object, required: [mode, live, keys, folders], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, keys: { $ref: '#/components/schemas/KeyState' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
         default: { $ref: '#/components/responses/Failed' }
   /calls/{callId}:
     get:
@@ -1285,74 +1285,102 @@ paths:
       responses:
         '202': { $ref: '#/components/responses/Later' }
         default: { $ref: '#/components/responses/Failed' }
-  /providers:
-    get:
+    delete:
+      operationId: calls.stop
+      tags: [events]
+      summary: Nobody waits for that answer any more. A request for a provider is stopped; other work goes on
+      x-http-only: true
+      parameters:
+        - { name: callId, in: path, required: true, schema: { type: string } }
+      responses:
+        '204': { description: Also when there was none }
+        default: { $ref: '#/components/responses/Failed' }
+  /providers/status:
+    post:
       operationId: providers.status
       tags: [providers]
       summary: Which providers have a key. Never the key
-      x-planned: '#119'
+      x-http-only: true
       responses:
         '200':
-          description: By provider
+          description: The keys there are now
           content:
             application/json:
-              schema: { type: object, additionalProperties: { type: object, required: [configured], properties: { configured: { type: boolean } } } }
+              schema: { $ref: '#/components/schemas/KeyState' }
         default: { $ref: '#/components/responses/Failed' }
-  /providers/{provider}/key:
-    parameters:
-      - { $ref: '#/components/parameters/Provider' }
-    put:
+  /providers/setKey:
+    post:
       operationId: providers.setKey
       tags: [providers]
-      summary: Keeps a key on the server
-      x-planned: '#119'
+      summary: Keeps a key on the server, in a file that only the user can read
+      description: One that was given where the server is started (`STUDIO_FAL_API_KEY`, or `STUDIO_FAL_API_KEY_FILE` for a mounted secret) is not changed here.
+      x-http-only: true
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [key], properties: { key: { type: string, writeOnly: true } } }
+            schema: { type: object, required: [provider, key], properties: { provider: { $ref: '#/components/schemas/KeyOwner' }, key: { type: string, writeOnly: true } } }
       responses:
-        '204': { description: Done }
+        '200':
+          description: The keys there are now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KeyState' }
         default: { $ref: '#/components/responses/Failed' }
-    delete:
+  /providers/deleteKey:
+    post:
       operationId: providers.deleteKey
       tags: [providers]
       summary: Forgets a key
-      x-planned: '#119'
-      responses:
-        '204': { description: Done }
-        default: { $ref: '#/components/responses/Failed' }
-  /providers/{provider}/request:
-    post:
-      operationId: providers.request
-      tags: [providers]
-      summary: One request to a provider. The server adds the key and reads the `media/…` files it names
-      description: |
-        - The final address is compared with the fixed one of the provider, and the method and path with a list. The key is
-          never sent on after a redirect.
-        - Files are named in `files`, never found in the text of the body.
-        - The server decides what is paid. Paid work without a `jobId` is refused; it is sent once, and never again by
-          itself (#118).
-        - The mock mode applies here too.
-      x-planned: '#119'
-      parameters:
-        - { $ref: '#/components/parameters/Provider' }
+      x-http-only: true
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [method, path]
-              properties:
-                method: { enum: [GET, POST, DELETE] }
-                path: { type: string, pattern: '^/(?!/)' }
-                body: {}
-                files: { type: array, items: { type: object, required: [projectId, relativePath, field], properties: { projectId: { type: string }, relativePath: { $ref: '#/components/schemas/RelativePath' }, field: { type: string, description: 'Where its bytes or address go in the body, as a JSON pointer' } } } }
-                jobId: { type: string, description: 'Needed for paid work. A second request with it sends nothing: its answer is a 202 with the state of the first' }
+            schema: { type: object, required: [provider], properties: { provider: { $ref: '#/components/schemas/KeyOwner' } } }
       responses:
-        '200': { description: What the provider answered, content: { '*/*': {} } }
-        '202': { description: This `jobId` was sent before. Nothing was sent now, content: { application/json: { schema: { $ref: '#/components/schemas/PaidJob' } } } }
+        '200':
+          description: The keys there are now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KeyState' }
+        default: { $ref: '#/components/responses/Failed' }
+  /providers/request:
+    post:
+      operationId: providers.request
+      tags: [providers]
+      summary: One request to a provider or to a local AI program, sent by the server
+      description: |
+        - The page writes the request as it would send it, with a fixed text in the place of the key. The server puts the key
+          in only for the host of its provider, and never after a redirect. The answer comes back without it.
+        - What changes something goes only to the hosts, methods and paths of a list, or to an address for a file that a
+          provider has just given. Reading may go to any public https address. A name that leads to this computer or its
+          network is refused; a program there is reached by its own address, after the user allowed that computer. A program of this
+          computer is asked about too, unless it is where a local AI program usually is.
+        - Files of open projects are named in `files`, each with the marker that is in the place of its base64 in the body.
+          Nothing in the body is taken for a file otherwise.
+        - It is sent once, and never again by the server. The mock mode and `STUDIO_TEST_MODE` apply here too.
+      x-http-only: true
+      parameters:
+        - name: X-Studio-Relay
+          in: header
+          required: true
+          description: JSON in base64url
+          schema: { type: object, required: [url, method, headers], properties: { callId: { type: string, description: 'Chosen by the page, to stop it with calls.stop before its answer comes' }, url: { type: string }, method: { enum: [GET, HEAD, POST, PUT, PATCH, DELETE] }, headers: { type: object, additionalProperties: { type: string } }, redirect: { type: string }, files: { type: array, items: { type: object, required: [marker, address, digest], properties: { marker: { type: string }, address: { type: string }, digest: { type: string, description: 'SHA-256 of its base64, in hex. Another one is a file that changed' } } } } } }
+      requestBody:
+        description: The body for the provider, as it is
+        content:
+          application/octet-stream: {}
+      responses:
+        '200':
+          description: The body that the provider answered. Its status is in the header, also when it refused
+          headers:
+            X-Studio-Relay:
+              description: JSON in base64url. `refused` was not sent; `lost` may have been, and has no answer
+              schema: { type: object, properties: { status: { type: integer }, statusText: { type: string }, headers: { type: array }, url: { type: string }, refused: { type: string }, lost: { type: string } } }
+          content:
+            application/octet-stream: {}
+        '202': { $ref: '#/components/responses/Later' }
         default: { $ref: '#/components/responses/Failed' }
   /mcp:
     servers:
@@ -1375,6 +1403,9 @@ paths:
         '200': { description: The answer, content: { application/json: { schema: { type: object } } } }
         default: { $ref: '#/components/responses/Failed' }
 x-events:
+  providers.onKeys:
+    x-http-only: true
+    $ref: '#/components/schemas/KeyState'
   consent.onQuestion:
     x-http-only: true
     type: object
@@ -1411,8 +1442,6 @@ components:
     session: { type: apiKey, in: cookie, name: studio_session }
     key: { type: apiKey, in: header, name: X-Studio-Key }
     agent: { type: http, scheme: bearer }
-  parameters:
-    Provider: { name: provider, in: path, required: true, schema: { enum: [runway, gemini, fal, replicate, elevenlabs, higgsfield, xai, byteplus] } }
   responses:
     Later:
       description: Not ready yet. Any operation can answer this
@@ -1426,6 +1455,8 @@ components:
         application/json:
           schema: { type: object, required: [error], properties: { error: { type: object, required: [message], properties: { message: { type: string, description: It can be shown as it is }, code: { type: string } } } } }
   schemas:
+    KeyOwner: { enum: [gemini, fal, replicate, runway, elevenlabs, xai, byteplus, higgsfield, machgen, ltx, sandai, wavespeed, brave, unsplash, huggingface] }
+    KeyState: { type: object, description: 'Those that have a key, and where it is from', propertyNames: { $ref: '#/components/schemas/KeyOwner' }, additionalProperties: { enum: [stored, environment] } }
     FolderPath: { type: string, minLength: 1, description: A folder as this computer names it }
     RelativePath: { type: string, minLength: 1, description: 'Inside the folder, with "/". One that leaves it is refused' }
     BrowsedFolder: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string }, isProject: { type: boolean }, isFile: { type: boolean } } }

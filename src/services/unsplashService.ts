@@ -78,17 +78,6 @@ export const getUnsplashAccessKey = () => (
 
 export const hasUnsplashAccessKey = () => Boolean(getUnsplashAccessKey().trim());
 
-export const setUnsplashAccessKey = (key: string) => {
-  const storage = getWindowLocalStorage();
-  if (!storage) return;
-  const trimmed = key.trim();
-  if (trimmed) {
-    storage.setItem(UNSPLASH_ACCESS_KEY_STORAGE_KEY, trimmed);
-  } else {
-    storage.removeItem(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
-  }
-};
-
 export const buildUnsplashUtmUrl = (value?: string | null) => {
   if (!value) return '';
   const url = new URL(value);

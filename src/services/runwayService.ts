@@ -61,9 +61,6 @@ export const getRunwayApiKeyOptional = () => {
 
 export const hasRunwayApiKey = () => Boolean(getRunwayApiKeyOptional());
 
-const isElectronRuntime = () =>
-  typeof navigator !== 'undefined' && navigator.userAgent.toLowerCase().includes(' electron/');
-
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type RunwayTask = {
@@ -90,7 +87,7 @@ const recordRunwayTaskUsage = (task: RunwayTask, kind: UsageKind, note: string, 
   estimate();
 };
 
-/** An HTTP error answer from Runway (or the proxy), with its status code. */
+/** An HTTP error answer from Runway, with its status code. */
 export class RunwayHttpError extends Error {
   readonly status: number;
   constructor(message: string, status: number) {
@@ -142,27 +139,16 @@ const assertRunwayCanBeCalled = (method: string) => {
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway.');
   }
-  if (!isElectronRuntime() && import.meta.env?.PROD) throw new Error('Runway only takes calls from the desktop app. Nothing was sent.');
   return apiKey;
 };
 
 const runwayFetch = async (path: string, init: RequestInit) => {
   const apiKey = assertRunwayCanBeCalled(init.method || 'GET');
-  // Electron calls Runway directly. The browser build goes through /api/runway/proxy, which
-  // `npm run dev` serves (scripts/vite-runway-dev-proxy.mjs). Never route this through a public CORS proxy: it would see the user's key.
-  const response = isElectronRuntime()
-    ? await fetch(`${RUNWAY_API_BASE_URL}${path}`, {
-      ...init,
-      headers: { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': RUNWAY_API_VERSION, 'Content-Type': 'application/json', ...(init.headers || {}) },
-    })
-    : await (async () => {
-      const proxyBody = JSON.stringify({ path, method: init.method || 'GET', body: init.body ? JSON.parse(String(init.body)) : undefined });
-      return fetch('/api/runway/proxy', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Runway-API-Key': apiKey },
-        body: proxyBody,
-      });
-    })();
+  // With the local server, `fetch` goes through it (backend/providerTransport.ts).
+  const response = await fetch(`${RUNWAY_API_BASE_URL}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${apiKey}`, 'X-Runway-Version': RUNWAY_API_VERSION, 'Content-Type': 'application/json', ...(init.headers || {}) },
+  });
   if (!response.ok) {
     throw new RunwayHttpError(`Runway API error: ${await readError(response)}`, response.status);
   }

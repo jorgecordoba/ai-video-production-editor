@@ -1,4 +1,5 @@
 import type { MediaItem } from '../types';
+import { playableHere } from './localMedia.ts';
 
 type ComfyModelOptions = {
   checkpoints: string[];
@@ -69,7 +70,7 @@ export const comfyUnreachableHint = (baseUrl: string) => {
 
 const fetchJson = async (baseUrl: string, path: string, init?: RequestInit) => {
   const response = await fetch(`${normalizeBaseUrl(baseUrl)}${path}`, init).catch((error) => {
-    if (error?.name === 'AbortError') throw error;
+    if (error?.name === 'AbortError' || /not allowed the app/.test(error?.message)) throw error;
     throw new Error(`Could not reach ComfyUI at ${normalizeBaseUrl(baseUrl)}. Check that it is running.${comfyUnreachableHint(baseUrl)}`);
   });
   if (!response.ok) {
@@ -603,7 +604,7 @@ export const generateComfyImage = async (
     id: buildId(),
     name: `ComfyUI_${new Date().toISOString()}`,
     type: 'image',
-    url: url.toString(),
+    url: await playableHere(url.toString()),
     source: 'generated',
     generatedBy: 'ComfyUI (local)',
   };

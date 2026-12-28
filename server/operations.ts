@@ -15,7 +15,7 @@ const NAMED: Record<string, string> = {
   'localModels.remove': 'localModels:delete',
   'studioTools.reply': 'studioTools:result',
 };
-export const channelOf = new Map(HTTP_OPERATIONS.filter((id) => !/^(folders|consent)\./.test(id)).map((id) => [id, NAMED[id] ?? id.replace('.', ':')]));
+export const channelOf = new Map(HTTP_OPERATIONS.filter((id) => !/^(folders|consent|providers)\./.test(id)).map((id) => [id, NAMED[id] ?? id.replace('.', ':')]));
 
 /** #120 brings the agents: until then none is offered, started or connected. */
 export const answeredHere = new Map<string, () => unknown>([

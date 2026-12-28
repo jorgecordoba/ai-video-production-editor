@@ -15,10 +15,14 @@ of `--root` (your home folder without any), and nothing in the page can change t
 - `operations.ts`: which operations there are, and the service each one is.
 - `roots.ts`: the approved folders, and what the folder picker shows.
 - `pages.ts`: the open pages, their events and the questions to the user.
+- `keys.ts`: the API keys, in a file that only the user can read (`provider-keys.json` in `--data`), or given at the start: `STUDIO_FAL_API_KEY`, or `STUDIO_FAL_API_KEY_FILE` for a mounted secret. The names are those of `src/backend/providerKeys.ts`, in capitals and after `STUDIO_`. No operation returns one.
+- `relay.ts`: the requests of the page to the providers and to local AI programs: which may leave, the key, and the files of the project they name. `outside.ts` sends them: never to this computer or its network, and a key never after a redirect. A program of this computer is asked about once per start, unless it is where ComfyUI, Ollama, LM Studio, Draw Things or the asset library usually are. An answer that nobody waits for any more is stopped.
 - `media.ts`: files for the player, by parts.
 - `pdf.ts`: the storyboard PDF, printed by a browser of this computer.
 
-Tests: `studioServer.test.ts` (the contract over HTTP, and what is refused) and `npm run test:e2e:browser`.
+Tests: `studioServer.test.ts` (the contract over HTTP, and what is refused), `relay.test.ts`, `providers.test.ts` (each provider, from its service to what would be sent) and `npm run test:e2e:browser`.
 
-It is not finished: API keys and providers come with #119, local agents with #120. Until then the page cannot reach any
-provider from the browser (its `connect-src` is this server only).
+The page itself reaches no other address (its `connect-src` is this server only): its `fetch` goes through
+`src/backend/providerTransport.ts`.
+
+It is not finished: local agents come with #120.

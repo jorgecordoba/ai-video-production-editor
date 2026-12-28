@@ -1,7 +1,6 @@
 import { httpError } from './providerTasks.ts';
 import { paidTaskEnder, submitPaid } from './paidSubmit.ts';
 import { isProviderAddress, providerJobUrl } from '../utils/providerJobUrl.ts';
-import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { assertNotRemoved } from '../utils/removedModels.ts';
@@ -275,7 +274,7 @@ const runFalQueueInner = async (
         return { taskId: id, isCollectable: falTaskKind(model) !== 'audio', statusUrl: providerJobUrl(answer.status_url, FAL_HOSTS, `${jobUrl}/status`), responseUrl: providerJobUrl(answer.response_url, FAL_HOSTS, jobUrl) };
     };
     const start = await submitPaid<FalQueueStatus>(falTaskAbout(model, input), async () => {
-        const response = await providerFetch(url, {
+        const response = await fetch(url, {
             method: 'POST',
             headers: {
                 'Authorization': `Key ${token}`,
@@ -322,7 +321,7 @@ const runFalQueueInner = async (
 
         let statusBody: FalQueueStatus;
         try {
-            const statusResponse = await providerFetch(statusUrl, { headers: { 'Authorization': `Key ${token}` } });
+            const statusResponse = await fetch(statusUrl, { headers: { 'Authorization': `Key ${token}` } });
             if (!statusResponse.ok) {
                 const errorText = await statusResponse.text().catch(() => '');
                 throw new Error(`FAL Queue status error (${statusResponse.status}): ${errorText || statusResponse.statusText}`);
@@ -352,7 +351,7 @@ const runFalQueueInner = async (
     const resultUrl = responseUrl;
     // The job is done and paid: a result that cannot be read now is asked again, and else kept by id.
     const fetchResult = async () => {
-        const resultResponse = await providerFetch(resultUrl, {
+        const resultResponse = await fetch(resultUrl, {
             headers: {
                 'Authorization': `Key ${token}`,
             },
@@ -398,7 +397,7 @@ export const runFalQueue = async (
             cancelled = true;
             const token = getFalKeyOptional();
             if (cancelUrl && token) {
-                providerFetch(cancelUrl, { method: 'PUT', headers: { Authorization: `Key ${token}` } }).catch(() => undefined);
+                fetch(cancelUrl, { method: 'PUT', headers: { Authorization: `Key ${token}` } }).catch(() => undefined);
             }
         },
     });
@@ -435,7 +434,7 @@ export const runFalQueue = async (
 const falQueueGet = async (url: string) => {
     const token = getFalKeyOptional();
     if (!token) throw new Error('FAL API key is missing. Add it in Settings.');
-    const response = await providerFetch(url, { headers: { Authorization: `Key ${token}` } });
+    const response = await fetch(url, { headers: { Authorization: `Key ${token}` } });
     if (!response.ok) {
         const errorText = await response.text().catch(() => '');
         throw new Error(`FAL Queue error (${response.status}): ${errorText || response.statusText}`);

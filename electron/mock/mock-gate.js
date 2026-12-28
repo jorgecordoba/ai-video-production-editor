@@ -5,9 +5,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { ARGUMENT, MOCK_HOST, MOCK_KEY, liveRoutes, mayLeave, namesModelInside, readCeiling, saferOf } = require('./provider-mode');
+const { PRICE_PAGES } = require('../price-pages');
 const { makeMedia, readId } = require('./mock-media');
 const { answerFor } = require('./mock-providers');
 
+const pricePages = new Set(Object.values(PRICE_PAGES));
 const FILE = 'provider-mode.json';
 const HEADERS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*', 'cache-control': 'no-store' };
 /** Enough for the takes of a few shots; the rest is made again. */
@@ -99,7 +101,7 @@ const createResponder = ({ rules, ffmpeg, goOut, log = () => undefined }) => {
       const answer = await answerFor({ url, method, body: request.body ? await request.text() : '' }, { media });
       if (answer?.lost) return Response.error();
       if (answer) return new Response(answer.status === 204 ? null : answer.body, { status: answer.status, headers: { ...HEADERS, 'content-type': answer.type, ...answer.headers } });
-      log(`${method} ${hostname}${pathname}`);
+      if (!pricePages.has(url)) log(`${method} ${hostname}${pathname}`); // read on every start: without them the prices written in the app count
       return problem(501, `Mock mode does not know this request to ${hostname}. Nothing was sent.`);
     } catch (error) {
       return problem(500, `Mock mode could not answer: ${error.message}`);
@@ -138,6 +140,8 @@ const createProviderMode = ({ env = process.env, folder, ffmpeg, warn = console.
         return response;
       };
     },
+    /** For what main sends for a page: `goOut` is used only for what may leave. */
+    through: (goOut) => (isLive ? goOut : createResponder({ rules, ffmpeg, log, goOut })),
     /** For what does not pass through Chromium or fetch. */
     staysHere: (address) => isLive || isHere(address),
     /** Programs that reach their own services on the user's account. */

@@ -165,8 +165,9 @@ export const startBrowserApp = async ({ home, localStorage = {}, env = {}, fakes
         await picker.getByTestId('backend-question.accept').click();
         await picker.waitFor({ state: 'detached' });
       },
-      close: async () => {
-        const tried = await stop();
+      /** `looksFor`: what this test makes the app look for on this computer; it was refused too. */
+      close: async ({ looksFor = [] } = {}) => {
+        const tried = (await stop()).filter((line) => !looksFor.includes(line));
         if (tried.length) throw new Error(`The app tried to leave this computer:\n${tried.join('\n')}`);
       },
     };

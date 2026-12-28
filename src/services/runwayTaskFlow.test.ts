@@ -209,17 +209,6 @@ test('an invalid request is refused before any request', async () => {
   assert.equal(runway.calls.length, 0);
 });
 
-test('the browser build goes through /api/runway/proxy with the same body', async () => {
-  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 Chrome/140' }, configurable: true });
-  const runway = fakeRunway({ states: [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/x.mp4'] }] });
-  mock.method(globalThis, 'fetch', runway.fetchMock);
-  await drive(generateVideoWithRunway(SEEDANCE));
-  const [submit] = runway.calls;
-  assert.equal(submit.url, '/api/runway/proxy');
-  assert.equal(submit.headers['X-Runway-API-Key'], 'test-key-not-real');
-  assert.deepEqual(submit.body, { path: '/image_to_video', method: 'POST', body: buildRunwayVideoRequestFromInput(SEEDANCE).body });
-});
-
 test('losing contact with Runway while polling does not abandon a running task', async () => {
   const runway = fakeRunway({ states: [
     { status: 'RUNNING' },

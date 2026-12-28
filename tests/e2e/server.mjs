@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -141,17 +142,106 @@ const checks = {
     } finally { await studio.close(); }
   },
 
-  'a provider says that it is not in the browser version, and nothing is left waiting (#116)': async () => {
-    const studio = await startBrowserApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'fake-key' } });
+  'keys stay in the server: those of the browser are moved there, and Settings never shows one (#119)': async () => {
+    const studio = await startBrowserApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'fake-google-key' } });
     try {
       const { page } = studio;
-      await openProject(studio, makeProject('pending', join(work, 'provider')));
-      await goToWorkspace(page, 'image_gen');
-      await page.locator('textarea').first().fill('A red boat');
-      await page.getByRole('button', { name: /^Create Image/ }).first().click();
-      await page.getByText(/does not work in the browser version yet/).first().waitFor({ timeout: 10_000 });
-      assert.equal(await page.getByText('running', { exact: true }).count(), 0);
+      const kept = () => JSON.parse(readFileSync(join(studio.home, 'server-data/provider-keys.json'), 'utf8'));
+      const inBrowser = () => page.evaluate(() => JSON.stringify({ ...localStorage }));
+      assert.deepEqual(kept(), { gemini: 'fake-google-key' });
+      assert.doesNotMatch(await inBrowser(), /fake-/);
+      await openProject(studio, makeProject('pending', join(work, 'keys')));
+      await page.keyboard.press('Control+,');
+      const settings = page.locator('.settings');
+      if (!await settings.count()) await page.getByRole('button', { name: /Settings/ }).first().click();
+      const field = (name) => page.getByLabel(`${name} API key`);
+      await field('fal.ai').fill('fake-fal-key');
+      assert.doesNotMatch(await field('Google Gemini').inputValue(), /fake/);
+      await page.screenshot({ path: join(ROOT, 'test-results/server-keys.png') });
+      await page.locator('.settings button.app-primary, button.app-button.app-primary').filter({ hasText: /Save/ }).first().click();
+      await until('the key is kept', () => kept().fal === 'fake-fal-key');
+      assert.equal(kept().gemini, 'fake-google-key', 'one that was not touched stays');
+      assert.doesNotMatch(await inBrowser(), /fake-/);
+      assert.deepEqual(studio.errors, []);
     } finally { await studio.close(); }
+  },
+
+  'an image and a video are made through the server, and saved in the project (#119)': async () => {
+    const folder = makeProject('legacy', join(work, 'made'));
+    const studio = await startBrowserApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'wan-v27-t2v-fal' } }) } });
+    try {
+      const { page } = studio;
+      await openProject(studio, folder);
+      const before = readdirSync(join(folder, 'media'), { recursive: true }).length;
+      await goToWorkspace(page, 'image_gen');
+      await page.locator('[data-automation-id="image-gen.prompt"]').fill('A lamp by a window');
+      await page.locator('[data-automation-id="image-gen.generate"]').click();
+      await page.locator('[data-automation-id="image-gen.status"]').getByText('added to your project').waitFor();
+      await goToWorkspace(page, 'video_gen');
+      await page.getByPlaceholder('Describe the action, subject, mood').fill('A lamp flickers');
+      await page.getByTestId('video-gen.action-panel').getByRole('button', { name: 'Generate Video' }).click();
+      const take = page.locator('video[src]').first();
+      await take.waitFor();
+      await until('the take plays', () => take.evaluate((element) => element.readyState >= 1 && element.videoWidth > 0));
+      await save(page, folder);
+      await page.screenshot({ path: join(ROOT, 'test-results/server-made.png') });
+      assert.ok(readdirSync(join(folder, 'media'), { recursive: true }).length >= before + 2);
+      assert.deepEqual(studio.errors, []);
+    } finally { await studio.close(); }
+  },
+
+  'the first key goes from the welcome window to the server, and a voice comes back whole (#119)': async () => {
+    const studio = await startBrowserApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, studio_onboarding_completed_v1: 'false', comfyui_config_v1: JSON.stringify({ baseUrl: 'http://127.0.0.1:9' }) } });
+    try {
+      const { page } = studio;
+      await openProject(studio, makeProject('pending', join(work, 'welcome')));
+      const next = page.getByRole('button', { name: 'Next →' });
+      await next.click();
+      await next.click();
+      const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+      await page.getByText('Connect to the program at "127.0.0.1:9" on this computer?').waitFor(); // the step looks for local programs
+      await cancel.click();
+      const field = page.getByLabel(/^fal.* API key$/i);
+      await field.fill('fal-key-of-the-welcome');
+      await page.locator('.settings-provider').filter({ has: field }).getByText('saved', { exact: true }).waitFor();
+      const kept = await page.evaluate(async () => {
+        const voice = await fetch('https://api.elevenlabs.io/v1/text-to-speech/a-voice', { method: 'POST', headers: { 'xi-api-key': 'mock-key', 'Content-Type': 'application/json' }, body: '{"text":"Hello"}' });
+        const sound = await new AudioContext().decodeAudioData(await voice.arrayBuffer());
+        return { stored: JSON.stringify({ ...localStorage }), shown: localStorage.getItem('fal_api_key'), seconds: sound.duration };
+      });
+      assert.ok(!kept.stored.includes('fal-key-of-the-welcome'));
+      assert.equal(kept.shown, 'studio-server:keeps-this-key');
+      assert.ok(kept.seconds > 0.2, String(kept.seconds));
+      assert.deepEqual(studio.errors.filter((error) => !/You have not allowed the app to connect to the program/.test(error)), []);
+    } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234'] }); }
+  },
+
+  'programs of local AI are reached through the server (#119)': async () => {
+    const seen = [];
+    const program = createServer((request, answer) => {
+      let size = 0;
+      request.on('data', (part) => { size += part.length; });
+      request.on('end', () => { seen.push(`${request.method} ${request.url}`); answer.setHeader('content-type', 'application/json'); answer.end(JSON.stringify({ size, models: [] })); });
+    });
+    await new Promise((done) => { program.listen(0, '127.0.0.1', done); });
+    const { port } = program.address();
+    const studio = await startBrowserApp({ env: { E2E_PORTS: String(port) }, localStorage: AUTOSAVE_OFF });
+    try {
+      const at = `http://127.0.0.1:${port}`;
+      const sending = studio.page.evaluate(async (address) => {
+        const form = new FormData();
+        form.set('image', new Blob([new Uint8Array(6 * 1024 * 1024)]), 'a.png'); // more than the 4.4 MB of the old proxies
+        return [await (await fetch(`${address}/upload/image`, { method: 'POST', body: form })).json(), await (await fetch(`${address}/system_stats`)).json()];
+      }, at);
+      // Not at the usual address of one: the user is asked, once.
+      await studio.page.getByText(`Connect to the program at "127.0.0.1:${port}" on this computer?`).waitFor();
+      assert.deepEqual(seen, []);
+      await studio.page.getByRole('button', { name: 'Connect', exact: true }).click();
+      const given = await sending;
+      assert.ok(given[0].size > 6 * 1024 * 1024);
+      assert.deepEqual(seen, ['POST /upload/image', 'GET /system_stats']);
+      assert.deepEqual(studio.errors, []);
+    } finally { await studio.close(); program.close(); }
   },
 
   'two tabs, a second use of the address, and a server started again': async () => {
@@ -207,7 +297,8 @@ const checks = {
 
 let failed = 0;
 try {
-  const entries = Object.entries(checks);
+  // E2E_ONLY: part of a name, to run some.
+  const entries = Object.entries(checks).filter(([name]) => name.includes(process.env.E2E_ONLY ?? ''));
   // Two at a time: each has its own server, browser and folders.
   await Promise.all([0, 1].map(async (half) => {
     for (const [index, [name, check]] of entries.entries()) if (index % 2 === half) {

@@ -15,9 +15,10 @@ const GROUPS = {
   studioConnect: ['status', 'connect', 'disconnect', 'regenerateToken', 'activity'],
   folders: ['browse', 'create'],
   consent: ['answer'],
+  providers: ['status', 'setKey', 'deleteKey'],
 };
 export const HTTP_OPERATIONS = Object.entries(GROUPS).flatMap(([group, names]) => names.map((name) => `${group}.${name}`));
 
 export const HTTP_EVENTS = [
-  'consent.onQuestion', 'project.onExportProgress', 'localAi.onStreamEvent', 'localModels.onProgress', 'localAgents.onEvent', 'localAgents.onWriteActivity', 'studioTools.onCall', 'studioConnect.onActivity',
+  'consent.onQuestion', 'providers.onKeys', 'project.onExportProgress', 'localAi.onStreamEvent', 'localModels.onProgress', 'localAgents.onEvent', 'localAgents.onWriteActivity', 'studioTools.onCall', 'studioConnect.onActivity',
 ];

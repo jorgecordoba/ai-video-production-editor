@@ -1,4 +1,3 @@
-import { providerFetch } from './providerFetch.ts';
 
 export type MoodboardResearchImage = {
   url: string;
@@ -98,7 +97,7 @@ export const resolveImageFromWebUrl = async (inputUrl: string): Promise<Moodboar
     };
   }
 
-  const response = await providerFetch(url, {
+  const response = await fetch(url, {
     headers: { Accept: 'text/html,application/xhtml+xml' },
   });
   if (!response.ok) {
@@ -172,7 +171,7 @@ export const extractFramesFromVideoUrl = async (
   }
 
   const count = clamp(Math.floor(frameCount || 3), 1, 6);
-  const response = await providerFetch(url);
+  const response = await fetch(url);
   if (!response.ok) {
     throw new Error(`Could not fetch video (${response.status}): ${url}`);
   }

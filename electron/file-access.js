@@ -17,9 +17,9 @@ const realPathOf = (path, fs = nodeFs) => fs.promises.realpath(path).catch((erro
 });
 
 const LOCAL_HOSTS = new Set(['', 'localhost']);
-const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || host === '[::1]' || host === '0.0.0.0';
+const isLoopback = (host) => host === 'localhost' || host.endsWith('.localhost') || /^127\./.test(host) || ['[::1]', '[::]', '0.0.0.0'].includes(host);
 const isPrivateHost = (host) => /^(10|0|22[4-9]|2[345]\d)\.|^192\.168\.|^198\.1[89]\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\.|^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)
-  || (host.startsWith('[') && !/^\[2[0-9a-f]{3}:/.test(host)) || (!host.startsWith('[') && !host.includes('.')) || /\.(local|localdomain|internal|intranet|private|lan|home|corp|arpa)$/.test(host);
+  || (host.startsWith('[') && !/^\[[23][0-9a-f]{3}:/.test(host)) || (!host.startsWith('[') && !host.includes('.')) || /\.(local|localdomain|internal|intranet|private|lan|home|corp|arpa)$/.test(host);
 
 /** The computer of a network path (\\server\share, //server/share, \\?\UNC\server\share), or ''. */
 const hostOfPath = (value) => {
@@ -92,7 +92,7 @@ const NOT_A_COMPUTER = /^[.;]/; // a device (\\.\pipe) or a redirector that hide
 
 const PRIVATE_FOLDERS = /\/(\.(ssh|aws|gnupg|kube|docker|azure|config|claude|codex|gemini|antigravity|mozilla|thunderbird|password-store|ai-video-production-editor|local|gcloud|cargo|m2|gradle|nuget|npm|cursor|vscode|terraform\.d|huggingface|kaggle|composer)|library\/(preferences|cookies|safari|accounts|mail|messages|containers|group containers)|keychains|keyrings|appdata|application data|local settings|application support|launchagents|launchdaemons|(windows)?powershell)\//i;
 const SYSTEM_FOLDERS = /^\/(private\/)?(proc|sys|dev|etc)\//;
-const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json|allowed-programs\.json|output-folders\.json)$/i;
+const PRIVATE_NAMES = /^\.|\.(pem|key|ppk|p12|pfx|kdbx|keystore|jks|gpg|asc|env|sqlite3?|db|ldb|log|rdp|ovpn|pst|ost|binarycookies)$|^(login data|cookies|web data)(-journal|-wal|-shm)?$|^(ntuser\.dat.*|studio-connect\.json|known-computers\.json|allowed-programs\.json|output-folders\.json|provider-keys\.json.*)$/i;
 // CODEX~1, VAULT~1.KDB: another name of the same folder or file. Not media (take~1.mp4), which is requested on every seek.
 const SHORT_NAME = /\/[^/.]{1,6}~\d{1,6}(\.(?!(mp4|mov|m4v|mkv|avi|mxf|mts|mp3|wav|m4a|aac|ogg|aif|png|jpg|gif|bmp|tif|exr|hdr)$)[^/.]{0,3})?(\/|$)/;
 /** Letters some disks take for another one (ſ for s). */
@@ -299,4 +299,4 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   };
 };
 
-module.exports = { createFileAccess, fold, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl };
+module.exports = { createFileAccess, fold, realPathOf, decode, parseFileUrl, filePathOfUrl, hostOfPath, isLocalWebUrl, isLoopback, hostNameOf };

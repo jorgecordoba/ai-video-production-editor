@@ -1,8 +1,10 @@
 
 import { STARTUP_PAGES } from '../config/workspaceNav';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import OutputFoldersSettings from './OutputFoldersSettings';
 import ProviderModeSettings from './ProviderModeSettings';
+import { saveKey } from '../backend/pageKeys.ts';
+import { KEPT_KEY } from '../backend/providerKeys.ts';
 import { storedKey } from '../utils/providerMode';
 import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
@@ -106,16 +108,19 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [dropboxConnected, setDropboxConnected] = useState(false);
     const [googleDriveConnected, setGoogleDriveConnected] = useState(false);
 
+    /** The keys as they were when this opened or saved them. */
+    const shown = useRef<Record<string, string>>({});
     useEffect(() => {
-        const storedGoogle = storedKey('gemini_api_key');
-        const storedReplicate = storedKey('replicate_api_key');
-        const storedXai = storedKey('xai_api_key');
-        const storedElevenLabs = storedKey('elevenlabs_api_key');
-        const storedFal = storedKey('fal_api_key');
-        const storedLtx = storedKey('ltx_api_key');
-        const storedRunway = storedKey('runway_api_key');
-        const storedBraveSearch = storedKey('brave_search_api_key');
-        const storedUnsplash = storedKey(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
+        const shownKey = (name: string) => (shown.current[name] = storedKey(name) ?? '');
+        const storedGoogle = shownKey('gemini_api_key');
+        const storedReplicate = shownKey('replicate_api_key');
+        const storedXai = shownKey('xai_api_key');
+        const storedElevenLabs = shownKey('elevenlabs_api_key');
+        const storedFal = shownKey('fal_api_key');
+        const storedLtx = shownKey('ltx_api_key');
+        const storedRunway = shownKey('runway_api_key');
+        const storedBraveSearch = shownKey('brave_search_api_key');
+        const storedUnsplash = shownKey(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
         const storedDropboxClient = getCloudClientId('dropbox');
         const storedGoogleDriveClient = getCloudClientId('google-drive');
 
@@ -156,24 +161,24 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
             setUnsplashKey(storedUnsplash);
             setUnsplashSaved(true);
         }
-        const storedHiggsfield = storedKey(HIGGSFIELD_API_KEY_STORAGE_KEY);
+        const storedHiggsfield = shownKey(HIGGSFIELD_API_KEY_STORAGE_KEY);
         if (storedHiggsfield) {
             setHiggsfieldKey(storedHiggsfield);
             setHiggsfieldSaved(true);
         }
-        const storedByteplus = storedKey(BYTEPLUS_API_KEY_STORAGE_KEY);
+        const storedByteplus = shownKey(BYTEPLUS_API_KEY_STORAGE_KEY);
         if (storedByteplus) {
             setByteplusKey(storedByteplus);
             setByteplusSaved(true);
         }
-        const storedMachgen = storedKey(MACHGEN_API_KEY_STORAGE_KEY);
+        const storedMachgen = shownKey(MACHGEN_API_KEY_STORAGE_KEY);
         if (storedMachgen) {
             setMachgenKey(storedMachgen);
             setMachgenSaved(true);
         }
-        const storedSandai = storedKey(SANDAI_API_KEY_STORAGE_KEY);
+        const storedSandai = shownKey(SANDAI_API_KEY_STORAGE_KEY);
         if (storedSandai) { setSandaiKey(storedSandai); setSandaiSaved(true); }
-        const storedWavespeed = storedKey(WAVESPEED_API_KEY_STORAGE_KEY);
+        const storedWavespeed = shownKey(WAVESPEED_API_KEY_STORAGE_KEY);
         if (storedWavespeed) { setWavespeedKey(storedWavespeed); setWavespeedSaved(true); }
         if (storedDropboxClient) {
             setDropboxClientId(storedDropboxClient);
@@ -256,108 +261,40 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         }
     };
 
-    const handleSaveKey = () => {
+    const handleSaveKey = async () => {
         setError('');
         setCloudError('');
 
-        const hasCloudConfig = dropboxClientId.trim() || googleDriveClientId.trim();
-        if (!googleKey.trim() && !replicateKey.trim() && !xaiKey.trim() && !elevenLabsKey.trim() && !falKey.trim() && !ltxKey.trim() && !runwayKey.trim() && !braveSearchKey.trim() && !unsplashKey.trim() && !hasCloudConfig) {
-            setError("Please enter at least one API Key to continue.");
+        try {
+            // Only what was changed here: another tab may have saved a key since. An emptied field removes its key.
+            for (const [storageKey, value, setSaved] of [
+                ['gemini_api_key', googleKey, setGoogleSaved],
+                ['replicate_api_key', replicateKey, setReplicateSaved],
+                ['xai_api_key', xaiKey, setXaiSaved],
+                ['elevenlabs_api_key', elevenLabsKey, setElevenLabsSaved],
+                ['fal_api_key', falKey, setFalSaved],
+                ['ltx_api_key', ltxKey, setLtxSaved],
+                ['runway_api_key', runwayKey, setRunwaySaved],
+                ['brave_search_api_key', braveSearchKey, setBraveSearchSaved],
+                [HIGGSFIELD_API_KEY_STORAGE_KEY, higgsfieldKey, setHiggsfieldSaved],
+                [BYTEPLUS_API_KEY_STORAGE_KEY, byteplusKey, setByteplusSaved],
+                [MACHGEN_API_KEY_STORAGE_KEY, machgenKey, setMachgenSaved],
+                [SANDAI_API_KEY_STORAGE_KEY, sandaiKey, setSandaiSaved],
+                [WAVESPEED_API_KEY_STORAGE_KEY, wavespeedKey, setWavespeedSaved],
+                [UNSPLASH_ACCESS_KEY_STORAGE_KEY, unsplashKey, setUnsplashSaved],
+            ] as const) {
+                if (value.trim() === (shown.current[storageKey] ?? '')) continue;
+                try { await saveKey(storageKey, value); } catch (reason) { throw new Error(`${storageKey.replace(/_(api|access)_key$/, '').replace('_', ' ')}: ${reason instanceof Error ? reason.message : String(reason)}`); }
+                shown.current[storageKey] = value.trim();
+                setSaved(Boolean(value.trim()));
+            }
+        } catch (reason) {
+            setError(reason instanceof Error ? reason.message : String(reason));
             return;
         }
-
-        if (googleKey.trim()) {
-            localStorage.setItem('gemini_api_key', googleKey.trim());
-        } else {
-            // Allow clearing if intended, but warn if main app features depend on it?
-            // For now, assume if they empty it, they want to clear it.
-            localStorage.removeItem('gemini_api_key');
-        }
-
-        if (replicateKey.trim()) {
-            localStorage.setItem('replicate_api_key', replicateKey.trim());
-        } else {
-            localStorage.removeItem('replicate_api_key');
-        }
-
-        if (xaiKey.trim()) {
-            localStorage.setItem('xai_api_key', xaiKey.trim());
-        } else {
-            localStorage.removeItem('xai_api_key');
-        }
-
         setGoogleModelProvider(googleProvider);
-
-        if (elevenLabsKey.trim()) {
-            localStorage.setItem('elevenlabs_api_key', elevenLabsKey.trim());
-        } else {
-            localStorage.removeItem('elevenlabs_api_key');
-        }
-
-        if (falKey.trim()) {
-            localStorage.setItem('fal_api_key', falKey.trim());
-        } else {
-            localStorage.removeItem('fal_api_key');
-        }
-
-        if (ltxKey.trim()) {
-            localStorage.setItem('ltx_api_key', ltxKey.trim());
-        } else {
-            localStorage.removeItem('ltx_api_key');
-        }
-
-        if (runwayKey.trim()) {
-            localStorage.setItem('runway_api_key', runwayKey.trim());
-        } else {
-            localStorage.removeItem('runway_api_key');
-        }
-
-
-        if (braveSearchKey.trim()) {
-            localStorage.setItem('brave_search_api_key', braveSearchKey.trim());
-            setBraveSearchSaved(true);
-        } else {
-            localStorage.removeItem('brave_search_api_key');
-            setBraveSearchSaved(false);
-        }
-
-        if (higgsfieldKey.trim()) {
-            localStorage.setItem(HIGGSFIELD_API_KEY_STORAGE_KEY, higgsfieldKey.trim());
-            setHiggsfieldSaved(true);
-        } else {
-            localStorage.removeItem(HIGGSFIELD_API_KEY_STORAGE_KEY);
-            setHiggsfieldSaved(false);
-        }
         setVideoProviderPreference(videoProvider);
-
-        if (byteplusKey.trim()) {
-            localStorage.setItem(BYTEPLUS_API_KEY_STORAGE_KEY, byteplusKey.trim());
-            setByteplusSaved(true);
-        } else {
-            localStorage.removeItem(BYTEPLUS_API_KEY_STORAGE_KEY);
-            setByteplusSaved(false);
-        }
         setByteDanceProviderPreference(byteDanceProvider);
-
-        if (machgenKey.trim()) {
-            localStorage.setItem(MACHGEN_API_KEY_STORAGE_KEY, machgenKey.trim());
-            setMachgenSaved(true);
-        } else {
-            localStorage.removeItem(MACHGEN_API_KEY_STORAGE_KEY);
-            setMachgenSaved(false);
-        }
-        for (const [storageKey, value, setSaved] of [[SANDAI_API_KEY_STORAGE_KEY, sandaiKey, setSandaiSaved], [WAVESPEED_API_KEY_STORAGE_KEY, wavespeedKey, setWavespeedSaved]] as const) {
-            if (value.trim()) { localStorage.setItem(storageKey, value.trim()); setSaved(true); }
-            else { localStorage.removeItem(storageKey); setSaved(false); }
-        }
-
-        if (unsplashKey.trim()) {
-            localStorage.setItem(UNSPLASH_ACCESS_KEY_STORAGE_KEY, unsplashKey.trim());
-            setUnsplashSaved(true);
-        } else {
-            localStorage.removeItem(UNSPLASH_ACCESS_KEY_STORAGE_KEY);
-            setUnsplashSaved(false);
-        }
 
         if (dropboxClientId.trim()) {
             setCloudClientId('dropbox', dropboxClientId.trim());
@@ -439,6 +376,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                     <input
                         type="password"
                         value={row.value}
+                        onFocus={(e) => { if (row.value === KEPT_KEY) e.target.select(); }} // the server has it: a new one replaces it whole
                         onChange={(e) => { row.setValue(e.target.value); row.setSaved(false); }}
                         placeholder={row.placeholder}
                         aria-label={`${row.label} API key`}
