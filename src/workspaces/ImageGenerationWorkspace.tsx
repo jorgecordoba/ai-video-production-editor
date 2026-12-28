@@ -4,6 +4,7 @@ import { generateImageWithHiggsfield } from '../services/higgsfieldService';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
 import { registerModelList } from '../services/modelToggles';
+import { fileAddress, mapAddresses, playbackAddress } from '../utils/fileUrl';
 import { removedReason, stillOffered } from '../utils/removedModels';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt, DirectorTreatment, DirectorShot } from '../types';
@@ -1506,7 +1507,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       }
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        setGenerationHistory(parsed.slice(0, 20));
+        setGenerationHistory(mapAddresses(parsed.slice(0, 20), playbackAddress));
       } else {
         setGenerationHistory([]);
       }
@@ -1522,7 +1523,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
       return;
     }
     try {
-      window.localStorage.setItem(historyStorageKey, JSON.stringify(generationHistory));
+      window.localStorage.setItem(historyStorageKey, JSON.stringify(mapAddresses(generationHistory, fileAddress)));
     } catch {
       // Ignore localStorage errors (quota/private mode).
     }

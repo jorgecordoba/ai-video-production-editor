@@ -1,5 +1,6 @@
 import type { FunctionDeclaration } from '@google/genai';
 import { backend } from '../backend/client.ts';
+import { fileAddress, isServedAddress, mapAddresses } from '../utils/fileUrl.ts';
 
 /**
  * Local coding agents (Claude Code, Codex) driven over ACP from the Electron
@@ -43,14 +44,29 @@ const agentsApi = () => backend().localAgents;
 const toolsApi = () => backend().studioTools;
 
 /** The assistant inside the app names a file of this computer: the user is asked, as with other agents (#80). Throws when they say no. */
-export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(args || {}); };
+export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(mapAddresses(args || {}, (text) => fileAddress(text.trim()))); };
+/** The same when any agent names a file by the address the page plays it from, which says nothing to the main process (#111). */
+export const allowServedFiles = async (args: Record<string, unknown> | undefined) => {
+  const files = new Set<string>();
+  const look = (value: unknown) => mapAddresses(value, (text) => {
+    const file = fileAddress(text.trim());
+    if (file !== text.trim()) files.add(file);
+    // The page would still show it, written in another way.
+    else if (isServedAddress(text)) throw new Error('This address of a project file cannot be used. Name the file by its item, or by its path.');
+    // Some tools take JSON as a text.
+    else if (/^\s*[[{]/.test(text) && /api\/v1/i.test(text)) { let inside: unknown; try { inside = JSON.parse(text); } catch { return text; } look(inside); }
+    return text;
+  });
+  look(args);
+  if (files.size) await allowAssistantFiles({ files: [...files] });
+};
 /**
  * What the open project keeps outside its folder, before an agent works in it (#80): a tool can reach such a file
  * without naming it (a screenshot, "all", a shot number). Asked once for all of them.
  */
 const agreedOutside = new Set<string>();
 export const allowOutsideFiles = async (urls: string[]) => {
-  const all = [...new Set(urls)].filter((url) => !agreedOutside.has(url));
+  const all = [...new Set(urls.map(fileAddress))].filter((url) => !agreedOutside.has(url));
   // In parts: the main process refuses a call with too many names (#82).
   for (let at = 0; at < all.length; at += OUTSIDE_PART) await allowOutsidePart(all.slice(at, at + OUTSIDE_PART));
 };

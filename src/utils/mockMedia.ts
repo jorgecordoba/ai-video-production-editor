@@ -2,10 +2,9 @@
 import { useEffect, useState } from 'react';
 import { backend } from '../backend/client.ts';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
-import { projectFileUrl } from './fileUrl.ts';
+import { projectFileUrl, projectRelativePath } from './fileUrl.ts';
 import { hasMockMark, mockNotes, usedMedia } from './mockNotes.ts';
 import { MOCK_HOST } from './providerMode.ts';
-import { projectRelativePath } from './shotTakes.ts';
 
 const inMemory = (url: string) => /^(blob|data):/i.test(url);
 

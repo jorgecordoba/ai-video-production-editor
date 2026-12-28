@@ -21,6 +21,8 @@ type Answer = { ok: boolean; error?: string };
 
 export type ProjectAssetFile = { relativePath: string; data: ArrayBuffer | Uint8Array | string; encoding?: 'utf8' };
 export type LoadedProjectFile = {
+  /** Names the project in the addresses of its files, when they are served (`mediaRoot`). */
+  projectId?: string;
   /** As it is on the disk. */
   project: any;
   taskJournals?: Record<string, unknown>;
@@ -131,6 +133,8 @@ export interface StudioConnectBackend {
 
 export interface StudioBackendClient {
   kind: 'electron' | 'http';
+  /** Where the files of the projects are served from, as in "http://127.0.0.1:4310/api/v1/projects". Without it they are played from the disk. Such a backend turns the addresses it is given back with `fileAddress` (#111). */
+  mediaRoot?: string;
   project?: ProjectBackend;
   providerMode?: ProviderModeBackend;
   prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };

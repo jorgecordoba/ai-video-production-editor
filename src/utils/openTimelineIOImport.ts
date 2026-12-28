@@ -1,5 +1,5 @@
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
-import { asFileUrl, sameFileUrl } from './fileUrl.ts';
+import { asFileUrl, fileAddress, isServedAddress, playbackAddress, sameFileUrl } from './fileUrl.ts';
 import { LONGEST, MOST_CLIPS, isPlainFile, label } from './sequence.ts';
 
 type OtioObject = Record<string, unknown>;
@@ -216,7 +216,7 @@ const normalizeDuration = (value: number) =>
   Math.max(MIN_CLIP_DURATION, Number(value.toFixed(6)));
 
 const getMediaInterchangeKey = (item: MediaItem) =>
-  String(item.sourceUrl || item.originUrl || item.url || '').trim();
+  fileAddress(String(item.sourceUrl || item.originUrl || item.url || '').trim());
 
 const getTimelineEnd = (clips: TimelineClip[]) =>
   clips.reduce((max, clip) => Math.max(max, Number(clip.end) || 0), 0);
@@ -351,13 +351,14 @@ export const parseOpenTimelineIOToTimeline = (otioText: string): OpenTimelineIOI
       // Without a range of its own, a clip is its whole media.
       const sourceRange = getObject(child, 'source_range') ?? availableRange;
       const duration = normalizeDuration(length);
-      const written = asFileUrl(getString(mediaReference?.target_url).replace(/^file:\/\/localhost\//i, 'file:///'));
+      const target = getString(mediaReference?.target_url).replace(/^file:\/\/localhost\//i, 'file:///');
+      const written = isServedAddress(target) ? target : asFileUrl(target); // the app never writes its own addresses to a file
       if (!isPlainFile(written)) {
         // A web address would be asked for as soon as the clip is shown.
         warnings.push(`Skipped clip "${label(getString(child.name)) || `Clip ${childIndex + 1}`}": ${written ? 'its media is not a file on a disk' : 'it has no media'}.`);
         return;
       }
-      const targetUrl = sameFileUrl(written);
+      const targetUrl = playbackAddress(sameFileUrl(written));
 
       const mediaReferenceMetadata = getAiMetadata(mediaReference);
       // On a track of sounds only the sound of a video is used: as a video it would be drawn over the film.

@@ -1,4 +1,5 @@
 import type { AngleMetadata } from '../types';
+import { fileAddress } from './fileUrl.ts';
 
 /** Most views sent per character (#66). */
 export const MAX_VIEWS_PER_CHARACTER = 6;
@@ -11,8 +12,9 @@ export const isSendableViewUrl = (url: string): boolean => {
   if (/^data:image\/(png|jpe?g|webp|gif|avif);base64,/i.test(url)) return true;
   if (url.startsWith('blob:')) return true;
   if (/^https:\/\//i.test(url)) return true;
-  if (/^file:\/\/\//i.test(url)) {
-    let path = url.slice('file://'.length);
+  const file = fileAddress(url);
+  if (/^file:\/\/\//i.test(file)) {
+    let path = file.slice('file://'.length);
     try { path = decodeURIComponent(path); } catch { return false; }
     return !path.split(/[\\/]/).includes('..') && !path.includes('\0');
   }

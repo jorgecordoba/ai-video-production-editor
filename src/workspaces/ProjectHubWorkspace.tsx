@@ -2,6 +2,7 @@
 import { LibraryImagePicker } from '../components/LibraryImagePicker';
 import { backend } from '../backend/client.ts';
 import { isOfferableLibraryAudioUrl, isOfferableLibraryUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
+import { fileAddress } from '../utils/fileUrl';
 import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
 import React, { useDeferredValue, useLayoutEffect, useState, useRef, useEffect, useMemo, useCallback } from 'react';
@@ -14186,7 +14187,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         const made = runwayPreset
             ? await generatePresetSample(voice.id)
             : (await speakWithVoice(line, voice, { projectPath, label: `Voice sample: ${name}` })).url;
-        const url = made.startsWith('file:') && !usable(made) ? await audioUrlAsData(made, fetch, VOICE_SOURCE_MAX_BYTES) : made;
+        const url = fileAddress(made).startsWith('file:') && !usable(made) ? await audioUrlAsData(made, fetch, VOICE_SOURCE_MAX_BYTES) : made;
         // Kept for this project's session so a failed add never means paying again.
         stillHere();
         const result = await sample(url, `new ${providerName} text-to-speech line`);
@@ -14277,7 +14278,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         stillHere();
         // A file outside the project or a provider link (it expires) is copied in as data, within Runway's clip size.
         const url = isOfferableLibraryAudioUrl(item.url, 'recent', projectPath) ? item.url
-            : (item.url.startsWith('file:') || isPublicHttpsUrl(item.url)) ? await audioUrlAsData(item.url, fetch, AUDIO_REFERENCE_MAX_BYTES)
+            : (fileAddress(item.url).startsWith('file:') || isPublicHttpsUrl(item.url)) ? await audioUrlAsData(item.url, fetch, AUDIO_REFERENCE_MAX_BYTES)
             : (() => { throw new Error('the spoken line came back at an address that cannot be used.'); })();
         stillHere();
         const words = text.length > 60 ? `${text.slice(0, 57).trimEnd()}…` : text;
@@ -16351,7 +16352,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     const resolveStoryboardExportImage = async (url?: string) => {
         if (!url) return '';
         if (url.startsWith('data:')) return url;
-        if (!url.startsWith('blob:')) return url;
+        if (!url.startsWith('blob:')) return fileAddress(url); // the backend makes the PDF, and reads the file itself
 
         try {
             const response = await fetch(url);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, discardShotTake, projectRelativePath, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, selectTake, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
+import { projectRelativePath } from './fileUrl.ts';
+import { aspectMismatchWarning, aspectRatioValue, attachLibraryTake, classifyTakeFailure, discardShotTake, takeFileNumber, describeSkippedTakes, describeTakeUrl, libraryVideoDurability, linkDraftsToSavedTakes, pickSavedTakePath, removeShotTakes, resolveDraftTakeUrls, selectTake, restorePendingTakes, shownTakeIndex, stepTake, withVideoVersion, withVideoVersions } from './shotTakes.ts';
 
 test('withVideoVersion appends, de-duplicates and selects', () => {
   const empty = withVideoVersion({}, 'a.mp4');
@@ -209,7 +210,7 @@ test('projectRelativePath: the drive letter case does not count (review 5, R5-4)
 });
 
 test('a Windows project folder typed in another letter case is the same folder (review 6, L4)', async () => {
-  const { projectRelativePath: rel } = await import('./shotTakes.ts');
+  const { projectRelativePath: rel } = await import('./fileUrl.ts');
   assert.equal(rel('file:///C:/users/me/film/media/a.mp4', 'file:///C:/Users/Me/Film'), 'media/a.mp4');
   assert.equal(rel('file://server/Share/Film/x.png', 'file://SERVER/share/film'), 'x.png');
   assert.equal(rel('file:///Users/me/film/a.mp4', 'file:///Users/Me/Film'), null, 'POSIX paths keep their case');

@@ -8,7 +8,7 @@ import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
-import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
+import { asFileUrl, fileAddress, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   AngleMetadata,
@@ -38,7 +38,7 @@ import { readScriptRevisions } from '../utils/scriptRevisions.ts';
 import { readArchiveOrigin } from '../utils/shotEditing.ts';
 import { type NamingTokens, renderNamingTemplate } from '../utils/naming.ts';
 import { isProjectRelativePath, takeRecordsForSave, takeRecordsFromSave } from '../utils/filmingReview.ts';
-import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, projectRelativePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
+import { classifyTakeFailure, describeTakeUrl, fileUrlVolumeRoot, linkDraftsToSavedTakes, pickSavedTakePath, resolveDraftTakeUrls, restorePendingTakes, takeFileNumber, imageFileNumber, type PendingTake, type SkippedTake, type TakeFailureDecision } from '../utils/shotTakes.ts';
 import { joinProjectFolder, newProjectFile, newProjectFolderProblem, projectFolderName } from '../utils/projectGate.ts';
 
 type ProjectSnapshot = {
@@ -408,12 +408,13 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, im
 const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadLimits = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
+  if (isServedAddress(url)) throw new Error('This is an address of a project that is not open here now.'); // never a download (#111)
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
   // A file of a project (Save as copies them, the Library imports them): the main process refuses
   // links that leave its folder (#78).
   const folder = [...projectFolders].filter((candidate) => projectRelativePath(url, candidate)).sort((a, b) => b.length - a.length)[0];
   // One the user has accepted by its address is read like any other file.
-  if (folder && !acceptedFiles.has(source) && api.readProjectFile) {
+  if (folder && !acceptedFiles.has(fileAddress(source)) && api.readProjectFile) {
     const data = await api.readProjectFile({ folderPath: fileUrlToPath(folder), relativePath: projectRelativePath(url, folder)! });
     if (!data) throw new Error('The file is missing from the project folder.');
     const extension = fileUrlExtension(url);
@@ -752,7 +753,7 @@ export const writeRunwayTaskJournal = async (folderPath: string, journal: Runway
   const api = ensureProjectApi();
   if (!api.writeProjectFile) return;
   const resolved = resolveProjectFolderPath(folderPath);
-  await api.writeProjectFile({ folderPath: resolved, relativePath: PENDING_TASK_JOURNAL_FILE, data: JSON.stringify(journal, null, 2), encoding: 'utf8' });
+  await api.writeProjectFile({ folderPath: resolved, relativePath: PENDING_TASK_JOURNAL_FILE, data: JSON.stringify(mapAddresses(journal, fileAddress), null, 2), encoding: 'utf8' });
   if (foldersWithLegacyJournal.has(resolved) && api.deleteProjectFile) {
     await api.deleteProjectFile({ folderPath: resolved, relativePath: LEGACY_RUNWAY_TASK_JOURNAL_FILE });
     foldersWithLegacyJournal.delete(resolved);
@@ -800,7 +801,7 @@ export const writeMediaIntoProject = async ({ folderPath, item, bytes, mime }: C
   await writeProjectBinaryFile(resolvedFolderPath, relativePath, bytes);
   return {
     relativePath,
-    url: toFileUrl(resolvedFolderPath, relativePath),
+    url: playbackAddress(toFileUrl(resolvedFolderPath, relativePath)),
     mime,
   };
 };
@@ -896,6 +897,7 @@ const savedTakeFiles = new Map<string, Map<string, string>>();
  * the project may come from someone else, and the user did not pick them in this session (#77, #78).
  * Only those of the project the user has open (`ask`), not of others read for the Library.
  */
+/* These sets hold the address of the file on the disk, whatever it is played from (#111). */
 let outsideFiles = new Set<string>();
 let openFolderUrl = '';
 /** Files of the open project, when its folder has links that lead outside: each may be one of them (#82). Only an agent's use asks; for a save they are the project's own. */
@@ -916,7 +918,7 @@ const collectOutsideFiles = (value: unknown, folderUrl: string, found: Set<strin
   while (pending.length) {
     const entry = pending.pop();
     if (typeof entry === 'string') {
-      if (!/^(data|blob):/i.test(entry) && !isPublicHttpsUrl(entry) && !projectRelativePath(asFileUrl(entry), folderUrl)) found.add(entry);
+      if (!/^(data|blob):/i.test(entry) && !isPublicHttpsUrl(entry) && !projectRelativePath(asFileUrl(entry), folderUrl)) found.add(fileAddress(entry));
     } else if (entry && typeof entry === 'object') {
       for (const child of Object.values(entry)) pending.push(child);
     }
@@ -929,7 +931,7 @@ const collectOwnFiles = (value: unknown, folderUrl: string, found: Set<string>) 
   while (pending.length) {
     const entry = pending.pop();
     if (typeof entry === 'string') {
-      if (!/^(data|blob):/i.test(entry) && projectRelativePath(asFileUrl(entry), folderUrl)) found.add(entry);
+      if (!/^(data|blob):/i.test(entry) && projectRelativePath(asFileUrl(entry), folderUrl)) found.add(fileAddress(entry));
     } else if (entry && typeof entry === 'object') {
       for (const child of Object.values(entry)) pending.push(child);
     }
@@ -942,7 +944,7 @@ const collectMediaAddresses = (value: unknown, found: Set<string>) => {
   while (pending.length) {
     const [entry, media] = pending.pop()!;
     if (typeof entry === 'string') {
-      if (media) found.add(entry);
+      if (media) found.add(fileAddress(entry));
     } else if (entry && typeof entry === 'object') {
       for (const [key, child] of Object.entries(entry)) {
         // Where an item came from is not a file the save copies.
@@ -967,27 +969,30 @@ export const keepOutsideFiles = (incoming: unknown, current: unknown) => {
 const libraryOutsideFiles = new Set<string>();
 
 /** The user wants these in the project: the next save copies them like any other file. */
-export const copyOutsideFiles = (urls: string[]) => urls.forEach((url) => { outsideFiles.delete(url); acceptedFiles.add(url); });
+export const copyOutsideFiles = (urls: string[]) => urls.map(fileAddress).forEach((url) => { outsideFiles.delete(url); acceptedFiles.add(url); });
 
 /** An address a project keeps outside its folder, which the user has not accepted. */
-export const isLeftOutside = (url: string) => !acceptedFiles.has(url) && (outsideFiles.has(url) || libraryOutsideFiles.has(url));
+export const isLeftOutside = (url: string) => {
+  const file = fileAddress(url);
+  return !acceptedFiles.has(file) && [url, file].some((address) => outsideFiles.has(address) || libraryOutsideFiles.has(address));
+};
 
 /** An agent needs the user's yes for it, if the main process finds that it leads outside. */
-export const mayLeadOutside = (url: string) => isLeftOutside(url) || Boolean(maybeLinkedFiles?.has(url)) || libraryMaybeLinked.has(url);
+export const mayLeadOutside = (url: string) => isLeftOutside(url) || Boolean(maybeLinkedFiles?.has(fileAddress(url))) || libraryMaybeLinked.has(fileAddress(url));
 
 /** Without what the browser ignores, and with its other way to write a dot. */
 const asBrowserReads = (url: string) => url.replace(/[\t\r\n]/g, '').replace(/^[\x00-\x20]+/, '').replace(/%2e/gi, '.');
 
 /** Those of the open project on this computer, however they are written: the set also has all its other texts. `withLibrary`: also those of the other projects in the Library. */
 export const filesLeftOutside = ({ withLibrary = false } = {}) => [
-  ...[...outsideFiles, ...(withLibrary ? libraryOutsideFiles : [])].filter((url) => isLeftOutside(url) && /^(file:|[\\/]|[a-z][:|][\\/])|(^|[\\/])\.\.[\\/]/i.test(asBrowserReads(url))),
+  ...[...outsideFiles, ...(withLibrary ? libraryOutsideFiles : [])].map(fileAddress).filter((url) => isLeftOutside(url) && /^(file:|[\\/]|[a-z][:|][\\/])|(^|[\\/])\.\.[\\/]/i.test(asBrowserReads(url))),
   ...(maybeLinkedFiles || []), ...(withLibrary ? libraryMaybeLinked : []),
 ];
 
 /** Before taking a Library item that a project keeps outside its folder: its name says nothing about which file it is. */
 export const confirmOutsideFile = (url: string) => {
   if (!isLeftOutside(url)) return true;
-  if (!window.confirm?.(`This item is a file outside its project's folder:\n\n${showable(url)}\n\nCopy it into this project? If the project came from someone else, do it only if you know this file.`)) return false;
+  if (!window.confirm?.(`This item is a file outside its project's folder:\n\n${showable(fileAddress(url))}\n\nCopy it into this project? If the project came from someone else, do it only if you know this file.`)) return false;
   copyOutsideFiles([url]);
   return true;
 };
@@ -1004,7 +1009,7 @@ export const forgetOutsideFiles = () => {
 /** Where the last save of a project put what an address shows (a blob: of an import, a link of a provider), or null. */
 export const savedFileUrl = (folderPath: string, url: string): string | null => {
   const folder = resolveProjectFolderPath(folderPath);
-  const path = savedTakeFiles.get(takeRegistryKey(folder))?.get(url);
+  const path = savedTakeFiles.get(takeRegistryKey(folder))?.get(fileAddress(url));
   return path ? toFileUrl(folder, path) : null;
 };
 
@@ -1012,12 +1017,32 @@ const takeRegistryKey = (folder: string) => (/^[A-Za-z]:|^[\\/]{2}[^\\/]/.test(f
 
 const isOnline = () => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine);
 
-export const saveProjectToFolder = async (
-  folderPath: string,
-  snapshot: ProjectSnapshot,
-  nameOverride?: string,
-  options: SaveProjectOptions = {},
-): Promise<{ savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[]; outsideFiles: string[] }> => {
+type SaveResult = { savedAt: string; skippedTakes: SkippedTake[]; pendingTakes: SkippedTake[]; removedTakes: SkippedTake[]; unreadableAssets: UnreadableAsset[]; outsideFiles: string[] };
+
+/**
+ * Saves the project. Its own files stay where they are, whatever they are played from: the save only sees them by their
+ * place on the disk, so it writes the same project.json and copies nothing (#111).
+ */
+export const saveProjectToFolder = async (folderPath: string, snapshot: ProjectSnapshot, nameOverride?: string, options: SaveProjectOptions = {}): Promise<SaveResult> => {
+  if (!isAnyFolderServed()) return saveSnapshot(folderPath, snapshot, nameOverride, options);
+  // The caller finds what a save reports by the address it knows.
+  const known = new Map<string, string>();
+  const { keptFields, ...state } = snapshot;
+  const stored = mapAddresses(state, (text) => {
+    // One that led nowhere when its project was read does not become a file later.
+    const file = outsideFiles.has(text) || libraryOutsideFiles.has(text) ? text : fileAddress(text);
+    if (file !== text) known.set(file, text);
+    return file;
+  });
+  const asKnown = <T,>(value: T) => replaceExactStrings(value, known);
+  const { onTakeFailures } = options;
+  return asKnown(await saveSnapshot(folderPath, { ...stored, keptFields }, nameOverride, {
+    ...options,
+    ...(onTakeFailures ? { onTakeFailures: (failures: SkippedTake[]) => onTakeFailures(asKnown(failures)) } : {}),
+  }));
+};
+
+const saveSnapshot = async (folderPath: string, snapshot: ProjectSnapshot, nameOverride: string | undefined, options: SaveProjectOptions): Promise<SaveResult> => {
   const api = ensureProjectApi();
   const keptOutside = options.keptOutside ?? outsideFiles; // of this project, also if another one is opened meanwhile
   const leftOutside = new Set<string>();
@@ -2035,7 +2060,7 @@ export const saveProjectToFolder = async (
     if (decision === 'cancel') throw new ProjectSaveCancelledError();
     // Read every asset again: a take that failed may load now.
     if (decision === 'retry') slow.clear();
-    if (decision === 'retry') return saveProjectToFolder(folderPath, snapshot, nameOverride, { ...options, keptOutside });
+    if (decision === 'retry') return saveSnapshot(folderPath, snapshot, nameOverride, { ...options, keptOutside });
     if (decision === 'remove') {
       for (const record of recordsWithPendingTakes) {
         // Takes kept outside on purpose did not fail: they stay.
@@ -2129,15 +2154,16 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean };
+  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept, projectId } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean; projectId?: string };
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
     if (!value) return null;
     // A URL here is a file the save could not read (kept to retry), or an older project's URL.
     if (/^https?:|^data:|^file:|^blob:/.test(value)) {
-      addresses.add(value);
-      return value;
+      const address = fileAddress(value);
+      addresses.add(address);
+      return address;
     }
     if (typeof value !== 'string' || !isProjectRelativePath(value)) return null; // leaves the project folder (#20)
     return toFileUrl(resolvedFolderPath, value);
@@ -2416,7 +2442,12 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       maybeLinked?.forEach((url) => libraryMaybeLinked.add(url));
     }
   }
-  return opened;
+  const { mediaRoot } = backend();
+  if (mediaRoot && projectId) serveFolder(projectUrl, mediaRoot, projectId);
+  if (!isAnyFolderServed()) return opened;
+  // The page plays them from the server. What this version does not know stays as it was written.
+  const { keptFields, outsideFiles: asked, ...shown } = opened;
+  return { ...mapAddresses(shown, playbackAddress), keptFields, outsideFiles: asked };
 };
 
 export const openProjectFolder = async (folderPath: string) => {

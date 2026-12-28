@@ -1,5 +1,5 @@
 import { isPublicHttpsUrl } from './audioReferences.ts';
-import { projectFileUrl } from './fileUrl.ts';
+import { fileAddress, projectFileUrl } from './fileUrl.ts';
 import { isProjectRelativePath } from './filmingReview.ts';
 import type { ShotFilmingReference } from './filmingShotReferences.ts';
 
@@ -40,7 +40,7 @@ export const isOfferableLibraryUrl = (url: string, origin: 'current' | 'recent',
   if (/^data:image\/(png|jpe?g|webp|gif|avif)[;,]/i.test(url) || url.startsWith('blob:')) return true;
   if (url.startsWith('data:')) return false; // SVG and anything else
   let parsed: URL;
-  try { parsed = new URL(url); } catch { return false; }
+  try { parsed = new URL(fileAddress(url)); } catch { return false; }
   if (parsed.protocol === 'https:') return origin === 'current';
   if (parsed.protocol !== 'file:' || (parsed.hostname !== '' && parsed.hostname !== 'localhost')) return false;
   let path: string;
@@ -57,6 +57,7 @@ export const isOfferableLibraryUrl = (url: string, origin: 'current' | 'recent',
 
 /** A file of a project opened from a network share (\\\\server\\share\\project): that folder only. */
 const isInSharedProjectFolder = (url: string, projectPath?: string | null): boolean => {
+  url = fileAddress(url);
   if (!projectPath || !/^file:/i.test(url) || /%2f|%5c/i.test(url)) return false;
   try {
     const root = new URL(projectFileUrl(projectPath, ''));
@@ -70,7 +71,7 @@ const isInSharedProjectFolder = (url: string, projectPath?: string | null): bool
  * on a public host. Any other address (http, network paths, a scheme hidden behind a space) is refused.
  */
 export const isSendableReferenceImageUrl = (url: string, projectPath?: string | null): boolean =>
-  typeof url === 'string' && (isPublicHttpsUrl(url) || (/^(data|blob|file):/i.test(url) && isOfferableLibraryUrl(url, 'current', projectPath)) || isInSharedProjectFolder(url, projectPath));
+  typeof url === 'string' && (isPublicHttpsUrl(url) || (/^(data|blob|file):/i.test(fileAddress(url)) && isOfferableLibraryUrl(url, 'current', projectPath)) || isInSharedProjectFolder(url, projectPath));
 
 /**
  * A shot's edited reference list read from a project file (#71). Saving copies every reference into the

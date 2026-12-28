@@ -1,3 +1,4 @@
+import { fileAddress } from './fileUrl.ts';
 /**
  * "Save frame": the pure parts of turning the current frame of a video into a project image
  * (file name, time clamp, data URL decoding, error wording). The DOM capture and the project write
@@ -102,10 +103,10 @@ export const FRAME_LOADING_MESSAGE = 'The video is still loading. Try again when
  * project file must not make the app silently load an arbitrary remote URL.
  */
 export const localOriginalUrl = (url: string, originalUrl?: string | null): string | undefined => {
-  if (!originalUrl || originalUrl === url) return undefined;
+  if (!originalUrl || fileAddress(originalUrl) === fileAddress(url)) return undefined;
   let parsed: URL;
   try {
-    parsed = new URL(originalUrl);
+    parsed = new URL(fileAddress(originalUrl));
   } catch {
     return undefined;
   }

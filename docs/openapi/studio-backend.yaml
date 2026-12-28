@@ -1210,7 +1210,7 @@ components:
       type: object
       required: [project]
       properties:
-        projectId: { type: string, description: 'Names the open project in the addresses of its files. Random, for this session. Only over HTTP' }
+        projectId: { type: string, description: 'Names the open project in the addresses of its files. Random, only letters, digits, "-" and "_"; the same for a folder until the server stops, and never used again. Only over HTTP. The server also reads its own media addresses in what agents and the page send, as the file they stand for, and refuses an id it does not know (#111)' }
         project: { $ref: '#/components/schemas/Project' }
         taskJournals: { type: object, description: Paid work whose result is not collected yet }
         hasLinksOutside: { type: boolean }

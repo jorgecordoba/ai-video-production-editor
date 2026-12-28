@@ -69,7 +69,7 @@ import ApiKeyModal from './components/ApiKeyModal';
 import OnboardingModal from './components/OnboardingModal';
 import FloatingActionButton from './components/FloatingActionButton';
 import AIAssistant from './components/AIAssistant';
-import { allowAssistantFiles, allowOutsideFiles, registerStudioTools } from './services/localAgentsService';
+import { allowAssistantFiles, allowOutsideFiles, allowServedFiles, registerStudioTools } from './services/localAgentsService';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS, type ProjectAgentState } from './services/projectAgentTools';
 import { onStudioConnectActivity } from './services/studioConnectService';
 import LiveConversation from './components/LiveConversation';
@@ -160,7 +160,7 @@ import {
     type OpenTimelineIOImportMode,
 } from './utils/openTimelineIOImport';
 import { subscribeUsage } from './utils/usageTracker';
-import { mediaOfUrl } from './utils/fileUrl';
+import { fileAddress, mediaOfUrl } from './utils/fileUrl';
 import { DEFAULT_TIMELINE_FPS } from './utils/timecode';
 import { priceUsage } from './utils/usagePrice';
 import { FunctionDeclaration, Type } from '@google/genai';
@@ -3824,7 +3824,7 @@ function App() {
 
         // A file made elsewhere can name any file of this computer: a save copies none of them until the user says so (#78).
         keepOutsideFiles(applied.mediaItems, mediaItems);
-        askAboutOutsideFiles(filesLeftOutside().filter((url) => applied.mediaItems.some((item) => item.url === url)));
+        askAboutOutsideFiles(filesLeftOutside().filter((url) => applied.mediaItems.some((item) => fileAddress(item.url) === url)));
         setMediaItems(applied.mediaItems);
         lastHistoryDomainRef.current = 'timeline';
         setTimelineWithHistory((prev) => ({
@@ -4007,11 +4007,9 @@ function App() {
             alert('Save the project locally in the desktop app first to collect footage into the project folder. Importing by reference instead.');
         }
 
+        const file = asset.url && fileAddress(asset.url);
         let importedItem = latestEditStateRef.current.mediaItems.find((item) =>
-            item.type === mappedType && (
-                item.originUrl === asset.url ||
-                item.url === asset.url
-            ),
+            item.type === mappedType && [item.originUrl, item.url].some((url) => url === asset.url || (url && fileAddress(url) === file)),
         );
 
         if (canCollect && projectPath) {
@@ -5746,6 +5744,7 @@ function App() {
         executor.studio_screenshot = async () => ({ ok: true });
         for (const [name, run] of Object.entries(executor)) {
             executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
+                await allowServedFiles(args);
                 // Again after an answer: another project may have been opened while the user decided.
                 for (let asked = ''; ;) {
                     const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(mayLeadOutside) : [];

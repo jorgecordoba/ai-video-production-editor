@@ -40,7 +40,7 @@ const client = new Proxy({} as StudioBackendClient, {
     if (name === 'kind') return 'electron';
     const bridge = typeof window === 'undefined' ? undefined : window.electron;
     const group = bridge && Object.hasOwn(bridge, name) ? Reflect.get(bridge, name) : undefined;
-    return group && adapt(group);
+    return group && typeof group === 'object' ? adapt(group) : group;
   },
 });
 

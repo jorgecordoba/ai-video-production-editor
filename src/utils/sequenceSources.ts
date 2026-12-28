@@ -1,8 +1,7 @@
 /** How the desktop app finds and measures the files of a sequence (#99). */
 import type { SequenceClip, SequenceSources } from './sequence.ts';
 import { backend } from '../backend/client.ts';
-import { filePathToUrl, isPlainDiskPath, projectFileUrl } from './fileUrl.ts';
-import { projectRelativePath } from './shotTakes.ts';
+import { filePathToUrl, isPlainDiskPath, projectFileUrl, projectRelativePath } from './fileUrl.ts';
 
 export const desktopSequenceSources = (projectFolder: string | null | undefined): SequenceSources => {
   const folderUrl = projectFolder ? projectFileUrl(projectFolder, '') : '';

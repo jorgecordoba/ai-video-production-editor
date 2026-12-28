@@ -1,5 +1,6 @@
-import { MediaItem } from '../types';
+import type { MediaItem } from '../types';
 import { backend } from '../backend/client.ts';
+import { fileAddress } from '../utils/fileUrl.ts';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', 'mxf', 'mts', 'm2ts']);
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac']);
@@ -63,9 +64,12 @@ export const prepareDesktopVideoForEditing = async (file: File) => {
 
 /** Local file path for a file:// URL, or null for any other URL. */
 export const fileUrlToLocalPath = (url: string | null | undefined): string | null => {
+    url = url && fileAddress(url);
     if (!url || !/^file:\/\//i.test(url)) return null;
     try {
-        const pathname = decodeURIComponent(new URL(url).pathname);
+        const { host, pathname: encoded } = new URL(url);
+        const pathname = decodeURIComponent(encoded);
+        if (host && host !== 'localhost') return `//${host}${pathname}`; // a network share
         return /^\/[a-zA-Z]:\//.test(pathname) ? pathname.slice(1) : pathname;
     } catch {
         return null;

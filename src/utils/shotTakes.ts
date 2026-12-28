@@ -1,3 +1,4 @@
+import { fileAddress, isServedAddress } from './fileUrl.ts';
 import type { RunwayDraftTake, ShotPrompt } from '../types';
 
 type VideoTakes = Pick<ShotPrompt, 'videoUrl' | 'videoVersions' | 'selectedVideoIndex'>;
@@ -68,7 +69,7 @@ export const stepTake = <T extends VideoTakes>(shot: T, delta: number): T => {
 export type LibraryVideoDurability = 'keep' | 'copy' | 'warn';
 
 export const libraryVideoDurability = (url: string, hasProjectFolder: boolean): LibraryVideoDurability => {
-  const value = url.trim();
+  const value = fileAddress(url.trim());
   if (/^file:/i.test(value) || /^[a-z]:[\\/]/i.test(value) || value.startsWith('/') || value.startsWith('\\\\')) return 'keep';
   if (/^(blob|data|https?):/i.test(value)) return hasProjectFolder ? 'copy' : 'warn';
   // Unknown schemes (e.g. project-relative paths) are left alone.
@@ -126,7 +127,8 @@ export const classifyTakeFailure = (url: string, error: unknown, online = true):
   // The file is there, behind a link that leaves the project (a media folder on another disk): never suggest removing it (#78).
   if (/is a link to a file outside the project folder/.test(error instanceof Error ? error.message : String(error ?? ''))) return 'transient';
   // A blob: URL lives only as long as the page that made it; a local file that can't be read is gone.
-  if (url.startsWith('blob:') || url.startsWith('file:')) return 'permanent';
+  // So does an address of our own server that leads to no open project (#111).
+  if (url.startsWith('blob:') || url.startsWith('file:') || isServedAddress(url)) return 'permanent';
   if (!online) return 'transient';
   const message = error instanceof Error ? error.message : String(error ?? '');
   const status = /Failed to fetch asset: (\d{3})/.exec(message);
@@ -235,35 +237,6 @@ export const linkDraftsToSavedTakes = (drafts: RunwayDraftTake[] | undefined, sa
 /** On load, point each draft at its take's file again so the shot's take and the draft match. */
 export const resolveDraftTakeUrls = (drafts: RunwayDraftTake[] | undefined, resolve: (path: string) => string | null | undefined) =>
   drafts?.map((draft) => (draft.videoPath ? { ...draft, videoUrl: resolve(draft.videoPath) || draft.videoUrl } : draft));
-
-/**
- * The project-relative path of a file URL inside the project folder, or null. `folderUrl` is the
- * project folder as a file URL without a trailing slash (what the save and load code build).
- */
-/** "file:///c:/x" and "file:///C:/x" are the same file on Windows (review 5, R5-4). */
-const withUpperDrive = (url: string) => url.replace(/^file:\/\/\/([a-z])(:|%3A)/i, (_match, drive: string, colon: string) => `file:///${drive.toUpperCase()}${colon}`);
-
-export const projectRelativePath = (url: string, folderUrl: string): string | null => {
-  if (!folderUrl) return null;
-  // A folder at a root ("file:///C:/", "file:///") already ends in a slash. The drive letter's
-  // case does not count: a folder opened as "c:\…" and saved as "C:\…" is the same folder.
-  const folder = withUpperDrive(folderUrl);
-  const prefix = folder.endsWith('/') ? folder : `${folder}/`;
-  url = withUpperDrive(url);
-  if (!url.startsWith('file:')) return null;
-  // Windows paths (a drive or a UNC share) ignore letter case: "C:/Users/Me/Film" and
-  // "C:/users/me/film" are one folder, and its files must not be copied again (review 6, L4).
-  const caseInsensitive = /^file:\/\/\/[A-Z](:|%3A)/i.test(prefix) || /^file:\/\/[^/]/.test(prefix);
-  const head = url.slice(0, prefix.length);
-  if (caseInsensitive ? head.toLowerCase() !== prefix.toLowerCase() : head !== prefix) return null;
-  try {
-    // Per segment: decodeURI would leave %23 (#) and %3F (?) encoded.
-    const relative = url.slice(prefix.length).split(/[?#]/)[0].split('/').map(decodeURIComponent).join('/');
-    return relative && !relative.split(/[\\/]/).includes('..') ? relative : null;
-  } catch {
-    return null;
-  }
-};
 
 /** The K of a storyboard image file named ..._image_vK.ext, or 0. */
 export const imageFileNumber = (path: string) => {
