@@ -219,7 +219,8 @@
 .ups-slider span:first-child { color: var(--ups-dim); }
 .ups-slider span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ups-text); }
 .ups-slider input[type='range'] { width: 100%; accent-color: rgb(var(--ups-accent-rgb)); }
-.ups-summary { padding: 10px 12px; border-top: 1px solid var(--ups-line); display: flex; flex-direction: column; gap: 6px; background: #1a1a1c; }
+/* Below: the room of the floating AI Tools button. */
+.ups-summary { padding: 10px 12px 74px; border-top: 1px solid var(--ups-line); display: flex; flex-direction: column; gap: 6px; background: #1a1a1c; }
 .ups-summary-grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; font-variant-numeric: tabular-nums; }
 .ups-summary-grid dt { color: var(--ups-dim); }
 .ups-summary-grid dd { margin: 0; text-align: right; }

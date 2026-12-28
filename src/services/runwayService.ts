@@ -126,7 +126,7 @@ const readError = async (response: Response) => {
   if (!text) return `${response.status} ${response.statusText}`;
   try {
     const parsed = JSON.parse(text);
-    return parsed?.error || parsed?.message || text;
+    return [parsed?.error, parsed?.error?.message, parsed?.message].find((entry) => entry && typeof entry === 'string') || text;
   } catch {
     return text;
   }

@@ -2869,6 +2869,26 @@ body[data-theme="light"] .fx-tile__thumb {
   background-color: rgb(var(--app-bg-rgb) / 0.3);
 }
 
+.project-hub .bg-gray-900\/40,
+.studio-workspace .bg-gray-900\/40 {
+  background-color: rgb(var(--app-bg-rgb) / 0.4);
+}
+
+.project-hub .bg-gray-950\/50,
+.studio-workspace .bg-gray-950\/50 {
+  background-color: rgb(var(--app-bg-rgb) / 0.5);
+}
+
+.project-hub .bg-gray-950\/70,
+.studio-workspace .bg-gray-950\/70 {
+  background-color: rgb(var(--app-bg-rgb) / 0.7);
+}
+
+.project-hub .bg-gray-950\/80,
+.studio-workspace .bg-gray-950\/80 {
+  background-color: rgb(var(--app-bg-rgb) / 0.8);
+}
+
 .project-hub .bg-gray-900\/50,
 .studio-workspace .bg-gray-900\/50 {
   background-color: rgb(var(--app-bg-rgb) / 0.5);

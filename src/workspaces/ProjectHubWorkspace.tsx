@@ -22822,7 +22822,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                                 <h3 className="text-lg font-bold">Gemini Continuity Review</h3>
                                             </div>
                                             <p className="mt-2 text-sm text-gray-300">
-                                                Uses Gemini Embedding 2 after render to compare each filmed shot against start frames, prior shots, motion refs, concept anchors, moodboard and research context.
+                                                Uses Gemini Embedding 2 after render to compare each filmed shot against start frames, prior shots, motion refs, concept anchors and moodboard.
                                             </p>
                                             {continuityReviewedShots.length > 0 ? (
                                                 <p className="mt-2 text-xs text-cyan-100/80">

@@ -179,6 +179,8 @@ test('HTTP 400 with an error body is reported and nothing is polled', async () =
   mock.method(globalThis, 'fetch', runway.fetchMock);
   await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /^Error: Runway Seedance 2\.5 image-to-video \(720p, 5 s\) was not started\. Runway API error: Invalid ratio for this model\./);
   assert.equal(runway.polls(), 0);
+  mock.method(globalThis, 'fetch', fakeRunway({ submit: json(400, { error: { message: 'Not known here.' } }) }).fetchMock);
+  await assert.rejects(drive(generateVideoWithRunway(SEEDANCE)), /Runway API error: Not known here\./);
 });
 
 test('a task that never finishes times out', async () => {

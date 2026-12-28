@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ProjectSyncConfig } from '../types';
 import { selectProjectFolder } from '../services/projectService';
+import { providerMode } from '../utils/providerMode.ts';
 
 export type CloudSyncStatus = {
     state: string;
@@ -50,10 +51,11 @@ const CloudSyncWorkspace: React.FC<Props> = ({
     };
 
     return (
-        <div className="cloud-sync-page" data-testid="cloud-sync-page">
+        <div className="studio-workspace cloud-sync-page" data-testid="cloud-sync-page">
             <header>
                 <h2 className="text-2xl font-bold text-white">Cloud Sync</h2>
                 <p className="text-gray-400 text-sm mt-1">Keep a copy of this project in your own Dropbox or Google Drive. Connect the account in Settings.</p>
+                {providerMode() === 'mock' && <p className="app-pill app-pill--warning mt-2">Mock mode: nothing is copied to the cloud.</p>}
             </header>
             <section className="script-section space-y-4">
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">

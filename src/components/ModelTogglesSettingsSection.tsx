@@ -71,7 +71,7 @@ const ModelTogglesSettingsSection: React.FC = () => {
             <div className="settings__head">
                 <h3>Models</h3>
                 <p className="pk-hint">
-                    A provider that is off gets no new request at all (images, video, audio, upscaling…), even with an API key; work already sent can still be collected. Google (Gemini) off stops its image and video models only: script and assistant text keep working. A model that is off leaves every model picker, Auto and the Smart router; tools that always use one fixed model (editor AI effects, Burst, node pipelines) follow only the provider switch.
+                    A provider that is off gets no new request at all (images, video, audio, upscaling…), even with an API key; work already sent can still be collected. Google (Gemini) off stops its image and video models only: script and assistant text keep working. A model that is off leaves every model picker, Auto and the Smart router; tools that always use one fixed model (such as Storyboard Burst) follow only the provider switch.
                 </p>
             </div>
             <div className="pk-card">

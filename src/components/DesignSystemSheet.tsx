@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Theme } from '../types';
 
 interface DesignSystemSheetProps {
@@ -9,6 +9,12 @@ interface DesignSystemSheetProps {
 }
 
 const DesignSystemSheet: React.FC<DesignSystemSheetProps> = ({ isOpen, onClose, theme = 'dark', onSelectTheme }) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [isOpen, onClose]);
   if (!isOpen) return null;
 
   const themeOptions: Array<{ id: Theme; label: string }> = [
