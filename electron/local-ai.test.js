@@ -4,6 +4,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const https = require('https');
+const { Readable } = require('stream');
 const Module = require('module');
 const { createFileAccess } = require('./file-access');
 
@@ -63,7 +64,28 @@ test('a redirect to an address that is not one, or a private one, ends the downl
     const run = handlers['localModels:download']({ id: 'm', url: 'https://github.com/x/y/raw/main/a.safetensors', root: home, relativePath: 'a.safetensors' });
     const result = await Promise.race([run, new Promise((resolve) => { setTimeout(resolve, 2000, 'still waiting'); })]);
     assert.equal(result.ok, false, `${location}: ${JSON.stringify(result)}`);
-    assert.ok(!result.alreadyRunning, location);
   }
   assert.equal(uncaught.mock.callCount(), 0);
+});
+
+test('a file asked for twice is downloaded once, and both wait for it (#110)', async (t) => {
+  const { home, handlers } = setup(t);
+  const asked = [];
+  t.mock.method(https, 'get', (_url, _options, done) => { asked.push(done); return { on: () => {}, destroy: () => {} }; });
+  const request = { id: 'twice', url: 'https://github.com/x/y/raw/main/b.safetensors', root: home, relativePath: 'b.safetensors', expectedSize: 3 };
+  const results = [handlers['localModels:download'](request), handlers['localModels:download'](request)];
+  let early = 0;
+  results.forEach((result) => result.then(() => { early += 1; }));
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  assert.deepEqual([asked.length, early], [1, 0]);
+  asked[0](Object.assign(Readable.from([Buffer.from('abc')]), { statusCode: 200, headers: { 'content-length': '3' } }));
+  const file = path.join(home, 'b.safetensors');
+  assert.deepEqual(await Promise.all(results), [{ ok: true, path: file }, { ok: true, path: file }]);
+  assert.equal(fs.readFileSync(file, 'utf8'), 'abc');
+
+  const cancelled = handlers['localModels:download']({ ...request, id: 'stop', relativePath: 'c.safetensors' });
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  await handlers['localModels:cancel']({ id: 'stop' });
+  asked[1](Object.assign(Readable.from([Buffer.from('abc')]), { statusCode: 200, headers: {} }));
+  assert.equal((await cancelled).cancelled, true, 'also before the server answers');
 });

@@ -2,12 +2,13 @@
  * Writes text files into the open project folder (desktop app), e.g.
  * exports/<name>.cube or exports/<name>.fcpxml. Tests replace the writer.
  */
+import { backend } from '../backend/client.ts';
 import type { StudioToolContext } from './toolModules.ts';
 
 type Writer = (folderPath: string, relativePath: string, data: string) => Promise<boolean>;
 
 const electronWriter: Writer = async (folderPath, relativePath, data) => {
-  const api = (globalThis as { window?: { electron?: { project?: { writeProjectFile?: (p: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' }) => Promise<{ ok: boolean }> } } } }).window?.electron?.project;
+  const api = backend().project;
   if (!api?.writeProjectFile) return false;
   const result = await api.writeProjectFile({ folderPath, relativePath, data, encoding: 'utf8' });
   return Boolean(result?.ok);

@@ -1,0 +1,1268 @@
+openapi: 3.1.0
+info:
+  title: AI Video Studio backend
+  version: 1.0.0
+  description: |
+    What the page asks of the program behind it. The same contract is `StudioBackendClient` in `src/backend/client.ts`;
+    `src/backend/backendContract.ts` tests any backend against both.
+
+    - One operation per method of the client, named `<group>.<method>`. The body is the argument of the method, as JSON.
+    - What a method listens to (`<group>.on…`) is an event of `GET /events`; the types are under `x-events`.
+    - Operations with `x-planned` are not part of the client yet: the issue named there adds them.
+    - The server answers only on 127.0.0.1, and checks `Host`, `Origin` and `Sec-Fetch-Site` (#116). The session is a cookie
+      (`HttpOnly`, `SameSite=Strict`), because a `<video>` and an event stream cannot send a header. The page gets it once,
+      with a single-use address that the server prints or opens in the browser: it is in no page, file or environment
+      variable that an agent could read. A request that changes something also has the header `X-Studio-Request: 1`.
+      A program with all the rights of the user cannot be stopped by this.
+    - No operation returns an API key or a sign-in of a local agent.
+    - An operation that needs the user's consent waits for it. The question goes to the page (`consent.onQuestion`), written
+      by the server, and never to an agent or over `/mcp`.
+    - Every `folderPath` is inside a folder the user has approved. A file outside needs its own consent: that a project names
+      it does not count.
+    - Bodies, lists and files have limits; more than that is refused with 413.
+servers:
+  - url: http://127.0.0.1:{port}/api/v1
+    variables:
+      port: { default: '4310' }
+security:
+  - session: []
+tags:
+  - { name: project, description: 'Project folders and their files, and the MP4 of the timeline' }
+  - { name: media, description: Media for the player }
+  - { name: handoff, description: Files for DaVinci Resolve }
+  - { name: providerMode, description: Mock mode }
+  - { name: providers, description: AI providers and their keys }
+  - { name: prices, description: Price pages of the providers }
+  - { name: voice, description: Voice samples }
+  - { name: localAi, description: AI servers on this computer or network }
+  - { name: localModels, description: Model files of the local AI }
+  - { name: comfyui, description: The ComfyUI program }
+  - { name: localAgents, description: 'Claude Code, Codex and Antigravity, each with its own sign-in' }
+  - { name: studioTools, description: The tools the page offers to agents }
+  - { name: studioConnect, description: Connecting outside agents over MCP }
+  - { name: events, description: Server-sent events }
+paths:
+  /project/selectFolder:
+    post:
+      operationId: project.selectFolder
+      tags: [project]
+      summary: The user picks a folder; null when they cancel
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, required: [], properties: { isOutput: { type: boolean } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: [string, "null"] }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/selectFile:
+    post:
+      operationId: project.selectFile
+      tags: [project]
+      summary: The user picks a project file; null when they cancel
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: [string, "null"] }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/probeFolder:
+    post:
+      operationId: project.probeFolder
+      tags: [project]
+      summary: What a folder holds, before a project is made in it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InFolder' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [exists], properties: { exists: { type: boolean }, folderExists: { type: boolean }, empty: { type: boolean } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/initFolder:
+    post:
+      operationId: project.initFolder
+      tags: [project]
+      summary: Makes the folders of a project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InFolder' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/saveProject:
+    post:
+      operationId: project.saveProject
+      tags: [project]
+      summary: Writes new media, then project.json at once; the previous one stays as the backup
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SaveProject' }
+          multipart/form-data:
+            schema:
+              type: object
+              description: '`request` is the JSON; the bytes of `assets[n]` are the part `asset-n`, and that entry has no `data`.'
+              required: [request]
+              properties:
+                request: { $ref: '#/components/schemas/SaveProject' }
+              additionalProperties: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/loadProject:
+    post:
+      operationId: project.loadProject
+      tags: [project]
+      summary: 'Reads a project. `ask`: the user is opening it, so they can be asked about what it points to'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, ask: { type: boolean } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoadedProject' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/statProject:
+    post:
+      operationId: project.statProject
+      tags: [project]
+      summary: Date and size of project.json
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InFolder' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stat' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/statProjectPath:
+    post:
+      operationId: project.statProjectPath
+      tags: [project]
+      summary: Date and size of a file of the project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InProject' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stat' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/readProjectFile:
+    post:
+      operationId: project.readProjectFile
+      tags: [project]
+      summary: A file of the project
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InProject' }
+      responses:
+        '200': { $ref: '#/components/responses/Bytes' }
+        '204': { description: There is no such file; the client answers null }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/writeProjectFile:
+    post:
+      operationId: project.writeProjectFile
+      tags: [project]
+      summary: Writes a file of the project, or of a folder chosen for results (`isOutput`)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, relativePath, data], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePath: { $ref: '#/components/schemas/RelativePath' }, data: { type: string }, encoding: { enum: [utf8, base64], default: utf8 }, isOutput: { type: boolean } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/deleteProjectFile:
+    post:
+      operationId: project.deleteProjectFile
+      tags: [project]
+      summary: Deletes a file of the project; one that is not there counts as deleted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InProject' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/fingerprintFile:
+    post:
+      operationId: project.fingerprintFile
+      tags: [project]
+      summary: Size and hashes, to know what a cloud copy lacks; null when the file is missing
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InProject' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: [object, "null"], required: [size, md5, dropbox], properties: { size: { type: integer }, md5: { type: string }, dropbox: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/clearPull:
+    post:
+      operationId: project.clearPull
+      tags: [project]
+      summary: Empties the temporary folder of a cloud pull; answers the free space of the disk, in bytes
+      description: null when it cannot be known (some network disks); the client answers Infinity.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InFolder' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: [number, 'null'] }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/stagePull:
+    post:
+      operationId: project.stagePull
+      tags: [project]
+      summary: Puts one downloaded file in the temporary folder
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [request, data]
+              properties:
+                request: { $ref: '#/components/schemas/InProject' }
+                data: { type: string, contentMediaType: application/octet-stream }
+      responses:
+        '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/applyPull:
+    post:
+      operationId: project.applyPull
+      tags: [project]
+      summary: Puts the downloaded files in place; answers the ones that could not be
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, relativePaths, stamp], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePaths: { type: array, items: { $ref: '#/components/schemas/RelativePath' } }, stamp: { type: string, pattern: '^[\w-]{1,60}$' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/readFile:
+    post:
+      operationId: project.readFile
+      tags: [project]
+      summary: A file outside a project, in a folder that the user opened or after their consent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [filePath], properties: { filePath: { type: string } } }
+      responses:
+        '200': { $ref: '#/components/responses/Bytes' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/mediaFacts:
+    post:
+      operationId: project.mediaFacts
+      tags: [project]
+      summary: What a media file really is, measured
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, url], properties: { folderPath: { type: string }, path: { type: [string, "null"] }, url: { type: string }, kind: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MediaFacts' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/mockMedia:
+    post:
+      operationId: project.mockMedia
+      tags: [project]
+      summary: Which files came from the mock mode, in the same order
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, media], properties: { folderPath: { type: string }, media: { type: array, maxItems: 10000, items: { type: object, required: [url], properties: { url: { type: string }, path: { type: [string, "null"] } } } } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { type: boolean } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/prepareVideoForEditing:
+    post:
+      operationId: project.prepareVideoForEditing
+      tags: [project]
+      summary: Makes a copy the browser can play, when it cannot play the original
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [filePath], properties: { filePath: { type: string }, fileName: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok, sourceUrl, proxyUrl], properties: { ok: { type: boolean }, sourcePath: { type: string }, sourceUrl: { type: string }, proxyPath: { type: string }, proxyUrl: { type: string }, durationSeconds: { type: [number, "null"] } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/openFolder:
+    post:
+      operationId: project.openFolder
+      tags: [project]
+      summary: Shows a folder in the file manager of this computer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/InFolder' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/exportFilm:
+    post:
+      operationId: project.exportFilm
+      tags: [project]
+      summary: Makes the MP4 of the 3 + 3 tracks in `exports/`. Answers when it ends; the percent comes as events
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExportFilm' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ExportedFilm' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/cancelExport:
+    post:
+      operationId: project.cancelExport
+      tags: [project]
+      summary: Stops an export; `ok` is false when it is not running
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [jobId], properties: { jobId: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/exportStoryboardPdf:
+    post:
+      operationId: project.exportStoryboardPdf
+      tags: [project]
+      summary: Prints the storyboard to a PDF the user names
+      description: The page is printed with no scripts and no requests, except for the files of the project.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [html], properties: { folderPath: { type: [string, "null"] }, defaultFileName: { type: string }, html: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, canceled: { type: boolean }, outputPath: { type: string }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /providerMode/get:
+    post:
+      operationId: providerMode.get
+      tags: [providerMode]
+      summary: The mode of this start, the most it may be, and the one chosen for the next
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderModeState' }
+        default: { $ref: '#/components/responses/Failed' }
+  /providerMode/choose:
+    post:
+      operationId: providerMode.choose
+      tags: [providerMode]
+      summary: Chooses the mode of the next start
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { enum: [mock, live] }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ProviderModeState' }
+        default: { $ref: '#/components/responses/Failed' }
+  /prices/fetchPages:
+    post:
+      operationId: prices.fetchPages
+      tags: [prices]
+      summary: The price pages of the providers, by name, and those that did not load
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [pages, failed], properties: { pages: { type: object, additionalProperties: { type: string } }, failed: { type: array, items: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /voice/sampleCacheDir:
+    post:
+      operationId: voice.sampleCacheDir
+      tags: [voice]
+      summary: The folder of the voice samples, outside every project
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, path: { type: string }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAi/request:
+    post:
+      operationId: localAi.request
+      tags: [localAi]
+      summary: One request to an AI server of this computer or network. The user is asked about a new address
+      description: Never to this server itself, nor to where a redirect leads without asking again.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [url], properties: { url: { type: string, format: uri }, method: { type: string }, body: {}, timeoutMs: { type: integer } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok, status], properties: { ok: { type: boolean }, status: { type: integer }, body: { type: string }, base64: { type: string, contentEncoding: base64 }, contentType: { type: string }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAi/stream:
+    post:
+      operationId: localAi.stream
+      tags: [localAi]
+      summary: The same, answered line by line as events with this `id`
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, url], properties: { id: { type: string }, url: { type: string, format: uri }, method: { type: string }, body: {} } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAi/cancelStream:
+    post:
+      operationId: localAi.cancelStream
+      tags: [localAi]
+      summary: Stops a stream
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id], properties: { id: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/download:
+    post:
+      operationId: localModels.download
+      tags: [localModels]
+      summary: Downloads a model file from a known site into the models folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id, url, root, relativePath], properties: { id: { type: string }, url: { type: string, format: uri }, root: { type: string }, relativePath: { $ref: '#/components/schemas/RelativePath' }, token: { type: string, writeOnly: true, deprecated: true, description: 'Over HTTP the server has it, with the other keys (#119)' }, expectedSize: { type: integer } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, path: { type: string }, cancelled: { type: boolean }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/cancel:
+    post:
+      operationId: localModels.cancel
+      tags: [localModels]
+      summary: Stops a download
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [id], properties: { id: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/check:
+    post:
+      operationId: localModels.check
+      tags: [localModels]
+      summary: Which model files are there
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [root, files], properties: { root: { type: string }, files: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/RelativePath' } } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: { type: object, required: [exists], properties: { exists: { type: boolean }, size: { type: integer }, partialSize: { type: integer } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/remove:
+    post:
+      operationId: localModels.remove
+      tags: [localModels]
+      summary: Deletes model files
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [root, files], properties: { root: { type: string }, files: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/RelativePath' } } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/pickFolder:
+    post:
+      operationId: localModels.pickFolder
+      tags: [localModels]
+      summary: The user picks the models folder
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { type: object, required: [], properties: { title: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [canceled], properties: { canceled: { type: boolean }, path: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localModels/openFolder:
+    post:
+      operationId: localModels.openFolder
+      tags: [localModels]
+      summary: Shows the models folder in the file manager
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [path], properties: { path: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /comfyui/start:
+    post:
+      operationId: comfyui.start
+      tags: [comfyui]
+      summary: Starts ComfyUI with the command of its settings. The user is asked the first time and after every change
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [command], properties: { command: { type: string }, args: { type: array, items: { type: string } }, cwd: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [], properties: { ok: { type: boolean }, running: { type: boolean }, pid: { type: integer }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /comfyui/stop:
+    post:
+      operationId: comfyui.stop
+      tags: [comfyui]
+      summary: Stops the ComfyUI this app started
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [], properties: { ok: { type: boolean }, running: { type: boolean }, pid: { type: integer }, error: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /comfyui/status:
+    post:
+      operationId: comfyui.status
+      tags: [comfyui]
+      summary: Whether it is running
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [running], properties: { running: { type: boolean }, pid: { type: integer }, lastStart: { type: [object, 'null'], description: What it was started with } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /comfyui/getLogs:
+    post:
+      operationId: comfyui.getLogs
+      tags: [comfyui]
+      summary: The last lines it wrote
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [lines], properties: { lines: { type: array, items: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /comfyui/clearLogs:
+    post:
+      operationId: comfyui.clearLogs
+      tags: [comfyui]
+      summary: Forgets those lines
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/list:
+    post:
+      operationId: localAgents.list
+      tags: [localAgents]
+      summary: The agents of this computer that work with the editor
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/prompt:
+    post:
+      operationId: localAgents.prompt
+      tags: [localAgents]
+      summary: One turn of the assistant. Answers when it ends; the text comes as events
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent, text], properties: { agent: { $ref: '#/components/schemas/AgentId' }, text: { type: string }, cwd: { type: [string, "null"] } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, stopReason: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/cancel:
+    post:
+      operationId: localAgents.cancel
+      tags: [localAgents]
+      summary: Stops the turn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent], properties: { agent: { $ref: '#/components/schemas/AgentId' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/stop:
+    post:
+      operationId: localAgents.stop
+      tags: [localAgents]
+      summary: Closes the agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent], properties: { agent: { $ref: '#/components/schemas/AgentId' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/answerPermission:
+    post:
+      operationId: localAgents.answerPermission
+      tags: [localAgents]
+      summary: The user's answer to a question of the agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent, requestId, optionId], properties: { agent: { $ref: '#/components/schemas/AgentId' }, requestId: { type: string }, optionId: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/openLogin:
+    post:
+      operationId: localAgents.openLogin
+      tags: [localAgents]
+      summary: Opens the agent's own sign-in in a terminal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent], properties: { agent: { $ref: '#/components/schemas/WriterId' } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, hint: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/listWriters:
+    post:
+      operationId: localAgents.listWriters
+      tags: [localAgents]
+      summary: The agents that can write text
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Agent' } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/writeText:
+    post:
+      operationId: localAgents.writeText
+      tags: [localAgents]
+      summary: 'One turn with text only: no tools, no files, in an empty folder'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [agent, text, requestId], properties: { agent: { $ref: '#/components/schemas/WriterId' }, text: { type: string }, requestId: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok, text], properties: { ok: { type: boolean }, text: { type: string }, stopReason: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /localAgents/cancelWrite:
+    post:
+      operationId: localAgents.cancelWrite
+      tags: [localAgents]
+      summary: Stops that turn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [requestId], properties: { requestId: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioTools/register:
+    post:
+      operationId: studioTools.register
+      tags: [studioTools]
+      summary: The tools the page offers. The last page to register them runs them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: array, items: { type: object, required: [name, description, inputSchema], properties: { name: { type: string }, description: { type: string }, inputSchema: { type: object } } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok, count], properties: { ok: { type: boolean }, count: { type: integer } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioTools/reply:
+    post:
+      operationId: studioTools.reply
+      tags: [studioTools]
+      summary: The answer of the page to a call
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [callId], properties: { callId: { type: string }, result: {}, error: { type: string } } }
+      responses:
+        '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioTools/allowFiles:
+    post:
+      operationId: studioTools.allowFiles
+      tags: [studioTools]
+      summary: Asks the user about files an agent names. Answers the ones that are not there now
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { type: string } }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioConnect/status:
+    post:
+      operationId: studioConnect.status
+      tags: [studioConnect]
+      summary: The MCP server and which agents know it. The token is of this app, not of any provider
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConnectStatus' }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioConnect/connect:
+    post:
+      operationId: studioConnect.connect
+      tags: [studioConnect]
+      summary: Adds the MCP server to an agent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [client], properties: { client: { enum: [claude-code, codex, claude-desktop] } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean }, hint: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioConnect/disconnect:
+    post:
+      operationId: studioConnect.disconnect
+      tags: [studioConnect]
+      summary: Removes it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [client], properties: { client: { enum: [claude-code, codex, claude-desktop] } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioConnect/regenerateToken:
+    post:
+      operationId: studioConnect.regenerateToken
+      tags: [studioConnect]
+      summary: A new token; the old one stops working
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [token], properties: { token: { type: string } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioConnect/activity:
+    post:
+      operationId: studioConnect.activity
+      tags: [studioConnect]
+      summary: The last tool calls of agents
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/ToolActivity' } }
+        default: { $ref: '#/components/responses/Failed' }
+  /events:
+    get:
+      operationId: events.stream
+      tags: [events]
+      summary: All the events of this page, as server-sent events. `event` is one of `x-events` and `data` its JSON
+      x-planned: '#116'
+      parameters:
+        - { name: Last-Event-ID, in: header, schema: { type: string } }
+      responses:
+        '200':
+          description: The stream; it stays open
+          content:
+            text/event-stream: { schema: { type: string } }
+        default: { $ref: '#/components/responses/Failed' }
+  /projects/{projectId}/files/{relativePath}:
+    parameters:
+      - { name: projectId, in: path, required: true, description: '`projectId` of project.loadProject: random, and of this session only', schema: { type: string } }
+      - { name: relativePath, in: path, required: true, description: The rest of the address; it may have slashes, schema: { $ref: '#/components/schemas/RelativePath' } }
+    get:
+      operationId: media.read
+      tags: [media]
+      summary: Plays a file of the project. The address is only for playing; what is saved is the path in the project (#111)
+      description: Only images, video and sound are shown. Anything else, SVG too, is a download. With `nosniff` and a `sandbox` policy, so a file never runs as a page of the app.
+      x-planned: '#116'
+      parameters:
+        - { name: Range, in: header, schema: { type: string, examples: ['bytes=0-1048575'] } }
+      responses:
+        '200': { $ref: '#/components/responses/Bytes' }
+        '206':
+          description: The part that was asked for
+          headers:
+            Content-Range: { schema: { type: string } }
+            Accept-Ranges: { schema: { const: bytes } }
+          content:
+            application/octet-stream: {}
+        '416': { description: The file is shorter }
+        default: { $ref: '#/components/responses/Failed' }
+  /folders:
+    post:
+      operationId: folders.browse
+      tags: [project]
+      summary: The folders inside an approved one, for the folder picker of the page
+      x-planned: '#116'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, properties: { path: { type: string, description: 'Without it, the approved folders' } } }
+      responses:
+        '200':
+          description: The folders
+          content:
+            application/json:
+              schema: { type: object, required: [folders], properties: { folders: { type: array, items: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string }, isProject: { type: boolean } } } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /consent/{questionId}:
+    post:
+      operationId: consent.answer
+      tags: [project]
+      summary: The user's answer to a question of the server. Only the page can send it, never an agent
+      x-planned: '#116'
+      parameters:
+        - { name: questionId, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, remember: { type: boolean } } }
+      responses:
+        '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+  /handoff:
+    post:
+      operationId: handoff.write
+      tags: [handoff]
+      summary: Writes FCPXML, OTIO and the list of paths in `deliver/`. The media are not copied
+      x-planned: '#117'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folderPath, project, formats]
+              properties:
+                folderPath: { $ref: '#/components/schemas/FolderPath' }
+                project: { $ref: '#/components/schemas/Timeline' }
+                formats: { type: array, items: { enum: [fcpxml, otio] } }
+                hostFolder: { type: string, description: The project folder as the computer with Resolve sees it }
+      responses:
+        '200':
+          description: The files written, as paths in the project
+          content:
+            application/json:
+              schema: { type: object, required: [files], properties: { files: { type: array, items: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /providers:
+    get:
+      operationId: providers.status
+      tags: [providers]
+      summary: Which providers have a key. Never the key
+      x-planned: '#119'
+      responses:
+        '200':
+          description: By provider
+          content:
+            application/json:
+              schema: { type: object, additionalProperties: { type: object, required: [configured], properties: { configured: { type: boolean } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /providers/{provider}/key:
+    parameters:
+      - { $ref: '#/components/parameters/Provider' }
+    put:
+      operationId: providers.setKey
+      tags: [providers]
+      summary: Keeps a key on the server
+      x-planned: '#119'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [key], properties: { key: { type: string, writeOnly: true } } }
+      responses:
+        '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+    delete:
+      operationId: providers.deleteKey
+      tags: [providers]
+      summary: Forgets a key
+      x-planned: '#119'
+      responses:
+        '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+  /providers/{provider}/request:
+    post:
+      operationId: providers.request
+      tags: [providers]
+      summary: One request to a provider. The server adds the key and reads the `media/…` files it names
+      description: |
+        - The final address is compared with the fixed one of the provider, and the method and path with a list. The key is
+          never sent on after a redirect.
+        - Files are named in `files`, never found in the text of the body.
+        - The server decides what is paid. Paid work without a `jobId` is refused; it is sent once, and never again by
+          itself (#118).
+        - The mock mode applies here too.
+      x-planned: '#119'
+      parameters:
+        - { $ref: '#/components/parameters/Provider' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, path]
+              properties:
+                method: { enum: [GET, POST, DELETE] }
+                path: { type: string, pattern: '^/(?!/)' }
+                body: {}
+                files: { type: array, items: { type: object, required: [projectId, relativePath, field], properties: { projectId: { type: string }, relativePath: { $ref: '#/components/schemas/RelativePath' }, field: { type: string, description: 'Where its bytes or address go in the body, as a JSON pointer' } } } }
+                jobId: { type: string, description: 'Needed for paid work. A second request with it sends nothing: its answer is a 202 with the state of the first' }
+      responses:
+        '200': { description: What the provider answered, content: { '*/*': {} } }
+        '202': { description: This `jobId` was sent before. Nothing was sent now, content: { application/json: { schema: { $ref: '#/components/schemas/PaidJob' } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /jobs/{jobId}:
+    get:
+      operationId: providers.job
+      tags: [providers]
+      summary: What became of paid work, also after a lost answer or a restart
+      x-planned: '#118'
+      parameters:
+        - { name: jobId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: Its state, content: { application/json: { schema: { $ref: '#/components/schemas/PaidJob' } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /mcp:
+    servers:
+      - url: http://127.0.0.1:{port}
+        variables:
+          port: { default: '4310' }
+    post:
+      operationId: mcp.message
+      tags: [studioConnect]
+      summary: The MCP server for agents (JSON-RPC). It has its own token, which opens nothing else
+      description: Checks `Host` too, refuses any `Origin` and does not take the session of the page. The session has no use here, nor this token there.
+      x-planned: '#120'
+      security:
+        - agent: []
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { type: object } }
+      responses:
+        '200': { description: The answer, content: { application/json: { schema: { type: object } } } }
+        default: { $ref: '#/components/responses/Failed' }
+x-events:
+  consent.onQuestion: { x-planned: '#116', type: object, required: [questionId, title, message], properties: { questionId: { type: string, description: 'Random, and good for one answer' }, title: { type: string }, message: { type: string }, detail: { type: string }, accept: { type: string }, checkbox: { type: string } } }
+  project.onExportProgress: { type: object, required: [jobId, percent], properties: { jobId: { type: string }, percent: { type: number, minimum: 0, maximum: 100 } } }
+  localAi.onStreamEvent: { type: object, required: [id], properties: { id: { type: string }, data: {}, done: { type: boolean }, error: { type: string } } }
+  localModels.onProgress: { type: object, required: [id, state], properties: { id: { type: string }, state: { enum: [downloading, done, error, cancelled] }, received: { type: number }, total: { type: number }, bytesPerSecond: { type: number }, error: { type: string }, path: { type: string } } }
+  localAgents.onEvent:
+    oneOf:
+      - { type: object, required: [type, agent, sessionId, update], properties: { type: { const: update }, agent: { $ref: '#/components/schemas/AgentId' }, sessionId: { type: string }, update: { type: object, required: [sessionUpdate], additionalProperties: true, description: As the agent protocol (ACP) writes it, properties: { sessionUpdate: { type: string } } } } }
+      - { type: object, required: [type, agent, requestId, toolCall, options], properties: { type: { const: permission }, agent: { $ref: '#/components/schemas/AgentId' }, requestId: { type: string }, toolCall: { type: object, additionalProperties: true }, options: { type: array, items: { type: object, additionalProperties: true, required: [optionId, name], properties: { optionId: { type: string }, name: { type: string }, kind: { type: string } } } } } }
+      - { type: object, required: [type, agent, phase], properties: { type: { const: turn }, agent: { $ref: '#/components/schemas/AgentId' }, phase: { enum: [start, end, error] }, stopReason: { type: string }, error: { type: string } } }
+      - { type: object, required: [type, agent, sessionId], properties: { type: { const: session }, agent: { $ref: '#/components/schemas/AgentId' }, sessionId: { type: string } } }
+      - { type: object, required: [type, agent, code], properties: { type: { const: exit }, agent: { $ref: '#/components/schemas/AgentId' }, code: { type: [integer, 'null'] } } }
+      - { type: object, required: [type, agent, text], properties: { type: { const: log }, agent: { $ref: '#/components/schemas/AgentId' }, text: { type: string } } }
+  localAgents.onWriteActivity: { type: object, required: [requestId, items], properties: { requestId: { type: string }, items: { type: array, items: { type: object } } } }
+  studioTools.onCall: { type: object, required: [callId, name, args], properties: { callId: { type: string }, name: { type: string }, args: { type: object }, source: { enum: [mcp, api, agent] } } }
+  studioConnect.onActivity: { $ref: '#/components/schemas/ToolActivity' }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: studio_session }
+    agent: { type: http, scheme: bearer }
+  parameters:
+    Provider: { name: provider, in: path, required: true, schema: { enum: [runway, gemini, fal, replicate, elevenlabs, higgsfield, xai, byteplus] } }
+  responses:
+    Bytes: { description: The bytes of the file, content: { application/octet-stream: {} } }
+    Failed:
+      description: It was not done. The client rejects with an Error that has this message
+      content:
+        application/json:
+          schema: { type: object, required: [error], properties: { error: { type: object, required: [message], properties: { message: { type: string, description: It can be shown as it is }, code: { type: string } } } } }
+  schemas:
+    FolderPath: { type: string, minLength: 1, description: A folder as this computer names it }
+    RelativePath: { type: string, minLength: 1, description: 'Inside the folder, with "/". One that leaves it is refused' }
+    InFolder: { type: object, required: [folderPath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' } } }
+    InProject: { type: object, required: [folderPath, relativePath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePath: { $ref: '#/components/schemas/RelativePath' } } }
+    Done: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: [string, 'null'] } } }
+    Stat: { type: object, required: [exists], properties: { exists: { type: boolean }, mtimeMs: { type: number }, size: { type: integer } } }
+    Project: { type: object, additionalProperties: true, description: 'The content of project.json. Fields this version does not know are kept (#95)', properties: { version: { type: [number, string] }, name: { type: string } } }
+    SaveProject:
+      type: object
+      required: [folderPath, project]
+      properties:
+        folderPath: { $ref: '#/components/schemas/FolderPath' }
+        project: { $ref: '#/components/schemas/Project' }
+        assets:
+          type: array
+          items: { type: object, required: [relativePath], properties: { relativePath: { $ref: '#/components/schemas/RelativePath' }, data: { type: string }, encoding: { const: utf8 } } }
+    LoadedProject:
+      type: object
+      required: [project]
+      properties:
+        projectId: { type: string, description: 'Names the open project in the addresses of its files. Random, for this session. Only over HTTP' }
+        project: { $ref: '#/components/schemas/Project' }
+        taskJournals: { type: object, description: Paid work whose result is not collected yet }
+        hasLinksOutside: { type: boolean }
+        recoveredFromBackup: { type: boolean }
+        recoveryReason: { type: string }
+        unreadableKept: { type: boolean }
+    MediaFacts:
+      type: object
+      required: [exists, duration]
+      properties:
+        exists: { type: boolean }
+        duration: { type: [number, 'null'] }
+        pictureDuration: { type: number }
+        width: { type: integer }
+        height: { type: integer }
+        fps: { type: number }
+        hasAudio: { type: boolean }
+        audioRate: { type: number }
+        audioChannels: { type: integer }
+        audioStreams: { type: integer }
+        timecode: { type: string }
+        mock: { type: boolean, description: Made by the mock mode }
+    Timeline: { type: object, required: [mediaItems, timelineClips, timelineTracks], properties: { mediaItems: { type: array }, timelineClips: { type: array, maxItems: 1000 }, timelineTracks: { type: array } } }
+    ExportFilm:
+      type: object
+      required: [folderPath, project, settings, jobId]
+      properties:
+        folderPath: { $ref: '#/components/schemas/FolderPath' }
+        project: { $ref: '#/components/schemas/Timeline' }
+        settings: { type: object, required: [filename, width, height, fps, quality], properties: { filename: { type: string }, width: { type: integer }, height: { type: integer }, fps: { type: number }, quality: { type: string } } }
+        jobId: { type: string }
+    ExportedFilm: { type: object, required: [ok], properties: { ok: { type: boolean }, outputPath: { type: string }, seconds: { type: number }, frames: { type: integer }, cancelled: { type: boolean }, error: { type: string } } }
+    ProviderModeState: { type: object, required: [mode, ceiling, chosen], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, ceiling: { $ref: '#/components/schemas/ProviderMode' }, chosen: { $ref: '#/components/schemas/ProviderMode' }, live: { type: array, items: { type: string }, description: 'The open routes of the mixed mode. Over HTTP the page reads this answer before it starts, since `mode` and `live` are plain values of the client' } } }
+    ProviderMode: { enum: [mock, mixed, live] }
+    AgentId: { enum: [claude-code, codex] }
+    WriterId: { enum: [claude-code, codex, antigravity] }
+    Agent: { type: object, required: [id, label, installed, adapterAvailable], properties: { id: { $ref: '#/components/schemas/WriterId' }, label: { type: string }, installed: { type: boolean }, adapterAvailable: { type: boolean, description: Whether the program that talks to it is there too }, binary: { type: [string, 'null'] }, loginCommand: { type: string }, version: { type: [string, 'null'] }, login: { enum: [signed-in, likely, unknown] }, loginHint: { type: string }, running: { type: boolean } } }
+    PaidJob:
+      type: object
+      required: [jobId, state]
+      properties:
+        jobId: { type: string }
+        state: { enum: [sending, running, done, failed, unknown], description: '`unknown`: it was sent and no answer came. It may be paid, so only the user sends it again' }
+        providerTaskId: { type: string }
+        answer: { description: 'What the provider answered to the first request, once it is there' }
+        error: { type: string }
+    ToolActivity: { type: object, required: [tool, source, at], properties: { phase: { enum: [start, end] }, callId: { type: string }, tool: { type: string }, source: { type: string }, client: { type: [string, 'null'] }, ok: { type: boolean }, error: { type: string }, at: { type: string } } }
+    ConnectStatus:
+      type: object
+      required: [server, serverName, clients]
+      properties:
+        server: { type: object, required: [running, token, toolCount], properties: { running: { type: boolean }, port: { type: integer }, mcpUrl: { type: [string, 'null'] }, apiUrl: { type: [string, 'null'] }, token: { type: string }, toolCount: { type: integer }, discoveryFile: { type: string } } }
+        serverName: { type: string }
+        bridge: { type: object }
+        clients: { type: array, items: { type: object, required: [id, label, installed, connected], properties: { id: { type: string }, label: { type: string }, installed: { type: boolean }, connected: { type: boolean } } } }

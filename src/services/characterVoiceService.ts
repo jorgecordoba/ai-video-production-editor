@@ -1,3 +1,4 @@
+import { backend } from '../backend/client.ts';
 import type { MediaItem } from '../types';
 import {
   buildRunwaySpeechBody,
@@ -71,7 +72,7 @@ export const cachedPresetSample = (name: string): string | undefined => {
 
 /** The app's own folder for preset samples (desktop); null in the web build. */
 const sampleCacheDir = async (): Promise<string | null> => {
-  const api = (window as unknown as { electron?: { voice?: { sampleCacheDir?: () => Promise<{ ok: boolean; path?: string }> } } }).electron?.voice;
+  const api = backend().voice;
   try {
     const result = await api?.sampleCacheDir?.();
     return result?.ok && result.path ? result.path : null;

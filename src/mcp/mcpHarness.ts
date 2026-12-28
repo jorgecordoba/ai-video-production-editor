@@ -1,6 +1,6 @@
 /**
  * Test harness: publishes tool modules through the real renderer → MCP bridge
- * (`registerStudioTools`) against a fake `window.electron.studioTools`, then
+ * (`registerStudioTools`) against a fake desktop bridge, then
  * calls tools exactly like the MCP server's `tools/call` does.
  */
 import { registerStudioTools } from '../services/localAgentsService.ts';

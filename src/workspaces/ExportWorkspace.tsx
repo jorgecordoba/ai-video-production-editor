@@ -2,6 +2,7 @@
  * Deliver (#108): the whole timeline as one MP4, or as a file that opens it in DaVinci Resolve with every clip on its own.
  */
 import React, { useMemo, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { useFilmState } from '../hooks/useFilmState';
 import { removedFromClips, removedNotice } from '../playback/basicClip';
@@ -104,7 +105,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
             : <button type="button" className="app-button app-primary" disabled={Boolean(filmBlocked)} onClick={() => { void exportFilm(project); }} data-automation-id="export.start">Export {name}.mp4</button>}
           {isRunning && <progress max={100} value={job.percent} aria-label="Progress of the export" />}
           {isRunning && <span>{Math.round(job.percent)} %</span>}
-          {!isRunning && job.status === 'done' && job.outputPath && <button type="button" className="app-button" onClick={() => { void window.electron?.project?.openFolder?.({ folderPath: folderOf(job.outputPath!) }); }} data-automation-id="export.openFolder">Open its folder</button>}
+          {!isRunning && job.status === 'done' && job.outputPath && <button type="button" className="app-button" onClick={() => { void backend().project?.openFolder?.({ folderPath: folderOf(job.outputPath!) }); }} data-automation-id="export.openFolder">Open its folder</button>}
         </div>
         <p className={job.status === 'error' ? 'film__error' : 'film__status'} role="status" data-automation-id="export.status">
           {isRunning ? 'You can go on working: it keeps going on other pages.' : job.status === 'done' ? `Saved: ${job.outputPath}` : job.status === 'cancelled' ? 'Export cancelled.' : job.status === 'error' ? job.error : filmBlocked}

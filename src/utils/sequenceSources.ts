@@ -1,5 +1,6 @@
 /** How the desktop app finds and measures the files of a sequence (#99). */
 import type { SequenceClip, SequenceSources } from './sequence.ts';
+import { backend } from '../backend/client.ts';
 import { filePathToUrl, isPlainDiskPath, projectFileUrl } from './fileUrl.ts';
 import { projectRelativePath } from './shotTakes.ts';
 
@@ -8,7 +9,7 @@ export const desktopSequenceSources = (projectFolder: string | null | undefined)
   return {
     projectPath: (url) => (folderUrl ? projectRelativePath(url, folderUrl) : null),
     look: async ({ path, url, kind }) => {
-      const read = window.electron?.project?.mediaFacts;
+      const read = backend().project?.mediaFacts;
       if (!read) throw new Error('Exports for other editors need the desktop app, which measures the files.');
       return read({ folderPath: projectFolder || '', path, url, kind });
     },

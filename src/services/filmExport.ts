@@ -3,6 +3,7 @@
  * that it goes on when the user leaves it and agents can use it too.
  */
 import type { MediaItem } from '../types';
+import { backend } from '../backend/client.ts';
 import type { FilmProject } from '../utils/resolveFiles';
 import { DEFAULT_FILM_SETTINGS, filmName, normalizeFilmSettings, type FilmSettings } from '../utils/filmSettings.ts';
 import { savedFileUrl } from './projectService';
@@ -48,7 +49,7 @@ export const withSavedFiles = (items: MediaItem[], projectPath?: string | null):
   return url ? { ...item, url } : item;
 }) : items);
 
-const api = () => (typeof window === 'undefined' ? undefined : window.electron?.project);
+const api = () => backend().project;
 export const canExportFilm = () => Boolean(api()?.exportFilm);
 
 /** Exports the timeline as it is now. It never throws: how it ended is in the state it returns. */

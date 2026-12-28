@@ -187,7 +187,6 @@ class AcpConnection {
     this.pending = new Map();
     this.buffer = '';
     this.sessionId = null;
-    this.permissionPolicy = 'ask';
     this.permissionWaiters = new Map();
   }
 
@@ -281,11 +280,6 @@ class AcpConnection {
           this.emit({ type: 'log', agent: this.id, text: `Rejected a permission request during script writing: ${(params.toolCall && params.toolCall.title) || 'tool call'}` });
           return reply({ outcome: agentUtils.rejectOutcome(options) });
         }
-        const pick = (kinds) => options.find((option) => kinds.includes(option.kind));
-        if (this.permissionPolicy === 'allow') {
-          const option = pick(['allow_always', 'allow_once']) || options[0];
-          return reply({ outcome: { outcome: 'selected', optionId: option.optionId } });
-        }
         const requestId = `perm-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
         emit({ type: 'permission', agent: this.id, requestId, toolCall: params.toolCall, options });
         const decision = await new Promise((resolve) => {
@@ -360,12 +354,11 @@ class AcpConnection {
   }
 }
 
-const ensureSession = async (id, { cwd, permissionPolicy } = {}) => {
+const ensureSession = async (id, { cwd } = {}) => {
   const agent = AGENTS[id];
   if (!agent || agent.writerOnly) throw new Error(`Unknown agent: ${id}`);
   let connection = sessions.get(id);
   if (connection && connection.proc && !connection.proc.killed) {
-    if (permissionPolicy) connection.permissionPolicy = permissionPolicy;
     return connection;
   }
   const binary = findBinary(agent.binary);
@@ -375,7 +368,6 @@ const ensureSession = async (id, { cwd, permissionPolicy } = {}) => {
   const { url } = await studioMcp.start();
   connection = new AcpConnection(id, agent, adapter, binary);
   if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
-  if (permissionPolicy) connection.permissionPolicy = permissionPolicy;
   connection.start(cwd || HOME);
   sessions.set(id, connection);
   try {
@@ -388,8 +380,8 @@ const ensureSession = async (id, { cwd, permissionPolicy } = {}) => {
   return connection;
 };
 
-const prompt = async ({ agent, text, cwd, permissionPolicy }) => {
-  const connection = await ensureSession(agent, { cwd, permissionPolicy });
+const prompt = async ({ agent, text, cwd }) => {
+  const connection = await ensureSession(agent, { cwd });
   emit({ type: 'turn', agent, phase: 'start' });
   try {
     const result = await connection.prompt(text);

@@ -5,6 +5,7 @@
  * URL, which the next project save writes to disk like any other generated image.
  */
 import type { MediaItem } from '../types';
+import { backend } from '../backend/client.ts';
 import { extractFrameFromVideo } from '../utils/helpers';
 import { clampFrameTime, dataUrlToBytes, frameStillFileName, frameTimecode, isTaintedCanvasError, localOriginalUrl, pngSize, TAINTED_FRAME_MESSAGE } from '../utils/videoFrameStill';
 import { writeMediaIntoProject } from './projectService';
@@ -127,7 +128,7 @@ const saveOneFrame = async (input: SaveFrameInput): Promise<SavedFrame> => {
     analysisNotes: [`Frame at ${frameTimecode(frame.time)} (${frame.time.toFixed(3)} s) of ${input.source.name}, ${frame.width}×${frame.height}${frame.fromProxy ? ', from the playback proxy (the original could not be decoded here)' : ''}`],
   };
   const result = { width: frame.width, height: frame.height, fromProxy: frame.fromProxy };
-  const canWrite = Boolean(input.projectPath && typeof window !== 'undefined' && window.electron?.project);
+  const canWrite = Boolean(input.projectPath && backend().project);
   if (!canWrite) return { item, ...result, savedToDisk: false };
   // The file is named from the clip name without ".png" (the extension comes from the MIME type).
   const written = await writeMediaIntoProject({ folderPath: input.projectPath!, item: { ...item, name: name.replace(/\.png$/i, '') }, bytes: frame.bytes, mime: 'image/png' });

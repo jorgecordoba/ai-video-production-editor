@@ -7,7 +7,7 @@ module file; App.tsx publishes all modules automatically.
 src/mcp/
   toolModules.ts      types, registerStudioToolModule, collectStudioTools, arg helpers
   liveCommands.ts     registerLiveCommand / invokeLiveCommand for UI-local state
-  mcpHarness.ts       test harness: real registerStudioTools bridge + fake window.electron
+  mcpHarness.ts       test harness: real registerStudioTools bridge + fake desktop bridge
   modules/<area>Tools.ts       one module per area (timeline, export, media, …)
   modules/<area>Tools.test.ts  at least one test that calls the tools over the bridge
 ```

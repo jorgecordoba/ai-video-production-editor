@@ -1532,42 +1532,6 @@ export type CostSettings = {
   invoiceNotes?: string;
 };
 
-export interface ElectronProjectApi {
-  selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
-  selectFile: () => Promise<string | null>;
-  mockMedia?: (payload: { folderPath: string; media: Array<{ path: string | null; url: string }> }) => Promise<boolean[]>;
-  mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<import('./utils/sequence').MediaFacts>;
-  probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
-  initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
-  saveProject: (payload: { folderPath: string; project: any; assets?: any[] }) => Promise<{ ok: boolean }>;
-  loadProject: (payload: { folderPath: string; ask?: boolean }) => Promise<{ project: any }>;
-  statProject?: (payload: { folderPath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
-  statProjectPath?: (payload: { folderPath: string; relativePath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
-  readProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<Uint8Array | null>;
-  /** Size and content hashes of a project file (cloud copy, #79). */
-  fingerprintFile?: (payload: { folderPath: string; relativePath: string }) => Promise<{ size: number; md5: string; dropbox: string } | null>;
-  /** A pull downloads into a temporary folder of the project, then puts everything in place. */
-  clearPull?: (payload: { folderPath: string }) => Promise<number>;
-  stagePull?: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
-  applyPull?: (payload: { folderPath: string; relativePaths: string[]; stamp: string }) => Promise<Array<{ path: string; reason: string }>>;
-  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64'; /** The folder is one chosen for results, not a project (#85). */ isOutput?: boolean }) => Promise<{ ok: boolean }>;
-  deleteProjectFile?: (payload: { folderPath: string; relativePath: string }) => Promise<{ ok: boolean }>;
-  readFile?: (payload: { filePath: string }) => Promise<Uint8Array>;
-  prepareVideoForEditing?: (payload: { filePath: string; fileName?: string }) => Promise<{
-    ok: boolean;
-    sourcePath: string;
-    sourceUrl: string;
-    proxyPath: string;
-    proxyUrl: string;
-    durationSeconds?: number | null;
-  }>;
-  openFolder?: (payload: { folderPath: string }) => Promise<{ ok: boolean; error: string | null }>;
-  exportFilm?: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
-  cancelExport?: (payload: { jobId: string }) => Promise<{ ok: boolean }>;
-  exportStoryboardPdf?: (payload: { folderPath?: string | null; defaultFileName?: string; html: string }) => Promise<{ ok: boolean; canceled?: boolean; outputPath?: string; error?: string }>;
-  onExportProgress?: (callback: (progress: { jobId: string; percent: number }) => void) => () => void;
-}
-
 export interface DirectorShot {
   /** The script scene it was made for (#44). */
   sceneId?: string;

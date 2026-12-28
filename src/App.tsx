@@ -1,5 +1,6 @@
 
 import { readIncomingUpdate } from './utils/incomingUpdate';
+import { backend } from './backend/client.ts';
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
 import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from './services/geminiOmniVideo';
@@ -1142,7 +1143,7 @@ function App() {
     const assistantExplicitAgentIntentRef = useRef(false);
 
     /** The desktop file API: projects live in folders on disk and the start-up dialog applies (#31). */
-    const isDesktopProjectApi = typeof window !== 'undefined' && Boolean(window.electron?.project);
+    const isDesktopProjectApi = Boolean(backend().project);
 
     const waitForProjectHubAutomation = useCallback(async () => {
         for (let attempt = 0; attempt < 16; attempt += 1) {
@@ -2151,7 +2152,7 @@ function App() {
         }
         // Desktop: work always happens inside a project on disk (#31). Reopen the crashed or the last
         // project; when there is none, or it cannot be opened, the start-up dialog asks for one.
-        const startupPath = window.electron?.project
+        const startupPath = backend().project
             ? startupProjectPath({ crashRecoveryPath, recentProjects: parseRecentProjects(localStorage.getItem('recent_projects_v1')) })
             : crashRecoveryPath;
         if (startupPath) {
@@ -3190,7 +3191,7 @@ function App() {
                 message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Saved to disk.' : prev.message,
             }));
             refreshProjectFileMtime(folderPath);
-            if (!opts?.asNew && projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
+            if (!opts?.asNew && projectSync.provider && projectSync.autoSync !== false && backend().project) {
                 pushProjectToCloud(folderPath);
             }
             upsertRecentProject({
@@ -3337,7 +3338,7 @@ function App() {
                     message: skippedTakes.length ? describeSkippedTakes(skippedTakes) : projectSync.provider ? 'Auto-saved to disk.' : prev.message,
                 }));
                 refreshProjectFileMtime(projectPath);
-                if (projectSync.provider && projectSync.autoSync !== false && typeof window !== 'undefined' && window.electron?.project) {
+                if (projectSync.provider && projectSync.autoSync !== false && backend().project) {
                     pushProjectToCloud(projectPath);
                 }
                 localStorage.setItem(
@@ -3499,7 +3500,7 @@ function App() {
             setProjectSyncStatus(prev => ({ ...prev, state: 'idle', message: 'Auto-sync paused.', incoming: undefined }));
             return;
         }
-        if (typeof window === 'undefined' || !window.electron?.project) {
+        if (!backend().project) {
             setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: 'Cloud sync is available in the desktop app.', incoming: undefined }));
             return;
         }
@@ -3608,7 +3609,7 @@ function App() {
             setProjectSyncStatus(prev => ({ ...prev, lock: undefined }));
             return;
         }
-        if (typeof window === 'undefined' || !window.electron?.project) {
+        if (!backend().project) {
             return;
         }
 
@@ -3713,7 +3714,7 @@ function App() {
 
     /** How long a video or a sound is. The browser cannot read some files (ProRes), which FFmpeg can. */
     const lengthOfMedia = async (url: string, kind: 'video' | 'audio'): Promise<number | undefined> => {
-        const seconds = await getVideoDuration(url).catch(async () => (await window.electron?.project?.mediaFacts?.({ folderPath: projectPath || '', path: null, url, kind }).catch(() => null))?.duration);
+        const seconds = await getVideoDuration(url).catch(async () => (await backend().project?.mediaFacts?.({ folderPath: projectPath || '', path: null, url, kind }).catch(() => null))?.duration);
         return seconds && Number.isFinite(seconds) ? seconds : undefined;
     };
 
@@ -3741,7 +3742,8 @@ function App() {
             const file = files[i];
             const mediaId = `upload-${Date.now()}-${i}`;
             let type: 'video' | 'image' | 'audio' = inferImportedMediaType(file);
-            let duration = 5;
+            // Unknown is not five seconds: it would be taken for the end of the file.
+            let duration: number | undefined;
             let url = '';
             let sourceUrl: string | undefined = undefined;
 
@@ -3765,7 +3767,7 @@ function App() {
                     url = URL.createObjectURL(file);
                 }
 
-                if (duration <= 5) {
+                if (!duration) {
                     try {
                         duration = await getVideoDuration(url);
                     } catch (e) {
@@ -3998,8 +4000,8 @@ function App() {
             asset = { ...asset, duration: await lengthOfMedia(asset.url, mappedType) };
             if (isOtherProject()) return null;
         }
-        const shouldCollect = options.collectToProject ?? Boolean(projectPath && window.electron?.project);
-        const canCollect = Boolean(shouldCollect && projectPath && window.electron?.project);
+        const shouldCollect = options.collectToProject ?? Boolean(projectPath && backend().project);
+        const canCollect = Boolean(shouldCollect && projectPath && backend().project);
 
         if (shouldCollect && !canCollect) {
             alert('Save the project locally in the desktop app first to collect footage into the project folder. Importing by reference instead.');
@@ -5906,12 +5908,12 @@ function App() {
                         syncStatus={projectSyncStatus}
                         onReloadProject={handleReloadProject}
                         onPushToCloud={() => {
-                            if (projectPath && typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Upload this project to:')) {
+                            if (projectPath && backend().project && confirmCloudLink('Upload this project to:')) {
                                 pushProjectToCloud(projectPath, { byHand: true });
                             }
                         }}
                         onPullFromCloud={() => {
-                            if (typeof window !== 'undefined' && window.electron?.project && confirmCloudLink('Replace this project with the one in:')) {
+                            if (backend().project && confirmCloudLink('Replace this project with the one in:')) {
                                 pullProjectFromCloud();
                             }
                         }}

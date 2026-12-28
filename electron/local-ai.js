@@ -168,7 +168,8 @@ const openDownload = (url, headers, token, redirects = 0) => new Promise((resolv
  * Download one file to <root>/<relativePath>. Writes to "<file>.part" and resumes it on
  * the next try; the file only gets its final name once it is complete.
  */
-const download = async ({ id, url, root, relativePath, token, expectedSize } = {}) => {
+const download = async (request = {}) => {
+  const { id, url, root, relativePath } = request;
   if (!id) return { ok: false, error: 'Missing download id.' };
   if (!isAllowedDownloadUrl(url)) return { ok: false, error: 'Downloads are limited to Hugging Face, ModelScope, Civitai and GitHub over https.' };
   let finalPath;
@@ -177,8 +178,16 @@ const download = async ({ id, url, root, relativePath, token, expectedSize } = {
   } catch (error) {
     return { ok: false, error: error.message };
   }
-  if (downloads.has(id)) return { ok: true, alreadyRunning: true };
+  // Asked again (the window was loaded again meanwhile): both wait for the one download.
+  const running = downloads.get(id);
+  if (running) return running.result;
+  const state = { cancelled: false, req: null, file: null, result: null };
+  downloads.set(id, state);
+  state.result = downloadFile(request, finalPath, state).finally(() => { downloads.delete(id); });
+  return state.result;
+};
 
+const downloadFile = async ({ id, url, token, expectedSize }, finalPath, state) => {
   const partPath = `${finalPath}.part`;
   await fsp.mkdir(path.dirname(finalPath), { recursive: true });
   const existing = await fsp.stat(finalPath).catch(() => null);
@@ -187,14 +196,13 @@ const download = async ({ id, url, root, relativePath, token, expectedSize } = {
     return { ok: true, path: finalPath };
   }
 
-  const state = { cancelled: false, req: null, file: null };
-  downloads.set(id, state);
   try {
     await replaceLink(partPath);
     const partial = await fsp.stat(partPath).catch(() => null);
     const have = partial ? partial.size : 0;
     const { req, res } = await openDownload(url, have > 0 ? { Range: `bytes=${have}-` } : {}, token);
     state.req = req;
+    if (state.cancelled) { req.destroy(); throw new Error('cancelled'); }
     const status = res.statusCode || 0;
     if (status === 401 || status === 403) {
       res.resume();
@@ -240,8 +248,6 @@ const download = async ({ id, url, root, relativePath, token, expectedSize } = {
     const cancelled = state.cancelled || error.message === 'cancelled';
     emitProgress({ id, state: cancelled ? 'cancelled' : 'error', error: cancelled ? undefined : error.message });
     return { ok: false, cancelled, error: cancelled ? undefined : error.message };
-  } finally {
-    downloads.delete(id);
   }
 };
 

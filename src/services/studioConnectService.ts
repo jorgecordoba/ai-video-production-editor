@@ -3,6 +3,7 @@
  * electron/studio-mcp-server.js): status, one-click connect for Claude Code / Codex /
  * Claude Desktop, the token, and a live feed of tool calls agents make.
  */
+import { backend } from '../backend/client.ts';
 
 export type StudioConnectClientId = 'claude-code' | 'codex' | 'claude-desktop';
 
@@ -23,16 +24,7 @@ export type StudioConnectStatus = {
 
 export type StudioConnectActivity = { phase?: 'start' | 'end'; callId?: string; tool: string; source: string; client?: string; ok?: boolean; error?: string; at: string };
 
-type StudioConnectBridge = {
-  status: () => Promise<StudioConnectStatus>;
-  connect: (payload: { client: StudioConnectClientId }) => Promise<{ ok: boolean; hint?: string }>;
-  disconnect: (payload: { client: StudioConnectClientId }) => Promise<{ ok: boolean }>;
-  regenerateToken: () => Promise<{ token: string }>;
-  activity: () => Promise<StudioConnectActivity[]>;
-  onActivity: (callback: (entry: StudioConnectActivity) => void) => () => void;
-};
-
-const api = (): StudioConnectBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.studioConnect : undefined);
+const api = () => backend().studioConnect;
 
 export const isStudioConnectAvailable = () => Boolean(api());
 export const getStudioConnectStatus = () => api()?.status() ?? Promise.resolve(null);

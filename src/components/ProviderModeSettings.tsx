@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import type { ProviderModeState } from '../utils/providerMode';
 
 /** Settings → Startup: the mock mode, for the next start (#124). */
 const ProviderModeSettings: React.FC = () => {
-    const bridge = window.electron?.providerMode;
+    const bridge = backend().providerMode;
     const [state, setState] = useState<ProviderModeState | null>(null);
     const [error, setError] = useState('');
     useEffect(() => { bridge?.get().then(setState).catch(() => undefined); }, [bridge]);

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import { MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
 import { libraryPlacement, shotMediaUrls } from '../utils/shotEditing';
 import { loadProjectFromFolder } from '../services/projectService';
@@ -221,7 +222,7 @@ export const useLibraryAssets = ({
         setError(null);
         return;
       }
-      if (typeof window !== 'undefined' && !window.electron?.project) {
+      if (!backend().project) {
         setRemoteAssets([]);
         setError('Asset library is available in the desktop app.');
         return;

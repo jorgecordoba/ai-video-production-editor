@@ -1,5 +1,6 @@
 /** Finds the media of the mock mode in a cut, so that an export never carries it without saying so (#124). */
 import { useEffect, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { projectFileUrl } from './fileUrl.ts';
 import { hasMockMark, mockNotes, usedMedia } from './mockNotes.ts';
@@ -13,7 +14,7 @@ const findMock = async (used: MediaItem[], projectFolder: string): Promise<Media
   const folderUrl = projectFolder ? projectFileUrl(projectFolder, '') : '';
   const saved = used.filter(({ url }) => !inMemory(url));
   const [onDisk, unsaved] = await Promise.all([
-    window.electron?.project?.mockMedia?.({ folderPath: projectFolder, media: saved.map(({ url }) => ({ url, path: folderUrl ? projectRelativePath(url, folderUrl) : null })) }) ?? [],
+    backend().project?.mockMedia?.({ folderPath: projectFolder, media: saved.map(({ url }) => ({ url, path: folderUrl ? projectRelativePath(url, folderUrl) : null })) }) ?? [],
     Promise.all(used.filter(({ url }) => inMemory(url)).map(async (item) => {
       try { return await hasMockMark(await (await fetch(item.url)).blob()) ? [item] : []; } catch { return []; }
     })),

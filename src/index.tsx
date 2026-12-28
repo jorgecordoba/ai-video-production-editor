@@ -1,3 +1,4 @@
+import { backend } from './backend/client.ts';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import SplashHost from './splash/SplashHost';
@@ -51,7 +52,7 @@ window.addEventListener('unhandledrejection', (event) => {
 // Windows + Electron: after a native alert/confirm/prompt, inputs and textareas stop taking the
 // caret and keys until the window loses and regains focus. Refocus the window after each one.
 const installNativeDialogRefocus = () => {
-  const refocus = (window as unknown as { electron?: { window?: { refocus?: () => void } } }).electron?.window?.refocus;
+  const refocus = backend().window?.refocus;
   if (typeof refocus !== 'function') return;
   const wrap = <A extends unknown[], R>(original: (...args: A) => R) => (...args: A): R => {
     try {
@@ -72,7 +73,7 @@ installMockKeys(Storage.prototype);
 const applyPlatformAttributes = () => {
   const root = document.documentElement;
   const ua = navigator.userAgent.toLowerCase();
-  const isElectron = ua.includes(' electron/') || Boolean((window as unknown as { electron?: unknown }).electron);
+  const isElectron = ua.includes(' electron/') || backend().kind === 'electron';
   const platform = ua.includes('mac') ? 'mac' : ua.includes('win') ? 'windows' : 'linux';
   root.dataset.runtime = isElectron ? 'electron' : 'web';
   root.dataset.platform = platform;

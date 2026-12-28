@@ -1,5 +1,6 @@
 
 import { LibraryImagePicker } from '../components/LibraryImagePicker';
+import { backend } from '../backend/client.ts';
 import { isOfferableLibraryAudioUrl, isOfferableLibraryUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
 import { frameGuideStyle } from '../utils/frameGuides';
 import { registerModelList } from '../services/modelToggles';
@@ -6032,7 +6033,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 setLibraryError(null);
                 return;
             }
-            if (typeof window !== 'undefined' && !window.electron?.project) {
+            if (!backend().project) {
                 setLibraryAssets([]);
                 setLibraryStatus('error');
                 setLibraryError('Asset library is available in the desktop app.');
@@ -16750,7 +16751,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             setIsLoading('Exporting Storyboard PDF...');
             const html = await buildStoryboardExportHtml();
             const defaultFileName = `${sanitizeFileSegment(storyBible.title || 'storyboard')}-storyboard.pdf`;
-            const exportApi = window.electron?.project?.exportStoryboardPdf;
+            const exportApi = backend().project?.exportStoryboardPdf;
 
             if (exportApi) {
                 const result = await exportApi({

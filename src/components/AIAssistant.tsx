@@ -287,7 +287,7 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
     setIsLoading(true);
     setAgentActivity('Starting…');
     try {
-      await promptLocalAgent({ agent: agentChoice as LocalAgentId, text: context ? `${text}\n\n<studio_context>\n${context}\n</studio_context>` : text, permissionPolicy: 'ask' });
+      await promptLocalAgent({ agent: agentChoice as LocalAgentId, text: context ? `${text}\n\n<studio_context>\n${context}\n</studio_context>` : text });
     } catch (error) {
       appendAssistantMessage(`⚠️ ${error instanceof Error ? error.message : String(error)}`);
     } finally {

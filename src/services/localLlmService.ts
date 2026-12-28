@@ -1,4 +1,5 @@
 import type { GoogleGenAI } from '@google/genai';
+import { backend } from '../backend/client.ts';
 
 /**
  * Local LLMs (Ollama, LM Studio, any OpenAI-compatible server).
@@ -80,15 +81,7 @@ export const isLocalLlmReady = (config = getLocalLlmConfig()) => Boolean(config.
 // Transport: through the Electron main process when available (no CORS), else fetch.
 // ---------------------------------------------------------------------------
 
-type LocalAiBridge = {
-  request: (payload: { url: string; method?: string; body?: unknown; timeoutMs?: number }) => Promise<{ ok: boolean; status: number; body?: string; base64?: string; contentType?: string; error?: string }>;
-  stream: (payload: { id: string; url: string; method?: string; body?: unknown }) => Promise<{ ok: boolean; error?: string }>;
-  cancelStream: (payload: { id: string }) => Promise<{ ok: boolean }>;
-  onStreamEvent: (callback: (event: { id: string; data?: any; done?: boolean; error?: string }) => void) => () => void;
-};
-
-export const localAiBridge = (): LocalAiBridge | undefined =>
-  (typeof window !== 'undefined' ? (window as any).electron?.localAi : undefined);
+export const localAiBridge = () => backend().localAi;
 
 const trimUrl = (url: string) => url.replace(/\/+$/, '');
 

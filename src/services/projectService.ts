@@ -1,4 +1,5 @@
 import { newerProjectVersion, SUPPORTED_PROJECT_VERSION } from '../utils/projectVersion.ts';
+import { backend, type ProjectBackend } from '../backend/client.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
@@ -10,7 +11,6 @@ import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/
 import { asFileUrl, projectFileUrl } from '../utils/fileUrl.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
-  ElectronProjectApi,
   AngleMetadata,
   CharacterOutfit,
   MediaItem,
@@ -226,11 +226,10 @@ type CollectProjectMediaResult = {
   mime: string;
 };
 
-const ensureProjectApi = (): ElectronProjectApi => {
-  if (!window.electron?.project) {
-    throw new Error('Local project storage is only available in the desktop app.');
-  }
-  return window.electron.project;
+const ensureProjectApi = (): ProjectBackend => {
+  const { project } = backend();
+  if (!project) throw new Error('Local project storage is only available in the desktop app.');
+  return project;
 };
 
 const MIME_EXTENSION: Record<string, string> = {
@@ -406,7 +405,7 @@ const download = async (url: string, { budget: shared, totalMs = DOWNLOAD_MS, im
   }
 };
 
-const fetchAsset = async (source: string, api: ElectronProjectApi, limits: DownloadLimits = {}) => {
+const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadLimits = {}) => {
   // Library picks can be plain disk paths ("C:\\clips\\a.mp4"); fetch only reads URLs.
   const url = asFileUrl(source);
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
@@ -659,7 +658,7 @@ const resolveProjectFolderPath = (pathValue: string) => {
 // Same encoding as Electron main's pathToFileURL ('#' and '?' in a folder name included).
 const toFileUrl = (rootPath: string, relativePath: string) => projectFileUrl(rootPath, relativePath);
 
-const ensureUniqueProjectPath = async (api: ElectronProjectApi, folderPath: string, relativePath: string) => {
+const ensureUniqueProjectPath = async (api: ProjectBackend, folderPath: string, relativePath: string) => {
   if (!api.statProjectPath) {
     return relativePath;
   }
@@ -2130,10 +2129,7 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept } = (await api.loadProject({ folderPath: resolvedFolderPath, ask }).catch((error) => {
-    // Electron puts its own words before the message of the main process.
-    throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
-  })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean };
+  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean };
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {

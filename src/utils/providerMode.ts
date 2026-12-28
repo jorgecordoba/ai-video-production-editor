@@ -1,3 +1,5 @@
+import { backend } from '../backend/client.ts';
+
 /**
  * The mode the app was started in (#124). Main decides what may leave the computer; the page only shows it, uses made-up
  * keys so that a run needs no real ones, and counts nothing that was not paid.
@@ -14,7 +16,7 @@ export const MOCK_HOST = 'mock.invalid';
 const KEYS = new Map(['fal', 'runway', 'gemini', 'replicate', 'byteplus', 'xai', 'elevenlabs'].map((provider) => [`${provider}_api_key`, provider]));
 const NAMES: Record<string, string> = { google: 'gemini', bytedance: 'byteplus' };
 
-const bridge = (): Bridge => (typeof window !== 'undefined' && window.electron?.providerMode) || { mode: 'live', live: [] };
+const bridge = (): Bridge => backend().providerMode || { mode: 'live', live: [] };
 export const providerMode = (): ProviderMode => bridge().mode;
 
 const modelsOf = (provider: string, live: string[]) => live.filter((route) => route.startsWith(`${provider}:`)).map((route) => route.slice(provider.length + 1));

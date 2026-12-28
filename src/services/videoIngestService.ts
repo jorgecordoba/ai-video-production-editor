@@ -1,4 +1,5 @@
 import { MediaItem } from '../types';
+import { backend } from '../backend/client.ts';
 
 const VIDEO_EXTENSIONS = new Set(['mp4', 'mov', 'm4v', 'webm', 'avi', 'mkv', 'mxf', 'mts', 'm2ts']);
 const AUDIO_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac']);
@@ -29,7 +30,7 @@ export const inferImportedMediaType = (file: File): MediaItem['type'] => {
 
 export const shouldCreateDesktopVideoProxy = (file: File) => {
     const desktopPath = (file as File & { path?: string }).path;
-    if (!desktopPath || !window.electron?.project?.prepareVideoForEditing) {
+    if (!desktopPath || !backend().project?.prepareVideoForEditing) {
         return false;
     }
 
@@ -44,11 +45,11 @@ export const shouldCreateDesktopVideoProxy = (file: File) => {
 
 export const prepareDesktopVideoForEditing = async (file: File) => {
     const filePath = (file as File & { path?: string }).path;
-    if (!filePath || !window.electron?.project?.prepareVideoForEditing) {
+    if (!filePath || !backend().project?.prepareVideoForEditing) {
         return null;
     }
 
-    const result = await window.electron.project.prepareVideoForEditing({
+    const result = await backend().project.prepareVideoForEditing({
         filePath,
         fileName: file.name,
     });
@@ -73,7 +74,7 @@ export const fileUrlToLocalPath = (url: string | null | undefined): string | nul
 
 /** True when a local video (by name) should get an editing proxy because Chromium can't decode it reliably (ProRes .mov, MXF, …). */
 export const shouldProxyLocalVideoPath = (filePath: string | null | undefined) => {
-    if (!filePath || !window.electron?.project?.prepareVideoForEditing) return false;
+    if (!filePath || !backend().project?.prepareVideoForEditing) return false;
     return PROXY_PREFERRED_VIDEO_EXTENSIONS.has(getFileExtension(filePath));
 };
 
@@ -85,7 +86,7 @@ export const shouldProxyLocalVideoPath = (filePath: string | null | undefined) =
 export const prepareLocalVideoUrlForEditing = async (url: string, fileName?: string) => {
     const filePath = fileUrlToLocalPath(url);
     if (!filePath || !shouldProxyLocalVideoPath(filePath)) return null;
-    const result = await window.electron!.project!.prepareVideoForEditing!({ filePath, fileName });
+    const result = await backend().project!.prepareVideoForEditing({ filePath, fileName });
     return {
         previewUrl: result.proxyUrl || result.sourceUrl,
         sourceUrl: result.sourceUrl,

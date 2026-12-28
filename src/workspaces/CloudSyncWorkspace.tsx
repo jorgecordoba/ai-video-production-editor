@@ -1,4 +1,5 @@
 import React from 'react';
+import { backend } from '../backend/client.ts';
 import type { ProjectSyncConfig } from '../types';
 import { selectProjectFolder } from '../services/projectService';
 import { providerMode } from '../utils/providerMode.ts';
@@ -41,7 +42,7 @@ const PROVIDER_LABELS: Record<string, string> = { dropbox: 'Dropbox', 'google-dr
 const CloudSyncWorkspace: React.FC<Props> = ({
     projectPath, projectSync, setProjectSync, lastModifiedBy, lastModifiedAt, syncStatus, onReloadProject, onPushToCloud, onPullFromCloud,
 }) => {
-    const canSelectFolder = typeof window !== 'undefined' && Boolean(window.electron?.project);
+    const canSelectFolder = Boolean(backend().project);
     const inSyncRoot = isPathWithinRoot(projectSync.rootPath, projectPath);
     const canTransfer = Boolean(projectPath && projectSync.provider);
 

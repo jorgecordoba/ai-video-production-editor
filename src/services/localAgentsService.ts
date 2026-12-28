@@ -1,4 +1,5 @@
 import type { FunctionDeclaration } from '@google/genai';
+import { backend } from '../backend/client.ts';
 
 /**
  * Local coding agents (Claude Code, Codex) driven over ACP from the Electron
@@ -37,34 +38,12 @@ export type LocalAgentEvent =
   | { type: 'exit'; agent: LocalAgentId; code: number | null }
   | { type: 'log'; agent: LocalAgentId; text: string };
 
-type LocalAgentsBridge = {
-  list: () => Promise<LocalAgentInfo[]>;
-  prompt: (payload: { agent: LocalAgentId; text: string; cwd?: string | null; permissionPolicy?: 'ask' | 'allow' }) => Promise<{ ok: true; stopReason?: string }>;
-  cancel: (payload: { agent: LocalAgentId }) => Promise<{ ok: boolean }>;
-  stop: (payload: { agent: LocalAgentId }) => Promise<{ ok: boolean }>;
-  answerPermission: (payload: { agent: LocalAgentId; requestId: string; optionId: string }) => Promise<{ ok: boolean }>;
-  openLogin: (payload: { agent: LocalAgentId | 'antigravity' }) => Promise<{ ok: boolean; hint?: string }>;
-  onEvent: (callback: (event: LocalAgentEvent) => void) => () => void;
-};
+export type StudioToolSource = 'mcp' | 'api' | 'agent';
+const agentsApi = () => backend().localAgents;
+const toolsApi = () => backend().studioTools;
 
-type StudioToolSource = 'mcp' | 'api' | 'agent';
-type StudioToolsBridge = {
-  register: (tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>) => Promise<{ ok: boolean; count: number }>;
-  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource }) => void) => () => void;
-  reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
-  allowFiles?: (args: Record<string, unknown>) => Promise<string[]>;
-};
-
-// Window.electron is typed twice in this codebase; read through any like the sibling services.
-const agentsApi = (): LocalAgentsBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.localAgents : undefined);
-const toolsApi = (): StudioToolsBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.studioTools : undefined);
-
-/** Electron puts its own words before the message of the main process. */
-const refused = (error: unknown): never => {
-  throw new Error((error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
-};
 /** The assistant inside the app names a file of this computer: the user is asked, as with other agents (#80). Throws when they say no. */
-export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(args || {}).catch(refused); };
+export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(args || {}); };
 /**
  * What the open project keeps outside its folder, before an agent works in it (#80): a tool can reach such a file
  * without naming it (a screenshot, "all", a shot number). Asked once for all of them.
@@ -78,7 +57,7 @@ export const allowOutsideFiles = async (urls: string[]) => {
 const OUTSIDE_PART = 2000;
 const allowOutsidePart = async (outside: string[]): Promise<void> => {
   let tooMany = false;
-  const missing = new Set(await toolsApi()?.allowFiles?.({ outside }).catch(refused).catch((error: Error) => {
+  const missing = new Set(await toolsApi()?.allowFiles?.({ outside }).catch((error: Error) => {
     // One address can be read as several names.
     tooMany = outside.length > 1 && /names too many files/.test(error.message);
     if (tooMany) return [];
@@ -101,7 +80,7 @@ export const listLocalAgents = async (): Promise<LocalAgentInfo[]> => {
   try { return await api.list(); } catch { return []; }
 };
 
-export const promptLocalAgent = (payload: { agent: LocalAgentId; text: string; cwd?: string | null; permissionPolicy?: 'ask' | 'allow' }) => {
+export const promptLocalAgent = (payload: { agent: LocalAgentId; text: string; cwd?: string | null }) => {
   const api = agentsApi();
   if (!api) throw new Error('Local agents are only available in the desktop app.');
   return api.prompt(payload);

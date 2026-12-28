@@ -1,4 +1,5 @@
 import { agentTurnQueue, AgentTurnCancelledError } from './agentTurnQueue.ts';
+import { backend, type LocalAgentsBackend } from '../backend/client.ts';
 import { agentActivity, describeAgentPrompt, type AgentActivityItem } from './agentActivity.ts';
 import type { LocalAgentId, LocalAgentInfo } from './localAgentsService.ts';
 
@@ -12,19 +13,9 @@ import type { LocalAgentId, LocalAgentInfo } from './localAgentsService.ts';
 export type WriterAgentId = LocalAgentId | 'antigravity';
 export type WriterAgentInfo = Omit<LocalAgentInfo, 'id'> & { id: WriterAgentId; loginCommand?: string };
 
-type AgentWriterBridge = {
-  listWriters?: () => Promise<WriterAgentInfo[]>;
-  writeText?: (payload: { agent: WriterAgentId; text: string; requestId: string }) => Promise<{ ok: true; text: string; stopReason?: string }>;
-  cancelWrite?: (payload: { requestId: string }) => Promise<{ ok: boolean }>;
-  onWriteActivity?: (callback: (payload: { requestId: string; items: AgentActivityItem[] }) => void) => () => void;
-};
-
 const WRITER_AGENT_LABELS: Record<WriterAgentId, string> = { 'claude-code': 'Claude Code', codex: 'Codex', antigravity: 'Antigravity' };
 
-const writerApi = (): AgentWriterBridge | undefined => (typeof window !== 'undefined' ? (window as any).electron?.localAgents : undefined);
-
-/** Electron prefixes IPC errors with "Error invoking remote method '…': Error: "; keep the message. */
-const ipcErrorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+const writerApi = () => backend().localAgents;
 
 export const listScriptWriterAgents = async (): Promise<WriterAgentInfo[]> => {
   const api = writerApi();
@@ -34,7 +25,7 @@ export const listScriptWriterAgents = async (): Promise<WriterAgentInfo[]> => {
 
 /** Live activity from the main process feeds the Agent activity window (subscribed once). */
 let listeningToActivity = false;
-const listenToActivity = (api: AgentWriterBridge) => {
+const listenToActivity = (api: LocalAgentsBackend) => {
   if (listeningToActivity || !api.onWriteActivity) return;
   listeningToActivity = true;
   api.onWriteActivity((payload) => {
@@ -58,12 +49,7 @@ export const writeTextWithLocalAgent = async (agent: WriterAgentId, text: string
   try {
     const reply = await agentTurnQueue.run(requestId, async () => {
       agentActivity.start(requestId);
-      try {
-        const result = await writeText({ agent, text, requestId });
-        return result.text;
-      } catch (error) {
-        throw new Error(ipcErrorMessage(error));
-      }
+      return (await writeText({ agent, text, requestId })).text;
     });
     agentActivity.finish(requestId, 'done');
     return reply;

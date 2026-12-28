@@ -1,4 +1,5 @@
 import { allowLibraryItem } from '../mcp/libraryItem';
+import { backend } from '../backend/client.ts';
 import { generateImageWithHiggsfield } from '../services/higgsfieldService';
 import { RunwayPendingTasksNotice } from '../components/filming/RunwayPendingTasksNotice';
 import { usePendingTaskCollector } from '../hooks/usePendingTaskCollector';
@@ -1935,11 +1936,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleComfyStart = async () => {
-    const comfyApi = (typeof window !== 'undefined' ? (window as any).electron?.comfyui : undefined) as
-      | {
-        start: (options: { command: string; args?: string[]; cwd?: string }) => Promise<any>;
-      }
-      | undefined;
+    const comfyApi = backend().comfyui;
     if (!comfyApi) {
       setComfyLaunchStatus('Auto-start is available in the desktop app only.');
       return;
@@ -1973,11 +1970,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleComfyStop = async () => {
-    const comfyApi = (typeof window !== 'undefined' ? (window as any).electron?.comfyui : undefined) as
-      | {
-        stop: () => Promise<any>;
-      }
-      | undefined;
+    const comfyApi = backend().comfyui;
     if (!comfyApi) {
       setComfyLaunchStatus('Auto-start is available in the desktop app only.');
       return;
@@ -1995,11 +1988,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleComfyRefreshStatus = async () => {
-    const comfyApi = (typeof window !== 'undefined' ? (window as any).electron?.comfyui : undefined) as
-      | {
-        status: () => Promise<any>;
-      }
-      | undefined;
+    const comfyApi = backend().comfyui;
     if (!comfyApi) return;
     try {
       const status = await comfyApi.status();
@@ -2034,11 +2023,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleComfyLoadLogs = async () => {
-    const comfyApi = (typeof window !== 'undefined' ? (window as any).electron?.comfyui : undefined) as
-      | {
-        getLogs?: () => Promise<{ lines?: string[] }>;
-      }
-      | undefined;
+    const comfyApi = backend().comfyui;
     if (!comfyApi?.getLogs) {
       setComfyLogStatus('Log view is available in the desktop app only.');
       return;
@@ -2057,11 +2042,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   };
 
   const handleComfyClearLogs = async () => {
-    const comfyApi = (typeof window !== 'undefined' ? (window as any).electron?.comfyui : undefined) as
-      | {
-        clearLogs?: () => Promise<{ ok?: boolean }>;
-      }
-      | undefined;
+    const comfyApi = backend().comfyui;
     if (!comfyApi?.clearLogs) {
       setComfyLogStatus('Log view is available in the desktop app only.');
       return;

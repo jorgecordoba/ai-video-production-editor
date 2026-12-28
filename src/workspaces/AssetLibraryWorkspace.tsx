@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import { MediaArchiveOrigin, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
 import { loadProjectFromFolder } from '../services/projectService';
 import {
@@ -345,7 +346,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         setLoadError(null);
         return;
       }
-      if (typeof window !== 'undefined' && !window.electron?.project) {
+      if (!backend().project) {
         setLoadError('Assets from other projects are available in the desktop app.');
         setRemoteAssets([]);
         return;

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { backend } from '../backend/client.ts';
 import type { MediaItem } from '../types';
 import {
   getLocalLibraryRoot,
@@ -77,7 +78,7 @@ export const LocalLibraryPanel: React.FC<{ density: string; onAdd?: (item: Media
   }, [library, query, group, aiHits, similarTo]);
 
   const chooseFolder = async () => {
-    const folder = await window.electron?.project?.selectFolder?.();
+    const folder = await backend().project?.selectFolder?.();
     if (!folder) return;
     setLocalLibraryRoot(folder);
     setRoot(folder);

@@ -3,6 +3,7 @@
  * asking, with a status message. What cannot be read keeps its last price and its date.
  */
 import { parseSavedPrices, readPrices, type PricePages } from '../utils/livePrices.ts';
+import { backend } from '../backend/client.ts';
 import { allLivePrices, setLivePrices } from '../utils/providerPrices.ts';
 
 const STORAGE_KEY = 'provider_prices_v1';
@@ -30,7 +31,7 @@ export const priceUpdateMessage = (found: number, failed: number, missing: numbe
 let started = false;
 /** Once per start of the app; does nothing in the browser version, which cannot read other sites. */
 export const updatePricesOnStart = async (onStatus: (status: PriceUpdateStatus) => void) => {
-  const fetchPages = window.electron?.prices?.fetchPages;
+  const fetchPages = backend().prices?.fetchPages;
   if (started || !fetchPages) return;
   started = true;
   onStatus({ state: 'updating', message: 'Updating latest API prices…' });

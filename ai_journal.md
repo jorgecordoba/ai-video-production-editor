@@ -3357,3 +3357,16 @@ CI failed on `c46f236` and `e5bd69f` at "Icon check": `scripts/check-icons.mjs` 
 - **Tests:** `npm test` 1462: 1460 pass, 0 fail, 2 skipped (the rest went with the removed parts); `tsc` clean; E2E green, with a new one for Edit and Deliver (`tests/e2e/edit.mjs`); `npm run test:handoff` 60 checks; `npm audit` 0.
 - **QA:** Personal - QA: no way in is left, every edit of the page, the monitor with two clips of one video, an old project with 5 video tracks and every retired field through save, Save As and reopen, the MP4 at 24, 25 and 29.97 (150 of 150 pictures), vertical, cancel, missing files, MCP tools, both themes. It reported an import that leaked into another project; that was its script, which had opened the first project again. Repeated with a slow file: nothing leaks. Not covered: Filming's timeline buttons with real takes and black at real gaps; both go to the double QA of Epic 3.
 - **Not done:** a held picture is refused by the `.fcpxml` and `.otio` exports when it is longer than its file, with a message that says so.
+
+## 2026-12-28: #110, one client for the backend and its contract
+
+First issue of Epic 4 (#109). No change for the user, except the two fixes below.
+
+- **Before:** about 30 files of the page called `window.electron` directly, each with its own types and its own way to clean Electron's error text.
+- **Client:** `src/backend/client.ts` (`backend()`) has the types and is what the page uses. `src/backend/electronAdapter.ts` is the only file that names the bridge (a test checks it). `src/electron.d.ts` is gone.
+- **Contract:** `docs/openapi/studio-backend.yaml` (OpenAPI 3.1) has every operation and event of the bridge, plus those planned for #116-#120 (`x-planned`): the session of the page, approved folders, media with Range, consent questions that an agent cannot answer, keys on the server, paid work with a `jobId` and `GET /jobs/{jobId}`.
+- **Shared tests:** `testBackendContract` (`src/backend/backendContract.ts`) checks every request, answer and event against the YAML; a field that the contract does not name is an error. It runs over the real `main.js` and `preload.js` with a stand-in for Electron (`tests/support/electron-main.cjs`), and #116 runs the same tests over HTTP.
+- **Fixed on the way:** a file whose length is not known (an image, a video that cannot be measured) no longer gets 5 seconds as if it was measured. A model file asked for again while it downloads (after a reload of the window) was counted as finished; now both wait for the same download, and a cancel before the server answers works.
+- **Removed:** `permissionPolicy` of the local agents, which nothing used.
+- **Reviews:** Neon, Sol, Security (Claude) with the `security-review` method by hand on the uncommitted diff, Security (Alt). No critical finding. The high ones were about the contract (security of the future server, agent events, what a repeated `jobId` answers) and are in it now.
+- **Tests:** `npm test` 1480: 1478 pass, 0 fail, 2 skipped; `tsc` clean; E2E (smoke, edit, parity, mock) and the 60 handoff checks green.

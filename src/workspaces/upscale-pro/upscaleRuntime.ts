@@ -7,6 +7,7 @@
  * `avpe.upscalePro.mock = "1"`) replaces every paid call with a local
  * stand-in, so the page can be exercised without spending credits.
  */
+import { backend } from '../../backend/client.ts';
 import type { MediaItem } from '../../types';
 import {
   interpolateVideoWithRife,
@@ -261,20 +262,8 @@ const finalizeImage = async (
 // Saving
 // ---------------------------------------------------------------------------
 
-type ElectronBridge = {
-  selectFolder?: (options?: { isOutput?: boolean }) => Promise<string | null>;
-  writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string; encoding?: string; isOutput?: boolean }) => Promise<{ ok: boolean }>;
-  openFolder?: (payload: { folderPath: string }) => Promise<{ ok: boolean; error?: string | null }>;
-};
-
-export const electronBridge = (): ElectronBridge | null => {
-  if (typeof window === 'undefined') return null;
-  const bridge = (window as unknown as { electron?: { project?: ElectronBridge } }).electron?.project;
-  return bridge && typeof bridge === 'object' ? bridge : null;
-};
-
 export const chooseOutputFolder = async (): Promise<string | null> => {
-  const bridge = electronBridge();
+  const bridge = backend().project;
   if (!bridge?.selectFolder) return null;
   try {
     return await bridge.selectFolder({ isOutput: true });
@@ -284,7 +273,7 @@ export const chooseOutputFolder = async (): Promise<string | null> => {
 };
 
 export const openFolder = async (folderPath: string): Promise<boolean> => {
-  const bridge = electronBridge();
+  const bridge = backend().project;
   if (!bridge?.openFolder) return false;
   try {
     return (await bridge.openFolder({ folderPath })).ok;
@@ -296,7 +285,7 @@ export const openFolder = async (folderPath: string): Promise<boolean> => {
 const safeName = (name: string) => name.replace(/[^\w.-]+/g, '_').replace(/_+/g, '_').slice(0, 120) || 'upscale';
 
 const saveToFolder = async (folder: string, fileName: string, url: string): Promise<string | undefined> => {
-  const bridge = electronBridge();
+  const bridge = backend().project;
   if (!bridge?.writeProjectFile) return undefined;
   const response = await fetch(url);
   const blob = await response.blob();

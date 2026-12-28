@@ -1,4 +1,5 @@
 import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageResponse, geminiImageUsageUnits } from '../utils/geminiImageResponse';
+import { backend } from '../backend/client.ts';
 import { buildReferenceDetailsPrompt, parseReferenceDetails } from '../utils/referenceDetailsPrompt';
 import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
@@ -937,9 +938,9 @@ export const prepareVideoFileDataForGemini = async (
             };
         }
 
-        if (video.startsWith('file://') && window.electron?.project?.readFile) {
+        if (video.startsWith('file://') && backend().project?.readFile) {
             const filePath = fileUrlToPath(video);
-            const bytes = await window.electron.project.readFile({ filePath });
+            const bytes = await backend().project.readFile({ filePath });
             const fileName = filePath.split(/[\\/]/).pop() || 'video.mp4';
             const normalizedBytes = new Uint8Array(bytes.byteLength);
             normalizedBytes.set(bytes);
@@ -2729,9 +2730,9 @@ const VIDEO_REVIEW_MODEL = GEMINI_TEXT_MODEL_PRO;
 /** A shot video (File, file:// path, https, blob or data URL) as bytes. */
 const loadVideoFile = async (video: File | string): Promise<File> => {
     if (video instanceof File) return video;
-    if (video.startsWith('file://') && window.electron?.project?.readFile) {
+    if (video.startsWith('file://') && backend().project?.readFile) {
         const filePath = fileUrlToPath(video);
-        const bytes = await window.electron.project.readFile({ filePath });
+        const bytes = await backend().project.readFile({ filePath });
         const normalizedBytes = new Uint8Array(bytes.byteLength);
         normalizedBytes.set(bytes);
         const fileName = filePath.split(/[\\/]/).pop() || 'video.mp4';

@@ -1,4 +1,5 @@
 import type { MediaItem } from '../types';
+import { backend } from '../backend/client.ts';
 import { localAssetMediaType, parseLocalAssetLines, type LocalAsset } from '../utils/localAssetSearch';
 
 /**
@@ -28,7 +29,7 @@ const join = (root: string, ...parts: string[]) => [root.replace(/\/+$/, ''), ..
 const toFileUrl = (absolutePath: string) => `file://${absolutePath.split('/').map((segment) => encodeURIComponent(segment)).join('/')}`;
 
 const readText = async (filePath: string) => {
-  const read = window.electron?.project?.readFile;
+  const read = backend().project?.readFile;
   if (!read) throw new Error('The local library needs the desktop app (file access).');
   const bytes = await read({ filePath });
   return new TextDecoder('utf-8').decode(bytes);

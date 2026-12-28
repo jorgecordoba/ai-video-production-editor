@@ -8,6 +8,7 @@
  * upscale-pro/upscaleRuntime.ts. MCP tools: src/mcp/modules/upscaleTools.ts
  * reach this page through the live commands registered below.
  */
+import { backend } from '../backend/client.ts';
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { Columns2, FlaskConical, Square, SquareSplitHorizontal } from 'lucide-react';
 import type { CostRate, MediaItem, RecentProject, ReferenceItem, ShotPrompt } from '../types';
@@ -47,7 +48,6 @@ import {
 import { UPSCALE_FALLBACK_RATES } from './upscale-pro/upscaleModels';
 import {
   chooseOutputFolder,
-  electronBridge,
   isCancelledError,
   isUpscaleMockMode,
   openFolder,
@@ -765,7 +765,7 @@ const UpscaleWorkspace: React.FC<UpscaleWorkspaceProps> = ({
         canExport={canExport}
         blockedReason={exportBlocked}
         mock={mock}
-        electron={Boolean(electronBridge()?.selectFolder)}
+        electron={Boolean(backend().project)}
         rubyFormats={RUNWAY_RUBY_OUTPUT_FORMATS}
         runwayKey={hasRunwayApiKey()}
         onExport={exportActive}

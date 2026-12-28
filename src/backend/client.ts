@@ -1,0 +1,151 @@
+/**
+ * What the page asks of the program behind it (#110): the files of the projects, FFmpeg, the local AI and the agents.
+ * The page never calls Electron itself, so another backend can take its place. `docs/openapi/studio-backend.yaml` is
+ * the same contract over HTTP: one operation per method, named `<group>.<method>`.
+ *
+ * A call that fails rejects with an Error whose message can be shown as it is. A group that is missing is not offered
+ * here: in a plain browser there is none.
+ */
+import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
+import type { AgentActivityItem } from '../services/agentActivity.ts';
+import type { WriterAgentId, WriterAgentInfo } from '../services/agentWriterClient.ts';
+import type { LocalAgentEvent, LocalAgentId, LocalAgentInfo, StudioToolSource } from '../services/localAgentsService.ts';
+import type { DownloadProgressEvent } from '../services/localModelService.ts';
+import type { StudioConnectActivity, StudioConnectClientId, StudioConnectStatus } from '../services/studioConnectService.ts';
+import type { ProviderMode, ProviderModeState } from '../utils/providerMode.ts';
+import type { MediaFacts } from '../utils/sequence.ts';
+import { electronBackend } from './electronAdapter.ts';
+
+type Unsubscribe = () => void;
+type Answer = { ok: boolean; error?: string };
+
+export type ProjectAssetFile = { relativePath: string; data: ArrayBuffer | Uint8Array | string; encoding?: 'utf8' };
+export type LoadedProjectFile = {
+  /** As it is on the disk. */
+  project: any;
+  taskJournals?: Record<string, unknown>;
+  hasLinksOutside?: boolean;
+  recoveredFromBackup?: boolean;
+  recoveryReason?: string;
+  unreadableKept?: boolean;
+};
+
+export interface ProjectBackend {
+  selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
+  selectFile: () => Promise<string | null>;
+  mockMedia: (payload: { folderPath: string; media: Array<{ path: string | null; url: string }> }) => Promise<boolean[]>;
+  mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<MediaFacts>;
+  probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
+  initFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean }>;
+  saveProject: (payload: { folderPath: string; project: any; assets?: ProjectAssetFile[] }) => Promise<{ ok: boolean }>;
+  loadProject: (payload: { folderPath: string; ask?: boolean }) => Promise<LoadedProjectFile>;
+  statProject: (payload: { folderPath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
+  statProjectPath: (payload: { folderPath: string; relativePath: string }) => Promise<{ exists: boolean; mtimeMs?: number; size?: number }>;
+  readProjectFile: (payload: { folderPath: string; relativePath: string }) => Promise<Uint8Array | null>;
+  /** Size and content hashes of a project file (cloud copy, #79). */
+  fingerprintFile: (payload: { folderPath: string; relativePath: string }) => Promise<{ size: number; md5: string; dropbox: string } | null>;
+  /** A pull downloads into a temporary folder of the project, then puts everything in place. */
+  clearPull: (payload: { folderPath: string }) => Promise<number>;
+  stagePull: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
+  applyPull: (payload: { folderPath: string; relativePaths: string[]; stamp: string }) => Promise<Array<{ path: string; reason: string }>>;
+  writeProjectFile: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64'; /** The folder is one chosen for results, not a project (#85). */ isOutput?: boolean }) => Promise<{ ok: boolean }>;
+  deleteProjectFile: (payload: { folderPath: string; relativePath: string }) => Promise<{ ok: boolean }>;
+  readFile: (payload: { filePath: string }) => Promise<Uint8Array>;
+  prepareVideoForEditing: (payload: { filePath: string; fileName?: string }) => Promise<{
+    ok: boolean;
+    sourcePath: string;
+    sourceUrl: string;
+    proxyPath: string;
+    proxyUrl: string;
+    durationSeconds?: number | null;
+  }>;
+  openFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean; error: string | null }>;
+  exportFilm: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
+  cancelExport: (payload: { jobId: string }) => Promise<{ ok: boolean }>;
+  exportStoryboardPdf: (payload: { folderPath?: string | null; defaultFileName?: string; html: string }) => Promise<{ ok: boolean; canceled?: boolean; outputPath?: string; error?: string }>;
+  onExportProgress: (callback: (progress: { jobId: string; percent: number }) => void) => () => void;
+}
+
+export interface ProviderModeBackend {
+  mode: ProviderMode;
+  live: string[];
+  get: () => Promise<ProviderModeState>;
+  choose: (mode: 'mock' | 'live') => Promise<ProviderModeState>;
+}
+
+export interface LocalAgentsBackend {
+  list: () => Promise<LocalAgentInfo[]>;
+  prompt: (payload: { agent: LocalAgentId; text: string; cwd?: string | null }) => Promise<{ ok: true; stopReason?: string }>;
+  cancel: (payload: { agent: LocalAgentId }) => Promise<Answer>;
+  stop: (payload: { agent: LocalAgentId }) => Promise<Answer>;
+  answerPermission: (payload: { agent: LocalAgentId; requestId: string; optionId: string }) => Promise<Answer>;
+  openLogin: (payload: { agent: WriterAgentId }) => Promise<{ ok: boolean; hint?: string }>;
+  listWriters: () => Promise<WriterAgentInfo[]>;
+  writeText: (payload: { agent: WriterAgentId; text: string; requestId: string }) => Promise<{ ok: true; text: string; stopReason?: string }>;
+  cancelWrite: (payload: { requestId: string }) => Promise<Answer>;
+  onWriteActivity: (callback: (payload: { requestId: string; items: AgentActivityItem[] }) => void) => Unsubscribe;
+  onEvent: (callback: (event: LocalAgentEvent) => void) => Unsubscribe;
+}
+
+export interface LocalAiBackend {
+  request: (payload: { url: string; method?: string; body?: unknown; timeoutMs?: number }) => Promise<{ ok: boolean; status: number; body?: string; base64?: string; contentType?: string; error?: string }>;
+  stream: (payload: { id: string; url: string; method?: string; body?: unknown }) => Promise<Answer>;
+  cancelStream: (payload: { id: string }) => Promise<Answer>;
+  onStreamEvent: (callback: (event: { id: string; data?: any; done?: boolean; error?: string }) => void) => Unsubscribe;
+}
+
+export interface LocalModelsBackend {
+  download: (payload: { id: string; url: string; root: string; relativePath: string; token?: string; expectedSize?: number }) => Promise<Answer & { path?: string; cancelled?: boolean }>;
+  cancel: (payload: { id: string }) => Promise<Answer>;
+  check: (payload: { root: string; files: string[] }) => Promise<Record<string, { exists: boolean; size?: number; partialSize?: number }>>;
+  remove: (payload: { root: string; files: string[] }) => Promise<Answer>;
+  pickFolder: (payload?: { title?: string }) => Promise<{ canceled: boolean; path?: string }>;
+  openFolder: (payload: { path: string }) => Promise<Answer>;
+  onProgress: (callback: (event: DownloadProgressEvent) => void) => Unsubscribe;
+}
+
+export interface ComfyUiBackend {
+  start: (options: { command: string; args?: string[]; cwd?: string }) => Promise<{ ok?: boolean; pid?: number; running?: boolean; error?: string }>;
+  stop: () => Promise<{ ok?: boolean; running?: boolean; error?: string }>;
+  status: () => Promise<{ running: boolean; pid?: number }>;
+  getLogs: () => Promise<{ lines: string[] }>;
+  clearLogs: () => Promise<{ ok: boolean }>;
+}
+
+export interface StudioToolsBackend {
+  register: (tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>) => Promise<{ ok: boolean; count: number }>;
+  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource }) => void) => Unsubscribe;
+  reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
+  /** Asks the user about files an agent names; answers the ones that are not there now. */
+  allowFiles: (args: Record<string, unknown>) => Promise<string[]>;
+}
+
+export interface StudioConnectBackend {
+  status: () => Promise<StudioConnectStatus>;
+  connect: (payload: { client: StudioConnectClientId }) => Promise<{ ok: boolean; hint?: string }>;
+  disconnect: (payload: { client: StudioConnectClientId }) => Promise<Answer>;
+  regenerateToken: () => Promise<{ token: string }>;
+  activity: () => Promise<StudioConnectActivity[]>;
+  onActivity: (callback: (entry: StudioConnectActivity) => void) => Unsubscribe;
+}
+
+export interface StudioBackendClient {
+  kind: 'electron' | 'http';
+  project?: ProjectBackend;
+  providerMode?: ProviderModeBackend;
+  prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
+  voice?: { sampleCacheDir: () => Promise<Answer & { path?: string }> };
+  comfyui?: ComfyUiBackend;
+  localAgents?: LocalAgentsBackend;
+  localAi?: LocalAiBackend;
+  localModels?: LocalModelsBackend;
+  studioTools?: StudioToolsBackend;
+  studioConnect?: StudioConnectBackend;
+  /** Only the desktop app has a window of its own; it is not part of the HTTP contract. */
+  window?: { refocus: () => void };
+}
+
+const NONE: Partial<StudioBackendClient> = {};
+
+/** The backend of this page. Looked up on every call: it is never kept in a constant of a module. */
+export const backend = (): Partial<StudioBackendClient> => electronBackend() ?? NONE;

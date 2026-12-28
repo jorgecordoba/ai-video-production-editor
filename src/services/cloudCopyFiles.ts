@@ -17,7 +17,7 @@ type Result = { failed: CopyFailure[]; left: number; copied: string[] };
 /** After these failures in a row the connection is gone. */
 const MAX_IN_A_ROW = 5;
 const TOO_LARGE = 'The file is larger than 1 GB, the limit of the cloud copy.';
-const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '');
+const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 const copyAll = async (files: Array<{ path: string; size: number }>, failed: CopyFailure[], copy: (path: string) => Promise<string | void>, watch: Watch): Promise<Result> => {
   const copied: string[] = [];

@@ -1,4 +1,5 @@
 import type { MediaItem } from '../types';
+import { backend } from '../backend/client.ts';
 import { assertProviderOn } from './modelToggles.ts';
 import { LOCAL_MODEL_CATALOG, type LocalModelEntry, type LocalWorkflowKind } from '../data/localModelCatalog';
 import { uploadComfyImage } from './comfyUiService';
@@ -52,16 +53,6 @@ export const getComfyBaseUrl = () => {
   }
 };
 
-type LocalModelsBridge = {
-  download: (payload: { id: string; url: string; root: string; relativePath: string; token?: string; expectedSize?: number }) => Promise<{ ok: boolean; path?: string; cancelled?: boolean; error?: string }>;
-  cancel: (payload: { id: string }) => Promise<{ ok: boolean }>;
-  check: (payload: { root: string; files: string[] }) => Promise<Record<string, { exists: boolean; size?: number; partialSize?: number }>>;
-  remove: (payload: { root: string; files: string[] }) => Promise<{ ok: boolean }>;
-  pickFolder: (payload?: { title?: string }) => Promise<{ canceled: boolean; path?: string }>;
-  openFolder: (payload: { path: string }) => Promise<{ ok: boolean; error?: string }>;
-  onProgress: (callback: (event: DownloadProgressEvent) => void) => () => void;
-};
-
 export type DownloadProgressEvent = {
   id: string;
   state: 'downloading' | 'done' | 'error' | 'cancelled';
@@ -72,8 +63,7 @@ export type DownloadProgressEvent = {
   path?: string;
 };
 
-export const localModelsBridge = (): LocalModelsBridge | undefined =>
-  (typeof window !== 'undefined' ? (window as any).electron?.localModels : undefined);
+export const localModelsBridge = () => backend().localModels;
 
 export const isLocalModelDownloadAvailable = () => Boolean(localModelsBridge());
 
