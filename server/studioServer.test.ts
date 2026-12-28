@@ -1,0 +1,503 @@
+// The local server over real HTTP: the contract of every backend, and who and what it refuses (#116).
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { contract, operations, testBackendContract, usable } from '../src/backend/backendContract.ts';
+import { connectHttpBackend, type HttpConnection } from '../src/backend/httpAdapter.ts';
+import { HTTP_EVENTS, HTTP_OPERATIONS } from '../src/backend/httpOperations.ts';
+import type { BackendQuestion } from '../src/backend/client.ts';
+import { createGuards } from './guards.ts';
+import { rangeOf, readWhole } from './media.ts';
+import { eventOf } from './operations.ts';
+import { createRoots } from './roots.ts';
+import { startStudioServer } from './studioServer.ts';
+
+type Server = Awaited<ReturnType<typeof startStudioServer>>;
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAADUlEQVR42mNgGAXIAAABEAABf80DtQAAAABJRU5ErkJggg==', 'base64');
+const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const until = async (check: () => unknown, what: string) => { for (let time = 0; time < 200; time += 1) { if (await check()) return; await wait(20); } assert.fail(what); };
+
+const makeFolders = () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-server-')));
+  const dist = join(root, 'dist');
+  mkdirSync(join(dist, 'assets'), { recursive: true });
+  writeFileSync(join(dist, 'index.html'), '<html><head></head><body>the page</body></html>');
+  writeFileSync(join(dist, 'assets/app.js'), 'export {};');
+  const films = join(root, 'films');
+  mkdirSync(films);
+  return { root, dist, films, dataFolder: join(root, 'data') };
+};
+
+/** A request as written, also with headers a browser would never let a page change. */
+const raw = (origin: string, method: string, path: string, headers: Record<string, string> = {}, body?: string) => new Promise<{ status: number; headers: IncomingHttpHeaders; text: string }>((resolve, reject) => {
+  const { hostname, port } = new URL(origin);
+  const sent = httpRequest({ hostname, port, method, path, headers }, (response) => {
+    const parts: Buffer[] = [];
+    response.on('data', (part) => parts.push(part));
+    response.on('end', () => resolve({ status: response.statusCode!, headers: response.headers, text: Buffer.concat(parts).toString() }));
+  });
+  sent.on('error', reject);
+  sent.end(body);
+});
+const signIn = async (server: Server) => {
+  const { headers } = await raw(server.origin, 'GET', server.startAddress().slice(server.origin.length));
+  return { cookie: headers['set-cookie']![0].split(';')[0], key: headers.location!.split('=')[1] };
+};
+/** What the browser adds to the requests of the page. */
+const asPage = (server: Server, cookie: string): typeof fetch => (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' } });
+const open = async (server: Server, { cookie, key }: { cookie: string; key: string }) => connectHttpBackend(`${server.origin}/api/v1`, key, asPage(server, cookie));
+
+testBackendContract('HTTP', async (approvedFolder) => {
+  const { root, dist, dataFolder } = makeFolders();
+  const server = await startStudioServer({ dataFolder, dist, roots: [approvedFolder], port: 0, env: {} });
+  const { client, close } = await open(server, await signIn(server));
+  const picks: string[] = [];
+  client.consent!.onQuestion(({ questionId, pick }) => { const path = pick && picks.shift(); void client.consent!.answer({ questionId, accepted: Boolean(path), ...(path ? { path } : {}) }); });
+  const channel = Object.fromEntries(Object.entries(eventOf).map(([name, event]) => [event, name]));
+  await wait(50); // its stream opens
+  return { client, pick: (path) => { picks.push(path); }, emit: (event, value) => server.broadcast(channel[event], value), close: async () => { close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); } };
+});
+
+test('the contract has every operation and event of the server, and the server those of the contract', () => {
+  const later = (entry: any) => entry['x-planned'];
+  const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer'];
+  assert.deepEqual([...operations.values()].filter((entry) => !later(entry)).map((entry) => entry.operationId).sort(), [...HTTP_OPERATIONS, ...own].sort());
+  assert.deepEqual(Object.entries(contract['x-events']).filter(([, entry]) => !later(entry)).map(([name]) => name).sort(), [...HTTP_EVENTS, 'calls.onDone'].sort());
+});
+
+describe('the server', () => {
+  const folders = makeFolders();
+  const { films, root } = folders;
+  let server: Server;
+  let session = { cookie: '', key: '' };
+  let page: HttpConnection;
+  let asked: BackendQuestion[] = [];
+  let answer: (question: BackendQuestion) => { accepted: boolean; remember?: boolean; path?: string } | null = () => ({ accepted: false });
+  const good = () => ({ cookie: session.cookie, 'x-studio-key': session.key, origin: server.origin, 'sec-fetch-site': 'same-origin', 'x-studio-request': '1', 'x-studio-page': 'a-page-of-the-tests-1', 'content-type': 'application/json' });
+  const makeProject = async (name: string) => {
+    const folderPath = join(films, name);
+    await page.client.project!.initFolder({ folderPath });
+    await page.client.project!.saveProject({ folderPath, project: { version: 3, name }, assets: [{ relativePath: 'media/images/a ñ #1 50%.png', data: new Uint8Array(PNG) }] });
+    return folderPath;
+  };
+
+  before(async () => {
+    server = await startStudioServer({ ...folders, roots: [films], port: 0, env: {}, graceMs: 200, slowMs: 100 });
+    session = await signIn(server);
+    page = await open(server, session);
+    page.client.consent!.onQuestion((question) => {
+      asked.push(question);
+      const given = answer(question);
+      if (given) void page.client.consent!.answer({ questionId: question.questionId, ...given }).catch(() => undefined);
+    });
+    await wait(50);
+  });
+  after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+
+  test('only the page of the app is answered: its address, its origin, its session and its header', async () => {
+    const post = (headers: Record<string, string>) => raw(server.origin, 'POST', '/api/v1/providerMode/get', headers, '').then(({ status }) => status);
+    assert.equal(await post(good()), 200);
+    const { port } = new URL(server.origin);
+    for (const host of [`localhost:${port}`, 'evil.example', `evil.example:${port}`, '127.0.0.1', `127.0.0.1:${port}.evil.example`]) assert.ok([400, 403].includes(await post({ ...good(), host })), `Host: ${host}`); // 400: not even a name
+    for (const origin of ['https://evil.example', 'null', `http://localhost:${port}`, 'http://127.0.0.1:8188', `${server.origin}.evil.example`]) assert.equal(await post({ ...good(), origin }), 403, `Origin: ${origin}`);
+    for (const site of ['cross-site', 'same-site', 'none', '']) assert.equal(await post({ ...good(), 'sec-fetch-site': site }), 403, `Sec-Fetch-Site: ${site}`);
+    for (const name of ['origin', 'sec-fetch-site', 'x-studio-request']) { const { [name as 'origin']: _left, ...rest } = good(); assert.equal(await post(rest), 403, `without ${name}`); }
+    for (const wrong of ['', 'studio_session=', 'studio_session=x', `${session.cookie}x`, session.cookie.replace('studio_session', 'other')]) assert.equal(await post({ ...good(), cookie: wrong }), 401, `Cookie: ${wrong}`);
+    // The browser gives the cookie to any program of 127.0.0.1: alone it is no session.
+    for (const wrong of ['', 'x', session.cookie.split('=')[1]]) {
+      assert.equal(await post({ ...good(), 'x-studio-key': wrong }), 401, `Key: ${wrong}`);
+      assert.equal((await raw(server.origin, 'GET', '/api/v1/events', { ...good(), 'x-studio-key': wrong })).status, 401);
+    }
+    // Pictures and players cannot send a header, but the browser says where they are.
+    const { 'x-studio-request': _request, 'x-studio-key': _key, ...reading } = good();
+    assert.equal((await raw(server.origin, 'GET', '/api/v1/projects/none/files/a.png', { ...reading, 'sec-fetch-site': 'cross-site' })).status, 403);
+    assert.equal((await raw(server.origin, 'GET', '/api/v1/projects/none/files/a.png', reading)).status, 404);
+    // Nor the page itself under another name, and no permission for other sites.
+    assert.equal((await raw(server.origin, 'GET', '/', { host: 'evil.example' })).status, 403);
+    const asking = await raw(server.origin, 'OPTIONS', '/api/v1/providerMode/get', { origin: 'https://evil.example', 'access-control-request-method': 'POST', 'access-control-request-headers': 'x-studio-request' });
+    assert.ok(asking.status >= 400);
+    assert.equal(asking.headers['access-control-allow-origin'], undefined);
+  });
+
+  test('a start address opens one session, and is no use after it or too late', async () => {
+    const address = server.startAddress().slice(server.origin.length);
+    const first = await raw(server.origin, 'GET', address);
+    assert.equal(first.status, 303);
+    assert.match(first.headers.location!, /^\/#studio-key=[\w-]{43}$/);
+    assert.match(first.headers['set-cookie']![0], /; HttpOnly; SameSite=Strict; Path=\/api\/v1$/);
+    const second = await raw(server.origin, 'GET', address);
+    assert.deepEqual([second.status, second.headers['set-cookie']], [403, undefined]);
+    assert.equal((await raw(server.origin, 'GET', '/api/v1/session?start=guess')).status, 403);
+    let now = 0;
+    const guards = createGuards('127.0.0.1:1', () => now);
+    const code = new URL(guards.startAddress()).searchParams.get('start')!;
+    now = 31 * 60_000;
+    assert.throws(() => guards.openSession(code), /used already, or is too old/);
+  });
+
+  test('the page is given with a policy that lets it reach only this server', async () => {
+    const { headers, text } = await raw(server.origin, 'GET', '/');
+    assert.match(text, /<meta name="studio-backend" content="\/api\/v1">/);
+    assert.match(String(headers['content-security-policy']), /connect-src 'self' blob: data:;.*frame-ancestors 'none'/);
+    assert.equal((await raw(server.origin, 'GET', '/assets/app.js')).headers['x-content-type-options'], 'nosniff');
+    for (const path of ['/../data/provider-mode.json', '/%2e%2e/data', '/assets/..%2f..%2fdata', '/package.json', '/assets', '/%zz']) assert.ok([400, 404].includes((await raw(server.origin, 'GET', path)).status), path);
+  });
+
+  test('nothing outside the approved folders is used, by its name or through a link', async () => {
+    const outside = join(root, 'outside');
+    mkdirSync(outside, { recursive: true });
+    writeFileSync(join(outside, 'project.json'), '{"version":3}');
+    symlinkSync(outside, join(films, 'way-out'));
+    symlinkSync(join(root, 'nowhere yet'), join(films, 'dangling'));
+    for (const folderPath of [outside, `${films}/../outside`, join(films, 'way-out'), join(films, 'way-out/new'), join(films, 'dangling'), '/', 'films', `${films}2`]) {
+      for (const run of [
+        () => page.client.project!.loadProject({ folderPath, ask: true }), () => page.client.project!.initFolder({ folderPath }), () => page.client.project!.probeFolder({ folderPath }),
+        () => page.client.project!.saveProject({ folderPath, project: { version: 3 } }), () => page.client.folders!.browse({ path: folderPath }), () => page.client.localModels!.remove({ root: folderPath, files: ['project.json'] }),
+      ]) await assert.rejects(run(), /outside the folders this server may use|full path|cannot be used/, folderPath);
+    }
+    assert.ok(existsSync(join(outside, 'project.json')));
+    assert.ok(!existsSync(join(root, 'nowhere yet')));
+  });
+
+  test('a folder of the approved ones is not readable until the user opens it', async () => {
+    const private_ = join(films, 'taxes');
+    mkdirSync(private_);
+    writeFileSync(join(private_, 'a.png'), PNG);
+    await assert.rejects(page.client.project!.readFile({ filePath: join(private_, 'a.png') }), /outside the project and the folders you opened/);
+    await assert.rejects(page.client.project!.readProjectFile({ folderPath: private_, relativePath: 'a.png' }), /outside the project/);
+    // An agent, or a project, that names it: only after a yes.
+    asked = [];
+    await assert.rejects(page.client.studioTools!.allowFiles({ imagePath: join(private_, 'a.png') }), /did not allow/);
+    assert.match(asked[0].detail!, /taxes/);
+    answer = () => ({ accepted: true });
+    await page.client.studioTools!.allowFiles({ imagePath: join(private_, 'a.png') });
+    assert.equal((await page.client.project!.readFile({ filePath: join(private_, 'a.png') })).length, PNG.length);
+    answer = () => ({ accepted: false });
+  });
+
+  test('media are given by parts, and only as media', async () => {
+    const folderPath = await makeProject('Media');
+    const bytes = Buffer.alloc(5 * 1024 * 1024, 'abcdefgh');
+    writeFileSync(join(folderPath, 'media/videos/take.mp4'), bytes);
+    writeFileSync(join(folderPath, 'media/images/x.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+    writeFileSync(join(folderPath, 'media/images/empty.png'), '');
+    const { projectId } = await page.client.project!.loadProject({ folderPath });
+    assert.match(projectId!, /^[\w-]{22}$/);
+    assert.equal((await page.client.project!.loadProject({ folderPath: `${folderPath}/` })).projectId, projectId, 'the same for the folder');
+    const { 'x-studio-request': _request, 'content-type': _type, ...player } = good();
+    const get = (path: string, headers = {}) => fetch(`${server.origin}/api/v1/projects/${projectId}/files/${path}`, { headers: { ...player, ...headers } });
+    const image = await get(encodeURIComponent('media/images/a ñ #1 50%.png').replaceAll('%2F', '/'));
+    assert.deepEqual([image.status, image.headers.get('content-type'), Buffer.from(await image.arrayBuffer()).equals(PNG)], [200, 'image/png', true]);
+    assert.match(image.headers.get('content-security-policy')!, /sandbox/);
+    assert.equal((await get('media/images/a%20%C3%B1%20%231%2050%25.png', { 'if-none-match': image.headers.get('etag')! })).status, 304);
+
+    const middle = await get('media/videos/take.mp4', { range: 'bytes=1000003-1000010' });
+    assert.deepEqual([middle.status, middle.headers.get('content-range'), await middle.text()], [206, `bytes 1000003-1000010/${bytes.length}`, bytes.subarray(1000003, 1000011).toString()]);
+    // "The rest" comes in parts, and they add up to the file.
+    const hash = createHash('sha1');
+    let at = 0;
+    for (let part = 0; at < bytes.length; part += 1) {
+      const response = await get('media/videos/take.mp4', { range: `bytes=${at}-` });
+      const body = Buffer.from(await response.arrayBuffer());
+      assert.equal(response.headers.get('content-range'), `bytes ${at}-${at + body.length - 1}/${bytes.length}`);
+      hash.update(body);
+      at += body.length;
+      assert.ok(part < 3);
+    }
+    assert.equal(hash.digest('hex'), createHash('sha1').update(bytes).digest('hex'));
+    assert.equal((await get('media/videos/take.mp4', { range: 'bytes=99999999-' })).status, 416);
+    assert.equal((await get('media/images/empty.png')).status, 200);
+    assert.deepEqual([rangeOf('bytes=-5', 10), rangeOf('bytes=3-1', 10), rangeOf('bytes=0-1,4-5', 10), rangeOf('bytes=-0', 10), rangeOf('bytes=8-99', 10), rangeOf('bytes=0-', 0)], [{ from: 5, to: 9 }, 'none', null, 'none', { from: 8, to: 9 }, 'none']);
+
+    const drawing = await get('media/images/x.svg');
+    assert.deepEqual([drawing.headers.get('content-type'), drawing.headers.get('content-disposition')], ['application/octet-stream', 'attachment']);
+    for (const path of ['../Media/project.json', '..%2f..%2fdist%2findex.html', 'media/%2e%2e/%2e%2e/taxes/a.png', 'media%5c..%5c..%5cx.png', 'media//images/x.svg', 'media/%00.png', 'media', '%zz', '']) assert.ok([403, 404].includes((await get(path)).status), path);
+    assert.equal((await fetch(`${server.origin}/api/v1/projects/AAAAAAAAAAAAAAAAAAAAAA/files/a.png`, { headers: player })).status, 404);
+  });
+
+  test('a file of the project that is a link out of it is not played, unless the user said yes when it was opened', async () => {
+    const folderPath = await makeProject('Links');
+    const disk = join(films, 'other disk');
+    mkdirSync(join(disk, 'deep'), { recursive: true });
+    writeFileSync(join(disk, 'deep/b.png'), PNG);
+    symlinkSync(disk, join(folderPath, 'media/linked'));
+    const get = async () => {
+      const { projectId } = await page.client.project!.loadProject({ folderPath, ask: true });
+      return fetch(`${server.origin}/api/v1/projects/${projectId}/files/media/linked/deep/b.png`, { headers: good() });
+    };
+    asked = [];
+    assert.equal((await get()).status, 403);
+    assert.match(asked[0].detail!, /media\/linked \(leads to .*other disk\)/);
+    answer = () => ({ accepted: true });
+    assert.equal((await get()).status, 200);
+    asked = [];
+    assert.equal((await get()).status, 200);
+    assert.equal(asked.length, 0, 'one yes is enough');
+    // The link now leads somewhere else: that is another question.
+    answer = () => ({ accepted: false });
+    renameSync(join(folderPath, 'media/linked'), join(folderPath, 'media/before'));
+    mkdirSync(join(films, 'third/deep'), { recursive: true });
+    writeFileSync(join(films, 'third/deep/b.png'), PNG);
+    symlinkSync(join(films, 'third'), join(folderPath, 'media/linked'));
+    assert.equal((await get()).status, 403);
+  });
+
+  test('a tab that lost its connection, or waits at a question, does not get a save for its own', async () => {
+    const folderPath = await makeProject('Late tab');
+    const other = await open(server, session);
+    // By hand, a page whose stream was away for longer than the server waits.
+    const headers = { ...good(), 'x-studio-page': 'a-page-that-slept-long' };
+    const post = (path: string, body: object) => raw(server.origin, 'POST', `/api/v1/project/${path}`, headers, JSON.stringify(body));
+    assert.equal((await post('loadProject', { folderPath, ask: true })).status, 200);
+    await wait(400);
+    assert.equal((await post('saveProject', { folderPath, project: { version: 3, turn: 1 } })).status, 200, 'nobody else saved');
+    await other.client.project!.loadProject({ folderPath, ask: true });
+    await other.client.project!.saveProject({ folderPath, project: { version: 3, turn: 2 } });
+    await wait(400);
+    assert.match((await post('saveProject', { folderPath, project: { version: 3, turn: 3 } })).text, /saved in another window/);
+    // Read before the question about its links, saved by the other one meanwhile.
+    mkdirSync(join(films, 'linked from late'), { recursive: true });
+    symlinkSync(join(films, 'linked from late'), join(folderPath, 'media/late'));
+    asked = [];
+    answer = () => null;
+    const loading = page.client.project!.loadProject({ folderPath, ask: true });
+    await until(() => asked.length, 'it is asked');
+    await other.client.project!.saveProject({ folderPath, project: { version: 3, turn: 4 } });
+    await page.client.consent!.answer({ questionId: asked[0].questionId, accepted: false });
+    assert.equal((await loading).project.turn, 2);
+    answer = () => ({ accepted: false });
+    await assert.rejects(page.client.project!.saveProject({ folderPath, project: { version: 3, turn: 5 } }), /saved in another window/);
+    other.close();
+  });
+
+  test('a question is for the page that caused it, and is answered once', async () => {
+    const other = await open(server, session);
+    const seen: BackendQuestion[] = [];
+    other.client.consent!.onQuestion((question) => seen.push(question));
+    await wait(50);
+    asked = [];
+    answer = () => null;
+    const picking = page.client.project!.selectFolder();
+    await until(() => asked.length, 'it is asked');
+    const { questionId } = asked[0];
+    await assert.rejects(other.client.consent!.answer({ questionId, accepted: true, path: films }), /not open any more/);
+    // What cannot be used is refused, and the user can choose again.
+    await assert.rejects(page.client.consent!.answer({ questionId, accepted: true, path: root }), /outside the folders/);
+    await assert.rejects(page.client.consent!.answer({ questionId, accepted: true, path: join(films, 'missing') }), /does not exist/);
+    await assert.rejects(page.client.consent!.answer({ questionId, accepted: 'yes' as never }), /yes or a no/);
+    const twice = await Promise.allSettled([1, 2].map(() => page.client.consent!.answer({ questionId, accepted: true, path: films })));
+    assert.deepEqual(twice.map(({ status }) => status).sort(), ['fulfilled', 'rejected']);
+    assert.equal(await picking, films);
+    assert.equal(seen.length, 0);
+    other.close();
+  });
+
+  test('an answer that waits for the user frees its connection, and many can wait at once', async () => {
+    answer = () => null;
+    asked = [];
+    const waiting = Array.from({ length: 12 }, () => page.client.project!.selectFolder());
+    await until(() => asked.length === 12, 'all are asked');
+    for (const { questionId } of asked) await page.client.consent!.answer({ questionId, accepted: false });
+    assert.deepEqual(await Promise.all(waiting), Array(12).fill(null));
+    answer = () => ({ accepted: false });
+  });
+
+  test('when a page goes, its questions are a no; a stream that breaks for a moment loses nothing', async () => {
+    const other = await open(server, session);
+    let questions = 0;
+    other.client.consent!.onQuestion(() => { questions += 1; });
+    await wait(50);
+    const left = other.client.project!.selectFolder();
+    left.catch(() => undefined);
+    await until(() => questions, 'it is asked');
+    other.close();
+    await wait(400);
+    // Its events, by hand: the stream is cut, something is told meanwhile, and it goes on from the last one.
+    const id = 'a-page-that-comes-back';
+    const headers = { ...good(), 'x-studio-page': id };
+    const read = async (extra = {}) => {
+      const stop = new AbortController();
+      const reader = (await fetch(`${server.origin}/api/v1/events`, { headers: { ...headers, ...extra }, signal: stop.signal })).body!.pipeThrough(new TextDecoderStream()).getReader();
+      let text = '';
+      void (async () => { try { for (;;) { const { value, done } = await reader.read(); if (done) return; text += value; } } catch { /* cut */ } })();
+      await wait(60);
+      return { text: () => text, stop: () => stop.abort() };
+    };
+    const first = await read();
+    server.broadcast('localAi:streamEvent', { id: 'one' });
+    await until(() => first.text().includes('"one"'), 'the first event');
+    const last = /id: (\S+)/.exec(first.text())![1];
+    first.stop();
+    await wait(50);
+    server.broadcast('localAi:streamEvent', { id: 'two' });
+    const second = await read({ 'last-event-id': last });
+    assert.match(second.text(), /"two"/);
+    assert.doesNotMatch(second.text(), /"one"/);
+    second.stop();
+    await wait(400);
+    const third = await read({ 'last-event-id': last });
+    assert.doesNotMatch(third.text(), /"two"/, 'the page had gone');
+    server.broadcast('localAi:streamEvent', { id: 'three' });
+    await until(() => third.text().includes('"three"'), 'a page that comes back late hears again');
+    third.stop();
+  });
+
+  test('two tabs that save the same project leave a whole one, and the late one is told', async () => {
+    const folderPath = await makeProject('Two tabs');
+    const other = await open(server, session);
+    const save = (client: HttpConnection['client'], tab: string, turn: number) => client.project!.saveProject({ folderPath, project: { version: 3, name: tab, turn, filler: tab.repeat(50_000) } });
+    /** As the page does: it reads the project, and then works with it. */
+    const load = async (client: HttpConnection['client']) => {
+      const loaded = await client.project!.loadProject({ folderPath, ask: true });
+      await client.project!.adoptProject!({ folderPath, saveCount: loaded.saveCount! });
+      return loaded;
+    };
+    await load(other.client);
+    const saved = await Promise.allSettled(Array.from({ length: 10 }, (_, turn) => [save(page.client, 'one', turn), save(other.client, 'two', turn)]).flat());
+    const refused = saved.filter((result) => result.status === 'rejected');
+    assert.ok(refused.length >= 9 && refused.length < 20, `${refused.length} refused`);
+    for (const { reason } of refused) assert.match(reason.message, /saved in another window/);
+    const { project } = await load(page.client);
+    assert.equal(project.filler, project.name.repeat(50_000));
+    // Whoever opens it again goes on, and then it is the other one who is late.
+    await save(page.client, 'one', 11);
+    await assert.rejects(save(other.client, 'two', 12), /saved in another window/);
+    // Read again, but the user chose another thing: this window still has the old one.
+    await other.client.project!.loadProject({ folderPath, ask: true });
+    await assert.rejects(save(other.client, 'two', 12), /saved in another window/);
+    assert.equal((await load(other.client)).project.turn, 11);
+    await save(other.client, 'two', 13);
+    // Through a link it is the same project, and project.json written alone or by a pull is a save too.
+    const link = join(films, 'Two tabs link');
+    symlinkSync(folderPath, link);
+    await assert.rejects(page.client.project!.saveProject({ folderPath: link, project: { version: 3 } }), /saved in another window/);
+    await assert.rejects(page.client.project!.writeProjectFile({ folderPath, relativePath: 'project.json', data: '{"version":3}' }), /saved in another window/);
+    await assert.rejects(page.client.project!.applyPull({ folderPath, relativePaths: ['media/images/a.png'], stamp: 's1' }), /saved in another window/);
+    assert.equal((await load(page.client)).project.turn, 13);
+    // A pull puts its project.json with its files, in one step.
+    await page.client.project!.clearPull!({ folderPath });
+    await page.client.project!.stagePull!({ folderPath, relativePath: 'media/images/pulled.png', data: new Uint8Array(PNG) });
+    await assert.rejects(page.client.project!.applyPull!({ folderPath, relativePaths: ['media/images/pulled.png'], stamp: 's2', project: '{' }));
+    assert.ok(!existsSync(join(folderPath, 'media/images/pulled.png')), 'nothing is moved for a project.json that cannot be read');
+    assert.deepEqual(await page.client.project!.applyPull!({ folderPath, relativePaths: ['media/images/pulled.png'], stamp: 's2', project: '{"version":3,"turn":14}' }), []);
+    await assert.rejects(save(other.client, 'two', 15), /saved in another window/);
+    assert.equal((await load(other.client)).project.turn, 14);
+    other.close();
+  });
+
+  test('a link of a project out of the approved folders is not used, not even with a yes', async () => {
+    const folderPath = await makeProject('Way out');
+    const away = join(root, 'away');
+    mkdirSync(away);
+    writeFileSync(join(away, 'b.png'), PNG);
+    writeFileSync(join(away, 'm.safetensors'), 'weights');
+    symlinkSync(away, join(folderPath, 'media/away'));
+    answer = () => ({ accepted: true });
+    asked = [];
+    const { projectId } = await page.client.project!.loadProject({ folderPath, ask: true });
+    assert.equal((await fetch(`${server.origin}/api/v1/projects/${projectId}/files/media/away/b.png`, { headers: good() })).status, 403);
+    await assert.rejects(page.client.studioTools!.allowFiles({ imagePath: join(folderPath, 'media/away/b.png') }));
+    await assert.rejects(page.client.project!.readFile({ filePath: join(folderPath, 'media/away/b.png') }), /outside/);
+    await assert.rejects(page.client.project!.saveProject({ folderPath, project: { version: 3 }, assets: [{ relativePath: 'media/away/new.png', data: new Uint8Array(PNG) }] }), /outside/);
+    assert.ok(!existsSync(join(away, 'new.png')));
+    assert.ok(asked.every(({ detail }) => !detail?.includes(away)), 'nothing is asked that cannot be given');
+    // The storyboard PDF goes to exports/.
+    rmSync(join(folderPath, 'exports'), { recursive: true, force: true });
+    symlinkSync(join(away, 'not yet'), join(folderPath, 'exports'));
+    assert.equal((await page.client.project!.exportStoryboardPdf({ folderPath, html: '<p>x</p>' } as never)).ok, false);
+    await assert.rejects(page.client.project!.stagePull({ folderPath, relativePath: 'media/away/pulled.png', data: new Uint8Array(PNG) }), /outside/);
+    assert.ok(!existsSync(join(away, 'not yet')));
+    // Nor by the models of the local AI, nor where a pull keeps what it replaces.
+    await assert.rejects(page.client.localModels!.remove({ root: folderPath, files: ['media/away/m.safetensors'] }), /outside/);
+    assert.deepEqual(await page.client.localModels!.check({ root: folderPath, files: ['media/away/m.safetensors'] }), { 'media/away/m.safetensors': { exists: false } });
+    assert.ok(existsSync(join(away, 'm.safetensors')));
+    symlinkSync(away, join(folderPath, 'conflicts'));
+    await assert.rejects(page.client.project!.applyPull({ folderPath, relativePaths: ['media/images/x.png'], stamp: 's1' }), /outside/);
+    await assert.rejects(page.client.project!.statProjectPath!({ folderPath, relativePath: 'media/away/b.png' }), /outside/);
+    answer = () => ({ accepted: false });
+  });
+
+  test('a pipe is never read, and a private file is neither shown nor taken', { skip: process.platform === 'win32' }, async () => {
+    const folderPath = await makeProject('Pipes');
+    // No program may start here, but a socket is as little a file as a pipe.
+    const socket = createServer().listen(join(folderPath, 'media/images/pipe.png'));
+    await once(socket, 'listening');
+    const { projectId } = await page.client.project!.loadProject({ folderPath });
+    assert.equal((await fetch(`${server.origin}/api/v1/projects/${projectId}/files/media/images/pipe.png`, { headers: good() })).status, 404);
+    await assert.rejects(readWhole(join(folderPath, 'media/images/pipe.png'), () => undefined));
+    await assert.rejects(page.client.project!.readFile({ filePath: join(folderPath, 'media/images/pipe.png') }), /not a file|ENXIO/);
+    await assert.rejects(page.client.project!.prepareVideoForEditing({ filePath: join(folderPath, 'media/images/pipe.png') }), /not a video file/);
+    socket.close();
+    mkdirSync(join(films, '.ssh'), { recursive: true });
+    writeFileSync(join(films, '.ssh/key.json'), '{}');
+    symlinkSync(join(films, '.ssh/key.json'), join(films, 'harmless.json'));
+    writeFileSync(join(films, 'plain.json'), '{}');
+    const shown = (await createRoots({ roots: [films], isPrivate: (path) => path.includes('/.ssh/') }).then((roots) => roots.browse(films, ['json']))).folders.map(({ name }) => name);
+    assert.ok(shown.includes('plain.json') && !shown.includes('harmless.json'), String(shown));
+  });
+
+  test('what waits has an end: too much work at once is refused before it starts', async () => {
+    answer = () => null;
+    asked = [];
+    let left = 520;
+    const many = Array.from({ length: left }, () => page.client.project!.selectFolder().then((value) => value, (error: Error) => error.message).finally(() => { left -= 1; }));
+    await until(() => asked.length >= left, 'each is asked or refused');
+    assert.ok(asked.length <= 500, `${asked.length} questions`);
+    answer = () => ({ accepted: false }); // for one that is asked late
+    for (const { questionId } of [...asked]) await page.client.consent!.answer({ questionId, accepted: false }).catch(() => undefined);
+    const results = await Promise.all(many);
+    assert.ok(results.filter((result) => typeof result === 'string').length >= 20, 'the rest is refused');
+    answer = () => ({ accepted: false });
+    assert.ok(await page.client.providerMode!.get());
+  });
+
+  test('a request that is not well made is refused, and the server goes on', async () => {
+    const post = (path: string, body: string, headers = {}) => raw(server.origin, 'POST', `/api/v1${path}`, { ...good(), ...headers }, body);
+    assert.equal((await post('/project/statProject', '{')).status, 400);
+    assert.equal((await post('/project/statProject', 'null')).status, 400);
+    assert.equal((await post('/project/statProject', '[]')).status, 400);
+    assert.equal((await post('/project/statProject', '{}', { 'content-type': 'text/plain' })).status, 415);
+    assert.equal((await post('/project/saveProject', 'x', { 'content-type': 'multipart/form-data; boundary=b' })).status, 400);
+    assert.equal((await post('/project/nothing', '{}')).status, 404);
+    assert.equal((await post('/project/constructor', '{}')).status, 404);
+    assert.equal((await post('/providerMode/get', '', { 'x-studio-page': '' })).status, 400);
+    const long = await new Promise<number>((resolve, reject) => {
+      const { hostname, port } = new URL(server.origin);
+      const sent = httpRequest({ hostname, port, method: 'POST', path: '/api/v1/project/statProject', headers: { ...good(), 'content-length': String(300 * 1024 * 1024) } }, (response) => { resolve(response.statusCode!); sent.destroy(); });
+      sent.on('error', reject);
+      sent.write('{');
+    });
+    assert.equal(long, 413);
+    assert.equal((await post('/providerMode/get', '')).status, 200);
+    const failed = JSON.parse((await post('/project/statProject', '{')).text);
+    assert.ok(usable(contract.components.responses.Failed.content['application/json'].schema)(failed));
+  });
+
+  test('the local AI bridge is not a way back into this server, and agents are not offered yet', async () => {
+    const url = `${server.origin}/api/v1/providerMode/get`;
+    for (const address of [url, url.replace('127.0.0.1', 'localhost'), url.replace('127.0.0.1', '127.0.0.2'), url.replace('127.0.0.1', '[::1]'), url.replace('127.0.0.1', '0.0.0.0')]) await assert.rejects(page.client.localAi!.request({ url: address, method: 'POST' }), /the app itself/, address);
+    await assert.rejects(page.client.localAgents!.prompt({ agent: 'codex', text: 'x' }), /not work in the browser version yet/);
+    assert.deepEqual(await page.client.localAgents!.list(), []);
+  });
+
+  test('the folder picker shows folders and projects, not hidden ones nor ways out', async () => {
+    mkdirSync(join(films, '.ssh'), { recursive: true });
+    const top = await page.client.folders!.browse({});
+    assert.deepEqual(top.folders.map(({ path }) => path), [films]);
+    const { folders: inside, parent } = await page.client.folders!.browse({ path: films });
+    const names = inside.map(({ name }) => name);
+    assert.equal(parent, null);
+    assert.ok(names.includes('Media') && !names.includes('.ssh') && !names.includes('way-out') && !names.includes('dangling'));
+    assert.equal(inside.find(({ name }) => name === 'Media')!.isProject, true);
+    const made = await page.client.folders!.create({ path: films, name: 'New ñ' });
+    assert.ok(existsSync(made.path));
+    for (const name of ['../x', 'a/b', '', '.hidden', 'New ñ', ' x', 'x.']) await assert.rejects(page.client.folders!.create({ path: films, name }), Error, name);
+    await assert.rejects(page.client.folders!.browse({ path: join(films, '.ssh') }), /keys or sign-in/);
+  });
+});

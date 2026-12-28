@@ -163,7 +163,9 @@ const outputOf = async (tool, args, guard) => {
   const { [output.key]: _output, ...reads } = out;
   if (typeof target === 'string' && target.trim()) target = out[output.key] = fullPath(target);
   else return { args: out, reads: out, folder: null }; // back to the project
-  // A private folder, or name, is not even asked about.
+  // A private folder, or name, is not even asked about; nor is a link to another computer followed to ask.
+  if (/\.json[\\/]*$/i.test(target) && output.isProject) throw new Error('Pass a folder, not a .json file.'); // the page would take the folder it is in
+  guard.assertKnownComputer?.(target);
   guard.assertWritable(path.join(target, 'any.mp4'));
   return { args: out, reads, folder: { path: target, real: await realFolderOf(target), isFolder: true }, isProject: Boolean(output.isProject) };
 };
@@ -172,7 +174,7 @@ const FOLDER_NOTES = new Set(['.DS_Store', '.localized', 'desktop.ini', 'Thumbs.
 /** Tools that open a project, or write one: into an empty folder, or the files already there would count as the user's choice (#80). */
 const assertProjectFolder = (tool, folder) => {
   if (!['project_save', 'project_save_as', 'project_new', 'project_open'].includes(tool) || !folder) return;
-  if (/\.json[\\/]*$/i.test(folder)) throw new Error('Pass a folder, not a .json file.'); // the page would take the folder it is in
+  if (/\.json[\\/]*$/i.test(folder)) throw new Error('Pass a folder, not a .json file.');
   let names = null;
   try { names = fs.readdirSync(folder); } catch (error) {
     if (error.code !== 'ENOENT') throw error;

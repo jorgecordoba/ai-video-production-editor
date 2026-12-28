@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "strict": true, "checkJs": false, "types": ["node", "vite/client"] },
+  "include": ["server"],
+  "exclude": ["**/*.test.ts"]
+}

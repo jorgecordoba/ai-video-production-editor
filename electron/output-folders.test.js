@@ -111,8 +111,8 @@ test('a project is found by its file on the disk, also as a link that leads nowh
   assert.equal(await holdsProject(project, ['project.json']), false);
   fs.symlinkSync('/nowhere/x', path.join(project, 'project.json'));
   assert.equal(await holdsProject(project, ['project.json', 'project.backup.json']), true);
-  const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  const load = main.slice(main.indexOf("ipcMain.handle('project:load'"));
+  const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
+  const load = main.slice(main.indexOf("ipc.handle('project:load'"));
   assert.ok(load.indexOf('allowUncheckedLinks(') > 0 && load.indexOf('allowUncheckedLinks(') < load.indexOf('openProjectFile('));
 });
 
@@ -172,9 +172,9 @@ test('a link changed while the question is open is not used', async (t) => {
 });
 
 test('the project save asks before a linked folder, and each question has its own yes (#85)', () => {
-  // main.js needs Electron: read, not run.
-  const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  const save = main.slice(main.indexOf("ipcMain.handle('project:save'"), main.indexOf("ipcMain.handle('project:load'"));
+  // Read, not run.
+  const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
+  const save = main.slice(main.indexOf('const saveProject = '), main.indexOf("ipc.handle('project:load'"));
   assert.ok(save.indexOf('maySaveInside') > 0 && save.indexOf('maySaveInside') < save.indexOf('fs.mkdir('));
   assert.match(main, /context\.isProject \? askAboutAgentProject : askAboutAgentOutput/);
 });
@@ -193,4 +193,18 @@ test('a link that leaves the folder is not followed to find that out', async (t)
   fs.unlinkSync(path.join(project, 'media/a.png'));
   fs.symlinkSync('..', path.join(project, 'media/top'));
   assert.equal(await someLeaves(project, await findLinks(project)), false);
+});
+
+test('a folder the user takes out of the list is asked about again (#87)', async (t) => {
+  const { folder, asked, make } = setup(t);
+  const [one, two] = [folder('out'), folder('picked')];
+  const outputs = make();
+  await outputs.allow(one);
+  await outputs.remember(two);
+  assert.deepEqual(outputs.list(), [one, two].sort());
+  [one, two].forEach(outputs.forget);
+  assert.deepEqual([outputs.list(), make().list()], [[], []], 'also after a restart');
+  await outputs.allow(one);
+  await outputs.allow(two);
+  assert.deepEqual(asked, [one, one, two]);
 });

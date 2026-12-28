@@ -9,27 +9,14 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
   require('./user-data-migration').migrateUserDataOnce({ fs: fsSync, appData: app.getPath('appData'), to: app.getPath('userData'), log: (message) => console.log(message) });
 }
 const { pathToFileURL } = require('url');
-const { spawn } = require('child_process');
-const { readMediaFacts } = require('./media-facts');
-const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
+const { ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { createProviderMode } = require('./mock/mock-gate');
-const { isMockFile } = require('./mock/mock-media');
-const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
-const { createFileAccess, isLocalWebUrl } = require('./file-access');
-const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
-const { createOutputFolders, assertSameFolder } = require('./output-folders');
-const { findLinks, computersOf, holdsProject, someLeaves } = require('./project-links');
+const { isLocalWebUrl } = require('./file-access');
 const { createRedirectGuard } = require('./redirect-guard');
-const { programEnv } = require('./agent-env');
-const { createFolderOpener } = require('./open-folder');
-const { registerFilmExportIpc } = require('./film-export');
-const { registerPricePagesIpc } = require('./price-pages');
-const localAgents = require('./local-agents');
-const { untilRendererResets } = require('./renderer-lifecycle');
+const { setBroadcast } = require('./broadcast');
+const { createStudioServices } = require('./studio-services');
 const studioMcp = require('./studio-mcp-server');
-const agentConnect = require('./agent-connect');
-const localAi = require('./local-ai');
 
 // #124: what may leave this computer. Before any window or request; in the live mode it changes nothing.
 const providerMode = createProviderMode({ folder: app.getPath('userData'), ffmpeg: ffmpegBinaryPath });
@@ -44,195 +31,6 @@ process.on('uncaughtException', (error) => {
 process.on('unhandledRejection', (reason) => {
   console.error('Unhandled rejection:', reason);
 });
-
-const PROJECT_FOLDERS = [
-  'media/images',
-  'media/images/references',
-  'media/images/avatars',
-  'media/images/storyboards',
-  'media/videos',
-  'media/videos/storyboards',
-  'media/audio',
-  'scripts',
-  'exports',
-];
-
-const ensureProjectFolders = async (rootPath) => {
-  await Promise.all(PROJECT_FOLDERS.map(async (folder) => {
-    // Nothing is made through a link before the user is asked (#85); media on another disk is a normal way to work (#20).
-    const isLink = !isMediaPath(folder) && (await fs.lstat(path.join(rootPath, folder)).catch(() => null))?.isSymbolicLink();
-    if (!isLink) await fs.mkdir(path.join(rootPath, folder), { recursive: true });
-  }));
-};
-const isMediaPath = (relativePath) => /^media\//i.test(relativePath);
-
-const {
-  PROJECT_FILE_NAME,
-  PROJECT_FILE_BACKUP_NAME,
-  projectFilePath,
-  projectBackupFilePath,
-  parseProjectJson,
-  readOwnFile,
-  readProjectFile,
-  assertBinaryTarget,
-  writeProjectJsonAtomic,
-  PENDING_TASKS_NAME,
-  assertMayReplaceProject,
-  assertOwnName,
-  assertFolderNotNewer,
-  prepareProjectSave,
-  inTurn,
-  writeProjectJsonNow,
-  openProjectFile,
-  repairProjectFile,
-} = require('./project-file');
-const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
-
-/** What a project may make the app read (file-access.js). The data and temp folders sit under private ones. */
-const fileAccess = createFileAccess({
-  storePath: path.join(app.getPath('userData'), 'known-computers.json'),
-  // Not the whole data folder: it also keeps the token of Connect an agent and the browser's own files.
-  ownFolders: ['media-cache', 'voice-samples'].map((name) => path.join(app.getPath('userData'), name)),
-  openRoots: [app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
-});
-
-const MAX_COMPUTERS = 20;
-
-/**
- * The computers something points to, before anything of it loads: asks the user (`ask`) or refuses. Every
- * name is shown, because the answer is kept for all of them.
- */
-const allowComputers = async (event, computers, { ask, what }) => {
-  if (!computers.length) return;
-  if (computers.length > MAX_COMPUTERS) throw new Error(`This ${what} points to ${computers.length} other computers, so it was not opened.`);
-  const names = computers.join(', ');
-  if (!ask) throw new Error(`This ${what} points to other computers (${names}). Open it to decide whether to allow them.`);
-  const options = {
-    type: 'warning',
-    buttons: ['Cancel', `Open ${what}`],
-    defaultId: 0,
-    cancelId: 0,
-    noLink: true,
-    title: `This ${what} uses other computers`,
-    message: `This ${what} has files or addresses on ${computers.length === 1 ? 'another computer' : 'other computers'}:`,
-    detail: `${computers.map((name) => `"${name}"`).join('\n')}\n\nOpening it connects to them, and Windows may send them your sign-in. Open it only if you know them. The app will not ask again for the same ones.`,
-  };
-  const win = BrowserWindow.fromWebContents(event.sender);
-  const { response } = win ? await dialog.showMessageBox(win, options) : await dialog.showMessageBox(options);
-  if (response !== 1) throw new Error(`Not opened: this ${what} points to other computers (${names}).`);
-  fileAccess.trust(computers);
-};
-
-/** Only Windows contacts a computer by following a link, and not all the links of this folder could be read. */
-const uncheckedFolders = new Set();
-const allowUncheckedLinks = async (event, folderPath, { ask }) => {
-  if (process.platform !== 'win32' || uncheckedFolders.has(folderPath)) return;
-  if (!ask) throw new Error('Part of this project folder could not be checked. Open the project to decide.');
-  const yes = await askUser(event.sender, {
-    buttons: ['Cancel', 'Open project'],
-    title: 'Part of this project could not be checked',
-    message: 'Open this project without checking all its files?',
-    detail: `${folderPath}\n\nThe folder has too many files, or some that cannot be listed. A link among them could lead to another computer, and Windows may send it your sign-in. Open it only if you know where the project comes from.`,
-  });
-  if (!yes) throw new Error('Not opened: part of the project folder could not be checked.');
-  uncheckedFolders.add(folderPath);
-};
-
-/** Always in a studio window: a question of a hidden one (PDF export) could not be seen, and the rest would wait for it. */
-const askUser = async (sender, options) => {
-  if (sender && sender.isDestroyed()) throw new Error('The window was closed.');
-  const own = sender && BrowserWindow.fromWebContents(sender);
-  const win = own && mainWindows.has(own) ? own : [...mainWindows].find((entry) => !entry.isDestroyed() && entry.isVisible());
-  if (!win) throw new Error('There is no window to ask in.');
-  const { response, checkboxChecked } = await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 0, noLink: true, ...options });
-  return response === 1 && (checkboxChecked ? 'checked' : true);
-};
-const openFolder = createFolderOpener({ openPath: (folder) => shell.openPath(folder), assertKnownComputer: fileAccess.assertKnownComputer });
-
-/** ComfyUI and the Python tools run what is typed in their settings, which agents can fill in too. */
-const allowProgram = createProgramConsent({
-  storePath: path.join(app.getPath('userData'), 'allowed-programs.json'),
-  ask: ({ kind, lines }, sender) => askUser(sender, {
-    buttons: ['Cancel', `Start ${kind}`],
-    title: `Start ${kind}`,
-    message: `Start ${kind} on this computer?`,
-    detail: `${lines.map(([label, value]) => `${label}:\n${value}`).join('\n\n')}\n\nIt runs with your user account and can do anything you can. Start it only if you recognise it: an agent can fill in these settings. The app asks again if anything here changes.`,
-  }),
-});
-
-/** Files an agent names that are not in the project or in a folder the user opened (#80). */
-const allowAgentFiles = createFileConsent({
-  isOpened: ({ path: file, isFolder }) => fileAccess.isOpened(file, { isFolder }),
-  ask: ({ lines, total, folders, isFolder }, { sender, by }) => {
-    const what = isFolder ? 'folder' : total === 1 ? 'file' : 'files';
-    return askUser(sender, {
-      buttons: ['Cancel', isFolder ? 'Show the folder' : `Use ${total === 1 ? 'this' : 'these'} ${what}`],
-      title: 'An agent wants to use your files',
-      message: isFolder ? 'Let the agent see and use the files in this folder?' : total === 1 ? 'Let the agent use this file?' : `Let the agent use these ${total} files?`,
-      detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\n${what === 'files' ? 'They are' : 'It is'} outside the project and the folders you opened. The agent can copy ${isFolder ? 'its files' : what === 'files' ? 'them' : 'it'} into the project or send ${what === 'file' ? 'it' : 'them'} to an AI service. If you did not ask for this, cancel.`,
-      ...(isFolder ? {} : { checkboxLabel: `Do not ask again for the other files in ${folders === 1 ? 'this folder' : 'these folders'} until I close the app` }),
-    });
-  },
-});
-
-const isOpenedOutput = ({ path: folder, real }) => [folder, real].every((name) => fileAccess.isOpened(name, { isFolder: true }));
-
-/** The folders where files may be saved, whoever asks (#85). */
-const outputFolders = createOutputFolders({
-  storePath: path.join(app.getPath('userData'), 'output-folders.json'),
-  isOpened: isOpenedOutput,
-  ask: ({ lines }, sender) => askUser(sender, {
-    buttons: ['Cancel', 'Save there'],
-    title: 'Save outside the project',
-    message: 'Save files in this folder?',
-    detail: `${lines.join('\n')}\n\nIt is outside the project and the folders you opened. It is set as the output folder, or the project has a link that leads there. A file there with the same name can be replaced. Allow it if you know this folder; the app remembers a yes.`,
-  }),
-});
-
-/** The folders where an agent wants files written (#81), and those of the projects it opens or makes (#85). Apart from the ones it may read: a yes to one is not a yes to the other. */
-const askAboutAgentFolder = (isProject) => createFileConsent({
-  isOpened: isOpenedOutput,
-  ask: ({ lines }, { sender, by }) => askUser(sender, {
-    buttons: ['Cancel', 'Use this folder'],
-    title: isProject ? 'An agent wants to work in another project folder' : 'An agent wants to choose where files are saved',
-    message: isProject ? 'Let the agent use this folder for a project?' : 'Let the app save files in this folder?',
-    detail: `${lines.join('\n')}\n\nAsked by: ${by}\n\nIt is outside the project and the folders you opened. ${isProject
-      ? 'The agent can then use and save files in it, and in the folders inside it, until the app closes.'
-      : 'A file there with the same name can be replaced. For Export and Upscale, it stays set as your output folder until you change it, also after a restart.'} If you did not ask for this, cancel.`,
-  }),
-});
-const askAboutAgentOutput = askAboutAgentFolder(false);
-const askAboutAgentProject = askAboutAgentFolder(true);
-const allowAgentOutput = async (folder, context) => {
-  if (isOpenedOutput(folder)) return;
-  await (context.isProject ? askAboutAgentProject : askAboutAgentOutput)([folder], context);
-  await assertSameFolder(folder);
-  // Not asked again when the files are saved.
-  // Both names: a new folder below a link does not exist yet, so the app could not tell where it leads.
-  if (context.isProject) [folder.path, folder.real].forEach(fileAccess.allowFolder);
-  else await outputFolders.remember(folder.path);
-};
-
-/** Every web request of the page, redirects included, and those of the local AI bridge. */
-const networkAllowed = createNetworkGate({
-  unknownHost: (url) => { const host = fileAccess.unknownNetworkHost(url); return devServerHosts().has(host) ? '' : host; },
-  trust: (hosts) => fileAccess.trust(hosts, { web: true }),
-  ask: (host, sender) => askUser(sender, {
-    buttons: ['Cancel', 'Connect'],
-    title: 'Connect to another computer',
-    message: `Connect to "${host}" on your network?`,
-    detail: 'The app is about to send a request to this address. Allow it if it is yours, such as a ComfyUI or Ollama server. If you do not know it, cancel: a project, an agent or a web link may have asked for it.\n\nThe app remembers a yes. After a Cancel it asks again when you restart it.',
-  }),
-});
-
-/** The task journals hold addresses too. The page gets the ones checked here: on a shared folder the files can change. */
-const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all([PENDING_TASKS_NAME, 'runway-tasks.json'].map(async (name) => {
-  try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
-})));
-
-const outputGuard = { ...fileAccess, allowOutput: outputFolders.allow, allowInside: outputFolders.allowInside, maySaveInside: outputFolders.maySaveInside };
-setFileGuard(outputGuard);
-studioMcp.setFileGuard(fileAccess, allowAgentFiles, allowAgentOutput);
 
 // In development Electron loads the Vite dev server; the packaged app loads its own files.
 const devServerCandidates = [
@@ -415,321 +213,30 @@ ipcMain.on('window:refocus', (event) => {
   event.sender.focus();
 });
 
-// Runway preset voice samples (UI previews, not project media): kept per user, outside projects.
-ipcMain.handle('voice:sampleCacheDir', async () => {
-  try {
-    const dir = path.join(app.getPath('userData'), 'voice-samples');
-    await fs.mkdir(dir, { recursive: true });
-    return { ok: true, path: dir };
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+/** Always in a studio window: a question of a hidden one (PDF export) could not be seen, and the rest would wait for it. */
+const askUser = async (sender, options) => {
+  if (sender && sender.isDestroyed()) throw new Error('The window was closed.');
+  const own = sender && BrowserWindow.fromWebContents(sender);
+  const win = own && mainWindows.has(own) ? own : [...mainWindows].find((entry) => !entry.isDestroyed() && entry.isVisible());
+  if (!win) throw new Error('There is no window to ask in.');
+  const { response, checkboxChecked } = await dialog.showMessageBox(win, { type: 'warning', defaultId: 0, cancelId: 0, noLink: true, ...options });
+  return response === 1 && (checkboxChecked ? 'checked' : true);
+};
+
+const pickPath = async (_sender, { kind, title, defaultPath, filters }) => {
+  if (kind === 'save') {
+    const saved = await dialog.showSaveDialog({ title, defaultPath, filters, properties: ['createDirectory', 'showOverwriteConfirmation'] });
+    return (!saved.canceled && saved.filePath) || null;
   }
-});
+  const picked = await dialog.showOpenDialog({ title, filters, properties: kind === 'folder' ? ['openDirectory', 'createDirectory'] : ['openFile'] });
+  return (!picked.canceled && picked.filePaths[0]) || null;
+};
 
-/** `isOutput`: picked to save files in, so the app remembers it for that. */
-ipcMain.handle('project:selectFolder', async (_event, { isOutput = false } = {}) => {
-  const result = await dialog.showOpenDialog({
-    properties: ['openDirectory', 'createDirectory'],
-  });
-  if (result.canceled || result.filePaths.length === 0) {
-    return null;
-  }
-  fileAccess.allowFolder(result.filePaths[0]);
-  if (isOutput) await outputFolders.remember(result.filePaths[0]).catch(() => undefined);
-  return result.filePaths[0];
-});
-
-ipcMain.handle('project:selectFile', async () => {
-  const result = await dialog.showOpenDialog({
-    properties: ['openFile'],
-    filters: [
-      { name: 'Project Files', extensions: ['json'] },
-      { name: 'All Files', extensions: ['*'] },
-    ],
-  });
-  if (result.canceled || result.filePaths.length === 0) {
-    return null;
-  }
-  fileAccess.allowFolder(path.dirname(result.filePaths[0]));
-  return result.filePaths[0];
-});
-
-// What a file of the project, or one linked from it, really is: the exports for other editors need it (#99).
-ipcMain.handle('project:mediaFacts', async (_event, { folderPath, path: inside, url } = {}) => {
-  try {
-    // Without a folder, a path would be looked for next to the app.
-    const folder = typeof folderPath === 'string' ? folderPath : '';
-    const file = resolveSourcePath(folder, { path: folder && typeof inside === 'string' ? inside : null, url: typeof url === 'string' ? url : null });
-    if (!file || !(await fs.stat(file)).isFile()) return { exists: false, duration: null };
-    const [facts, mock] = await Promise.all([readMediaFacts(ffmpegBinaryPath, file), isMockFile(file)]);
-    return { exists: true, ...facts, ...(mock ? { mock } : {}) };
-  } catch {
-    return { exists: false, duration: null };
-  }
-});
-
-/** Which of these files came from the mock mode (#124), in the same order. */
-const mockFilesSeen = new Map();
-ipcMain.handle('project:mockMedia', async (_event, { folderPath, media } = {}) => {
-  const folder = typeof folderPath === 'string' ? folderPath : '';
-  const found = [];
-  for (const entry of Array.isArray(media) ? media.slice(0, 10_000) : []) {
-    try {
-      const { path: inside, url } = entry;
-      const file = resolveSourcePath(folder, { path: folder && typeof inside === 'string' ? inside : null, url: typeof url === 'string' ? url : null });
-      const stat = await fs.stat(file);
-      const state = `${stat.size} ${stat.mtimeMs}`;
-      const seen = mockFilesSeen.get(file);
-      const mock = seen?.state === state ? seen.mock : stat.isFile() && await isMockFile(file);
-      if (mockFilesSeen.size > 20_000) mockFilesSeen.clear();
-      mockFilesSeen.set(file, { state, mock });
-      found.push(mock);
-    } catch { found.push(false); }
-  }
-  return found;
-});
-
-ipcMain.handle('project:probe', async (_event, { folderPath }) => {
-  // A folder with only the backup holds a project too (Open recovers it from there).
-  const exists = fsSync.existsSync(projectFilePath(folderPath)) || fsSync.existsSync(projectBackupFilePath(folderPath));
-  // #31: a new project or a "Save as" never takes over a folder that already holds something.
-  let folderExists = false;
-  let empty = true;
-  try {
-    const entries = await fs.readdir(folderPath);
-    folderExists = true;
-    empty = entries.length === 0;
-  } catch (error) {
-    if (!error || error.code !== 'ENOENT') { folderExists = true; empty = false; }
-  }
-  return { exists, folderExists, empty };
-});
-
-ipcMain.handle('project:init', async (_event, { folderPath }) => {
-  fileAccess.assertWritable(projectFilePath(folderPath));
-  await assertMayReplaceProject(folderPath);
-  await ensureProjectFolders(folderPath);
-  return { ok: true };
-});
-
-ipcMain.handle('project:save', (event, { folderPath, project, assets }) => inTurn(folderPath, async () => {
-  fileAccess.assertWritable(projectFilePath(folderPath));
-  await prepareProjectSave(folderPath, project); // before its files
-  await ensureProjectFolders(folderPath);
-
-  if (Array.isArray(assets)) {
-    for (const asset of assets) {
-      const { target: targetPath, normalized } = resolveProjectTarget(folderPath, asset.relativePath);
-      assertOwnName(normalized);
-      assertBinaryTarget(normalized); // project.json goes through writeProjectJsonAtomic
-      fileAccess.assertWritable(targetPath);
-      // The script is in project.json too: without this copy the project is still whole.
-      if (!isMediaPath(normalized) && !(await outputFolders.maySaveInside(folderPath, path.dirname(targetPath), event.sender))) continue;
-      await fs.mkdir(path.dirname(targetPath), { recursive: true });
-      await replaceLink(targetPath);
-      if (typeof asset.data === 'string') {
-        await fs.writeFile(targetPath, asset.data, asset.encoding || 'utf8');
-      } else {
-        await fs.writeFile(targetPath, Buffer.from(asset.data));
-      }
-    }
-  }
-
-  await writeProjectJsonNow(folderPath, project);
-  return { ok: true };
-}));
-
-/** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
-ipcMain.handle('project:load', async (event, { folderPath, ask }) => {
-  await allowComputers(event, fileAccess.unknownComputerOf(folderPath), { ask, what: 'project' });
-  // Not a project: nothing to look through, and reading it fails below.
-  const isProject = await holdsProject(folderPath, [PROJECT_FILE_NAME, PROJECT_FILE_BACKUP_NAME]);
-  const links = isProject ? await findLinks(folderPath) : { links: [], incomplete: true };
-  await allowComputers(event, computersOf(links.links, fileAccess), { ask, what: 'project' });
-  if (isProject && links.incomplete) await allowUncheckedLinks(event, folderPath, { ask });
-  const hasLinksOutside = await someLeaves(folderPath, links);
-  const opened = await openProjectFile(folderPath);
-  const { project, recovered } = opened;
-  const taskJournals = await readTaskJournals(folderPath);
-  await allowComputers(event, fileAccess.unknownComputers([project, taskJournals]), { ask, what: 'project' });
-  fileAccess.allowFolder(folderPath);
-  // The questions above come before the first write.
-  const unreadableKept = Boolean(recovered && ask) && await repairProjectFile(folderPath, opened);
-
-  // As it is on disk: the page turns its paths into addresses, and copes with a damaged one (#80).
-  return {
-    project,
-    taskJournals,
-    hasLinksOutside,
-    recoveredFromBackup: Boolean(recovered),
-    recoveryReason: recovered?.reason,
-    unreadableKept,
-  };
-});
-
-ipcMain.handle('project:stat', async (_event, { folderPath }) => {
-  try {
-    const stats = await fs.stat(projectFilePath(folderPath));
-    return { exists: true, mtimeMs: stats.mtimeMs, size: stats.size };
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return { exists: false };
-    }
-    throw error;
-  }
-});
-
-ipcMain.handle('project:readProjectFile', async (_event, { folderPath, relativePath }) => {
-  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
-  fileAccess.assertReadable(targetPath);
-  return readProjectFile(folderPath, relativePath);
-});
-
-// The cloud copy (#79).
-ipcMain.handle('project:fingerprint', async (_event, { folderPath, relativePath }) => {
-  fileAccess.assertReadable(resolveProjectTarget(folderPath, relativePath).target);
-  return fingerprintProjectFile(folderPath, relativePath);
-});
-
-ipcMain.handle('project:clearPull', async (_event, { folderPath }) => {
-  fileAccess.assertWritable(resolveProjectTarget(folderPath, 'pull.png').target);
-  return clearPulledFiles(folderPath);
-});
-
-ipcMain.handle('project:stagePull', async (_event, { folderPath, relativePath, data }) => {
-  fileAccess.assertWritable(resolveProjectTarget(folderPath, relativePath).target);
-  if (!(data instanceof Uint8Array)) throw new Error('A pulled file is written as bytes.');
-  await stagePulledFile(folderPath, relativePath, data);
-});
-
-ipcMain.handle('project:applyPull', async (_event, { folderPath, relativePaths, stamp }) => {
-  if (!Array.isArray(relativePaths) || typeof stamp !== 'string' || !/^[\w-]{1,60}$/.test(stamp)) throw new Error('Invalid pull.');
-  for (const relativePath of relativePaths) {
-    for (const name of [relativePath, `conflicts/assets_${stamp}/${relativePath}`]) fileAccess.assertWritable(resolveProjectTarget(folderPath, name).target);
-  }
-  return inTurn(folderPath, async () => {
-    await prepareProjectSave(folderPath); // before its media are replaced
-    return applyPulledFiles(folderPath, relativePaths, stamp);
-  });
-});
-
-ipcMain.handle('project:writeProjectFile', async (event, { folderPath, relativePath, data, encoding, isOutput }) => {
-  const { target: targetPath, normalized: normalizedRelativePath } = resolveProjectTarget(folderPath, relativePath);
-  fileAccess.assertWritable(targetPath);
-  assertOwnName(normalizedRelativePath);
-  const resolvedEncoding = encoding || 'utf8';
-  if (resolvedEncoding !== 'utf8' && resolvedEncoding !== 'base64') throw new Error(`Unsupported encoding: ${resolvedEncoding}`);
-  if (typeof data !== 'string') throw new Error('Project files are written as text or base64.');
-  if (resolvedEncoding === 'base64') assertBinaryTarget(normalizedRelativePath);
-  if (normalizedRelativePath.toLowerCase() === PROJECT_FILE_NAME && resolvedEncoding === 'utf8') {
-    const parsedProject = parseProjectJson(data, PROJECT_FILE_NAME);
-    await writeProjectJsonAtomic(folderPath, parsedProject);
-    return { ok: true };
-  }
-  // Nothing is added to a project of a newer format, except what is exported (#96).
-  if (!isOutput && !normalizedRelativePath.startsWith('exports/')) await assertFolderNotNewer(folderPath);
-  if (isOutput) await outputFolders.allow(folderPath, event.sender);
-  // A media folder linked to another disk is a normal way to work (#20).
-  if (isOutput || !isMediaPath(normalizedRelativePath)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
-  await fs.mkdir(path.dirname(targetPath), { recursive: true });
-  await replaceLink(targetPath);
-  await fs.writeFile(targetPath, data, resolvedEncoding);
-  return { ok: true };
-});
-
-ipcMain.handle('project:deleteProjectFile', async (event, { folderPath, relativePath }) => {
-  const { target: targetPath, normalized } = resolveProjectTarget(folderPath, relativePath);
-  fileAccess.assertWritable(targetPath);
-  assertOwnName(normalized);
-  await assertFolderNotNewer(folderPath); // nor are its files deleted
-  if (!isMediaPath(normalized)) await outputFolders.allowInside(folderPath, path.dirname(targetPath), event.sender);
-  try {
-    await fs.unlink(targetPath);
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return { ok: true };
-    }
-    throw error;
-  }
-  return { ok: true };
-});
-
-ipcMain.handle('project:statPath', async (_event, { folderPath, relativePath }) => {
-  const { target: targetPath } = resolveProjectTarget(folderPath, relativePath);
-  try {
-    const stats = await fs.stat(targetPath);
-    return { exists: true, mtimeMs: stats.mtimeMs, size: stats.size };
-  } catch (error) {
-    if (error && error.code === 'ENOENT') {
-      return { exists: false };
-    }
-    throw error;
-  }
-});
-
-ipcMain.handle('project:readFile', async (_event, { filePath }) => {
-  fileAccess.assertReadable(filePath);
-  const data = await fs.readFile(filePath);
-  return data;
-});
-
-ipcMain.handle('project:prepareVideoForEditing', async (_event, { filePath, fileName }) => {
-  fileAccess.assertReadable(filePath);
-  const cacheRoot = path.join(app.getPath('userData'), 'media-cache', 'video-proxies');
-  const sourcePath = path.resolve(filePath);
-  const sourceInfo = await prepareVideoProxy({
-    sourcePath,
-    cacheRoot,
-    fileName,
-  });
-  const proxyPath = sourceInfo.proxyPath;
-
-  return {
-    ok: true,
-    sourcePath,
-    sourceUrl: pathToFileURL(sourcePath).toString(),
-    proxyPath,
-    proxyUrl: pathToFileURL(proxyPath).toString(),
-    durationSeconds: typeof sourceInfo.durationSeconds === 'number' ? sourceInfo.durationSeconds : null,
-  };
-});
-
-ipcMain.handle('project:openFolder', async (_event, { folderPath }) => {
-  return openFolder(folderPath);
-});
-
-const filmExports = registerFilmExportIpc(ipcMain);
-registerPricePagesIpc(ipcMain);
-
-ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defaultFileName, html }) => {
+/** In a hidden window. */
+const printPdf = async (html) => {
   let tempFolder = null;
   let pdfWindow = null;
-
   try {
-    if (!html || typeof html !== 'string') {
-      throw new Error('Missing storyboard HTML payload.');
-    }
-
-    const safeFileName = String(defaultFileName || 'storyboard.pdf').endsWith('.pdf')
-      ? String(defaultFileName || 'storyboard.pdf')
-      : `${String(defaultFileName || 'storyboard')}.pdf`;
-    const defaultDirectory = folderPath
-      ? path.join(folderPath, 'exports')
-      : app.getPath('documents');
-
-    await fs.mkdir(defaultDirectory, { recursive: true });
-
-    const saveResult = await dialog.showSaveDialog({
-      title: 'Export Storyboard PDF',
-      defaultPath: path.join(defaultDirectory, safeFileName),
-      filters: [{ name: 'PDF', extensions: ['pdf'] }],
-      properties: ['createDirectory', 'showOverwriteConfirmation'],
-    });
-
-    if (saveResult.canceled || !saveResult.filePath) {
-      return { ok: false, canceled: true };
-    }
-
     tempFolder = await fs.mkdtemp(path.join(app.getPath('temp'), 'avs-storyboard-'));
     const tempHtmlPath = path.join(tempFolder, 'storyboard.html');
     await fs.writeFile(tempHtmlPath, html, 'utf8');
@@ -763,19 +270,13 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
         .then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     `);
 
-    const pdfBuffer = await pdfWindow.webContents.printToPDF({
+    return await pdfWindow.webContents.printToPDF({
       landscape: true,
       printBackground: true,
       pageSize: 'A4',
       marginsType: 0,
       preferCSSPageSize: true,
     });
-
-    await fs.writeFile(saveResult.filePath, pdfBuffer);
-    return { ok: true, outputPath: saveResult.filePath };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: reason };
   } finally {
     if (pdfWindow && !pdfWindow.isDestroyed()) {
       pdfWindow.close();
@@ -784,115 +285,38 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
       await fs.rm(tempFolder, { recursive: true, force: true }).catch(() => undefined);
     }
   }
-});
-
-/** The folder itself, not a link to it: it is shown, remembered and used. */
-const realFolder = (folder) => fs.realpath(path.resolve(folder)).catch(() => { throw new Error(`This folder does not exist: ${folder}`); });
-
-// Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
-localAi.register(ipcMain, { networkAllowed: (url, sender) => providerMode.staysHere(url) && networkAllowed(url, sender), fileAccess, openFolder, refuse: providerMode.refuse });
-ipcMain.handle('localAgents:list', async () => localAgents.list());
-// A reload or a closed window cancels the turn it started (review 4, L7).
-ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => { providerMode.refuse('A local agent'); return localAgents.prompt(payload); }));
-ipcMain.handle('localAgents:cancel', async (_event, payload) => localAgents.cancel(payload));
-ipcMain.handle('localAgents:stop', async (_event, payload) => localAgents.stop(payload));
-ipcMain.handle('localAgents:answerPermission', async (_event, payload) => localAgents.answerPermission(payload));
-ipcMain.handle('localAgents:openLogin', async (_event, payload) => localAgents.openLogin(payload));
-// Text-only agent turns (AI Writer, text steps) on separate short-lived sessions; see agent-writer.js.
-require('./agent-writer').register(ipcMain, { refuse: () => providerMode.refuse('A local agent') });
-// External agents (Claude Code, Codex, Claude Desktop, scripts) reach the same tools over MCP / REST.
-agentConnect.register(ipcMain);
-
-let comfyProcess = null;
-let comfyLastStart = null;
-let comfyLogs = [];
-const COMFY_LOG_LIMIT = 500;
-
-const pushComfyLog = (line) => {
-  if (!line) return;
-  const trimmed = line.toString().trim();
-  if (!trimmed) return;
-  trimmed.split(/\r?\n/).forEach((entry) => {
-    if (!entry) return;
-    comfyLogs.push(`${new Date().toISOString()} ${entry}`);
-  });
-  if (comfyLogs.length > COMFY_LOG_LIMIT) {
-    comfyLogs = comfyLogs.slice(comfyLogs.length - COMFY_LOG_LIMIT);
-  }
 };
 
-ipcMain.handle('comfyui:start', async (event, { command, args, cwd }) => {
-  const running = () => (comfyProcess && !comfyProcess.killed ? { ok: true, pid: comfyProcess.pid, running: true } : null);
-  if (running()) return running();
-  if (!command) {
-    return { error: 'Missing ComfyUI command.' };
+/** The page where the tools of agents run: the one that offered them, or else a studio window. */
+const editorWindow = (sender) => {
+  if (sender && !sender.isDestroyed()) {
+    const owner = BrowserWindow.fromWebContents(sender);
+    if (owner && !owner.isDestroyed()) return owner;
   }
-  try {
-    // The line the shell gets, so what is shown is what runs.
-    const parts = [command, ...(args || [])];
-    if (!parts.every((part) => typeof part === 'string') || (cwd && typeof cwd !== 'string')) throw new Error('The ComfyUI command and folder must be text.');
-    const line = parts.join(' ');
-    if (cwd) fileAccess.assertKnownComputer(cwd);
-    const folder = cwd ? await realFolder(cwd) : '';
-    await allowProgram('ComfyUI', [['Command', line], ['Folder', folder || '(none set)']], event.sender);
-    if (running()) return running(); // started while the question was open
-    comfyProcess = spawn(line, [], {
-      cwd: folder || undefined,
-      env: programEnv(),
-      shell: true,
-      windowsHide: true,
-    });
-    comfyLastStart = { command, args, cwd };
-    if (comfyProcess.stdout) {
-      comfyProcess.stdout.on('data', (data) => {
-        const text = data.toString();
-        console.log(`[ComfyUI] ${text}`);
-        pushComfyLog(text);
-      });
-    }
-    if (comfyProcess.stderr) {
-      comfyProcess.stderr.on('data', (data) => {
-        const text = data.toString();
-        console.error(`[ComfyUI] ${text}`);
-        pushComfyLog(text);
-      });
-    }
-    comfyProcess.on('exit', () => {
-      comfyProcess = null;
-    });
-    return { ok: true, pid: comfyProcess.pid, running: true };
-  } catch (e) {
-    return { error: e.message };
-  }
+  const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
+  return windows.find((w) => /studio\.html|index\.html|localhost:\d+\/?$/.test(w.webContents.getURL()) && w.isVisible())
+    || windows.find((w) => w.isVisible())
+    || windows[0]
+    || null;
+};
+
+setBroadcast((channel, payload) => {
+  for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel, payload);
 });
 
-ipcMain.handle('comfyui:stop', async () => {
-  if (!comfyProcess || comfyProcess.killed) {
-    return { ok: true, running: false };
-  }
-  try {
-    comfyProcess.kill('SIGTERM');
-    comfyProcess = null;
-    return { ok: true, running: false };
-  } catch (e) {
-    return { error: e.message };
-  }
-});
-
-ipcMain.handle('comfyui:status', async () => {
-  if (comfyProcess && !comfyProcess.killed) {
-    return { running: true, pid: comfyProcess.pid, lastStart: comfyLastStart };
-  }
-  return { running: false, lastStart: comfyLastStart };
-});
-
-ipcMain.handle('comfyui:getLogs', async () => {
-  return { lines: comfyLogs };
-});
-
-ipcMain.handle('comfyui:clearLogs', async () => {
-  comfyLogs = [];
-  return { ok: true };
+const { fileAccess, networkAllowed, dispose } = createStudioServices({
+  ipc: ipcMain,
+  dataFolder: app.getPath('userData'),
+  openRoots: [app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
+  documents: app.getPath('documents'),
+  version: app.getVersion(),
+  providerMode,
+  ask: askUser,
+  pick: pickPath,
+  openPath: (folder) => shell.openPath(folder),
+  printPdf,
+  isOwnHost: (host) => devServerHosts().has(host),
+  windowOf: editorWindow,
 });
 
 app.whenReady().then(() => {
@@ -930,14 +354,5 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   app.isQuittingForReal = true;
-  filmExports.stopAll();
-  localAgents.dispose();
-  localAi.dispose();
-});
-
-app.on('will-quit', () => {
-  if (comfyProcess && !comfyProcess.killed) {
-    comfyProcess.kill('SIGTERM');
-    comfyProcess = null;
-  }
+  dispose();
 });

@@ -5,6 +5,7 @@
  * What each model takes is in `videoModelSpecs.ts`; here, only how a model with a body of its own is asked.
  */
 import { modelTable } from '../utils/modelTable.ts';
+import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import type { MediaItem } from '../types';
 import {
   generateVideoWithKling, generateVideoWithKling26, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro,
@@ -104,7 +105,11 @@ const SENDERS: Record<OwnRequestModelId, (job: Ready) => Promise<MediaItem>> = m
   'gemini-omni-1.2-flash': ({ prompt, ratio, resolution, duration, startImage, endImage, references, onStatus }) =>
     // The Gemini API takes no end frame alone.
     generateVideoWithGeminiOmni(prompt, { aspectRatio: ratio, resolution: (resolution ?? '720p') as GeminiOmniResolution, durationSeconds: duration, startFrame: startImage, endFrame: startImage && endImage, references: references ?? [] }, onStatus),
-  'grok-imagine-video': ({ prompt, duration, ratio, startImageUrl, onStatus }) => generateVideoWithGrok({ prompt, duration, aspectRatio: ratio, resolution: '720p', imageUrl: startImageUrl, onProgress: onStatus }),
+  'grok-imagine-video': async ({ prompt, duration, ratio, startImageUrl, onStatus }) => {
+    // An address of this computer says nothing to xAI, and tells where the user's files are.
+    if (startImageUrl && !isPublicHttpsUrl(startImageUrl)) throw new Error('Grok Imagine on xAI only takes a start image from a public web address. Take the image out, or choose Grok Imagine on fal. Nothing was sent.');
+    return generateVideoWithGrok({ prompt, duration, aspectRatio: ratio, resolution: '720p', imageUrl: startImageUrl, onProgress: onStatus });
+  },
   'grok-imagine-i2v-fal': ({ prompt, start, duration, ratio }) => generateVideoWithFalGrokImagineI2V(prompt, start, { duration, aspectRatio: ratio, resolution: '720p' }),
 
   // ByteDance

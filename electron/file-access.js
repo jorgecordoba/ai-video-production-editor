@@ -133,8 +133,10 @@ const isPrivatePath = (path, roots) => {
 
 /** Windows opens "a.mp4::$DATA", "a.mp4." and "a.mp4 " as a.mp4, but cannot tell where they lead. */
 const isOddWindowsName = (path) => /:|[^\\/. ][. ]+([\\/]|$)/.test(path.replace(/^[\\/]{2}[?.][\\/]/, '').replace(/^[\\/]?[a-z]:/i, ''));
-/** Files with these names are the app's own: the note that stops an export, and a render in progress. */
-const OWN_FILE = /^\.(cancel-|tmp-base-)[^/]*$/;
+/** Who has the project open, in its folder. */
+const LOCK_FILE = '.aivp-lock.json';
+/** Files with these names are the app's own: that one, the note that stops an export, and a render in progress. */
+const OWN_FILE = /^\.(cancel-[^/]*|tmp-base-[^/]*|aivp-lock\.json)$/;
 const WEB = 'web:';
 
 /** `openRoots`: folders the app reads by itself. `ownFolders`: the ones of them that hold only what the app made. */
@@ -173,9 +175,37 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
   };
   const isTrusted = (host) => LOCAL_HOSTS.has(host) || trusted.has(host);
   const isTrustedForWeb = (host) => isTrusted(host) || trusted.has(WEB + host);
+  /**
+   * Windows contacts a computer by following a link to it. So each folder of the path is looked at first, from the top
+   * and without following it. The computer of the first link to one that the user has not allowed, or ''.
+   */
+  const unknownOnTheWay = (path) => {
+    if (platform !== 'win32' || typeof path !== 'string' || !nativePath.isAbsolute(path)) return '';
+    const seen = new Set();
+    for (let left = nativePath.resolve(path); left && !seen.has(left);) {
+      if (seen.size > 40) return '.'; // links that make the path longer each time
+      seen.add(left);
+      const names = left.slice(nativePath.parse(left).root.length).split('\\').filter(Boolean);
+      let at = nativePath.parse(left).root;
+      left = '';
+      for (const [index, name] of names.entries()) {
+        at = nativePath.join(at, name);
+        let target;
+        try { target = fs.readlinkSync(at); } catch { continue; } // not a link, or not there
+        if (/^\\\\\?\\Volume\{/i.test(target)) continue; // a disk of this computer, mounted in a folder
+        const next = nativePath.resolve(nativePath.dirname(at), target);
+        const host = hostOfPath(next);
+        if (!isTrusted(host)) return host;
+        left = nativePath.join(next, ...names.slice(index + 1));
+        break;
+      }
+    }
+    return '';
+  };
+  const unknownHostOf = (path) => { const host = hostOfPath(path); return isTrusted(host) ? unknownOnTheWay(path) : host; };
   const assertKnownComputer = (path) => {
-    const host = hostOfPath(path);
-    if (!isTrusted(host)) throw new Error(`The app has no permission to use files on "${host}". Open that folder in the app first.`);
+    const host = unknownHostOf(path);
+    if (host) throw new Error(`The app has no permission to use files on "${host}". Open that folder in the app first.`);
   };
   /** Where a link leads. A project copied from someone else can hold one named clip.mp4 that opens a key. */
   const leadsToPrivate = (path, real) => {
@@ -212,9 +242,9 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
     },
     /** The computer of a folder, in a list, when the user has not allowed it. */
     unknownComputerOf: (folder) => {
-      const host = hostOfPath(folder);
+      const host = unknownHostOf(folder);
       if (NOT_A_COMPUTER.test(host)) throw new Error('This kind of address cannot be opened.');
-      return isTrusted(host) ? [] : [host];
+      return host ? [host] : [];
     },
     trust,
     /** A folder the user picked or opened: its computer is known, and its files may be read. */
@@ -235,12 +265,12 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
     requestAllowed: (url) => {
       if (!/^file:/i.test(url)) return true;
       const file = requestPath(url);
-      return Boolean(file) && isTrusted(file.host) && !isPrivate(file.path);
+      return Boolean(file) && isTrusted(file.host) && !unknownOnTheWay(file.path) && !isPrivate(file.path);
     },
     /** The second check of a file request: where its links lead. Not blocking, since a video asks on every seek. */
     linkAllowed: async (url) => {
       const file = requestPath(url);
-      if (!file) return false;
+      if (!file || unknownOnTheWay(file.path)) return false;
       try { return !leadsToPrivate(file.path, await realPathOf(file.path, fs)); } catch (error) { return error.code === 'ENOENT' || error.code === 'ENOTDIR'; } // missing: the request fails by itself
     },
     /** The computer of a web request when it is on the local network and the user has not allowed it, or ''. */
@@ -251,8 +281,9 @@ const createFileAccess = ({ storePath, openRoots = [], ownFolders = [], fs = nod
       if (typeof path !== 'string' || !path || path.includes('\0')) throw new Error('A file path is required.');
       if (!nativePath.isAbsolute(path)) throw new Error('A full file path is required.');
       assertKnownComputer(path);
+      const judged = (file) => (nativePath.basename(file) === LOCK_FILE ? nativePath.join(nativePath.dirname(file), 'lock.json') : file);
       const real = realPath(path);
-      if (isPrivate(path) || (real && leadsToPrivate(path, real))) throw new Error('This file may hold keys or sign-in data, so the app does not read it.');
+      if (isPrivate(judged(path)) || (real && leadsToPrivate(judged(path), judged(real)))) throw new Error('This file may hold keys or sign-in data, so the app does not read it.');
     },
     /** Before a write or a delete: never in a private folder, by its own path or through a linked folder. */
     assertWritable: (path) => {

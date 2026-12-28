@@ -53,7 +53,18 @@ const someLeaves = async (folder, { links, incomplete }) => {
   return false;
 };
 
+/** The links that lead out of the folder, as { path, real, isFolder }. It follows them: only after the user allowed their computers. */
+const linksOutside = async (folder, { links }) => {
+  const root = await realPathOf(folder);
+  const found = await Promise.all(links.map(async ({ path: name }) => {
+    const real = await realPathOf(name).catch(() => null);
+    if (!real || real === root || real.startsWith(root.endsWith(path.sep) ? root : root + path.sep)) return [];
+    return [{ path: name, real, isFolder: await fs.stat(real).then((stats) => stats.isDirectory(), () => false) }];
+  }));
+  return found.flat();
+};
+
 /** Whether the folder holds a project: the disk decides, as Windows ignores capital letters. Nothing is followed. */
 const holdsProject = async (folder, names) => (await Promise.all(names.map((name) => fs.lstat(path.join(folder, name)).then(() => true, () => false)))).some(Boolean);
 
-module.exports = { holdsProject, findLinks, computersOf, someLeaves };
+module.exports = { holdsProject, findLinks, computersOf, someLeaves, linksOutside };

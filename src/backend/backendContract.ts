@@ -14,13 +14,13 @@ import yaml from 'js-yaml';
 import type { StudioBackendClient } from './client.ts';
 
 type Schema = Record<string, any>;
-type Operation = { operationId: string; requestBody?: { required?: boolean; content: Record<string, { schema?: Schema }> }; responses: Record<string, { $ref?: string; content?: Record<string, { schema?: Schema }> }>; 'x-planned'?: string };
+type Operation = { operationId: string; requestBody?: { required?: boolean; content: Record<string, { schema?: Schema }> }; responses: Record<string, { $ref?: string; content?: Record<string, { schema?: Schema }> }>; 'x-planned'?: string; 'x-http-only'?: boolean };
 
 export const contract = yaml.load(readFileSync(new URL('../../docs/openapi/studio-backend.yaml', import.meta.url), 'utf8')) as { paths: Record<string, Record<string, Operation>>; 'x-events': Record<string, Schema>; components: Record<string, Schema> };
 export const operations = new Map(Object.values(contract.paths).flatMap((methods) => Object.values(methods)).filter((entry) => entry?.operationId).map((entry) => [entry.operationId, entry]));
 
-/** Of the client; those with `x-planned` come later. */
-export const events = Object.entries(contract['x-events']).filter(([, schema]) => !schema['x-planned']).map(([name]) => name);
+/** Of the client; those with `x-planned` come later, and `x-http-only` ones are of the local server. */
+export const events = Object.entries(contract['x-events']).filter(([, schema]) => !schema['x-planned'] && !schema['x-http-only']).map(([name]) => name);
 
 const ajv = new Ajv2020({ strict: false, validateFormats: false, allErrors: true });
 /** A field that the contract does not name is an error here: the page could depend on it, and another backend would not know. */
@@ -121,7 +121,7 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
   });
 
   contractTest('has every operation and event of the contract', async () => {
-    const ids = [...[...operations.values()].filter((entry) => !entry['x-planned']).map((entry) => entry.operationId), ...events];
+    const ids = [...[...operations.values()].filter((entry) => !entry['x-planned'] && !entry['x-http-only']).map((entry) => entry.operationId), ...events];
     const missing = ids.filter((id) => { const [group, method] = id.split('.'); return typeof (backend.client as any)[group]?.[method] !== 'function'; });
     assert.deepEqual(missing, []);
   });
@@ -253,6 +253,8 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     backend.pick(folder);
     assert.equal(await client.project.selectFolder({ isOutput: true }), folder);
     assert.equal((await client.project.writeProjectFile({ folderPath: folder, relativePath: 'result.txt', data: 'ok', isOutput: true })).ok, true);
+    assert.deepEqual(await client.project.outputFolders(), [folder]);
+    assert.deepEqual(await client.project.outputFolders({ forget: folder }), []);
     assert.equal(await client.project.selectFolder(), null, 'cancelled');
     assert.equal(await client.project.selectFile(), null, 'cancelled');
     assert.deepEqual(await client.localModels.pickFolder(), { canceled: true });

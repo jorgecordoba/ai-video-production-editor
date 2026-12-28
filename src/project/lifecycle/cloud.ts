@@ -193,8 +193,7 @@ export const pullNow = async (request: number, folderPath: string, session: numb
             if (changedSinceSnapshot(stateAtStart, getSaveState()).length && !window.confirm('This project changed while the cloud copy was downloading. Replace it anyway?\n\nOnly what was saved is kept, in the conflicts folder.')) throw new Error('Pull cancelled. Nothing was changed.');
             const localRaw = await readProjectMetaFile(folderPath, 'project.json');
             if (localRaw) await writeProjectMetaFile(folderPath, `conflicts/project_conflict_${conflictStamp}.json`, localRaw);
-            const notPlaced = await staging.apply(copied, conflictStamp);
-            await writeProjectMetaFile(folderPath, 'project.json', mergeProjectSyncIntoRaw(download.content, cloud.sync));
+            const notPlaced = await staging.apply(copied, conflictStamp, mergeProjectSyncIntoRaw(download.content, cloud.sync));
             rememberCloudLink(cloud.sync, projectName, folderPath);
             // Another project was opened while the files were put in place: this one is complete on disk.
             if (!isCurrent()) return;

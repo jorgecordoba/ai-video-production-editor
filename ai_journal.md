@@ -3449,3 +3449,16 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 
 - **A list saved with another type stopped the project from opening** (second QA, HIGH): `imageVersionPaths: "x"` in one shot was enough. `withLists` (`savedLists.ts`) puts right the lists of shots, references and outfits when a project is opened: what is not a list is an empty one, and entries of another type go. Test in `openedProject.test.ts`, which fails with the old code.
 - **Settings → Models:** the providers open with a click, and nothing said so. They have an arrow now.
+
+## 2026-12-28: #116, the app in a browser, served by this computer
+
+- **What it is:** `npm run server` starts `dist-server/main.js`, a Hono server on 127.0.0.1 that gives the page, the project files and the media. Same services as the desktop app: `electron/main.js` (about 1,000 lines) kept only windows and dialogs, and the rest is `electron/studio-services.js`, which both use. The page finds its backend by a `<meta>` that only the server writes (`httpAdapter.ts`), and the same contract tests run over HTTP.
+- **Who may talk to it:** exact `Host`, same-origin `Sec-Fetch-Site`, exact `Origin`, a header another site cannot send, and a session in two parts that the start address gives once: a cookie, which is enough only to read media, and a key that the page sends (a browser gives the cookie to every port of 127.0.0.1). Projects only in the folders of `--root`, also after following links: not even a yes passes that. The questions of the desktop app are asked in the page that caused them, by the server; no tool of an agent can answer.
+- **Media** by parts of 4 MiB: a browser has six connections for all its tabs, and paused players keep theirs. Slow answers free their connection too, and are fetched when an event says they are ready.
+- **#87, the rest of it:** see the issue. New for the user: Settings → Startup lists the folders where the app saves without asking, and each can be removed.
+- **Found on the way:** `.aivp-lock.json`, the note that a project is open in another window, was never written, because hidden files are private to the app. It works now, and the second window no longer writes over the first one's.
+- **Grok on xAI** got the address of a file of this computer as its start image, which it cannot open. It is refused before anything is sent.
+- **Two windows with the same project:** one that has it from before the other's save is refused ("saved in another window"), instead of erasing that save. The count goes by window id and real folder, is read before the file, and covers `project.json` written alone and the cloud pull.
+- **The reviews** (two rounds, four reviewers) found that, the cookie, folders swapped or linked out of `--root` (models of the local AI, `conflicts/`, `exports/`), pipes that never end, and the start address in the list of programs. All fixed with tests.
+- **Tests:** `server/studioServer.test.ts` (31), and the E2E tests of the desktop app now run in Chrome too (`E2E_BROWSER=1`): editing, saving, export, and the player picture by picture against the exports. `tests/e2e/server.mjs` has what only the browser version does.
+- **Not yet:** providers and keys (#119), agents (#120). A file outside the project does not play in the browser until a save copies it in.

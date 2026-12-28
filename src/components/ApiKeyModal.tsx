@@ -1,6 +1,7 @@
 
 import { STARTUP_PAGES } from '../config/workspaceNav';
 import React, { useState, useEffect } from 'react';
+import OutputFoldersSettings from './OutputFoldersSettings';
 import ProviderModeSettings from './ProviderModeSettings';
 import { storedKey } from '../utils/providerMode';
 import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
@@ -685,6 +686,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     </div>
                                 </div>
                                 <ProviderModeSettings />
+                                <OutputFoldersSettings />
                                 <SplashSettingsSection />
                             </div>
                         )}

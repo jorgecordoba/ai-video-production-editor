@@ -223,3 +223,26 @@ test('two folders of a Mac disk that tells capital letters apart are not the sam
   const isOpened = (name) => access.isOpened(path.join(dir, name), { isFolder: true });
   assert.deepEqual(['Work', 'Work/new', 'work', 'work/new'].map(isOpened), [true, true, false, false]);
 });
+
+test('what is in a folder is told to an agent only after the user said yes, and the open project may be named (#87)', async (t) => {
+  const { dir, file, access } = setup(t);
+  file('home/private/letter.txt'); file('film/project.json');
+  const studioMcp = require('./studio-mcp-server');
+  const handlers = {};
+  const calls = [];
+  const page = { isDestroyed: () => false, send: (_channel, { callId, name, args }) => { calls.push([name, args]); handlers['studioTools:result']({ sender: page }, { callId, result: 'done' }); } };
+  const ipc = { handle: (name, handler) => { handlers[name] = handler; }, on: (name, handler) => { handlers[name] = handler; } };
+  studioMcp.register(ipc, { dataFolder: dir, version: '1', windowOf: () => ({ webContents: page }) });
+  const asked = [];
+  let answer = false;
+  studioMcp.setFileGuard(access, async () => {}, async (folder) => { asked.push(folder.path); if (!answer) throw new Error('The user did not allow this'); }, (sender, real) => sender === page && real === path.join(dir, 'film'));
+  for (const name of ['home/private', 'home/nothing']) for (const tool of ['project_new', 'project_open', 'project_save_as']) await assert.rejects(studioMcp.callTool(tool, { folderPath: path.join(dir, name) }), /did not allow/, `${tool} ${name}`);
+  assert.equal(asked.length, 6);
+  answer = true;
+  await assert.rejects(studioMcp.callTool('project_new', { folderPath: path.join(dir, 'home/private') }), /not empty/);
+  assert.deepEqual(calls, []);
+  asked.length = 0;
+  assert.equal(await studioMcp.callTool('project_save', { folderPath: path.join(dir, 'film') }), 'done');
+  assert.deepEqual([asked, calls[0][1].folderPath], [[], undefined]);
+  await assert.rejects(studioMcp.callTool('project_save_as', { folderPath: path.join(dir, 'film') }), /already contains a project/);
+});

@@ -10,6 +10,7 @@ const ignoredDirs = new Set([
   'build',
   'dist',
   'dist-electron',
+  'dist-server',
   'node_modules',
   'release',
 ]);
@@ -23,6 +24,7 @@ const blockedArtifactNames = new Set([
   '.venv',
   'certificate.txt',
   'dist-electron',
+  'dist-server',
 ]);
 const blockedArtifactPatterns = [
   /^\.env(?:\.(?!example$).+)?$/u,

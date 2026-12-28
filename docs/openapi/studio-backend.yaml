@@ -8,10 +8,16 @@ info:
 
     - One operation per method of the client, named `<group>.<method>`. The body is the argument of the method, as JSON.
     - What a method listens to (`<group>.on…`) is an event of `GET /events`; the types are under `x-events`.
-    - Operations with `x-planned` are not part of the client yet: the issue named there adds them.
-    - The server answers only on 127.0.0.1, and checks `Host`, `Origin` and `Sec-Fetch-Site` (#116). The session is a cookie
-      (`HttpOnly`, `SameSite=Strict`), because a `<video>` and an event stream cannot send a header. The page gets it once,
-      with a single-use address that the server prints or opens in the browser: it is in no page, file or environment
+    - Operations with `x-planned` are not part of the client yet: the issue named there adds them. Those with `x-http-only`
+      are of the local server: the desktop app has the windows of the system instead, and plays files from the disk.
+    - `X-Studio-Page` names the page: a random id that it makes when it loads. Its events, its questions and what it
+      started are its own, and end some seconds after its event stream does.
+    - An answer that takes more than a moment is a 202 with a `callId`: `calls.onDone` tells when it is there, and
+      `GET /calls/{callId}` gives it once. A browser opens only six connections to a server.
+    - The server answers only on 127.0.0.1, and checks `Host`, `Origin` and `Sec-Fetch-Site` (#116). The session has two
+      halves: a cookie (`HttpOnly`, `SameSite=Strict`), enough for media only, because a `<video>` cannot send a header and a
+      browser also gives the cookie to other ports of 127.0.0.1; and the header `X-Studio-Key`. The page gets both once,
+      with a single-use address (`GET /session?start=…`) that the server prints or opens in the browser: it is in no page, file or environment
       variable that an agent could read. A request that changes something also has the header `X-Studio-Request: 1`.
       A program with all the rights of the user cannot be stopped by this.
     - No operation returns an API key or a sign-in of a local agent.
@@ -26,6 +32,7 @@ servers:
       port: { default: '4310' }
 security:
   - session: []
+    key: []
 tags:
   - { name: project, description: 'Project folders and their files, and the MP4 of the timeline' }
   - { name: media, description: Media for the player }
@@ -291,13 +298,26 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [folderPath, relativePaths, stamp], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePaths: { type: array, items: { $ref: '#/components/schemas/RelativePath' } }, stamp: { type: string, pattern: '^[\w-]{1,60}$' } } }
+            schema: { type: object, required: [folderPath, relativePaths, stamp], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePaths: { type: array, items: { $ref: '#/components/schemas/RelativePath' } }, stamp: { type: string, pattern: '^[\w-]{1,60}$' }, project: { type: string, description: 'The new project.json, written with them' } } }
       responses:
         '200':
           description: The answer
           content:
             application/json:
               schema: { type: array, items: { type: object, required: [path, reason], properties: { path: { type: string }, reason: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/adoptProject:
+    post:
+      operationId: project.adoptProject
+      tags: [project]
+      summary: The window works from now on with the project as loadProject gave it
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [folderPath, saveCount], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, saveCount: { type: integer } } }
+      responses:
+        '204': { description: Done }
         default: { $ref: '#/components/responses/Failed' }
   /project/readFile:
     post:
@@ -362,6 +382,22 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [ok, sourceUrl, proxyUrl], properties: { ok: { type: boolean }, sourcePath: { type: string }, sourceUrl: { type: string }, proxyPath: { type: string }, proxyUrl: { type: string }, durationSeconds: { type: [number, "null"] } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /project/outputFolders:
+    post:
+      operationId: project.outputFolders
+      tags: [project]
+      summary: The folders outside the projects where the app saves without asking. `forget` takes one out of the list
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { forget: { type: string } } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { type: string } }
         default: { $ref: '#/components/responses/Failed' }
   /project/openFolder:
     post:
@@ -969,7 +1005,7 @@ paths:
       operationId: events.stream
       tags: [events]
       summary: All the events of this page, as server-sent events. `event` is one of `x-events` and `data` its JSON
-      x-planned: '#116'
+      x-http-only: true
       parameters:
         - { name: Last-Event-ID, in: header, schema: { type: string } }
       responses:
@@ -986,8 +1022,8 @@ paths:
       operationId: media.read
       tags: [media]
       summary: Plays a file of the project. The address is only for playing; what is saved is the path in the project (#111)
-      description: Only images, video and sound are shown. Anything else, SVG too, is a download. With `nosniff` and a `sandbox` policy, so a file never runs as a page of the app.
-      x-planned: '#116'
+      description: Only images, video and sound are shown. Anything else, SVG too, is a download. With `nosniff` and a `sandbox` policy, so a file never runs as a page of the app. A player that asks for the rest of a long file gets its next part.
+      x-http-only: true
       parameters:
         - { name: Range, in: header, schema: { type: string, examples: ['bytes=0-1048575'] } }
       responses:
@@ -1001,39 +1037,91 @@ paths:
             application/octet-stream: {}
         '416': { description: The file is shorter }
         default: { $ref: '#/components/responses/Failed' }
-  /folders:
+  /folders/browse:
     post:
       operationId: folders.browse
       tags: [project]
-      summary: The folders inside an approved one, for the folder picker of the page
-      x-planned: '#116'
+      summary: What the folder picker of the page shows. Only approved folders, and never what leads out of them
+      x-http-only: true
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, properties: { path: { type: string, description: 'Without it, the approved folders' } } }
+            schema: { type: object, required: [], properties: { path: { type: string, description: 'Without it, the approved folders' }, extensions: { type: array, items: { type: string }, description: 'Files with these too, as in "json"' } } }
       responses:
         '200':
-          description: The folders
+          description: The folders. `parent` is null in an approved one
           content:
             application/json:
-              schema: { type: object, required: [folders], properties: { folders: { type: array, items: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string }, isProject: { type: boolean } } } } } }
+              schema: { type: object, required: [path, parent, folders], properties: { path: { type: [string, 'null'] }, parent: { type: [string, 'null'] }, folders: { type: array, items: { $ref: '#/components/schemas/BrowsedFolder' } }, isCut: { type: boolean, description: There are more than it can show } } }
         default: { $ref: '#/components/responses/Failed' }
-  /consent/{questionId}:
+  /folders/create:
+    post:
+      operationId: folders.create
+      tags: [project]
+      summary: Makes a folder in an approved one
+      x-http-only: true
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [path, name], properties: { path: { type: string }, name: { type: string } } }
+      responses:
+        '200':
+          description: The new folder
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BrowsedFolder' }
+        default: { $ref: '#/components/responses/Failed' }
+  /consent/answer:
     post:
       operationId: consent.answer
       tags: [project]
-      summary: The user's answer to a question of the server. Only the page can send it, never an agent
-      x-planned: '#116'
-      parameters:
-        - { name: questionId, in: path, required: true, schema: { type: string } }
+      summary: The user's answer to a question of the server. Only the page that was asked can send it, never an agent
+      description: A `path` that cannot be used is refused, and the question stays open.
+      x-http-only: true
       requestBody:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [accepted], properties: { accepted: { type: boolean }, remember: { type: boolean } } }
+            schema: { type: object, required: [questionId, accepted], properties: { questionId: { type: string }, accepted: { type: boolean }, remember: { type: boolean }, path: { type: string, description: 'What was picked, for a question with `pick`' } } }
       responses:
         '204': { description: Done }
+        default: { $ref: '#/components/responses/Failed' }
+  /session:
+    get:
+      operationId: session.open
+      tags: [events]
+      summary: The start address. Gives the session once, and leads to the page
+      x-http-only: true
+      security: []
+      parameters:
+        - { name: start, in: query, required: true, schema: { type: string } }
+      responses:
+        '303': { description: To the page }
+        default: { $ref: '#/components/responses/Failed' }
+    post:
+      operationId: session.start
+      tags: [events]
+      summary: What the page needs before it starts
+      x-http-only: true
+      responses:
+        '200':
+          description: The mode of the providers, and the folders of the app itself with their id in the addresses of files
+          content:
+            application/json:
+              schema: { type: object, required: [mode, live, folders], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /calls/{callId}:
+    get:
+      operationId: calls.answer
+      tags: [events]
+      summary: The answer of an operation that took long, as it would have been. Once
+      x-http-only: true
+      parameters:
+        - { name: callId, in: path, required: true, schema: { type: string } }
+      responses:
+        '202': { $ref: '#/components/responses/Later' }
         default: { $ref: '#/components/responses/Failed' }
   /handoff:
     post:
@@ -1161,7 +1249,23 @@ paths:
         '200': { description: The answer, content: { application/json: { schema: { type: object } } } }
         default: { $ref: '#/components/responses/Failed' }
 x-events:
-  consent.onQuestion: { x-planned: '#116', type: object, required: [questionId, title, message], properties: { questionId: { type: string, description: 'Random, and good for one answer' }, title: { type: string }, message: { type: string }, detail: { type: string }, accept: { type: string }, checkbox: { type: string } } }
+  consent.onQuestion:
+    x-http-only: true
+    type: object
+    required: [questionId, title, message, accept]
+    properties:
+      questionId: { type: string, description: 'Random, and good for one answer' }
+      title: { type: string }
+      message: { type: string }
+      detail: { type: string }
+      accept: { type: string }
+      cancel: { type: string }
+      checkbox: { type: string }
+      pick: { enum: [folder, file, save], description: 'The answer has the `path` that the user chose' }
+      startFolder: { type: string }
+      fileName: { type: string }
+      extensions: { type: array, items: { type: string } }
+  calls.onDone: { x-http-only: true, type: object, required: [callId], properties: { callId: { type: string } } }
   project.onExportProgress: { type: object, required: [jobId, percent], properties: { jobId: { type: string }, percent: { type: number, minimum: 0, maximum: 100 } } }
   localAi.onStreamEvent: { type: object, required: [id], properties: { id: { type: string }, data: {}, done: { type: boolean }, error: { type: string } } }
   localModels.onProgress: { type: object, required: [id, state], properties: { id: { type: string }, state: { enum: [downloading, done, error, cancelled] }, received: { type: number }, total: { type: number }, bytesPerSecond: { type: number }, error: { type: string }, path: { type: string } } }
@@ -1179,10 +1283,16 @@ x-events:
 components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: studio_session }
+    key: { type: apiKey, in: header, name: X-Studio-Key }
     agent: { type: http, scheme: bearer }
   parameters:
     Provider: { name: provider, in: path, required: true, schema: { enum: [runway, gemini, fal, replicate, elevenlabs, higgsfield, xai, byteplus] } }
   responses:
+    Later:
+      description: Not ready yet. Any operation can answer this
+      content:
+        application/json:
+          schema: { type: object, required: [callId], properties: { callId: { type: string } } }
     Bytes: { description: The bytes of the file, content: { application/octet-stream: {} } }
     Failed:
       description: It was not done. The client rejects with an Error that has this message
@@ -1192,6 +1302,7 @@ components:
   schemas:
     FolderPath: { type: string, minLength: 1, description: A folder as this computer names it }
     RelativePath: { type: string, minLength: 1, description: 'Inside the folder, with "/". One that leaves it is refused' }
+    BrowsedFolder: { type: object, required: [name, path], properties: { name: { type: string }, path: { type: string }, isProject: { type: boolean }, isFile: { type: boolean } } }
     InFolder: { type: object, required: [folderPath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' } } }
     InProject: { type: object, required: [folderPath, relativePath], properties: { folderPath: { $ref: '#/components/schemas/FolderPath' }, relativePath: { $ref: '#/components/schemas/RelativePath' } } }
     Done: { type: object, required: [ok], properties: { ok: { type: boolean }, error: { type: [string, 'null'] } } }
@@ -1214,6 +1325,7 @@ components:
         project: { $ref: '#/components/schemas/Project' }
         taskJournals: { type: object, description: Paid work whose result is not collected yet }
         hasLinksOutside: { type: boolean }
+        saveCount: { type: integer, description: 'For adoptProject: a window whose project has more saves than it knows of cannot save over them' }
         recoveredFromBackup: { type: boolean }
         recoveryReason: { type: string }
         unreadableKept: { type: boolean }

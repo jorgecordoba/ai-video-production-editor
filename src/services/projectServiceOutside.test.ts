@@ -441,6 +441,9 @@ test('before an agent works in a project, what it keeps outside is known without
   await loadProjectFromFolder('/q');
   assert.equal(filesLeftOutside().includes('file:///home/me/other.png'), false);
   assert.equal(filesLeftOutside({ withLibrary: true }).includes('file:///home/me/other.png'), true);
+  saved['/p'].mediaItems[1].path = 'file:///home/me/new.png';
+  await loadProjectFromFolder('/p'); // as the check for changes reads the open one
+  assert.equal(filesLeftOutside({ withLibrary: true }).includes('file:///home/me/new.png'), false, 'it is not one of the Library (#87)');
   copyOutsideFiles(['file:///home/me/tax.png']);
   assert.equal(filesLeftOutside().includes('file:///home/me/tax.png'), false);
 });

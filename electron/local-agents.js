@@ -11,7 +11,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { promisify } = require('util');
-const { BrowserWindow } = require('electron');
+const { broadcast } = require('./broadcast');
 const studioMcp = require('./studio-mcp-server');
 const agentUtils = require('./agent-utils');
 const { agentEnv } = require('./agent-env');
@@ -422,12 +422,7 @@ const dispose = () => {
   studioMcp.stop();
 };
 
-const broadcast = (event) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('localAgents:event', event);
-  }
-};
-onEvent(broadcast);
+onEvent((event) => broadcast('localAgents:event', event));
 
 module.exports = {
   list, prompt, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,

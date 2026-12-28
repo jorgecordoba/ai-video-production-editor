@@ -727,7 +727,8 @@ export const projectPull = (folderPath: string) => {
   return {
     clear: () => clearPull({ folderPath: folder }),
     stage: (relativePath: string, data: Uint8Array) => stagePull({ folderPath: folder, relativePath, data }),
-    apply: (relativePaths: string[], stamp: string) => applyPull({ folderPath: folder, relativePaths, stamp }),
+    /** `project`: the new project.json. In one step, so that no other window opens or saves a mix. */
+    apply: (relativePaths: string[], stamp: string, project: string) => applyPull({ folderPath: folder, relativePaths, stamp, project }),
   };
 };
 
@@ -2154,7 +2155,7 @@ const loadShotTakes = (shot: ProjectShotRecord, resolveAssetUrl: (value?: string
 export const loadProjectFromFolder = async (folderPath: string, { ask = false }: { ask?: boolean } = {}) => {
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
-  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept, projectId } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean; projectId?: string };
+  const { project: loaded, taskJournals, hasLinksOutside, recoveredFromBackup, recoveryReason, unreadableKept, projectId, saveCount } = (await api.loadProject({ folderPath: resolvedFolderPath, ask })) as { project: ProjectLoadResult; taskJournals?: Record<string, unknown>; hasLinksOutside?: boolean; recoveredFromBackup?: boolean; recoveryReason?: string; unreadableKept?: boolean; projectId?: string; saveCount?: number };
   const project = dropEmptyEntries(loaded);
   const addresses = new Set<string>(); // of files a save copies
   const resolveAssetUrl = (value?: string | null) => {
@@ -2433,12 +2434,13 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
         outsideFiles = outside;
         maybeLinkedFiles = maybeLinked;
         openFolderUrl = projectUrl;
+        if (saveCount !== undefined) void api.adoptProject?.({ folderPath: resolvedFolderPath, saveCount }).catch((error) => console.warn('[project] the server did not note that it was opened', error));
         acceptedFiles.clear();
       };
       // A take left outside is not one that failed to save.
       const kept = (project.projectHub?.shotPrompts || []).flatMap((shot) => (shot as ProjectShotRecord).pendingVideoVersions || []).filter((take) => outside.has(take?.url));
       opened.pendingTakeCount = Math.max(0, opened.pendingTakeCount - kept.length);
-    } else {
+    } else if (projectUrl !== openFolderUrl) { // the open one, read to see what changed, is not one of the Library (#87)
       opened.outsideFiles.forEach((url) => libraryOutsideFiles.add(url));
       maybeLinked?.forEach((url) => libraryMaybeLinked.add(url));
     }

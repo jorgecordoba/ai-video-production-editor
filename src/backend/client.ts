@@ -15,6 +15,7 @@ import type { StudioConnectActivity, StudioConnectClientId, StudioConnectStatus 
 import type { ProviderMode, ProviderModeState } from '../utils/providerMode.ts';
 import type { MediaFacts } from '../utils/sequence.ts';
 import { electronBackend } from './electronAdapter.ts';
+import { httpBackend } from './httpAdapter.ts';
 
 type Unsubscribe = () => void;
 type Answer = { ok: boolean; error?: string };
@@ -27,6 +28,8 @@ export type LoadedProjectFile = {
   project: any;
   taskJournals?: Record<string, unknown>;
   hasLinksOutside?: boolean;
+  /** For `adoptProject`. */
+  saveCount?: number;
   recoveredFromBackup?: boolean;
   recoveryReason?: string;
   unreadableKept?: boolean;
@@ -35,6 +38,8 @@ export type LoadedProjectFile = {
 export interface ProjectBackend {
   selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
   selectFile: () => Promise<string | null>;
+  /** The folders outside the projects where the app saves without asking; `forget` takes one out. */
+  outputFolders: (payload?: { forget?: string }) => Promise<string[]>;
   mockMedia: (payload: { folderPath: string; media: Array<{ path: string | null; url: string }> }) => Promise<boolean[]>;
   mediaFacts: (payload: { folderPath: string; path: string | null; url: string; kind: string }) => Promise<MediaFacts>;
   probeFolder: (payload: { folderPath: string }) => Promise<{ exists: boolean; folderExists?: boolean; empty?: boolean }>;
@@ -49,7 +54,10 @@ export interface ProjectBackend {
   /** A pull downloads into a temporary folder of the project, then puts everything in place. */
   clearPull: (payload: { folderPath: string }) => Promise<number>;
   stagePull: (payload: { folderPath: string; relativePath: string; data: Uint8Array }) => Promise<void>;
-  applyPull: (payload: { folderPath: string; relativePaths: string[]; stamp: string }) => Promise<Array<{ path: string; reason: string }>>;
+  /** This window works from now on with the project as `loadProject` gave it. Until then its saves are still those of the one it had. */
+  adoptProject?: (payload: { folderPath: string; saveCount: number }) => Promise<void>;
+  /** `project`: the new project.json, written with them. */
+  applyPull: (payload: { folderPath: string; relativePaths: string[]; stamp: string; project?: string }) => Promise<Array<{ path: string; reason: string }>>;
   writeProjectFile: (payload: { folderPath: string; relativePath: string; data: string; encoding?: 'utf8' | 'base64'; /** The folder is one chosen for results, not a project (#85). */ isOutput?: boolean }) => Promise<{ ok: boolean }>;
   deleteProjectFile: (payload: { folderPath: string; relativePath: string }) => Promise<{ ok: boolean }>;
   readFile: (payload: { filePath: string }) => Promise<Uint8Array>;
@@ -131,6 +139,23 @@ export interface StudioConnectBackend {
   onActivity: (callback: (entry: StudioConnectActivity) => void) => Unsubscribe;
 }
 
+/** A question the server asks the user. With `pick`, for a folder or a file, chosen with `folders.browse`. */
+export type BackendQuestion = {
+  questionId: string;
+  title: string;
+  message: string;
+  detail?: string;
+  accept: string;
+  cancel?: string;
+  checkbox?: string;
+  pick?: 'folder' | 'file' | 'save';
+  startFolder?: string;
+  fileName?: string;
+  extensions?: string[];
+};
+export type BrowsedFolder = { name: string; path: string; isProject?: boolean; isFile?: boolean };
+export type BrowsedFolders = { path: string | null; parent: string | null; folders: BrowsedFolder[]; isCut?: boolean };
+
 export interface StudioBackendClient {
   kind: 'electron' | 'http';
   /** Where the files of the projects are served from, as in "http://127.0.0.1:4310/api/v1/projects". Without it they are played from the disk. Such a backend turns the addresses it is given back with `fileAddress` (#111). */
@@ -145,6 +170,11 @@ export interface StudioBackendClient {
   localModels?: LocalModelsBackend;
   studioTools?: StudioToolsBackend;
   studioConnect?: StudioConnectBackend;
+  /** The local server asks in the page; the desktop app has the windows of the system. */
+  consent?: { onQuestion: (callback: (question: BackendQuestion) => void) => Unsubscribe; answer: (payload: { questionId: string; accepted: boolean; remember?: boolean; path?: string }) => Promise<void> };
+  folders?: { browse: (payload: { path?: string; extensions?: string[] }) => Promise<BrowsedFolders>; create: (payload: { path: string; name: string }) => Promise<BrowsedFolder> };
+  /** The local server was started again, so this page can do nothing with it. */
+  session?: { onEnd: (callback: () => void) => Unsubscribe };
   /** Only the desktop app has a window of its own; it is not part of the HTTP contract. */
   window?: { refocus: () => void };
 }
@@ -152,4 +182,4 @@ export interface StudioBackendClient {
 const NONE: Partial<StudioBackendClient> = {};
 
 /** The backend of this page. Looked up on every call: it is never kept in a constant of a module. */
-export const backend = (): Partial<StudioBackendClient> => electronBackend() ?? NONE;
+export const backend = (): Partial<StudioBackendClient> => electronBackend() ?? httpBackend() ?? NONE;

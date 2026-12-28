@@ -5,6 +5,7 @@
  * handlers. (The folder itself is still the renderer's choice.)
  */
 const path = require('path');
+const nodeFs = require('fs');
 const fsPromises = require('fs/promises');
 
 const resolveProjectTarget = (folderPath, relativePath) => {
@@ -36,4 +37,23 @@ const replaceLink = async (target, fs = fsPromises) => {
   if (stats && !stats.isDirectory() && (!stats.isFile() || stats.nlink > 1)) await fs.unlink(target);
 };
 
-module.exports = { resolveProjectTarget, replaceLink };
+/** Opens a file whose links were followed and checked: not one put there since, nor a pipe that never ends. */
+const openPlainFile = async (real) => {
+  const { O_RDONLY, O_NOFOLLOW = 0, O_NONBLOCK = 0 } = nodeFs.constants;
+  const file = await fsPromises.open(real, O_RDONLY | O_NOFOLLOW | O_NONBLOCK);
+  try {
+    const stats = await file.stat();
+    if (!stats.isFile()) throw new Error('This is not a file.');
+    // A folder on the way can be changed for a link too.
+    const there = await fsPromises.stat(real);
+    // Linux knows the name of what is open; elsewhere the name is looked at once more.
+    const now = await fsPromises.realpath(process.platform === 'linux' ? `/proc/self/fd/${file.fd}` : real);
+    if (now !== real || there.ino !== stats.ino || there.dev !== stats.dev) throw new Error('This file was changed while it was opened. Try again.');
+    return { file, stats };
+  } catch (error) {
+    await file.close();
+    throw error;
+  }
+};
+
+module.exports = { resolveProjectTarget, replaceLink, openPlainFile };

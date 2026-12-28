@@ -283,26 +283,27 @@ export const CloudWatch = observer(function CloudWatch() {
             await writeProjectMetaFile(projectPath, LOCK_FILE_NAME, payload);
         };
 
-        const readLock = async () => {
+        /** True when someone else has the project open. */
+        const readLock = async (): Promise<boolean> => {
             try {
                 const raw = await readProjectMetaFile(projectPath, LOCK_FILE_NAME);
                 if (!raw) {
                     setProjectSyncStatus(prev => ({ ...prev, lock: undefined }));
-                    return;
+                    return false;
                 }
                 const data = JSON.parse(raw) as { sessionId?: string; user?: string; updatedAt?: string };
                 if (!data.updatedAt) {
                     setProjectSyncStatus(prev => ({ ...prev, lock: undefined }));
-                    return;
+                    return false;
                 }
                 const updatedAt = new Date(data.updatedAt).getTime();
                 const isActiveLock = !Number.isNaN(updatedAt) && Date.now() - updatedAt < LOCK_STALE_AFTER_MS;
                 const isSelf = data.sessionId && data.sessionId === sessionId;
                 if (!isActiveLock) {
                     setProjectSyncStatus(prev => ({ ...prev, lock: undefined }));
-                    return;
+                    return false;
                 }
-                if (!isActive) return;
+                if (!isActive) return !isSelf;
                 setProjectSyncStatus(prev => ({
                     ...prev,
                     lock: {
@@ -311,11 +312,15 @@ export const CloudWatch = observer(function CloudWatch() {
                         isActive: !isSelf,
                     },
                 }));
+                return !isSelf;
             } catch {
+                return false;
             }
         };
 
+        /** The first one that opened the project keeps it: writing over its lock would hide it from both. */
         const heartbeat = async () => {
+            if (await readLock()) return;
             try {
                 await writeLock();
                 await readLock();

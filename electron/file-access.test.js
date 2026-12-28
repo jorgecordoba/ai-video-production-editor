@@ -148,8 +148,8 @@ test('a link in a project does not open a private file (#20)', { skip: process.p
     assert.doesNotThrow(() => access.assertReadable(file(name)), name);
   }
   for (const name of ['folder/a.png', 'folder/new/deep/a.png']) assert.throws(() => access.assertWritable(file(name)), /private folder/, name);
-  for (const name of ['a.png', 'new/deep/a.png', 'shared/a.png', '.cancel-job1', 'shared/.cancel-job1']) assert.doesNotThrow(() => access.assertWritable(file(name)), name);
-  for (const target of ['.ssh/authorized_keys', '.ssh/a.png', '.config/x/allowed-programs.json', '.bashrc', 'film/allowed-programs.json', 'Library/LaunchAgents/a.plist', 'Documents/WindowsPowerShell/x.ps1', '.ssh/.cancel-x']) assert.throws(() => access.assertWritable(path.join(home, target)), /private folder/, target);
+  for (const name of ['a.png', 'new/deep/a.png', 'shared/a.png', '.cancel-job1', 'shared/.cancel-job1', '.aivp-lock.json']) assert.doesNotThrow(() => access.assertWritable(file(name)), name);
+  for (const target of ['.ssh/authorized_keys', '.ssh/a.png', '.config/x/allowed-programs.json', '.bashrc', 'film/allowed-programs.json', 'Library/LaunchAgents/a.plist', 'Documents/WindowsPowerShell/x.ps1', '.ssh/.cancel-x', '.ssh/.aivp-lock.json']) assert.throws(() => access.assertWritable(path.join(home, target)), /private folder/, target);
   assert.doesNotThrow(() => access.assertWritable(path.join(home, 'new film/project.json')), 'a new project');
 });
 
@@ -174,4 +174,23 @@ test('Windows: names it opens as another file, and writes to an unknown computer
   assert.throws(() => access.assertWritable('\\\\evil\\share\\a.png'), /no permission/);
   assert.throws(() => access.assertWritable('C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup\\x.mp4'), /private/);
   assert.doesNotThrow(() => access.assertWritable('C:\\film\\exports\\a.mp4'));
+});
+
+test('Windows: a folder that is a link to another computer is known before it is followed (#87)', (t) => {
+  const followed = [];
+  const links = { 'C:\\films\\shared': '\\\\nas\\films', 'C:\\films\\here': 'D:\\more', 'D:\\more\\deep': 'C:\\films\\shared', 'C:\\films\\disk': '\\\\?\\Volume{1b3b}\\', 'C:\\films\\loop': 'C:\\films\\loop' };
+  const fail = (code) => { throw Object.assign(new Error(code), { code }); };
+  const realpathSync = Object.assign((file) => { followed.push(file); return file; }, { native: (file) => { followed.push(file); return file; } });
+  const { access } = make(t, { fs: { ...fs, realpathSync, readlinkSync: (file) => links[file] ?? fail('EINVAL') } });
+  for (const file of ['C:\\films\\shared\\a.mp4', 'C:\\films\\here\\deep\\a.mp4']) {
+    assert.throws(() => access.assertReadable(file), /no permission to use files on "nas"/);
+    assert.deepEqual(access.unknownComputerOf(file), ['nas']);
+  }
+  assert.deepEqual(followed, []);
+  for (const file of ['C:\\films\\here\\a.mp4', 'C:\\films\\disk\\a.mp4', 'C:\\films\\loop\\a.mp4', 'C:\\films\\a.mp4']) assert.deepEqual(access.unknownComputerOf(file), [], file);
+  access.trust(['nas']);
+  assert.doesNotThrow(() => access.assertReadable('C:\\films\\shared\\a.mp4'));
+  // Two links that make the path longer each time have an end.
+  links['C:\\films\\one'] = 'C:\\films\\two\\x'; links['C:\\films\\two'] = 'C:\\films\\one\\y';
+  assert.throws(() => access.assertReadable('C:\\films\\one\\a.mp4'));
 });

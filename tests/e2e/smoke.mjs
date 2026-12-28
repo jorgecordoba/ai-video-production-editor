@@ -282,7 +282,9 @@ const checks = {
 let failed = 0;
 try {
   // They do not share anything: each has its own app and folders.
-  await Promise.all(Object.entries(checks).map(async ([name, check]) => {
+  // The browser version reaches no provider yet (#119), and the last ones are about the desktop app.
+  const inBrowser = ['moved folder and waiting tasks', 'a project of a newer app is only read, and a damaged one says so'];
+  await Promise.all(Object.entries(checks).filter(([name]) => !process.env.E2E_BROWSER || inBrowser.includes(name)).map(async ([name, check]) => {
     try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
   }));
 } finally {

@@ -34,7 +34,7 @@ export const recordUsage = (
     ...(entry.listed !== undefined ? { listed: entry.listed } : {}),
   };
   // #124: what the app answered itself was not paid.
-  if (jobId ? isMockJob(jobId) : !isPaidFor(entry.provider, entry.model)) return normalized;
+  if (jobId ? isMockJob(jobId) : !isPaidFor(entry.provider, entry.model ?? '')) return normalized;
   // Called between paying for a file and handing it over: a failure here must not lose the file.
   listeners.forEach((listener) => {
     try { listener(normalized); } catch (error) { console.error('Usage record failed', error); }

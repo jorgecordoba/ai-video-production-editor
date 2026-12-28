@@ -289,7 +289,7 @@ export const waitForRunwayTask = async (
     if (task.status === 'SUCCEEDED') return task;
     // Runway may bill a task that failed or was cancelled: record what it reports, then throw.
     if ((task.status === 'FAILED' || task.status === 'CANCELLED') && (task.cost?.credits ?? 0) > 0) {
-      recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: opts?.usageKind ?? 'video', units: task.cost!.credits, unitLabel: 'credit', note: `${label} (${task.status === 'FAILED' ? 'failed' : 'cancelled'}; charged by Runway, task ${taskId})` });
+      recordUsage({ provider: 'runway', model: RUNWAY_CREDITS_USAGE_MODEL, kind: opts?.usageKind ?? 'video', units: task.cost?.credits ?? 0, unitLabel: 'credit', note: `${label} (${task.status === 'FAILED' ? 'failed' : 'cancelled'}; charged by Runway, task ${taskId})` });
     }
     if (task.status === 'FAILED') {
       const code = task.failureCode ? ` [${task.failureCode}]` : '';

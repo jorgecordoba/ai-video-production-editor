@@ -1,4 +1,6 @@
 import { backend } from './backend/client.ts';
+import { startHttpBackend } from './backend/httpAdapter.ts';
+import { BackendQuestions } from './components/BackendQuestions';
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import SplashHost from './splash/SplashHost';
@@ -26,7 +28,8 @@ const renderFatalError = (error: unknown) => {
     document.body.appendChild(overlay);
   }
 
-  overlay.textContent = `Renderer error:\n${message}\n\n${stack}`.trim();
+  // The local server refused the page, or is not there: its words say what to do.
+  overlay.textContent = error instanceof Error && error.name === 'NoBackend' ? message : `Renderer error:\n${message}\n\n${stack}`.trim();
 };
 
 // "ResizeObserver loop completed with undelivered notifications" (and the older "loop limit
@@ -67,8 +70,6 @@ const installNativeDialogRefocus = () => {
 };
 
 installNativeDialogRefocus();
-// Before the app reads its keys.
-installMockKeys(Storage.prototype);
 
 const applyPlatformAttributes = () => {
   const root = document.documentElement;
@@ -78,8 +79,6 @@ const applyPlatformAttributes = () => {
   root.dataset.runtime = isElectron ? 'electron' : 'web';
   root.dataset.platform = platform;
 };
-
-applyPlatformAttributes();
 
 // The start animation gets its own small root so it shows before the (large) app
 // module has loaded; the app loads and renders in parallel underneath.
@@ -94,7 +93,20 @@ if (!rootElement) {
 } else {
   const root = ReactDOM.createRoot(rootElement);
   // Let the splash paint its first frame before the app module is evaluated (about two frames).
-  new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); setTimeout(resolve, 120); })
+  const painted = new Promise<void>((resolve) => { requestAnimationFrame(() => requestAnimationFrame(() => resolve())); setTimeout(resolve, 120); });
+  // The page of the local server talks to it first: what the app loads asks for its backend.
+  startHttpBackend()
+    .then(() => {
+      installMockKeys(Storage.prototype); // before the app reads its keys
+      applyPlatformAttributes();
+      const { consent, folders, session } = backend();
+      if (consent) {
+        const questions = document.createElement('div');
+        document.body.appendChild(questions);
+        ReactDOM.createRoot(questions).render(<BackendQuestions backend={{ consent, folders, session }} />);
+      }
+      return painted;
+    })
     .then(() => import('./App'))
     .then(({ default: App }) => {
       root.render(

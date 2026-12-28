@@ -24,7 +24,7 @@ testBackendContract('Electron', () => {
 test('the contract holds together: one address per operation, and every schema can be used', () => {
   const used = Object.values(contract.paths).flatMap((methods) => Object.values(methods)).filter((entry) => entry?.operationId);
   assert.equal(operations.size, used.length, 'no two operations share a name');
-  for (const [address, { post }] of Object.entries(contract.paths)) if (post && !post['x-planned']) assert.equal(address, `/${post.operationId.replace('.', '/')}`);
+  for (const [address, { post }] of Object.entries(contract.paths)) if (post && !post['x-planned'] && !post['x-http-only']) assert.equal(address, `/${post.operationId.replace('.', '/')}`);
   const schemas: any[] = [...Object.values(contract['x-events']), ...Object.values(contract.components.schemas)];
   const collect = (node: any) => { if (node && typeof node === 'object') for (const [name, value] of Object.entries(node)) { if (name === 'schema') schemas.push(value); else collect(value); } };
   collect(contract.paths);

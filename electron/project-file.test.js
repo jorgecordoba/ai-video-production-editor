@@ -178,8 +178,8 @@ test('the copy is made before the files of a save', async (t) => {
   const { folder, read } = folderWith(t, { 'project.json': '{"version":2}' });
   await prepareProjectSave(folder, { version: 3 });
   assert.equal(read(PRE_V3_BACKUP_NAME), '{"version":2}');
-  const main = fs.readFileSync(path.join(__dirname, 'main.js'), 'utf8');
-  const save = main.slice(main.indexOf("ipcMain.handle('project:save'"));
+  const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
+  const save = main.slice(main.indexOf("ipc.handle('project:save'"));
   assert.ok(save.indexOf('prepareProjectSave(') > 0 && save.indexOf('prepareProjectSave(') < save.indexOf('writeFile('));
 });
 

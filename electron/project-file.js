@@ -1,5 +1,6 @@
 // project.json on disk: atomic writes and the backup used when project.json cannot be read.
 const path = require('path');
+const { realpathSync } = require('fs');
 const fsPromises = require('fs/promises');
 const { replaceLink, resolveProjectTarget } = require('./project-paths');
 const { fold, realPathOf } = require('./file-access');
@@ -204,7 +205,8 @@ const keepPreV3Backup = async (rootPath, known, fs = fsPromises) => {
 /** One save of a folder at a time: its files and its project.json belong together. Not inside another turn: it would wait for itself. */
 const turns = new Map();
 const inTurn = async (rootPath, write) => {
-  const key = path.resolve(rootPath);
+  let key = path.resolve(rootPath);
+  try { key = realpathSync(key); } catch { /* a new folder */ } // the same project through a link is the same turn
   const turn = (turns.get(key) ?? Promise.resolve()).then(write, write);
   turns.set(key, turn);
   try { return await turn; } finally { if (turns.get(key) === turn) turns.delete(key); }

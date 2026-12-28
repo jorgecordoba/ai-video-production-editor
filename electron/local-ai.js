@@ -1,4 +1,3 @@
-const { BrowserWindow, dialog } = require('electron');
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
@@ -14,6 +13,11 @@ const {
   checkUrl,
 } = require('./local-ai-utils');
 const { replaceLink } = require('./project-paths');
+const { realFolderOf } = require('./output-folders');
+const { broadcast } = require('./broadcast');
+
+/** Of the server: false for what is outside its folders. */
+let isInRoots = (_real) => true;
 
 /**
  * Local AI bridge for the renderer:
@@ -22,12 +26,6 @@ const { replaceLink } = require('./project-paths');
  * - streamed requests (Ollama model pulls) with progress events;
  * - resumable model downloads from Hugging Face into a models folder (ComfyUI layout).
  */
-
-const broadcast = (channel, payload) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send(channel, payload);
-  }
-};
 
 const clientFor = (url) => (url.protocol === 'https:' ? https : http);
 
@@ -174,7 +172,7 @@ const download = async (request = {}) => {
   if (!isAllowedDownloadUrl(url)) return { ok: false, error: 'Downloads are limited to Hugging Face, ModelScope, Civitai and GitHub over https.' };
   let finalPath;
   try {
-    finalPath = modelFile(root, relativePath);
+    finalPath = await modelFile(root, relativePath);
   } catch (error) {
     return { ok: false, error: error.message };
   }
@@ -265,10 +263,11 @@ const cancelDownload = ({ id } = {}) => {
  * A file of the models folder. The folder comes from the page, so a settings file (.json, .yaml) must not land in, or be
  * deleted from, a private folder. Weights may: ComfyUI is often under ~/.local/share.
  */
-const modelFile = (root, relativePath) => {
+const modelFile = async (root, relativePath) => {
   const target = resolveInsideRoot(root, relativePath);
   fileGuard.assertKnownComputer(target);
   if (/\.(json|ya?ml)$/i.test(target)) fileGuard.assertWritable(target);
+  if (!isInRoots(await realFolderOf(target))) throw new Error(`${target} leads outside the folders this server may use.`);
   return target;
 };
 
@@ -277,7 +276,7 @@ const checkFiles = async ({ root, files } = {}) => {
   const result = {};
   for (const relativePath of Array.isArray(files) ? files : []) {
     try {
-      const target = modelFile(root, relativePath);
+      const target = await modelFile(root, relativePath);
       const stat = await fsp.stat(target).catch(() => null);
       const part = stat ? null : await fsp.stat(`${target}.part`).catch(() => null);
       result[relativePath] = stat ? { exists: true, size: stat.size } : { exists: false, partialSize: part ? part.size : 0 };
@@ -290,26 +289,17 @@ const checkFiles = async ({ root, files } = {}) => {
 
 const deleteFiles = async ({ root, files } = {}) => {
   for (const relativePath of Array.isArray(files) ? files : []) {
-    const target = modelFile(root, relativePath);
+    const target = await modelFile(root, relativePath);
     await fsp.rm(target, { force: true });
     await fsp.rm(`${target}.part`, { force: true });
   }
   return { ok: true };
 };
 
-const pickFolder = async ({ title } = {}) => {
-  const result = await dialog.showOpenDialog({
-    title: title || 'Choose the models folder',
-    properties: ['openDirectory', 'createDirectory'],
-  });
-  if (result.canceled || !result.filePaths.length) return { canceled: true };
-  fileGuard.allowFolder(result.filePaths[0]);
-  return { canceled: false, path: result.filePaths[0] };
-};
-
 /** `networkAllowed(url, sender)`: asks the user about a computer on the network the first time (consent.js). */
-const register = (ipcMain, { networkAllowed, fileAccess, openFolder, refuse = () => undefined }) => {
+const register = (ipcMain, { networkAllowed, fileAccess, openFolder, pick, refuse = () => undefined, isInRoots: holds = (_real) => true }) => {
   fileGuard = fileAccess;
+  isInRoots = holds;
   const ifAllowed = (run) => async (event, payload) => (!isAllowedLocalUrl(payload && payload.url) || await networkAllowed(String(payload && payload.url), event.sender)
     ? run(payload)
     : { ok: false, status: 0, error: 'You did not allow the app to connect to this computer. Restart the app to be asked again.' });
@@ -320,7 +310,12 @@ const register = (ipcMain, { networkAllowed, fileAccess, openFolder, refuse = ()
   ipcMain.handle('localModels:cancel', (_event, payload) => cancelDownload(payload));
   ipcMain.handle('localModels:check', (_event, payload) => checkFiles(payload));
   ipcMain.handle('localModels:delete', (_event, payload) => deleteFiles(payload));
-  ipcMain.handle('localModels:pickFolder', (_event, payload) => pickFolder(payload));
+  ipcMain.handle('localModels:pickFolder', async (event, { title } = {}) => {
+    const folder = await pick(event.sender, { kind: 'folder', title: title || 'Choose the models folder' });
+    if (!folder) return { canceled: true };
+    fileGuard.allowFolder(folder);
+    return { canceled: false, path: folder };
+  });
   ipcMain.handle('localModels:openFolder', (_event, payload) => openFolder(payload && payload.path));
 };
 

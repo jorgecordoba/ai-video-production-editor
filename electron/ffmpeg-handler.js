@@ -76,9 +76,10 @@ const prepareVideoProxy = async ({ sourcePath, cacheRoot, fileName, maxWidth = 1
         throw new Error('Source video file is missing.');
     }
 
+    const stats = await fs.promises.stat(sourcePath);
+    if (!stats.isFile()) throw new Error('This is not a video file.'); // FFmpeg would wait for a pipe for ever
     await fs.promises.mkdir(cacheRoot, { recursive: true });
 
-    const stats = await fs.promises.stat(sourcePath);
     const cacheKey = crypto
         .createHash('sha1')
         .update(`${sourcePath}:${stats.size}:${stats.mtimeMs}`)

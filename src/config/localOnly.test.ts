@@ -7,7 +7,7 @@ const root = new URL('../../', import.meta.url);
 test('the only page is the studio (#103)', () => {
   assert.deepEqual(readdirSync(root).filter((name) => name.endsWith('.html')), ['index.html']);
   assert.match(readFileSync(new URL('index.html', root), 'utf8'), /src="\/src\/index\.tsx"/);
-  for (const gone of ['api', 'server', 'packages', 'components', 'workspaces', 'services', 'hooks', 'utils', 'index.tsx', 'constants.tsx', 'src/portal', 'src/landing']) assert.ok(!existsSync(new URL(gone, root)), gone);
+  for (const gone of ['api', 'packages', 'components', 'workspaces', 'services', 'hooks', 'utils', 'index.tsx', 'constants.tsx', 'src/portal', 'src/landing']) assert.ok(!existsSync(new URL(gone, root)), gone);
 });
 
 test('no account, billing or shared-session service is left in the studio (#103)', () => {
@@ -15,7 +15,7 @@ test('no account, billing or shared-session service is left in the studio (#103)
   const service = /supabase|stripe\b(?!s)|hocuspocus|\byjs\b/i;
   assert.deepEqual(Object.keys({ ...dependencies, ...devDependencies }).filter((name) => service.test(name)), []);
   const imports = /(?:from|import|require)\s*\(?\s*['"]([^'"]+)['"]/g;
-  for (const dir of ['src', 'electron']) {
+  for (const dir of ['src', 'electron', 'server']) {
     for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' })) {
       if (!/\.(tsx?|[cm]?js)$/.test(file)) continue;
       const text = readFileSync(new URL(`${dir}/${file}`, root), 'utf8');
@@ -36,5 +36,5 @@ test('the parts taken out do not come back', () => {
   const { dependencies } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
   assert.deepEqual(Object.keys(dependencies).filter((name) => /^three$|^@types\/three|onnxruntime|react-markdown|^reactflow$|^fluent-ffmpeg$|^font-list$/.test(name)), []);
   // Its folder keeps captures of the signed-in window: no agent opens them without a question (#107).
-  assert.doesNotMatch(readFileSync(new URL('electron/main.js', root), 'utf8').match(/ownFolders: .*/)![0], /midjourney/);
+  assert.doesNotMatch(readFileSync(new URL('electron/studio-services.js', root), 'utf8').match(/ownFolders: .*/)![0], /midjourney/);
 });

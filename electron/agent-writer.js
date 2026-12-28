@@ -11,7 +11,7 @@
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
-const { app, BrowserWindow } = require('electron');
+const windows = require('./broadcast');
 const agentUtils = require('./agent-utils');
 const { agentEnv } = require('./agent-env');
 const { untilRendererResets } = require('./renderer-lifecycle');
@@ -202,10 +202,7 @@ const register = (ipcMain, { refuse = () => undefined } = {}) => {
   // A reload or a closed window cancels the turns that page started (review 4, L7).
   ipcMain.handle('localAgents:writeText', async (event, payload) => untilRendererResets(event.sender, () => cancelWrite({ requestId: payload && payload.requestId }), () => { refuse(); return writeText(payload); }));
   ipcMain.handle('localAgents:cancelWrite', async (_event, payload) => cancelWrite(payload));
-  setActivityBroadcast((payload) => {
-    for (const win of BrowserWindow.getAllWindows()) if (!win.isDestroyed()) win.webContents.send('localAgents:writeActivity', payload);
-  });
-  app.on('before-quit', dispose);
+  setActivityBroadcast((payload) => windows.broadcast('localAgents:writeActivity', payload));
   sweepStaleFolders();
 };
 

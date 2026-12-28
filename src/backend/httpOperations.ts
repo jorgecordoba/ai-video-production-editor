@@ -1,0 +1,21 @@
+/** The operations and events of the contract that the local server offers, for both of its ends: httpAdapter.ts and server/. */
+const GROUPS = {
+  project: ['selectFolder', 'selectFile', 'probeFolder', 'initFolder', 'saveProject', 'loadProject', 'statProject', 'statProjectPath', 'readProjectFile', 'writeProjectFile', 'deleteProjectFile',
+    'fingerprintFile', 'clearPull', 'stagePull', 'applyPull', 'adoptProject', 'readFile', 'mediaFacts', 'mockMedia', 'prepareVideoForEditing', 'openFolder', 'outputFolders', 'exportFilm', 'cancelExport', 'exportStoryboardPdf'],
+  providerMode: ['get', 'choose'],
+  prices: ['fetchPages'],
+  voice: ['sampleCacheDir'],
+  comfyui: ['start', 'stop', 'status', 'getLogs', 'clearLogs'],
+  localAgents: ['list', 'prompt', 'cancel', 'stop', 'answerPermission', 'openLogin', 'listWriters', 'writeText', 'cancelWrite'],
+  localAi: ['request', 'stream', 'cancelStream'],
+  localModels: ['download', 'cancel', 'check', 'remove', 'pickFolder', 'openFolder'],
+  studioTools: ['register', 'reply', 'allowFiles'],
+  studioConnect: ['status', 'connect', 'disconnect', 'regenerateToken', 'activity'],
+  folders: ['browse', 'create'],
+  consent: ['answer'],
+};
+export const HTTP_OPERATIONS = Object.entries(GROUPS).flatMap(([group, names]) => names.map((name) => `${group}.${name}`));
+
+export const HTTP_EVENTS = [
+  'consent.onQuestion', 'project.onExportProgress', 'localAi.onStreamEvent', 'localModels.onProgress', 'localAgents.onEvent', 'localAgents.onWriteActivity', 'studioTools.onCall', 'studioConnect.onActivity',
+];

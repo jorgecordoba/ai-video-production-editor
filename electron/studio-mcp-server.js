@@ -14,7 +14,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { app, ipcMain, BrowserWindow } = require('electron');
+const { broadcast: tell } = require('./broadcast');
 const { resolveFileArgs, filesNamedIn, outputOf, assertProjectFolder } = require('./agent-file-args');
 
 const DEFAULT_PORT = 47820;
@@ -50,22 +50,32 @@ const labelForClient = (name) => {
 // whatever window happens to be in front (the app also opens other windows, e.g. for a PDF).
 let toolsWebContents = null;
 
-ipcMain.handle('studioTools:register', (event, list) => {
-  tools = Array.isArray(list) ? list : [];
-  toolsWebContents = event.sender;
-  for (const resolve of toolWaiters) resolve();
-  toolWaiters.clear();
-  return { ok: true, count: tools.length };
-});
+/** Of the program around: where the tools run (`windowOf(sender)`), its version and its folder. */
+let editorWindow = () => null;
+let version = '1.0.0';
+let dataFolder = '';
 
-ipcMain.on('studioTools:result', (_event, { callId, result, error }) => {
-  const pending = pendingCalls.get(callId);
-  if (!pending) return;
-  pendingCalls.delete(callId);
-  clearTimeout(pending.timer);
-  if (error) pending.reject(new Error(error));
-  else pending.resolve(result);
-});
+const register = (ipc, program) => {
+  dataFolder = program.dataFolder;
+  version = program.version || version;
+  editorWindow = () => program.windowOf(toolsWebContents);
+  ipc.handle('studioTools:register', (event, list) => {
+    tools = Array.isArray(list) ? list : [];
+    toolsWebContents = event.sender;
+    for (const resolve of toolWaiters) resolve();
+    toolWaiters.clear();
+    return { ok: true, count: tools.length };
+  });
+  ipc.on('studioTools:result', (event, { callId, result, error }) => {
+    const pending = pendingCalls.get(callId);
+    if (!pending || pending.sender !== event.sender) return; // only the page that was asked
+    pendingCalls.delete(callId);
+    clearTimeout(pending.timer);
+    if (error) pending.reject(new Error(error));
+    else pending.resolve(result);
+  });
+  ipc.handle('studioTools:allowFiles', (event, args) => allowFilesOfPage(event, args));
+};
 
 /** Wait briefly for the renderer to publish its tools (agents often connect while the app is still loading). */
 const waitForTools = () => (tools.length > 0
@@ -79,14 +89,11 @@ const waitForTools = () => (tools.length > 0
 let fileGuard;
 let allowFiles;
 let allowOutput;
+let isOpenProject = () => false;
 /** main.js sets which files and computers an agent may name (file-access.js), and how the user is asked about the others. */
-const setFileGuard = (guard, allow, allowWrites) => { fileGuard = guard; allowFiles = allow; allowOutput = allowWrites; };
+const setFileGuard = (guard, allow, allowWrites, isOpen = () => false) => { fileGuard = guard; allowFiles = allow; allowOutput = allowWrites; isOpenProject = isOpen; };
 
-const broadcast = (event) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('studioConnect:activity', event);
-  }
-};
+const broadcast = (event) => tell('studioConnect:activity', event);
 
 const recordActivity = (entry) => {
   activity.unshift({ ...entry, phase: 'end', at: new Date().toISOString() });
@@ -98,17 +105,19 @@ const callTool = async (name, args, source = 'agent', client = null) => {
   const asking = editorWindow();
   if (!asking) throw new Error('No editor window to run the tool in.');
   const { args: resolvedArgs, reads, folder: outputFolder, isProject } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
-  assertProjectFolder(name, resolvedArgs.folderPath);
+  // The open project is always saved in its own folder: naming it is no reason to refuse.
+  if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client);
   const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
   await allowFiles(await filesNamedIn(reads, fileGuard), context);
   if (outputFolder) await allowOutput(outputFolder, { ...context, isProject });
+  assertProjectFolder(name, resolvedArgs.folderPath); // what is in a folder is only told to an agent that may use it (#87)
   const target = editorWindow(); // the answer may have taken a while
   if (!target) throw new Error('No editor window to run the tool in.');
   return sendCall(target, name, resolvedArgs, source, client);
 };
 
 /** For the page: before a tool of the assistant inside the app, and for files that a project keeps outside its folder. */
-ipcMain.handle('studioTools:allowFiles', async (event, args) => {
+const allowFilesOfPage = async (event, args) => {
   // `outside`: all a project keeps outside its folder.
   const outside = Array.isArray(args?.outside) ? args.outside : null;
   const found = await filesNamedIn(args, fileGuard);
@@ -119,7 +128,7 @@ ipcMain.handle('studioTools:allowFiles', async (event, args) => {
   for (const url of outside || []) if (!(await filesNamedIn(url, fileGuard)).some((entry) => asked.has(entry.real))) missing.push(url);
   await allowFiles(found, { sender: event.sender, by: 'an agent or the assistant in the app', inParts: Boolean(outside) });
   return missing;
-});
+};
 
 const sendCall = (target, name, resolvedArgs, source, client) => new Promise((resolve, reject) => {
   const callId = `call-${++callSeq}`;
@@ -133,6 +142,7 @@ const sendCall = (target, name, resolvedArgs, source, client) => new Promise((re
     resolve: (value) => { recordActivity({ callId, tool: name, source, client: clientLabel, ok: true }); resolve(value); },
     reject: (error) => { recordActivity({ callId, tool: name, source, client: clientLabel, ok: false, error: error.message }); reject(error); },
     timer,
+    sender: target.webContents,
   });
   target.webContents.send('studioTools:call', { callId, name, args: resolvedArgs, source });
 });
@@ -200,18 +210,6 @@ const BUILTIN_TOOLS = [
     },
   },
 ];
-
-const editorWindow = () => {
-  if (toolsWebContents && !toolsWebContents.isDestroyed()) {
-    const owner = BrowserWindow.fromWebContents(toolsWebContents);
-    if (owner && !owner.isDestroyed()) return owner;
-  }
-  const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
-  return windows.find((w) => /studio\.html|index\.html|localhost:\d+\/?$/.test(w.webContents.getURL()) && w.isVisible())
-    || windows.find((w) => w.isVisible())
-    || windows[0]
-    || null;
-};
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -356,7 +354,7 @@ const handleRpc = async (message, context = {}) => {
       return rpcResult(id, {
         protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: { listChanged: false } },
-        serverInfo: { name: 'ai-video-production-editor', version: app.getVersion ? app.getVersion() : '1.0.0' },
+        serverInfo: { name: 'ai-video-production-editor', version },
         instructions: INSTRUCTIONS,
       });
     case 'notifications/initialized':
@@ -481,7 +479,7 @@ const handleRequest = async (req, res) => {
 // ---------------------------------------------------------------------------
 // Token and discovery file
 
-const settingsFile = () => path.join(app.getPath('userData'), 'studio-connect.json');
+const settingsFile = () => path.join(dataFolder, 'studio-connect.json');
 
 const loadSettings = () => {
   try {
@@ -570,4 +568,4 @@ const getUrl = () => (server ? `http://127.0.0.1:${port}/mcp` : null);
 const getToken = () => ensureToken();
 const getActivity = () => activity.slice();
 
-module.exports = { setFileGuard, start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, DISCOVERY_FILE };
+module.exports = { register, setFileGuard, start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, DISCOVERY_FILE };

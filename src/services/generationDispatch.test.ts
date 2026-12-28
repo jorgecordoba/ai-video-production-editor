@@ -52,6 +52,7 @@ test('an unknown model, or one without what it needs, sends nothing', async () =
   await assert.rejects(app.video.generateVideo({ ...take, model: 'kling-o3-pro-fal' }), /Kling O3 Pro requires a storyboard or start frame\. Nothing was sent/);
   await assert.rejects(app.video.generateVideo({ ...take, model: 'minimax-h3-reference-fal', videos: [{ base64: 'AA==', mimeType: 'video/mp4' }] }), /MiniMax H3 Reference requires a start frame or reference images/);
   await assert.rejects(app.video.generateVideo({ ...take, model: 'aurora-fal', startImage: { base64: 'AA==', mimeType: 'image/png' } }), /Creatify Aurora requires an audio track/);
+  for (const startImageUrl of ['file:///home/me/a.png', 'http://127.0.0.1:4310/api/v1/projects/x/files/a.png', 'blob:x']) await assert.rejects(app.video.generateVideo({ ...take, model: 'grok-imagine-video', startImageUrl }), /public web address.*Nothing was sent/);
   assert.deepEqual(app.requests, []);
 });
 

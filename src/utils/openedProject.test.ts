@@ -95,8 +95,8 @@ test('a project with only empty or wrong values opens like a new one', async () 
 });
 
 test('the main process hands over project.json as it is, also a damaged one', () => {
-  const main = readFileSync(new URL('../../electron/main.js', import.meta.url), 'utf8');
-  const load = main.slice(main.indexOf("ipcMain.handle('project:load'"), main.indexOf("ipcMain.handle('project:stat'"));
+  const main = readFileSync(new URL('../../electron/studio-services.js', import.meta.url), 'utf8');
+  const load = main.slice(main.indexOf("ipc.handle('project:load'"), main.indexOf("ipc.handle('project:stat'"));
   assert.doesNotMatch(load, /project\.(mediaItems|references|storyBible)/);
 });
 

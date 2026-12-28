@@ -266,8 +266,10 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
             setProjectSyncStatus(prev => ({ ...prev, message: 'Save cancelled.' }));
             return null;
         }
-        if (opts?.throwOnError) throw e;
         const msg = e instanceof Error ? e.message : String(e);
+        // The header said "Saved" after it.
+        if (session === getProjectSession()) setSaveIssue({ label: 'Not saved', detail: `The last save failed: ${msg}` });
+        if (opts?.throwOnError) throw e;
         alert(`Project save failed: ${msg}`);
         return null;
     } finally {

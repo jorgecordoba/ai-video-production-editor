@@ -32,6 +32,7 @@ Include:
   or real provider credentials.
 - Treat provider API keys as user-owned secrets.
 - Renderer/client variables must never contain server-only secrets.
+- The local server (`server/`, `npm run server`) listens on 127.0.0.1 only, for one user. Every request passes `server/guards.ts` (exact `Host` and `Origin`, `Sec-Fetch-Site`, session cookie and key), and every path the folders of `--root`, also after following links. Do not put it behind a proxy or open it to a network.
 
 ## Scope
 

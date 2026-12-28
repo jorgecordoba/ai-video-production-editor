@@ -88,17 +88,23 @@ const createNetworkGate = ({ unknownHost, trust, ask }) => {
  * yes counts for those files until the app closes or, when the user ticks it, for the other files of the same
  * folders (not of the ones inside). A folder is asked about alone, before an agent sees what is in it. What
  * counts is where a link leads, and the question shows it.
- * `ask({ lines, total, folders, isFolder }, context)` answers false, true or 'checked'.
+ * `ask({ lines, total, folders, isFolder }, context)` answers false, true or 'checked'. `isDeep`: a folder counts with all that is inside.
  */
-const createFileConsent = ({ isOpened, ask }) => {
+const createFileConsent = ({ isOpened, ask, isDeep = false }) => {
   const files = new Set();
   const folders = new Set();
   const queue = oneByOne();
   let refusals = 0;
   const folderOf = ({ real, isFolder }) => (isFolder ? real : dirname(real));
+  /** Whether the user said yes to this file or folder. */
+  const allows = (entry) => {
+    if (files.has(entry.real) || folders.has(folderOf(entry))) return true;
+    if (isDeep) for (let folder = folderOf(entry); dirname(folder) !== folder; folder = dirname(folder)) if (folders.has(folder)) return true;
+    return false;
+  };
   const missing = (entries) => {
     const byReal = new Map(entries.map((entry) => [entry.real, entry]));
-    return [...byReal.values()].filter((entry) => !files.has(entry.real) && !folders.has(folderOf(entry)) && !isOpened(entry));
+    return [...byReal.values()].filter((entry) => !allows(entry) && !isOpened(entry));
   };
   const askAbout = async (wanted, inFolders, context) => {
     if (refusals >= MAX_REFUSED) throw new Error('The user refused several files in a row, so the app does not ask any more until it is restarted. They can pick the files in the app.');
@@ -117,7 +123,7 @@ const createFileConsent = ({ isOpened, ask }) => {
     if (answer === 'checked') inFolders.forEach(([folder]) => folders.add(folder));
   };
   /** `context.inParts`: more folders than one question can show go in several (those of a whole project, which an agent cannot shorten). */
-  return async (entries, context) => {
+  const consent = async (entries, context) => {
     if (!missing(entries).length) return;
     await queue(async () => {
       const byFolder = new Map(); // some may have been allowed while another question was open
@@ -134,6 +140,7 @@ const createFileConsent = ({ isOpened, ask }) => {
       }
     });
   };
+  return Object.assign(consent, { allows, /** The next time it is asked about again. */ forget: (real) => { files.delete(real); folders.delete(real); } });
 };
 
 module.exports = { createProgramConsent, createNetworkGate, createFileConsent };

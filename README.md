@@ -188,6 +188,7 @@ cp .env.example .env.local   # optional overrides
 npm run dev                  # browser studio at http://localhost:5173/
 npm run electron:dev         # desktop app against the dev server
 npm run build:web            # production web build
+npm run server               # the browser version, on this computer only (npm run build first): server/README.md
 npm run electron:build       # distributable desktop packages
 ```
 
@@ -200,6 +201,7 @@ Checks before a release:
 ```bash
 npm test
 npm run test:e2e             # the built app, needs a display (npm run build first)
+npm run test:e2e:browser     # the browser version in Chrome, or in STUDIO_BROWSER
 npm run test:handoff:tools   # once: readers for the next one, needs Python 3.12 or 3.13
 npm run test:handoff         # FCPXML, OTIO and MP4 of one film, needs ffprobe
 npm run check:public-release
