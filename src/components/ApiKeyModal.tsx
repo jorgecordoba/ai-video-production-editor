@@ -1,4 +1,5 @@
 
+import { STARTUP_PAGES } from '../config/workspaceNav';
 import React, { useState, useEffect } from 'react';
 import ProviderModeSettings from './ProviderModeSettings';
 import { storedKey } from '../utils/providerMode';
@@ -8,7 +9,6 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
 import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
 import { UNSPLASH_ACCESS_KEY_STORAGE_KEY } from '../services/unsplashService';
-import { connectMidjourney, disconnectMidjourney, getMidjourneyConcurrency, getMidjourneyStatus, isMidjourneyAgentAvailable, onMidjourneyEvent, setMidjourneyConcurrency, toggleMidjourneyWindow, type MidjourneyStatus } from '../services/midjourneyAgentService';
 import { isLocalAgentsAvailable, listLocalAgents, openLocalAgentLogin, stopLocalAgent, type LocalAgentInfo } from '../services/localAgentsService';
 import StudioConnectPanel from './StudioConnectPanel';
 import SplashSettingsSection from '../splash/SplashSettingsSection';
@@ -70,8 +70,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [replicateKey, setReplicateKey] = useState('');
     const [xaiKey, setXaiKey] = useState('');
     const [elevenLabsKey, setElevenLabsKey] = useState('');
-    const [sonautoKey, setSonautoKey] = useState('');
-    const [soniloKey, setSoniloKey] = useState('');
     const [falKey, setFalKey] = useState('');
     const [ltxKey, setLtxKey] = useState('');
     const [runwayKey, setRunwayKey] = useState('');
@@ -97,8 +95,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const [replicateSaved, setReplicateSaved] = useState(false);
     const [xaiSaved, setXaiSaved] = useState(false);
     const [elevenLabsSaved, setElevenLabsSaved] = useState(false);
-    const [sonautoSaved, setSonautoSaved] = useState(false);
-    const [soniloSaved, setSoniloSaved] = useState(false);
     const [falSaved, setFalSaved] = useState(false);
     const [ltxSaved, setLtxSaved] = useState(false);
     const [runwaySaved, setRunwaySaved] = useState(false);
@@ -114,8 +110,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         const storedReplicate = storedKey('replicate_api_key');
         const storedXai = storedKey('xai_api_key');
         const storedElevenLabs = storedKey('elevenlabs_api_key');
-        const storedSonauto = storedKey('sonauto_api_key');
-        const storedSonilo = storedKey('sonilo_api_key');
         const storedFal = storedKey('fal_api_key');
         const storedLtx = storedKey('ltx_api_key');
         const storedRunway = storedKey('runway_api_key');
@@ -140,14 +134,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         if (storedElevenLabs) {
             setElevenLabsKey(storedElevenLabs);
             setElevenLabsSaved(true);
-        }
-        if (storedSonauto) {
-            setSonautoKey(storedSonauto);
-            setSonautoSaved(true);
-        }
-        if (storedSonilo) {
-            setSoniloKey(storedSonilo);
-            setSoniloSaved(true);
         }
         if (storedFal) {
             setFalKey(storedFal);
@@ -274,7 +260,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         setCloudError('');
 
         const hasCloudConfig = dropboxClientId.trim() || googleDriveClientId.trim();
-        if (!googleKey.trim() && !replicateKey.trim() && !xaiKey.trim() && !elevenLabsKey.trim() && !sonautoKey.trim() && !soniloKey.trim() && !falKey.trim() && !ltxKey.trim() && !runwayKey.trim() && !braveSearchKey.trim() && !unsplashKey.trim() && !hasCloudConfig) {
+        if (!googleKey.trim() && !replicateKey.trim() && !xaiKey.trim() && !elevenLabsKey.trim() && !falKey.trim() && !ltxKey.trim() && !runwayKey.trim() && !braveSearchKey.trim() && !unsplashKey.trim() && !hasCloudConfig) {
             setError("Please enter at least one API Key to continue.");
             return;
         }
@@ -305,18 +291,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
             localStorage.setItem('elevenlabs_api_key', elevenLabsKey.trim());
         } else {
             localStorage.removeItem('elevenlabs_api_key');
-        }
-
-        if (sonautoKey.trim()) {
-            localStorage.setItem('sonauto_api_key', sonautoKey.trim());
-        } else {
-            localStorage.removeItem('sonauto_api_key');
-        }
-
-        if (soniloKey.trim()) {
-            localStorage.setItem('sonilo_api_key', soniloKey.trim());
-        } else {
-            localStorage.removeItem('sonilo_api_key');
         }
 
         if (falKey.trim()) {
@@ -408,32 +382,9 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     type SettingsSection = 'providers' | 'models' | 'agents' | 'connect' | 'cloud' | 'shortcuts' | 'startup' | 'autosave';
     const [section, setSection] = useState<SettingsSection>('providers');
     const [showAllProviders, setShowAllProviders] = useState(false);
-    const [mjStatus, setMjStatus] = useState<MidjourneyStatus>({ available: isMidjourneyAgentAvailable(), connected: false });
-    const [mjConcurrency, setMjConcurrency] = useState<number>(() => getMidjourneyConcurrency());
-    const [mjBusy, setMjBusy] = useState<'connect' | 'disconnect' | null>(null);
-    const [mjWindowOpen, setMjWindowOpen] = useState(false);
     const [localAgents, setLocalAgents] = useState<LocalAgentInfo[]>([]);
     const refreshLocalAgents = () => { if (isLocalAgentsAvailable()) listLocalAgents().then(setLocalAgents); };
     useEffect(() => { refreshLocalAgents(); }, []);
-    useEffect(() => {
-        if (!isMidjourneyAgentAvailable()) return;
-        let cancelled = false;
-        getMidjourneyStatus().then((next) => { if (!cancelled) setMjStatus(next); });
-        const off = onMidjourneyEvent((event) => {
-            if (event.type === 'status') setMjStatus((prev) => ({ ...prev, available: true, connected: Boolean(event.connected) }));
-            if (event.type === 'window') setMjWindowOpen(Boolean(event.visible));
-        });
-        return () => { cancelled = true; off(); };
-    }, []);
-    const handleMidjourneyConnect = async () => {
-        setMjBusy('connect');
-        try { setMjStatus(await connectMidjourney()); } finally { setMjBusy(null); }
-    };
-    const handleMidjourneyDisconnect = async () => {
-        setMjBusy('disconnect');
-        try { setMjStatus(await disconnectMidjourney()); } finally { setMjBusy(null); }
-    };
-
     type ProviderRow = {
         id: string;
         label: string;
@@ -450,11 +401,9 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
     const providers: ProviderRow[] = [
         { id: 'google', label: 'Google Gemini', value: googleKey, setValue: setGoogleKey, saved: googleSaved, setSaved: setGoogleSaved, placeholder: 'AIzaSy…', usedFor: 'Script, Nano Banana, TTS and the AI Writer.', href: 'https://aistudio.google.com/app/apikey', hrefLabel: 'aistudio.google.com', essential: true },
         { id: 'fal', label: 'fal.ai', value: falKey, setValue: setFalKey, saved: falSaved, setSaved: setFalSaved, placeholder: 'fal_…', usedFor: 'GPT Image, Seedream, Wan, Kling, Seedance and most video models.', href: 'https://fal.ai/dashboard/api-keys', hrefLabel: 'fal.ai', essential: true },
-        { id: 'replicate', label: 'Replicate', value: replicateKey, setValue: setReplicateKey, saved: replicateSaved, setSaved: setReplicateSaved, placeholder: 'r8_…', usedFor: 'Flux, upscaling, Lyria music, Demucs stems.', href: 'https://replicate.com/account/api-tokens', hrefLabel: 'replicate.com', essential: true },
+        { id: 'replicate', label: 'Replicate', value: replicateKey, setValue: setReplicateKey, saved: replicateSaved, setSaved: setReplicateSaved, placeholder: 'r8_…', usedFor: 'Flux, upscaling, Lyria music.', href: 'https://replicate.com/account/api-tokens', hrefLabel: 'replicate.com', essential: true },
         { id: 'elevenlabs', label: 'ElevenLabs', value: elevenLabsKey, setValue: setElevenLabsKey, saved: elevenLabsSaved, setSaved: setElevenLabsSaved, placeholder: 'sk-…', usedFor: 'Voiceovers.', href: 'https://elevenlabs.io/app/settings/api-keys', hrefLabel: 'elevenlabs.io', essential: true },
         { id: 'xai', label: 'xAI Grok', value: xaiKey, setValue: setXaiKey, saved: xaiSaved, setSaved: setXaiSaved, placeholder: 'xai_…', usedFor: 'Grok image and video generation.', href: 'https://console.x.ai/', hrefLabel: 'console.x.ai' },
-        { id: 'sonauto', label: 'Sonauto', value: sonautoKey, setValue: setSonautoKey, saved: sonautoSaved, setSaved: setSonautoSaved, placeholder: 'sa_…', usedFor: 'Full-song music generation.', href: 'https://sonauto.ai/developers', hrefLabel: 'sonauto.ai' },
-        { id: 'sonilo', label: 'Sonilo', value: soniloKey, setValue: setSoniloKey, saved: soniloSaved, setSaved: setSoniloSaved, placeholder: 'sk-…', usedFor: 'Licensed music and SFX nodes in Node Space.', href: 'https://platform.sonilo.com/dashboard/api-keys', hrefLabel: 'platform.sonilo.com' },
         { id: 'ltx', label: 'LTX', value: ltxKey, setValue: setLtxKey, saved: ltxSaved, setSaved: setLtxSaved, placeholder: 'LTX API key', usedFor: 'Color Science upscale to ACES HDR EXR.', href: 'https://console.ltx.video', hrefLabel: 'console.ltx.video' },
         { id: 'runway', label: 'Runway', value: runwayKey, setValue: setRunwayKey, saved: runwaySaved, setSaved: setRunwaySaved, placeholder: 'Runway API key', usedFor: 'Gen-4.5 and Seedance 2.5 video generation; Ruby SDR to HDR.', href: 'https://dev.runwayml.com', hrefLabel: 'dev.runwayml.com' },
         { id: 'brave', label: 'Brave Search', value: braveSearchKey, setValue: setBraveSearchKey, saved: braveSearchSaved, setSaved: setBraveSearchSaved, placeholder: 'BSA_…', usedFor: 'Web, news and image research for the Studio Agent.', href: 'https://api-dashboard.search.brave.com/', hrefLabel: 'api-dashboard.search.brave.com' },
@@ -601,41 +550,6 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     </p>
                                 </div>
                                 <div className="settings__providers">
-                                    <div className={`settings-provider ${mjStatus.connected ? 'settings-provider--on' : ''}`}>
-                                        <div className="settings-provider__head">
-                                            <div className="settings-provider__name">
-                                                <span className={`settings-provider__dot ${mjStatus.connected ? 'settings-provider__dot--on' : ''}`} aria-hidden="true" />
-                                                <strong>Midjourney · Jeff</strong>
-                                                <span className={`pk-chip ${mjStatus.connected ? 'pk-chip--ok' : ''}`}>{!mjStatus.available ? 'desktop app only' : mjStatus.connected ? 'signed in' : 'not signed in'}</span>
-                                                {mjStatus.busy && <span className="pk-chip pk-chip--accent">{mjStatus.running ? `${mjStatus.running} rendering` : 'working'}{mjStatus.waiting ? ` · ${mjStatus.waiting} waiting` : ''}</span>}
-                                            </div>
-                                            <span className="pk-actions">
-                                                {mjStatus.available && mjStatus.connected && (
-                                                    <button type="button" className="edit-text-btn" onClick={async () => setMjWindowOpen((await toggleMidjourneyWindow(!mjWindowOpen)).visible)}>{mjWindowOpen ? 'Hide window' : 'Show window'}</button>
-                                                )}
-                                                {mjStatus.available && (mjStatus.connected ? (
-                                                    <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={handleMidjourneyDisconnect} disabled={mjBusy !== null}>{mjBusy === 'disconnect' ? 'Signing out…' : 'Sign out'}</button>
-                                                ) : (
-                                                    <button type="button" className="edit-text-btn edit-text-btn--primary" onClick={handleMidjourneyConnect} disabled={mjBusy !== null}>{mjBusy === 'connect' ? 'Waiting for sign-in…' : 'Sign in'}</button>
-                                                ))}
-                                            </span>
-                                        </div>
-                                        <p className="pk-hint">
-                                            No API key — Jeff is a background browser that uses your own Midjourney account. Sign in once (Google or Discord) in the window that opens; after that Concept and Storyboard can pick “Midjourney · Jeff” as the image model and everything runs unattended. Automation is against Midjourney’s terms; use at your own risk.
-                                        </p>
-                                        {mjStatus.error && <p className="pk-hint" style={{ color: 'var(--app-danger)' }}>{mjStatus.error}</p>}
-                                        {mjStatus.available && (
-                                            <div className="pk-field settings-provider__extra">
-                                                <span>Parallel jobs</span>
-                                                <div className="pk-seg" style={{ gridTemplateColumns: 'repeat(6, 1fr)' }}>
-                                                    {[1, 2, 3, 4, 5, 6].map((count) => (
-                                                        <button key={count} type="button" aria-pressed={mjConcurrency === count} onClick={() => setMjConcurrency(setMidjourneyConcurrency(count))}>{count}</button>
-                                                    ))}
-                                                </div>
-                                                <span className="pk-hint" style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>How many jobs Jeff keeps rendering at once. Basic and Standard plans allow 3 fast jobs, Pro 12; more than your plan allows just queues at Midjourney.</span>
-                                            </div>
-                                        )}
-                                    </div>
                                     {visibleProviders.map(renderProvider)}
                                 </div>
                                 {hiddenCount > 0 && (
@@ -740,11 +654,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     <label className="pk-field">
                                         <span>Open on launch</span>
                                         <select value={startupValues.startupWorkspace} onChange={(e) => updateStartupPreferences({ startupWorkspace: e.target.value as Workspace })}>
-                                            <option value="PROJECT">Project Hub</option>
-                                            <option value="IMAGE_GEN">Images</option>
-                                            <option value="VIDEO_GEN">Video</option>
-                                            <option value="MOODBOARD">Moodboard</option>
-                                            <option value="EDIT">Edit timeline</option>
+                                            {STARTUP_PAGES.map((page) => <option key={page.id} value={page.id}>{page.label}</option>)}
                                         </select>
                                     </label>
                                     <label className="pk-switch">

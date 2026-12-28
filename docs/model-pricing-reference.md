@@ -26,7 +26,6 @@ The providers' prices behind the estimates of the app.
   - <https://fal.ai/krea-3> (Krea 3: $0.025 per megapixel, output plus references)
   - <https://fal.ai/flux-video-free> (FLUX.3 video: $0.17/s at 720p, $0.29/s at 1080p)
 - MachGen pricebook: <https://www.machgen.ai/pricing> (MiniMax H3 Turbo $0.02/s, $0.01/s promotion until Nov 1, 2026; FLUX.2 dev $0.004/MP; HiDream O1 $0.003/MP). MachGen runs on the user's own key and is never billed as hosted credits; these rates only feed the usage estimate.
-- Sonauto developer pricing: <https://sonauto.ai/developers>
 - Black Forest Labs pricing (Flux family): <https://bfl.ai/pricing>
 - OpenAI image pricing reference (GPT image family): <https://openai.com/api/pricing/>
 
@@ -81,11 +80,8 @@ Where direct provider list pricing was unavailable, conservative estimates are m
 | `replicate:black-forest-labs/flux-2-pro:edit` | 0.045000 | 0.045900 | 0.000000 | 0.000000 |
 | `replicate:black-forest-labs/flux-fill-dev:edit` | 0.050000 | 0.051000 | 0.000000 | 0.000000 |
 | `replicate:black-forest-labs/flux-schnell:image` | 0.003000 | 0.003060 | 0.000000 | 0.000000 |
-| `replicate:bytedance/omni-human:video` | 0.160000 | 0.163200 | 0.000000 | 0.000000 |
 | `replicate:bytedance/seedance-1.5-pro:video` | 0.052000 | 0.053040 | 0.000000 | 0.000000 |
 | `replicate:bytedance/seedream-4.5:image` | 0.040000 | 0.040800 | 0.000000 | 0.000000 |
-| `replicate:cjwbw/rembg:image` | 0.008000 | 0.008160 | 0.000000 | 0.000000 |
-| `replicate:facebookresearch/demucs:audio` | 0.009000 | 0.009180 | 0.000000 | 0.000000 |
 | `replicate:google/gemini-3-pro:image` | 0.134000 | 0.136680 | 0.000000 | 0.000000 |
 | `replicate:google/lyria-2:audio` | 0.030000 | 0.030600 | 0.000000 | 0.000000 |
 | `replicate:google/nano-banana-pro:edit` | 0.150000 | 0.153000 | 0.000000 | 0.000000 |
@@ -93,16 +89,10 @@ Where direct provider list pricing was unavailable, conservative estimates are m
 | `replicate:google/veo-3.1-fast:video` | 0.150000 | 0.153000 | 0.000000 | 0.000000 |
 | `replicate:google/veo-3.1:video` | 0.400000 | 0.408000 | 0.000000 | 0.000000 |
 | `replicate:hyper3d/rodin:image` | 0.600000 | 0.612000 | 0.000000 | 0.000000 |
-| `replicate:intel-isl/midas:image` | 0.010000 | 0.010200 | 0.000000 | 0.000000 |
-| `replicate:isl-org/dpt:image` | 0.010000 | 0.010200 | 0.000000 | 0.000000 |
-| `replicate:jagilley/controlnet-normal:image` | 0.015000 | 0.015300 | 0.000000 | 0.000000 |
-| `replicate:jagilley/controlnet-scribble:image` | 0.015000 | 0.015300 | 0.000000 | 0.000000 |
-| `replicate:jagilley/controlnet:image` | 0.015000 | 0.015300 | 0.000000 | 0.000000 |
 | `replicate:kwaivgi/kling-v2.5-turbo-pro:video` | 0.070000 | 0.071400 | 0.000000 | 0.000000 |
 | `replicate:kwaivgi/kling-v2.6-motion-control:video` | 0.180000 | 0.183600 | 0.000000 | 0.000000 |
 | `replicate:kwaivgi/kling-v2.6:video` | 0.140000 | 0.142800 | 0.000000 | 0.000000 |
 | `replicate:lightricks/ltx-2-fast:video` | 0.040000 | 0.040800 | 0.000000 | 0.000000 |
-| `replicate:minimax/speech-02-hd:audio` | 0.020000 | 0.020400 | 0.000000 | 0.000000 |
 | `replicate:nightmareai/real-esrgan:edit` | 0.015000 | 0.015300 | 0.000000 | 0.000000 |
 | `replicate:openai/gpt-image-1.5:image` | 0.042000 | 0.042840 | 0.000000 | 0.000000 |
 | `replicate:philz1337x/clarity-upscaler:edit` | 0.020000 | 0.020400 | 0.000000 | 0.000000 |
@@ -117,13 +107,9 @@ Where direct provider list pricing was unavailable, conservative estimates are m
 | `replicate:qwen/qwen-image-2512:image` | 0.020000 | 0.020400 | 0.000000 | 0.000000 |
 | `replicate:qwen/qwen-image-edit-2511:edit` | 0.020000 | 0.020400 | 0.000000 | 0.000000 |
 | `replicate:runwayml/gen4-image-turbo:image` | 0.050000 | 0.051000 | 0.000000 | 0.000000 |
-| `replicate:sczhou/restoreformer:image` | 0.010000 | 0.010200 | 0.000000 | 0.000000 |
 | `replicate:sczhou/rife:video` | 0.040000 | 0.040800 | 0.000000 | 0.000000 |
-| `replicate:tencentarc/gfpgan:image` | 0.010000 | 0.010200 | 0.000000 | 0.000000 |
 | `replicate:topazlabs/image-upscale:edit` | 0.060000 | 0.061200 | 0.000000 | 0.000000 |
 | `replicate:topazlabs/video-upscale:edit` | 0.080000 | 0.081600 | 0.000000 | 0.000000 |
-| `sonauto:v3-preview:audio` | 0.060000 | 0.061200 | 0.000000 | 0.000000 |
-| `replicate:wan-video/wan-2.2-animate-replace:video` | 0.050000 | 0.051000 | 0.000000 | 0.000000 |
 | `replicate:wan-video/wan-2.2-i2v-fast:video` | 0.050000 | 0.051000 | 0.000000 | 0.000000 |
 | `xai:grok-2-image:image` | 0.070000 | 0.071400 | 0.000000 | 0.000000 |
 | `xai:grok-imagine-video:video` | 0.050000 | 0.051000 | 0.000000 | 0.000000 |

@@ -62,7 +62,6 @@ const API_SETUP_GUIDE = [
   'FAL: https://fal.ai/dashboard/api-keys',
   'xAI: https://console.x.ai/',
   'ElevenLabs: https://elevenlabs.io/app/settings/api-keys',
-  'Sonauto: https://sonauto.ai/developers',
 ].join('\n');
 
 const ASSISTANT_SYSTEM_INSTRUCTION = `You are the AI Studio Assistant for AI Video Studio (based on AI Video Production Editor).
@@ -133,7 +132,6 @@ const QUICK_ACTIONS: AssistantAction[] = [
   { id: 'open-gemini-keys', label: '🔑 Get Gemini Key', tool: 'openApiProviderWebsite', args: { provider: 'gemini' } },
   { id: 'open-fal-keys', label: '🔑 FAL Key', tool: 'openApiProviderWebsite', args: { provider: 'fal' } },
   { id: 'open-replicate-keys', label: '🔑 Replicate Key', tool: 'openApiProviderWebsite', args: { provider: 'replicate' } },
-  { id: 'open-sonauto-keys', label: '🔑 Sonauto Key', tool: 'openApiProviderWebsite', args: { provider: 'sonauto' } },
   { id: 'research-lighting', label: '🌅 Get Lighting Ideas', tool: 'researchMoodboardFrames', args: { query: 'cinematic lighting references', categoryId: 'lighting', maxResults: 8 } },
 ];
 

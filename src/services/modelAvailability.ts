@@ -15,7 +15,6 @@ import { isRunwayVideoModel } from './runwayVideoOptions';
 import { resolveCatalogProvider } from './videoCatalogRouter';
 import type { KeyedHost, ModelEnv } from '../utils/modelHosts';
 import type { ImageHostEnv } from '../utils/imageModelHosts';
-import { isMidjourneyAgentAvailable } from './midjourneyAgentService';
 import { loadModelToggles } from './modelToggles';
 
 /** Presence only: the key value never leaves this check. */
@@ -59,9 +58,8 @@ export const liveModelEnv = (): ModelEnv => ({
 /** Same env; the name the Filming code uses. */
 export const liveVideoHostEnv = liveModelEnv;
 
-/** Image pickers also need to know whether the desktop Midjourney agent exists. */
+/** Image pickers also need to know whether Gemini may fall back to Replicate. */
 export const liveImageModelEnv = (options: { geminiReplicateFallback?: boolean } = {}): ImageHostEnv => ({
     ...liveModelEnv(),
-    midjourneyAvailable: safely(isMidjourneyAgentAvailable, false),
     geminiReplicateFallback: Boolean(options.geminiReplicateFallback),
 });

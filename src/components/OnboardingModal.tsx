@@ -385,7 +385,7 @@ const OnboardingModal: React.FC<OnboardingModalProps> = ({
               {selectedMode === 'pro' && (
                 <div className="app-card p-3">
                   <p className="text-xs app-muted">
-                    <strong className="text-gray-300">Pro tip:</strong> Higgsfield, Midjourney (your own account) and local Claude Code / Codex agents connect in Settings → Providers and Agents.
+                    <strong className="text-gray-300">Pro tip:</strong> Higgsfield and local Claude Code / Codex agents connect in Settings → Providers and Agents.
                   </p>
                 </div>
               )}

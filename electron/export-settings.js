@@ -69,7 +69,6 @@ const normalizeDeliveryOptions = (raw = {}) => {
         imageFormat: IMAGE_FORMATS[input.imageFormat] ? input.imageFormat : 'png',
         audio: {
             enabled: outputKind === 'audio' ? true : Boolean(audioIn.enabled) && (outputKind === 'video'),
-            fromMixer: Boolean(audioIn.fromMixer),
             codec: audioCodec,
             sampleRate: [44100, 48000, 96000].includes(Number(audioIn.sampleRate)) ? Number(audioIn.sampleRate) : 48000,
             channels: Number(audioIn.channels) === 1 ? 1 : 2,

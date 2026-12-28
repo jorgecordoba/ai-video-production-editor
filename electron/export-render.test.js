@@ -157,45 +157,6 @@ test('delivery: ProRes 4444 MOV with PCM audio and stretch scaling', { skip: !ha
     assert.match(info, /Audio: pcm_s24le/);
 });
 
-test('delivery: project.soundMix uses the Sound mixdown hook when available', { skip: !hasFfmpeg, timeout: 120000 }, async () => {
-    const handler = require('./ffmpeg-handler');
-    const { dir, project } = makeFixture();
-    const calls = [];
-    handler.setSoundMixdownForTests({
-        mixdownAudio: async (args) => {
-            calls.push(args);
-            args.onProgress(0.5);
-            const wav = path.join(dir, 'mixdown.wav');
-            run(['-f', 'lavfi', '-i', `sine=frequency=220:sample_rate=${args.sampleRate}:d=${args.range.end - args.range.start}`, '-ac', String(args.channels), wav]);
-            return { path: wav };
-        },
-    });
-    const progress = [];
-    try {
-        const out = await renderTimeline(dir, { ...project, soundMix: { version: 1 } }, {
-            ...baseSettings, filename: 'mixed', delivery: { outputKind: 'audio', range: { start: 0.5, end: 1.5 }, audio: { codec: 'pcm_s16le', sampleRate: 44100, channels: 1 } },
-        }, (p) => progress.push(p));
-        assert.ok(progress.some((p) => p.stage === 'audio-mixdown' && p.percent === 50));
-        assert.ok(calls[0].signal instanceof AbortSignal);
-        assert.equal(fs.existsSync(path.join(dir, 'mixdown.wav')), false, 'temporary mixdown is removed after the mux');
-        assert.equal(calls.length, 1);
-        assert.deepEqual(calls[0].range, { start: 0.5, end: 1.5 });
-        assert.equal(calls[0].sampleRate, 44100);
-        assert.equal(calls[0].channels, 1);
-        const info = probe(out);
-        assert.match(info, /pcm_s16le.*44100 Hz.*(mono|1 channels)/);
-        assert.ok(Math.abs(durationOf(info) - 1) < 0.05);
-        // without soundMix and without "Audio aus Mixer" the hook is not consulted
-        await renderTimeline(dir, project, { ...baseSettings, filename: 'plain', delivery: { outputKind: 'audio' } });
-        assert.equal(calls.length, 1);
-        // "Audio aus Mixer" uses it even without project.soundMix
-        await renderTimeline(dir, project, { ...baseSettings, filename: 'mixer', delivery: { outputKind: 'video', range: { start: 0, end: 1 }, audio: { enabled: true, fromMixer: true } } });
-        assert.equal(calls.length, 2);
-    } finally {
-        handler.setSoundMixdownForTests(undefined);
-    }
-});
-
 test('keyframe "hold" is a step and clip rotation renders about the centre', { skip: !hasFfmpeg, timeout: 120000 }, async () => {
     const { buildAnimatedValueExpression } = require('./ffmpeg-handler');
     const expr = buildAnimatedValueExpression({

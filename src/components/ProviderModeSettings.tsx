@@ -18,7 +18,7 @@ const ProviderModeSettings: React.FC = () => {
             <label className="pk-switch">
                 <span>
                     <span className="pk-card__title" style={{ display: 'block' }}>Mock mode</span>
-                    <span className="pk-hint">Try everything for $0: the app answers the providers itself, with media that says MOCK. Cloud copies, web libraries, downloads, local agents and Midjourney are off meanwhile. Your keys stay as they are.</span>
+                    <span className="pk-hint">Try everything for $0: the app answers the providers itself, with media that says MOCK. Cloud copies, web libraries, downloads and local agents are off meanwhile. Your keys stay as they are.</span>
                 </span>
                 <input type="checkbox" checked={state.chosen === 'mock'} disabled={isFixed} onChange={(event) => choose(event.target.checked)} />
             </label>

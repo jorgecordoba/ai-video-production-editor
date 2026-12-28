@@ -28,18 +28,7 @@ const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
 const { registerPricePagesIpc } = require('./price-pages');
-const {
-  ensureAudioMasteringEnvironment,
-  probeAudioMasteringEnvironment,
-  runAudioMasteringProcess,
-} = require('./audio-mastering-runtime');
-const {
-  ensureMatcheringEnvironment,
-  probeMatcheringEnvironment,
-  runAudioRemasterProcess,
-} = require('./audio-remaster-runtime');
 const fontList = require('font-list');
-const midjourneyAgent = require('./midjourney-agent');
 const localAgents = require('./local-agents');
 const { untilRendererResets } = require('./renderer-lifecycle');
 const studioMcp = require('./studio-mcp-server');
@@ -107,7 +96,7 @@ const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledF
 const fileAccess = createFileAccess({
   storePath: path.join(app.getPath('userData'), 'known-computers.json'),
   // Not the whole data folder: it also keeps the token of Connect an agent and the browser's own files.
-  ownFolders: ['media-cache', 'voice-samples', 'midjourney'].map((name) => path.join(app.getPath('userData'), name)),
+  ownFolders: ['media-cache', 'voice-samples'].map((name) => path.join(app.getPath('userData'), name)),
   openRoots: [app.getPath('temp'), app.getAppPath(), path.join(__dirname, '..')],
 });
 
@@ -394,7 +383,7 @@ function createWindow() {
   mainWindows.add(win);
   win.on('closed', () => {
     mainWindows.delete(win);
-    // Hidden helper windows (Midjourney session, PDF export) would otherwise keep the
+    // Hidden helper windows (PDF export) would otherwise keep the
     // process alive after the last studio window closes, holding the profile's storage lock.
     if (mainWindows.size === 0 && process.platform !== 'darwin') app.quit();
   });
@@ -836,40 +825,11 @@ ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defau
   }
 });
 
-ipcMain.handle('audioRemaster:status', async () => {
-  return probeMatcheringEnvironment({ verifyImport: true });
-});
-
-ipcMain.handle('audioRemaster:setup', async () => {
-  return ensureMatcheringEnvironment();
-});
-
-ipcMain.handle('audioRemaster:process', async (_event, payload) => {
-  allowOutput(payload, 'media', 'audio', 'remasters');
-  return runAudioRemasterProcess(payload);
-});
-
-ipcMain.handle('audioMastering:status', async () => {
-  return probeAudioMasteringEnvironment({ verifyImport: true });
-});
-
-ipcMain.handle('audioMastering:setup', async () => {
-  return ensureAudioMasteringEnvironment();
-});
-
-ipcMain.handle('audioMastering:process', async (_event, payload) => {
-  allowOutput(payload, 'media', 'audio', 'remasters');
-  return runAudioMasteringProcess(payload);
-});
-
 /** The folder itself, not a link to it: it is shown, remembered and used. */
 const realFolder = (folder) => fs.realpath(path.resolve(folder)).catch(() => { throw new Error(`This folder does not exist: ${folder}`); });
-/** The runtimes make their own file names; the folder they go to may be a link. */
-const allowOutput = (payload, ...folder) => { if (payload && payload.projectPath) fileAccess.assertWritable(path.join(payload.projectPath, ...folder, 'output.png')); };
 
 // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
 localAi.register(ipcMain, { networkAllowed: (url, sender) => providerMode.staysHere(url) && networkAllowed(url, sender), fileAccess, openFolder, refuse: providerMode.refuse });
-midjourneyAgent.setFileGuard(outputGuard);
 ipcMain.handle('localAgents:list', async () => localAgents.list());
 // A reload or a closed window cancels the turn it started (review 4, L7).
 ipcMain.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => { providerMode.refuse('A local agent'); return localAgents.prompt(payload); }));
@@ -882,26 +842,6 @@ require('./agent-writer').register(ipcMain, { refuse: () => providerMode.refuse(
 // External agents (Claude Code, Codex, Claude Desktop, scripts) reach the same tools over MCP / REST.
 agentConnect.register(ipcMain);
 
-// Jeff: the Midjourney browser agent (see midjourney-agent.js)
-ipcMain.handle('midjourney:status', async (_event, payload) => (providerMode.mode === 'live' ? midjourneyAgent.status(payload || {}) : { connected: false, checkedAt: Date.now(), error: null, visible: false }));
-ipcMain.handle('midjourney:connect', async () => { providerMode.refuse('Midjourney'); return midjourneyAgent.connect(); });
-ipcMain.handle('midjourney:disconnect', async () => midjourneyAgent.disconnect());
-ipcMain.handle('midjourney:toggleWindow', async (_event, payload) => { providerMode.refuse('Midjourney'); return midjourneyAgent.toggleWindow(Boolean(payload && payload.show)); });
-ipcMain.handle('midjourney:generate', async (_event, payload) => { providerMode.refuse('Midjourney'); return midjourneyAgent.generate(payload); });
-ipcMain.handle('midjourney:cancel', async (_event, payload) => midjourneyAgent.cancel(payload || {}));
-ipcMain.handle('midjourney:setOptions', async (_event, payload) => midjourneyAgent.setOptions(payload || {}));
-ipcMain.handle('midjourney:listJobs', async () => midjourneyAgent.listJobs());
-midjourneyAgent.onEvent((event) => {
-  for (const window of BrowserWindow.getAllWindows()) {
-    if (!window.isDestroyed()) window.webContents.send('midjourney:event', event);
-  }
-});
-
-
-
-// MCP Integration
-const McpClient = require('./mcp-client');
-let mcpClient = null;
 let comfyProcess = null;
 let comfyLastStart = null;
 let comfyLogs = [];
@@ -919,62 +859,6 @@ const pushComfyLog = (line) => {
     comfyLogs = comfyLogs.slice(comfyLogs.length - COMFY_LOG_LIMIT);
   }
 };
-
-ipcMain.handle('mcp:init', async () => {
-  if (!mcpClient) {
-    try {
-      providerMode.refuse('NotebookLM');
-      mcpClient = new McpClient();
-      await mcpClient.start();
-      return { ok: true };
-    } catch (e) {
-      console.error("Failed to start MCP client:", e);
-      mcpClient = null;
-      return { ok: false, error: e.message };
-    }
-  }
-  return { ok: true };
-});
-
-ipcMain.handle('mcp:listTools', async () => {
-  if (!mcpClient) return { tools: [] };
-  try {
-    const result = await mcpClient.listTools();
-    return result;
-  } catch (e) {
-    return { error: e.message };
-  }
-});
-
-ipcMain.handle('mcp:callTool', async (_event, { name, args }) => {
-  if (!mcpClient) return { error: "MCP Client not initialized" };
-  try {
-    const result = await mcpClient.callTool(name, args);
-    return result;
-  } catch (e) {
-    return { error: e.message };
-  }
-});
-
-ipcMain.handle('mcp:listResources', async () => {
-  if (!mcpClient) return { resources: [] };
-  try {
-    const result = await mcpClient.listResources();
-    return result;
-  } catch (e) {
-    return { error: e.message };
-  }
-});
-
-ipcMain.handle('mcp:readResource', async (_event, { uri }) => {
-  if (!mcpClient) return { error: "MCP Client not initialized" };
-  try {
-    const result = await mcpClient.readResource(uri);
-    return result;
-  } catch (e) {
-    return { error: e.message };
-  }
-});
 
 ipcMain.handle('comfyui:start', async (event, { command, args, cwd }) => {
   const running = () => (comfyProcess && !comfyProcess.killed ? { ok: true, pid: comfyProcess.pid, running: true } : null);
@@ -1052,6 +936,11 @@ ipcMain.handle('comfyui:clearLogs', async () => {
 
 app.whenReady().then(() => {
   if (!hasSingleInstanceLock) return;
+  // The Midjourney window left the app (#107): its sign-in does not stay behind.
+  if (fsSync.existsSync(path.join(app.getPath('userData'), 'Partitions', 'midjourney'))) {
+    const old = session.fromPartition('persist:midjourney');
+    Promise.all([old.clearStorageData(), old.clearCache(), old.clearAuthCache()]).catch((error) => console.warn('The old Midjourney sign-in was not cleared; the next start tries again:', error.message));
+  }
   const redirects = createRedirectGuard(isLocalWebUrl);
   session.defaultSession.webRequest.onCompleted(redirects.done);
   session.defaultSession.webRequest.onErrorOccurred(redirects.done);
@@ -1080,15 +969,11 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   app.isQuittingForReal = true;
-  midjourneyAgent.dispose();
   localAgents.dispose();
   localAi.dispose();
 });
 
 app.on('will-quit', () => {
-  if (mcpClient) {
-    mcpClient.stop();
-  }
   if (comfyProcess && !comfyProcess.killed) {
     comfyProcess.kill('SIGTERM');
     comfyProcess = null;

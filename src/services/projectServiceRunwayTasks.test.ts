@@ -20,7 +20,7 @@ test('pending Runway tasks survive save and reload', async () => {
   const shot: ShotPrompt = { shot: 2, prompt: 'p', description: 'p', characters: [], environment: null, runwayPendingTasks: [task] };
   await saveProjectToFolder('/p', {
     storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
-    references: [], avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
+    references: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
     projectHub: { shotPrompts: [shot] },
     videoRunwayPendingTasks: [{ ...task, taskId: 'video-ws-1' }],
   } as never);

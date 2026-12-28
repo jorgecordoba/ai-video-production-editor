@@ -87,7 +87,6 @@ const REPLICATE_MODELS = [
   'black-forest-labs/flux-2-klein-9b-base',
   'black-forest-labs/flux-fill-dev',
   'black-forest-labs/flux-schnell',
-  'bytedance/omni-human',
   'bytedance/seedream-4.5',
   'google/nano-banana-pro',
   'google/veo-3.1',

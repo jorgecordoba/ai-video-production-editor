@@ -90,8 +90,7 @@ import VoicePickerModal from '../components/voices/VoicePickerModal';
 import { generateImageWithZTurbo, generateImageWithZImage, generateImageWithFlux, generateImageWithFluxKlein, generateImageWithFlux2Turbo, generateImageWithSeedream, generateImageWithSeedreamReferences, generateImageWithWan27ImagePro, generateImageWithQwenImage, generateImageWithGptImage15, generateOpenPose, generateVideoWithSeedance, generateVideoWithWanI2V, generateVideoWithKling, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro, generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, inpaintWithNanoBanana, inpaintWithFlux2Pro, inpaintWithZTurboInpaint, editImageWithQwen, editImageWithQwenMultiAngle, editImageWithFireRed, relightImageWithReplicate, generateImageWithNanoBananaPro, generateImageWithGemini3ProReplicateOnly } from '../services/replicateService';
 import { generateImageWithGrok, generateVideoWithGrok } from '../services/xaiService';
 import { editImageWithFalGptImage2, editImageWithFalNanoBanana2, editImageWithFalQwenMultiAngle, editImageWithFalGrokImagine, editImageWithFalWanV27Pro, generateImageWithFalGptImage2, generateImageWithFalGrokImagine, generateImageWithFalNanoBanana2, generateImageWithFalQwenImageMax, generateImageWithFalQwenImage21, editImageWithFalQwenImage21, generateImageWithFalSeedreamV5Lite, generateImageWithFalSeedreamV5Pro, editImageWithFalSeedreamV5Pro, generateImageWithFalKrea2, generateImageWithFalIdeogramV4, generateImageWithFalWanV27Pro, generateVideoWithFalKlingO3, generateVideoWithFalKlingV3Image, generateVideoWithFalKlingV3Text, generateVideoWithFalCreatifyAurora, generateVideoWithFalGrokImagineI2V, generateVideoWithFalPixverseC1Reference, generateVideoWithFalSeedanceImage, generateVideoWithFalSeedanceReference, generateVideoWithFalSeedance25Image, generateVideoWithFalSeedance25Reference, generateVideoWithFalSeedance25Text, generateVideoWithFalMinimaxH3Reference, type FalMinimaxH3AspectRatio, generateVideoWithFalWanV27Image, generateVideoWithFalWanV27Text, generateImageWithFalKrea3, editImageWithFalKrea3, generateImageWithFalFlux3, editImageWithFalFlux3, toFlux3Options, editImageWithFalGptImage25, } from '../services/falAiService';
-import { getMidjourneyConcurrency, generateImagesWithMidjourney, type MidjourneyReference } from '../services/midjourneyAgentService';
-import type { StyleReference, CharacterAgeVariant, RunwayPendingTask } from '../types';
+import type { CharacterAgeVariant, RunwayPendingTask } from '../types';
 import { getLocalModel, runLocalModel, sizeForAspect } from '../services/localModelService';
 import { generateImageWithDrawThings, isDrawThingsEditModel, probeDrawThings } from '../services/drawThingsService';
 import { generateImageWithMachgen } from '../services/machgenService';
@@ -934,7 +933,7 @@ const REFERENCE_MODEL_LABELS: Record<ReferenceImageModel, string> = {
     'krea-3-edit-fal': 'Krea 3 Edit (FAL)',
     'flux-3-fal': 'FLUX.3 (FAL)',
     'flux-3-edit-fal': 'FLUX.3 Edit (FAL)',
-    midjourney: 'Midjourney · Jeff',
+    midjourney: 'Midjourney',
     'soul-standard-hf': 'Higgsfield Soul (Higgsfield)',
     'soul-2-hf': 'Higgsfield Soul 2 (Higgsfield)',
     'soul-cinema-hf': 'Higgsfield Soul Cinema (Higgsfield)',
@@ -988,7 +987,7 @@ const REFERENCE_MODEL_OPTIONS: Array<{ id: ReferenceImageModel; label: string; p
     { id: 'krea-3-edit-fal', label: 'Krea 3 Edit (FAL)', provider: 'FAL', goodFor: 'Keeps characters and products consistent across shots from your concept refs (up to 8)' },
     { id: 'flux-3-fal', label: 'FLUX.3 (FAL)', provider: 'FAL', goodFor: 'Photoreal detail and prompt adherence, up to 4K' },
     { id: 'flux-3-edit-fal', label: 'FLUX.3 Edit (FAL)', provider: 'FAL', goodFor: 'Multi-reference continuity (up to 10 refs) that leaves the rest of the frame untouched' },
-    { id: 'midjourney', label: 'Midjourney · Jeff', provider: 'Midjourney', goodFor: 'Your own Midjourney account, driven by a background browser agent. Returns the 4-grid as versions; storyboard shots get concept refs as --oref / --sref', badge: '🧭 Agent' },
+    { id: 'midjourney', label: 'Midjourney', provider: 'Midjourney' }, // removed (#107): a project that chose it is told so
     ...HIGGSFIELD_IMAGE_MODELS.map((model) => ({ id: model.id as ReferenceImageModel, label: model.label, provider: 'Higgsfield', goodFor: model.goodFor, badge: model.badge })),
     { id: 'draw-things', label: 'Draw Things (Local)', provider: 'Local', goodFor: 'Whatever model is loaded in Draw Things on this Mac; turn on its API server (Local AI → Draw Things)' },
     { id: 'flux-3-klein-local', label: 'FLUX.3 Klein (Local)', provider: 'Local', goodFor: 'ComfyUI on this machine; edits from a base image or sketch (download in Local AI)' },
@@ -4222,119 +4221,6 @@ const ShotTile: React.FC<{
     );
 };
 
-const DEFAULT_MIDJOURNEY_PARAMS = '--v 8.2 --style raw';
-
-/** Picks the images that define the look: project moodboard, library images, or fresh uploads. Feeds Midjourney --sref. */
-const StyleReferencePicker: React.FC<{
-    open: boolean;
-    onClose: () => void;
-    storyBible: StoryBible;
-    setStoryBible: React.Dispatch<React.SetStateAction<StoryBible>>;
-    libraryAssets: LibraryAsset[];
-}> = ({ open, onClose, storyBible, setStoryBible, libraryAssets }) => {
-    const uploadRef = useRef<HTMLInputElement>(null);
-    const [tab, setTab] = useState<'moodboard' | 'library' | 'uploads'>('moodboard');
-    if (!open) return null;
-    const selected = storyBible.styleReferences || [];
-    const selectedIds = new Set(selected.map((ref) => ref.id));
-    const categories = storyBible.categorizedMoodboard?.categories || [];
-    const categoryLabel = (id: string) => categories.find((c) => c.id === id)?.label || id.replace(/_/g, ' ');
-    const moodboardEntries: Array<{ id: string; url: string; label: string; group: string }> = [
-        ...(storyBible.categorizedMoodboard?.items || []).filter((item) => item.url && item.kind !== 'text' && item.kind !== 'note').map((item) => ({ id: `mb-${item.id}`, url: item.url!, label: item.label || '', group: categoryLabel(item.categoryId) })),
-        ...(storyBible.moodboard || []).filter((item) => item.url).map((item) => ({ id: `mb-${item.id}`, url: item.url, label: item.label || '', group: 'Moodboard' })),
-    ];
-    const seen = new Set<string>();
-    const uniqueMoodboard = moodboardEntries.filter((e) => (seen.has(e.url) ? false : (seen.add(e.url), true)));
-    const groups = Array.from(new Set(uniqueMoodboard.map((e) => e.group)));
-    const libraryImages = libraryAssets.filter((asset) => asset.url && (/\.(png|jpe?g|webp|gif|avif)(\?|$)/i.test(asset.url) || asset.url.startsWith('data:image/')));
-    const uploads = selected.filter((ref) => ref.source === 'upload');
-    const toggle = (ref: StyleReference) => {
-        setStoryBible((prev) => {
-            const list = prev.styleReferences || [];
-            const exists = list.some((entry) => entry.id === ref.id);
-            return { ...prev, styleReferences: exists ? list.filter((entry) => entry.id !== ref.id) : [...list, ref] };
-        });
-    };
-    const handleUpload = async (files: FileList | null) => {
-        if (!files || files.length === 0) return;
-        const next: StyleReference[] = [];
-        for (const file of Array.from(files).slice(0, 8)) {
-            const base64 = await fileToBase64(file);
-            next.push({ id: `up-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`, url: `data:${file.type || 'image/png'};base64,${base64}`, label: file.name, source: 'upload' });
-        }
-        setStoryBible((prev) => ({ ...prev, styleReferences: [...(prev.styleReferences || []), ...next] }));
-        setTab('uploads');
-    };
-    const tile = (ref: StyleReference) => {
-        const active = selectedIds.has(ref.id);
-        return (
-            <button key={ref.id} type="button" className={`style-pick__tile ${active ? 'style-pick__tile--on' : ''}`} onClick={() => toggle(ref)} title={ref.label || ref.source} aria-pressed={active}>
-                <img src={ref.url} alt="" draggable={false} />
-                {active && <span className="style-pick__check">✓</span>}
-            </button>
-        );
-    };
-    return (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true" aria-labelledby="style-pick-title" onClick={onClose}>
-            <div className="style-pick" onClick={(event) => event.stopPropagation()}>
-                <header className="style-pick__head">
-                    <div>
-                        <h3 id="style-pick-title">Style references</h3>
-                        <p className="pk-hint">The look every generated image should follow. Midjourney uses them as <code className="pk-mono">--sref</code>; up to five are sent, in this order.</p>
-                    </div>
-                    <button type="button" className="edit-text-btn" onClick={onClose}>Done</button>
-                </header>
-                <div className="style-pick__selected">
-                    {selected.length === 0 ? <span className="pk-hint">Nothing selected — the project's first moodboard image is used as a fallback.</span> : selected.map((ref, index) => (
-                        <span key={ref.id} className="style-pick__chip" title={ref.label || ref.source}>
-                            <img src={ref.url} alt="" />
-                            <span className="pk-mono">{index + 1}</span>
-                            <button type="button" aria-label="Remove" onClick={() => toggle(ref)}>×</button>
-                        </span>
-                    ))}
-                </div>
-                <div className="style-pick__controls">
-                    <label className="pk-field" style={{ flex: 1 }}>
-                        <span>Style weight · {storyBible.styleWeight ?? 100}</span>
-                        <input type="range" min={0} max={1000} step={10} value={storyBible.styleWeight ?? 100} onChange={(event) => setStoryBible((prev) => ({ ...prev, styleWeight: Number(event.target.value) }))} />
-                    </label>
-                    <label className="pk-field" style={{ flex: 1 }}>
-                        <span>Midjourney defaults</span>
-                        <input type="text" value={storyBible.midjourneyParams ?? DEFAULT_MIDJOURNEY_PARAMS} onChange={(event) => setStoryBible((prev) => ({ ...prev, midjourneyParams: event.target.value }))} placeholder={DEFAULT_MIDJOURNEY_PARAMS} spellCheck={false} />
-                    </label>
-                </div>
-                <div className="fx-filters" role="tablist">
-                    {([['moodboard', `Moodboard · ${uniqueMoodboard.length}`], ['library', `Library · ${libraryImages.length}`], ['uploads', `Uploads · ${uploads.length}`]] as const).map(([id, label]) => (
-                        <button key={id} type="button" role="tab" aria-selected={tab === id} className={`fx-filters__item ${tab === id ? 'fx-filters__item--active' : ''}`} onClick={() => setTab(id)}>{label}</button>
-                    ))}
-                </div>
-                <div className="style-pick__scroll">
-                    {tab === 'moodboard' && (uniqueMoodboard.length === 0 ? (
-                        <div className="pk-empty"><strong>No moodboard images yet</strong><span>Add images in the Moodboard workspace, or upload style references here.</span></div>
-                    ) : groups.map((group) => (
-                        <section key={group} className="fx-section">
-                            <header className="fx-section__title">{group}</header>
-                            <div className="style-pick__grid">{uniqueMoodboard.filter((e) => e.group === group).map((e) => tile({ id: e.id, url: e.url, label: e.label, source: 'moodboard' }))}</div>
-                        </section>
-                    )))}
-                    {tab === 'library' && (libraryImages.length === 0 ? (
-                        <div className="pk-empty"><strong>No library images</strong><span>Images from your other projects show up here once a project folder is set.</span></div>
-                    ) : (
-                        <div className="style-pick__grid">{libraryImages.map((asset) => tile({ id: `lib-${asset.id}`, url: asset.url!, label: `${asset.name} · ${asset.projectName}`, source: 'library' }))}</div>
-                    ))}
-                    {tab === 'uploads' && (
-                        <div className="pk-stack">
-                            <input ref={uploadRef} type="file" accept="image/*" multiple className="hidden" onChange={(event) => { void handleUpload(event.target.files); event.currentTarget.value = ''; }} />
-                            <button type="button" className="edit-text-btn edit-text-btn--outline self-start" onClick={() => uploadRef.current?.click()}>Upload images…</button>
-                            {uploads.length > 0 && <div className="style-pick__grid">{uploads.map(tile)}</div>}
-                        </div>
-                    )}
-                </div>
-            </div>
-        </div>
-    );
-};
-
 const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     storyBible,
     setStoryBible,
@@ -4459,7 +4345,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** Scene whose "Fill scene with Burst Frame" panel is open. */
     const [burstSceneNumber, setBurstSceneNumber] = useState<number | null>(null);
     const [hubSceneNumber, setHubSceneNumber] = useState<number | null>(() => (typeof storedUiPrefs.selectedSceneNumber === 'number' ? storedUiPrefs.selectedSceneNumber : null));
-    const [styleRefsOpen, setStyleRefsOpen] = useState(false);
     const [filmingFocusShot, setFilmingFocusShot] = useState<number | null>(null);
     const [conceptEntityTab, setConceptEntityTab] = useState<ConceptEntityTab>(() => storedUiPrefs.conceptEntityTab || 'characters');
     const [conceptCharacterSubtab, setConceptCharacterSubtab] = useState<ConceptCharacterSubtab>(() => storedUiPrefs.conceptCharacterSubtab || 'base_ref');
@@ -5418,22 +5303,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         && storyboardVisibleShots.length === 0;
     const selectedLensPreset = LENS_PRESETS.find(preset => preset.id === lensPresetId);
     const isMultiAngleModel = referenceImageModel === 'qwen-multiangle' || referenceImageModel === 'qwen-multiangle-fal';
-    const styleReferences = storyBible.styleReferences || [];
-    const styleRefsButton = (
-        <button type="button" className="style-refs-btn" onClick={() => setStyleRefsOpen(true)} title="Style references for image generation (Midjourney --sref)">
-            <span className="style-refs-btn__thumbs">
-                {styleReferences.slice(0, 4).map((ref) => <img key={ref.id} src={ref.url} alt="" />)}
-                {styleReferences.length === 0 && <span className="style-refs-btn__empty">+</span>}
-            </span>
-            <span>Style{styleReferences.length ? ` · ${styleReferences.length}` : ''}</span>
-        </button>
-    );
-    const midjourneyStyleRefs = (): MidjourneyReference[] => {
-        const picked = styleReferences.map((ref) => ({ url: ref.url, name: `${ref.label || ref.source}.png`, role: 'style' as const }));
-        if (picked.length > 0) return picked;
-        const fallback = (storyBible.categorizedMoodboard?.items || []).find((item) => item.url)?.url || (storyBible.moodboard || []).find((item) => item.url)?.url;
-        return fallback ? [{ url: fallback, name: 'moodboard.png', role: 'style' }] : [];
-    };
     const useFalMultiAngle = referenceImageModel === 'qwen-multiangle-fal';
     const referenceModelLabel = REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel;
     /** What one image costs with these settings, on the host that will run it (#39). */
@@ -7216,10 +7085,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             moodboardUrls?: string[];
             /** The text is final (shaped or edited in the review): no per-model shaping here. */
             exactPrompt?: boolean;
-            /** Text the user edited in the review: Midjourney reports a block instead of softening it (#54). */
-            keepPrompt?: boolean;
-            /** Midjourney: the style references left ticked in the review (#38). Default: the project's. */
-            midjourneyStyles?: MidjourneyReference[];
         },
     ): Promise<MediaItem> => {
         const loadImage = imageLoader();
@@ -7240,22 +7105,13 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             : requestedReferenceModel;
         if (requestedReferenceModel === 'auto') console.info(`Auto model: ${selectedReferenceModel}`);
         const selectedIsMultiAngleModel = isReferenceModelMultiAngleMode(selectedReferenceModel);
-        // Every model reads prompts differently (Midjourney params vs. Gemini prose vs. Seedream directives…).
+        // Every model reads prompts differently (Gemini prose vs. Seedream directives…).
         if (!opts?.exactPrompt) prompt = adaptPromptForModel(selectedReferenceModel, prompt, { kind: 'image', aspectRatio, hasReferences: Boolean(baseImageUrl) });
         const loraOptions = referenceLoraUrl.trim()
             ? { loraUrl: referenceLoraUrl.trim(), loraScale: Number.isFinite(referenceLoraScale) ? referenceLoraScale : 0.75 }
             : undefined;
         let image: MediaItem;
-        if (selectedReferenceModel === 'midjourney') {
-            // Concept renders are fresh takes: only the style references go along — unless the caller derives from the base (ages, outfits).
-            const mjRefs: MidjourneyReference[] = [
-                ...(opts?.keepBaseAsIdentity && baseImageUrl ? [{ url: baseImageUrl, name: 'identity.png', role: 'character' as const }] : []),
-                ...(opts?.midjourneyStyles ?? midjourneyStyleRefs()),
-            ];
-            const images = await generateImagesWithMidjourney(prompt, { aspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: opts?.keepPrompt });
-            if (!images.length) throw new Error('Midjourney returned no images.');
-            image = images[0];
-        } else if (isHiggsfieldImageModel(selectedReferenceModel)) {
+        if (isHiggsfieldImageModel(selectedReferenceModel)) {
             image = await generateImageWithHiggsfield(selectedReferenceModel, prompt, { aspectRatio });
         } else if (isRunwayImageModel(selectedReferenceModel)) {
             // The base image and the moodboard as references (#34); over the model's limit they are not sent.
@@ -7839,20 +7695,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         reference: ReferenceItem,
         image: MediaItem,
         angleUrls?: string[]
-    ): Promise<Pick<ReferenceItem, 'imageUrl' | 'multiAngleUrls'> & { extraVersions?: string[] }> => {
+    ): Promise<Pick<ReferenceItem, 'imageUrl' | 'multiAngleUrls'>> => {
         const stableUrl = await stabilizeReferenceImageUrl(reference, image.url);
         const stableAngles = angleUrls
             ? await Promise.all(angleUrls.map(url => stabilizeReferenceImageUrl(reference, url)))
             : undefined;
-        // Models that return a grid (Midjourney) hand the remaining images over as versions.
-        const extras = (image.imageVersions || []).filter((url) => url && url !== image.url);
-        const extraVersions = extras.length
-            ? await Promise.all(extras.map((url) => stabilizeReferenceImageUrl(reference, url)))
-            : undefined;
         return {
             imageUrl: stableUrl,
             multiAngleUrls: stableAngles,
-            extraVersions,
         };
     };
 
@@ -7914,7 +7764,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         nextAngles?: string[],
         modelLabel?: string | null,
         nextAngleMeta?: AngleMetadata[],
-        extraVersions?: string[]
     ): Pick<ReferenceItem, 'imageUrl' | 'imageVersions' | 'selectedVersionIndex' | 'multiAngleUrls' | 'multiAngleMeta' | 'generatedBy' | 'imageVersionNotes' | 'multiAngleStale'> => {
         const generatedBy = modelLabel === null ? undefined : modelLabel ?? reference.generatedBy;
         const resolvedAngleMeta = nextAngleMeta
@@ -7946,8 +7795,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // A newly made main image without new views: the old views show an older look (#66).
         // Picking an existing version does not change this; making the views again clears it.
         const multiAngleStale = nextAngles ? false : (nextUrl !== reference.imageUrl && !list.includes(nextUrl)) || reference.multiAngleStale;
-        const withMain = list.includes(nextUrl) ? list : [...list, nextUrl];
-        const nextList = (extraVersions || []).reduce((acc, url) => (url && !acc.includes(url) ? [...acc, url] : acc), withMain);
+        const nextList = list.includes(nextUrl) ? list : [...list, nextUrl];
         return {
             imageUrl: nextUrl,
             imageVersions: nextList,
@@ -9293,7 +9141,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const finalImage = await finalizeReferenceImage(currentRef, image, angleUrls);
                 if (!sameProject()) { lateAfterSwitch = true; break; }
                 const effectiveModelLabel = REFERENCE_MODEL_LABELS[effectiveModel] || effectiveModel;
-                setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, ...applyReferenceVersion(r, finalImage.imageUrl, finalImage.multiAngleUrls, effectiveModelLabel, undefined, finalImage.extraVersions), isGenerating: false } : r));
+                setReferences(prev => prev.map(r => r.id === ref.id ? { ...r, ...applyReferenceVersion(r, finalImage.imageUrl, finalImage.multiAngleUrls, effectiveModelLabel), isGenerating: false } : r));
                 if (usedFallbackModel) {
                     fallbackCount += 1;
                 }
@@ -9495,9 +9343,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         return { text: override ?? request.promptFor?.(excluded) ?? request.prompt, excluded, edited: override !== null };
     };
 
-    /** The parameters the project adds to every Midjourney job. */
-    const midjourneyParamsNote = () => `Parameters added to the text: ${cleanReviewText(storyBible.midjourneyParams ?? DEFAULT_MIDJOURNEY_PARAMS, 1000) || 'none'} (Concept → Midjourney settings). --repeat is never sent, and {braces} go as parentheses: one job per image.`;
-
     /** One image through generateReferenceImage: what it will send, and the render of what was approved (#38). */
     const planReferenceRender = (input: {
         subject: string;
@@ -9521,15 +9366,11 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         if (baseRequired && !base) throw new Error(`${modelLabel} edits an existing image, and this one starts from text only. Pick another model.`);
         const fixed = Boolean(base?.fixed) || baseRequired;
         const localCanEdit = isLocalImageModel(model) && (model === 'draw-things' || Boolean(getLocalModel(model)?.workflows.edit));
-        // Midjourney gets the project's style references instead of the moodboard (at most 5).
-        const styleRefs = model === 'midjourney' ? midjourneyStyleRefs().filter((ref, index, all) => ref.url !== base?.url && all.findIndex((entry) => entry.url === ref.url) === index) : [];
-        const stylesFor = (excluded: readonly string[]) => styleRefs.filter((ref) => !excluded.includes(ref.url)).slice(0, 5);
-        const moodUrls = model === 'midjourney' ? [] : [...new Set(moodboardItems.map((item) => item.url).filter((url) => url && url !== base?.url))];
+        const moodUrls = [...new Set(moodboardItems.map((item) => item.url).filter((url) => url && url !== base?.url))];
         const baseFor = (excluded: readonly string[]) => (base && (fixed || !excluded.includes(base.url)) ? base.url : undefined);
         const moodFor = (excluded: readonly string[]) => moodUrls.filter((url) => !excluded.includes(url));
         const sentFor = (excluded: readonly string[]) => {
             const baseUrl = baseFor(excluded);
-            if (model === 'midjourney') return [...(baseUrl ? [baseUrl] : []), ...stylesFor(excluded).map((ref) => ref.url)];
             return conceptSentInputs(model, baseUrl, moodFor(excluded), {
                 runwayMax: isRunwayImageModel(model) ? RUNWAY_IMAGE_SPECS[model].maxReferences : null,
                 textOnly: isHiggsfieldImageModel(model) || (isLocalImageModel(model) && !localCanEdit),
@@ -9546,7 +9387,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             images: [
                 ...(base ? [{ url: base.url, kind: (fixed ? 'composition' : 'reference') as FilmingReviewImage['kind'], label: base.label, purpose: base.purpose }] : []),
                 ...moodUrls.map((url, index) => ({ url, kind: 'reference' as const, label: `Moodboard ${index + 1}`, purpose: 'Style', source: 'Moodboard' })),
-                ...styleRefs.map((ref) => ({ url: ref.url, kind: 'reference' as const, label: cleanReviewText(ref.name.replace(/\.png$/, '')), purpose: 'Style', source: 'Style references' })),
             ],
             sentFor,
             textFor: (excluded) => adaptPromptForModel(model, input.prompt(sentFor(excluded)), { kind: 'image', aspectRatio: input.aspectRatio, hasReferences: Boolean(baseFor(excluded)) }),
@@ -9556,21 +9396,16 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 : null),
             notes: [
                 base && !sentFor([]).includes(base.url) ? `${modelLabel} reads only the text: it will not see "${base.label}". Pick a model that takes images to keep the look.` : '',
-                model === 'midjourney' ? midjourneyParamsNote() : '',
-                model === 'midjourney' ? 'If Midjourney blocks the text, the block is reported: nothing else is sent.' : '',
             ].filter(Boolean),
             ownText: input.ownText,
             lockedText: input.lockedText,
         });
         return {
             request,
-            /** `soften`: an agent's render, where Midjourney may retry with a softened text. After a review only the approved text is sent. */
-            render: (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => generateReferenceImage(approved.text, input.aspectRatio, baseFor(approved.excluded), model, {
+            render: (approved: { text: string; excluded: string[] }) => generateReferenceImage(approved.text, input.aspectRatio, baseFor(approved.excluded), model, {
                 keepBaseAsIdentity: true,
                 moodboardUrls: moodFor(approved.excluded),
-                midjourneyStyles: model === 'midjourney' ? stylesFor(approved.excluded) : undefined,
                 exactPrompt: true,
-                keepPrompt: !options?.soften,
             }),
         };
     };
@@ -9844,8 +9679,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     editNote: 'Edit it to send your text for this image. The reference\'s own prompt is not changed.',
                     editedNote: 'Your edited text is sent as written, for this image only. The reference\'s own prompt is not changed.',
                     notes: [
-                        model === 'midjourney' ? midjourneyParamsNote() : '',
-                        model === 'midjourney' ? 'Midjourney gets the project\'s style references, not these images. If it blocks the text, it is softened and sent again (up to 2 more times); an edited text is never changed, the block is reported instead.' : '',
                         isGeminiStoryboardModel(model) ? 'When images are sent, Gemini also reads a fixed label before them: "Use the following images as Style/Character/Environment/Product References:".' : '',
                     ].filter(Boolean),
                 };
@@ -9864,7 +9697,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const sentMood = moodFor(excluded);
             const { image, angleUrls } = multiAngle
                 ? await generateReferenceImageWithAngles(reference, finalText, referenceAspectRatio, previous, model)
-                : { image: await generateReferenceImage(finalText, referenceAspectRatio, base, model, { moodboardUrls: sentMood, exactPrompt: true, keepPrompt: edited }), angleUrls: undefined };
+                : { image: await generateReferenceImage(finalText, referenceAspectRatio, base, model, { moodboardUrls: sentMood, exactPrompt: true }), angleUrls: undefined };
             const late = () => {
                 busyIds.delete(referenceId);
                 console.warn('Concept image finished after another project was opened; it was not added.');
@@ -9877,7 +9710,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const modelLabel = REFERENCE_MODEL_LABELS[model] || model;
             setReferences(prev => prev.map(ref => ref.id === referenceId ? {
                 ...ref,
-                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, modelLabel, undefined, finalImage.extraVersions),
+                ...applyReferenceVersion(ref, finalImage.imageUrl, finalImage.multiAngleUrls, modelLabel),
                 isGenerating: false
             } : ref));
         } catch (error) {
@@ -9892,7 +9725,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         options?: { promptSuffix?: string; includeCamera?: boolean; review?: boolean; keepPrevious?: boolean }
     ) => {
         const includeCamera = options?.includeCamera ?? isMultiAngleModel;
-        // Subject first: Midjourney and most image models weight the opening words most.
+        // Subject first: most image models weight the opening words most.
         await generateConceptReferenceImage(
             referenceId,
             (reference) => [composeReferencePrompt(reference, { includeCamera }), options?.promptSuffix, stylePrompt].filter(Boolean).join('. '),
@@ -11103,7 +10936,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
     /** Agents: no window. */
     const renderCharacterSheet = async (reference: ReferenceItem, modelChoice: string = sheetImageModel): Promise<string> => {
         const plan = planCharacterSheet(reference, modelChoice);
-        const image = await plan.render({ text: plan.request.prompt, excluded: [] }, { soften: true });
+        const image = await plan.render({ text: plan.request.prompt, excluded: [] });
         return convertBlobUrlToDataUrl(image.url);
     };
 
@@ -11145,8 +10978,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         opts?: { materialId?: string },
     ): {
         request: FilmingReviewRequest;
-        /** `soften`: only for an agent's render, see planReferenceRender. */
-        render: (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
+        render: (approved: { text: string; excluded: string[] }) => Promise<Partial<NonNullable<ReferenceItem['creature']>>>;
     } => {
         const concept = (creature.concept || reference.prompt || reference.description || reference.name).trim();
         const name = reference.name || 'Creature';
@@ -11155,8 +10987,8 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const plan = planReferenceRender({ subject: `${name} · ${label}`, prompt: () => prompt, aspectRatio, model, ownText });
             return {
                 request: plan.request,
-                render: async (approved: { text: string; excluded: string[] }, options?: { soften?: boolean }) => {
-                    const image = await plan.render(approved, options);
+                render: async (approved: { text: string; excluded: string[] }) => {
+                    const image = await plan.render(approved);
                     return store(await convertBlobUrlToDataUrl(image.url));
                 },
             };
@@ -11224,7 +11056,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         await runPaidImages(`creature:${reference.id}`, async () => {
             try {
                 const plan = planCreatureStep(reference, creature, step, opts);
-                updates = await plan.render({ text: plan.request.prompt, excluded: [] }, { soften: true });
+                updates = await plan.render({ text: plan.request.prompt, excluded: [] });
             } catch (error) {
                 failure = error; // for the agent, not for the status bar
             }
@@ -12913,20 +12745,12 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 && useGeminiContextMemory
                 && isGeminiEmbedding2Configured();
 
-            // The images in send order: pose map, sketch, then references (Midjourney: its own picks).
+            // The images in send order: pose map, sketch, then references.
             const compositionItems: FilmingReviewImage[] = [
                 ...(poseData && shot.openPoseReferenceUrl ? [{ url: shot.openPoseReferenceUrl, label: 'Pose map', purpose: 'Body position and limb angles', kind: 'composition' as const }] : []),
                 ...(sketchData && shot.sketchUrl ? [{ url: shot.sketchUrl, label: 'Sketch', purpose: 'Composition', kind: 'composition' as const }] : []),
             ];
-            const midjourneyCandidates = pinnedModel === 'midjourney'
-                ? [
-                    ...activeRefs.filter((ref) => ref.imageUrl).map((ref) => ({ url: ref.imageUrl!, kind: 'reference' as const, label: ref.name, purpose: ref.type === 'character' ? 'Omni reference (character)' : 'Image prompt', source: 'Concept', role: (ref.type === 'character' ? 'character' : 'image') as MidjourneyReference['role'] })),
-                    ...midjourneyStyleRefs().map((ref) => ({ url: ref.url, kind: 'reference' as const, label: (ref.name || 'Style').replace(/\.png$/, ''), purpose: 'Style reference', source: 'Midjourney style references (moodboard)', role: ref.role })),
-                ].filter((item, index, list) => list.findIndex((other) => other.url === item.url) === index)
-                : null;
-            const reviewReferences: FilmingReviewImage[] = midjourneyCandidates
-                ? midjourneyCandidates.map(({ role: _role, ...item }) => item)
-                : orderedReferenceUrls.map((url) => ({ url, kind: 'reference' as const, ...(referenceMeta.get(url) || { label: 'Reference', purpose: 'Reference' }) }));
+            const reviewReferences: FilmingReviewImage[] = orderedReferenceUrls.map((url) => ({ url, kind: 'reference' as const, ...(referenceMeta.get(url) || { label: 'Reference', purpose: 'Reference' }) }));
             const suffixFor = (kind: StoryboardSuffixKind, referenceCount: number) => storyboardPromptSuffix(kind, { inputCount: compositionItems.length + referenceCount, hasComposition: compositionItems.length > 0, poseMap: Boolean(poseData) });
             // Exactly what the model branch below sends: which images, and the text with its suffix.
             // Draw Things: asked once, so the review, the render and the record agree on what it gets.
@@ -12979,7 +12803,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                         plan.limitNote || '',
                         // Fixed text the app adds between the images (generateImageWithReferences).
                         isGeminiStoryboardModel(pinnedModel) && plan.sent.length > 0 ? 'Gemini also reads two fixed labels before the images: "Use the following image as a strict Composition Reference (Sketch)…" (with a sketch or pose map) and "Use the following images as Style/Character/Environment/Product References:".' : '',
-                        pinnedModel === 'midjourney' ? 'If Midjourney blocks the text, Gemini softens it and it is sent again (up to 2 more times); an edited text is never changed, the block is reported instead. The record keeps the text Midjourney received.' : '',
                         suggestedCount > 0 ? `${suggestedCount} reference${suggestedCount === 1 ? ' was' : 's were'} suggested by Gemini (marked "suggested"). Untick any you don't want; nothing is saved to the shot unless you generate.` : '',
                         geminiHelpersRan ? 'Gemini already checked this shot to make these suggestions (small text and embedding calls on your Gemini key).' : '',
                         shot.continuityRefinedPrompt?.trim() ? 'This shot has a prompt saved by an earlier continuity self-refine; it is used as saved, so unticking a reference does not change the text.' : '',
@@ -13034,7 +12857,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const loadedUrls = new Set(loadedReferences.map((entry) => entry.url));
             const renderPlan = storyboardSentInputs(
                 pinnedModel,
-                [...compositionItems, ...reviewReferences.filter((image) => !excludedUrls.includes(image.url) && (midjourneyCandidates ? true : loadedUrls.has(image.url)))],
+                [...compositionItems, ...reviewReferences.filter((image) => !excludedUrls.includes(image.url) && loadedUrls.has(image.url))],
                 compositionItems.length,
                 { drawThingsEdit },
             );
@@ -13057,18 +12880,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 const gptImage2Prompt = withSuffix('gpt');
 
                 let imageMedia: MediaItem;
-                if (activeReferenceModel === 'midjourney') {
-                    // Characters become the omni reference, environments/products image prompts, the moodboard a style ref.
-                    // The references shown in the review, without the unticked ones (#33).
-                    const mjRefs: MidjourneyReference[] = (midjourneyCandidates || [])
-                        .filter((item) => !excludedUrls.includes(item.url))
-                        .map((item) => ({ url: item.url, name: `${item.label}.png`, role: item.role }));
-                    if (compositionData) mjRefs.unshift({ url: `data:${compositionData.mimeType};base64,${compositionData.base64}`, name: 'composition.png', role: 'image' });
-                    // An approved edited text is never softened and re-sent after a moderation block (#33).
-                    const images = await generateImagesWithMidjourney(fullPrompt, { aspectRatio: effectiveAspectRatio, references: mjRefs, folderPath: projectPath, styleWeight: storyBible.styleWeight, defaultParams: storyBible.midjourneyParams, keepPrompt: exact });
-                    if (!images.length) throw new Error('Midjourney returned no images.');
-                    imageMedia = images[0];
-                } else if (isRunwayImageModel(activeReferenceModel)) {
+                if (isRunwayImageModel(activeReferenceModel)) {
                     // Runway text_to_image (#34): composition first, then the references, as the plan shows.
                     imageMedia = await generateImageWithRunway({ model: activeReferenceModel, prompt: withSuffix(gptInputs.length ? 'gpt' : 'none'), aspectRatio: effectiveAspectRatio, size: imageSize, references: gptInputs, scope: jobScope });
                 } else if (activeReferenceModel === 'qwen-2512') {
@@ -13264,8 +13076,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                 return {
                     // The text the model read: the shaped prompt with its suffix, or the edited text as written.
                     promptText: withSuffix(renderPlan.suffix),
-                    // Midjourney reports its full text (parameters, and a softened text after a block).
-                    recordText: activeReferenceModel === 'midjourney' && imageMedia.prompt ? imageMedia.prompt : undefined,
                     image: await applyCinemascopeCrop(imageMedia, effectiveAspectRatio),
                 };
             };
@@ -13304,7 +13114,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             const attemptResults: Array<{
                 promptText: string;
                 /** What the provider reports it sent, when it differs from promptText. */
-                recordText?: string;
                 /** The text before per-model shaping (a self-refine pass writes this). */
                 rawPrompt: string;
                 image: MediaItem;
@@ -13461,7 +13270,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                     model: pinnedModel,
                     modelLabel: pinnedModelLabel,
                     durationSeconds: 0,
-                    prompt: entry.recordText || entry.promptText,
+                    prompt: entry.promptText,
                     basePrompt: shot.prompt || '',
                     pass: index + 1,
                     ...(index === 0 && exactText !== null ? { exactText: true } : {}),
@@ -13585,6 +13394,14 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
         // A user's click: one summary of every shot before anything is sent (#33), also after "Don't
         // ask again" (that skips the single-image review only). Agents skip it.
         const batchScope = filmingReviewScope.current;
+        // A model that cannot run, such as one that left the app (#107), stops before the confirmation.
+        try {
+            assertImageModelCanRun(referenceImageModel, REFERENCE_MODEL_LABELS[referenceImageModel]);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            setError(message);
+            return { generatedCount: 0, error: message };
+        }
         if (opts.review) {
             const modelLabel = referenceImageModel === 'auto' ? 'Auto (picked per shot)' : (REFERENCE_MODEL_LABELS[referenceImageModel] || referenceImageModel);
             const selfRefine = useStoryboardContinuityAutoRefine && useGeminiContextMemory && isGeminiEmbedding2Configured();
@@ -13600,8 +13417,7 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             if (!approved || filmingReviewScope.current !== batchScope) return { generatedCount: 0, error: 'Cancelled in the review.' };
         }
         // Cards show their own spinners; no hub-wide overlay, so the rest of the app stays usable.
-        // Midjourney renders several jobs at once (Settings → Midjourney → parallel jobs); API models get two lanes.
-        const parallel = referenceImageModel === 'midjourney' ? getMidjourneyConcurrency() : 2;
+        const parallel = 2;
         const outcomes: StoryboardImageOutcome[] = [];
         const pending = [...shotsToGenerate];
         const worker = async () => {
@@ -17163,7 +16979,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
             {scriptLineDialog && <ScriptLineSpeakDialog key={scriptLineDialog.id} request={scriptLineDialog} />}
             {/* Main Workspace Area */}
             <div className="flex-grow overflow-hidden relative">
-                <StyleReferencePicker open={styleRefsOpen} onClose={() => setStyleRefsOpen(false)} storyBible={storyBible} setStoryBible={setStoryBible} libraryAssets={libraryAssets} />
                 {voicePickerTarget && (() => {
                     if (voicePickerTarget === 'project') {
                         return (
@@ -18585,7 +18400,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     </div>
                                     <div className="phase-bar__tools">
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
-                                        {styleRefsButton}
                                         <label className="inline-flex items-center gap-2 rounded-md border border-gray-700 bg-gray-900 px-3 py-1 text-xs font-semibold text-gray-200" title="Before Generate and Generate again on a card: the model, the final text and the images it sends (untick any); Generate All asks once. Outfits, ages, sheets, angles, Creature Workshop and Marketing ask the same way; several images from one click always ask once. The same setting as in Storyboard.">
                                             <input
                                                 type="checkbox"
@@ -19987,7 +19801,6 @@ const ProjectHubWorkspace: React.FC<ProjectHubWorkspaceProps> = ({
                                     </div>
                                     <div className="phase-bar__tools" hidden={storyboardTab === 'scenes'}>
                                         <AspectRatioPicker value={referenceAspectRatio} onChange={setReferenceAspectRatio} />
-                                        {styleRefsButton}
                                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700 mr-2">
                                             {(referenceImageModel === 'gemini-pro' || referenceImageModel === 'nano' || referenceImageModel === 'nano-21' || referenceImageModel === 'nano-3' || referenceImageModel === 'nano-banana-2-fal' || referenceImageModel === 'nano-banana-21-fal' || referenceImageModel === 'wan-2.7-image-pro' || referenceImageModel === 'seedream' || referenceImageModel === 'qwen-image-21-fal' || referenceImageModel === 'machgen-flux2-dev' || referenceImageModel === 'machgen-hidream-o1' || isRunwayImageModel(referenceImageModel)) && (
                                                 <select

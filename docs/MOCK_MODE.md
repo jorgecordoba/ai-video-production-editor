@@ -35,9 +35,9 @@ Write one of these in the prompt:
 ## Limits
 
 - Answered: fal, Runway, Gemini (text, images, speech, Veo, Omni), Replicate, BytePlus, xAI and ElevenLabs. Any other address gets an error that says that nothing was sent.
-- Off in `mock` and `mixed`: local agents, Midjourney, NotebookLM, downloads of local models and AI servers on other computers of your network. ComfyUI and other AI servers on this computer work as always.
+- Off in `mock` and `mixed`: local agents, downloads of local models and AI servers on other computers of your network. ComfyUI and other AI servers on this computer work as always.
 - In `mixed`, files for fal and Gemini go up while any of their routes is open, also those for a model that the app answers. A mock file cannot be sent to a real provider by its address.
-- Replicate models that the app asks for by version (Z-Image, FireRed, Depth Anything, RIFE, Demucs) are only sent with `replicate`, without a model. Work whose model cannot be told counts as paid in the usage record.
+- Replicate models that the app asks for by version (Z-Image, FireRed, RIFE) are only sent with `replicate`, without a model. Work whose model cannot be told counts as paid in the usage record.
 - A video lasts at most 2 minutes.
 - In `mock` cloud copies and web libraries are off too.
 - Programs you start yourself from the app, such as ComfyUI or the installers of its Python tools, use the network on their own.

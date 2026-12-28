@@ -25,10 +25,7 @@ const getWorkspacePriority = (workspace: Workspace): AppHistoryDomain[] => {
     workspace === 'ASSET_LIBRARY' ||
     workspace === 'IMAGE_GEN' ||
     workspace === 'VIDEO_GEN' ||
-    workspace === 'PHOTO' ||
-    workspace === 'SOUND' ||
     workspace === 'VOICE' ||
-    workspace === 'AVATAR' ||
     workspace === 'UPSCALE'
   ) {
     return MEDIA_WORKSPACE_PRIORITY;

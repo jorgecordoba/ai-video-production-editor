@@ -16,6 +16,7 @@ type ProjectRecord = {
   };
   mediaItems?: Array<{ path?: string }>;
   references?: Array<{ imagePath?: string | null; imageVersionPaths?: string[]; multiAnglePaths?: string[]; swimsuitBasePath?: string | null; outfits?: OutfitRecord[] }>;
+  /** Of the removed Avatar page (#107): old projects keep them, and their pictures travel with the project. */
   avatars?: Array<{ imagePath?: string | null }>;
   projectHub?: {
     shotPrompts?: Array<{

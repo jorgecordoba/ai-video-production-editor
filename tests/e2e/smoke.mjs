@@ -60,6 +60,7 @@ const checks = {
     original.collaboration.meetingLinks = [{ id: 'l1', title: 'Weekly', url: 'https://example.com/meet' }];
     original.collaboration.storageLinks = [{ id: 's1', label: 'Rushes', url: 'https://example.com/rushes' }];
     original.moduleExtras.compositions = { version: 1, comps: [{ id: 'c1', name: 'Title', nodes: [{ id: 'n1', type: 'text3d', params: { text: 'Hi' } }] }] };
+    original.moduleExtras.soundMix = { version: 1, tracks: { a1: { gainDb: -6 } }, master: { normalizeOnExport: true } };
     writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
     const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
@@ -88,6 +89,8 @@ const checks = {
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
     assert.deepEqual(lostFields(original, saved), []);
     assert.deepEqual(saved.moduleExtras.compositions, original.moduleExtras.compositions, 'compositions of the page removed in #105');
+    assert.deepEqual(saved.moduleExtras.soundMix, original.moduleExtras.soundMix, 'mix of the Sound page removed in #107');
+    for (const field of ['avatars', 'nodeGraph', 'designCanvas']) assert.deepEqual(saved[field], original[field], `${field} of the pages removed in #107`);
     for (const field of ['setDesign', 'sceneMap', 'previs', 'worldGen']) assert.deepEqual(saved[field], original[field], `${field} of the 3D pages removed in #106`);
     for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
@@ -111,9 +114,10 @@ const checks = {
         await second.page.locator(`.post-pagebar__page:nth-child(${index + 1})[aria-selected="true"]`).waitFor();
         assert.match(await bar.nth(index).getAttribute('title'), new RegExp(`Shift \\+ ${index + 1}\\)$`));
       }
-      await goToWorkspace(second.page, 'nodes');
-      await second.page.locator('.react-flow__node').first().waitFor();
-      await second.page.waitForTimeout(500); // it writes its graph 300 ms later
+      await goToWorkspace(second.page, 'export');
+      const mixNotice = second.page.getByText('This project has a mix from the Sound page');
+      await mixNotice.waitFor();
+      assert.ok(await mixNotice.evaluate((note) => note.scrollWidth <= note.clientWidth && getComputedStyle(note).whiteSpace !== 'nowrap'), 'the notice shows all of its text');
       await save(second.page, folder);
       await save(second.page, folder);
       assert.deepEqual(second.errors, []);
@@ -123,7 +127,6 @@ const checks = {
     assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'saving again writes no media');
     assert.equal(readProject(folder).version, 3);
     assert.equal(keptBackup(), JSON.stringify(original), 'the project from before format 3, after three saves (#96)');
-    assert.deepEqual(readProject(folder).nodeGraph.edges, [], 'no connections the project did not have');
     assert.deepEqual(lostFields(original, readProject(folder)), []);
   },
 

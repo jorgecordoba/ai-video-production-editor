@@ -45,7 +45,7 @@ beforeEach(() => {
 });
 afterEach(() => { globalThis.fetch = realFetch; delete (globalThis as any).window; forgetOutsideFiles(); });
 
-const base = { storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' }, references: [], avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {} };
+const base = { storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' }, references: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {} };
 const state = (project: any) => ({ ...base, ...project }) as any;
 const media = (url: string, id = 'm1') => ({ id, name: `${id}.png`, type: 'image', url, source: 'upload' });
 const addressesIn = (value: unknown) => [...JSON.stringify(value).matchAll(/"((?:file|http):[^"]+)"/g)].map((match) => match[1]);
@@ -58,7 +58,6 @@ const everyField = () => {
     ...base,
     storyBible: { ...base.storyBible, posterUrl: out(), moodboard: [{ id: 'b', url: out() }], categorizedMoodboard: { categories: [], items: [{ id: 'c', categoryId: 'x', kind: 'image', url: out() }] } },
     mediaItems: [{ id: 'm1', name: 'a.png', type: 'image', source: 'upload', path: out() }],
-    avatars: [{ id: 'v', name: 'Ava', imagePath: out() }],
     references: [{
       id: 'r', type: 'character', name: 'Bo', description: '', prompt: '', imagePath: out(), imageVersionPaths: [out(), out()], selectedVersionIndex: 0, multiAnglePaths: [out()], swimsuitBasePath: out(),
       outfits: [{ id: 'o', name: 'Coat', imagePath: out(), clothingReferencePaths: [out()], multiAnglePaths: [out()], garmentPieces: [{ id: 'g', name: 'Hat', imagePath: out(), referencePaths: [out()] }] }],

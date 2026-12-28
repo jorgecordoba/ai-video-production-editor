@@ -114,12 +114,12 @@ Use the rem-based scale tokens in `index.css` (`--fs-2xs` … `--fs-2xl`, ratio 
 
 ### Page anatomy (post pages)
 
-Every post page (Media, Cut, Edit, Fusion, Color, Fairlight, Deliver) follows the same left-to-right reading order, so users only learn it once:
+Every post page (Media, Cut, Edit, Color, Deliver) follows the same left-to-right reading order, so users only learn it once:
 
 1. **Browser / sources on the left** — what you can bring in (media, effects, tools, generators)
 2. **Viewer in the centre, top** — the one fixed point on the page; it always shows the shared program
-3. **Work area under the viewer** — the page's own surface (media pool, node comp, tool forms)
-4. **Inspector / mixer on the right** — properties of what is selected
+3. **Work area under the viewer** — the page's own surface (media pool, tool forms)
+4. **Inspector on the right** — properties of what is selected
 5. **Clip strip + shared timeline at the bottom** — the same timeline, playhead and selection on every page
 
 Selection lives in exactly one place per page (the viewer / the timeline), and every panel reads from it. Never keep a second, private selection.

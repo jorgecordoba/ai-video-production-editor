@@ -16,7 +16,6 @@ import { measureMedia } from '../utils/measureMedia.ts';
 // Models
 const MODELS = {
     FLUX_PRO: "black-forest-labs/flux-1.1-pro", // High quality generation
-    FLUX_SCHNELL: "black-forest-labs/flux-schnell", // Fast generation
     FLUX_2_KLEIN_9B_BASE: "black-forest-labs/flux-2-klein-9b-base", // Flux 2 Klein 9B Base
     FLUX_2_TURBO: "prunaai/flux-2-turbo", // Flux 2 Turbo
     Z_IMAGE_TURBO: "prunaai/z-image-turbo", // Z-Image Turbo
@@ -48,26 +47,16 @@ const MODELS = {
     TOPAZ_UPSCALER: "topazlabs/image-upscale", // Topaz Image Upscale
     TOPAZ_VIDEO_UPSCALER: "topazlabs/video-upscale", // Topaz Video Upscale
     WAN_2_2_I2V_FAST: "wan-video/wan-2.2-i2v-fast", // Wan 2.2 Image-to-Video Fast
-    WAN_2_2_ANIMATE_REPLACE: "wan-video/wan-2.2-animate-replace", // Wan 2.2 Animate Replace
-    OMNI_HUMAN: "bytedance/omni-human", // OmniHuman avatar video
     LTX_2_FAST: "lightricks/ltx-2-fast", // LTX 2 Fast
     LTX_2_3_FAST: "lightricks/ltx-2.3-fast", // LTX 2.3 Fast
     LTX_2_3_PRO: "lightricks/ltx-2.3-pro", // LTX 2.3 Pro
     LTX_AUDIO_TO_VIDEO: "lightricks/audio-to-video", // Lightricks Audio-to-Video
     P_VIDEO: "prunaai/p-video", // P-Video
     GPT_IMAGE_1_5: "openai/gpt-image-1.5", // OpenAI GPT Image 1.5
-    CONTROLNET: "jagilley/controlnet", // ControlNet base
-    CONTROLNET_SCRIBBLE: "jagilley/controlnet-scribble", // ControlNet Scribble
-    CONTROLNET_NORMAL: "jagilley/controlnet-normal", // ControlNet Normal
-    MINIMAX_SPEECH_02_HD: "minimax/speech-02-hd", // Minimax Speech 02 HD
     LYRIA_2: "google/lyria-2", // Google Lyria 2
     RUNWAY_GEN4_TURBO: "runwayml/gen4-image-turbo", // Runway Gen-4 Image Turbo
-    // Not official models of Replicate: they run only with their version. They replace DPT, MiDaS, sczhou/rife and facebookresearch/demucs (#76).
-    DEPTH_ANYTHING: "chenxwh/depth-anything-v2:b239ea33cff32bb7abb5db39ffe9a09c14cbc2894331d1ef66fe096eed88ebd4", // Depth map
+    // Not an official model of Replicate: it runs only with its version. It replaces sczhou/rife (#76).
     RIFE: "pollinations/rife-video-interpolation:e4df805c481234a312c9e28f862ea0fb70bc01c9deb0e1fcd2965a2e5d866d52", // RIFE frame interpolation
-    GFPGAN: "tencentarc/gfpgan", // GFPGAN face restoration
-    REMBG: "cjwbw/rembg", // Background removal
-    DEMUCS: "ryan5453/demucs:ff5ad47d2685b27c0f820ee134c4394140804f08fa755cb20c846459faa4b337", // Demucs stem separation
 };
 
 const getReplicateKeyOptional = () => {
@@ -529,51 +518,6 @@ export const generateTextWithGemini3ProReplicate = async (
     return text;
 };
 
-export const generateSpeechWithMinimax = async (
-    prompt: string,
-    opts?: { voice?: string; speed?: number }
-): Promise<MediaItem> => {
-    const payloads: Array<Record<string, any>> = [];
-    const voice = opts?.voice?.trim();
-    const speed = opts?.speed;
-
-    payloads.push({ text: prompt, voice, speed });
-    payloads.push({ prompt, voice, speed });
-    payloads.push({ input: prompt, voice, speed });
-    payloads.push({ input_text: prompt, voice, speed });
-    payloads.push({ text: prompt });
-    payloads.push({ prompt });
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.MINIMAX_SPEECH_02_HD, payload);
-            const rawUrl = pickBestAudioUrl(output) || pickBestImageUrl(output);
-            const audioUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-            const item: MediaItem = {
-                id: `minimax-voice-${Date.now()}`,
-                name: `minimax_voice_${prompt.slice(0, 15)}.mp3`,
-                type: 'audio',
-                url: audioUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.MINIMAX_SPEECH_02_HD,
-                kind: 'audio',
-                units: 1,
-                unitLabel: 'clip',
-                note: 'Minimax Speech 02 HD',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('Minimax Speech 02 HD failed.');
-};
-
 export const generateMusicWithLyria2 = async (
     prompt: string,
     opts?: { duration?: number }
@@ -659,98 +603,6 @@ export const generateImageWithRunwayGen4Turbo = async (
     throw lastError || new Error('Runway Gen-4 Turbo failed.');
 };
 
-export const generateDepthMap = async (image: { base64: string; mimeType: string }): Promise<MediaItem> => {
-    // Small: the one whose licence allows commercial use.
-    const output = await runReplicate(MODELS.DEPTH_ANYTHING, { image: `data:${image.mimeType};base64,${image.base64}`, model_size: 'Small' });
-    if (!output?.grey_depth) throw new Error('Depth Anything returned no depth map.');
-    const url = await ensureDisplayableImageUrl(output.grey_depth);
-    recordUsage({
-        provider: 'replicate',
-        model: normalizeReplicateModelForUsage(MODELS.DEPTH_ANYTHING),
-        kind: 'image',
-        units: 1,
-        unitLabel: 'image',
-        note: 'Depth map',
-    });
-    return { id: `depth-${Date.now()}`, name: `depth_${Date.now()}.png`, type: 'image', url, source: 'generated' };
-};
-
-export const removeBackgroundWithRembg = async (
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = [
-        { image: dataUri },
-        { input_image: dataUri },
-        { input: dataUri },
-    ];
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.REMBG, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl);
-            const item: MediaItem = {
-                id: `rembg-${Date.now()}`,
-                name: `rembg_${Date.now()}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.REMBG,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'Background removal',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('Background removal failed.');
-};
-
-export const restoreFaceWithGfpgan = async (
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = [
-        { image: dataUri },
-        { input_image: dataUri },
-        { input: dataUri },
-    ];
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.GFPGAN, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl);
-            const item: MediaItem = {
-                id: `gfpgan-${Date.now()}`,
-                name: `gfpgan_${Date.now()}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.GFPGAN,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'GFPGAN face restore',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-    throw lastError || new Error('GFPGAN restore failed.');
-};
-
 /** Twice the frames per second of the clip. */
 export const interpolateVideoWithRife = async (video: { base64: string; mimeType: string }): Promise<MediaItem> => {
     const output = await runReplicate(MODELS.RIFE, { video: `data:${video.mimeType};base64,${video.base64}`, interpolation_factor: 2 });
@@ -764,89 +616,6 @@ export const interpolateVideoWithRife = async (video: { base64: string; mimeType
         note: 'RIFE interpolation',
     });
     return { id: `rife-${Date.now()}`, name: `rife_${Date.now()}.mp4`, type: 'video', url, source: 'generated' };
-};
-
-const DEMUCS_STEMS = ['vocals', 'drums', 'bass', 'other'] as const;
-
-export const separateAudioWithDemucs = async (audio: { base64: string; mimeType: string }): Promise<MediaItem[]> => {
-    const output = await runReplicate(MODELS.DEMUCS, { audio: `data:${audio.mimeType};base64,${audio.base64}` });
-    const stems = DEMUCS_STEMS.filter((stem) => typeof output?.[stem] === 'string');
-    if (!stems.length) throw new Error('Demucs returned no stems.');
-    const urls = await Promise.all(stems.map((stem) => ensureDisplayableFileUrl(output[stem], { forceDownload: true })));
-    recordUsage({
-        provider: 'replicate',
-        model: normalizeReplicateModelForUsage(MODELS.DEMUCS),
-        kind: 'audio',
-        units: 1,
-        unitLabel: 'request',
-        note: 'Demucs stem separation',
-    });
-    return urls.map((url, index) => ({ id: `demucs-${Date.now()}-${index}`, name: `demucs_${stems[index]}.${/\.(mp3|flac)(\?|$)/i.exec(output[stems[index]])?.[1].toLowerCase() ?? 'wav'}`, type: 'audio' as const, url, source: 'generated' as const }));
-};
-
-const runControlNet = async (
-    model: string,
-    prompt: string,
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const payloads = [
-        { prompt, image: dataUri },
-        { prompt, control_image: dataUri },
-        { prompt, input_image: dataUri },
-        { prompt, image: dataUri, control_image: dataUri },
-        { prompt, image: dataUri, structure_image: dataUri },
-    ];
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(model, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl);
-            const item: MediaItem = {
-                id: `controlnet-${Date.now()}`,
-                name: `controlnet_${prompt.slice(0, 15)}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'ControlNet generation',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('ControlNet generation failed.');
-};
-
-export const generateImageWithControlNet = async (
-    prompt: string,
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    return runControlNet(MODELS.CONTROLNET, prompt, image);
-};
-
-export const generateImageWithControlNetScribble = async (
-    prompt: string,
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    return runControlNet(MODELS.CONTROLNET_SCRIBBLE, prompt, image);
-};
-
-export const generateImageWithControlNetNormal = async (
-    prompt: string,
-    image: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    return runControlNet(MODELS.CONTROLNET_NORMAL, prompt, image);
 };
 
 export const generateImageWithFlux = async (
@@ -2112,100 +1881,6 @@ export const generateVideoWithSeedance = async (
     return {
         id: `seedance-${Date.now()}`,
         name: `seedance_${prompt.slice(0, 15)}.mp4`,
-        type: 'video',
-        url: videoUrl,
-        source: 'generated',
-        duration,
-    };
-};
-
-export const generateVideoWithWanAnimateReplace = async (
-    video: { base64: string; mimeType: string },
-    characterImage: { base64: string; mimeType: string },
-    opts?: {
-        resolution?: '480' | '720';
-        fps?: number;
-        refertNum?: 1 | 5;
-        mergeAudio?: boolean;
-        goFast?: boolean;
-        seed?: number;
-    }
-): Promise<MediaItem> => {
-    const videoUri = `data:${video.mimeType};base64,${video.base64}`;
-    const imageUri = `data:${characterImage.mimeType};base64,${characterImage.base64}`;
-    const output = await runReplicate(MODELS.WAN_2_2_ANIMATE_REPLACE, {
-        video: videoUri,
-        character_image: imageUri,
-        resolution: opts?.resolution || '720',
-        frames_per_second: opts?.fps || 24,
-        refert_num: opts?.refertNum || 1,
-        merge_audio: opts?.mergeAudio ?? true,
-        go_fast: opts?.goFast ?? true,
-        seed: opts?.seed,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-
-    let duration: number | undefined;
-    try {
-        duration = await getVideoDuration(videoUrl);
-    } catch (e) {
-        duration = 5;
-    }
-
-    recordUsage({
-        provider: 'replicate',
-        model: MODELS.WAN_2_2_ANIMATE_REPLACE,
-        kind: 'video',
-        units: duration || 5,
-        unitLabel: 'second',
-        note: 'Wan animate replace',
-    });
-
-    return {
-        id: `wan-replace-${Date.now()}`,
-        name: `wan_replace_${Date.now()}.mp4`,
-        type: 'video',
-        url: videoUrl,
-        source: 'generated',
-        duration,
-    };
-};
-
-export const generateVideoWithOmniHuman = async (
-    image: { base64: string; mimeType: string },
-    audio: { base64: string; mimeType: string }
-): Promise<MediaItem> => {
-    const imageUri = `data:${image.mimeType};base64,${image.base64}`;
-    const audioUri = `data:${audio.mimeType};base64,${audio.base64}`;
-    const output = await runReplicate(MODELS.OMNI_HUMAN, {
-        image: imageUri,
-        audio: audioUri,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-
-    let duration: number | undefined;
-    try {
-        duration = await getVideoDuration(videoUrl);
-    } catch (e) {
-        duration = 5;
-    }
-
-    recordUsage({
-        provider: 'replicate',
-        model: MODELS.OMNI_HUMAN,
-        kind: 'video',
-        units: duration || 5,
-        unitLabel: 'second',
-        note: 'OmniHuman video',
-    });
-
-    return {
-        id: `omni-human-${Date.now()}`,
-        name: `omni_human_${Date.now()}.mp4`,
         type: 'video',
         url: videoUrl,
         source: 'generated',

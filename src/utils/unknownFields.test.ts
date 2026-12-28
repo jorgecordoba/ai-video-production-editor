@@ -4,7 +4,6 @@ import { afterEach, beforeEach, test } from 'node:test';
 import { loadProjectFromFolder, saveProjectToFolder } from '../services/projectService.ts';
 import { getAffectedShotNumbers } from '../services/reviewLogic.ts';
 import { prepareOpenedProject, type OpenedProjectDefaults } from './openedProject.ts';
-import { graphToShow, savedGraphEdge, savedGraphNode } from './savedNodeGraph.ts';
 // @ts-expect-error a plain script, shared with the E2E tests
 import { FIXTURES } from '../../tests/fixtures/make-projects.mjs';
 
@@ -160,8 +159,9 @@ test('damaged change requests open as text and stay in the project (#90)', async
 test('Save As reads a file once however its path is written, and a very deep field does not stop it', async () => {
   let deep: Json = { url: 'media/retired/deep.png' };
   for (let level = 0; level < 2000; level += 1) deep = { deep };
-  put('/old', (project) => { project.retiredArea = { deep, pictures: ['media/./retired/a.png', 'media//retired/a.png', 'media/././retired/a.png'] }; });
+  put('/old', (project) => { project.retiredArea = { deep, pictures: ['media/./retired/a.png', 'media//retired/a.png', 'media/././retired/a.png', 'media/\\retired/a.png', 'media/retired/b.json::$DATA'] }; });
   for (const name of ['a', 'deep']) disk.set(`/old/media/retired/${name}.png`, new Uint8Array([1, 2]));
+  for (const name of ['\\retired/a.png', 'retired/b.json::$DATA']) disk.set(`/old/media/${name}`, new Uint8Array([1, 2]));
   await openAndSave('/old', '/copy');
   assert.deepEqual(written.filter((name) => name.includes('retired')).sort(), ['media/retired/a.png', 'media/retired/deep.png']);
 });
@@ -170,6 +170,7 @@ test('Save As also copies the files that only a removed part of the app names', 
   put('/old', (project) => { project.retiredArea = { pictures: ['media/retired/a b.png', '../outside.png', 'media/x.json', 'media/images/still.png'] }; });
   disk.set('/old/media/retired/a b.png', new Uint8Array([1, 2]));
   await openAndSave('/old', '/copy');
+  assert.ok(disk.get('/copy/media/images/avatars/host.png'), 'the picture of an avatar (#107)');
   assert.equal(saved['/copy'].setDesign.assets[0].url, 'media/models/lamp.glb');
   assert.deepEqual(disk.get('/copy/media/models/lamp.glb'), disk.get('/old/media/models/lamp.glb'));
   assert.ok(disk.get('/copy/media/models/blockout.glb'), 'the blockout only a location names (#106)');
@@ -178,22 +179,4 @@ test('Save As also copies the files that only a removed part of the app names', 
   written = [];
   await openAndSave('/copy');
   assert.deepEqual(written, []);
-});
-
-test('Nodes writes back the unknown fields of a graph, without what is only on screen', () => {
-  const node = {
-    id: 'n1', type: 'prompt', position: { x: 0, y: 0 }, futureNode: 1, width: 200, selected: true, dragging: false,
-    data: { label: 'Prompt', text: 'A lamp', onChange: () => {}, params: { seed: 4, previewUrl: 'blob:x', previewType: 'image' } },
-  };
-  assert.deepEqual(JSON.parse(JSON.stringify(savedGraphNode(node))), {
-    futureNode: 1, id: 'n1', type: 'prompt', position: { x: 0, y: 0 }, data: { text: 'A lamp', label: 'Prompt', params: { seed: 4 } },
-  });
-  const edge = { id: 'e1', source: 'n1', target: 'n2', label: 'then', selected: true };
-  assert.deepEqual(JSON.parse(JSON.stringify(savedGraphEdge(edge))), { label: 'then', id: 'e1', source: 'n1', target: 'n2' });
-});
-
-test('a graph without connections does not get those of the example', () => {
-  const example = { nodes: [{ id: 'prompt-1' }], edges: [{ id: 'example' }] };
-  assert.deepEqual(graphToShow({ nodes: [{ id: 'n1' }], edges: [] }, example), { nodes: [{ id: 'n1' }], edges: [] });
-  assert.equal(graphToShow(null, example), example);
 });

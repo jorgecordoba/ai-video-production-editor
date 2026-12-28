@@ -47,9 +47,9 @@ filmmakers and developers find it.
 | --- | --- |
 | **One production loop** | Script → Director pass → Concept & casting → Storyboard → Filming → Review → Edit → Color → Deliver, with a Studio Agent that can run phases for you. |
 | **Best model per shot** | Pick a model, or choose **Auto** and let the studio route people to Nano Banana / GPT Image 2, creatures to Krea 2, environments to Seedream 5 Pro, typography to Ideogram, dialogue to Veo 3.1, performance to Kling v3, action and long takes to Seedance 2.5. |
-| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Color, Fairlight, Deliver), colour wheels baked into 3D LUTs, waveform and histogram scopes, a GPU effects engine (film emulation, optics, AI photorealizer, ACES 1.3) that looks the same in preview and export, a Photoshop-style photo editor with layer masks, speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
-| **Boards and research** | PureRef/Miro-style infinite moodboard with sticky notes and connectors, a knowledge graph over your research sources, an Apple Photos-style library across projects. |
-| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects, colour, photo editor, sound and export, with screenshots of any page so the agent can check its own work. |
+| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Color, Deliver), colour wheels baked into 3D LUTs, waveform and histogram scopes, a GPU effects engine (film emulation, optics, AI photorealizer, ACES 1.3) that looks the same in preview and export, speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
+| **Boards and research** | PureRef/Miro-style infinite moodboard with sticky notes and connectors, an Apple Photos-style library across projects. |
+| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects, colour and export, with screenshots of any page so the agent can check its own work. |
 | **Local and open** | GPL-3.0 core, projects are plain folders, keys stay on your machine. Plugins install straight from GitHub. |
 
 ## Tour
@@ -67,16 +67,13 @@ filmmakers and developers find it.
     <td><img src="docs/assets/screenshots/studio-library.png" alt="Library" /><br /><sub><b>Library.</b> Every generated or imported asset across projects, with quick look, inspector, Unsplash stock and asset packs.</sub></td>
     <td><img src="docs/assets/screenshots/studio-plugins.png" alt="Plugins page" /><br /><sub><b>Plugins.</b> Install packs from any GitHub repo: LUTs become available in Color, DCTL and OpenFX bundles get one-click installers.</sub></td>
   </tr>
-  <tr>
-    <td colspan="2"><img src="docs/assets/screenshots/studio-research-graph.png" alt="Knowledge graph over research sources" /><br /><sub><b>Research graph.</b> Reports, sources and shared topics as a force-directed graph. Add your own links and tags.</sub></td>
-  </tr>
 </table>
 
 ## 30-second tour
 
 ```text
 Script -> Director pass -> Concept & casting -> Storyboard -> AI filming
-       -> Continuity review -> Re-film queue -> Edit / Color / Sound -> Deliver
+       -> Continuity review -> Re-film queue -> Edit / Color -> Deliver
 ```
 
 1. **Choose a format** in the Project hub (feature, short, microdrama 9:16,
@@ -88,7 +85,7 @@ Script -> Director pass -> Concept & casting -> Storyboard -> AI filming
    direction; **Concept** casts characters and environments.
 4. **Storyboard** and **Filming** generate frames and clips, with continuity
    checks and a re-film queue.
-5. **Edit, Color, Fairlight, Deliver** finish the cut, with the Studio Agent
+5. **Edit, Color, Deliver** finish the cut, with the Studio Agent
    able to run the loop for you.
 
 Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
@@ -97,19 +94,6 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 [demo project](examples/demo-project/README.md).
 
 ## What is new (November – December 2026)
-
-**Photo editor**
-- Generative fill is non-destructive: the result lands on its own layer with an
-  editable layer mask (white reveals, black hides) that you can paint and refine
-  afterwards; the fill also survives a tab switch or remount.
-- Reference images for generative fill, 14 masked inpaint models, and
-  selection tools: SAM 3 click and box selection, polygon lasso, magic wand /
-  colour range, grow, shrink, feather and invert.
-- Shot-Matcher grades the active document like a reference frame (curve, colour
-  balance and saturation as separate adjustment layers).
-- Paint tools: brush, eraser, dodge, burn and a clone stamp that samples all
-  layers (aligned mode); open documents stay open across page switches.
-- Photo Copilot with live, hands-free voice conversation.
 
 **Edit, effects and export**
 - GPU effects engine shared by preview and export: Film Emulation, Optics Lab,
@@ -121,10 +105,6 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
   resolution, a dropped-frame meter, song waveforms, 2.39:1 and `P` for
   fullscreen.
 - Export keeps overlay alpha and keys its FX bake cache on content.
-
-**Sound**
-- Dialog Pro: a local film dialogue chain with a loudness target in the export.
-- SAM Audio separation by text prompt, Mirelo sound effects generated from video.
 
 **Generation**
 - Images page as a single-screen flow (model → prompt → references → format →
@@ -187,7 +167,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 | Images | Seedream 5.5 / 5.0 Pro / 4.5, GPT Image 2.6 / 2, Soul 2, Nano Banana 2, Gemini 3 Pro, FLUX.3 / FLUX.3 Klein, Krea 3, Krea 2 Large / Turbo, Ideogram 4, Flux 1.1 Pro / 2, FLUX.2 dev, HiDream O1, Qwen Image 2.1, WAN 2.7, Z-Image, Grok Imagine |
 | Video | Seedance 2.5 / 2.0, Veo 3.1, Kling v3 Pro / O3 / 2.6, MiniMax H3 / H3 Turbo, FLUX.3 Video, Vidu Q3 Turbo, WAN 2.7 / 2.2, LTX 2.3, PixVerse C1, Happy Horse, Creatify Aurora, Grok Imagine |
 | Local (your GPU) | FLUX.3 Klein, Qwen Image 2.1 / Turbo, Z-Image Turbo, FLUX.2 Klein 4B, Wan 2.2 5B, LTX-2.3, LTX-2.5 via ComfyUI; any model in Draw Things; LLMs via Ollama / LM Studio |
-| Audio | ElevenLabs (v4), Sonauto, Sonilo, Gemini TTS, SAM Audio separation, Mirelo video-to-SFX, Dialog Pro and local mastering tools |
+| Audio | ElevenLabs (v4), Gemini TTS, Lyria music |
 | Post | GPU effects (Film Emulation, Optics Lab, AI Photorealizer, ACES 1.3), OpenFX host, Runway Ruby (SDR→HDR), LTX ACES HDR upscale, colour wheels + LUTs, Auto Cut |
 | Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, Brave Search, Unsplash; local: ComfyUI, Draw Things, Ollama, LM Studio |
 
@@ -273,7 +253,7 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 ## Contributing
 
 Good first areas: model adapters when APIs change, UI polish, one documented
-end-to-end workflow, Node Space templates, focused tests around utilities,
+end-to-end workflow, focused tests around utilities,
 translations.
 
 - [Contributor guide](CONTRIBUTING.md) · [Contributor paths](docs/CONTRIBUTOR_PATHS.md) · [Starter tasks](docs/CONTRIBUTOR_STARTER_TASKS.md)

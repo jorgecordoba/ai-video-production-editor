@@ -15,7 +15,6 @@ test('an agent gets the system variables and its own, never another tool\'s secr
   assert.deepEqual(Object.keys(agentEnv('claude-code', source)).sort(), [...system, 'ANTHROPIC_API_KEY', 'CLAUDE_CONFIG_DIR'].sort());
   assert.deepEqual(Object.keys(agentEnv('codex', source)).sort(), [...system, 'OPENAI_API_KEY', 'CODEX_HOME'].sort());
   assert.deepEqual(Object.keys(agentEnv('antigravity', source)).sort(), [...system, 'GEMINI_API_KEY'].sort());
-  assert.deepEqual(Object.keys(agentEnv('notebooklm', { ...source, UV_CACHE_DIR: 'u' })).sort(), [...system, 'UV_CACHE_DIR'].sort());
   assert.deepEqual(Object.keys(agentEnv(null, source)).sort(), [...system].sort());
 });
 

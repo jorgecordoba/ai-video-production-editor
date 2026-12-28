@@ -1,13 +1,13 @@
 import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageResponse, geminiImageUsageUnits } from '../utils/geminiImageResponse';
 import { buildReferenceDetailsPrompt, parseReferenceDetails } from '../utils/referenceDetailsPrompt';
-import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, Chat, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
+import { GoogleGenAI, Modality, Type, GenerateContentResponse, Operation, FunctionDeclaration, GenerateImagesResponse } from "@google/genai";
 import { assertProviderOn } from './modelToggles.ts';
 import { assertNotRemoved } from '../utils/removedModels.ts';
 import { FRAME_PROMPT_REFINE_GUIDE, SHOT_VIDEO_PROMPT_GUIDE, VIDEO_PROMPT_REFINE_GUIDE, buildPromptRefineRequest, buildShotVideoPromptRequest, cleanRefinedPrompt, type PromptRefineRequest, type ShotVideoPromptRequest } from '../utils/shotVideoPrompt';
 import { replicateGoogleImageRefusal, withModelFallback } from './geminiModelFallback';
 import { isLocalLlmReady, withLocalLlm } from './localLlmService';
 import { agentStep, selectedAgentTextProvider, withAgentLlm } from './agentLlmService';
-import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, AudioScoreRequest, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, AudioPsychoacousticsResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
+import { MediaItem, ScriptAnalysisResult, StoryBible, ChatMessage, ShotPrompt, ReviewFeedback, ScriptLength, CinematographyCritique, TimelineClip, ReferenceItem, AudioCue, ScriptQualityReport, ScriptDoctorImprovement, NeurocinematicsAnalysisResult, DirectorShot, DirectorTreatment, SubtitleWordTiming, ShotContinuityReview, ShotVideoReview } from '../types';
 import { getVideoDuration, fileToBase64, decode } from "../utils/helpers";
 import { recordUsage } from '../utils/usageTracker';
 import { listedGeminiImage } from '../utils/usagePrice.ts';
@@ -161,29 +161,6 @@ const GEMINI_3_PRO_IMAGE_MODEL = 'gemini-3-pro-image';
 const GEMINI_TEXT_MODEL_PRO = 'gemini-3.1-pro-preview';
 const GEMINI_TEXT_MODEL_FLASH = 'gemini-3.1-flash-preview';
 
-/**
- * Midjourney refused a prompt. Rewrite the description so it passes content
- * moderation while keeping subject, composition, lighting and style; the
- * parameter tail ("--ar …") is left untouched.
- */
-export const rewritePromptForModeration = async (prompt: string, reason: string): Promise<string> => {
-    const paramsMatch = prompt.match(/\s--[a-z]/i);
-    const body = paramsMatch && paramsMatch.index !== undefined ? prompt.slice(0, paramsMatch.index).trim() : prompt.trim();
-    const params = paramsMatch && paramsMatch.index !== undefined ? prompt.slice(paramsMatch.index).trim() : '';
-    const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Prompt rewrite for moderation', {
-        model: GEMINI_TEXT_MODEL_FLASH,
-        contents: `An image generator refused this prompt for content moderation (${reason.slice(0, 200)}).
-Rewrite it so it passes moderation: no nudity, gore, graphic violence, drugs, hate symbols or sexualised wording; never describe minors as undressed. Keep the subject, composition, camera, lighting, mood and art style. Same length or shorter. Return only the rewritten prompt, no quotes, no explanation.
-
-Prompt:
-${body}`,
-        config: { temperature: 0.4 },
-    })));
-    const rewritten = (response.text || '').trim().replace(/^["'`]+|["'`]+$/g, '');
-    if (!rewritten) return prompt;
-    return params ? `${rewritten} ${params}` : rewritten;
-};
 type StoryboardAspectRatio = '16:9' | '9:16' | '4:3' | '3:4' | '1:1' | '21:9' | '2.39:1' | '235:100' | '239:100';
 
 const isCinemascopeStoryboardRatio = (aspectRatio: StoryboardAspectRatio) =>
@@ -989,216 +966,6 @@ export const prepareVideoFileDataForGemini = async (
     }
 };
 
-export const analyzeFramesWithNeurocinematics = async (
-    frames: Array<{ base64: string; mimeType: string; timestamp: string }>,
-    scriptText?: string,
-    modelId: string = GEMINI_TEXT_MODEL_FLASH
-): Promise<NeurocinematicsAnalysisResult> => {
-    if (frames.length === 0) {
-        throw new Error("No frames provided for analysis.");
-    }
-    const ai = getAiClient();
-
-    const prompt = `
-    You are a Neurocinematics Expert and Cognitive Film Analyst.
-    You will receive a series of still frames sampled from a video with timestamps.
-    Analyze the frames using scientific and logical principles of filmmaking,
-    with special attention to AI filmmaking workflows. If motion or sound cues are ambiguous,
-    infer cautiously and state assumptions. Emphasize that this is frame-based analysis.
-
-    **Principles to Apply (explicitly reference these in feedback):**
-    1. **Mirror Neurons (Neurocinematics):** Embodiment, proximity, and empathy cues.
-    2. **Event Segmentation Theory:** Cuts and perceptual boundaries.
-    3. **Kuleshov Effect (Context Logic):** Meaning from juxtaposition.
-    4. **Cognitive Psychology:** Schemas, prediction error, cognitive load, visual hierarchy, gaze control.
-    5. **Deliberate Practice (Learning Science):** Fast feedback loops and targeted iteration with AI.
-    6. **Psychoacoustics:** Emotional impact of sound (note limitations for still frames).
-
-    ${scriptText ? `**Script Context:**\n${scriptText.substring(0, 2000)}\n` : ''}
-
-    Return a JSON object with this structure:
-    {
-        "analysisProcess": "Multi-paragraph explanation with headings (e.g., Visual Sampling, Audio & Transcript, Temporal Understanding, Cinematic Knowledge Base, Summary). Reference specific cues from the video; note limitations where applicable.",
-        "overallFeedback": {
-            "neurocinematics": "...",
-            "kuleshovEffect": "...",
-            "cognitivePsychology": "...",
-            "soundDesign": "...",
-            "deliberatePractice": "..."
-        },
-        "scenes": [
-            {
-                "id": "1",
-                "timestamp": "MM:SS",
-                "description": "Brief scene description",
-                "visualFeedback": "Critique on lighting, composition, gaze control",
-                "soundFeedback": "Critique on audio cues and emotion (note assumptions)",
-                "scientificPrinciple": "Primary principle focus for this scene",
-                "mirrorNeurons": "Embodiment/empathetic cues assessment",
-                "eventSegmentation": "Cut timing vs perceptual boundaries",
-                "kuleshovEffect": "Meaning from juxtaposition/context",
-                "cognitivePsychology": "Schemas, prediction error, cognitive load, gaze",
-                "psychoacoustics": "Emotional impact of sound",
-                "deliberatePractice": "Fast iteration/feedback loop suggestion",
-                "improvementSuggestion": "Actionable advice to fix/enhance"
-            }
-        ]
-    }
-    `;
-
-    const parts: any[] = [{ text: prompt }];
-    frames.forEach((frame, index) => {
-        parts.push({ text: `Frame ${index + 1} @ ${frame.timestamp}` });
-        parts.push({ inlineData: { data: frame.base64, mimeType: frame.mimeType } });
-    });
-
-    const result: GenerateContentResponse = await withTimeout(withRetry(() => ai.models.generateContent({
-        model: modelId,
-        contents: {
-            parts: parts
-        },
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                    analysisProcess: { type: Type.STRING },
-                    overallFeedback: {
-                        type: Type.OBJECT,
-                        properties: {
-                            neurocinematics: { type: Type.STRING },
-                            kuleshovEffect: { type: Type.STRING },
-                            cognitivePsychology: { type: Type.STRING },
-                            soundDesign: { type: Type.STRING },
-                            deliberatePractice: { type: Type.STRING }
-                        },
-                        required: ["neurocinematics", "kuleshovEffect", "cognitivePsychology", "soundDesign", "deliberatePractice"]
-                    },
-                    scenes: {
-                        type: Type.ARRAY,
-                        items: {
-                            type: Type.OBJECT,
-                            properties: {
-                                id: { type: Type.STRING },
-                                timestamp: { type: Type.STRING },
-                                description: { type: Type.STRING },
-                                visualFeedback: { type: Type.STRING },
-                                soundFeedback: { type: Type.STRING },
-                                scientificPrinciple: { type: Type.STRING },
-                                mirrorNeurons: { type: Type.STRING },
-                                eventSegmentation: { type: Type.STRING },
-                                kuleshovEffect: { type: Type.STRING },
-                                cognitivePsychology: { type: Type.STRING },
-                                psychoacoustics: { type: Type.STRING },
-                                deliberatePractice: { type: Type.STRING },
-                                improvementSuggestion: { type: Type.STRING }
-                            },
-                            required: [
-                                "id",
-                                "timestamp",
-                                "description",
-                                "visualFeedback",
-                                "soundFeedback",
-                                "scientificPrinciple",
-                                "mirrorNeurons",
-                                "eventSegmentation",
-                                "kuleshovEffect",
-                                "cognitivePsychology",
-                                "psychoacoustics",
-                                "deliberatePractice",
-                                "improvementSuggestion"
-                            ]
-                        }
-                    }
-                },
-                required: ["analysisProcess", "overallFeedback", "scenes"]
-            }
-        }
-    })), VIDEO_ANALYSIS_TIMEOUT_MS, 'Frame analysis');
-
-    try {
-        return JSON.parse(result.text.trim());
-    } catch (e) {
-        throw new Error("Failed to parse neurocinematics analysis.");
-    }
-};
-
-export const analyzeAudioPsychoacoustics = async (
-    audio: { base64: string; mimeType: string },
-    scriptText?: string,
-    modelId: string = GEMINI_TEXT_MODEL_FLASH
-): Promise<AudioPsychoacousticsResult> => {
-    const ai = getAiClient();
-    const prompt = `
-    You are a sound designer and psychoacoustics analyst.
-    Analyze the provided audio for emotional impact, clarity, pacing, mix balance, and cognitive load.
-    Segment the audio into meaningful time ranges where the emotional or sonic profile changes.
-    Provide actionable, production-ready improvement suggestions.
-
-    ${scriptText ? `**Script Context:**\n${scriptText.substring(0, 2000)}\n` : ''}
-
-    Return a JSON object with this structure:
-    {
-        "overall": "...",
-        "psychoacoustics": "...",
-        "mixNotes": "...",
-        "emotionalArc": "...",
-        "issues": ["..."],
-        "suggestions": ["..."],
-        "segments": [
-            {
-                "timestamp": "MM:SS - MM:SS",
-                "observation": "...",
-                "improvementSuggestion": "..."
-            }
-        ]
-    }
-    `;
-
-    const result: GenerateContentResponse = await withTimeout(withRetry(() => ai.models.generateContent({
-        model: modelId,
-        contents: {
-            parts: [
-                { text: prompt },
-                { inlineData: { data: audio.base64, mimeType: audio.mimeType } }
-            ]
-        },
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                    overall: { type: Type.STRING },
-                    psychoacoustics: { type: Type.STRING },
-                    mixNotes: { type: Type.STRING },
-                    emotionalArc: { type: Type.STRING },
-                    issues: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    suggestions: { type: Type.ARRAY, items: { type: Type.STRING } },
-                    segments: {
-                        type: Type.ARRAY,
-                        items: {
-                            type: Type.OBJECT,
-                            properties: {
-                                timestamp: { type: Type.STRING },
-                                observation: { type: Type.STRING },
-                                improvementSuggestion: { type: Type.STRING }
-                            },
-                            required: ["timestamp", "observation", "improvementSuggestion"]
-                        }
-                    }
-                },
-                required: ["overall", "psychoacoustics", "mixNotes", "emotionalArc", "issues", "suggestions", "segments"]
-            }
-        }
-    })), VIDEO_ANALYSIS_TIMEOUT_MS, 'Audio analysis');
-
-    try {
-        return JSON.parse(result.text.trim());
-    } catch (e) {
-        throw new Error("Failed to parse audio psychoacoustics analysis.");
-    }
-};
-
 export const analyzeVideoWithNeurocinematics = async (
     video: File | string,
     scriptText?: string,
@@ -1626,29 +1393,6 @@ export const transcribeAudioWithWordTimings = async (
         transcript: (parsed.transcript || words.map((entry) => entry.text).join(' ')).trim(),
         words,
     };
-};
-
-/**
- * One step of a tool-using agent: returns the model turn as-is (keep it in the history,
- * Gemini 3 needs its thought signatures back), its function calls and any text.
- */
-export const runGeminiAgentStep = async (
-    contents: any[],
-    tools: FunctionDeclaration[],
-    systemInstruction: string,
-    opts?: { model?: 'flash' | 'pro' },
-): Promise<{ content: any; functionCalls: Array<{ id?: string; name?: string; args?: Record<string, unknown> }>; text: string }> => {
-    const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Agent step', {
-        model: opts?.model === 'pro' ? GEMINI_TEXT_MODEL_PRO : GEMINI_TEXT_MODEL_FLASH,
-        contents,
-        config: { systemInstruction, tools: [{ functionDeclarations: tools }] },
-    })));
-    const content = response.candidates?.[0]?.content || { role: 'model', parts: [] };
-    const functionCalls = (response.functionCalls || []) as Array<{ id?: string; name?: string; args?: Record<string, unknown> }>;
-    let text = '';
-    try { text = response.text || ''; } catch { text = ''; }
-    return { content, functionCalls, text };
 };
 
 export const runChat = async (
@@ -2198,10 +1942,6 @@ ${excerpt}
     }
 
     throw lastError || new Error('Scene wall chunk analysis failed.');
-};
-
-export const generateScript = async (prompt: string, length: ScriptLength): Promise<string> => {
-    return generateScriptWithMode(prompt, length, 'slow');
 };
 
 export const generateScriptWithMode = async (
@@ -4014,84 +3754,6 @@ export const directScriptLine = async (request: ScriptLineDirectionRequest): Pro
     return (response.text || '').trim();
 };
 
-export const getAudioSuggestions = async (timelineClips: any[], mediaItems: MediaItem[]): Promise<string> => {
-    const sceneDescriptions = timelineClips
-        .filter(c => c.track === 'video')
-        .map((clip: any, index: number) => {
-            const media = mediaItems.find(m => m.id === clip.mediaId);
-            return `Scene ${index + 1} (Duration: ${clip.duration.toFixed(1)}s): A shot of ${media?.name.replace(/_/g, ' ')}`;
-        }).join('\n');
-
-    const content = `You are a post-production sound designer. Recommend music styles and SFX. Scene List: ${sceneDescriptions}`;
-
-    if (shouldUseReplicateForGoogleModels()) {
-        return generateTextWithGemini3ProReplicate(content);
-    }
-
-    const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Audio suggestions', {
-        model: GEMINI_TEXT_MODEL_FLASH,
-        contents: content,
-    })));
-    return response.text;
-};
-
-export const generateSmartScore = async (timelineClips: TimelineClip[], mediaItems: MediaItem[]): Promise<AudioScoreRequest[]> => {
-    // 1. Analyze the timeline to understand the narrative arc
-    const timelineDescription = timelineClips
-        .sort((a, b) => a.start - b.start)
-        .map((clip, i) => {
-            const media = mediaItems.find(m => m.id === clip.mediaId);
-            return `Shot ${i + 1} (${clip.start.toFixed(1)}s - ${clip.end.toFixed(1)}s): ${media?.name || 'Unknown'}`;
-        }).join('\n');
-
-    const content = `Analyze this video editing timeline and suggest a list of audio assets (Music or SFX) needed to create a cohesive soundscape.
-
-        Timeline:
-        ${timelineDescription}
-
-        Return a JSON array of audio requests. For music, suggest a mood. For SFX, be specific.`;
-
-    if (shouldUseReplicateForGoogleModels()) {
-        try {
-            const text = await generateTextWithGemini3ProReplicate(content, {
-                systemPrompt: 'Return only valid JSON. No markdown, no commentary.',
-            });
-            return parseJsonFromText<AudioScoreRequest[]>(text, 'SmartScore');
-        } catch {
-            return [];
-        }
-    }
-
-    const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Smart score', {
-        model: GEMINI_TEXT_MODEL_FLASH,
-        contents: content,
-        config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-                type: Type.ARRAY,
-                items: {
-                    type: Type.OBJECT,
-                    properties: {
-                        sceneDescription: { type: Type.STRING },
-                        mood: { type: Type.STRING },
-                        duration: { type: Type.NUMBER },
-                        type: { type: Type.STRING, enum: ['music', 'sfx', 'ambience'] }
-                    },
-                    required: ['sceneDescription', 'mood', 'duration', 'type']
-                }
-            }
-        }
-    })));
-
-    try {
-        return JSON.parse(response.text.trim());
-    } catch (e) {
-        return [];
-    }
-};
-
 export const generateMusicPromptForTimeline = async (
     timelineClips: TimelineClip[],
     mediaItems: MediaItem[]
@@ -4162,21 +3824,6 @@ Return JSON with:
         return JSON.parse(response.text.trim());
     } catch (e) {
         throw new Error("Failed to parse music prompt.");
-    }
-};
-
-export const generateSoundEffect = async (description: string, duration: number): Promise<MediaItem> => {
-    // Note: Gemini 2.5 Flash Native Audio is primarily for speech, but we can try to use it for simple SFX or fallback to TTS with specific instructions.
-
-    const prompt = `(Sound Effect Simulation): ${description}`;
-
-    try {
-        const item = await generateSpeechWithTTS(prompt);
-        item.name = `SFX: ${description}`;
-        item.duration = duration; // Override duration
-        return item;
-    } catch (e) {
-        throw new Error("Could not generate SFX");
     }
 };
 
@@ -4422,61 +4069,6 @@ export const matchReferenceGrade = async (
     } catch (e) {
         throw new Error('Could not understand the AI response for reference matching.');
     }
-};
-
-export const analyzeTargetAudience = async (
-    scriptText: string,
-    targetAudience: string,
-    modelId: string = GEMINI_TEXT_MODEL_FLASH
-): Promise<string> => {
-    const prompt = `
-    You are a Marketing Strategist and Content Analyst.
-    Analyze the provided video script for its suitability for the specified target audience.
-
-    **Target Audience:** ${targetAudience}
-
-    **Script:**
-    ${scriptText.substring(0, 5000)}
-
-    Provide a detailed analysis in Markdown format covering:
-    1. **Fit Score:** A score from 1-10 indicating how well the content matches the audience.
-    2. **Tone & Language:** Is the vocabulary and tone appropriate?
-    3. **Thematic Relevance:** Do the topics resonate with this demographic?
-    4. **Engagement Potential:** Will this hold their attention?
-    5. **Critical Improvements:** 3-5 specific changes to make it appeal more to this audience.
-
-    Keep the output structured and concise.
-    `;
-
-    if (shouldUseReplicateForGoogleModels()) {
-        return generateTextWithGemini3ProReplicate(prompt);
-    }
-
-    const ai = getAiClient();
-    const result: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Audience analysis', {
-        model: modelId,
-        contents: {
-            parts: [{ text: prompt }]
-        }
-    })));
-
-    const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
-    return text || "Analysis failed.";
-};
-
-export const generateTextWithGemini3Pro = async (prompt: string): Promise<string> => {
-    if (shouldUseReplicateForGoogleModels()) {
-        return generateTextWithGemini3ProReplicate(prompt);
-    }
-    const ai = getAiClient();
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent(agentStep('Text', {
-        model: GEMINI_TEXT_MODEL_PRO,
-        contents: {
-            parts: [{ text: prompt }],
-        },
-    })));
-
-    return response.text.trim();
 };
 
 const DIRECTOR_FAST_MODEL_CANDIDATES = [

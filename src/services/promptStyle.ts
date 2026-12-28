@@ -1,8 +1,7 @@
 /**
  * Model-specific prompt shaping.
  *
- * Every image and video model reads prompts differently: Midjourney wants a parameter
- * strip (--ar, --stylize, --no …) after terse scene phrases; Gemini/Nano Banana and
+ * Every image and video model reads prompts differently: Gemini/Nano Banana and
  * Imagen want narrative prose with no parameters at all (aspect ratio is an API field);
  * Flux ignores negatives; Seedream reads each clause as a directive; Ideogram wants the
  * in-image text first and quoted; Veo wants cinematography first and `Name says: "…"`;
@@ -21,7 +20,6 @@
 export type PromptKind = 'image' | 'video';
 
 export type PromptFamily =
-  | 'midjourney'
   | 'gemini-image'
   | 'imagen'
   | 'flux'
@@ -73,7 +71,6 @@ export const resolvePromptFamily = (modelId: string | null | undefined, kind: Pr
     if (id.includes('hailuo') || id.includes('minimax')) return 'hailuo';
     return 'generic-video';
   }
-  if (id === 'midjourney') return 'midjourney';
   if (id === 'nano' || id === 'nano-banana-2-fal' || id.startsWith('gemini') || id.includes('nano-banana')) return 'gemini-image';
   if (id === 'imagen') return 'imagen';
   if (id.startsWith('flux') || id.startsWith('machgen-flux')) return 'flux';
@@ -187,11 +184,11 @@ const negativeTerms = (chunks: string[]): string[] => {
 
 type Recipe = {
   order: PromptSlot[];
-  /** How the pieces are glued: prose sentences, comma phrases, or one line each. */
-  join: 'sentences' | 'phrases' | 'lines';
+  /** How the pieces are glued: prose sentences, or one line each. */
+  join: 'sentences' | 'lines';
   /** Aspect text is dropped when the API sets the ratio; cinemascope framing hints stay because the app crops afterwards. */
   keepAspectText: 'never' | 'cinemascope' | 'always';
-  negatives: 'param' | 'avoid-sentence' | 'drop';
+  negatives: 'avoid-sentence' | 'drop';
   leadIn?: (b: Bucketed, ctx: AdaptContext) => string | null;
   finish?: (body: string, b: Bucketed, ctx: AdaptContext) => string;
 };
@@ -199,13 +196,6 @@ type Recipe = {
 const IMAGE_DEFAULT_ORDER: PromptSlot[] = ['subject', 'camera', 'lighting', 'style', 'text', 'reference', 'continuity', 'aspect'];
 
 const RECIPES: Record<PromptFamily, Recipe> = {
-  // Terse scene phrases, then the parameter strip. --ar / --v / --style come from the agent; we add --no.
-  midjourney: {
-    order: ['subject', 'lighting', 'camera', 'style', 'text', 'continuity'],
-    join: 'phrases',
-    keepAspectText: 'never',
-    negatives: 'param',
-  },
   // Gemini reads prose; keywords and parameters hurt. Aspect ratio is an API field.
   'gemini-image': { order: ['subject', 'lighting', 'camera', 'style', 'text', 'reference', 'continuity', 'aspect'], join: 'sentences', keepAspectText: 'cinemascope', negatives: 'avoid-sentence' },
   imagen: {
@@ -304,9 +294,7 @@ export const adaptPromptForModel = (modelId: string | null | undefined, prompt: 
   for (const slot of orderedSlots) pieces.push(...b[slot]);
 
   let body: string;
-  if (recipe.join === 'phrases') {
-    body = pieces.map((p) => stripTerminal(p).replace(/^(?:a|an|the)\s+/i, (m) => m)).filter(Boolean).join(', ');
-  } else if (recipe.join === 'lines') {
+  if (recipe.join === 'lines') {
     body = pieces.map(sentence).filter(Boolean).join('\n');
   } else {
     body = joinSentences(pieces);
@@ -317,8 +305,7 @@ export const adaptPromptForModel = (modelId: string | null | undefined, prompt: 
   if (recipe.finish) body = recipe.finish(body, b, ctx);
 
   if (negatives.length) {
-    if (recipe.negatives === 'param') body = `${body} --no ${negatives.join(', ')}`;
-    else if (recipe.negatives === 'avoid-sentence') body = `${body}${recipe.join === 'lines' ? '\n' : ' '}Avoid: ${negatives.join(', ')}.`;
+    if (recipe.negatives === 'avoid-sentence') body = `${body}${recipe.join === 'lines' ? '\n' : ' '}Avoid: ${negatives.join(', ')}.`;
   }
   return body.replace(/[ \t]+/g, ' ').replace(/ \n/g, '\n').trim();
 };
@@ -327,8 +314,6 @@ export const adaptPromptForModel = (modelId: string | null | undefined, prompt: 
 export const promptStyleGuide = (modelId: string | null | undefined, kind: PromptKind): string => {
   const family = resolvePromptFamily(modelId, kind);
   switch (family) {
-    case 'midjourney':
-      return 'Target model: Midjourney. Write terse scene phrases separated by commas in this order: subject and action, environment, lighting, medium/style. No full sentences, no "a photo of", no parameters (--ar, --v, --style are added automatically), no aspect-ratio wording, no negatives in the text.';
     case 'gemini-image':
       return 'Target model: Gemini image (Nano Banana). Write one flowing narrative paragraph in full sentences, as if describing a finished photograph to a person. Lead with the main subject, then setting, then light and style. No keyword lists, no commas-as-glue, no parameters and no aspect-ratio wording — the ratio is set separately.';
     case 'imagen':

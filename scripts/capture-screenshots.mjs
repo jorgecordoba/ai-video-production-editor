@@ -112,8 +112,6 @@ const moodInput = page.locator('input[type="file"][multiple]').first();
 if (await moodInput.count()) {
   const samples = [
     'public/assets/features/concept_casting.png',
-    'public/assets/features/avatar_studio_v2.png',
-    'public/assets/features/sound_design_v2.png',
     'public/assets/visuals/hero_visual_v2.png',
   ].filter((file) => existsSync(resolve(process.cwd(), file)));
   await moodInput.setInputFiles(samples.map((file) => resolve(process.cwd(), file)));
@@ -136,7 +134,7 @@ await go('video_gen');
 await shoot('studio-video-gen');
 }
 
-// 6. Library, plugins, research graph
+// 6. Library, plugins
 if (wants('spaces')) {
 await go('asset_library');
 await sleep(600);
@@ -146,35 +144,6 @@ await sleep(1200);
 await shoot('studio-library');
 await go('plugins');
 await shoot('studio-plugins');
-await go('notebooklm');
-const graphTab = page.locator('button', { hasText: 'Knowledge Graph' }).first();
-if (await graphTab.count()) {
-  await graphTab.click();
-  await sleep(800);
-  const sources = [
-    ['https://www.arri.com/en/camera-systems/cameras/alexa-35', 'ARRI Alexa 35 colour science', 'camera, alexa, skin tones'],
-    ['https://fal.ai/models/bytedance/seedance-2.5/image-to-video', 'Seedance 2.5 image-to-video', 'video model, seedance, motion'],
-    ['https://fal.ai/models/bytedance/seedream/v5/pro/text-to-image', 'Seedream 5.0 Pro', 'image model, seedream, realism'],
-    ['https://www.pureref.com/', 'PureRef reference boards', 'moodboard, references'],
-    ['https://www.blackmagicdesign.com/products/davinciresolve', 'DaVinci Resolve colour page', 'color, grading, resolve'],
-    ['https://www.scenedetect.com/', 'PySceneDetect adaptive detector', 'auto cut, scene detection, motion'],
-    ['https://auto-editor.com/', 'auto-editor silence removal', 'auto cut, silence, dialogue'],
-    ['https://developers.google.com/veo', 'Veo 3.1 dialogue and audio', 'video model, dialogue, audio'],
-    ['https://klingai.com/', 'Kling v3 human performance', 'video model, performance, motion'],
-  ];
-  for (const [url, title, tags] of sources) {
-    await page.locator('.kgraph__section input').nth(0).fill(url);
-    await page.locator('.kgraph__section input').nth(1).fill(title);
-    await page.locator('.kgraph__section input').nth(2).fill(tags);
-    await page.locator('button', { hasText: 'Add to graph' }).first().click();
-    await sleep(150);
-  }
-  await sleep(3500);
-  const node = page.locator('[data-node]').first();
-  if (await node.count()) await node.dispatchEvent('pointerdown').catch(() => undefined);
-  await sleep(500);
-}
-await shoot('studio-research-graph');
 }
 
 // 7. Color page (only meaningful with clips on the timeline)

@@ -151,15 +151,6 @@ export const storyboardSentInputs = <T>(
       return { sent: first(max), suffix: n ? 'gpt' : 'none', limitNote: notes.join(' ') || undefined };
     }
     case 'nano-banana-21-fal': return { sent: first(14), suffix: 'none', limitNote: n > 14 ? 'This model takes up to 14 images: the first 14 are sent.' : undefined };
-    case 'midjourney': {
-      // One composition image (the pose map when there is one), then the references; 6 attachments at most.
-      const sent = [...inputs.slice(0, Math.min(compositionCount, 1)), ...inputs.slice(compositionCount)].slice(0, 6);
-      const notes = [
-        compositionCount > 1 ? 'Midjourney gets one composition image: the pose map is sent, not the sketch.' : '',
-        n - Math.max(0, compositionCount - 1) > 6 ? 'Midjourney takes up to 6 images: the first 6 are sent.' : '',
-      ].filter(Boolean);
-      return { sent, suffix: 'none', limitNote: notes.join(' ') || undefined };
-    }
     case 'gpt-image-2-fal':
     case 'machgen-flux2-dev':
       return { sent: first(4), suffix: 'gpt', limitNote: n > 4 ? 'This model takes up to 4 images: the first 4 are sent.' : undefined };

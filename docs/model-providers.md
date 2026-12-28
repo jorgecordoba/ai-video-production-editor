@@ -5,11 +5,10 @@
 | Provider | Auth | Used for |
 |---|---|---|
 | Google (Gemini / Veo) | API key | Script, prompts, Nano Banana, Gemini Omni video |
-| Replicate | API key | Flux, Z-Image, Qwen, upscaling, Lyria, Demucs, P-Video |
+| Replicate | API key | Flux, Z-Image, Qwen, upscaling, Lyria, P-Video |
 | fal.ai | API key | Most video models (Kling, Seedance, Wan, LTX, MiniMax, PixVerse, Grok, FLUX.3), GPT Image, Seedream, Krea 2 / 3, Ideogram, FLUX.3 |
 | MachGen | `MGA_<key_id>:<secret>` | MiniMax H3 Turbo and H3, LTX-2.3 Pro, Vidu Q3 Turbo, Wan 2.2 A14B (video); FLUX.2 dev, HiDream O1 (images) |
 | Higgsfield | `KEY_ID:KEY_SECRET` | Soul / Soul Cinema / DoP, and a **second host** for the shared vendor models |
-| Midjourney | your account via Jeff (browser agent) | Concept and storyboard images |
 | Claude Code / Codex | their own CLI login | Assistant agents |
 | Ollama / LM Studio | none (local) | Every text feature, when chosen in Local AI ([docs](local-ai.md)) |
 | ComfyUI (local) | none, Hugging Face token for gated downloads | Open-weights image and video models from the Local AI catalog |

@@ -37,11 +37,9 @@ test('a model without a known price returns null, never another model\'s rate', 
   assert.equal(price('z-turbo', { lora: true }), null); // a LoRA runs on another model
 });
 
-test('local models are free and Midjourney uses the plan', () => {
+test('local models are free', () => {
   assert.equal(price('draw-things')?.label, 'free (runs on your computer)');
   assert.equal(price('flux-3-klein-local')?.usd, 0);
-  assert.equal(price('midjourney')?.label, 'uses your Midjourney plan');
-  assert.equal(imagePriceTitle(price('midjourney')), undefined);
 });
 
 test('approximate prices say so and do not look exact', () => {

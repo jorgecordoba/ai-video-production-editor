@@ -3,6 +3,8 @@ const RETIRED_KEYS: Record<string, string> = {
   worldlabs_api_key: 'World Labs',
   sketchfab_token: 'Sketchfab',
   smithsonian_api_key: 'Smithsonian',
+  sonauto_api_key: 'Sonauto',
+  sonilo_api_key: 'Sonilo',
   docs_support_gemini_api_key: 'Help page (Gemini)',
 };
 

@@ -57,8 +57,6 @@ export type AudioSettings = {
     sampleRate: number;
     channels: 1 | 2;
     bitrateKbps: number;
-    /** Use the Sound workspace mixdown (electron/sound/mixdown.js) when it is installed. */
-    fromMixer: boolean;
 };
 
 export type TextBurnIn = { enabled: boolean; position: OverlayPosition; sizePercent: number; opacity: number };
@@ -115,7 +113,7 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
         colorProfile: 'rec709',
         gpuAcceleration: 'auto',
     },
-    audio: { enabled: true, codec: 'aac', sampleRate: 48000, channels: 2, bitrateKbps: 320, fromMixer: false },
+    audio: { enabled: true, codec: 'aac', sampleRate: 48000, channels: 2, bitrateKbps: 320 },
     effects: {
         imageOverlay: { enabled: false, path: '', position: 'top-right', scalePercent: 12, opacity: 1 },
         timecode: { enabled: false, position: 'bottom-center', sizePercent: 4, opacity: 0.6 },
@@ -128,7 +126,7 @@ export const DEFAULT_DELIVERY_SETTINGS: DeliverySettings = {
     interchange: { formats: ['fcpxml', 'otio'], vfxHandleFrames: 8, ocioConfigId: 'aces-2.0-studio', ocioConfigPath: '', hostProjectFolder: '', hostProjectOf: '' },
     still: { format: 'png' },
     sequence: { format: 'png' },
-    audioOnly: { codec: 'pcm_s24le', sampleRate: 48000, channels: 2, bitrateKbps: 320, fromMixer: false },
+    audioOnly: { codec: 'pcm_s24le', sampleRate: 48000, channels: 2, bitrateKbps: 320 },
     range: { mode: 'full', inPoint: null, outPoint: null },
 };
 
@@ -459,6 +457,6 @@ export const EFFECT_CAPABILITIES: EffectCapability[] = [
     { id: 'name', label: 'Name overlay', supported: true },
     { id: 'outputLut', label: 'Output LUT (.cube)', supported: true },
     { id: 'hdr', label: 'HDR to SDR conversion', supported: false, reason: 'No tone mapping in the render path – set colour tags under “Video”.' },
-    { id: 'loudness', label: 'Loudness normalisation', supported: false, reason: 'Comes with the sound mixdown (project.soundMix).' },
+    { id: 'loudness', label: 'Loudness normalisation', supported: false, reason: 'Not in this version.' },
     { id: 'captions', label: 'Burn in captions', supported: false, reason: 'Text clips are not rendered in the HQ export yet.' },
 ];

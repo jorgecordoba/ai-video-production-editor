@@ -30,8 +30,6 @@ const getBrowserBraveApiKey = () => {
 export const getBraveSearchApiKey = () =>
   env.brave.apiKey || getBrowserBraveApiKey();
 
-export const isBraveSearchConfigured = () => Boolean(getBraveSearchApiKey());
-
 const getEndpoint = (kind: BraveSearchKind) => {
   if (kind === 'news') return `${BRAVE_SEARCH_BASE_URL}/news/search`;
   if (kind === 'image') return `${BRAVE_SEARCH_BASE_URL}/images/search`;

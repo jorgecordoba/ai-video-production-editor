@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { assertNotRemoved, offeredNames, removedModel, removedInPipeline, removedReason, stillOffered } from './removedModels.ts';
+import { assertNotRemoved, removedModel, removedReason, stillOffered } from './removedModels.ts';
 import { groupModels } from './modelHosts.ts';
 import { resolveImageModelHost, type ImageHostEnv } from './imageModelHosts.ts';
 import { AI_EFFECT_TOOLS } from '../mcp/modules/editPanelsTools.ts';
 
 const env: ImageHostEnv = {
   hasKey: () => true, googleProvider: 'gemini', catalogHost: () => 'fal', byteDanceOnBytePlus: () => false,
-  magi2Preference: 'auto', isRunwayModel: () => false, isCatalogModel: () => false, midjourneyAvailable: true,
+  magi2Preference: 'auto', isRunwayModel: () => false, isCatalogModel: () => false,
 };
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 
@@ -26,8 +26,6 @@ test('a removed model leaves the pickers; a project that chose it sees why it ca
   assert.equal(other.selectedUnavailable, null);
   assert.equal(other.hidden.length, 0, 'adding a key would not bring it back, so it is not counted as hidden');
 
-  assert.deepEqual(offeredNames(['Imagen', 'Flux'], 'Flux'), ['Flux']);
-  assert.deepEqual(offeredNames(['Imagen', 'Flux'], 'Imagen'), ['Imagen', 'Flux'], 'a saved graph keeps its choice');
 });
 
 test('the services refuse a removed model and let the others through (#76)', () => {
@@ -43,23 +41,9 @@ test('nothing chooses a removed model on its own (#76)', () => {
     const id = (args.settings as { modelId?: string } | undefined)?.modelId;
     assert.equal(removedModel(id), undefined, id);
   }
-  // Defaults of the node graph and of the AI Design canvas, and the smart router of Image Gen.
-  assert.doesNotMatch(source('../workspaces/NodeWorkspace.tsx'), /selected: 'Imagen'/);
+  // The smart router of Image Gen.
   assert.doesNotMatch(source('../App.tsx'), /generateImageWithImagen/);
   assert.doesNotMatch(source('./modelAutoSelect.ts'), /'(imagen|qwen-multiangle-fal|gpt-image-1[.-]5)'/);
-});
-
-test('a pipeline with a removed model is refused before the steps in front of it are paid (#76 review)', () => {
-  const nodes = [
-    { id: 'flux', data: { selected: 'Flux' } },
-    { id: 'face', data: { params: { model: 'restoreformer' } } },
-    { id: 'depth', data: { params: { model: 'dpt' } } },
-    { id: 'alone', data: { selected: 'Flux' } },
-  ];
-  const edges = [{ source: 'flux', target: 'face' }, { source: 'face', target: 'out' }, { source: 'out', target: 'flux' }];
-  assert.match(removedInPipeline('out', nodes, edges) || '', /^face: Replicate removed RestoreFormer\. Use GFPGAN/);
-  assert.match(removedInPipeline('depth', nodes, edges) || '', /removed DPT depth/, 'a saved depth node is not moved to another model');
-  assert.equal(removedInPipeline('alone', nodes, edges), null, 'the other pipelines still run');
 });
 
 test('agents are not offered removed models, and the new rates do not hide behind saved ones (#76 review)', () => {
@@ -72,11 +56,14 @@ test('agents are not offered removed models, and the new rates do not hide behin
   const app = source('../App.tsx');
   assert.match(app, /id: 'replicate-rife', provider: 'replicate', model: 'sczhou\/rife'/);
   assert.match(app, /id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations\/rife-video-interpolation'/);
-  assert.match(app, /id: 'replicate-demucs-stems', provider: 'replicate', model: 'ryan5453\/demucs'/);
 });
 
-test('an old node graph with Rodin 3D says that it is gone (#106)', () => {
-  assert.match(removedReason('Rodin 3D') || '', /^This version of the app removed Rodin 3D\. Use an image model instead/);
-  assert.deepEqual(offeredNames(['Flux', 'Rodin 3D']), ['Flux']);
-  assert.deepEqual(offeredNames(['Flux', 'Rodin 3D'], 'Rodin 3D'), ['Flux', 'Rodin 3D']);
+test('a project that chose Midjourney keeps its choice and is told to pick another model (#107)', () => {
+  const options = [{ id: 'midjourney', label: 'Midjourney', provider: 'Midjourney' }, { id: 'nano', label: 'Nano Banana 2', provider: 'Google' }];
+  const { groups, selectedUnavailable, hidden } = groupModels(options, 'midjourney', (id) => resolveImageModelHost(id, env));
+  assert.deepEqual(groups.flatMap((group) => group.options.map((option) => option.id)), ['nano']);
+  assert.equal(selectedUnavailable?.blockedBy, 'removed');
+  assert.match(selectedUnavailable?.reason || '', /^This version of the app removed Midjourney\. Use Nano Banana 3/);
+  assert.deepEqual(hidden, []);
+  assert.throws(() => assertNotRemoved('midjourney'), /Nothing was sent/);
 });

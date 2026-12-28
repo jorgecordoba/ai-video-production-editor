@@ -175,6 +175,7 @@ textarea.xp-input { height: 52px; padding: 5px 7px; resize: vertical; }
 .xp-status[data-status="error"] { background: rgb(236 106 94 / 0.2); color: #ffb3ab; }
 .xp-status[data-status="cancelled"] { color: var(--xp-warn); }
 .xp-message { color: var(--xp-dim); font-size: 11px; max-width: 360px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xp-notice { margin: 0; padding: 6px 12px; color: var(--xp-dim); font-size: 11px; line-height: 1.45; border-bottom: 1px solid var(--xp-line); }
 .xp-message[data-tone="error"] { color: #ffb3ab; }
 
 /* ─── DaVinci layout ─── */

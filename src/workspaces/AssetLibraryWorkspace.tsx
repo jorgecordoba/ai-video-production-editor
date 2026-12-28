@@ -27,7 +27,7 @@ import { FolderSelect, FolderSidebar, RestoreActions, TagEditor } from '../compo
 import { LocalLibraryPanel } from '../components/LocalLibraryPanel';
 import { saveVideoFrameAsMedia, type FrameSource } from '../services/videoFrameStill';
 import { FRAME_LOADING_MESSAGE, frameErrorNotice, frameSaveBlocker, noticeText, projectChangedFrameNotice, savedFrameNotice } from '../utils/videoFrameStill';
-import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, EditIcon, UploadIcon, XIcon, GridIcon, ListIcon, FolderIcon } from '../components/icons';
+import { BoxIcon, ImageIcon, VideoIcon, MusicNoteIcon, TagIcon, SearchIcon, DownloadIcon, UploadIcon, XIcon, GridIcon, ListIcon, FolderIcon } from '../components/icons';
 import MediaImage, { isExrMedia } from '../components/MediaImage';
 
 /**
@@ -80,7 +80,6 @@ interface AssetLibraryWorkspaceProps {
   references: ReferenceItem[];
   shotPrompts: ShotPrompt[];
   recentProjects: RecentProject[];
-  onEditImage?: (asset: LibraryAsset) => void;
   onAddStockImage?: (item: MediaItem) => void;
   /** Adds a generated image to the current project (the same path as every generated image). */
   onAddGeneratedMedia?: (item: MediaItem) => void;
@@ -195,7 +194,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   references,
   shotPrompts,
   recentProjects,
-  onEditImage,
   onAddStockImage,
   onAddGeneratedMedia,
   onImportFiles,
@@ -819,7 +817,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
                           <span className="lib-card__badge"><Icon className="w-3 h-3" />{asset.detail || asset.kind}</span>
                           {asset.origin === 'recent' && <span className="lib-card__origin">{asset.projectName}</span>}
                           <div className="lib-card__hover">
-                            {(asset.kind === 'image' || asset.kind === 'reference') && asset.url && onEditImage && <button type="button" className="lib-card__action" onClick={(e) => { e.stopPropagation(); onEditImage(asset); }} title="Edit in Photo"><EditIcon className="w-3.5 h-3.5" /></button>}
                             {asset.url && isLinkableUrl(asset.url) && <a href={asset.url} download className="lib-card__action" onClick={(e) => e.stopPropagation()} title="Download"><DownloadIcon className="w-3.5 h-3.5" /></a>}
                           </div>
                         </div>
@@ -877,7 +874,6 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={selectedItem.id} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
-              {(selected.kind === 'image' || selected.kind === 'reference') && selected.url && onEditImage && <button type="button" className="app-button app-secondary text-xs" onClick={() => onEditImage(selected)}>Edit in Photo</button>}
               {selected.url && isLinkableUrl(selected.url) && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
             </div>
           </div>

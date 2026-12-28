@@ -42,7 +42,6 @@ test('a project whose lists have holes opens with the rest', async () => {
     name: 'Film',
     storyBible: { ...defaults.storyBible, characters: [null, { id: 'c' }], moodboard: [null, { id: 'm', url: 'https://a.com/x.png' }] },
     references: [null, { id: 'r', type: 'character', name: 'Bo', description: '', prompt: '', outfits: [] }],
-    avatars: [null, { id: 'a', name: 'Ava' }],
     mediaItems: [null, { id: 'm1', name: 'a', type: 'video', source: 'upload', path: 'media/a.mp4' }],
     timelineTracks: [null, { id: 't', type: 'video' }],
     timelineClips: [null, { id: 'k', mediaId: 'm1', start: 0, end: 4, effects: [null] }],
@@ -52,9 +51,9 @@ test('a project whose lists have holes opens with the rest', async () => {
     collaboration: { collaborators: [null], chatThreads: null },
     namingTemplates: [null], usageLedger: { entries: [null, { id: 'u' }] },
     costSettings: { rates: [null], extraLineItems: null },
-    designCanvas: { elements: [null, { id: 'e' }] }, sceneWall: { scenes: [null, { sceneNumber: 2 }], reels: [null] },
+    sceneWall: { scenes: [null, { sceneNumber: 2 }], reels: [null] },
   });
-  assert.deepEqual([opened.references, opened.avatars, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.moodboard!, opened.designCanvas!.elements, opened.sceneWall!.scenes].map((list) => list.length), Array(11).fill(1));
+  assert.deepEqual([opened.references, opened.mediaItems, opened.timelineClips, opened.shotPrompts, opened.usageLedger.entries, opened.reviewData.comments, opened.storyBible.characters, opened.storyBible.moodboard!, opened.sceneWall!.scenes].map((list) => list.length), Array(9).fill(1));
   assert.deepEqual(opened.timelineTracks, [{ id: 't', type: 'video', isTargeted: true, isSolo: false }]);
   assert.deepEqual([opened.collaboration.collaborators, opened.collaboration.chatThreads, opened.namingTemplates, opened.costSettings.extraLineItems], [[], [], [], []]);
   assert.deepEqual([opened.reviewData.changeRequests, opened.reviewData.decisions], [[], []]);

@@ -3,7 +3,7 @@
  * touched, so a damaged project.json cannot leave half of itself in the project that was open.
  */
 import { openedUsage } from './usagePrice.ts';
-import type { AvatarProfile, CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
+import type { CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, ShotPrompt, StoryBible, TimelineTrack, UsageLedger } from '../types.ts';
 import type { loadProjectFromFolder } from '../services/projectService.ts';
 import { openReviewData } from '../services/reviewLogic.ts';
 import { normalizeSceneWallState } from '../data/sceneWallTypes.ts';
@@ -11,7 +11,6 @@ import { normalizeSpeedRamp } from '../playback/speedRamp.ts';
 import { normalizeMarkers } from '../workspaces/edit-pro/markers.ts';
 import { getClipEffectLayers } from './clipEffectLayers.ts';
 import { ownCloudLink } from './cloudLink.ts';
-import { normalizeDesignState } from './designCanvas.ts';
 import { readShotTexts } from './directorScenes.ts';
 import { mergeSavedCostRates } from './generationPricing.ts';
 import { highestReferencedShotNumber } from './referencedShotNumbers.ts';
@@ -130,7 +129,6 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
     },
     sync: ownCloudLink({ ...defaults.sync, ...recordOr(project.sync, {} as ProjectSyncConfig) }) as ProjectSyncConfig,
     references: listOf(project.references),
-    avatars: listOf(project.avatars) as AvatarProfile[],
     shotPrompts,
     highestShotNumber: Math.max(savedHighest, 0, ...shotPrompts.map((shot) => shot.shot || 0)),
     reviewData,
@@ -144,8 +142,6 @@ export const prepareOpenedProject = (project: LoadedProject, defaults: OpenedPro
     sequenceMarkers: normalizeMarkers((project as { sequenceMarkers?: unknown }).sequenceMarkers),
     moduleExtras: isRecord(extras) ? { ...extras } : {},
     waveformCache: recordOr(project.waveformCache, {}),
-    nodeGraph: recordOr(project.nodeGraph, null as never) || null,
-    designCanvas: isRecord(project.designCanvas) ? normalizeDesignState(project.designCanvas) : null,
     sceneWall: isRecord(project.sceneWall) ? normalizeSceneWallState({ ...(project.sceneWall as object), scenes: listOf((project.sceneWall as { scenes?: object[] }).scenes), reels: listOf((project.sceneWall as { reels?: object[] }).reels) } as never) : null,
   };
 };

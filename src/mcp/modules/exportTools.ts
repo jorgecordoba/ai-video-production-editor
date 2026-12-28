@@ -121,7 +121,7 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
                     interchange: { type: 'object', description: 'formats [fcpxml, otio, nuke, natron, vfx-manifest, ocio-manifest], vfxHandleFrames, ocioConfigId. The project folder on another computer is only set by the user.' },
                     still: { type: 'object', description: 'format png|exr|tiff|dpx.' },
                     sequence: { type: 'object', description: 'format png|exr|tiff|dpx.' },
-                    audioOnly: { type: 'object', description: 'codec, sampleRate, channels, bitrateKbps, fromMixer.' },
+                    audioOnly: { type: 'object', description: 'codec, sampleRate, channels, bitrateKbps.' },
                 },
             },
             handler: (args) => {

@@ -24,7 +24,6 @@ body:
       options:
         - README
         - Quick start
-        - Node Space
         - Provider setup
         - Desktop install
         - AI filmmaking workflow

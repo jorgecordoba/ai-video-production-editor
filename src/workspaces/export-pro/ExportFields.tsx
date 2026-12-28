@@ -349,8 +349,7 @@ export const AudioFields: React.FC<FieldEnv> = ({ settings, dispatch }) => {
                             <Select aid="export.settings.audio.bitrate" value={String(audio.bitrateKbps)} options={[128, 192, 256, 320].map((k) => ({ value: String(k), label: `${k} kbit/s` }))} onChange={(value) => a({ bitrateKbps: Number(value) })} />
                         </Field>
                     ) : null}
-                    <Check aid="export.settings.audio.fromMixer" label="Audio from mixer (sound mixdown)" checked={audio.fromMixer} onChange={(fromMixer) => a({ fromMixer })} />
-                    <span className="xp-field__hint" style={{ gridColumn: 1 }}>Uses the Sound page mixdown when installed; otherwise clip volumes and volume keyframes.</span>
+                    <span className="xp-field__hint" style={{ gridColumn: 1 }}>Uses the clip volumes and volume keyframes.</span>
                 </>
             ) : null}
         </>
@@ -386,7 +385,6 @@ export const AudioOnlyFields: React.FC<FieldEnv> = ({ settings, dispatch }) => {
                     <Select aid="export.settings.audioOnly.bitrate" value={String(audio.bitrateKbps)} options={[128, 192, 256, 320].map((k) => ({ value: String(k), label: `${k} kbit/s` }))} onChange={(value) => a({ bitrateKbps: Number(value) })} />
                 </Field>
             ) : null}
-            <Check aid="export.settings.audioOnly.fromMixer" label="Audio from mixer (sound mixdown)" checked={audio.fromMixer} onChange={(fromMixer) => a({ fromMixer })} />
         </>
     );
 };

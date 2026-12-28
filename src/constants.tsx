@@ -45,34 +45,10 @@ export const EFFECTS: Effect[] = [
     description: "Upscale and enhance image resolution using Real-ESRGAN."
   },
   {
-    id: EffectType.OMNI_HUMAN,
-    name: 'Avatar Video (OmniHuman)',
-    type: 'ai',
-    description: "Generate a talking avatar video from a reference image and audio."
-  },
-  {
-    id: EffectType.WAN_ANIMATE_REPLACE,
-    name: 'Avatar Replace (Wan Animate)',
-    type: 'ai',
-    description: "Replace a character in a video with your avatar image."
-  },
-  {
-    id: EffectType.WAN_IMAGE_TO_VIDEO,
-    name: 'Animate Image (Wan 2.2)',
-    type: 'ai',
-    description: "Animate a still image into video motion using Wan 2.2."
-  },
-  {
     id: EffectType.KLING_26,
     name: 'Generate Video (Kling 2.6)',
     type: 'ai',
     description: "Create cinematic video from text or a start image."
-  },
-  {
-    id: EffectType.KLING_MOTION_CONTROL,
-    name: 'Motion Control (Kling 2.6)',
-    type: 'ai',
-    description: "Drive motion with a video while keeping your avatar."
   },
   {
     id: EffectType.VIDEO_FROM_IMAGE,

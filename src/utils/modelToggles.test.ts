@@ -18,7 +18,6 @@ const videoEnv = (keys: KeyedHost[], toggles?: ModelToggles): VideoHostEnv => ({
 
 const imageEnv = (keys: KeyedHost[], toggles?: ModelToggles, extra: Partial<ImageHostEnv> = {}): ImageHostEnv => ({
     ...videoEnv(keys, toggles),
-    midjourneyAvailable: true,
     ...extra,
 });
 

@@ -32,7 +32,7 @@ export type StudioState = {
   playheadPosition: number;
   selectedClipId: string | null;
   projectPath: string | null;
-  /** Optional project extensions (markers, soundMix, compositions …). */
+  /** Optional project extensions (markers …). */
   extras: Record<string, unknown>;
 };
 

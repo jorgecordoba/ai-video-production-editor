@@ -23,7 +23,6 @@ const SYSTEM_PREFIXES = ['LC_', 'XDG_'];
 const AGENT_PREFIXES = {
   'claude-code': ['ANTHROPIC_', 'CLAUDE_'],
   codex: ['OPENAI_', 'CODEX_', 'AZURE_OPENAI_'],
-  notebooklm: ['NOTEBOOKLM_', 'UV_'], // the NotebookLM MCP server (mcp-client.js), run with uv
   antigravity: ['ANTIGRAVITY_', 'AGY_', 'GEMINI_', 'GOOGLE_', 'CLOUDSDK_', 'GCLOUD_'],
 };
 /** Claude Code through a cloud account signs in with that cloud's variables, only when it is set up so. */

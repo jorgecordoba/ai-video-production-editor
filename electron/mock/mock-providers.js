@@ -78,7 +78,6 @@ const countOf = (body) => Math.min(8, Math.max(1, Math.round(Number(find(body, [
 
 const kindOf = (model, body) => {
   if (/3d|trellis|rodin|meshy|world|train|lora-fast/i.test(model)) return null;
-  if (/sfx|to-audio|sam-audio/i.test(model)) return 'audio';
   if (/image-to-image|text-to-image|\/edit\b/i.test(model)) return 'image';
   if (/video|veo|kling|seedance|reframe|aurora|omni|lipsync|avatar|animate|i2v|t2v|ray-/i.test(model)) return 'video';
   if (/audio|music|speech|tts|sfx|voice|sound|foley/i.test(model)) return 'audio';
@@ -97,11 +96,6 @@ const fillSchema = (schema, name = 'text', depth = 0, budget = { left: 10_000 })
   if (type === 'boolean') return false;
   return `Mock ${name.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()}`;
 };
-
-/** Models the app asks Replicate for by version, whose answers have a form of their own. */
-const DEPTH = 'b239ea33cff32bb7abb5db39ffe9a09c14cbc2894331d1ef66fe096eed88ebd4';
-const DEMUCS = 'ff5ad47d2685b27c0f820ee134c4394140804f08fa755cb20c846459faa4b337';
-const OUTPUTS = { 'depth-anything': (url) => ({ grey_depth: url, color_depth: url }), demucs: (url) => ({ vocals: url, drums: url, bass: url, other: url }) };
 
 const mediaUrl = (id, kind, index = 0) => `https://${MOCK_HOST}/${id}/${index}.${EXTENSIONS[kind]}?alt=media`;
 const urlsOf = (job) => Array.from({ length: job.count }, (_, index) => mediaUrl(job.id, job.kind, index));
@@ -146,8 +140,6 @@ const answerFor = async ({ url: address, method = 'GET', body: text = '' }, { no
     const result = (job) => {
       if (job.outcome !== 'ok') return json({ detail: [{ msg: REASONS[job.outcome], type: job.outcome === 'moderation' ? 'content_policy_violation' : job.outcome }] }, STATUS[job.outcome]);
       const files = urlsOf(job).map((file) => (job.kind === 'audio' ? { url: file } : { url: file, width: job.width, height: job.height }));
-      if (/sam-audio/.test(job.model)) return json({ target: files[0], residual: files[0], duration: job.seconds });
-      if (/sam-3/.test(job.model) && job.kind === 'image') return json({ masks: files, image: files[0] });
       return json({ [job.kind === 'image' ? 'images' : job.kind]: job.kind === 'image' || files.length > 1 ? files : files[0] });
     };
     if (known) {
@@ -235,15 +227,15 @@ const answerFor = async ({ url: address, method = 'GET', body: text = '' }, { no
     if (known) {
       if (/\/cancel$/.test(path)) return prediction(known, 'canceled');
       if (!isReady) return prediction(known, 'processing');
-      return known.outcome === 'ok' ? prediction(known, 'succeeded', { output: OUTPUTS[known.model] ? OUTPUTS[known.model](urlsOf(known)[0]) : known.count > 1 ? urlsOf(known) : urlsOf(known)[0] }) : prediction(known, 'failed', { error: REASONS[known.outcome] });
+      return known.outcome === 'ok' ? prediction(known, 'succeeded', { output: known.count > 1 ? urlsOf(known) : urlsOf(known)[0] }) : prediction(known, 'failed', { error: REASONS[known.outcome] });
     }
     if (!isNew || !/\/predictions$/.test(path)) return null;
     const model = named ?? String(body.version ?? '').split(':')[0];
     // A version alone says nothing of its model: what goes in tells what comes out.
     const isVersion = /^[0-9a-f]{32,64}$/.test(model);
-    const kind = isVersion ? (model === DEMUCS ? 'audio' : find(body, ['audio']) !== undefined ? null : find(body, ['video', 'mp4']) !== undefined ? 'video' : 'image') : model.includes('/') && !/gpt-\d(?!.*image)|claude|llama|gemini-\d(?!.*image)|whisper/.test(model) ? kindOf(model, body) : null;
+    const kind = isVersion ? (find(body, ['audio']) !== undefined ? null : find(body, ['video', 'mp4']) !== undefined ? 'video' : 'image') : model.includes('/') && !/gpt-\d(?!.*image)|claude|llama|gemini-\d(?!.*image)|whisper/.test(model) ? kindOf(model, body) : null;
     if (!kind) return null;
-    return outcome === 'quota' ? json({ title: 'Insufficient credit', detail: REASONS.quota, status: 402 }, 402) : prediction(start(kind, model === DEPTH ? 'depth-anything' : model === DEMUCS ? 'demucs' : isVersion ? 'replicate-model' : model), 'starting');
+    return outcome === 'quota' ? json({ title: 'Insufficient credit', detail: REASONS.quota, status: 402 }, 402) : prediction(start(kind, isVersion ? 'replicate-model' : model), 'starting');
   }
 
   if (provider === 'byteplus') {

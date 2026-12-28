@@ -15,9 +15,8 @@ src/mcp/
 ## Areas
 
 Modules exist for: timeline, cut, playback, edit panels, effect controls, fx,
-color and colour AI, photo and photo AI (selection, paint, generative fill,
-Shot-Matcher), image and video generation, live generation, storyboard and
-Burst Frame, review and analysis, avatars, sound and sound media, node graphs, upscale, media, export, workspace and
+color and colour AI, image and video generation, live generation, storyboard and
+Burst Frame, review, upscale, media, export, workspace and
 splash. `studio_screenshot` captures any page, several pages, a single UI
 element or a region, so an agent can check its own changes.
 
@@ -52,7 +51,7 @@ registerStudioToolModule({
 ```
 
 - Read state with `ctx.getState()` (clips, tracks, media, playhead, selection,
-  `extras` for markers/soundMix/comps …) and change it only through `ctx.actions`.
+  `extras` for markers …) and change it only through `ctx.actions`.
 - State that lives inside a page component: register live commands while the
   page is mounted (`useEffect(() => registerLiveCommands({ 'export.queue.add': … }), [])`)
   and call `invokeLiveCommand('export.queue.add', args, { openWorkspace: () => ctx.actions.setActiveWorkspace('EXPORT'), workspace: 'EXPORT' })`

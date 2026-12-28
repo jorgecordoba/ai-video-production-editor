@@ -119,7 +119,6 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'replicate-ltx-23-pro': 0.08,
   'replicate-ltx-audio': 0.1,
   'replicate-p-video': 0.02,
-  'replicate-omni': 0.14,
   'replicate-flux-schnell': 0.003,
   'replicate-runway-gen4': 0.03,
   'replicate-flux-edit': 0.04,

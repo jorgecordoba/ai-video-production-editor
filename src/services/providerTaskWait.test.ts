@@ -439,10 +439,9 @@ test('a model its provider removed is refused before any request (#76)', async (
   assert.deepEqual(urls, []);
 });
 
-test('depth, frame interpolation, stems and text ask Replicate for models that exist, with their own field names (#76)', async () => {
+test('frame interpolation and text ask Replicate for models that exist, with their own field names (#76)', async () => {
   store.set('replicate_api_key', 'r8_k');
   const service = await load('replicateService');
-  const media = { base64: 'AAAA', mimeType: 'image/png' };
   /** Answers the one paid request with `output`; any other address is a download. Returns what was asked for. */
   const ask = async (output: unknown, run: () => Promise<unknown>) => {
     const posts: Array<{ url: string; body: { version?: string; input: Record<string, unknown> } }> = [];
@@ -458,21 +457,13 @@ test('depth, frame interpolation, stems and text ask Replicate for models that e
   const versioned = 'https://api.replicate.com/v1/predictions';
   const file = (name: string) => `https://replicate.delivery/${name}`;
 
-  const depth = await ask({ grey_depth: file('g.png'), color_depth: file('c.png') }, () => service.generateDepthMap(media));
-  assert.equal(depth.url, versioned);
-  assert.match(depth.body.version || '', /^b239ea33[0-9a-f]{56}$/);
-  assert.equal(depth.body.input.model_size, 'Small', 'the size with a commercial licence');
-
   for (const address of ['http://127.0.0.1:8188/x.png', 'http://api.replicate.com/x.png', 'file:///etc/passwd', 'javascript:alert(1)', 42]) {
-    await assert.rejects(ask({ grey_depth: address }, () => service.generateDepthMap(media)), /does not open/, String(address));
+    await assert.rejects(ask(address, () => service.interpolateVideoWithRife({ base64: 'AAAA', mimeType: 'video/mp4' })), /does not open/, String(address));
   }
 
   const rife = await ask(file('r.mp4'), () => service.interpolateVideoWithRife({ base64: 'AAAA', mimeType: 'video/mp4' }));
   assert.equal(rife.body.input.interpolation_factor, 2);
   assert.equal(rife.url, versioned);
-
-  const demucs = await ask({ vocals: file('v.wav'), drums: file('d.mp3'), bass: file('b.wav'), other: file('o.wav'), guitar: null }, () => service.separateAudioWithDemucs({ base64: 'AAAA', mimeType: 'audio/wav' }));
-  assert.deepEqual((demucs.result as Array<{ name: string }>).map((stem) => stem.name.replace('demucs_', '')), ['vocals.wav', 'drums.mp3', 'bass.wav', 'other.wav']);
 
   const text = await ask(['Hel', 'lo'], () => service.generateTextWithGemini3ProReplicate('p', { systemPrompt: 'S', temperature: 0.4, maxTokens: 800 }));
   assert.match(text.url, /models\/google\/gemini-3-pro\/predictions$/);

@@ -27,11 +27,13 @@ test('no account, billing or shared-session service is left in the studio (#103)
 
 /** Parts taken out (Epic 3). Their data in old projects is kept by every save (#95). */
 test('the parts taken out do not come back', () => {
-  const gone = /CompositingWorkspace|\/fusion-(?:ae|nuke|pro|shared)\/|\/exr\/|corridor-?key|surface-?map|compositingNodeStudio|natronCompositorGraph|(?:ae|fusion|compositingAi|setdesign\w*|sceneMap|previs|world|vr)Tools|\/(?:setdesign|set-pro|shotdesigner|previs|vr|vr360Reframe)\/|(?:SetDesign|SceneMap|Previs|WorldGeneration)Workspace|worldLabs|sketchfab|library-download/i;
+  const gone = /CompositingWorkspace|\/fusion-(?:ae|nuke|pro|shared)\/|\/exr\/|corridor-?key|surface-?map|compositingNodeStudio|natronCompositorGraph|(?:ae|fusion|compositingAi|setdesign\w*|sceneMap|previs|world|vr)Tools|\/(?:setdesign|set-pro|shotdesigner|previs|vr|vr360Reframe)\/|(?:SetDesign|SceneMap|Previs|WorldGeneration)Workspace|worldLabs|sketchfab|library-download|midjourney|notebooklm|audio-?mastering|audio-?remaster|\/(?:photo-pro|sound-pro|sound|audioMastering|audio_mastering)\/|(?:Photo|Design|Sound|Node|Avatar|Microdrama|Analysis)Workspace|(?:photo|photoAi|sound|soundMedia|nodes|avatar|analysis|design)Tools|(?:sonauto|sonilo)Service/i;
   const left = ['src', 'electron', 'scripts'].flatMap((dir) => readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' }).map((file) => `${dir}/${file.replaceAll('\\', '/')}`)).filter((file) => gone.test(file));
   assert.deepEqual(left, []);
-  assert.doesNotMatch(readFileSync(new URL('src/types.ts', root), 'utf8'), /'(?:COMPOSITING|TEAM|SET_DESIGN|SCENE_MAP|PREVIS|WORLD_GEN)'/);
-  assert.doesNotMatch(readFileSync(new URL('electron/preload.js', root), 'utf8'), /corridorKey|surfaceMaps|library3d/);
+  assert.doesNotMatch(readFileSync(new URL('src/types.ts', root), 'utf8'), /'(?:COMPOSITING|TEAM|SET_DESIGN|SCENE_MAP|PREVIS|WORLD_GEN|MICRODRAMA|DESIGN|NODES|PHOTO|SOUND|AVATAR|ANALYSIS|NOTEBOOKLM)'/);
+  assert.doesNotMatch(readFileSync(new URL('electron/preload.js', root), 'utf8'), /corridorKey|surfaceMaps|library3d|midjourney|audioMastering|audioRemaster|notebooklm/i);
   const { dependencies } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
-  assert.deepEqual(Object.keys(dependencies).filter((name) => /^three$|^@types\/three|onnxruntime|react-markdown/.test(name)), []);
+  assert.deepEqual(Object.keys(dependencies).filter((name) => /^three$|^@types\/three|onnxruntime|react-markdown|^reactflow$/.test(name)), []);
+  // Its folder keeps captures of the signed-in window: no agent opens them without a question (#107).
+  assert.doesNotMatch(readFileSync(new URL('electron/main.js', root), 'utf8').match(/ownFolders: .*/)![0], /midjourney/);
 });

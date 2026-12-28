@@ -11,7 +11,6 @@ const env = (keys: KeyedHost[], extra: Partial<ImageHostEnv> = {}): ImageHostEnv
     magi2Preference: 'auto',
     isRunwayModel: () => false,
     isCatalogModel: () => false,
-    midjourneyAvailable: true,
     ...extra,
 });
 
@@ -39,7 +38,7 @@ test('Google models follow "Run Google models via"', () => {
     assert.equal(host('gemini-pro', env(['replicate'], { googleProvider: 'replicate' })), 'replicate');
 });
 
-test('other hosts: xAI, MachGen, Higgsfield, fal by id, local, Midjourney', () => {
+test('other hosts: xAI, MachGen, Higgsfield, fal by id, local', () => {
     assert.equal(host('grok-image', env(['xai'])), 'xai');
     assert.equal(host('grok-image-fal', env(['fal'])), 'fal');
     assert.equal(host('machgen-flux2-dev', env(['machgen'])), 'machgen');
@@ -47,8 +46,7 @@ test('other hosts: xAI, MachGen, Higgsfield, fal by id, local, Midjourney', () =
     assert.equal(host('gpt-image-26-flare-fal-edit', env(['fal'])), 'fal');
     assert.equal(host('flux-3-klein-local', env([])), 'local');
     assert.equal(host('draw-things', env([])), 'local');
-    assert.equal(host('midjourney', env([])), 'midjourney');
-    assert.equal(resolveImageModelHost('midjourney', env([], { midjourneyAvailable: false })).blockedBy, 'route');
+    assert.equal(resolveImageModelHost('midjourney', env([])).blockedBy, 'removed');
 });
 
 test('pseudo-options such as "same" stay visible; hidden models are counted per host', () => {
@@ -67,7 +65,7 @@ test('pseudo-options such as "same" stay visible; hidden models are counted per 
 });
 
 test('Auto picks only runnable cloud models and stops when none can run', () => {
-    const ids = ['auto', 'seedream-v5-pro-fal', 'nano', 'flux-3-klein-local', 'midjourney', 'z-image'].filter(isAutoImageCandidate);
+    const ids = ['auto', 'seedream-v5-pro-fal', 'nano', 'flux-3-klein-local', 'z-image'].filter(isAutoImageCandidate);
     assert.deepEqual(ids, ['seedream-v5-pro-fal', 'nano', 'z-image']);
     assert.deepEqual(autoImageModelPool(ids, env(['replicate']), ['seedream-v5-pro-fal']), { pool: ['z-image'], fallback: 'z-image' });
     assert.equal(autoImageModelPool(ids, env(['fal']), ['seedream-v5-pro-fal']).fallback, 'seedream-v5-pro-fal');
@@ -87,11 +85,10 @@ test('Auto leaves out models that need a base image, and shows as runnable only 
     const options = [
         { id: 'auto', label: 'Auto', provider: 'Studio' },
         { id: 'flux-3-klein-local', label: 'Klein local', provider: 'Local' },
-        { id: 'midjourney', label: 'Midjourney', provider: 'Midjourney' },
         { id: 'flux', label: 'Flux', provider: 'Replicate' },
     ];
     const none = groupImageModelsByHost(options, 'auto', env([]));
-    assert.equal(none.selectedUnavailable?.option.id, 'auto', 'local and Midjourney alone do not make Auto runnable');
+    assert.equal(none.selectedUnavailable?.option.id, 'auto', 'local models alone do not make Auto runnable');
     const withKey = groupImageModelsByHost(options, 'auto', env(['replicate']));
     assert.equal(withKey.selectedUnavailable, null);
 });

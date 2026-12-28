@@ -32,10 +32,10 @@ The switcher is split into workflow groups and workspace tabs.
 
 | Group | Primary purpose | Typical workspaces |
 | --- | --- | --- |
-| Project | Planning, story, source context, references | Project, Library, Moodboard, Research |
-| Create | Import and generate media | Import, Design, Image Gen, Video Gen, Nodes, Avatar, Sound |
-| Edit | Assemble and improve shots | Edit, Photo, Upscale, Trim, Post |
-| Review | Quality control and change requests | Analysis, Director Review, Requests |
+| Project | Planning, story, source context, references | Project, Library, Moodboard |
+| Create | Import and generate media | Import, Image Gen, Video Gen |
+| Edit | Assemble and improve shots | Edit, Upscale, Trim, Post |
+| Review | Quality control and change requests | Director Review, Requests |
 | Export | Delivery setup and render | Export |
 
 Use the `Next` button for linear beginner flow, or jump directly between tabs in Pro mode. For most users, the safest path is still linear: Project -> Create -> Edit -> Review -> Export.
@@ -158,7 +158,7 @@ Edit is the assembly surface. It combines media browser, preview/program monitor
 | --- | --- |
 | Browser panel | Switches between lookbook, media, effects, titles, transitions, music, and auto-cut tools. |
 | Program monitor | Displays the active timeline frame and lets you judge composition before export. |
-| Post-flow buttons | Keep a familiar editing mental model: Media, Trim, Edit, Color, Fairlight, Deliver. |
+| Post-flow buttons | Keep a familiar editing mental model: Media, Trim, Edit, Color, Deliver. |
 | Trim mode row | Switches between normal, ripple, roll, slip, and slide trim behaviors. |
 | Timeline | The source of truth for final ordering, audio/video layers, and clip timing. |
 | AI Assistant | Good for "what next?" and guided edit operations, but verify the timeline visually. |
@@ -210,7 +210,7 @@ Minimum keys by workflow:
 | Flux, Kling, LTX, upscalers, Replicate-hosted models | Replicate |
 | Grok image/video | xAI |
 | Voiceover | ElevenLabs |
-| Music | Sonauto |
+| Music | Replicate (Lyria) |
 
 ### 2. Write Or Import The Script
 

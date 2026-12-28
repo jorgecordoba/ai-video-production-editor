@@ -78,7 +78,6 @@ Short launch headline:
 - Add screenshots to README.
 - Add provider adapter tests for one pure request mapping function.
 - Improve empty states in one workspace.
-- Document optional audio mastering setup.
 
 ## Launch checklist
 

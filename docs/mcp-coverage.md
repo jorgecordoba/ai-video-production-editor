@@ -14,9 +14,9 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 ## So funktioniert es
 
 - Jede Seite hat ein Modul `src/mcp/modules/<bereich>Tools.ts` mit Test. App.tsx lädt alle Module per `import.meta.glob` und veröffentlicht sie zusammen mit den alten Tools.
-- **Projektdaten** wie Review, Avatare, Design-Canvas, Welten oder Analyse lesen und schreiben die Tools direkt über `ctx.getState().extras` und `ctx.actions.setExtra`. Die Schlüssel stehen in `src/mcp/projectExtras.ts`. Dafür muss die Seite nicht offen sein.
+- **Projektdaten** wie Review lesen und schreiben die Tools direkt über `ctx.getState().extras` und `ctx.actions.setExtra`. Die Schlüssel stehen in `src/mcp/projectExtras.ts`. Dafür muss die Seite nicht offen sein.
 - **Seitenzustand** wie Generierungs-Einstellungen, Referenzlisten oder Jobs: Die Seite meldet ihn per `useLivePage(ns, spec)` (`src/mcp/livePage.ts`) als Live-Commands `<ns>.get/.set/.action`. `createLivePageModule` (`src/mcp/livePageTools.ts`) macht daraus die Tools `<präfix>get_state`, `<präfix>set` und ein Tool je Button. Die Tools öffnen die Seite bei Bedarf und rufen denselben Handler wie der Button.
-- **Gemeinsame Logik statt Kopie:** Für Review, Requests, Avatar-Generierung, Welt-Historie und Quick-Scan-Frames rufen Seite und Tool jetzt dieselbe Funktion auf: `services/reviewLogic.ts`, `services/avatarGeneration.ts`, `services/worldHistory.ts`, `utils/videoFrameSampling.ts`.
+- **Gemeinsame Logik statt Kopie:** Für Review und Requests rufen Seite und Tool jetzt dieselbe Funktion auf: `services/reviewLogic.ts`.
 
 ## Navigation (`workspace_`)
 
@@ -25,7 +25,7 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Seite öffnen | ✅ | ✅ | `navigateWorkspace` (alt), `workspace_open` (prüft Modus und Rolle, nennt den Grund) |
 | Seitenliste mit Gruppen, Verfügbarkeit und Tool-Präfixen | ✗ | ✅ | `workspace_list` |
 | Tool-Index mit Kosten- und Lösch-Kennzeichen | ✗ | ✅ | `workspace_list_tools` |
-| Oberflächen-Modus (Simple/Standard/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (Nodes, Avatar usw. brauchen Standard oder Pro) |
+| Oberflächen-Modus (Simple/Standard/Pro) | ✗ | ✅ | `workspace_set_ui_mode` (einige Seiten brauchen Standard oder Pro) |
 
 ## Create
 
@@ -63,77 +63,22 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Burst Frame: Analyse **$** / Übernehmen | ✗ | ✅ | `video_gen_burst_analyze`, `video_gen_burst_apply` (Prompt ohne Seite: `burst_frame_build_prompt`) |
 | Readiness-Checkliste, Kosten-Schätzung | ✗ | ✅ | in `video_gen_get_state` |
 
-### Design (DESIGN): `design_`
-
-| Funktion | Vorher | Nachher | Tool |
-|---|---|---|---|
-| Canvas lesen (Format, Ebenen, Auswahl) | ✗ | ✅ | `design_get` |
-| Format-Preset, Hintergrund, Name | ✗ | ✅ | `design_set_canvas` |
-| Text, Rechteck/Kreis, Bild aus Projekt | ✗ | ✅ | `design_add_layer` |
-| Inspector: Position, Größe, Rotation, Deckkraft, Text, Farben, Radius, sichtbar, gesperrt | ✗ | ✅ | `design_update_layer` |
-| Ebene wählen / duplizieren / nach vorn oder hinten | ✗ | ✅ | `design_select_layer`, `_duplicate_layer`, `_arrange_layer` |
-| Ebene löschen ⌫ | ✗ | ✅ | `design_delete_layer` |
-| Template (Title, Thumbnail, Lower Third) ⌫ ersetzt den Canvas | ✗ | ✅ | `design_apply_template` |
-| Export PNG (Media-Bin, optional Timeline) | ✗ | ✅ | `design_export_png` |
-| Generate Layer (Nano Banana 2) **$** | ✗ | ✅ | `design_generate_layer` |
-
-### Nodes (NODES): `nodes_`
-
-| Funktion | Vorher | Nachher | Tool |
-|---|---|---|---|
-| Gespeicherten Graph lesen (ohne Seite) | ✗ | ✅ | `nodes_get_graph` |
-| Live-Zustand: Knoten, Kanten, Validierung, Lauf-Status, Ergebnisse, Kataloge (19 Typen mit Ports, 9 Blueprints, Modelle) | ✗ | ✅ | `nodes_get_state` |
-| Ausführungs- und Sicherheitsmodus, Paletten-Suche/-Gruppe, Library-Suche | ✗ | ✅ | `nodes_set` |
-| Knoten hinzufügen / bearbeiten / wählen / duplizieren | ✗ | ✅ | `nodes_add_node`, `_update_node`, `_select_node`, `_duplicate_node` |
-| Knoten löschen ⌫ / Verbindung lösen ⌫ | ✗ | ✅ | `nodes_delete_node`, `nodes_disconnect` |
-| Verbinden (Ports werden geprüft) | ✗ | ✅ | `nodes_connect` |
-| Blueprint einfügen / Auto space | ✗ | ✅ | `nodes_insert_template`, `nodes_auto_layout` |
-| Library-Asset in Image-In-Knoten | ✗ | ✅ | `nodes_use_library_asset` |
-| Run graph **$** | ✗ | ✅ | `nodes_run` |
-| Pan/Zoom, MiniMap | – | ◐ | reine Ansicht; der Viewport wird mit dem Graph gespeichert |
-
-### Avatar (AVATAR): `avatar_`
-
-| Funktion | Vorher | Nachher | Tool |
-|---|---|---|---|
-| Avatare, Modi, Defaults lesen | ✗ | ✅ | `avatar_list` |
-| Avatar anlegen / umbenennen / löschen ⌫ | ✗ | ✅ | `avatar_create`, `avatar_rename`, `avatar_delete` |
-| ElevenLabs-Stimmen | ✗ | ✅ | `avatar_list_voices` |
-| Generate Voiceover **$** (landet jetzt auch im Media-Bin) | ✗ | ✅ | `avatar_generate_voiceover` |
-| Generate in 6 Modi (OmniHuman, Aurora, Wan Replace, Wan I2V, Kling 2.6, Kling Motion) mit allen Einstellungen **$** | ✗ | ✅ | `avatar_generate_video` (prüft die Eingaben, bevor etwas kostet) |
-
 ### Weitere Create-Seiten (andere Sessions)
 
 | Seite | Modul / Präfix | Session | Stand |
 |---|---|---|---|
 | Import (IMPORT) | `media_` (12 Tools) | Editor, Paket M | ✅ Modul vorhanden |
-| Sound (SOUND) | `sound_` (5 Tools + Commands) | Sound | ◐ siehe Lückenliste G |
 
 ## Edit (andere Sessions)
 
 | Seite | Modul / Präfix | Session | Stand |
 |---|---|---|---|
 | Timeline (EDIT) | `timeline_` (20), `effect_controls_`/`keyframe_` (8), `fx_`/`ofx_` (8) | Editor, Pakete E1/E2 | ✅ für Timeline, Effekteinstellungen, FX. ✗ für alte App-Panels, siehe Lückenliste A |
-| Photo (PHOTO) | `photo_` (21) | Editor, Paket P | ◐ siehe C |
 | Upscale (UPSCALE) | `upscale_` (10) | Editor, Paket U | ◐ siehe D |
 | Trim (TRIM) | `cut_` (13) | Editor, Paket T | ✅ Modul vorhanden |
 | Color (POST) | `color_` (18) | Editor, Paket C | ◐ siehe E |
 
 ## Review
-
-### Analysis (ANALYSIS): `analysis_`
-
-| Funktion | Vorher | Nachher | Tool |
-|---|---|---|---|
-| Quelle, Skript-Kontext, Ergebnis, Zielgruppe, Modelle lesen | ✗ | ✅ | `analysis_get` |
-| Video laden (Datei, URL, Media-Bin) / Skript-Kontext | ✗ | ✅ | `analysis_set_source` |
-| Video entfernen ⌫ (leert das Ergebnis) | ✗ | ✅ | `analysis_clear_video` |
-| Analyse-Modelle (Quick, Deep, Audio) | ✗ | ✅ | `analysis_set_models` |
-| Quick Scan: 4–12 Frames an Szenenwechseln, Fokusbereich, optional Auto-Upgrade **$** | ✗ | ✅ | `analysis_run_quick` (Auto-Upgrade per MCP standardmäßig aus) |
-| Deep Analysis **$** | ◐ (nur über Editor-Agent-Panel) | ✅ | `analysis_run_deep` |
-| Audio-Analyse **$** | ✗ | ✅ | `analysis_run_audio` |
-| Zielgruppe / Audience Fit **$** | ◐ (`project_update_story` schreibt nur die Zielgruppe) | ✅ | `analysis_set_target_audience`, `analysis_run_audience_fit` |
-| Szene anklicken (Video springt hin) | – | ◐ | reine Wiedergabe; Zeitstempel stehen im Ergebnis |
 
 ### Director (REVIEW): `review_`
 
@@ -179,10 +124,6 @@ Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands 
 | A Edit | AutoCut: Analyse **$**, lokale Erkennung, Auswahl, Anwenden | ✗ | ✅ | `edit_autocut_*` (8), Panel öffnen mit `edit_open_panel` (nur Pro-Layouts) |
 | A Edit | Lookbook | ◐ | ◐ | nur lesend über `project_list_references`; die Panel-Aktionen sind in der App leer |
 | A Edit | Smart Fill (Veo) | – | – | in der Edit-Seite nicht erreichbar (Button wird nicht übergeben) |
-| C Photo | Generative Füllung mit Modell und Auflösung, Reparatur **$** | ◐ (`photo_generative_fill`, feste 2K) | ✅ | `photo_ai_inpaint` |
-| C Photo | Arbeitsfläche erweitern (ohne KI), Erweitern+Füllen **$** | ◐ | ✅ | `photo_ai_expand_canvas`, `photo_ai_expand_and_fill` |
-| C Photo | Neural Looks (Gemini **$**; Dunst/Haut lokal), Referenz | ✗ | ✅ | `photo_ai_neural_look`, `photo_ai_set_neural_reference` |
-| C Photo | Bildgröße, PNG-Export | ✗ | ✅ | `photo_ai_resize_image`, `photo_ai_export_png` |
 | D Upscale | Color Science (LTX ACES, Runway Ruby inkl. EXR/ProRes HDR) | ◐ (Engine ja, Format nein) | ✅ | `upscale_ai_set_color_science` (Lauf: `upscale_queue_add`) |
 | D Upscale | Ausgabeordner, Eingabe per URL/Pfad/Library, FPS | ✗ | ✅ | `upscale_ai_set_output_folder`, `_add_input_url`, `_add_library_asset`, `_set_input_fps` |
 | D Upscale | Eingabe/Job entfernen ⌫, Erledigte leeren ⌫, Job anzeigen, in den Bin, Ordner | ✗ | ✅ | `upscale_ai_remove_input`, `_job_remove`, `_clear_finished_jobs`, `_job_show`, `_job_add_to_bin`, `_job_open_folder` |
@@ -195,12 +136,9 @@ Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands 
 | F Export | Austauschdateien als Text bzw. in `exports/` | ◐ (nur Browser-Download) | ✅ | `export_ai_interchange` |
 | F Export | Ordner öffnen, Job zurücksetzen, „Exportieren“, DaVinci-Ansicht, Preflight, Vorschau-Position | ✗ | ✅ | `export_ai_open_folder/_queue_retry/_export_now/_davinci_view/_preflight/_preview_seek` |
 
-### G Sound (Prüfung, gemeldet an die Editor-Session)
-
-- **G Sound:** 61 Tools decken Mixer, Busse, Clips, Edit, Automation, ADR und Studio ab. **Es fehlen:** Voice-, Music- und SFX-Generierung, Demucs-Stems, Mastering-Pipeline, Library-Tab und Spur sperren.
-- Vorschlag: Die beiden Sessions schließen diese Lücken selbst. Andernfalls übernehme ich sie nach dem gleichen Muster.
-
 ## Zählung
+
+Stand vor dem Ausbau der Seiten Design, Nodes, Avatar, Analysis, Photo und Sound (#107); die Zahlen unten zählen sie noch mit.
 
 Gezählt sind die Zeilen der Tabellen oben (Navigation, Images, Video, Design, Nodes, Avatar, Analysis, Director, Requests). Eine Zeile fasst zusammengehörige Bedienelemente zusammen, zum Beispiel alle ComfyUI-Presets.
 

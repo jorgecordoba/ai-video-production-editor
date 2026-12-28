@@ -1,15 +1,15 @@
 /**
- * Models their provider took away (#76), found by its deprecation list or by a page that is gone; checked on 2026-12-27.
+ * Models their provider, or this app, took away (#76), found by its deprecation list or by a page that is gone; checked on 2026-12-27.
  * They leave every picker. A project saved with one keeps its choice and is told why it cannot run: the app never
  * changes it to another model, which can cost more or look different. Delete an entry if the provider brings one back.
  */
 type RemovedModel = {
   label: string;
-  host: 'gemini' | 'replicate' | 'fal';
+  host: 'gemini' | 'replicate' | 'fal' | 'studio';
   by: string;
   on?: string;
   instead: string;
-  /** Every name the app has for it: in the pickers, in saved node graphs and at the provider. */
+  /** Every name the app has for it: in the pickers and at the provider. */
   ids: string[];
 };
 
@@ -22,11 +22,8 @@ const REMOVED: RemovedModel[] = [
   { label: 'Qwen Image 2.1 (FAL)', host: 'fal', by: 'fal', instead: 'Qwen Image 2512 (Replicate) or Qwen Image 2.1 (Local)', ids: ['qwen-image-21-fal', 'qwen-21-fal', 'fal-ai/qwen-image-2.1'] },
   { label: 'Qwen Image 2.1 Edit (FAL)', host: 'fal', by: 'fal', instead: 'Qwen 2511 (Replicate) or Qwen Image 2.1 (Local)', ids: ['qwen-21-fal-edit', 'fal-ai/qwen-image-2.1/edit'] },
   { label: 'Luma Ray 2 Reframe', host: 'fal', by: 'fal', instead: 'the crop and position of the clip in the editor', ids: ['fal-ai/luma-dream-machine/ray-2/reframe'] },
-  { label: 'DPT depth', host: 'replicate', by: 'Replicate', instead: 'Depth Anything V2', ids: ['dpt', 'isl-org/dpt'] },
-  { label: 'MiDaS depth', host: 'replicate', by: 'Replicate', instead: 'Depth Anything V2', ids: ['midas', 'intel-isl/midas'] },
-  { label: 'RestoreFormer', host: 'replicate', by: 'Replicate', instead: 'GFPGAN', ids: ['restoreformer', 'sczhou/restoreformer'] },
-  // Taken out of the app with the 3D pages (#106); an old node graph can still name it.
-  { label: 'Rodin 3D', host: 'replicate', by: 'This version of the app', instead: 'an image model', ids: ['Rodin 3D', 'hyper3d/rodin'] },
+  // Its browser window left the app (#107).
+  { label: 'Midjourney', host: 'studio', by: 'This version of the app', instead: 'Nano Banana 3, Seedream 5.5 or another image model', ids: ['midjourney'] },
   { label: 'GPT-5 Nano', host: 'replicate', by: 'Replicate', instead: 'Gemini 3 Pro (Replicate)', ids: ['gpt-5-nano', 'openai/gpt-5-nano'] },
 ];
 
@@ -47,21 +44,3 @@ export const assertNotRemoved = (id: string): void => {
 };
 
 export const stillOffered = <T extends { id: string }>(options: readonly T[]): T[] => options.filter((option) => !BY_ID.has(option.id));
-/** For the plain lists of the node graph: the live names, and the removed one only where it is still chosen. */
-export const offeredNames = (names: readonly string[], chosen?: string): string[] => names.filter((name) => !BY_ID.has(name) || name === chosen);
-
-type GraphNode = { id: string; data: { selected?: string; params?: Record<string, unknown> } };
-/** Why a node of the node graph cannot run, or null. */
-export const removedInNode = ({ data }: GraphNode): string | null => removedReason(data.selected) ?? removedReason(typeof data.params?.model === 'string' ? data.params.model : undefined);
-
-/** The same for everything a node needs to run, so the steps before a removed model are not paid for nothing. */
-export const removedInPipeline = (endId: string, nodes: readonly GraphNode[], edges: ReadonlyArray<{ source: string; target: string }>): string | null => {
-  const needed = new Set([endId]);
-  // A Set visits what is added while it is read.
-  for (const id of needed) for (const edge of edges) if (edge.target === id) needed.add(edge.source);
-  for (const node of nodes) {
-    const reason = needed.has(node.id) ? removedInNode(node) : null;
-    if (reason) return `${node.id}: ${reason}`;
-  }
-  return null;
-};

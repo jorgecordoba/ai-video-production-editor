@@ -126,7 +126,6 @@ export const imagePrice = (model: string, request: ImagePriceRequest): ImagePric
     return { usd: runway.usd, label: runway.label, source: 'Runway', updatedAt: runwayImagePriceDate(model) };
   }
   if (model === 'draw-things' || model.endsWith('-local')) return { usd: 0, label: 'free (runs on your computer)', source: null };
-  if (model === 'midjourney') return { usd: null, label: 'uses your Midjourney plan', source: null };
   const rate = rateFor(model, request);
   if (!rate) return null;
   return {

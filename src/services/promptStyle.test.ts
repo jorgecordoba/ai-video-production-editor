@@ -15,7 +15,6 @@ const STORYBOARD = [
 ].join('. ');
 
 test('resolves families for the app\'s model ids', () => {
-  assert.equal(resolvePromptFamily('midjourney', 'image'), 'midjourney');
   assert.equal(resolvePromptFamily('nano-banana-2-fal', 'image'), 'gemini-image');
   assert.equal(resolvePromptFamily('gemini-pro', 'image'), 'gemini-image');
   assert.equal(resolvePromptFamily('flux-2-turbo', 'image'), 'flux');
@@ -47,15 +46,6 @@ test('classifies the generic sentence types the editor produces', () => {
   assert.equal(classifyChunk('Must keep consistent: scar over left eyebrow'), 'continuity');
   assert.equal(classifyChunk('Ava says: "We go now."'), 'audio');
   assert.equal(classifyChunk('Ava Stone checks the monitors as the alarm starts'), 'subject');
-});
-
-test('midjourney: comma phrases, no aspect wording, negatives become --no', () => {
-  const out = adaptPromptForModel('midjourney', STORYBOARD, { kind: 'image', aspectRatio: '16:9' });
-  assert.match(out, /^Ava Stone checks the monitors/);
-  assert.ok(!/aspect ratio|widescreen/i.test(out), 'aspect text must go');
-  assert.ok(!/\. /.test(out.split('--no')[0]), 'body is comma phrases, not sentences');
-  assert.match(out, /--no text, watermark$/);
-  assert.ok(!/--ar/.test(out), 'the agent adds --ar, not the adapter');
 });
 
 test('gemini image: prose, no aspect wording, negatives as an Avoid sentence', () => {
@@ -117,14 +107,13 @@ test('hailuo puts bracketed camera commands first', () => {
 });
 
 test('style guides differ per family', () => {
-  assert.notEqual(promptStyleGuide('midjourney', 'image'), promptStyleGuide('nano', 'image'));
+  assert.notEqual(promptStyleGuide('flux-3-fal', 'image'), promptStyleGuide('nano', 'image'));
   assert.match(promptStyleGuide('veo-3.1-fast-generate-preview', 'video'), /says: "exact line"/);
-  assert.match(promptStyleGuide('midjourney', 'image'), /--ar/);
 });
 
 test('a subject sentence that ends in an aspect clause keeps its subject', () => {
   const prompt = 'Photoreal portrait of a 27-year-old woman, dark hair in a tight bun, grey janitorial uniform, vertical 9:16 framing';
-  for (const model of ['midjourney', 'nano', 'flux-3-fal', 'seedream-v5-pro-fal']) {
+  for (const model of ['nano', 'flux-3-fal', 'seedream-v5-pro-fal']) {
     const out = adaptPromptForModel(model, prompt, { kind: 'image', aspectRatio: '9:16' });
     assert.match(out, /27-year-old woman/, model);
     assert.match(out, /janitorial uniform/, model);

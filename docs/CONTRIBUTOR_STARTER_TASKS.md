@@ -17,18 +17,6 @@ choose a lane in [Contributor Paths](CONTRIBUTOR_PATHS.md).
 - Document one complete workflow from script to storyboard to video export.
 - Add a glossary for AI video production terms used in the app.
 
-## Node Space
-
-- **Done, as a worked example:**
-  [Node Space: Text to Image](node-space-text-to-image-workflow.md) documents one
-  real graph node by node — the Prompt to Image Model to Sampler to Output chain
-  that the workspace opens with — including its ports, its troubleshooting cases,
-  and a screenshot of the running app.
-- Add a small example graph for image-to-video generation.
-- Improve template names and descriptions so non-technical creators understand
-  what each graph does.
-- Add tests for blueprint/template metadata if the graph helpers change.
-
 ## Provider Adapters
 
 - Check one provider model against the current public provider documentation.

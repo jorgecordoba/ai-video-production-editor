@@ -40,7 +40,6 @@ import {
     Keyframe,
     ClipEffectLayer,
     RecentProject,
-    AvatarProfile,
     NeurocinematicsAnalysisResult,
     UserProfile,
     ReviewData,
@@ -54,8 +53,6 @@ import {
     Theme,
     ShortcutMap,
     ShortcutAction,
-    NodeGraphState,
-    DesignCanvasState,
     SceneWallState,
     SubtitleWordTiming,
     TitleMotionPreset,
@@ -76,7 +73,7 @@ import { selectAppHistoryDomain, type AppHistoryDomain } from './utils/appHistor
 import Header from './components/Header';
 import StudioAgentStrip from './components/StudioAgentStrip';
 import AppSidebar from './components/AppSidebar';
-import { resolveWorkspaceNav } from './config/workspaceNav';
+import { resolveWorkspaceNav, STARTUP_PAGES } from './config/workspaceNav';
 import { STUDIO_AGENT_STATUS_STYLES } from './components/StudioAgentStrip';
 import ActivityCenter from './components/ActivityCenter';
 import AgentActivityWindow, { useAgentTurns } from './components/AgentActivityWindow';
@@ -101,33 +98,24 @@ import { mediaAddressesIn } from './mcp/storedFiles';
 import { NO_KEPT_FIELDS, type KeptProjectFields } from './utils/unknownFields';
 import { createOpenRequests, normalizeCostSettings, prepareOpenedProject } from './utils/openedProject';
 import { collectStudioTools, subscribeStudioToolModules, type StudioState, type StudioToolContext } from './mcp/toolModules';
-import type { AnalysisExtra } from './mcp/projectExtras';
 
 // MCP tool modules (src/mcp/modules/*Tools.ts) register themselves on import and are
 // published to the "ai-video-studio" MCP server next to the assistant tools.
 import.meta.glob('./mcp/modules/*Tools.ts', { eager: true });
 import AssetLibraryWorkspace from './workspaces/AssetLibraryWorkspace';
-import DesignWorkspace from './workspaces/DesignWorkspace';
 import ImageGenerationWorkspace from './workspaces/ImageGenerationWorkspace';
 import VideoGenerationWorkspace from './workspaces/VideoGenerationWorkspace';
-import NodeWorkspace from './workspaces/NodeWorkspace';
 import UpscaleWorkspace from './workspaces/UpscaleWorkspace';
-import PhotoWorkspace from './workspaces/PhotoWorkspace';
-import SoundWorkspace from './workspaces/SoundWorkspace';
 import TrimWorkspace from './workspaces/TrimWorkspace';
 import PostWorkspace from './workspaces/GradingWorkspace';
 import ExportWorkspace from './workspaces/ExportWorkspace';
-import AvatarWorkspace from './workspaces/AvatarWorkspace';
 import VoiceWorkspace from './workspaces/VoiceWorkspace';
-import AnalysisWorkspace from './workspaces/AnalysisWorkspace';
 import ReviewWorkspace from './workspaces/ReviewWorkspace';
 import RequestsWorkspace from './workspaces/RequestsWorkspace';
 
 /** Pages that edit the shared sequence and therefore share the editor shortcuts. */
 const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM', 'POST'];
 import MoodboardWorkspace from './workspaces/MoodboardWorkspace';
-import NotebookLMWorkspace from './workspaces/NotebookLMWorkspace';
-import MicrodramaWorkspace from './workspaces/MicrodramaWorkspace';
 import PluginsWorkspace from './workspaces/PluginsWorkspace';
 import LocalAiWorkspace from './workspaces/LocalAiWorkspace';
 import PostPageBar, { isPostPage, postPageForKey } from './components/PostPageBar';
@@ -154,7 +142,6 @@ import { repointReviewShots } from './utils/mergedShotReferences';
 import {
     generateVideoWithVeo,
     generateSpeechWithTTS,
-    generateImageWithNano,
     generateImageWithGemini3Pro,
     analyzeProjectDraft,
     analyzeVideoWithNeurocinematics,
@@ -202,17 +189,12 @@ import {
     editImageWithQwen,
     upscaleImage,
     generateImageWithSeedream,
-    generateVideoWithOmniHuman,
-    generateVideoWithWanAnimateReplace,
-    generateVideoWithWanI2V,
     generateVideoWithKling26,
-    generateVideoWithKlingMotionControl
 } from './services/replicateService';
 import { registerMediaFile } from './services/mediaSourceService';
 import { inferImportedMediaType, prepareDesktopVideoForEditing, prepareLocalVideoUrlForEditing, shouldCreateDesktopVideoProxy } from './services/videoIngestService';
 import { getVideoDuration, generateWaveformData, fileToBase64, getBase64FromUrl } from './utils/helpers';
 import { normalizeFilters } from './utils/colorGrading';
-import { normalizeDesignState } from './utils/designCanvas';
 import { getClipEffectLayers, normalizeEffectLayer, syncClipEffectsLegacyField } from './utils/effects';
 import {
     applyOpenTimelineIOImportToProject,
@@ -488,7 +470,6 @@ const DEFAULT_COST_RATES: CostRate[] = [
     { id: 'replicate-edit', provider: 'replicate', kind: 'edit', unitCost: withMargin(0.042), unitLabel: 'image', label: 'Replicate Edit (avg)' },
     { id: 'fal-edit', provider: 'fal', kind: 'edit', unitCost: withMargin(0.075), unitLabel: 'request', label: 'FAL Edit (avg/request)' },
     { id: 'elevenlabs-audio', provider: 'elevenlabs', kind: 'audio', unitCost: withMargin(0.12), unitLabel: 'minute', label: 'ElevenLabs Audio (~1k chars)' },
-    { id: 'sonauto-audio', provider: 'sonauto', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'clip', label: 'Sonauto Song (estimated/track)' },
     { id: 'xai-image', provider: 'xai', kind: 'image', unitCost: withMargin(0.07), unitLabel: 'image', label: 'xAI Grok Image (avg)' },
     { id: 'xai-video', provider: 'xai', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'xAI Grok Video (avg/sec)' },
     // Runway video models, one rate per model and resolution (prices in services/runwayVideoPricing.ts).
@@ -608,16 +589,7 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-gemini3pro', provider: 'replicate', model: 'google/gemini-3-pro', kind: 'image', unitCost: withMargin(0.134), unitLabel: 'image', label: 'Gemini 3 Pro (Replicate)' },
     { id: 'replicate-nano-banana-image', provider: 'replicate', model: 'google/nano-banana-pro', kind: 'image', unitCost: withMargin(0.15), unitLabel: 'image', label: 'Nano Banana Pro (image)' },
     { id: 'replicate-openpose', provider: 'replicate', model: 'aiunivers/openpose', kind: 'image', unitCost: withMargin(0.009), unitLabel: 'image', label: 'OpenPose' },
-    { id: 'replicate-dpt', provider: 'replicate', model: 'isl-org/dpt', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'DPT Depth' },
-    { id: 'replicate-midas', provider: 'replicate', model: 'intel-isl/midas', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'MiDaS Depth' },
-    { id: 'replicate-depth-anything', provider: 'replicate', model: 'chenxwh/depth-anything-v2', kind: 'image', unitCost: withMargin(0.0015), unitLabel: 'image', label: 'Depth Anything V2' },
-    { id: 'replicate-rembg', provider: 'replicate', model: 'cjwbw/rembg', kind: 'image', unitCost: withMargin(0.008), unitLabel: 'image', label: 'Background Removal (rembg)' },
-    { id: 'replicate-gfpgan', provider: 'replicate', model: 'tencentarc/gfpgan', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'GFPGAN Face Restore' },
-    { id: 'replicate-restoreformer', provider: 'replicate', model: 'sczhou/restoreformer', kind: 'image', unitCost: withMargin(0.01), unitLabel: 'image', label: 'RestoreFormer' },
     { id: 'replicate-runway-gen4', provider: 'replicate', model: 'runwayml/gen4-image-turbo', kind: 'image', unitCost: withMargin(0.05), unitLabel: 'image', label: 'Runway Gen-4 Image Turbo' },
-    { id: 'replicate-controlnet', provider: 'replicate', model: 'jagilley/controlnet', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Base' },
-    { id: 'replicate-controlnet-scribble', provider: 'replicate', model: 'jagilley/controlnet-scribble', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Scribble' },
-    { id: 'replicate-controlnet-normal', provider: 'replicate', model: 'jagilley/controlnet-normal', kind: 'image', unitCost: withMargin(0.015), unitLabel: 'image', label: 'ControlNet Normal' },
 
     // Replicate edit / upscaling
     { id: 'replicate-nano-banana-edit', provider: 'replicate', model: 'google/nano-banana-pro', kind: 'edit', unitCost: withMargin(0.15), unitLabel: 'image', label: 'Nano Banana Pro (edit)' },
@@ -640,7 +612,6 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-veo-hq', provider: 'replicate', model: 'google/veo-3.1', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ (Replicate)' },
     { id: 'replicate-seedance', provider: 'replicate', model: 'bytedance/seedance-1.5-pro', kind: 'video', unitCost: withMargin(0.052), unitLabel: 'second', label: 'Seedance 1.5 Pro' },
     { id: 'replicate-wan-i2v', provider: 'replicate', model: 'wan-video/wan-2.2-i2v-fast', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'Wan I2V' },
-    { id: 'replicate-wan-replace', provider: 'replicate', model: 'wan-video/wan-2.2-animate-replace', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'Wan Animate Replace' },
     { id: 'replicate-kling-26', provider: 'replicate', model: 'kwaivgi/kling-v2.6', kind: 'video', unitCost: withMargin(0.14), unitLabel: 'second', label: 'Kling 2.6 Pro' },
     { id: 'replicate-kling-turbo', provider: 'replicate', model: 'kwaivgi/kling-v2.5-turbo-pro', kind: 'video', unitCost: withMargin(0.07), unitLabel: 'second', label: 'Kling 2.5 Turbo Pro' },
     { id: 'replicate-kling-motion', provider: 'replicate', model: 'kwaivgi/kling-v2.6-motion-control', kind: 'video', unitCost: withMargin(0.18), unitLabel: 'second', label: 'Kling Motion Control' },
@@ -649,23 +620,17 @@ const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'replicate-ltx-23-pro', provider: 'replicate', model: 'lightricks/ltx-2.3-pro', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'LTX 2.3 Pro (estimated)' },
     { id: 'replicate-ltx-audio', provider: 'replicate', model: 'lightricks/audio-to-video', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'LTX Audio-to-Video (estimated)' },
     { id: 'replicate-p-video', provider: 'replicate', model: 'prunaai/p-video', kind: 'video', unitCost: withMargin(0.02), unitLabel: 'second', label: 'P-Video 720p' },
-    { id: 'replicate-omni', provider: 'replicate', model: 'bytedance/omni-human', kind: 'video', unitCost: withMargin(0.16), unitLabel: 'second', label: 'OmniHuman' },
     { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
     { id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations/rife-video-interpolation', kind: 'video', unitCost: withMargin(0.037), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
 
     // Replicate audio
-    { id: 'replicate-minimax-speech', provider: 'replicate', model: 'minimax/speech-02-hd', kind: 'audio', unitCost: withMargin(0.02), unitLabel: 'clip', label: 'Minimax Speech 02 HD (clip)' },
     { id: 'replicate-lyria', provider: 'replicate', model: 'google/lyria-2', kind: 'audio', unitCost: withMargin(0.03), unitLabel: 'clip', label: 'Google Lyria 2 (clip)' },
-    { id: 'replicate-demucs', provider: 'replicate', model: 'facebookresearch/demucs', kind: 'audio', unitCost: withMargin(0.009), unitLabel: 'stem', label: 'Demucs Stem Separation (per stem)' },
-    { id: 'replicate-demucs-stems', provider: 'replicate', model: 'ryan5453/demucs', kind: 'audio', unitCost: withMargin(0.0049), unitLabel: 'request', label: 'Demucs Stem Separation' },
 
     // ElevenLabs (kept for manual estimates and invoice parity)
     { id: 'elevenlabs-tts-v4', provider: 'elevenlabs', model: 'eleven_v4', kind: 'audio', unitCost: withMargin(0.12), unitLabel: 'minute', label: 'ElevenLabs v4' },
     { id: 'elevenlabs-tts', provider: 'elevenlabs', model: 'eleven_multilingual_v2', kind: 'audio', unitCost: withMargin(0.12), unitLabel: 'minute', label: 'ElevenLabs Multilingual v2' },
     { id: 'elevenlabs-turbo', provider: 'elevenlabs', model: 'turbo_v2.5', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'minute', label: 'ElevenLabs Turbo v2.5' },
 
-    // Sonauto audio
-    { id: 'sonauto-v3', provider: 'sonauto', model: 'v3-preview', kind: 'audio', unitCost: withMargin(0.06), unitLabel: 'clip', label: 'Sonauto v3 (estimated/track)' },
 ];
 
 loadSavedPrices();
@@ -795,7 +760,7 @@ const getInitialStartupPreferences = (): StartupPreferences => {
     try {
         const parsed = JSON.parse(stored) as Partial<StartupPreferences>;
         const workspace = parsed.startupWorkspace;
-        const isWorkspaceValid = typeof workspace === 'string' && workspace.length > 0;
+        const isWorkspaceValid = STARTUP_PAGES.some((page) => page.id === workspace);
         return {
             startupWorkspace: isWorkspaceValid ? workspace as Workspace : DEFAULT_STARTUP_PREFERENCES.startupWorkspace,
             autoOpenAssistant: parsed.autoOpenAssistant === true,
@@ -847,8 +812,6 @@ const hasAnyLocalApiKey = () => {
         localStorage.getItem('fal_api_key') ||
         localStorage.getItem('ltx_api_key') ||
         localStorage.getItem('xai_api_key') ||
-        localStorage.getItem('sonauto_api_key') ||
-        localStorage.getItem('sonilo_api_key') ||
         localStorage.getItem('machgen_api_key') ||
         localStorage.getItem('sandai_api_key') ||
         localStorage.getItem('runway_api_key') ||
@@ -870,11 +833,6 @@ const isTypingTarget = (target: EventTarget | null) => {
 const fileToPayload = async (file: File) => {
     const base64 = await fileToBase64(file);
     return { base64, mimeType: file.type || 'application/octet-stream' };
-};
-
-const urlToImagePayload = async (url: string) => {
-    const { base64, mimeType } = await getBase64FromUrl(url);
-    return { base64, mimeType: mimeType || 'image/png' };
 };
 
 const nextPaint = () =>
@@ -938,9 +896,8 @@ function App() {
     useEffect(() => setTimelineGestureListener(batchTimelineClips), [batchTimelineClips]);
     const [timelineTracks, setTimelineTracks] = useState<TimelineTrack[]>(INITIAL_TRACKS);
     const [sequenceMarkers, setSequenceMarkers] = useState<SequenceMarker[]>([]);
-    /** Module data published to MCP and saved with the project (compositions, soundMix …). */
+    /** Module data published to MCP and saved with the project (also the saved data of removed pages). */
     const [mcpExtras, setMcpExtras] = useState<Record<string, unknown>>({});
-    const handleSoundMixChange = useCallback((mix: unknown) => setMcpExtras(prev => ({ ...prev, soundMix: mix })), []);
     const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
     const [activeTrackId, setActiveTrackId] = useState<string | null>(INITIAL_TRACKS[0]?.id || null);
     const [playheadPosition, setPlayheadPosition] = useState(0);
@@ -971,7 +928,6 @@ function App() {
         canRedoReferences,
         resetReferences,
     ] = useHistoryState<ReferenceItem[]>([]);
-    const [avatars, setAvatars] = useState<AvatarProfile[]>([]);
     const [profiles, setProfiles] = useState<UserProfile[]>([]);
     const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
     const [
@@ -1054,8 +1010,6 @@ function App() {
         return () => { stop(); providerJobs.setScope(() => undefined); };
     }, []);
     const [waveformCache, setWaveformCache] = useState<WaveformCache>({});
-    const [nodeGraph, setNodeGraph] = useState<NodeGraphState | null>(null);
-    const [designCanvasState, setDesignCanvasState] = useState<DesignCanvasState | null>(null);
     // A merge removes shots; their review notes and shot tasks follow the kept shot
     // (review 6, L12). Undo brings the shots back but not these links.
     const handleShotsMerged = useCallback((keep: number, removed: number[]) => {
@@ -1064,12 +1018,8 @@ function App() {
     const [sceneWallState, setSceneWallState] = useState<SceneWallState | null>(null);
     /** What the open project has that this version does not know; every save writes it back (#95). */
     const [keptFields, setKeptFields] = useState<KeptProjectFields>(NO_KEPT_FIELDS);
-    const [analysisVideoFile, setAnalysisVideoFile] = useState<File | null>(null);
-    const [analysisVideoUrl, setAnalysisVideoUrl] = useState<string | null>(null);
-    const [analysisScriptText, setAnalysisScriptText] = useState('');
     const [analysisResult, setAnalysisResult] = useState<NeurocinematicsAnalysisResult | null>(null);
     const [videoGenSeed, setVideoGenSeed] = useState<MediaItem | null>(null);
-    const [photoSeedImage, setPhotoSeedImage] = useState<string | null>(null);
     const [apiKeyReady, setApiKeyReady] = useState(false);
     const [isLiveVisible, setIsLiveVisible] = useState(false);
     const [modalConfig, setModalConfig] = useState<OptionsModalConfig | null>(null);
@@ -2660,7 +2610,6 @@ function App() {
                 ? { state: 'idle', message: `${project.journalRestoredCount} result${project.journalRestoredCount === 1 ? '' : 's'} delivered after the last save came back from pending-tasks.json. Save the project to keep ${project.journalRestoredCount === 1 ? 'it' : 'them'}.` }
                 : { state: 'idle' });
             resetReferences(opened.references);
-            setAvatars(opened.avatars);
             highestShotNumberRef.current = opened.highestShotNumber;
             resetShotPrompts(opened.shotPrompts);
             // The header's "N takes not saved yet" belongs to this project, not the one before.
@@ -2678,8 +2627,6 @@ function App() {
             setMcpExtras(opened.moduleExtras);
             setActiveTrackId(opened.timelineTracks[0]?.id || null);
             setWaveformCache(opened.waveformCache);
-            setNodeGraph(opened.nodeGraph);
-            setDesignCanvasState(opened.designCanvas);
             setSceneWallState(opened.sceneWall);
             setKeptFields(opened.keptFields);
             setVideoGenSeed(null);
@@ -2757,7 +2704,6 @@ function App() {
             setUsageLedger(INITIAL_USAGE_LEDGER);
             setCostSettings(DEFAULT_COST_SETTINGS);
             setVideoRunwayPendingTasks([]);
-            setNodeGraph(null);
             setSceneWallState(null);
             setKeptFields(NO_KEPT_FIELDS);
             setVideoGenSeed(null);
@@ -3242,7 +3188,6 @@ function App() {
         storyBible,
         sync: projectSync,
         references,
-        avatars,
         shotPrompts,
         mediaItems,
         timelineClips,
@@ -3250,8 +3195,6 @@ function App() {
         sequenceMarkers,
         moduleExtras: mcpExtras,
         waveformCache,
-        nodeGraph,
-        designCanvas: designCanvasState,
         sceneWall: sceneWallState,
         keptFields,
         reviewData,
@@ -3504,14 +3447,11 @@ function App() {
         setSequenceMarkers([]);
         setMcpExtras({});
         setWaveformCache({});
-        setAvatars([]);
         setReviewData(INITIAL_REVIEW_DATA);
         setNamingTemplates([]);
         setUsageLedger(INITIAL_USAGE_LEDGER);
         setCostSettings(DEFAULT_COST_SETTINGS);
         setVideoRunwayPendingTasks([]);
-        setNodeGraph(null);
-        setDesignCanvasState(null);
         setSceneWallState(null);
         setKeptFields(NO_KEPT_FIELDS);
         setVideoGenSeed(null);
@@ -3602,7 +3542,6 @@ function App() {
         projectPath,
         storyBible,
         references,
-        avatars,
         shotPrompts,
         reviewData,
         namingTemplates,
@@ -3614,8 +3553,6 @@ function App() {
         sequenceMarkers,
         mcpExtras,
         waveformCache,
-        nodeGraph,
-        designCanvasState,
         sceneWallState,
         projectName,
         isProjectSaving,
@@ -3697,7 +3634,6 @@ function App() {
         projectCollaboration,
         projectSync,
         references,
-        avatars,
         shotPrompts,
         mediaItems,
         timelineClips,
@@ -3705,8 +3641,6 @@ function App() {
         sequenceMarkers,
         mcpExtras,
         waveformCache,
-        nodeGraph,
-        designCanvasState,
         sceneWallState,
         reviewData,
         namingTemplates,
@@ -4866,25 +4800,6 @@ function App() {
         if (!media) return;
         appendMediaToTimeline(media);
     };
-
-    const handleExportDesignCanvas = (dataUrl: string, name: string, sendToTimeline = false) => {
-        const item: MediaItem = {
-            id: `design-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-            name,
-            type: 'image',
-            url: dataUrl,
-            source: 'generated',
-            generatedBy: 'AI Design Canvas',
-            duration: 5,
-        };
-        setMediaItems(prev => [...prev, item]);
-        if (sendToTimeline) {
-            appendMediaToTimeline(item);
-        }
-    };
-
-    const handleGenerateDesignImage = (prompt: string, aspectRatio: '1:1' | '16:9' | '9:16' | '3:4') =>
-        generateImageWithNano(prompt, { aspectRatio });
 
     const handleImportLibraryAsset = async (asset: LibraryAsset, options: LibraryImportOptions = {}) => {
         if (!asset.url) {
@@ -6615,8 +6530,6 @@ function App() {
         ltx: 'https://console.ltx.video',
         xai: 'https://console.x.ai/',
         elevenlabs: 'https://elevenlabs.io/app/settings/api-keys',
-        sonauto: 'https://sonauto.ai/developers',
-        sonilo: 'https://platform.sonilo.com/dashboard/api-keys',
         machgen: 'https://www.machgen.ai/profile/api-keys',
         unsplash: 'https://unsplash.com/developers',
     } as const;
@@ -7003,7 +6916,7 @@ function App() {
                 properties: {
                     provider: {
                         type: Type.STRING,
-                        enum: ['gemini', 'replicate', 'fal', 'ltx', 'xai', 'elevenlabs', 'sonauto', 'sonilo', 'machgen', 'unsplash'],
+                        enum: ['gemini', 'replicate', 'fal', 'ltx', 'xai', 'elevenlabs', 'machgen', 'unsplash'],
                     },
                 },
                 required: ['provider'],
@@ -7537,8 +7450,6 @@ function App() {
                 ltx: Boolean(localStorage.getItem('ltx_api_key')),
                 xai: Boolean(localStorage.getItem('xai_api_key')),
                 elevenlabs: Boolean(localStorage.getItem('elevenlabs_api_key')),
-                sonauto: Boolean(localStorage.getItem('sonauto_api_key')),
-                sonilo: Boolean(localStorage.getItem('sonilo_api_key')),
                 machgen: Boolean(localStorage.getItem('machgen_api_key')),
                 unsplash: Boolean(localStorage.getItem('unsplash_access_key')),
             };
@@ -7566,8 +7477,6 @@ function App() {
                     ltx: Boolean(localStorage.getItem('ltx_api_key')),
                     xai: Boolean(localStorage.getItem('xai_api_key')),
                     elevenlabs: Boolean(localStorage.getItem('elevenlabs_api_key')),
-                    sonauto: Boolean(localStorage.getItem('sonauto_api_key')),
-                    sonilo: Boolean(localStorage.getItem('sonilo_api_key')),
                     machgen: Boolean(localStorage.getItem('machgen_api_key')),
                     unsplash: Boolean(localStorage.getItem('unsplash_access_key')),
                 },
@@ -7724,7 +7633,7 @@ function App() {
         playheadPosition,
         selectedClipId,
         projectPath,
-        // Keys: src/mcp/projectExtras.ts (project fields) + module data in mcpExtras (compositions, soundMix …).
+        // Keys: src/mcp/projectExtras.ts (project fields) + module data in mcpExtras.
         extras: {
             ...mcpExtras,
             markers: sequenceMarkers,
@@ -7733,18 +7642,12 @@ function App() {
             shotPrompts,
             reviewData,
             namingTemplates,
-            designCanvas: designCanvasState,
-            nodeGraph,
-            avatars,
-            analysis: { videoUrl: analysisVideoUrl, scriptText: analysisScriptText, result: analysisResult },
             uiMode,
             isDirector,
             allowedWorkspaces,
             lastShotNumber: highestShotNumberRef.current,
         },
     };
-    const mcpAnalysisVideoUrlRef = useRef(analysisVideoUrl);
-    mcpAnalysisVideoUrlRef.current = analysisVideoUrl;
     const [mcpModuleRevision, setMcpModuleRevision] = useState(0);
     useEffect(() => subscribeStudioToolModules(() => setMcpModuleRevision((value) => value + 1)), []);
     const mcpContextRef = useRef<StudioToolContext>({
@@ -7767,18 +7670,7 @@ function App() {
                     case 'shotPrompts': setShotPrompts(value as ShotPrompt[]); break;
                     case 'reviewData': setReviewData(value as ReviewData); break;
                     case 'namingTemplates': setNamingTemplates(value as NamingTemplate[]); break;
-                    case 'designCanvas': setDesignCanvasState(value as DesignCanvasState | null); break;
-                    case 'nodeGraph': setNodeGraph(value as NodeGraphState | null); break;
-                    case 'avatars': setAvatars(value as AvatarProfile[]); break;
                     case 'uiMode': setUiMode(value as UIMode); break;
-                    case 'analysis': {
-                        const next = value as AnalysisExtra;
-                        if (next.videoUrl !== mcpAnalysisVideoUrlRef.current) setAnalysisVideoFile(null);
-                        setAnalysisVideoUrl(next.videoUrl);
-                        setAnalysisScriptText(next.scriptText);
-                        setAnalysisResult(next.result);
-                        break;
-                    }
                     default: setMcpExtras((prev) => ({ ...prev, [key]: value }));
                 }
             },
@@ -7998,11 +7890,7 @@ function App() {
                     effect.id !== EffectType.GEMINI_3_PRO_IMAGE &&
                     effect.id !== EffectType.REPLICATE_FLUX &&
                     effect.id !== EffectType.REPLICATE_SEEDREAM &&
-                    effect.id !== EffectType.OMNI_HUMAN &&
-                    effect.id !== EffectType.WAN_ANIMATE_REPLACE &&
-                    effect.id !== EffectType.WAN_IMAGE_TO_VIDEO &&
-                    effect.id !== EffectType.KLING_26 &&
-                    effect.id !== EffectType.KLING_MOTION_CONTROL
+                    effect.id !== EffectType.KLING_26
                 ) {
                     alert("Please select a clip first.");
                     return;
@@ -8336,182 +8224,6 @@ function App() {
                             setMediaItems(p => [...p, item]);
                         } catch (e) { handleAIError(e); }
                     });
-                } else if (effect.id === EffectType.OMNI_HUMAN) {
-                    if (avatars.length === 0) {
-                        alert('No avatars found. Create one in the Avatar workspace first.');
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Avatar Video (OmniHuman)',
-                        description: 'Generate a talking avatar from a reference image and audio (<= 15s recommended).',
-                        fields: [
-                            { name: 'avatarId', label: 'Avatar', type: 'select', options: avatars.map(a => ({ value: a.id, label: a.name })), defaultValue: avatars[0].id },
-                            { name: 'audio', label: 'Audio File', type: 'file', required: true, accept: 'audio/*' }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'video',
-                                    model: 'bytedance/omni-human',
-                                    units: 8,
-                                    detail: 'Estimated for an 8 second talking avatar clip.',
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const avatar = avatars.find(a => a.id === values.avatarId);
-                            if (!avatar?.imageUrl) {
-                                alert('Selected avatar has no reference image.');
-                                return;
-                            }
-                            const audioFile = values.audio as File | undefined;
-                            if (!audioFile) {
-                                alert('Please select an audio file.');
-                                return;
-                            }
-                            const imagePayload = await urlToImagePayload(avatar.imageUrl);
-                            const audioPayload = await fileToPayload(audioFile);
-                            const item = await generateVideoWithOmniHuman(imagePayload, audioPayload);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.WAN_ANIMATE_REPLACE) {
-                    if (avatars.length === 0) {
-                        alert('No avatars found. Create one in the Avatar workspace first.');
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Avatar Replace (Wan Animate)',
-                        description: 'Replace a character in the video using your avatar image.',
-                        fields: [
-                            { name: 'avatarId', label: 'Avatar', type: 'select', options: avatars.map(a => ({ value: a.id, label: a.name })), defaultValue: avatars[0].id },
-                            { name: 'video', label: 'Video to Replace', type: 'file', required: true, accept: 'video/*' },
-                            {
-                                name: 'resolution', label: 'Resolution', type: 'select', options: [
-                                    { value: '720', label: '720p' },
-                                    { value: '480', label: '480p' }
-                                ], defaultValue: '720'
-                            },
-                            { name: 'fps', label: 'FPS', type: 'text', defaultValue: '24' },
-                            {
-                                name: 'refertNum', label: 'Reference Frames', type: 'select', options: [
-                                    { value: '1', label: '1' },
-                                    { value: '5', label: '5' }
-                                ], defaultValue: '1'
-                            },
-                            {
-                                name: 'mergeAudio', label: 'Merge Audio', type: 'select', options: [
-                                    { value: 'true', label: 'Yes' },
-                                    { value: 'false', label: 'No' }
-                                ], defaultValue: 'true'
-                            },
-                            {
-                                name: 'goFast', label: 'Go Fast', type: 'select', options: [
-                                    { value: 'true', label: 'Yes' },
-                                    { value: 'false', label: 'No' }
-                                ], defaultValue: 'true'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'video',
-                                    model: 'wan-video/wan-2.2-animate-replace',
-                                    units: 5,
-                                    detail: 'Estimated for a 5 second replace clip.',
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const avatar = avatars.find(a => a.id === values.avatarId);
-                            if (!avatar?.imageUrl) {
-                                alert('Selected avatar has no reference image.');
-                                return;
-                            }
-                            const videoFile = values.video as File | undefined;
-                            if (!videoFile) {
-                                alert('Please select a video file.');
-                                return;
-                            }
-                            const imagePayload = await urlToImagePayload(avatar.imageUrl);
-                            const videoPayload = await fileToPayload(videoFile);
-                            const item = await generateVideoWithWanAnimateReplace(videoPayload, imagePayload, {
-                                resolution: values.resolution === '480' ? '480' : '720',
-                                fps: Number(values.fps) || 24,
-                                refertNum: values.refertNum === '5' ? 5 : 1,
-                                mergeAudio: values.mergeAudio !== 'false',
-                                goFast: values.goFast !== 'false',
-                            });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.WAN_IMAGE_TO_VIDEO) {
-                    if (avatars.length === 0) {
-                        alert('No avatars found. Create one in the Avatar workspace first.');
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Animate Image (Wan 2.2)',
-                        description: 'Animate your avatar image into motion.',
-                        fields: [
-                            { name: 'avatarId', label: 'Avatar', type: 'select', options: avatars.map(a => ({ value: a.id, label: a.name })), defaultValue: avatars[0].id },
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'resolution', label: 'Resolution', type: 'select', options: [
-                                    { value: '720p', label: '720p' },
-                                    { value: '480p', label: '480p' }
-                                ], defaultValue: '720p'
-                            },
-                            { name: 'fps', label: 'FPS', type: 'text', defaultValue: '16' },
-                            { name: 'numFrames', label: 'Frames', type: 'text', defaultValue: '81' },
-                            {
-                                name: 'interpolate', label: 'Interpolate Output', type: 'select', options: [
-                                    { value: 'false', label: 'No' },
-                                    { value: 'true', label: 'Yes' }
-                                ], defaultValue: 'false'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) => {
-                                const fps = Number(values.fps) || 16;
-                                const numFrames = Number(values.numFrames) || 81;
-                                const durationSeconds = Math.max(1, numFrames / Math.max(1, fps));
-                                return buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'video',
-                                    model: 'wan-video/wan-2.2-i2v-fast',
-                                    units: durationSeconds,
-                                });
-                            },
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const avatar = avatars.find(a => a.id === values.avatarId);
-                            if (!avatar?.imageUrl) {
-                                alert('Selected avatar has no reference image.');
-                                return;
-                            }
-                            const imagePayload = await urlToImagePayload(avatar.imageUrl);
-                            const item = await generateVideoWithWanI2V(values.prompt, imagePayload, {
-                                resolution: values.resolution === '480p' ? '480p' : '720p',
-                                fps: Number(values.fps) || 16,
-                                numFrames: Number(values.numFrames) || 81,
-                                interpolate: values.interpolate === 'true',
-                            });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
                 } else if (effect.id === EffectType.KLING_26) {
                     setModalConfig({
                         title: 'Generate Video (Kling 2.6)',
@@ -8562,72 +8274,6 @@ function App() {
                                 duration: values.duration === '10' ? 10 : 5,
                                 generateAudio: values.generateAudio !== 'false',
                                 startImage: startImagePayload,
-                            });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.KLING_MOTION_CONTROL) {
-                    if (avatars.length === 0) {
-                        alert('No avatars found. Create one in the Avatar workspace first.');
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Motion Control (Kling 2.6)',
-                        description: 'Drive avatar motion with a video reference.',
-                        fields: [
-                            { name: 'avatarId', label: 'Avatar', type: 'select', options: avatars.map(a => ({ value: a.id, label: a.name })), defaultValue: avatars[0].id },
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            { name: 'video', label: 'Motion Video', type: 'file', required: true, accept: 'video/*' },
-                            {
-                                name: 'mode', label: 'Mode', type: 'select', options: [
-                                    { value: 'std', label: 'Standard' },
-                                    { value: 'pro', label: 'Pro' }
-                                ], defaultValue: 'std'
-                            },
-                            {
-                                name: 'keepOriginalSound', label: 'Keep Original Sound', type: 'select', options: [
-                                    { value: 'true', label: 'Yes' },
-                                    { value: 'false', label: 'No' }
-                                ], defaultValue: 'true'
-                            },
-                            {
-                                name: 'characterOrientation', label: 'Character Orientation', type: 'select', options: [
-                                    { value: 'image', label: 'Image' },
-                                    { value: 'video', label: 'Video' }
-                                ], defaultValue: 'image'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'video',
-                                    model: 'kwaivgi/kling-v2.6-motion-control',
-                                    units: 5,
-                                    detail: 'Estimated for a 5 second motion transfer.',
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const avatar = avatars.find(a => a.id === values.avatarId);
-                            if (!avatar?.imageUrl) {
-                                alert('Selected avatar has no reference image.');
-                                return;
-                            }
-                            const videoFile = values.video as File | undefined;
-                            if (!videoFile) {
-                                alert('Please select a motion video.');
-                                return;
-                            }
-                            const imagePayload = await urlToImagePayload(avatar.imageUrl);
-                            const videoPayload = await fileToPayload(videoFile);
-                            const item = await generateVideoWithKlingMotionControl(values.prompt, imagePayload, videoPayload, {
-                                mode: values.mode === 'pro' ? 'pro' : 'std',
-                                keepOriginalSound: values.keepOriginalSound !== 'false',
-                                characterOrientation: values.characterOrientation === 'video' ? 'video' : 'image',
                             });
                             setMediaItems(p => [...p, item]);
                         } catch (e) { handleAIError(e); }
@@ -8824,11 +8470,6 @@ function App() {
                     references={references}
                     shotPrompts={shotPrompts}
                     recentProjects={recentProjects}
-                    onEditImage={(asset) => {
-                        if (!asset.url) return;
-                        setPhotoSeedImage(asset.url);
-                        setActiveWorkspace('PHOTO');
-                    }}
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
                     onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onImportFiles={handleAddMedia}
@@ -8851,32 +8492,6 @@ function App() {
                     shotPrompts={shotPrompts}
                     recentProjects={recentProjects}
                     onImportLibraryAsset={handleImportLibraryAsset}
-                />
-            );
-            case 'MICRODRAMA': return (
-                <MicrodramaWorkspace
-                    storyBible={storyBible}
-                    setStoryBible={setStoryBible}
-                    shotPrompts={shotPrompts}
-                    setShotPrompts={sessionWriters.setShotPrompts}
-                    mediaItems={mediaItems}
-                    setMediaItems={setMediaItems}
-                    references={references}
-                    setReferences={setReferences}
-                    apiKeyReady={apiKeyReady}
-                    getHighestShotNumber={getHighestShotNumber}
-                />
-            );
-            case 'DESIGN': return (
-                <DesignWorkspace
-                    designState={designCanvasState}
-                    onChange={setDesignCanvasState}
-                    mediaItems={mediaItems}
-                    projectName={projectName || storyBible.title}
-                    apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    onExportDesign={handleExportDesignCanvas}
-                    onGenerateImage={handleGenerateDesignImage}
                 />
             );
             case 'EDIT': return (
@@ -8935,36 +8550,6 @@ function App() {
                     onRunwayPendingTasksChange={sessionWriters.setVideoRunwayPendingTasks}
                 />
             );
-            case 'SOUND': return (
-                <SoundWorkspace
-                    {...commonProps}
-                    soundMix={mcpExtras.soundMix}
-                    onSoundMixChange={handleSoundMixChange}
-                    apiKeyReady={apiKeyReady}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    onAddToTimeline={(item) => {
-                        setMediaItems(prev => (prev.some(entry => entry.id === item.id) ? prev : [...prev, item]));
-                        appendMediaToTimeline(item, { startTime: playheadPosition });
-                    }}
-                    onSwitchToEdit={() => setActiveWorkspace('EDIT')}
-                    currentProjectName={projectName || storyBible.title}
-                    currentProjectPath={projectPath}
-                />
-            );
-            case 'NODES': return (
-                <NodeWorkspace
-                    nodeGraph={nodeGraph}
-                    onNodeGraphChange={setNodeGraph}
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    apiKeyReady={apiKeyReady}
-                    mediaItems={mediaItems}
-                    references={references}
-                    shotPrompts={shotPrompts}
-                    recentProjects={recentProjects}
-                    currentProjectName={projectName || storyBible.title}
-                    currentProjectPath={projectPath}
-                />
-            );
             case 'UPSCALE': return (
                 <UpscaleWorkspace
                     apiKeyReady={apiKeyReady}
@@ -8978,35 +8563,9 @@ function App() {
                     currentProjectPath={projectPath}
                 />
             );
-            case 'PHOTO': return (
-                <PhotoWorkspace
-                    onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    mediaItems={mediaItems}
-                    seedImageUrl={photoSeedImage}
-                    onConsumeSeed={() => setPhotoSeedImage(null)}
-                />
-            );
             case 'VOICE': return <VoiceWorkspace references={references} setReferences={setReferences} storyBible={storyBible} setStoryBible={setStoryBible} mediaItems={mediaItems} />;
-            case 'AVATAR': return <AvatarWorkspace avatars={avatars} onUpdateAvatars={setAvatars} onAddGeneratedMedia={sessionWriters.addGeneratedMedia} />;
             case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'POST': return <PostWorkspace {...commonProps} onUpdateFilters={updateClipFilters} storyBible={storyBible} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
-            case 'ANALYSIS': return (
-                <AnalysisWorkspace
-                    onBack={() => setActiveWorkspace('PROJECT')}
-                    videoFile={analysisVideoFile}
-                    setVideoFile={setAnalysisVideoFile}
-                    videoUrl={analysisVideoUrl}
-                    setVideoUrl={setAnalysisVideoUrl}
-                    scriptText={analysisScriptText}
-                    setScriptText={setAnalysisScriptText}
-                    analysisResult={analysisResult}
-                    setAnalysisResult={setAnalysisResult}
-                    targetAudience={storyBible.targetAudience ?? ''}
-                    setTargetAudience={(val) => setStoryBible(prev => ({ ...prev, targetAudience: val }))}
-                    audienceAnalysis={storyBible.audienceAnalysis ?? null}
-                    setAudienceAnalysis={(val) => setStoryBible(prev => ({ ...prev, audienceAnalysis: val ?? undefined }))}
-                />
-            );
             case 'REVIEW': return (
                 <ReviewWorkspace
                     reviewData={reviewData}
@@ -9040,15 +8599,7 @@ function App() {
             case 'PLUGINS': return (
                 <PluginsWorkspace onOpenGrading={() => setActiveWorkspace('POST')} />
             );
-            case 'NOTEBOOKLM': return (
-                <NotebookLMWorkspace
-                    storyBible={storyBible}
-                    setStoryBible={setStoryBible}
-                    onOpenMoodboard={() => setActiveWorkspace('MOODBOARD')}
-                    onOpenSettings={() => setShowSettings(true)}
-                />
-            );
-            case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} projectPath={projectPath} soundMix={mcpExtras.soundMix} sequenceMarkers={sequenceMarkers} />;
+            case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} projectPath={projectPath} hasSavedMix={Boolean(mcpExtras.soundMix)} sequenceMarkers={sequenceMarkers} />;
             default: return renderProjectHub();
         }
     };

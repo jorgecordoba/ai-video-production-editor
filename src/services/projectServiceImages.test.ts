@@ -53,7 +53,7 @@ afterEach(() => { globalThis.fetch = realFetch; delete (globalThis as any).windo
 const snapshot = (reference: object, storyBible: object = {}) => ({
   storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '', ...storyBible },
   references: [{ id: 'r1', type: 'character', name: 'Gorlak', description: '', prompt: '', imageUrl: null, ...reference }],
-  avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
+  mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
 }) as any;
 const byteOf = (url?: string | null) => (url?.startsWith('file:') ? disk.get(decodeURIComponent(new URL(url).pathname))?.[4] : url);
 

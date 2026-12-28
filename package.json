@@ -59,8 +59,7 @@
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.59.1",
     "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "reactflow": "^11.11.4"
+    "react-dom": "^18.2.0"
   },
   "devDependencies": {
     "@electron/notarize": "^2.3.2",

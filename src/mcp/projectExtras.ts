@@ -7,12 +7,7 @@
  * matching setter. Handlers read once, compute the next value and write once.
  */
 import type {
-  AvatarProfile,
-  DesignCanvasState,
-  MediaItem,
   NamingTemplate,
-  NeurocinematicsAnalysisResult,
-  NodeGraphState,
   ReferenceItem,
   ReviewData,
   ShotPrompt,
@@ -21,22 +16,12 @@ import type {
 } from '../types';
 import type { StudioToolContext } from './toolModules.ts';
 
-export type AnalysisExtra = {
-  videoUrl: string | null;
-  scriptText: string;
-  result: NeurocinematicsAnalysisResult | null;
-};
-
 export type ProjectExtras = {
   storyBible: StoryBible;
   references: ReferenceItem[];
   shotPrompts: ShotPrompt[];
   reviewData: ReviewData;
   namingTemplates: NamingTemplate[];
-  designCanvas: DesignCanvasState | null;
-  nodeGraph: NodeGraphState | null;
-  avatars: AvatarProfile[];
-  analysis: AnalysisExtra;
   uiMode: 'beginner' | 'advanced' | 'pro';
   isDirector: boolean;
   allowedWorkspaces: Workspace[];
@@ -52,10 +37,6 @@ export const WRITABLE_PROJECT_EXTRAS: ProjectExtraKey[] = [
   'shotPrompts',
   'reviewData',
   'namingTemplates',
-  'designCanvas',
-  'nodeGraph',
-  'avatars',
-  'analysis',
   'uiMode',
 ];
 
@@ -65,22 +46,6 @@ export function getExtra<K extends ProjectExtraKey>(ctx: StudioToolContext, key:
 
 export function setExtra<K extends ProjectExtraKey>(ctx: StudioToolContext, key: K, value: ProjectExtras[K]): void {
   ctx.actions.setExtra(key, value);
-}
-
-export function requireExtra<K extends ProjectExtraKey>(ctx: StudioToolContext, key: K): ProjectExtras[K] {
-  const value = getExtra(ctx, key);
-  if (value === undefined) throw new Error(`Project field "${key}" is not available in this editor build.`);
-  return value;
-}
-
-/** Media item by id, or by exact name as a fallback. */
-export function findMediaItem(ctx: StudioToolContext, idOrName: unknown): MediaItem {
-  const key = typeof idOrName === 'string' ? idOrName.trim() : '';
-  if (!key) throw new Error('Pass a media item id (see media list tools).');
-  const items = ctx.getState().mediaItems;
-  const item = items.find((entry) => entry.id === key) ?? items.find((entry) => entry.name === key);
-  if (!item) throw new Error(`Media item ${key} not found.`);
-  return item;
 }
 
 export const nowIso = () => new Date().toISOString();

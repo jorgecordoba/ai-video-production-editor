@@ -53,7 +53,6 @@ The main surfaces to inspect first:
 | Surface | Why it matters |
 | --- | --- |
 | Project | The core script-to-filming production workspace (Project Hub). |
-| Create → Nodes | Graph-style workflow and pipeline builder (Node Space). |
 | Create → Images / Video | Provider-facing generation surfaces for stills and motion clips. |
 | Review / Requests | Feedback, QA, and shot task surfaces. |
 | Deliver → Export | Timeline and handoff utilities for downstream work. |
@@ -88,14 +87,6 @@ Open **Create → Images** to generate character and concept stills, and **Creat
 - Use **Auto Model** or manually select engines tailored for performance, characters, or landscapes.
 - Turn approved storyboard frames into motion clips with start/end frame interpolation.
 
-### Step 5: Advanced Visual Pipelines in Node Space
-For non-linear generation and complex multi-model pipelines, switch to **Create → Nodes** in the sidebar.
-
-![Node Space Text to Image](assets/screenshots/studio-node-space-text-to-image.png)
-
-- Connect `Prompt → Image Model → Sampler → Output` graphs.
-- Use pre-built blueprints or build custom node chains.
-
 ---
 
 ## 3. Use the Demo Project
@@ -128,7 +119,6 @@ capabilities to code areas, including:
 - `src/services/studioAgentTaskService.ts`
 - `src/services/studioAutomationService.ts`
 - `src/services/geminiEmbeddingService.ts`
-- `src/workspaces/NodeWorkspace.tsx`
 - `src/utils/vfxHandoffManifest.ts`
 
 This is the fastest way to see that the app is a production system, not only a
@@ -141,7 +131,6 @@ If you want to help, start small:
 - improve one setup or workflow doc,
 - add screenshots for one workspace,
 - fix one provider error message,
-- document one Node Space graph,
 - add one focused test around a pure utility.
 
 Use [Contributor Paths](CONTRIBUTOR_PATHS.md) to choose a lane.

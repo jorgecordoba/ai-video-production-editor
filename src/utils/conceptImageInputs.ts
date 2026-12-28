@@ -57,7 +57,7 @@ export const conceptSentInputs = (
   if (ONE.has(model)) return all.slice(0, 1);
   if (ALL.has(model)) return all;
   if (FIRST_N[model]) return all.slice(0, FIRST_N[model]);
-  // Midjourney sends the style references (not these images); unknown ids send nothing.
+  // Unknown ids send nothing.
   return [];
 };
 

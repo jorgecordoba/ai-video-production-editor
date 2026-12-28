@@ -108,30 +108,7 @@ npm test
 npm run build:web
 ```
 
-## Path 5: Node Space and Workflow Graphs
-
-Good for people who like visual workflow systems and pipeline design.
-
-Start here:
-
-- `src/workspaces/NodeWorkspace.tsx`
-- `docs/CAPABILITY_MAP.md`
-- `docs/CONTRIBUTOR_STARTER_TASKS.md`
-
-Useful contributions:
-
-- document one graph template,
-- add a small example graph once a stable import/export shape exists,
-- improve labels and descriptions,
-- add tests around pure metadata helpers.
-
-Validation:
-
-```bash
-npm run build:web
-```
-
-## Path 6: Export, Editing, and Post
+## Path 5: Export, Editing, and Post
 
 Good for editors, colorists, and post-production developers.
 

@@ -1370,73 +1370,6 @@ const buildTimelineCommand = ({ renderPlan, width, height, fps, outputPath, enco
 
 // ─── Delivery pipeline (Export page) ────────────────────────────────────────────────
 
-// Optional mixdown hook from the Sound workspace (electron/sound/mixdown.js, other branch):
-//   mixdownAudio({ folderPath, project, range: { start, end }, sampleRate, channels, onProgress?(0..1), signal? })
-//     => Promise<{ path, loudness? }>
-// Static require so esbuild bundles it; the WAV lives in os.tmpdir() and is deleted after the mux.
-let soundMixdown = null;
-try {
-    // eslint-disable-next-line global-require
-    soundMixdown = require('./sound/mixdown');
-} catch {
-    soundMixdown = null;
-}
-let soundMixdownOverride;
-const getSoundMixdown = () => {
-    const mod = soundMixdownOverride !== undefined ? soundMixdownOverride : soundMixdown;
-    return mod && typeof mod.mixdownAudio === 'function' ? mod : null;
-};
-/** Test seam: pass `{ mixdownAudio }` to fake the Sound module, null to disable, undefined to restore. */
-const setSoundMixdownForTests = (mod) => { soundMixdownOverride = mod; };
-
-/** Used when the module exists AND (project.soundMix exists OR "Audio aus Mixer" is on). */
-const resolveSoundMixEntry = async ({ folderPath, project, range, options, onProgress, sentinelPath }) => {
-    if (!options.audio.enabled) return null;
-    const mod = getSoundMixdown();
-    if (!mod || !(project?.soundMix || options.audio.fromMixer)) return null;
-    const controller = new AbortController();
-    const timer = sentinelPath
-        ? setInterval(() => { if (fs.existsSync(sentinelPath)) controller.abort(); }, 300)
-        : null;
-    let result;
-    try {
-        if (onProgress) onProgress({ stage: 'audio-mixdown', percent: 0, jobId: options.jobId, note: 'Audio-Mixdown …' });
-        result = await mod.mixdownAudio({
-            assertReadable: fileGuard.assertReadable,
-            folderPath,
-            project,
-            range: { start: range.start, end: range.end },
-            sampleRate: options.audio.sampleRate,
-            channels: options.audio.channels,
-            // Sound workspace master: "Normalize export to target loudness" (LUFS + true-peak limit)
-            normalize: project?.soundMix?.master?.normalizeOnExport === true,
-            onProgress: (fraction) => {
-                if (onProgress) onProgress({ stage: 'audio-mixdown', percent: clamp(Number(fraction) || 0, 0, 1) * 100, jobId: options.jobId });
-            },
-            signal: controller.signal,
-        });
-    } catch (error) {
-        if (controller.signal.aborted) throw new Error(delivery.CANCELLED_MESSAGE);
-        throw error;
-    } finally {
-        if (timer) clearInterval(timer);
-    }
-    if (!result?.path || !fs.existsSync(result.path)) {
-        throw new Error('Sound mixdown produced no WAV file.');
-    }
-    // The mixdown already covers [start, end]; place it at range.start on the timeline.
-    return {
-        clip: { volume: 1 },
-        sourcePath: result.path,
-        start: range.start,
-        end: range.end,
-        sourceIn: 0,
-        sourceOut: range.duration,
-        speed: 1,
-        loudness: result.loudness ?? null,
-    };
-};
-
 const OVERLAY_FONT_CANDIDATES = {
     darwin: ['/System/Library/Fonts/Supplemental/Arial.ttf', '/System/Library/Fonts/Helvetica.ttc', '/Library/Fonts/Arial.ttf'],
     win32: ['C:\\Windows\\Fonts\\arial.ttf', 'C:\\Windows\\Fonts\\segoeui.ttf'],
@@ -1717,13 +1650,6 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         ? path.join(folderPath, 'exports', delivery.cancelSentinelName(options.jobId))
         : null;
 
-    const soundMixEntry = await resolveSoundMixEntry({ folderPath, project, range, options, onProgress, sentinelPath });
-    if (soundMixEntry) {
-        deliveryJob.visualEntries = deliveryJob.visualEntries.map((entry) => ({ ...entry, hasAudio: false }));
-        deliveryJob.audioEntries = [soundMixEntry];
-        deliveryJob.soundMix = true;
-    }
-
     let encoderConfig = isAudio || isImage
         ? buildEncoderConfig(isAudio ? options.audio.codec : options.imageFormat, isAudio ? 'Audio' : options.imageFormat.toUpperCase(), null)
         : await getEncoderPreference(settings?.gpuAcceleration || 'auto', outputSettings.codec, outputSettings.bitDepth);
@@ -1735,7 +1661,6 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         const note = [
             describeDelivery(options, outputSettings, encoderConfig),
             `Range ${formatNumber(range.start, 2)}–${formatNumber(range.end, 2)} s`,
-            deliveryJob.soundMix ? 'Audio: Sound-Mixdown' : '',
             encoderConfig.fallbackReason,
         ].filter(Boolean).join(' · ');
         onProgress({ stage: 'init', percent: 0, encoder: encoderConfig.label, note, jobId: options.jobId });
@@ -1776,7 +1701,6 @@ const renderDelivery = async (folderPath, project, settings, onProgress) => {
         throw error;
     } finally {
         if (sentinelPath) await safeUnlink(sentinelPath);
-        if (soundMixEntry) await safeUnlink(soundMixEntry.sourcePath);
     }
 
     return target.resultPath;
@@ -1972,8 +1896,6 @@ module.exports = {
     // exposed for tests
     buildRenderPlan,
     inspectVideoStream,
-    setSoundMixdownForTests,
-    getSoundMixdownForTests: getSoundMixdown,
     buildAnimatedValueExpression,
     clipFrameWindow,
 };

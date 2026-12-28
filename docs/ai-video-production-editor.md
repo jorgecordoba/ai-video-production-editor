@@ -67,13 +67,6 @@ For annotated screenshots of the current studio UI, see
 6. Run continuity review after rendered shots exist.
 7. Move drift/watch shots into the re-film queue.
 
-### Node Space
-
-1. Open Node Space.
-2. Choose or build a graph-style workflow.
-3. Route prompts, references, providers, and handoff steps through the graph.
-4. Use graph runs to inspect pipeline behavior.
-
 ### Filming / Shot Generation
 
 1. Choose a shot from the storyboard.

@@ -8,11 +8,11 @@ import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
 test('workspace navigation respects mode/role and lists tools', async () => {
   navigation.override({
     groups: [
-      { id: 'CREATE', name: 'Create', description: '', items: [{ id: 'DESIGN', name: 'Design', description: '' }] },
+      { id: 'CREATE', name: 'Create', description: '', items: [{ id: 'IMAGE_GEN', name: 'Images', description: '' }] },
       { id: 'REVIEW', name: 'Review', description: '', items: [{ id: 'REVIEW', name: 'Director', description: '' }, { id: 'REQUESTS', name: 'Requests', description: '' }] },
     ],
   });
-  const { ctx, state } = createTestContext({ extras: { allowedWorkspaces: ['DESIGN', 'REQUESTS'], uiMode: 'advanced', isDirector: false } });
+  const { ctx, state } = createTestContext({ extras: { allowedWorkspaces: ['IMAGE_GEN', 'REQUESTS'], uiMode: 'advanced', isDirector: false } });
   const mcp = await createMcpHarness(ctx);
   try {
     const list = await mcp.call('workspace_list');
@@ -23,8 +23,8 @@ test('workspace navigation respects mode/role and lists tools', async () => {
     const refused = await mcp.call('workspace_open', { workspace: 'review' });
     assert.equal(refused.ok, false);
     assert.match(String(refused.message), /director role/);
-    await mcp.call('workspace_open', { workspace: 'DESIGN' });
-    assert.equal(state.activeWorkspace, 'DESIGN');
+    await mcp.call('workspace_open', { workspace: 'IMAGE_GEN' });
+    assert.equal(state.activeWorkspace, 'IMAGE_GEN');
 
     const destructive = await mcp.call('workspace_list_tools', { only: 'destructive' });
     const names = (destructive.modules as Array<{ tools: Array<{ name: string }> }>).flatMap((module) => module.tools.map((tool) => tool.name));

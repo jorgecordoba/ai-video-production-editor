@@ -5,7 +5,7 @@
  * (via useEditLegacyLiveCommands in EditWorkspace), plus the Music Assistant
  * and the clip-based AI effects (Flux/Qwen edit, Clarity upscale, Gemini TTS)
  * as direct service tools. The other AI effect models are the same services as
- * the Images, Video and Avatar pages — see edit_ai_effects.
+ * the Images and Video pages — see edit_ai_effects.
  */
 import type { MediaItem, TimelineClip } from '../../types';
 import { invokeLiveCommand } from '../liveCommands.ts';
@@ -62,11 +62,7 @@ export const AI_EFFECT_TOOLS: Record<string, { tool: string; args: Record<string
   'Edit Image (Qwen)': { tool: 'edit_ai_edit_clip_image', args: { model: 'qwen' } },
   'Clarity Upscaler': { tool: 'edit_ai_upscale_clip_image', args: {} },
   'Generate Speech (TTS)': { tool: 'edit_ai_tts', args: {} },
-  'Avatar Video (OmniHuman)': { tool: 'avatar_generate_video', args: { mode: 'omni-human' } },
-  'Avatar Replace (Wan Animate)': { tool: 'avatar_generate_video', args: { mode: 'wan-replace' } },
-  'Animate Image (Wan 2.2)': { tool: 'avatar_generate_video', args: { mode: 'wan-i2v' } },
   'Generate Video (Kling 2.6)': { tool: 'video_gen_generate', args: { settings: { modelId: 'kling-26' } } },
-  'Motion Control (Kling 2.6)': { tool: 'avatar_generate_video', args: { mode: 'kling-motion' } },
   // These three panel entries have no handler in the app (clicking them does nothing); the same models run here:
   'Generate Image (Nano Banana 2)': { tool: 'image_gen_generate', args: { settings: { modelId: 'nano-banana-2-fal' } }, note: 'No function on the Edit page; same model on the Images page.' },
   'Edit Image (Nano Banana 2)': { tool: 'image_gen_generate', args: { settings: { modelId: 'nano-banana-2-fal-edit' } }, note: 'No function on the Edit page; add the clip image as reference (image_gen_add_reference).' },

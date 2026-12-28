@@ -9,8 +9,6 @@
 import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type ImageHostEnv = ModelEnv & {
-    /** The desktop Midjourney agent bridge exists (midjourneyAgentService.isMidjourneyAgentAvailable). */
-    midjourneyAvailable: boolean;
     /**
      * Only the Image workspace falls back to Replicate (Nano Banana Pro) for gemini-flash / gemini-pro
      * when there is no Gemini key. Project Hub sends those ids to Gemini only.
@@ -64,11 +62,6 @@ export const routeImageModelHost = (modelId: string, env: ImageHostEnv): HostRes
     if (modelId === 'grok-image') return needsKey('xai', env);
     if (modelId.startsWith('machgen-')) return needsKey('machgen', env);
     if (modelId.endsWith('-hf')) return needsKey('higgsfield', env);
-    if (modelId === 'midjourney') {
-        return env.midjourneyAvailable
-            ? { host: 'midjourney', available: true }
-            : { host: 'midjourney', available: false, reason: 'Midjourney runs only in the desktop app', blockedBy: 'route' };
-    }
     if (LOCAL_MODELS.has(modelId) || modelId.endsWith('-local')) return { host: 'local', available: true };
     if (REPLICATE_MODELS.has(modelId)) return needsKey('replicate', env);
     if (/(^|-)fal($|-)/.test(modelId)) return needsKey('fal', env);
@@ -104,10 +97,10 @@ export const autoImageModelPool = <T extends string>(ids: readonly T[], env: Ima
 const NEEDS_BASE_IMAGE = new Set(['qwen', 'qwen-multiangle', 'qwen-multiangle-fal', 'firered', 'z-turbo-img2img']);
 
 /**
- * Auto never picks local models (they may not be downloaded), the Midjourney agent, models that
+ * Auto never picks local models (they may not be downloaded), models that
  * need a base image, or Runway's image models (picked by hand only, like Nano Banana 3; #34).
  */
-export const isAutoImageCandidate = (id: string) => id !== 'auto' && id !== 'midjourney' && !LOCAL_MODELS.has(id) && !id.endsWith('-local') && !NEEDS_BASE_IMAGE.has(id) && !id.endsWith('-runway');
+export const isAutoImageCandidate = (id: string) => id !== 'auto' && !LOCAL_MODELS.has(id) && !id.endsWith('-local') && !NEEDS_BASE_IMAGE.has(id) && !id.endsWith('-runway');
 
 /** Auto's fallbacks, in order, when the ranking finds nothing runnable. */
 export const AUTO_IMAGE_FALLBACKS = ['seedream-v5-pro-fal'] as const;

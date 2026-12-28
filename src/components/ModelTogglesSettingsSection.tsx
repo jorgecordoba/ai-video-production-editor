@@ -6,7 +6,7 @@ import { MODEL_HOST_LABELS, type KeyedHost, type ModelHost, type ModelToggles } 
 import { buildModelCatalog, setHostEnabled, setModelsEnabled, TOGGLEABLE_HOSTS, type CatalogModel } from '../utils/modelToggles';
 import { routeVideoModelHost } from '../utils/videoModelHosts';
 
-const KEYLESS_HOSTS: readonly ModelHost[] = ['studio', 'local', 'midjourney'];
+const KEYLESS_HOSTS: readonly ModelHost[] = ['studio', 'local'];
 
 /** Only the Images workspace falls back from Gemini to Replicate (see ImageHostEnv.geminiReplicateFallback). */
 const GEMINI_FALLBACK_SOURCES = new Set(['Images workspace']);

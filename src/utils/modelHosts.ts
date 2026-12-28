@@ -12,7 +12,6 @@ import { removedModel, removedReason } from './removedModels.ts';
 export type ModelHost =
     | 'studio'
     | 'local'
-    | 'midjourney'
     | 'runway'
     | 'gemini'
     | 'fal'
@@ -25,13 +24,12 @@ export type ModelHost =
     | 'sandai'
     | 'wavespeed';
 
-/** Hosts that need an API key. Local models and Midjourney need something running instead. */
-export type KeyedHost = Exclude<ModelHost, 'studio' | 'local' | 'midjourney'>;
+/** Hosts that need an API key. Local models need something running instead. */
+export type KeyedHost = Exclude<ModelHost, 'studio' | 'local'>;
 
 export const MODEL_HOST_LABELS: Record<ModelHost, string> = {
     studio: 'Studio',
     local: 'Local',
-    midjourney: 'Midjourney',
     runway: 'Runway',
     gemini: 'Google (Gemini)',
     fal: 'fal',
@@ -46,7 +44,7 @@ export const MODEL_HOST_LABELS: Record<ModelHost, string> = {
 };
 
 /** Order of the groups in every picker. */
-export const MODEL_HOST_ORDER: ModelHost[] = ['studio', 'runway', 'gemini', 'fal', 'replicate', 'byteplus', 'higgsfield', 'xai', 'machgen', 'ltx', 'sandai', 'wavespeed', 'midjourney', 'local'];
+export const MODEL_HOST_ORDER: ModelHost[] = ['studio', 'runway', 'gemini', 'fal', 'replicate', 'byteplus', 'higgsfield', 'xai', 'machgen', 'ltx', 'sandai', 'wavespeed', 'local'];
 
 export type HostResolution = {
     host: ModelHost;
@@ -56,7 +54,7 @@ export type HostResolution = {
     /**
      * 'route': a key may exist, but a setting sends the model where it cannot run.
      * 'off': the user turned the provider or the model off (Settings → Models).
-     * 'removed': the provider took the model away (#76).
+     * 'removed': the provider, or this app, took the model away (#76, #107).
      */
     blockedBy?: 'key' | 'route' | 'off' | 'removed';
 };

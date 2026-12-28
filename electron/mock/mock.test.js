@@ -104,22 +104,16 @@ test('each provider answers in its own way with as many files as were asked', as
   const xai = await parsed(post('https://api.x.ai/v1/videos/generations', { prompt: 'x', duration: 6 }), {});
   assert.equal((await parsed({ url: `https://api.x.ai/v1/videos/${xai.body.request_id}` }, later)).body.video.duration, 6);
   assert.deepEqual(fillSchema({ type: 'OBJECT', properties: { title: { type: 'STRING' }, kind: { enum: ['a', 'b'] }, shots: { type: 'ARRAY', minItems: 2, items: { type: 'INTEGER' } } } }), { title: 'Mock title', kind: 'a', shots: [1, 1] });
-  const queued = async (model, input) => { const { body } = await parsed(post(`https://queue.fal.run/${model}`, input), {}); return (await parsed({ url: body.response_url }, later)).body; };
-  assert.equal((await queued('mirelo-ai/sfx-v1.5/video-to-audio', { video_url: 'x', num_samples: 2, duration: 4 })).audio.length, 2);
-  assert.ok((await queued('fal-ai/sam-audio/separate', { audio_url: 'x' })).target.url);
-  assert.ok((await queued('fal-ai/sam-3/image', { image_url: 'x' })).masks[0].url);
   const pinned = await parsed(post('https://api.replicate.com/v1/predictions', { version: 'a'.repeat(64), input: { prompt: 'x', num_outputs: 2 } }), {});
   assert.equal((await parsed({ url: pinned.body.urls.get }, later)).body.output.length, 2);
   const pinnedOutput = async (version, input) => { const { body } = await parsed(post('https://api.replicate.com/v1/predictions', { version, input }), {}); return (await parsed({ url: body.urls.get }, later)).body.output; };
   // The versions of src/services/replicateService.ts: a new one there has to be told here.
   const versionOf = (name) => new RegExp(`${name}:([0-9a-f]{64})`).exec(fs.readFileSync(path.join(__dirname, '../../src/services/replicateService.ts'), 'utf8'))[1];
-  assert.ok((await pinnedOutput(versionOf('depth-anything-v2'), { image: 'x' })).grey_depth);
-  assert.ok((await pinnedOutput(versionOf('demucs'), { audio: 'x' })).vocals);
+  assert.match(await pinnedOutput(versionOf('rife-video-interpolation'), { video: 'x' }), /\.mp4/);
   const speech = await parsed(post('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent', {}), {});
   assert.ok(Buffer.from(speech.body.candidates[0].content.parts[0].inlineData.data, 'base64').includes('AI Video Studio mock media'));
   const upload = await answerFor(post('https://generativelanguage.googleapis.com/upload/v1beta/files?key=x', {}), {});
   assert.match(upload.headers['x-goog-upload-url'], /mock\.invalid/);
-  assert.equal(await answerFor(post('https://api.sonauto.ai/v1/generations', {}), {}), null);
 });
 
 test('the files have the length and size asked for, and say what they are', () => inFolder(async (folder) => {
@@ -192,7 +186,7 @@ test('main asks through the same answers, and reaches only this computer', () =>
   assert.equal(await (await target.fetch('http://127.0.0.1:8188/x')).text(), 'real http://127.0.0.1:8188/x');
   await assert.rejects(target.fetch('http://example.com/'), /Nothing was sent/);
   await assert.rejects(target.fetch(FAL, { method: 'POST', body: '[[mock:ambiguous]]' }), /fetch failed/);
-  assert.throws(() => mode.refuse('Midjourney'), /off in the mock mode/);
+  assert.throws(() => mode.refuse('A local agent'), /off in the mock mode/);
   assert.equal(mode.allowsAddress('wss://example.com/'), false);
   assert.equal(mode.allowsAddress('http://localhost:8188/'), true);
 }));
@@ -227,7 +221,7 @@ test('the live mode installs nothing', () => inFolder(async (folder) => {
   const target = { fetch: real };
   mode.guardFetch(target);
   mode.install({ protocol: { handle: () => assert.fail('installed') } });
-  mode.refuse('Midjourney');
+  mode.refuse('A local agent');
   assert.equal(target.fetch, real);
   assert.equal(mode.allowsAddress('http://example.com/'), true);
 }));

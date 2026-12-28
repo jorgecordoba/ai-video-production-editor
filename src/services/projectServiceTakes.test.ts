@@ -75,7 +75,7 @@ afterEach(() => {
 const shot = (extra: Partial<ShotPrompt>): ShotPrompt => ({ shot: 5, prompt: 'p', description: 'p', characters: [], environment: null, ...extra });
 const snapshot = (shots: ShotPrompt[]) => ({
   storyBible: { logline: '', characters: [], plotBeats: '', script: '', productionGuidelines: '' },
-  references: [], avatars: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
+  references: [], mediaItems: [], timelineClips: [], timelineTracks: [], waveformCache: {},
   projectHub: { shotPrompts: shots },
 }) as any;
 const load = async (folder: string) => (await loadProjectFromFolder(folder)).projectHub!.shotPrompts;
@@ -500,7 +500,6 @@ test('saving an unchanged project writes no media file again and reads nothing b
   const state = {
     ...snapshot([shot({ startFrameUrl: pngOf(2), sketchUrl: pngOf(4) })]),
     references: [character({ imageVersions: [pngOf(3)], imageUrl: pngOf(3) })],
-    avatars: [{ id: 'a1', name: 'Av', imageUrl: pngOf(5) }],
     mediaItems: [{ id: 'm1', name: 'lib.mp4', type: 'video', url: 'https://cdn.example.com/lib.mp4' }],
   };
   await saveProjectToFolder('/r5U', state);
@@ -510,7 +509,7 @@ test('saving an unchanged project writes no media file again and reads nothing b
   const project = await loadProjectFromFolder('/r5U');
   assetWrites = [];
   fetched = [];
-  await saveProjectToFolder('/r5U', { ...snapshot(project.projectHub!.shotPrompts), references: project.references, avatars: project.avatars, mediaItems: project.mediaItems });
+  await saveProjectToFolder('/r5U', { ...snapshot(project.projectHub!.shotPrompts), references: project.references, mediaItems: project.mediaItems });
   assert.deepEqual(assetWrites.filter((path) => path !== 'scripts/script.txt'), []);
   assert.deepEqual(fetched, [], 'nothing is read back from disk either');
 });

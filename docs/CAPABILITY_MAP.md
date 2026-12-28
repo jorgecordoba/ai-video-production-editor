@@ -37,7 +37,7 @@ first, then come back here when you want code pointers.
 | Smart model routing | Scores model candidates by quality, speed, cost, and balanced intent. | `src/utils/smartModelRouter.ts` |
 | FAL provider integration | Supports image/video model calls through FAL-style APIs. | `src/services/falAiService.ts` |
 | Gemini provider integration | Powers script analysis, Director work, image/text reasoning, continuity and critique flows. | `src/services/geminiService.ts`, `src/services/googleModelProvider.ts` |
-| Replicate, xAI, ElevenLabs, Sonauto, Sonilo, LTX | Provider-specific adapters for image, video, audio, and related generation tasks. | `src/services/replicateService.ts`, `src/services/xaiService.ts`, `src/services/elevenLabsService.ts`, `src/services/sonautoService.ts`, `src/services/soniloService.ts`, `src/services/ltxService.ts` |
+| Replicate, xAI, ElevenLabs, LTX | Provider-specific adapters for image, video, audio, and related generation tasks. | `src/services/replicateService.ts`, `src/services/xaiService.ts`, `src/services/elevenLabsService.ts`, `src/services/ltxService.ts` |
 
 ## Workspace Surface
 
@@ -46,12 +46,11 @@ first, then come back here when you want code pointers.
 | Import | Bring source media and documents into the project. |
 | Script | Draft, inspect, and prepare story material. |
 | Project Hub | Run the main production pipeline from story to rendered shots. |
-| Moodboard, Design, Photo, Outfit, Avatar | Build visual references and production looks. |
+| Moodboard, Outfit | Build visual references and production looks. |
 | Image Generation, Video Generation | Generate stills and video clips with provider adapters. |
-| Node Space | Build graph-style creative pipelines and production chains. |
 | Scene Wall | Plan scenes and reels. |
-| Edit, Trim, Grading, Sound | Assemble and polish the production. |
-| Review, Requests, Analysis | Run QA, collect feedback, and track director requests. |
+| Edit, Trim, Grading | Assemble and polish the production. |
+| Review, Requests | Run QA, collect feedback, and track director requests. |
 | Export | Package timelines, handoff manifests, and final outputs. |
 
 ## Export and Handoff

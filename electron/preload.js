@@ -77,29 +77,12 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
       return () => ipcRenderer.removeListener('ofx:bake-progress', handler);
     },
   },
-  mcp: {
-    init: () => ipcRenderer.invoke('mcp:init'),
-    listTools: () => ipcRenderer.invoke('mcp:listTools'),
-    callTool: (name, args) => ipcRenderer.invoke('mcp:callTool', { name, args }),
-    listResources: () => ipcRenderer.invoke('mcp:listResources'),
-    readResource: (uri) => ipcRenderer.invoke('mcp:readResource', { uri }),
-  },
   comfyui: {
     start: (options) => ipcRenderer.invoke('comfyui:start', options),
     stop: () => ipcRenderer.invoke('comfyui:stop'),
     status: () => ipcRenderer.invoke('comfyui:status'),
     getLogs: () => ipcRenderer.invoke('comfyui:getLogs'),
     clearLogs: () => ipcRenderer.invoke('comfyui:clearLogs'),
-  },
-  audioRemaster: {
-    status: () => ipcRenderer.invoke('audioRemaster:status'),
-    setup: () => ipcRenderer.invoke('audioRemaster:setup'),
-    process: (payload) => ipcRenderer.invoke('audioRemaster:process', payload),
-  },
-  audioMastering: {
-    status: () => ipcRenderer.invoke('audioMastering:status'),
-    setup: () => ipcRenderer.invoke('audioMastering:setup'),
-    process: (payload) => ipcRenderer.invoke('audioMastering:process', payload),
   },
   localAgents: {
     list: () => ipcRenderer.invoke('localAgents:list'),
@@ -166,21 +149,6 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
       const handler = (_event, value) => callback(value);
       ipcRenderer.on('studioConnect:activity', handler);
       return () => ipcRenderer.removeListener('studioConnect:activity', handler);
-    },
-  },
-  midjourney: {
-    status: (payload) => ipcRenderer.invoke('midjourney:status', payload),
-    connect: () => ipcRenderer.invoke('midjourney:connect'),
-    disconnect: () => ipcRenderer.invoke('midjourney:disconnect'),
-    toggleWindow: (payload) => ipcRenderer.invoke('midjourney:toggleWindow', payload),
-    generate: (payload) => ipcRenderer.invoke('midjourney:generate', payload),
-    cancel: (payload) => ipcRenderer.invoke('midjourney:cancel', payload),
-    setOptions: (payload) => ipcRenderer.invoke('midjourney:setOptions', payload),
-    listJobs: () => ipcRenderer.invoke('midjourney:listJobs'),
-    onEvent: (callback) => {
-      const handler = (_event, value) => callback(value);
-      ipcRenderer.on('midjourney:event', handler);
-      return () => ipcRenderer.removeListener('midjourney:event', handler);
     },
   },
   window: {

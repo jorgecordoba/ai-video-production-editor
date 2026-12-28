@@ -9,26 +9,16 @@ import {
   TrimIcon,
   ColorIcon,
   ExportIcon,
-  ImageIcon,
   VideoIcon,
   SparklesIcon,
-  UserCircleIcon,
   BrainCircuitIcon,
   ClipboardCheckIcon,
   ListIcon,
   LayersIcon,
-  MusicNoteIcon,
   AudioIcon,
-  MapIcon,
-  GridIcon,
   ClapperboardIcon,
-  BrainIcon,
   WandSparklesIcon,
-  LandscapeIcon,
-  CameraIcon,
-  FilmIcon,
   PaletteIcon,
-  ApertureIcon,
 } from '../components/icons';
 
 export type WorkspaceNavIcon = React.FC<{ className?: string }>;
@@ -56,10 +46,8 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
     icon: ScriptIcon,
     items: [
       { id: 'PROJECT', name: 'Project', description: 'Story, shots, production plan', icon: ClapperboardIcon },
-      { id: 'MICRODRAMA', name: 'Microdrama', description: 'Mobile-first 9:16 series pipeline', icon: FilmIcon },
       { id: 'ASSET_LIBRARY', name: 'Library', description: 'Reusable media and packs', icon: BoxIcon },
       { id: 'MOODBOARD', name: 'Moodboard', description: 'Visual direction and references', icon: PaletteIcon },
-      { id: 'NOTEBOOKLM', name: 'Research', description: 'Source notes and context', icon: BrainIcon },
       { id: 'CLOUD_SYNC', name: 'Cloud Sync', description: 'A copy of the project in Dropbox or Google Drive', icon: UploadIcon },
       { id: 'PLUGINS', name: 'Plugins', description: 'Install packs, LUTs and host plugins', icon: LayersIcon },
       { id: 'LOCAL_AI', name: 'Local AI', description: 'Run open-weights models and LLMs on your computer', icon: BrainCircuitIcon },
@@ -72,13 +60,9 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
     icon: SparklesIcon,
     items: [
       { id: 'IMPORT', name: 'Import', description: 'Bring footage and audio in', icon: UploadIcon },
-      { id: 'DESIGN', name: 'Design', description: 'Compose title cards and social assets', icon: ImageIcon },
       { id: 'IMAGE_GEN', name: 'Images', description: 'Create stills and references', icon: WandSparklesIcon },
       { id: 'VIDEO_GEN', name: 'Video', description: 'Generate motion clips', icon: VideoIcon },
-      { id: 'NODES', name: 'Nodes', description: 'Build advanced AI chains', icon: LayersIcon },
-      { id: 'AVATAR', name: 'Avatar', description: 'Characters and presenters', icon: UserCircleIcon },
       { id: 'VOICE', name: 'Voices', description: 'Design and clone voices for characters', icon: AudioIcon },
-      { id: 'SOUND', name: 'Sound', description: 'Voice, music, and effects', icon: MusicNoteIcon },
     ],
   },
   {
@@ -88,7 +72,6 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
     icon: EditIcon,
     items: [
       { id: 'EDIT', name: 'Timeline', description: 'Assemble the main timeline', icon: EditIcon },
-      { id: 'PHOTO', name: 'Photo', description: 'Retouch and prepare stills', icon: ApertureIcon },
       { id: 'UPSCALE', name: 'Upscale', description: 'Improve resolution and detail', icon: SparklesIcon },
       { id: 'TRIM', name: 'Trim', description: 'Tighten selected clips', icon: TrimIcon },
       { id: 'POST', name: 'Color', description: 'Grade and polish the look', icon: ColorIcon },
@@ -100,7 +83,6 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
     description: 'Check quality and requests',
     icon: BrainCircuitIcon,
     items: [
-      { id: 'ANALYSIS', name: 'Analysis', description: 'Find pacing and quality issues', icon: BrainCircuitIcon },
       { id: 'REVIEW', name: 'Director', description: 'Approve and annotate work', icon: ClipboardCheckIcon },
       { id: 'REQUESTS', name: 'Requests', description: 'Handle change requests', icon: ListIcon },
     ],
@@ -182,3 +164,12 @@ export const resolveWorkspaceNav = ({
     previousItem: activeIndex > 0 ? items[activeIndex - 1] : undefined,
   };
 };
+
+/** Pages that Settings offers to open on launch. A saved one that left the app falls back to the Project Hub. */
+export const STARTUP_PAGES: ReadonlyArray<{ id: Workspace; label: string }> = [
+  { id: 'PROJECT', label: 'Project Hub' },
+  { id: 'IMAGE_GEN', label: 'Images' },
+  { id: 'VIDEO_GEN', label: 'Video' },
+  { id: 'MOODBOARD', label: 'Moodboard' },
+  { id: 'EDIT', label: 'Edit timeline' },
+];

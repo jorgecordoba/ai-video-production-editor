@@ -3,7 +3,7 @@ import { adaptPromptForModel, promptStyleGuide, resolvePromptFamily, type Prompt
 
 /**
  * Shows the prompt exactly as it will reach the selected model after the
- * per-model shaping (`adaptPromptForModel`): Midjourney gets its parameter strip,
+ * per-model shaping (`adaptPromptForModel`):
  * Gemini prose, Hailuo bracketed camera commands… Presets (camera, lens, lighting,
  * style) are part of the text handed in, so their placement is visible too.
  */
@@ -39,7 +39,6 @@ const PromptPreview: React.FC<{
   const guide = isAuto
     ? 'Auto picks the model when you generate; the prompt is shaped for it at that moment.'
     : promptStyleGuide(modelId, kind).replace(/^Target model:[^.]*\.\s*/, '');
-  const jeffNote = family === 'midjourney' ? ' Jeff adds --ar, --sref/--oref and the default --v 8.2 --style raw at submit time.' : '';
 
   return (
     <details className="phase-settings prompt-preview">
@@ -50,7 +49,7 @@ const PromptPreview: React.FC<{
       <div className="phase-settings__body prompt-preview__body">
         <pre className="prompt-preview__text">{shaped}</pre>
         <div className="prompt-preview__foot">
-          <span className="pk-hint">{guide}{jeffNote}</span>
+          <span className="pk-hint">{guide}</span>
           <button
             type="button"
             className="edit-text-btn edit-text-btn--outline"

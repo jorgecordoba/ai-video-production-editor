@@ -254,7 +254,6 @@ export const PRICE_RULES: Rule[] = [
   replicate('rate:replicate-ltx-23-pro', 'lightricks/ltx-2.3-pro', 'second of output video', '1080p'),
   replicate('rate:replicate-ltx-audio', 'lightricks/audio-to-video', 'second of output video'),
   replicate('rate:replicate-p-video', 'prunaai/p-video', 'second of output video', 'base+720p'),
-  replicate('rate:replicate-omni', 'bytedance/omni-human', 'second of output video'),
   replicate('rate:replicate-flux-schnell', 'black-forest-labs/flux-schnell', 'output image'),
   replicate('rate:replicate-runway-gen4', 'runwayml/gen4-image-turbo', 'output image'),
   replicate('rate:replicate-flux-edit', 'black-forest-labs/flux-fill-dev', 'output image'),

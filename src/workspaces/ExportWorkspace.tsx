@@ -49,8 +49,8 @@ interface ExportWorkspaceProps {
     timelineClips: TimelineClip[];
     timelineTracks: TimelineTrack[];
     projectPath?: string | null;
-    /** Optional Sound-workspace mix (project.soundMix); forwarded to the renderer's mixdown hook. */
-    soundMix?: unknown;
+    /** The project keeps a mix of the Sound page, which was removed (#107): the export no longer uses it. */
+    hasSavedMix?: boolean;
     /** Named points of the sequence, exported for other editors. */
     sequenceMarkers?: SequenceMarker[];
 }
@@ -105,7 +105,7 @@ const useSourceInfo = (mediaItems: MediaItem[], timelineClips: TimelineClip[]): 
     return info;
 };
 
-const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, soundMix, sequenceMarkers }) => {
+const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, hasSavedMix, sequenceMarkers }) => {
     // Disabled clips (Edit page "D") are not exported; the sequence length still counts them.
     const timelineClips = useMemo(() => enabledClips(allTimelineClips), [allTimelineClips]);
     const state = useSyncExternalStore(subscribeExportState, getExportState, getExportState);
@@ -132,8 +132,8 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
     const fps = settings.video.fps;
 
     // Latest props/context for callbacks that outlive a render (runner, live commands).
-    const live = useRef({ mediaItems, timelineClips, timelineTracks, projectPath, soundMix, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo });
-    live.current = { mediaItems, timelineClips, timelineTracks, projectPath, soundMix, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo };
+    const live = useRef({ mediaItems, timelineClips, timelineTracks, projectPath, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo });
+    live.current = { mediaItems, timelineClips, timelineTracks, projectPath, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo };
 
     const dispatch: ExportDispatch = useCallback((id, args) => {
         const ctx = live.current;
@@ -303,7 +303,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
     const renderWithFfmpeg = async (job: ExportJob, onProgress: (percent: number, detail: string) => void) => {
         const ipc = electronProject();
         if (!ipc?.exportVideo) throw new Error('The FFmpeg export needs the desktop app.');
-        const { projectPath: folder, timelineClips: clips, timelineTracks: tracks, mediaItems: media, soundMix: mix } = live.current;
+        const { projectPath: folder, timelineClips: clips, timelineTracks: tracks, mediaItems: media } = live.current;
         if (!folder) throw new Error('Save the project to a folder first, then export.');
         if (job.kind === 'interchange') throw new Error('Interchange jobs are not rendered.');
         const normalizedSettings = buildRenderPayload(job.kind, job.settings, job.range, job.id, job.stillTime);
@@ -350,13 +350,13 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         ipc.onExportProgress?.((p) => {
             if (p.jobId && p.jobId !== job.id) return;
             const stage = typeof p.stage === 'string' ? p.stage : 'render';
-            const detail = [stage === 'audio-mixdown' ? 'Audio-Mixdown' : stage, typeof p.encoder === 'string' ? p.encoder : '', typeof p.note === 'string' ? p.note : ''].filter(Boolean).join(' · ');
+            const detail = [stage, typeof p.encoder === 'string' ? p.encoder : '', typeof p.note === 'string' ? p.note : ''].filter(Boolean).join(' · ');
             onProgress(typeof p.percent === 'number' ? p.percent : -1, detail);
         });
         try {
             const result = await ipc.exportVideo({
                 folderPath: folder,
-                project: mix ? { ...exportProject, soundMix: mix } : exportProject,
+                project: exportProject,
                 settings: normalizedSettings,
             });
             if (!result.ok || !result.outputPath) throw new Error(result.error || 'Unknown error.');
@@ -583,6 +583,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
                     <button type="button" className="xp-seg__btn" aria-pressed={state.view === 'davinci'} data-automation-id="export.view.davinci" onClick={() => dispatch('export.view.set', { view: 'davinci' })}>DaVinci</button>
                 </div>
             </div>
+            {hasSavedMix && <p className="xp-notice" role="note">This project has a mix from the Sound page, which left the app. The export uses the clip volumes and the mute and solo of the tracks. The mix stays in the project file.</p>}
             {state.view === 'davinci' ? <DavinciDeliverView vm={vm} /> : <PremiereExportView vm={vm} />}
         </div>
     );

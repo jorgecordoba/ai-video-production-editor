@@ -11,7 +11,7 @@ test('Nano Banana sends the base and the whole moodboard; without the base only 
 });
 
 test('text-only models send no image', () => {
-  for (const model of ['imagen', 'flux', 'gpt-image-1.5', 'midjourney']) assert.deepEqual(conceptSentInputs(model, 'base', mood), []);
+  for (const model of ['imagen', 'flux', 'gpt-image-1.5']) assert.deepEqual(conceptSentInputs(model, 'base', mood), []);
   assert.deepEqual(conceptSentInputs('anything', 'base', mood, { textOnly: true }), []);
 });
 

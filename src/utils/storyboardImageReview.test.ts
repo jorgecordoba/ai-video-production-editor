@@ -71,15 +71,6 @@ test('what each model branch takes: text-only models get no image, limits cut, s
   assert.equal(storyboardPromptSuffix('qwen', { inputCount: 0, hasComposition: false, poseMap: false }), '');
 });
 
-test('storyboardSentInputs: Midjourney gets the pose map, not the sketch, and 6 images at most (#33)', () => {
-  const inputs = ['pose', 'sketch', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6'];
-  const plan = storyboardSentInputs('midjourney', inputs, 2);
-  assert.deepEqual(plan.sent, ['pose', 'r1', 'r2', 'r3', 'r4', 'r5']);
-  assert.match(plan.limitNote || '', /pose map is sent, not the sketch/);
-  assert.match(plan.limitNote || '', /up to 6/);
-  assert.deepEqual(storyboardSentInputs('midjourney', ['r1', 'r2'], 0), { sent: ['r1', 'r2'], suffix: 'none', limitNote: undefined });
-});
-
 test('storyboardSentInputs: FAL Nano Banana 2.1 sends 14 images at most (#33)', () => {
   const inputs = Array.from({ length: 16 }, (_, index) => `r${index}`);
   const plan = storyboardSentInputs('nano-banana-21-fal', inputs, 0);
@@ -94,7 +85,7 @@ test('storyboardOutputSize shows the size the request really asks for (#33)', ()
   assert.match(storyboardOutputSize('seedream-v55-edit-fal', '4K', false), /^2K/);
   assert.equal(storyboardOutputSize('nano-3', '4K', true), '4K');
   assert.equal(isGeminiStoryboardModel('nano-3'), true);
-  assert.equal(isGeminiStoryboardModel('midjourney'), false);
+  assert.equal(isGeminiStoryboardModel('flux'), false);
 });
 
 test('storyboardSentInputs: Draw Things follows the loaded model (#33)', () => {

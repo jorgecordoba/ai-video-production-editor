@@ -27,8 +27,6 @@ const PROVIDERS = [
   ['ltx', /^api\.ltx\.video$/],
   ['higgsfield', /^api\.higgsfield\.ai$/],
   ['machgen', /^api\.machgen\.ai$/],
-  ['sonauto', /^api\.sonauto\.ai$/],
-  ['sonilo', /^api\.sonilo\.com$/],
 ];
 const WITH_MODEL = new Set(['fal', 'gemini', 'replicate']);
 

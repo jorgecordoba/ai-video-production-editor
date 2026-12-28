@@ -24,15 +24,12 @@ import type {
   WaveformCache,
   ShotPrompt,
   ShotContextReference,
-  AvatarProfile,
   ReviewData,
   NamingTemplate,
   ShotAnnotation,
   UsageLedger,
   CostSettings,
   RunwayPendingTask,
-  DesignCanvasState,
-  NodeGraphState,
   SceneWallState,
 } from '../types';
 import { readSceneRecords } from '../utils/sceneIdentity.ts';
@@ -51,13 +48,12 @@ type ProjectSnapshot = {
   collaboration?: ProjectCollaboration;
   sync?: ProjectSyncConfig;
   references: ReferenceItem[];
-  avatars: AvatarProfile[];
   mediaItems: MediaItem[];
   timelineClips: TimelineClip[];
   timelineTracks: TimelineTrack[];
   /** Optional sequence markers (pro editor). Older projects simply omit the field. */
   sequenceMarkers?: Array<{ id: string; time: number; name: string; color: string; comment: string; duration: number }>;
-  /** Page/MCP module data (compositions, sound mix …) keyed by module. Older projects omit it. */
+  /** Page/MCP module data (the saved data of removed pages too) keyed by module. Older projects omit it. */
   moduleExtras?: Record<string, unknown>;
   waveformCache: WaveformCache;
   projectHub?: {
@@ -71,8 +67,6 @@ type ProjectSnapshot = {
   costSettings?: CostSettings;
   /** Runway tasks started from the Video workspace whose result is not collected yet. */
   videoRunwayPendingTasks?: RunwayPendingTask[];
-  nodeGraph?: NodeGraphState;
-  designCanvas?: DesignCanvasState | null;
   sceneWall?: SceneWallState | null;
 };
 
@@ -101,7 +95,6 @@ type ProjectReferenceRecord = Omit<ReferenceItem, 'imageUrl' | 'imageVersions' |
   swimsuitBasePath?: string | null;
   outfits?: ProjectCharacterOutfitRecord[];
 };
-type ProjectAvatarRecord = Omit<AvatarProfile, 'imageUrl'> & { imagePath: string | null };
 type ProjectShotContextReferenceRecord = Omit<ShotContextReference, 'imageUrl'> & {
   imagePath?: string | null;
 };
@@ -168,12 +161,11 @@ type ProjectFile = {
   collaboration?: ProjectCollaboration;
   sync?: ProjectSyncConfig;
   references: ProjectReferenceRecord[];
-  avatars: ProjectAvatarRecord[];
   mediaItems: ProjectMediaRecord[];
   timelineClips: TimelineClip[];
   timelineTracks: TimelineTrack[];
   sequenceMarkers?: Array<{ id: string; time: number; name: string; color: string; comment: string; duration: number }>;
-  /** Page/MCP module data (compositions, sound mix …) keyed by module. Older projects omit it. */
+  /** Page/MCP module data (the saved data of removed pages too) keyed by module. Older projects omit it. */
   moduleExtras?: Record<string, unknown>;
   waveformCache: WaveformCache;
   projectHub?: ProjectHubRecord;
@@ -183,16 +175,14 @@ type ProjectFile = {
   costSettings?: CostSettings;
   /** Runway tasks started from the Video workspace whose result is not collected yet. */
   videoRunwayPendingTasks?: RunwayPendingTask[];
-  nodeGraph?: NodeGraphState;
-  designCanvas?: DesignCanvasState | null;
   sceneWall?: SceneWallState | null;
 };
 
 /** Every field a save writes. The others of a project.json are kept as they are (#95): a part of the app that is removed takes its field out of here and out of ProjectFile. */
 const PROJECT_FIELDS = Object.keys({
-  version: true, name: true, savedAt: true, storyBible: true, collaboration: true, sync: true, references: true, avatars: true, mediaItems: true,
+  version: true, name: true, savedAt: true, storyBible: true, collaboration: true, sync: true, references: true, mediaItems: true,
   timelineClips: true, timelineTracks: true, sequenceMarkers: true, moduleExtras: true, waveformCache: true, projectHub: true, reviewData: true, namingTemplates: true,
-  usageLedger: true, costSettings: true, videoRunwayPendingTasks: true, nodeGraph: true, designCanvas: true, sceneWall: true,
+  usageLedger: true, costSettings: true, videoRunwayPendingTasks: true, sceneWall: true,
 } satisfies Record<keyof ProjectFile, true>);
 const PROJECT_HUB_FIELDS = Object.keys({ shotPrompts: true, lastShotNumber: true } satisfies Record<keyof ProjectHubRecord, true>);
 
@@ -203,13 +193,12 @@ type ProjectLoadResult = {
   collaboration?: ProjectCollaboration;
   sync?: ProjectSyncConfig;
   references: ProjectReferenceRecord[];
-  avatars: ProjectAvatarRecord[];
   mediaItems: ProjectMediaRecord[];
   timelineClips: TimelineClip[];
   timelineTracks: TimelineTrack[];
   /** Optional sequence markers (pro editor). Older projects simply omit the field. */
   sequenceMarkers?: Array<{ id: string; time: number; name: string; color: string; comment: string; duration: number }>;
-  /** Page/MCP module data (compositions, sound mix …) keyed by module. Older projects omit it. */
+  /** Page/MCP module data (the saved data of removed pages too) keyed by module. Older projects omit it. */
   moduleExtras?: Record<string, unknown>;
   waveformCache: WaveformCache;
   projectHub?: {
@@ -223,8 +212,6 @@ type ProjectLoadResult = {
   costSettings?: CostSettings;
   /** Runway tasks started from the Video workspace whose result is not collected yet. */
   videoRunwayPendingTasks?: RunwayPendingTask[];
-  nodeGraph?: NodeGraphState;
-  designCanvas?: DesignCanvasState | null;
   sceneWall?: SceneWallState | null;
 };
 
@@ -571,12 +558,6 @@ const buildGarmentPieceReferencePath = (
   const safePiece = sanitizeName(piece.name || piece.category || 'piece') || 'piece';
   const safePieceId = sanitizeName(piece.id) || safePiece;
   return `media/images/references/outfits/${safeCharacter}_${safeCharacterId}/garment_refs/${safeOutfit}_${safeOutfitId}_${safePiece}_${safePieceId}_ref_${refIndex + 1}.${ext}`;
-};
-
-const buildAvatarPath = (avatar: AvatarProfile, ext: string, index: number) => {
-  const safeName = sanitizeName(avatar.name) || `avatar_${index + 1}`;
-  const safeId = sanitizeName(avatar.id) || `${index + 1}`;
-  return `media/images/avatars/${safeName}_${safeId}.${ext}`;
 };
 
 const buildPosterPath = (storyBible: StoryBible) => {
@@ -1072,7 +1053,6 @@ export const saveProjectToFolder = async (
   const assets: ProjectAsset[] = [];
   const mediaItems: ProjectMediaRecord[] = [];
   const references: ProjectReferenceRecord[] = [];
-  const avatars: ProjectAvatarRecord[] = [];
   // Takes whose media can no longer be read (dead blob: URLs, expired provider links from older
   // projects). They are left out of this save instead of failing the whole project.
   const skippedTakes: SkippedTake[] = [];
@@ -1213,7 +1193,7 @@ export const saveProjectToFolder = async (
   };
 
   /**
-   * Every other project file (frame, sketch, voiceover, reference, outfit, avatar, poster, moodboard,
+   * Every other project file (frame, sketch, voiceover, reference, outfit, poster, moodboard,
    * Library item, annotation) follows the take rule too: one already in the project stays in its
    * file and is not read or written again; a new one gets a name no file of this save uses and no
    * file on disk has. Files are never rewritten in place, so Undo after a save still finds the
@@ -1462,27 +1442,6 @@ export const saveProjectToFolder = async (
       swimsuitBasePath,
       outfits: savedOutfits,
     });
-  }
-
-  for (let i = 0; i < snapshot.avatars.length; i++) {
-    const avatar = snapshot.avatars[i];
-    if (!avatar.imageUrl) {
-      avatars.push({ ...avatar, imagePath: null });
-      continue;
-    }
-    const path = await storeFile(avatar.imageUrl, (mime) => {
-      const ext = resolveExtension(avatar.name || 'avatar', mime, 'png');
-      const fallbackPath = buildAvatarPath(avatar, ext, i);
-      return renderTemplatePath(fallbackPath, {
-        ...baseTokens,
-        type: 'avatar',
-        name: avatar.name,
-        id: avatar.id,
-        version: i + 1,
-      });
-    });
-    const { imageUrl, ...rest } = avatar;
-    avatars.push({ ...rest, imagePath: path });
   }
 
   let posterPath: string | null = null;
@@ -2002,7 +1961,6 @@ export const saveProjectToFolder = async (
     collaboration: snapshot.collaboration,
     sync: snapshot.sync,
     references,
-    avatars,
     mediaItems,
     timelineClips: snapshot.timelineClips,
     timelineTracks: snapshot.timelineTracks,
@@ -2015,8 +1973,6 @@ export const saveProjectToFolder = async (
     usageLedger: snapshot.usageLedger,
     costSettings: snapshot.costSettings,
     videoRunwayPendingTasks: snapshot.videoRunwayPendingTasks?.length ? snapshot.videoRunwayPendingTasks : undefined,
-    nodeGraph: snapshot.nodeGraph,
-    designCanvas: snapshot.designCanvas,
     sceneWall: snapshot.sceneWall,
   };
 
@@ -2028,7 +1984,7 @@ export const saveProjectToFolder = async (
       while (all.length) {
         const value = all.pop();
         // One file, however its path is written ("media/./a", "media//a"): each is read into memory.
-        if (typeof value === 'string') { if (/^media\//.test(value) && isProjectRelativePath(value) && !/\.json[. ]*$/i.test(value)) named.add(value.split('/').filter((part) => part && part !== '.').join('/')); } else if (value && typeof value === 'object') for (const child of Object.values(value)) all.push(child);
+        if (typeof value === 'string') { if (/^media\/[^\\:\x00-\x1f]+$/.test(value) && isProjectRelativePath(value) && !/\.json[. ]*$/i.test(value)) named.add(value.split('/').filter((part) => part && part !== '.').join('/')); } else if (value && typeof value === 'object') for (const child of Object.values(value)) all.push(child);
       }
     };
     // Of a location, the 3D world and blockout of older versions (#106).
@@ -2214,7 +2170,6 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     ...item,
     url: resolveAssetUrl(item.path || null) || '',
   }));
-  const mediaById = new Map(mediaItems.map((item) => [item.id, item]));
 
   const references = (project.references || []).map((ref) => {
     const imageVersions = (ref.imageVersionPaths || [])
@@ -2262,11 +2217,6 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       outfits,
     };
   });
-
-  const avatars = listOf(project.avatars).map((avatar) => ({
-    ...avatar,
-    imageUrl: resolveAssetUrl(avatar.imagePath || null),
-  }));
 
   const projectHub = project.projectHub
     ? {
@@ -2365,19 +2315,6 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     }
     : project.reviewData;
 
-  const designCanvas = project.designCanvas
-    ? {
-      ...project.designCanvas,
-      elements: (project.designCanvas.elements || []).map((element) => {
-        const mediaMatch = element.mediaId ? mediaById.get(element.mediaId) : null;
-        if (mediaMatch?.url) {
-          return { ...element, imageUrl: mediaMatch.url };
-        }
-        return element;
-      }),
-    }
-    : project.designCanvas;
-
   // Runway tasks accepted after the last save (autosave off, closed before it): paid, so they come
   // back from the task journal to be collected (review 4, #10).
   // pending-tasks.json, and runway-tasks.json from before other providers were tracked (review 4, #15).
@@ -2435,11 +2372,9 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       return { ...item, ...(origin ? { archived: origin } : {}), ...(tags ? { tags } : {}), ...(typeof folderId === 'string' && folderIds.has(folderId) ? { folderId } : {}) };
     }),
     references,
-    avatars,
     projectHub: projectHub && (withJournal.added || delivered.restored) ? { ...projectHub, shotPrompts: withJournal.shots } : projectHub,
     reviewData,
     namingTemplates: project.namingTemplates,
-    designCanvas,
     sceneWall: project.sceneWall,
     /** Files a save would copy that are outside the project folder: the user decides (#78). */
     outsideFiles: [] as string[],

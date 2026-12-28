@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import { cleanReviewText, directImageBatchSummary, directImageRequest, editSentInputs } from './directImageReview.ts';
 import type { ImagePrice } from './imagePrices.ts';
 
@@ -63,37 +62,6 @@ test('names from the project or the AI are one short line without direction char
   assert.equal(cleanReviewText('Rain\u202Ecoat\n\t$0.00'), 'Raincoat $0.00');
   assert.equal(cleanReviewText('x'.repeat(200)).length, 80);
   assert.equal(cleanReviewText(undefined), '');
-});
-
-test('Midjourney gets one job per approved image: no --repeat, no {permutations} (#38)', () => {
-  const { buildPrompt } = createRequire(import.meta.url)('../../electron/midjourney-agent.js');
-  const sent = buildPrompt({ prompt: 'A tall {young, old} woman --repeat 10 \u2014repeat 4. Neutral studio', aspectRatio: '16:9', defaultParams: '--v 8.2 --repeat 5 --r 4 --style raw --seed {1,2}', extraParams: '--chaos {5, 10}' });
-  assert.ok(!/(--|\u2014)r(epeat)?\b/.test(sent), sent);
-  assert.ok(!/[{}]/.test(sent), sent);
-  assert.match(sent, /--ar 16:9/);
-  for (const text of ['a coat (--repeat 10)', 'a coat--repeat 10', 'a coat \u2014-repeat 10', 'a coat \u2015repeat 10', 'a coat --\u200Brepeat 5', 'a coat --\u200Erepeat 5', 'a coat --\uFE0Frepeat 5', 'a coat \u2212\u2212repeat 5']) {
-    assert.doesNotMatch(buildPrompt({ prompt: text }), /repeat|\d0\b/, text);
-  }
-  // A long run without a number stays fast (one pass, no backtracking).
-  const start = performance.now();
-  buildPrompt({ prompt: `${'\u2014r '.repeat(40000)}x` });
-  assert.ok(performance.now() - start < 1500, 'slow');
-  // Removing one never leaves another behind.
-  for (const text of ['\u2014r\u2014r 4 4', '\u2014repeat\u2014r 4 4', '\u2014r \u2014r 4 \u2014r 4 4']) {
-    for (const request of [{ prompt: `a cat ${text}` }, { prompt: 'a cat', defaultParams: `--v 8.2 ${text}` }]) {
-      assert.doesNotMatch(buildPrompt(request), /[-\u2010-\u2015]r(epeat)?\b/, text);
-    }
-  }
-  assert.doesNotMatch(buildPrompt({ prompt: 'a \uFF5Bred, blue\uFF5D coat' }), /[\uFF5B\uFF5D]/);
-  // Saved parameters: nothing past what the window shows, and never over the image's own.
-  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', defaultParams: `--no ${'x '.repeat(600)}--turbo` }), /turbo/);
-  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', aspectRatio: '3:4', defaultParams: '--AR 1:1' }), /1:1/);
-  assert.doesNotMatch(buildPrompt({ prompt: 'a coat', styleRefUrls: ['https://a/ok.png'], defaultParams: '--v 8.2 \u2014sref https://b/other.png' }), /--sref https:\/\/b/);
-  // The user's own dashes stay as approved.
-  for (const text of ['a man \u2014old, tired\u2014 walks in the rain', 'a knight \u2014tall and strong\u2014 walks in the rain, blue light', 'a girl \u2014no hat\u2014 in a field, sunset']) {
-    assert.ok(buildPrompt({ prompt: text }).startsWith(text), text);
-  }
-  assert.match(sent, /--style raw/);
 });
 
 // The buttons themselves: every handler a click reaches asks before it renders, runs once, and stops when cancelled.

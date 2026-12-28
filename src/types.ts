@@ -2,32 +2,24 @@
 
 export type Workspace =
   | 'PROJECT'
-  | 'MICRODRAMA'
   | 'OUTFIT'
   | 'ASSET_LIBRARY'
   | 'IMPORT'
-  | 'DESIGN'
   | 'EDIT'
   | 'IMAGE_GEN'
   | 'VIDEO_GEN'
-  | 'NODES'
   | 'SCENE_WALL'
   | 'UPSCALE'
-  | 'PHOTO'
-  | 'SOUND'
   | 'VOICE'
   | 'TRIM'
   | 'POST'
   | 'EXPORT'
-  | 'AVATAR'
-  | 'ANALYSIS'
   | 'REVIEW'
   | 'REQUESTS'
   | 'MOODBOARD'
   | 'PLUGINS'
   | 'LOCAL_AI'
-  | 'CLOUD_SYNC'
-  | 'NOTEBOOKLM';
+  | 'CLOUD_SYNC';
 
 export interface NeurocinematicsAnalysisResult {
   analysisProcess: string;
@@ -55,20 +47,6 @@ export interface NeurocinematicsAnalysisResult {
     thumbnailUrl?: string; // Captured from video or generated
   }>;
 }
-
-export type AudioPsychoacousticsResult = {
-  overall: string;
-  psychoacoustics: string;
-  mixNotes: string;
-  emotionalArc: string;
-  issues: string[];
-  suggestions: string[];
-  segments: Array<{
-    timestamp: string;
-    observation: string;
-    improvementSuggestion: string;
-  }>;
-};
 
 export type TimelineTrack = {
   id: string;
@@ -182,60 +160,6 @@ export type MediaProvenance = {
   shotLine?: string;
   /** Media id of the burst video the still was cut from. */
   videoMediaId?: string;
-};
-
-export type DesignCanvasPreset = '16:9' | '9:16' | '1:1' | '4:5';
-
-export type DesignElementKind = 'image' | 'text' | 'shape';
-
-export type DesignShapeKind = 'rect' | 'ellipse';
-
-export type DesignCanvasElement = {
-  id: string;
-  type: DesignElementKind;
-  name: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  rotation: number;
-  opacity: number;
-  zIndex: number;
-  visible: boolean;
-  locked: boolean;
-  fill?: string;
-  stroke?: string;
-  strokeWidth?: number;
-  borderRadius?: number;
-  text?: string;
-  fontFamily?: string;
-  fontSize?: number;
-  fontWeight?: 'normal' | 'bold';
-  textAlign?: 'left' | 'center' | 'right';
-  color?: string;
-  shape?: DesignShapeKind;
-  mediaId?: string;
-  imageUrl?: string;
-  prompt?: string;
-};
-
-export type DesignCanvasState = {
-  id: string;
-  name: string;
-  preset: DesignCanvasPreset;
-  width: number;
-  height: number;
-  background: string;
-  elements: DesignCanvasElement[];
-  selectedElementId?: string | null;
-  updatedAt: string;
-};
-
-export type AvatarProfile = {
-  id: string;
-  name: string;
-  imageUrl: string | null;
-  createdAt: string;
 };
 
 export type Keyframe = {
@@ -362,11 +286,7 @@ export enum EffectType {
   REPLICATE_FLUX_EDIT = 'Edit Image (Flux)',
   REPLICATE_QWEN_EDIT = 'Edit Image (Qwen)',
   REPLICATE_UPSCALER = 'Upscale Image (Clarity)',
-  OMNI_HUMAN = 'Avatar Video (OmniHuman)',
-  WAN_ANIMATE_REPLACE = 'Avatar Replace (Wan Animate)',
-  WAN_IMAGE_TO_VIDEO = 'Animate Image (Wan 2.2)',
   KLING_26 = 'Generate Video (Kling 2.6)',
-  KLING_MOTION_CONTROL = 'Motion Control (Kling 2.6)',
 }
 
 export type Effect = {
@@ -1008,12 +928,8 @@ export type StoryBible = {
   researchSources?: ResearchSourceLink[];
   /** Project template that sets aspect ratio, look and casting defaults everywhere. */
   productionFormat?: import('./data/productionFormats').ProductionFormatId;
-  /** Images that define the look for image generation (Midjourney --sref and friends). */
+  /** Picked for Midjourney, which left the app (#107). Kept, with their files. */
   styleReferences?: StyleReference[];
-  /** Midjourney style weight (--sw, 0-1000). Undefined = model default. */
-  styleWeight?: number;
-  /** Midjourney defaults appended to every prompt, e.g. "--v 8.2 --style raw". */
-  midjourneyParams?: string;
   /** Voice for characters without their own voice (provider + voice id). */
   defaultVoice?: import('./utils/characterVoice').CharacterVoice;
 };
@@ -1144,14 +1060,6 @@ export type ChatMessage = {
   grounding?: { uri: string; title: string; }[];
   rating?: 'up' | 'down';
   createdAt?: string;
-};
-
-export type ProductionStep = {
-  id: string;
-  name: string;
-  status: 'pending' | 'in-progress' | 'completed' | 'error';
-  details?: string;
-  result?: any;
 };
 
 export type WaveformCache = {
@@ -1556,41 +1464,6 @@ export type RecentProject = {
   projectSubgroup?: string;
 };
 
-export type NodeGraphViewport = {
-  x: number;
-  y: number;
-  zoom: number;
-};
-
-export type NodeGraphNode = {
-  id: string;
-  type?: string;
-  position: { x: number; y: number };
-  data: {
-    label: string;
-    value?: string;
-    selected?: string;
-    options?: string[];
-    params?: Record<string, any>;
-  };
-};
-
-export type NodeGraphEdge = {
-  id: string;
-  source: string;
-  target: string;
-  sourceHandle?: string | null;
-  targetHandle?: string | null;
-  animated?: boolean;
-  type?: string;
-};
-
-export type NodeGraphState = {
-  nodes: NodeGraphNode[];
-  edges: NodeGraphEdge[];
-  viewport?: NodeGraphViewport;
-};
-
 export type ReviewFeedback = {
   overallScore: number;
   summary: string;
@@ -1616,13 +1489,6 @@ export type CinematographyCritique = {
   storyRelevanceScore: number;
   feedback: string;
   technicalSuggestions: string[];
-};
-
-export type AudioScoreRequest = {
-  sceneDescription: string;
-  mood: string;
-  duration: number;
-  type: 'music' | 'sfx' | 'ambience';
 };
 
 export type AudioCue = {

@@ -59,13 +59,12 @@ it.
 
 ## Contributor paths
 
-The project has six practical contribution lanes:
+The project has five practical contribution lanes:
 
 - documentation and onboarding,
 - provider and model adapters,
 - script-to-filming workflow,
 - continuity and review,
-- Node Space and workflow graphs,
 - export, editing, and post.
 
 See [Contributor Paths](docs/CONTRIBUTOR_PATHS.md) for file pointers and checks
