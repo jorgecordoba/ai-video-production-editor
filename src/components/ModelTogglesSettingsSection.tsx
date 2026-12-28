@@ -98,6 +98,7 @@ const ModelTogglesSettingsSection: React.FC = () => {
                                 <span className="pk-hint">{!hostOn ? 'off' : group.models.length ? `${onCount} of ${group.models.length} models on` : 'no model in the pickers right now (tools may still use it)'}</span>{' '}
                                 {!hasKey(group.host) && <span className="pk-chip">no key</span>}
                             </span>
+                            <span className="pk-card__open" aria-hidden="true">›</span>
                         </summary>
                         <label className="pk-switch">
                             <span><span className="pk-card__title" style={{ display: 'block' }}>Use {MODEL_HOST_LABELS[group.host]}</span><span className="pk-hint">Off: no request is sent to it and none of its models are offered, whatever the switches below say.</span></span>

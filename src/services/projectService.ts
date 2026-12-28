@@ -3,7 +3,7 @@ import { backend, type ProjectBackend } from '../backend/client.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import { imageMime, mapAngleMeta, mapReferenceImages, mapShotImages, mapStoryBibleImages, type ProjectImagePlace } from '../utils/projectImages.ts';
 import { showable } from '../utils/showable.ts';
-import { dropEmptyEntries, listOf } from '../utils/savedLists.ts';
+import { dropEmptyEntries, listOf, withLists } from '../utils/savedLists.ts';
 import { unknownFieldsOf, type KeptProjectFields } from '../utils/unknownFields.ts';
 import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
@@ -2193,7 +2193,8 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   // One damaged entry must not stop the whole project from opening.
   project.references = clearBusyFlags(listOf(project.references));
   if (project.storyBible?.extraAssets) project.storyBible.extraAssets = clearBusyFlags(project.storyBible.extraAssets);
-  if (project.projectHub) project.projectHub.shotPrompts = listOf(project.projectHub.shotPrompts);
+  if (project.projectHub) project.projectHub.shotPrompts = listOf(project.projectHub.shotPrompts).map((entry) => withLists(entry));
+  project.references = listOf(project.references).map((entry) => withLists(entry));
 
   const mediaItems = (Array.isArray(project.mediaItems) ? project.mediaItems : []).filter((item) => Boolean(item) && typeof item === 'object').map((item) => ({
     ...item,
@@ -2318,14 +2319,14 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
       posterUrl: project.storyBible.posterUrl && !/^https?:|^data:|^file:|^blob:/.test(project.storyBible.posterUrl)
         ? resolveAssetUrl(project.storyBible.posterUrl) ?? ''
         : project.storyBible.posterUrl,
-      moodboard: (project.storyBible.moodboard || []).map((entry) => ({
+      moodboard: listOf(project.storyBible.moodboard).map((entry) => ({
         ...entry,
         url: resolveAssetUrl(entry.url) ?? '',
       })),
       categorizedMoodboard: project.storyBible.categorizedMoodboard
         ? {
           ...project.storyBible.categorizedMoodboard,
-          items: (project.storyBible.categorizedMoodboard.items || []).map((item) => ({
+          items: listOf(project.storyBible.categorizedMoodboard.items).map((item) => ({
             ...item,
             url: item.url ? resolveAssetUrl(item.url) ?? '' : item.url,
           })),
@@ -2337,7 +2338,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const reviewData = project.reviewData
     ? {
       ...project.reviewData,
-      shotAnnotations: (project.reviewData.shotAnnotations || []).map((annotation) => ({
+      shotAnnotations: listOf(project.reviewData.shotAnnotations).map((annotation) => ({
         ...annotation,
         imageUrl: resolveAssetUrl(annotation.imagePath || annotation.imageUrl || null) || undefined,
       })),

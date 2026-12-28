@@ -165,10 +165,9 @@ test('a failed open, or one during a save, keeps the limits of the open project'
   disk.set('/private.png', image(1));
   await saveProjectToFolder('/i17', snapshot({}));
   saved['/i17'].references[0].scaleReferenceUrl = 'file:///private.png';
-  saved['/bad'] = { ...saved['/i17'], references: [{ id: 'x', name: 'x', outfits: {} }] };
   saved['/good'] = { ...saved['/i17'], references: [] };
   const project = await openProject('/i17');
-  await assert.rejects(openProject('/bad'));
+  await assert.rejects(openProject('/missing'));
   const state = { ...snapshot({}), references: project.references } as any;
   await saveProjectToFolder('/i17', state);
   assert.equal(saved['/i17'].references[0].scaleReferenceUrl, 'file:///private.png');

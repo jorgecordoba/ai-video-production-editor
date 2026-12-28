@@ -4998,6 +4998,8 @@ body[data-theme="light"] .wb-marker { background: rgb(255 255 255 / 0.94); color
 .pk-seg > button:hover:not(:disabled) { color: var(--app-text); }
 .pk-seg > button[aria-pressed="true"], .pk-seg > button[aria-selected="true"] { background: var(--app-panel); color: var(--app-text); box-shadow: 0 1px 2px rgb(0 0 0 / 0.2); }
 .pk-seg > button:disabled { opacity: 0.4; cursor: default; }
+.pk-card__open { color: var(--app-muted); font-size: 1.1rem; line-height: 1; transition: transform 120ms ease; }
+details[open] > summary .pk-card__open { transform: rotate(90deg); }
 .pk-switch { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; font-size: var(--fs-xs); color: var(--app-text); cursor: pointer; }
 .pk-switch input { appearance: none; -webkit-appearance: none; width: 2rem; height: 1.15rem; border-radius: 999px; background: var(--edit-control-hover); position: relative; cursor: pointer; transition: background 120ms ease; flex: none; }
 .pk-switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: calc(1.15rem - 4px); height: calc(1.15rem - 4px); border-radius: 999px; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.3); transition: transform 120ms ease; }

@@ -3444,3 +3444,8 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **Second look:** Neon and Security (Claude) checked the fixes, with no findings. Burst Frame took every new model for one of fal or MachGen (Neon): wrong key, wrong name, no price. Now it follows the entry.
 - **Checks:** `npm test` 1580: 1578 pass, 0 fail, 2 skipped; `tsc` clean; E2E (smoke, mock, edit, parity, drafts) and the 60 handoff checks green. Personal - QA compared every model with the build before: PASS on the seven points. A take of MachGen could not be tried: the mock mode has no route for it.
 - **Speed:** Storyboard → Filming is close to its budget of 100 ms. Over seven sessions the new build went over it four times in its slowest run (up to 127 ms), the old one once in six. The average of the medians is 89 against 88 ms, so no slowdown was measured, but there is no margin. The rest is well inside.
+
+## 2026-12-28: #109, what the two QA runs of Epic 4 found
+
+- **A list saved with another type stopped the project from opening** (second QA, HIGH): `imageVersionPaths: "x"` in one shot was enough. `withLists` (`savedLists.ts`) puts right the lists of shots, references and outfits when a project is opened: what is not a list is an empty one, and entries of another type go. Test in `openedProject.test.ts`, which fails with the old code.
+- **Settings → Models:** the providers open with a click, and nothing said so. They have an arrow now.

@@ -62,6 +62,26 @@ test('a project whose lists have holes opens with the rest', async () => {
   assert.equal(opened.highestShotNumber, 3);
 });
 
+test('a shot or a reference whose fields have the wrong type opens with the rest (#109)', async () => {
+  const shotFields = ['imageVersionPaths', 'videoVersionPaths', 'videoVersions', 'characters', 'products', 'contextReferences', 'filmingReferences', 'filmingAudioReferences', 'runwayDrafts', 'pendingVideoVersions', 'takeRecords', 'imageRecords', 'imagePath', 'videoPath', 'sketchPath', 'voiceoverPath', 'burstFrame', 'prompt', 'motionPrompt', 'scriptPassages'];
+  const referenceFields = ['imageVersionPaths', 'multiAnglePaths', 'multiAngleMeta', 'outfits', 'imagePath', 'expressionSet', 'characterSheetVersions', 'ageVariants', 'name'];
+  for (const wrong of ['not-an-array', 7, {}, true, null, [null, 5]]) {
+    for (const key of shotFields) {
+      const { shotPrompts } = await open({ projectHub: { shotPrompts: [{ shot: 3, prompt: 'p', description: 'd', characters: [], environment: null, [key]: wrong }] } }).catch((error) => assert.fail(`shot.${key} = ${JSON.stringify(wrong)}: ${error.stack}`));
+      assert.equal(shotPrompts.length, 1);
+      assert.ok(Array.isArray(shotPrompts[0].characters) && typeof shotPrompts[0].prompt === 'string');
+    }
+    for (const key of referenceFields) {
+      const { references } = await open({ references: [{ id: 'r', type: 'character', name: 'Bo', description: '', prompt: '', [key]: wrong }] }).catch((error) => assert.fail(`reference.${key} = ${JSON.stringify(wrong)}: ${error.stack}`));
+      assert.equal(references.length, 1);
+    }
+    for (const key of ['garmentPieces', 'clothingReferencePaths', 'multiAnglePaths', 'imagePath']) {
+      const opened = await open({ references: [{ id: 'r', type: 'character', name: 'Bo', outfits: [{ id: 'o', name: 'coat', [key]: wrong }] }] }).catch((error) => assert.fail(`outfit.${key} = ${JSON.stringify(wrong)}: ${error.stack}`));
+      assert.equal(opened.references[0].outfits!.length, 1);
+    }
+  }
+});
+
 test('a project with only empty or wrong values opens like a new one', async () => {
   for (const wrong of [null, 'x', 7, [], [null]]) {
     const keys = ['projectHub', 'reviewData', 'storyBible', 'references', 'avatars', 'mediaItems', 'timelineTracks', 'timelineClips', 'collaboration', 'sync', 'usageLedger', 'costSettings', 'nodeGraph', 'sceneWall', 'designCanvas', 'waveformCache', 'moduleExtras', 'sequenceMarkers', 'namingTemplates', 'name', 'savedAt'];
