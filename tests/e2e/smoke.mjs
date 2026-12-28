@@ -13,7 +13,6 @@ import { extname, join } from 'node:path';
 import { makeProject, png } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
-const GEMINI = 'generativelanguage.googleapis.com';
 const LOGLINE = 'In a world where...';
 const readProject = (folder) => JSON.parse(readFileSync(join(folder, 'project.json'), 'utf8'));
 /** Every media file by its content. */
@@ -24,16 +23,6 @@ const mediaHashes = (folder) => readdirSync(join(folder, 'media'), { recursive: 
 const lostFields = (before, after, at = 'project') => (before && typeof before === 'object'
   ? Object.keys(before).flatMap((key) => (after && typeof after === 'object' && key in after ? lostFields(before[key], after[key], `${at}.${key}`) : [`${at}.${key}`])) : []);
 const automation = (page, id) => page.locator(`[data-automation-id="${id}"]`);
-
-/** Answers Gemini with a picture; `asked` gets each request. */
-const fakeGemini = (page, asked, picture) => page.route(`https://${GEMINI}/**`, async (route) => {
-  asked.push(`${route.request().method()} ${new URL(route.request().url()).pathname}`);
-  if (!asked.at(-1).endsWith(':generateContent')) return route.abort();
-  return route.fulfill({
-    status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' },
-    body: JSON.stringify({ candidates: [{ content: { role: 'model', parts: [{ inlineData: { mimeType: 'image/png', data: picture.toString('base64') } }] }, finishReason: 'STOP' }] }),
-  });
-});
 
 /** The key does nothing while the save before it is still ending: it is pressed again. */
 const save = async (page, folder) => {
@@ -72,12 +61,11 @@ const checks = {
     const oldClips = (project) => project.timelineClips.map(({ id, trackId, effect, effects, filters, fxStack, textConfig, keyframes, speedRamp, transitionOut }) => ({ id, trackId, effect, effects, filters, fxStack, textConfig, keyframes, speedRamp, transitionOut }));
     const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
-    const picture = png(4242);
-    const asked = [];
+    const home = join(work, 'home');
+    const requests = [];
 
-    const first = await startApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'made-up-key' }, fakes: [GEMINI] });
+    const first = await startApp({ home, localStorage: AUTOSAVE_OFF, env: { PROVIDER_MODE: 'mock' }, answersItself: true });
     try {
-      await fakeGemini(first.page, asked, picture);
       await openProject(first, folder);
       await goToPhase(first.page, 'script');
       await first.page.getByPlaceholder(LOGLINE).fill('The storm passes at dawn.');
@@ -88,10 +76,11 @@ const checks = {
       await save(first.page, folder);
       assert.deepEqual(first.errors, []);
       await first.page.screenshot({ path: join(ROOT, 'test-results/smoke-saved.png') });
+      requests.push(...readdirSync(join(first.dataFolder, 'paid-jobs')).filter((name) => name.endsWith('.json')));
     } finally {
       await first.close();
     }
-    assert.equal(asked.length, 1, `one image is one request, also after saving: ${asked.join(', ')}`);
+    assert.equal(requests.length, 1, `one image is one paid request, also after saving: ${requests.join(', ')}`);
 
     const saved = readProject(folder);
     assert.equal(saved.storyBible.logline, 'The storm passes at dawn.');
@@ -105,8 +94,9 @@ const checks = {
     assert.equal(saved.projectHub.shotPrompts.length, 6);
     assert.deepEqual(oldClips(saved), oldClips(original), 'looks, titles, ramps and tracks removed in #108');
     assert.equal(saved.mediaItems.length, 4, 'the new image is in the Library');
-    const added = createHash('sha256').update(picture).digest('hex');
-    assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'one new file, and no other copied or changed');
+    const after = mediaHashes(folder);
+    assert.equal(after.length, before.length + 1, 'one new file');
+    assert.deepEqual(before.filter((hash) => !after.includes(hash)), [], 'and no other copied or changed');
 
     const second = await startApp({ localStorage: AUTOSAVE_OFF });
     try {
@@ -138,7 +128,7 @@ const checks = {
     } finally {
       await second.close();
     }
-    assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'saving again writes no media');
+    assert.deepEqual(mediaHashes(folder), after, 'saving again writes no media');
     assert.equal(readProject(folder).version, 3);
     assert.equal(keptBackup(), JSON.stringify(original), 'the project from before format 3, after three saves (#96)');
     assert.deepEqual(lostFields(original, readProject(folder)), []);
@@ -282,8 +272,8 @@ const checks = {
 let failed = 0;
 try {
   // They do not share anything: each has its own app and folders.
-  // The browser version reaches no provider yet (#119), and the last ones are about the desktop app.
-  const inBrowser = ['moved folder and waiting tasks', 'a project of a newer app is only read, and a damaged one says so'];
+  // The last ones are about the desktop app.
+  const inBrowser = ['open, edit, generate, save and open again', 'moved folder and waiting tasks', 'a project of a newer app is only read, and a damaged one says so'];
   await Promise.all(Object.entries(checks).filter(([name]) => !process.env.E2E_BROWSER || inBrowser.includes(name)).map(async ([name, check]) => {
     try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
   }));

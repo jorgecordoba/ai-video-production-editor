@@ -1,6 +1,7 @@
 import { httpError } from './providerTasks.ts';
 import { givenTaskId, submitPaid, untilCollectableEnds, type AtEnd } from './paidSubmit.ts';
 import { forItsProject } from './paidMedia.ts';
+import { isProviderMedia } from '../utils/providerMedia.ts';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -192,7 +193,7 @@ export const collectHiggsfieldVideoJob = async (pending: RunwayPendingTask, onSt
   const label = pending.label || `Higgsfield ${pending.model || ''}`;
   const state = await readEndedJob(pending, onStatus);
   const videoUrl = state.video?.url;
-  if (!videoUrl) throw new Error(`Higgsfield job ${requestId} finished but returned no video.`);
+  if (typeof videoUrl !== 'string' || !isProviderMedia(videoUrl)) throw new Error(`Higgsfield job ${requestId} finished but returned no video.`);
   let duration = pending.duration || 5;
   try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
   recordUsage({ provider: 'higgsfield', model: pending.model || 'higgsfield', kind: 'video', units: duration, unitLabel: 'second', note: `Higgsfield job collected (${requestId})` });
@@ -210,7 +211,7 @@ export const collectHiggsfieldVideoJob = async (pending: RunwayPendingTask, onSt
 /** The same for images (#127): all that the job made. */
 export const collectHiggsfieldImageJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem[]> => {
   const { taskId, model = 'higgsfield', label = `Higgsfield ${model}` } = pending;
-  const urls = ((await readEndedJob(pending, onStatus)).images ?? []).map((image) => image?.url).filter((url): url is string => typeof url === 'string' && /^https:\/\//i.test(url));
+  const urls = ((await readEndedJob(pending, onStatus)).images ?? []).map((image) => image?.url).filter((url): url is string => typeof url === 'string' && isProviderMedia(url));
   if (!urls.length) throw new Error(`Higgsfield job ${taskId} finished but returned no image.`);
   recordUsage({ provider: 'higgsfield', model, kind: 'image', units: urls.length, unitLabel: 'image', note: `Higgsfield job collected (${taskId})` }, taskId);
   return urls.map((url, index) => ({

@@ -76,7 +76,8 @@ const startDesktopApp = async ({ home, localStorage = {}, env = {}, ports = [], 
     await page.reload();
     await page.getByTestId('project-gate').waitFor();
     return {
-      app, page, home: ownHome, errors, outside,
+      app, page, home: ownHome, errors, outside, program: app.process(), dataFolder: at('user-data'),
+      missing: (name) => app.evaluate((_electron, file) => { globalThis.e2eMissingFile = file; }, name),
       /** Chooses `path` in the next system folder or file dialogs. */
       chooseInDialogs: (path) => app.evaluate(({ dialog }, chosen) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [chosen] }); }, path),
       close: async () => {
@@ -145,11 +146,13 @@ export const startBrowserApp = async ({ home, localStorage = {}, env = {}, fakes
       await page.getByTestId('project-gate').waitFor();
     }
     return {
-      page, home: ownHome, errors, address, origin, context, server: child,
+      page, home: ownHome, errors, address, origin, context, server: child, program: child, dataFolder: at('server-data'),
+      /** A file of the page whose name has `name` cannot be read; '' ends it. */
+      missing: (name) => (name ? page.route((url) => url.pathname.includes(name), (route) => route.abort()) : page.unrouteAll()),
       newPage: async () => { const other = watched(await context.newPage()); await other.goto(origin); return other; },
       chooseInDialogs: async () => {},
-      /** Goes to `path` in the folder picker of the page, and chooses it. */
-      pickInPage: async (path, where = page) => {
+      /** Goes to `path` in the folder picker of the page, and chooses it, or leaves that to the test. */
+      pickInPage: async (path, where = page, { accept = true } = {}) => {
         const picker = where.getByTestId('backend-question');
         await picker.waitFor();
         const shown = async () => { await picker.getByTestId('folder-picker.entry').first().waitFor(); return picker.getByTestId('folder-picker.path').innerText(); };
@@ -162,6 +165,7 @@ export const startBrowserApp = async ({ home, localStorage = {}, env = {}, fakes
           const entry = picker.locator('[data-testid="folder-picker.entry"]').filter({ hasText: new RegExp(`^\\S+ ${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}( · project)?$`) });
           await entry.click();
         }
+        if (!accept) return;
         await picker.getByTestId('backend-question.accept').click();
         await picker.waitFor({ state: 'detached' });
       },

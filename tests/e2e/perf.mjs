@@ -118,7 +118,13 @@ try {
       await page.evaluate(installClock);
       await session.chooseInDialogs(`${project}/project.json`);
       await page.waitForTimeout(1000);
-      add('open project', await page.evaluate(() => window.meter.clickUntil(document.querySelector('[data-testid="project-gate.open"]'), () => !document.querySelector('[data-testid="project-gate"]') && Boolean(document.querySelector('.project-hub__title')?.textContent.includes('Large fixture')))));
+      // In the browser version the file is chosen in the page: from its last click.
+      if (session.pickInPage) {
+        await page.getByTestId('project-gate.open').click();
+        await session.pickInPage(`${project}/project.json`, page, { accept: false });
+        await page.locator('[data-testid="backend-question.accept"]:enabled').waitFor();
+      }
+      add('open project', await page.evaluate((button) => window.meter.clickUntil(document.querySelector(`[data-testid="${button}"]`), () => !document.querySelector('[data-testid="project-gate"]') && Boolean(document.querySelector('.project-hub__title')?.textContent.includes('Large fixture'))), session.pickInPage ? 'backend-question.accept' : 'project-gate.open'));
       await page.waitForTimeout(1500);
       await goToPhase(page, 'script');
       await page.waitForTimeout(700);

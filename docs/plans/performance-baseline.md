@@ -85,3 +85,19 @@ Every budget is met (`npm run test:perf -- --check`, three runs). The first colu
 
 - **Typing:** the field keeps its text; the page is drawn once, when the typing pauses.
 - **Changing phase:** React was never the slow part (about 50 ms). The 300 pictures were: all read from the disk at once, each with a blurred label. Now only those near the screen are read, laid out and painted. In `<img>`, `loading="lazy"` has to come before `src`: React sets them in that order, and the other way round the picture is asked for first.
+
+### Before Electron was removed (#123, 2026-12-28)
+
+The same project with `--check`, three runs, median / 95 %, on the same computer. Every budget is met in both versions.
+
+| What | Desktop app | Chrome and the local server | Budget |
+|---|---:|---:|---:|
+| Open the project (ms) | 129 / 133 | 105 / 111 | 200 |
+| Script → Storyboard (ms) | 97 / 111 | 104 / 110 | 150 |
+| Storyboard → Filming (ms) | 78 / 91 | 78 / 88 | 100 |
+| Filming → Concept (ms) | 41 / 42 | 48 / 48 | 60 |
+| Concept → Script (ms) | 15 / 16 | 21 / 22 | 60 |
+| A key in the logline (ms) | 6.4 / 8.3 | 6.4 / 7.6 | 16 |
+| A key in the script (ms) | 6.7 / 8.1 | 7.1 / 8 | 16 |
+| A key in the video prompt (ms) | 6.4 / 7.1 | 8.6 / 10.6 | 16 |
+| Components for a key | 1, 1, 1 | 1, 1, 1 | 30 |

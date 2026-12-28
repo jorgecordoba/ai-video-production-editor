@@ -41,7 +41,7 @@
     "test": "node scripts/run-tests.mjs",
     "schemas:check": "node --no-warnings scripts/update-provider-schemas.mjs --check && node --no-warnings scripts/update-runway-spec.mjs --check",
     "test:e2e": "node tests/e2e/smoke.mjs && node --no-warnings tests/e2e/edit.mjs && node --no-warnings tests/e2e/parity.mjs && node tests/e2e/mock.mjs && node tests/e2e/drafts.mjs",
-    "test:e2e:browser": "node --no-warnings tests/e2e/server.mjs && E2E_BROWSER=1 node tests/e2e/smoke.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/edit.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/parity.mjs",
+    "test:e2e:browser": "node --no-warnings tests/e2e/server.mjs && E2E_BROWSER=1 node tests/e2e/smoke.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/edit.mjs && E2E_BROWSER=1 node --no-warnings tests/e2e/parity.mjs && E2E_BROWSER=1 node tests/e2e/mock.mjs && E2E_BROWSER=1 node tests/e2e/drafts.mjs",
     "test:handoff": "node --no-warnings tests/handoff/run.mjs",
     "test:handoff:server": "node --no-warnings tests/handoff/run.mjs --server",
     "test:handoff:tools": "node scripts/handoff-tools.mjs",

@@ -3581,3 +3581,11 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **Accepted:** in the container Chromium has no sandbox of its own, which would need more rights. The guide says to open only projects one trusts, and how to rebuild with updates.
 - **Tests:** 1762 unit tests; nine E2E runs, with a new one for the import and the host paths; the image's own test in CI. QA passed with a real desktop profile, also with the app open (what was changed there in the last half minute may not be on the disk yet). Docker itself was only tried in CI. A project of an old format open in two tabs is still written when one of them leaves it, so the other one has to be reloaded.
 - **Sol did not review it:** no allowance until 17:11.
+
+## 2026-12-28: #123, first part: every end-to-end check also in the browser version
+
+- The mock mode and the storyboard drafts were only checked in the desktop app. Now every group runs in both versions, and so does the speed check (`docs/plans/performance-baseline.md`). The page has every operation that the desktop bridge had.
+- **Found by it:** an image of the mock mode that was collected after a crash said "finished but returned no image", and was closed: a rule for https addresses dropped the file that the local server plays (fal, Replicate, Higgsfield). Only the mock mode was affected.
+- **Found by a test that failed only on a busy computer:** a paid image that came after the last save of its project, while the user was choosing the next one, was in neither. It is written into its own project now (`paidMedia.takeUnsaved`), whatever made it; so is one that came while a project was being read (Sol, Neon), which the page does not write down at that moment. An autosave now also counts as a save for them.
+- A result of a provider with an https address of this computer or the local network was opened by the page (Security Alt). fal, Replicate, Higgsfield and Runway take only public addresses.
+- **Tests:** eleven E2E runs (five desktop, six browser), the speed budgets in both versions.

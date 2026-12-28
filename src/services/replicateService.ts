@@ -163,7 +163,7 @@ const isProtectedReplicateFileUrl = (url: string) => {
 const ensureDisplayableFileUrl = async (url: string, opts?: { forceDownload?: boolean }): Promise<string> => {
     if (!url) throw new Error("Replicate returned an empty file URL.");
     // The address comes from the model: it could name a program on this computer, or an address where the key is sent unprotected.
-    if (typeof url !== 'string' || !/^(https:\/\/|data:(image|video|audio)\/)/i.test(url)) throw new Error('Replicate returned an address the app does not open. The result is in your Replicate account.');
+    if (typeof url !== 'string' || !(/^data:(image|video|audio)\//i.test(url) || isProviderMedia(url))) throw new Error('Replicate returned an address the app does not open. The result is in your Replicate account.');
     const forceDownload = !!opts?.forceDownload;
     const isProtected = isProtectedReplicateFileUrl(url);
     const localKey = getReplicateKeyOptional();

@@ -12,12 +12,25 @@ type Keeper = (scope: number, items: MediaItem[]) => Promise<boolean> | boolean;
 const nobody: Keeper = () => false;
 let keep = nobody;
 const running = new Map<symbol, number | undefined>();
+/** Given to the open project, and not in a save of it yet: a project is left some time after its last save (the user picks the next one). */
+let handed: Array<{ scope: number | undefined; at: number; item: MediaItem }> = [];
+/** One that its caller made into something else (cut, resized) is in no save as it came. */
+const CHANGED_MS = 30_000;
+const holds = (value: unknown, url: string): boolean => value === url || (typeof value === 'object' && value !== null && Object.values(value).some((entry) => holds(entry, url)));
 
 export const paidMedia = {
   /** App sets who writes into a project that was left. */
   setKeeper: (keeper: Keeper | null) => { keep = keeper ?? nobody; },
   /** How many are being made for the open project. */
   runningCount: () => [...running.values()].filter((scope) => scope === providerJobs.scope()).length,
+  /** A save that began at `startedAt` wrote `state`. */
+  saved: (state: unknown, startedAt: number) => { handed = handed.filter(({ at, item }) => at > startedAt || (startedAt - at < CHANGED_MS && !holds(state, item.url))); },
+  /** What the project that is being left never saved. */
+  takeUnsaved: (scope: number): MediaItem[] => {
+    const items = handed.filter((entry) => entry.scope === scope).map(({ item }) => item);
+    handed = [];
+    return items;
+  },
 };
 
 /**
@@ -34,7 +47,8 @@ export const forItsProject = async <T extends MediaItem | MediaItem[]>(make: (at
   try {
     const made = await make(Object.assign((each: () => unknown) => { ends.push(each); }, { scope }));
     // Before the caller gets it: one that does not want it any more may free its address.
-    if (!isLeft() || await keep(scope!, Array.isArray(made) ? made : [made])) end();
+    const items: MediaItem[] = Array.isArray(made) ? made : [made];
+    if (!isLeft()) { handed.push(...items.map((item) => ({ scope, at: Date.now(), item }))); end(); } else if (await keep(scope!, items)) end();
     return made;
   } catch (error) {
     if (!isLeft()) end();

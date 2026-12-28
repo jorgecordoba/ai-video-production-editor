@@ -214,6 +214,7 @@ const checks = {
       await session.chooseInDialogs(join(to, 'project.json'));
       await page.getByRole('button', { name: /Project menu/ }).first().click();
       await page.getByTestId('project-menu.open').click();
+      await session.pickInPage?.(join(to, 'project.json'));
       await until(page, 'the other project is open', () => page.evaluate((path) => JSON.parse(localStorage.getItem('recent_projects_v1') ?? '[]')[0]?.path === path, to));
     };
     const ask = async () => {
@@ -250,7 +251,7 @@ const checks = {
     const folder = realpathSync(makeProject('legacy', join(work, 'killed')));
     const home = join(work, 'killed-home');
     const options = { home, localStorage: { ...chooseVideoModel(folder, 'wan-v27-t2v-fal'), image_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'seedream-v5-lite-fal' } }) } };
-    const records = join(home, 'user-data', 'paid-jobs');
+    const records = join(home, process.env.E2E_BROWSER ? 'server-data' : 'user-data', 'paid-jobs');
     const running = () => { try { return readdirSync(records).filter((name) => name.endsWith('.json')).filter((name) => /"state":"running"/.test(readFileSync(join(records, name), 'utf8'))).length; } catch { return 0; } };
     const first = await start(options);
     const { page } = first;
@@ -262,13 +263,14 @@ const checks = {
     await goToWorkspace(page, 'video_gen');
     await video(page).generate('A train leaves [[mock:slow=15]]');
     await until(page, 'the video is written down', () => running() === 2);
-    const gone = new Promise((done) => { first.app.process().once('exit', done); });
-    first.app.process().kill('SIGKILL');
+    const gone = new Promise((done) => { first.program.once('exit', done); });
+    first.program.kill('SIGKILL');
     await gone;
+    await first.context?.browser().close();
     // As if it had died before the project's own list was written, and while it was sending one more.
     rmSync(join(folder, 'pending-tasks.json'), { force: true });
     rmSync(join(home, 'user-data/Local Storage'), { recursive: true, force: true }); // whether the page's own settings were on the disk is by chance
-    writeFileSync(join(records, 'lost-job-1.json'), JSON.stringify({ jobId: 'lost-job-1', state: 'sending', run: 'before', pid: first.app.process().pid, createdAt: Date.now(), provider: 'fal', label: 'fal · Lost one', kind: 'video', folderPath: folder }));
+    writeFileSync(join(records, 'lost-job-1.json'), JSON.stringify({ jobId: 'lost-job-1', state: 'sending', run: 'before', pid: first.program.pid, createdAt: Date.now(), provider: 'fal', label: 'fal · Lost one', kind: 'video', folderPath: folder }));
 
     const second = await start(options);
     try {
@@ -299,7 +301,9 @@ const checks = {
 mkdirSync(join(ROOT, 'test-results'), { recursive: true });
 let failed = 0;
 try {
-  await Promise.all(Object.entries(checks).map(async ([name, check]) => {
+  // In the browser version the page may not even ask: its policy forbids it (server/studioServer.test.ts).
+  const desktopOnly = ['a request that is really sent fails the run'];
+  await Promise.all(Object.entries(checks).filter(([name]) => !process.env.E2E_BROWSER || !desktopOnly.includes(name)).map(async ([name, check]) => {
     try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
   }));
 } finally {

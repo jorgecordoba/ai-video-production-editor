@@ -2,8 +2,8 @@ import type { ReplacedProject } from '../../utils/projectSessionGuard';
 import type { RunwayTaskJournal } from '../../utils/runwayTaskJournal';
 import type { MediaItem, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../../types';
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, newTasksOf, replacedProject, unionTaskJournals } from '../../utils/projectSessionGuard';
-import { deliveredMedia, unsavedDeliveries } from '../../utils/runwayTaskJournal';
-import { isPublicHttpsUrl } from '../../utils/publicUrl.ts';
+import { deliveredMedia, restoreDeliveredResults, unsavedDeliveries, type DeliveredTake } from '../../utils/runwayTaskJournal';
+import { isProviderMedia } from '../../utils/providerMedia.ts';
 import { runwayTasksInFlight } from '../../utils/runwayPendingTasks';
 import React from 'react';
 import { addToRunwayTaskJournal, collectMediaIntoProject } from '../../services/projectService';
@@ -54,12 +54,27 @@ export const startProjectSession = (folderPath: string | null = null) => {
     app.now().takeFailurePrompt?.resolve('keep');
     setTakeFailurePrompt(null);
     const latest = latestProjectStateRef.current;
-    replacedProjectsRef.current.set(getProjectSession(), replacedProject(latest.path, latest.shots, latest.videoTasks, unsavedDeliveries.current()));
+    const session = getProjectSession();
+    const delivered = unsavedDeliveries.current();
+    const inJournal = new Set(delivered.media.map(({ id }) => id));
+    // Paid, and it came after the last save: the project being left gets it in its folder (#123).
+    const unsaved = paidMedia.takeUnsaved(session).filter(({ id }) => !inJournal.has(id));
+    replacedProjectsRef.current.set(session, replacedProject(latest.path, latest.shots, latest.videoTasks, delivered));
     nextProjectSession();
 
     // What was delivered and not saved belongs to the project left (its journal keeps it).
     unsavedDeliveries.clear();
     tellProjectChange({ sameFolder });
+    if (!latest.path || app.now().readOnlyVersion !== null) return;
+    if (delivered.media.length || delivered.takes.length) {
+        // The page writes no journal while a project is read, and that one may be this same project, read before these came.
+        const folderPath = latest.path;
+        lateTakes.push(...delivered.takes.map((take) => ({ folderPath, take })));
+        lateMedia.push(...delivered.media.map((item) => ({ folderPath, item: item as MediaItem })));
+        const none: RunwayTaskJournal = { version: 1, shots: [], video: [] };
+        void addToRunwayTaskJournal(folderPath, none, { ...none, media: delivered.media, delivered: delivered.takes }).catch((error) => console.warn('[project] the journal of a project could not be written', error));
+    }
+    if (unsaved.length) void keepLateMedia(session, unsaved);
 };
 
 const whereItGoes = (tasks: number, media: number) => {
@@ -98,6 +113,7 @@ const leftProject = (session: number) => {
 
 /** Added to projects that were left, until those are opened again: one being read then may have been read before. */
 let lateMedia: Array<{ folderPath: string; item: MediaItem }> = [];
+let lateTakes: Array<{ folderPath: string; take: DeliveredTake }> = [];
 /** Says whether it added any to the project just opened. */
 export const addLateMedia = (folderPath: string): boolean => {
     const isOf = (late: { folderPath: string }) => sameProjectFolder(late.folderPath, folderPath);
@@ -105,7 +121,17 @@ export const addLateMedia = (folderPath: string): boolean => {
     const mine = lateMedia.filter((late) => isOf(late) && !known.has(late.item.id));
     lateMedia = lateMedia.filter((late) => !isOf(late));
     mine.forEach(({ item }) => writersFor(getProjectSession()).addGeneratedMedia(item));
-    return mine.length > 0;
+    const takes = lateTakes.filter(isOf).map(({ take }) => take);
+    lateTakes = lateTakes.filter((late) => !isOf(late));
+    if (!takes.length) return mine.length > 0;
+    const { shotPrompts, videoRunwayPendingTasks, mediaItems } = projectStore.now();
+    const back = restoreDeliveredResults(shotPrompts, videoRunwayPendingTasks, mediaItems, { version: 1, shots: [], video: [], delivered: takes });
+    if (!back.restored) return mine.length > 0;
+    setShotPromptsInWholeHistory(() => back.shots);
+    setVideoRunwayPendingTasks(back.videoTasks ?? []);
+    setMediaItemsInWholeHistory(() => back.mediaItems);
+    unsavedDeliveries.adopt(back.unsaved);
+    return true;
 };
 
 /** A paid result with no task to collect, for a project that was left (#118): its file and its place in the Library. False when one has none. */
@@ -121,7 +147,7 @@ export const keepLateMedia = async (session: number, items: MediaItem[]): Promis
         const folderPath = leftProject(session)?.folderPath;
         if (!folderPath) { said.push(`"${item.name}" was made for a project that was closed and never saved, so it was not kept. It was charged.`); isAllKept = false; continue; }
         // Nobody looks at it before it is written: an answer must not name a file or a service of this computer.
-        if (!/^(blob:|data:(image|video|audio)\/)/i.test(item.url) && !isPublicHttpsUrl(item.url)) {
+        if (!/^(blob:|data:(image|video|audio)\/)/i.test(item.url) && !isProviderMedia(item.url)) {
             said.push(`"${item.name}" was not added to the project in ${folderPath}: its address is not one of a provider. It was charged.`);
             isAllKept = false;
             continue;
@@ -133,7 +159,7 @@ export const keepLateMedia = async (session: number, items: MediaItem[]): Promis
             kept = { ...item, url: (await collectMediaIntoProject({ folderPath, item })).url };
         } catch (error) {
             console.warn('[project] a paid result could not be written into its project', error);
-            if (!isPublicHttpsUrl(item.url) && !isOpenAgain()) {
+            if (!isProviderMedia(item.url) && !isOpenAgain()) {
                 said.push(`"${item.name}" was made for the project in ${folderPath}, but could not be written there (${words(error)}). It was charged.`);
                 isAllKept = false;
                 continue;

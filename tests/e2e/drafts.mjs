@@ -15,15 +15,14 @@ try {
   studio = await startApp({ localStorage: { autosave_settings_v1: JSON.stringify({ enabled: false, minIntervalMs: 60000, debounceMs: 5000, recoverOnCrash: false }) } });
   const { page } = studio;
   // A phase whose file cannot be read says so and opens when asked again; the app stays.
-  const missing = (name) => studio.app.evaluate((_electron, file) => { globalThis.e2eMissingFile = file; }, name);
-  await missing('/ReviewPhase-');
+  await studio.missing('/ReviewPhase-');
   await page.reload();
   await page.getByTestId('project-gate').waitFor();
   await openProject(studio, project);
   await goToPhase(page, 'review');
   await page.getByTestId('phase-failed').waitFor();
   assert.ok(await page.locator('[data-studio-action="project-phase:script"]').first().isVisible());
-  await missing('');
+  await studio.missing('');
   await page.getByTestId('phase-failed').getByRole('button', { name: 'Try again' }).click();
   await page.getByRole('heading', { name: 'Project Review & Analysis' }).waitFor();
   assert.ok(studio.errors.length > 0);

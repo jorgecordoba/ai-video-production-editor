@@ -481,7 +481,7 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
     const model = pending.model || '';
     const requestId = pending.taskId;
     const output = await collectFalOutput(pending, onStatus);
-    const videoUrl = collectFalVideoUrls(output)[0];
+    const videoUrl = collectFalVideoUrls(output).find(isProviderMedia);
     if (!videoUrl) throw new Error(`fal job ${requestId} finished but returned no video.`);
     let duration = pending.duration || 5;
     try {
@@ -503,7 +503,7 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
 /** The same for images (#118): all that the job made. */
 export const collectFalImageJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem[]> => {
     const model = pending.model || '';
-    const urls = [...new Set(collectFalImageUrls(await collectFalOutput(pending, onStatus)))].filter((url) => /^(https:\/\/|data:image\/)/i.test(url));
+    const urls = [...new Set(collectFalImageUrls(await collectFalOutput(pending, onStatus)))].filter((url) => /^data:image\//i.test(url) || isProviderMedia(url));
     if (!urls.length) throw new Error(`fal job ${pending.taskId} finished but returned no image.`);
     recordUsage({ provider: 'fal', model, kind: 'image', units: urls.length, unitLabel: 'image', note: `fal job collected (${pending.taskId})` }, pending.taskId);
     return urls.map((url, index) => ({

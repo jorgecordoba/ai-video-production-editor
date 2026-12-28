@@ -7,6 +7,7 @@ import {
     saveProjectToFolder,
     selectProjectFolder,
 } from '../../services/projectService';
+import { paidMedia } from '../../services/paidMedia.ts';
 import { buildRunwayTaskJournal, unsavedDeliveries } from '../../utils/runwayTaskJournal';
 import { readOnlyMessage } from '../../utils/projectVersion';
 import { otherProjectInFolderMessage, sameProjectFolder } from '../../utils/projectFolder';
@@ -195,6 +196,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         // The latest state, not this render's: the save may have waited for another one.
         const stateAtStart = getSaveState();
         const deliveredMark = unsavedDeliveries.mark();
+        const startedAt = Date.now();
         const { savedAt, skippedTakes, pendingTakes, removedTakes, unreadableAssets, outsideFiles } = await saveProjectToFolder(
             folderPath,
             // Save As: the copy is not linked to the original's cloud file (it would publish over it).
@@ -219,6 +221,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
         if (opts?.asNew) setProjectSync((prev) => syncForSaveAsCopy(prev));
         // Delivered results recorded before the save started are in project.json now.
         unsavedDeliveries.clearThrough(deliveredMark);
+        paidMedia.saved([stateAtStart.mediaItems, stateAtStart.shotPrompts, stateAtStart.references, stateAtStart.storyBible], startedAt);
         setChangesAfterSave(false);
         setSaveIssue(unreadableIssue(unreadableAssets));
         askAboutOutsideFiles(outsideFiles);
@@ -304,12 +307,16 @@ export const runAutoSave = async () => {
         try {
             const collaborationForSave = buildCollaborationForSave();
             const stateAtStart = getSaveState();
+            const deliveredMark = unsavedDeliveries.mark();
+            const startedAt = Date.now();
             const { savedAt, skippedTakes, pendingTakes, unreadableAssets, outsideFiles } = await saveProjectToFolder(
                 saveFolder,
                 toSaveSnapshot(stateAtStart, collaborationForSave),
                 projectName || storyBible.title || 'Untitled Project',
             );
             if (session !== getProjectSession()) return;
+            unsavedDeliveries.clearThrough(deliveredMark);
+            paidMedia.saved([stateAtStart.mediaItems, stateAtStart.shotPrompts, stateAtStart.references, stateAtStart.storyBible], startedAt);
             lastAutoSaveRef.current = Date.now();
             lastSavedStateRef.current = { ...stateAtStart, projectPath: saveFolder, projectName, collaboration: collaborationForSave };
             setChangesAfterSave(false);

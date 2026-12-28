@@ -49,7 +49,7 @@ test('aspect ratio sent is one the model offers; hints and default prices follow
 });
 
 test('only https task outputs are kept', () => {
-  assert.equal(runwayOutputUrl({ output: ['file:///etc/passwd', 'http://127.0.0.1/x', 'https://cdn.runway/v.mp4'] }), 'https://cdn.runway/v.mp4');
+  assert.equal(runwayOutputUrl({ output: ['file:///etc/passwd', 'http://127.0.0.1/x', 'https://localhost/v.mp4', 'https://192.168.1.1/v.mp4', 'https://cdn.runway/v.mp4'] }), 'https://cdn.runway/v.mp4');
   assert.equal(runwayOutputUrl({ output: ['not a url'] }), undefined);
   assert.equal(runwayOutputUrl({}), undefined);
 });

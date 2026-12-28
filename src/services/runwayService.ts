@@ -212,11 +212,11 @@ export const getRunwayTask = async (taskId: string): Promise<RunwayTask> => {
   return runwayFetch(`/tasks/${encodeURIComponent(taskId)}`, { method: 'GET' });
 };
 
-/** The first https output of a task. Other schemes (file:, http:) are never fetched or saved. */
+/** The first output of a task with a public address. Others (file:, http:, this computer, the local network) are never fetched or saved. */
 export const runwayOutputUrl = (task: Pick<RunwayTask, 'output'>): string | undefined =>
   (Array.isArray(task.output) ? task.output : []).find((value): value is string => {
     if (typeof value !== 'string') return false;
-    return URL.canParse(value) && (new URL(value).protocol === 'https:' || isProviderMedia(value));
+    return isProviderMedia(value);
   });
 
 const STATUS_WORDS: Record<string, string> = { PENDING: 'queued', THROTTLED: 'waiting for a free Runway slot', RUNNING: 'running' };

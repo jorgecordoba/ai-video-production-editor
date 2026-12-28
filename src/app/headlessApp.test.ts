@@ -364,6 +364,60 @@ test('a paid result that arrives after its project was left goes to its Library,
   assert.equal(app.save.changedSinceSave(), true, 'it still needs a save');
 });
 
+test('a paid result that comes after the last save, while the next project is being chosen, stays in its project (#123)', async () => {
+  const { paid, jobs } = app as any;
+  jobs.providerJobs.setScope(() => projectStore.now().projectSession); // as the page does
+  const make = (id: string) => paid.forItsProject(async () => ({ id, name: `${id}.png`, type: 'image', url: `data:image/png;base64,${Buffer.from(id).toString('base64')}`, source: 'generated' }));
+  const library = () => projectStore.now().mediaItems.map((item: { id: string }) => item.id);
+  await agent.project_open({ folderPath: '/p/late' });
+  const add = async (id: string) => app.writers.writersFor(projectStore.now().projectSession).addGeneratedMedia(await make(id));
+  await add('in-the-save');
+  await agent.project_save({});
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  await add('after-the-save'); // the user is still looking for the other project
+  const files = app.files.size;
+  await app.open.handleLoadProject('/p/two', true, {});
+  await wait(50);
+  assert.ok(!library().includes('after-the-save'));
+  assert.ok([...app.files.keys()].some((name: string) => name.startsWith('/p/late/media/') && name.includes('after_the_save')));
+  assert.equal([...app.files.keys()].filter((name: string) => name.startsWith('/p/late/media/') && name.includes('in_the_save')).length, 0, 'what the save has is not written twice');
+  assert.ok(app.files.size > files);
+  await agent.project_open({ folderPath: '/p/late' });
+  assert.equal(library().filter((id: string) => id === 'after-the-save').length, 1);
+  assert.equal(library().filter((id: string) => id === 'in-the-save').length, 1);
+  // One with an address at its provider, which came while the next project was being read; then while the same one was read again.
+  const remote = (id: string) => app.writers.writersFor(projectStore.now().projectSession).addGeneratedMedia({ id, name: `${id}.png`, type: 'image', url: `https://cdn.example/${id}.png`, source: 'generated' } as never);
+  const readMeanwhile = async (folder: string, came: () => void) => {
+    let read = () => {};
+    app.answers.load = () => new Promise<void>((resolve) => { read = resolve; });
+    const opening = app.open.handleLoadProject(folder, true, {});
+    await until(() => state.now().isProjectLoading, 'the project is not being read');
+    await wait(20);
+    came();
+    read();
+    await opening;
+    app.answers.load = null;
+    await wait(20);
+  };
+  await readMeanwhile('/p/late', () => remote('while-read-again'));
+  assert.equal(library().filter((id: string) => id === 'while-read-again').length, 1);
+  await agent.project_upsert_shots({ shots: [{ description: 'A shot with a take' }] });
+  await agent.project_save({});
+  const [{ shot }] = projectStore.now().shotPrompts;
+  await readMeanwhile('/p/late', () => app.journal.unsavedDeliveries.recordTake(shot, ['https://cdn.example/take.mp4']));
+  assert.match(JSON.stringify(projectStore.now().shotPrompts), /cdn\.example\/take\.mp4/, 'a take of a shot too');
+  assert.equal(app.save.changedSinceSave(), true);
+  await agent.project_save({});
+  await readMeanwhile('/p/two', () => remote('while-next-read'));
+  assert.ok(!library().includes('while-next-read'));
+  assert.ok(JSON.parse(new TextDecoder().decode(app.files.get('/p/late/pending-tasks.json'))).media.some(({ id }: { id: string }) => id === 'while-next-read'), 'on the disk, for the next start');
+  await agent.project_open({ folderPath: '/p/late' });
+  for (const id of ['while-read-again', 'while-next-read']) assert.equal(library().filter((known: string) => known === id).length, 1, id);
+  app.session.setShotPrompts([]); // that take cannot be fetched: a save would ask about it
+  await agent.project_save({});
+  jobs.providerJobs.setScope(() => undefined);
+});
+
 test('a paid result that cannot be kept is said (#118)', async () => {
   await agent.project_new({});
   await agent.project_open({ folderPath: '/p/late' });
