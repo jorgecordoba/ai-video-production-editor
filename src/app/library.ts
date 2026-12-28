@@ -276,7 +276,8 @@ export const handleImportLibraryAsset = async (given: LibraryAsset, options: Lib
 
 /** A file or an address that an agent names. It throws when there is nothing to show or hear in it. */
 export const importMediaByUrl = async (url: string): Promise<MediaItem> => {
-    if (!/^(file|data):/i.test(url) && !isPublicHttpsUrl(url)) throw new Error('Pass a full path, or a public https address.');
+    // A file of an open project may come by the address that the server plays it from.
+    if (!/^(file|data):/i.test(fileAddress(url)) && !isPublicHttpsUrl(url)) throw new Error('Pass a full path, or a public https address.');
     const session = getProjectSession();
     const { name, kind } = mediaOfUrl(url);
     if (!kind) throw new Error('Only video, image and audio files can be imported.');

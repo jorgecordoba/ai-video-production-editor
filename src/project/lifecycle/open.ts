@@ -17,7 +17,7 @@ import { readOnlyMessage, recoveredMessage } from '../../utils/projectVersion';
 import { otherProjectInFolderMessage } from '../../utils/projectFolder';
 import { NO_KEPT_FIELDS } from '../../utils/unknownFields';
 import { changedSinceSnapshot } from '../../utils/saveCoordinator';
-import { joinProjectFolder, newProjectFolderProblem, projectFolderName } from '../../utils/projectGate';
+import { joinProjectFolder, newProjectFolderProblem, projectFolderName, TAB_PROJECT_KEY } from '../../utils/projectGate';
 import {
     app,
     setActiveTrackId,
@@ -76,7 +76,7 @@ import {
 } from '../session.ts';
 import { addLateMedia, confirmLeavingRunningWork, sessionFolderRef, startProjectSession } from './sessionWriters.ts';
 import { askAboutOutsideFiles, clearOpenedQuestions } from './questions.ts';
-import { autosaveTimerRef, changedSinceSave, getSaveState, openedAsSavedRef, saveProjectAt } from './save.ts';
+import { autosaveTimerRef, changedSinceSave, getSaveState, openedAsSavedRef, resaveWantedRef, saveProjectAt, saveRunnerRef } from './save.ts';
 import { DEFAULT_PROJECT_COLLABORATION, DEFAULT_PROJECT_SYNC, INITIAL_REVIEW_DATA, nextPaint } from '../../app/appConfig.ts';
 import { DEFAULT_COST_SETTINGS, INITIAL_USAGE_LEDGER } from '../../app/costRates.ts';
 
@@ -99,6 +99,7 @@ export const upsertRecentProject = (entry: RecentProject) => {
         };
         const next = [merged, ...prev.filter(item => item.path !== entry.path)].slice(0, 8);
         localStorage.setItem('recent_projects_v1', JSON.stringify(next));
+        sessionStorage.setItem(TAB_PROJECT_KEY, merged.path); // of this tab only
         return next;
     });
 };
@@ -351,6 +352,9 @@ export const leaveCurrentProject = async (): Promise<boolean> => {
     if (!confirmLeavingRunningWork()) return false;
     if (!getProjectPath()) return true;
     if (app.now().readOnlyVersion !== null) return mayLeaveReadOnly();
+    // Nothing to write: a save would only make another tab that has this project open unable to save its changes.
+    // Takes that wait to be copied are tried once more: their addresses expire.
+    if (!app.now().pendingTakeCount && !resaveWantedRef.current && !saveRunnerRef.current.isBusy() && !changedSinceSave()) return true;
     // The project being left: if another one is opened meanwhile (an agent), this leave is over.
     const folder = getProjectPath();
     let session = getProjectSession();
@@ -466,6 +470,7 @@ export const closeAfterLeaving = async (request: number): Promise<boolean> => {
     if (!openRequestsRef.current.take(request)) return false; // another project was asked for meanwhile
     endProjectLoad();
     startProjectSession();
+    sessionStorage.removeItem(TAB_PROJECT_KEY);
     setChangesAfterSave(false);
     setSaveIssue(null);
     clearOpenedQuestions();

@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -402,4 +402,50 @@ test('leaving a project says where the paid work goes that is still running (#11
   const questions = asked.length;
   assert.equal(writers.confirmLeavingRunningWork(), true);
   assert.equal(asked.length, questions, 'nothing runs');
+});
+
+test('a project without changes is left without a save: another tab may have it open (#115)', async () => {
+  await agent.project_new({});
+  await agent.project_open({ folderPath: '/p/one' });
+  await app.save.saveSoonIfChanged(); // as the page does when it shows it
+  const saves = () => app.disk.get('/p/one').savedAt;
+  let before = saves();
+  assert.equal(app.save.changedSinceSave(), false);
+  await wait(5);
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  assert.equal(saves(), before);
+  app.state.setPendingTakeCount(1); // its address expires: tried once more
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  assert.notEqual(saves(), before);
+  app.state.setPendingTakeCount(0);
+  before = saves();
+  await wait(5);
+  app.session.setStoryBible((bible) => ({ ...bible, logline: 'Changed before leaving.' }));
+  assert.equal(await app.open.leaveCurrentProject(), true);
+  assert.notEqual(saves(), before);
+  assert.equal(app.disk.get('/p/one').storyBible.logline, 'Changed before leaving.');
+});
+
+test('work of the project that was left is not said to be of the open one (#115)', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  const { runwayTasksInFlight, providerJobs } = { ...app.pending, ...app.jobs };
+  providerJobs.setScope(() => projectStore.now().projectSession); // as the page does
+  runwayTasksInFlight.add('left-behind');
+  assert.equal(runwayTasksInFlight.count(), 1);
+  await agent.project_open({ folderPath: '/p/two' });
+  const questions = app.asked.length;
+  assert.equal(app.writers.confirmLeavingRunningWork(), true);
+  assert.equal(app.asked.length, questions);
+  assert.equal(runwayTasksInFlight.has('left-behind'), true);
+  runwayTasksInFlight.delete('left-behind');
+  // It gets its number only after another project was opened.
+  let started = (_: unknown) => {};
+  let end = () => {};
+  const running = app.pending.trackRunwayTask({ kind: 'video' }, (tell: typeof started) => { started = tell; return new Promise<void>((resolve) => { end = resolve; }); }, { add: () => {}, remove: () => {} });
+  await agent.project_open({ folderPath: '/p/one' });
+  started({ taskId: 'late-number', label: 'x' });
+  assert.deepEqual([runwayTasksInFlight.has('late-number'), runwayTasksInFlight.count()], [true, 0]);
+  end();
+  await running;
+  providerJobs.setScope(() => undefined);
 });

@@ -187,6 +187,12 @@ const checks = {
       await until('the take plays', () => take.evaluate((element) => element.readyState >= 1 && element.videoWidth > 0));
       await save(page, folder);
       await page.screenshot({ path: join(ROOT, 'test-results/server-made.png') });
+      // An export with it says so, also while its address is still the one of the mock mode.
+      await goToWorkspace(page, 'asset_library');
+      await page.locator('.lib-card video[src*="mock-media"], .lib-card video[src*="generated"], .lib-card video').first().click();
+      await page.locator('[data-automation-id="library.addToTimeline"]').click();
+      await goToWorkspace(page, 'export');
+      await page.getByTestId('mock-notice').getByText('of this cut is mock media').first().waitFor();
       assert.ok(readdirSync(join(folder, 'media'), { recursive: true }).length >= before + 2);
       assert.deepEqual(studio.errors, []);
     } finally { await studio.close(); }
@@ -350,6 +356,14 @@ const checks = {
       const part = await call('studio_screenshot', { workspace: 'EDIT', settleMs: 1500, target: list.elements[0].id });
       assert.equal(part.isError, false, part.content[0].text);
 
+      // A file of the project by its path: it plays from the server, without a reload.
+      await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:s=64x36:r=24', '-t', '1', '-pix_fmt', 'yuv420p', join(folder, 'media/añadido #1.mp4')]);
+      const imported = await call('media_import', { paths: [join(folder, 'media/añadido #1.mp4')] });
+      assert.equal(imported.isError, false, JSON.stringify(imported));
+      await goToWorkspace(page, 'asset_library');
+      await page.waitForFunction(() => [...document.querySelectorAll('video')].some((video) => video.src.startsWith(window.location.origin) && video.src.includes('a%C3%B1adido') && video.readyState >= 1));
+      await goToWorkspace(page, 'edit');
+
       // A file outside the project: the user is asked in the page, and it is shown and copied from where it is.
       const still = join(work, 'still.png');
       writeFileSync(still, picture);
@@ -476,6 +490,23 @@ const checks = {
       assert.equal(readProject(folder).storyBible.logline, 'From the first tab.');
       await other.close();
 
+      // A tab that leaves this project without a change writes nothing, so the first one can still save. And each tab keeps its own.
+      const third = await studio.newPage();
+      await third.getByTestId('project-gate').waitFor({ state: 'detached' });
+      await third.getByRole('button', { name: 'Project menu' }).click();
+      await third.getByTestId('project-menu.close').click();
+      await third.getByTestId('project-gate').waitFor();
+      const elsewhere = makeProject('legacy', join(work, 'other film'));
+      await openProject({ page: third, chooseInDialogs: studio.chooseInDialogs, pickInPage: (path) => studio.pickInPage(path, third) }, elsewhere);
+      await page.getByPlaceholder('In a world where...').fill('From the first tab again.');
+      await save(page, folder);
+      assert.equal(readProject(folder).storyBible.logline, 'From the first tab again.');
+      await page.reload();
+      await page.getByTestId('project-gate').waitFor({ state: 'detached' });
+      await goToPhase(page, 'script');
+      assert.equal(await page.getByPlaceholder('In a world where...').inputValue(), 'From the first tab again.', 'not the project of the other tab');
+      await third.close();
+
       const again = await studio.context.newPage();
       const answer = await again.goto(studio.address);
       assert.equal(answer.status(), 403);
@@ -489,7 +520,7 @@ const checks = {
       await page.screenshot({ path: join(ROOT, 'test-results/server-lost-session.png') });
       await page.getByRole('dialog', { name: 'The app lost its session' }).getByRole('button', { name: 'Close' }).click();
       assert.equal(await page.getByPlaceholder('In a world where...').inputValue(), 'Not saved yet.');
-      assert.equal(readProject(folder).storyBible.logline, 'From the first tab.');
+      assert.equal(readProject(folder).storyBible.logline, 'From the first tab again.');
 
       // A page without a session says what to do instead of staying empty.
       const stranger = await studio.context.newPage();

@@ -2,7 +2,7 @@ import type { RecentProject, RunwayPendingTask, UserProfile, Workspace } from '.
 import { useEffect } from 'react';
 import { UI_MODE_STORAGE_KEY } from '../config/uiModes';
 import { handleCloudOAuthCallback } from '../services/cloudAuthService';
-import { parseRecentProjects, startupProjectPath } from '../utils/projectGate';
+import { parseRecentProjects, startupProjectPath, TAB_PROJECT_KEY } from '../utils/projectGate';
 import { backend } from '../backend/client.ts';
 import { providerJobs } from '../services/providerTasks';
 import { paidMedia } from '../services/paidMedia.ts';
@@ -387,7 +387,7 @@ export const StartUp = observer(function StartUp() {
         // Desktop: work always happens inside a project on disk (#31). Reopen the crashed or the last
         // project; when there is none, or it cannot be opened, the start-up dialog asks for one.
         const startupPath = backend().project
-            ? startupProjectPath({ crashRecoveryPath, recentProjects: parseRecentProjects(localStorage.getItem('recent_projects_v1')) })
+            ? startupProjectPath({ tabPath: sessionStorage.getItem(TAB_PROJECT_KEY), crashRecoveryPath, recentProjects: parseRecentProjects(localStorage.getItem('recent_projects_v1')) })
             : crashRecoveryPath;
         if (startupPath) {
             const clearGateBusy = showGateBusy('Opening your last project…');

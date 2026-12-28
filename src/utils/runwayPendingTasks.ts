@@ -27,15 +27,16 @@ export const removeRunwayPendingTask = (shots: ShotPrompt[], taskId: string): Sh
  * twice when the original wait delivers. Filming keeps its tasks here until their takes are on the
  * shot (review and refine passes), and releases them itself.
  */
-const inFlight = new Set<string>();
+/** Each with the project it is for. */
+const inFlight = new Map<string, number | undefined>();
 const inFlightListeners = new Set<() => void>();
 let inFlightVersion = 0;
 const notifyInFlight = () => { inFlightVersion += 1; inFlightListeners.forEach((listener) => listener()); };
 export const runwayTasksInFlight = {
   has: (taskId: string) => inFlight.has(taskId),
-  /** How many jobs the app is waiting for now (asked before another project replaces this one). */
-  count: () => inFlight.size,
-  add: (taskId: string) => { if (!inFlight.has(taskId)) { inFlight.add(taskId); notifyInFlight(); } },
+  /** How many jobs the app is waiting for in the open project (asked before another one replaces it). */
+  count: () => [...inFlight.values()].filter((scope) => scope === providerJobs.scope()).length,
+  add: (taskId: string, scope = providerJobs.scope()) => { if (!inFlight.has(taskId)) { inFlight.set(taskId, scope); notifyInFlight(); } },
   delete: (taskId: string) => { if (inFlight.delete(taskId)) notifyInFlight(); },
   subscribe: (listener: () => void) => { inFlightListeners.add(listener); return () => { inFlightListeners.delete(listener); }; },
   /** Changes whenever the set changes (for useSyncExternalStore). */
@@ -51,7 +52,7 @@ export const runwayTasksInFlight = {
 export const trackProviderJobs = (store: { add: (task: RunwayPendingTask, scope?: number) => void; remove: (taskId: string, scope?: number) => void }) =>
   providerJobs.subscribe((event) => {
     if (event.type === 'started') {
-      runwayTasksInFlight.add(event.task.taskId);
+      runwayTasksInFlight.add(event.task.taskId, event.scope);
       store.add(event.task, event.scope);
       return;
     }
@@ -76,11 +77,12 @@ export const trackRunwayTask = async <T,>(
   now: () => Date = () => new Date(),
 ): Promise<T> => {
   let startedId: string | undefined;
+  const scope = providerJobs.scope(); // the user may open another project before the task has its number
   const forget = () => { if (startedId) store.remove(startedId); };
   try {
     const result = await run((task) => {
       startedId = task.taskId;
-      runwayTasksInFlight.add(task.taskId);
+      runwayTasksInFlight.add(task.taskId, scope);
       store.add({ ...meta, taskId: task.taskId, label: task.label, startedAt: now().toISOString() });
     });
     // Released before finish: a caller that keeps the task pending (filming) marks it again.

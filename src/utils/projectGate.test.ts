@@ -34,6 +34,7 @@ test('startupProjectPath: the crashed project, else the latest opened, else none
   ];
   assert.equal(startupProjectPath({ recentProjects: recents }), '/b');
   assert.equal(startupProjectPath({ crashRecoveryPath: '/c', recentProjects: recents }), '/c');
+  assert.equal(startupProjectPath({ tabPath: '/t', crashRecoveryPath: '/c', recentProjects: recents }), '/t', 'a tab that is reloaded keeps its own');
   assert.equal(startupProjectPath({ recentProjects: [] }), null);
   // A network share is listed in the dialog, not opened unasked.
   assert.equal(startupProjectPath({ recentProjects: [{ path: '\\\\server\\films\\P', name: 'P', lastOpened: '2026-12-15T00:00:00Z' }, ...recents] }), '/b');

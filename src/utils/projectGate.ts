@@ -45,11 +45,15 @@ export const joinProjectFolder = (parent: string, folderName: string): string =>
 /** The project.json of a new, empty project (the loader fills every missing part with its default). */
 export const newProjectFile = (name: string, savedAt: string) => ({ version: SUPPORTED_PROJECT_VERSION, name: name.trim() || 'Untitled Project', savedAt });
 
+/** Session storage: the project that this tab has open, for when it is reloaded. Another tab may have opened another one since. */
+export const TAB_PROJECT_KEY = 'open_project_v1';
+
 /**
- * The project to reopen at start-up: the one a crash interrupted, else the most recently opened.
+ * The project to reopen at start-up: the one this tab had, the one a crash interrupted, else the most recently opened.
  * Null when there is none (the start-up dialog is shown).
  */
-export const startupProjectPath = (opts: { crashRecoveryPath?: string | null; recentProjects: RecentProject[] }): string | null => {
+export const startupProjectPath = (opts: { tabPath?: string | null; crashRecoveryPath?: string | null; recentProjects: RecentProject[] }): string | null => {
+  if (opts.tabPath) return opts.tabPath;
   if (opts.crashRecoveryPath) return opts.crashRecoveryPath;
   const latest = [...opts.recentProjects]
     // A network share is not opened unasked (it connects to the server at every launch): the dialog lists it.

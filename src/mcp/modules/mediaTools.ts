@@ -1,5 +1,5 @@
 /** MCP tools: the media of the project. List it, import files into it, save a frame of a video. */
-import { asFileUrl } from '../../utils/fileUrl.ts';
+import { asFileUrl, playbackAddress } from '../../utils/fileUrl.ts';
 import { registerStudioToolModule, str, type StudioToolContext, type StudioToolModule, type StudioToolResult } from '../toolModules.ts';
 
 const MOST_FILES = 100;
@@ -40,7 +40,7 @@ const importTool = async (args: Record<string, unknown>, ctx: StudioToolContext)
   for (const file of files) {
     try {
       if (ctx.getState().projectPath !== projectPath) throw new Error('Another project was opened meanwhile.');
-      const item = await ctx.actions.importMedia(asFileUrl(file));
+      const item = await ctx.actions.importMedia(playbackAddress(asFileUrl(file)));
       imported.push({ mediaId: item.id, name: item.name, type: item.type });
     } catch (error) {
       failed.push({ file: asFileUrl(file).slice(0, 200), reason: error instanceof Error ? error.message : String(error) });

@@ -3560,3 +3560,11 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **From the reviews (all fixed):** Runway's check compared only the outside of each field and passed without a copy; an error inside the test's own network was not seen; a field that no longer takes null, or that a form now requires, was not said (Neon). Text of a provider could write commands into the CI log, hide a change from the check, or use up the memory with a small answer (both Security). A new `pattern` fails the test until a person reads it.
 - **Sol did not review it:** no allowance left that day.
 - **Tests:** 1744 unit tests; nine E2E runs; QA passed. CI's test job ends after 30 minutes at most.
+
+## 2026-12-28: #115, the final QA of Epic 5
+
+- **Two QA runs over the whole browser version** in the mock mode. Personal - QA: passed. The second (Gemini 4 Neon, medium) found two HIGH problems, both fixed:
+  - Closing a project in a tab saved it even without a change. Another tab with the same project then could not save its own work ("saved in another window"). A project without changes is now left without a save, unless takes still wait to be copied (Neon).
+  - Export could not tell that a cut had mock media, when a take still had the address of the mock mode.
+- **Fixed too:** a reloaded tab opens its own project, not the last one of any tab. The question about paid work that is still running counts only the work of the open project. A file that an agent imports by its path plays at once in the browser version, not only after a reload. "Reveal in Finder" is "Open its folder".
+- **Not done:** the small leftovers are in #151.

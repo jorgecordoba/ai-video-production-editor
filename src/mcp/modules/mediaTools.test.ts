@@ -1,3 +1,4 @@
+import { serveFolder } from '../../utils/fileUrl.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -39,6 +40,10 @@ test('media_import takes paths and addresses, and tells which could not be read'
     assert.deepEqual((made.imported as Array<{ mediaId: string }>).map((entry) => entry.mediaId), ['m1', 'm3']);
     assert.deepEqual(made.failed, [{ file: 'file:///footage/bad.mp4', reason: 'It could not be read.' }]);
     assert.equal((await mcp.call('media_import', { paths: ['/footage/bad.mp4'] })).ok, false);
+    // In the browser version a file is played from the server, or not at all.
+    serveFolder('file:///films/one', 'http://127.0.0.1:4310/api/v1/projects', 'one');
+    await mcp.call('media_import', { paths: ['/films/one/media/a ñ.mp4'] });
+    assert.equal(asked.at(-1), 'http://127.0.0.1:4310/api/v1/projects/one/files/media/a%20%C3%B1.mp4');
     assert.equal((await mcp.call('media_import', {})).ok, false);
     // Another project opened meanwhile gets none of them.
     ctx.actions.importMedia = async () => { state.projectPath = '/other'; return media('x', 'image'); };

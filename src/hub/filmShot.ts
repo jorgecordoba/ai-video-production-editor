@@ -8,6 +8,7 @@ import type { FilmingVideoModel } from './models.ts';
 import { shotAlreadyFilmingMessage } from '../utils/projectLocks';
 import { hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight } from '../utils/runwayPendingTasks';
 import { liveVideoHostEnv } from '../services/modelAvailability';
+import { providerJobs } from '../services/providerTasks';
 import { AUTO_VIDEO_FALLBACKS, autoMayPickVideo, autoVideoModelPool } from '../utils/videoModelHosts';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
 import {
@@ -150,6 +151,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     // the review and refine passes), so a failure or a crash in between leaves them to collect
     // instead of losing a paid video (review 4, #9).
     const filmingTaskIds: string[] = [];
+    const filmingScope = providerJobs.scope();
     // Burst Frame (Storyboard button): the prompt carries its own 20-shot list and is used verbatim, 5 s, no audio.
     const burstPrompt = shot.burstFrame?.prompt?.trim() || '';
 
@@ -568,7 +570,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     projectPath,
                     onStatus: (msg) => console.log(`Filming Shot ${shot.shot}: ${msg}`),
                     onTaskStarted,
-                }), undefined, (taskId) => { filmingTaskIds.push(taskId); runwayTasksInFlight.add(taskId); }));
+                }), undefined, (taskId) => { filmingTaskIds.push(taskId); runwayTasksInFlight.add(taskId, filmingScope); }));
             }
             const spec = videoModelSpec(activeVideoModel);
             const group = spec?.settings;

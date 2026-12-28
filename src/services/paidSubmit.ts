@@ -107,7 +107,7 @@ export const untilCollectableEnds = async <T>(task: RunwayPendingTask, wait: () 
   const { taskId } = task;
   // Its project may have been left and opened again: it is on its list by now, from the record.
   const end = () => { void uncollectableEnded(taskId); providerJobs.emit({ type: 'ended', taskId, kept: false }); };
-  runwayTasksInFlight.add(taskId);
+  runwayTasksInFlight.add(taskId, scope);
   try {
     const result = await wait();
     atEnd(end);
