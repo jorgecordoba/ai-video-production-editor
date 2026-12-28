@@ -10,7 +10,6 @@ const env = (keys: KeyedHost[], extra: Partial<ImageHostEnv> = {}): ImageHostEnv
     byteDanceOnBytePlus: () => keys.includes('byteplus') && !keys.includes('fal'),
     magi2Preference: 'auto',
     isRunwayModel: () => false,
-    isCatalogModel: () => false,
     ...extra,
 });
 

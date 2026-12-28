@@ -3429,3 +3429,18 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **Also from the second reviews:** "Edit in Script" waits for the editor instead of a fixed time (`scriptEditor.ts`), and the paid variant buttons of products and objects read the text of now.
 - **Known and left:** if Script cannot be opened and the user takes over 10 s to try again, it opens without going to the scene.
 - **Checks:** 1,571 tests pass and 2 are skipped; E2E, handoff and the budgets pass; Personal - QA: PASS on every page, compared with the build before.
+
+## 2026-12-28: #126, one entry per video model
+
+- **Before:** a new video model meant changing 6 to 8 files: two lists of options, lengths, ratios, prices, hosts, flags, the request, and ids compared one by one across the pages. The lists had drifted: Filming called Kling 2.5 Turbo Pro "Kling 2.6 Turbo Pro", and the Video page offered an end frame for a model filmed from text.
+- **How:** `src/services/videoModelSpecs.ts` has one typed entry per model that does not run on Runway (Runway's were already `RUNWAY_VIDEO_SPECS`), and `videoModels.ts` answers questions about them. Filming, the Video page (`videoPageModels.ts`), Auto, the hosts, Usage & Cost, Burst Frame and the request read it. `falVideoCatalog.ts` is gone. A model of fal, Higgsfield or Replicate with a normal body needs nothing but its entry; one with a body of its own also needs a function, and `tsc` asks for it. Images are not part of this.
+- **Proof:** `videoModels.test.ts` adds two made-up models to that one file and finds them in both pages, the hosts, the prices, Burst Frame and the request. A copy of all the old tables (lists, flags, hosts under 24 sets of keys, prices, requests) was compared with the new ones. Of the 2,838 recorded requests, 7 changed, on purpose: the Video page sent an end frame it was not offering.
+- **For the user:** one name per model on both pages, the name of the provider that runs it, a line in the Video picker saying what each model is good for, a motion reference card for MAGI-2, and a price for MiniMax H3 Reference ($0.06 per second at 768P), which had none.
+- **From the reviews (Neon, Sol, Security Claude, Security Alt):**
+  - A clean-up tool removed a value that looked unused in `getEffectiveCostRates`. It was what made the prices read after the start reach the estimates (both security reviews). Restored, now with `void` and a test.
+  - An end frame left from another model was still read and announced in the prompt (Sol).
+  - Filming accepted the Video page's name of a model until the last step, after paid text steps (Security Alt). It is refused first.
+- **Not done, in #148:** Higgsfield has no price rows; the extra images of MiniMax H3 Reference; Auto in Filming does not count references. Auto's ranking and the readers of live prices stay in their own files.
+- **Second look:** Neon and Security (Claude) checked the fixes, with no findings. Burst Frame took every new model for one of fal or MachGen (Neon): wrong key, wrong name, no price. Now it follows the entry.
+- **Checks:** `npm test` 1580: 1578 pass, 0 fail, 2 skipped; `tsc` clean; E2E (smoke, mock, edit, parity, drafts) and the 60 handoff checks green. Personal - QA compared every model with the build before: PASS on the seven points. A take of MachGen could not be tried: the mock mode has no route for it.
+- **Speed:** Storyboard → Filming is close to its budget of 100 ms. Over seven sessions the new build went over it four times in its slowest run (up to 127 ms), the old one once in six. The average of the medians is 89 against 88 ms, so no slowdown was measured, but there is no margin. The rest is well inside.

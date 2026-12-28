@@ -5,18 +5,14 @@ import type { FilmingVideoModel } from './models.ts';
 import { filmingModelFlags, mergeFilmingSettings } from '../utils/filmingShotSettings';
 import { estimateRunwayCost, isRunwayVideoModel, RUNWAY_DURATION_OPTIONS } from '../services/runwayVideoModels';
 import {
-    GEMINI_OMNI_DEFAULT_DURATION,
     GEMINI_OMNI_FLASH_MODEL,
     geminiOmniDuration,
-    geminiOmniDurationOptions,
     geminiOmniPriceDate,
     geminiOmniResolutionOrDefault,
     geminiOmniUsdPerSecond,
 } from '../services/geminiOmniVideo';
 import { priceUpdatedText } from '../utils/providerPrices';
-import { getFalVideoCatalogEntry } from '../services/falVideoCatalog';
-import { DOP_ENTRY } from '../services/higgsfieldService';
-import { MAGI2_DURATIONS } from '../services/magi2Editor';
+import { videoLength, videoModelSpec } from '../services/videoModels';
 import { derived } from '../state/store.ts';
 import { hub } from './state.ts';
 import { app } from '../app/appState.ts';
@@ -111,61 +107,10 @@ export const filmingPriceTitle = (model: string, filming: FilmingModelSettings, 
 };
 
 export const getVideoDurationConfig = (model: ReturnType<typeof hub.get>['videoModel']) => {
-    const catalogEntry = getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null);
-    if (catalogEntry) return { supported: !catalogEntry.noDuration, options: catalogEntry.durations, fallback: catalogEntry.defaultDuration };
     if (isRunwayVideoModel(model)) return RUNWAY_DURATION_OPTIONS[model];
-    switch (model) {
-        case 'magi-2':
-            return { supported: true, options: MAGI2_DURATIONS, fallback: 5 };
-        case 'grok-imagine-video':
-            return { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 };
-        case 'wan-2.2-i2v-fast':
-            return { supported: true, options: [3, 5, 8, 10, 12], fallback: 5 };
-        case 'wan-2.7-t2v-fal':
-        case 'wan-2.7-i2v-fal':
-            return { supported: true, options: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 };
-        case 'kling-v2.5-turbo-pro':
-            return { supported: false, options: [5], fallback: 5 };
-        case 'kling-v2.6-motion-control':
-            return { supported: false, options: [5], fallback: 5 };
-        case 'kling-o3-pro-fal':
-        case 'kling-v3-pro-i2v-fal':
-        case 'kling-v3-pro-t2v-fal':
-            return { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 };
-        case 'grok-imagine-i2v-fal':
-            return { supported: true, options: [3, 5, 6, 8, 10, 12, 15], fallback: 6 };
-        case 'ltx-2-fast':
-            return { supported: true, options: [6, 8, 10, 12, 14, 16, 18, 20], fallback: 6 };
-        case 'ltx-2.3-fast':
-            return { supported: true, options: [6, 8, 10, 12, 14, 16, 18, 20], fallback: 6 };
-        case 'ltx-2.3-pro':
-        case 'ltx-audio-to-video':
-            return { supported: true, options: [6, 8, 10], fallback: 6 };
-        case 'p-video':
-            return { supported: true, options: [1, 2, 3, 4, 5, 6, 8, 10], fallback: 5 };
-        case 'aurora-fal':
-            return { supported: false, options: [8], fallback: 8 };
-        case 'veo-3.1-fast-generate-preview':
-        case 'veo-3.1-generate-preview':
-        case 'seedance-1.5-pro':
-            return { supported: false, options: [5], fallback: 5 };
-        case 'gemini-omni-1.2-flash':
-            // Up to 15 s; the request drops to 10 s when the shot sends an end frame.
-            return { supported: true, options: geminiOmniDurationOptions(false), fallback: GEMINI_OMNI_DEFAULT_DURATION };
-        case 'seedance-2.0-fal':
-        case 'seedance-2.0-omni-fal':
-            return { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 10 };
-        case 'seedance-2.5-t2v-fal':
-        case 'seedance-2.5-i2v-fal':
-        case 'seedance-2.5-omni-fal':
-            return { supported: true, options: Array.from({ length: 27 }, (_, index) => index + 4), fallback: 10 };
-        case 'pixverse-c1-reference-fal':
-            return { supported: true, options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 };
-        case 'minimax-h3-reference-fal':
-            return { supported: true, options: [5, 6, 8, 10], fallback: 5 };
-        default:
-            return { supported: false, options: [5], fallback: 5 };
-    }
+    const spec = videoModelSpec(model);
+    // Gemini Omni Flash: up to 15 s; the request drops to 10 s when the shot sends an end frame.
+    return spec ? videoLength(spec) : { supported: false, options: [5], fallback: 5 };
 };
 
 export const resolveVideoDurationSeconds = (model: ReturnType<typeof hub.get>['videoModel'], requested: number) => {

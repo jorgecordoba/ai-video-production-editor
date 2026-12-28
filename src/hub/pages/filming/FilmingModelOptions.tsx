@@ -1,7 +1,7 @@
 import { isRunwayVideoModel, runwayResolutionOptions } from '../../../services/runwayVideoModels';
 import { filmingSettingControls } from '../../../utils/filmingShotSettings';
 import { shownRunwayAspectRatio, shownRunwayResolution } from '../../../services/runwayVideoOptions';
-import { GEMINI_OMNI_FLASH_MODEL } from '../../../services/geminiOmniVideo';
+import { videoModelSpec } from '../../../services/videoModels';
 import { hub, setGeminiOmniFilming, setKlingAspectRatio, setKlingBindConceptElements, setKlingCfgScale, setKlingGenerateAudio, setKlingMultiPromptText, setKlingNegativePrompt, setKlingShotType, setKlingUseReferenceVideoForO3, setKlingVoiceIdsText, setLtxAspectRatio, setLtxAudioResolution, setLtxCameraMotion, setLtxFps, setLtxGenerateAudio, setLtxResolution, setPVideoAspectRatio, setPVideoDraftMode, setPVideoFps, setPVideoPromptUpsampling, setPVideoResolution, setRunwayFilming, setShotPersonaFilter, setVeoBindConceptElements, setVeoElementsText } from '../../state.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
 import { getDirectorPersonas } from '../../personas.ts';
@@ -13,6 +13,7 @@ import { observer } from '../../../state/observer.ts';
 export const FilmingModelOptions = observer(function FilmingModelOptions() {
     const { videoModel, shotPersonaFilter, klingAspectRatio, klingShotType, klingGenerateAudio, klingBindConceptElements, klingUseReferenceVideoForO3, klingMultiPromptText, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution, runwayFilming, geminiOmniFilming, pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, veoBindConceptElements, veoElementsText } = hub.get();
     const { isKlingFalVideoModel, isKlingFalV3Model } = getFilmingModelFlags();
+    const group = videoModelSpec(videoModel)?.settings;
     const directorPersonas = getDirectorPersonas();
     return (
         <details className="phase-settings">
@@ -69,7 +70,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                             />
                             Bind Elements
                         </label>
-                        {videoModel === 'kling-o3-pro-fal' && (
+                        {group === 'kling-o3' && (
                             <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
                                 <input
                                     type="checkbox"
@@ -114,7 +115,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         )}
                     </div>
                 )}
-                {(videoModel === 'ltx-2.3-fast' || videoModel === 'ltx-2.3-pro') && (
+                {(group === 'ltx-2.3-fast' || group === 'ltx-2.3-pro') && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">LTX 2.3</span>
                         <select
@@ -144,7 +145,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                             <option value={48}>48fps</option>
                             <option value={50}>50fps</option>
                         </select>
-                        {videoModel === 'ltx-2.3-pro' && (
+                        {group === 'ltx-2.3-pro' && (
                             <>
                                 <select
                                     value={ltxCameraMotion}
@@ -168,7 +169,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         )}
                     </div>
                 )}
-                {videoModel === 'ltx-audio-to-video' && (
+                {group === 'ltx-audio' && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">LTX Audio</span>
                         <select
@@ -211,7 +212,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         })}
                     </div>
                 )}
-                {videoModel === GEMINI_OMNI_FLASH_MODEL && (
+                {group === 'gemini-omni' && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2" data-testid="filming-gemini-omni-options">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">Omni Flash</span>
                         {filmingSettingControls(videoModel).map((control) => {
@@ -232,7 +233,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         })}
                     </div>
                 )}
-                {videoModel === 'p-video' && (
+                {group === 'p-video' && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">P-Video</span>
                         <select
@@ -282,7 +283,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         </label>
                     </div>
                 )}
-                {videoModel.startsWith('veo-') && (
+                {group === 'veo' && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">Veo Elements</span>
                         <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">

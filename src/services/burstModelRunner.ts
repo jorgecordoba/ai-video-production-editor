@@ -9,14 +9,19 @@ import { generateVideoWithFalSeedance25Image, generateVideoWithFalSeedanceImage 
 import { generateCatalogVideo, resolveCatalogProvider } from './videoCatalogRouter';
 import { generateVideoWithMachgen, getMachgenApiKey, type MachgenVideoModelId } from './machgenService';
 import { hasHiggsfieldApiKey, higgsfieldHostsVideoModel } from './higgsfieldService';
+import { videoModelSpec } from './videoModels';
 import { getBurstModel, type BurstModelProfile, type BurstParams } from './burstModels';
 
 const hasFalKey = () => { try { return Boolean(localStorage.getItem('fal_api_key')); } catch { return false; } };
+const hasReplicateApiKey = () => { try { return Boolean(localStorage.getItem('replicate_api_key')); } catch { return false; } };
 
 /** Whether the provider key for a model is set (no request is made). */
 export function burstModelKeyStatus(model: BurstModelProfile): { ready: boolean; hint?: string } {
   if (model.runner === 'machgen') return getMachgenApiKey() ? { ready: true } : { ready: false, hint: 'MachGen API key missing (Settings → API keys).' };
   if (model.runner === 'fal-catalog') {
+    const host = videoModelSpec(model.target)?.host;
+    if (host === 'replicate') return hasReplicateApiKey() ? { ready: true } : { ready: false, hint: 'Replicate API key missing (Settings → API keys).' };
+    if (host === 'higgsfield') return hasHiggsfieldApiKey() ? { ready: true } : { ready: false, hint: 'Higgsfield API key missing (Settings → API keys).' };
     if (hasFalKey()) return { ready: true };
     if (higgsfieldHostsVideoModel(model.target) && hasHiggsfieldApiKey()) return { ready: true };
     return { ready: false, hint: 'fal.ai key missing (Settings → API keys).' };
@@ -42,7 +47,7 @@ export async function runBurstModel(
       onStatus('Seedance 2.0 is rendering the burst…');
       return generateVideoWithFalSeedanceImage(prompt, start, { duration: params.durationSeconds, resolution: '720p', generateAudio: false, aspectRatio: 'auto' });
     case 'fal-catalog':
-      onStatus(`${model.label} is rendering the burst (${resolveCatalogProvider(model.target) === 'higgsfield' ? 'Higgsfield' : 'fal.ai'})…`);
+      onStatus(`${model.label} is rendering the burst (${videoModelSpec(model.target)?.host === 'replicate' ? 'Replicate' : resolveCatalogProvider(model.target) === 'higgsfield' ? 'Higgsfield' : 'fal.ai'})…`);
       return generateCatalogVideo(model.target, prompt, { image: start, duration: params.durationSeconds, aspectRatio: params.aspectRatio, audio: false });
     case 'machgen':
       onStatus(`${model.label} is rendering the burst…`);

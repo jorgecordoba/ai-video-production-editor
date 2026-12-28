@@ -2,7 +2,7 @@ import type { CostRate, CostSettings, UsageLedger } from '../types';
 import { withProviderPrices } from '../utils/generationPricing';
 import { runwayCreditCostRates, runwayVideoCostRates } from '../services/runwayVideoPricing';
 import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from '../services/geminiOmniVideo';
-import { FAL_VIDEO_CATALOG } from '../services/falVideoCatalog';
+import { VIDEO_MODELS, videoModelRates } from '../services/videoModels';
 import { derived } from '../state/store.ts';
 import { app } from './appState.ts';
 
@@ -34,15 +34,12 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'gemini-nano-banana-3', provider: 'gemini', model: 'gemini-nano-banana-3', kind: 'image', unitCost: withMargin(0.0336), unitLabel: 'image', label: 'Nano Banana 3 (Gemini API, 1K)' },
     { id: 'gemini-pro-image', provider: 'gemini', model: 'gemini-3-pro-image', kind: 'image', unitCost: withMargin(0.134), unitLabel: 'image', label: 'Gemini 3 Pro Image Preview' },
     { id: 'gemini-imagen', provider: 'gemini', model: 'imagen-4.0-generate-001', kind: 'image', unitCost: withMargin(0.04), unitLabel: 'image', label: 'Imagen 4' },
-    { id: 'gemini-veo-fast', provider: 'gemini', model: 'veo-3.1-fast-generate-preview', kind: 'video', unitCost: withMargin(0.15), unitLabel: 'second', label: 'Veo 3.1 Fast' },
-    { id: 'gemini-veo-hq', provider: 'gemini', model: 'veo-3.1-generate-preview', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ' },
     // Gemini Omni Flash 1.2 (#22): Google bills video output tokens, so the price per second depends on the resolution.
     ...GEMINI_OMNI_RESOLUTIONS.map((resolution) => ({ id: `gemini-omni-flash-${resolution}`, provider: 'gemini' as const, model: geminiOmniRateModel(resolution), kind: 'video' as const, unitCost: withMargin(geminiOmniDefaultUsdPerSecond(resolution)), unitLabel: 'second' as const, label: `Gemini Omni Flash 1.2 (${resolution === '4k' ? '4K' : resolution})` })),
     { id: 'gemini-tts', provider: 'gemini', model: 'gemini-2.5-flash-preview-tts', kind: 'audio', unitCost: withMargin(0.02), unitLabel: 'minute', label: 'Gemini TTS (estimated/min)' },
 
     // xAI
     { id: 'xai-grok-image', provider: 'xai', model: 'grok-2-image', kind: 'image', unitCost: withMargin(0.07), unitLabel: 'image', label: 'Grok 2 Image' },
-    { id: 'xai-grok-video', provider: 'xai', model: 'grok-imagine-video', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'Grok Imagine Video (estimated/sec)' },
 
     // FAL
     { id: 'fal-qwen-max-t2i', provider: 'fal', model: 'fal-ai/qwen-image-max/text-to-image', kind: 'image', unitCost: withMargin(0.075), unitLabel: 'image', label: 'FAL Qwen Image Max T2I' },
@@ -68,23 +65,12 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'fal-seedream-v5-lite-t2i', provider: 'fal', model: 'fal-ai/bytedance/seedream/v5/lite/text-to-image', kind: 'image', unitCost: withMargin(0.035), unitLabel: 'image', label: 'FAL Seedream v5 Lite T2I' },
     { id: 'fal-wan-v27-pro-t2i', provider: 'fal', model: 'fal-ai/wan/v2.7/pro/text-to-image', kind: 'image', unitCost: withMargin(0.075), unitLabel: 'image', label: 'FAL WAN 2.7 Pro T2I' },
     { id: 'fal-wan-v27-pro-edit', provider: 'fal', model: 'fal-ai/wan/v2.7/pro/edit', kind: 'edit', unitCost: withMargin(0.075), unitLabel: 'request', label: 'FAL WAN 2.7 Pro Edit' },
-    { id: 'fal-wan-v27-t2v', provider: 'fal', model: 'fal-ai/wan/v2.7/text-to-video', kind: 'video', unitCost: withMargin(0.1), unitLabel: 'second', label: 'FAL WAN 2.7 T2V' },
-    { id: 'fal-wan-v27-i2v', provider: 'fal', model: 'fal-ai/wan/v2.7/image-to-video', kind: 'video', unitCost: withMargin(0.1), unitLabel: 'second', label: 'FAL WAN 2.7 I2V' },
-    { id: 'fal-wan-30-t2v', provider: 'fal', model: 'alibaba/wan-3.0/text-to-video', kind: 'video', unitCost: withMargin(0.2), unitLabel: 'second', label: 'FAL Wan 3.0 T2V (1080p)' },
-    { id: 'fal-wan-30-i2v', provider: 'fal', model: 'alibaba/wan-3.0/image-to-video', kind: 'video', unitCost: withMargin(0.2), unitLabel: 'second', label: 'FAL Wan 3.0 I2V (1080p)' },
-    ...FAL_VIDEO_CATALOG.flatMap((entry) => [entry.paths.text, entry.paths.image].filter((path): path is string => Boolean(path)).map((path) => ({ id: `fal-catalog-${entry.id}-${path.split('/').pop()}`, provider: 'fal' as const, model: path, kind: 'video' as const, unitCost: withMargin(entry.costPerSecond), unitLabel: 'second' as const, label: entry.label }))),
-    { id: 'fal-happy-horse-t2v', provider: 'fal', model: 'alibaba/happy-horse/text-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Happy Horse 1.0 T2V (1080p)' },
-    { id: 'fal-happy-horse-i2v', provider: 'fal', model: 'alibaba/happy-horse/image-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Happy Horse 1.0 I2V (1080p)' },
-    { id: 'fal-seedance-2-i2v', provider: 'fal', model: 'bytedance/seedance-2.0/image-to-video', kind: 'video', unitCost: withMargin(0.3024), unitLabel: 'second', label: 'FAL Seedance 2.0 I2V (720p)' },
-    { id: 'fal-seedance-2-ref', provider: 'fal', model: 'bytedance/seedance-2.0/reference-to-video', kind: 'video', unitCost: withMargin(0.3024), unitLabel: 'second', label: 'FAL Seedance 2.0 Reference-to-Video (720p)' },
-    { id: 'fal-seedance-25-t2v', provider: 'fal', model: 'bytedance/seedance-2.5/text-to-video', kind: 'video', unitCost: withMargin(0.473), unitLabel: 'second', label: 'FAL Seedance 2.5 T2V (720p)' },
-    { id: 'fal-seedance-25-i2v', provider: 'fal', model: 'bytedance/seedance-2.5/image-to-video', kind: 'video', unitCost: withMargin(0.473), unitLabel: 'second', label: 'FAL Seedance 2.5 I2V (720p)' },
-    { id: 'fal-seedance-25-ref', provider: 'fal', model: 'bytedance/seedance-2.5/reference-to-video', kind: 'video', unitCost: withMargin(0.473), unitLabel: 'second', label: 'FAL Seedance 2.5 Reference-to-Video (720p)' },
+    // Video: from each model's entry.
+    ...VIDEO_MODELS.flatMap(videoModelRates).map((rate) => ({ ...rate, unitCost: withMargin(rate.unitCost) })),
     { id: 'byteplus-seedream-55', provider: 'byteplus', model: 'dola-seedream-5-5-261028', kind: 'image', unitCost: withMargin(0.035), unitLabel: 'image', label: 'BytePlus Seedream 5.5' },
     { id: 'byteplus-seedream-55-edit', provider: 'byteplus', model: 'dola-seedream-5-5-261028', kind: 'edit', unitCost: withMargin(0.045), unitLabel: 'image', label: 'BytePlus Seedream 5.5 Edit' },
     { id: 'byteplus-seedream-50-pro', provider: 'byteplus', model: 'dola-seedream-5-0-pro-260628', kind: 'image', unitCost: withMargin(0.09), unitLabel: 'image', label: 'BytePlus Seedream 5.0 Pro' },
     { id: 'byteplus-seedream-50-pro-edit', provider: 'byteplus', model: 'dola-seedream-5-0-pro-260628', kind: 'edit', unitCost: withMargin(0.09), unitLabel: 'image', label: 'BytePlus Seedream 5.0 Pro Edit' },
-    { id: 'byteplus-seedance-25', provider: 'byteplus', model: 'dreamina-seedance-2-5-260628', kind: 'video', unitCost: withMargin(0.23), unitLabel: 'second', label: 'BytePlus Seedance 2.5 (720p; 4K ≈ $0.91/s)' },
     { id: 'fal-seedream-v55-t2i', provider: 'fal', model: 'bytedance/seedream/v5.5/text-to-image', kind: 'image', unitCost: withMargin(0.0675), unitLabel: 'image', label: 'FAL Seedream 5.5 T2I' },
     { id: 'fal-seedream-v55-edit', provider: 'fal', model: 'bytedance/seedream/v5.5/edit', kind: 'edit', unitCost: withMargin(0.0675), unitLabel: 'request', label: 'FAL Seedream 5.5 Edit' },
     { id: 'fal-seedream-v5-pro-t2i', provider: 'fal', model: 'bytedance/seedream/v5/pro/text-to-image', kind: 'image', unitCost: withMargin(0.0675), unitLabel: 'image', label: 'FAL Seedream 5.0 Pro T2I' },
@@ -100,28 +86,11 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'fal-flux-3-edit', provider: 'fal', model: 'blackforestlabs/flux-3/edit-image', kind: 'edit', unitCost: withMargin(0.048), unitLabel: 'request', label: 'FAL FLUX.3 Edit (1K)' },
     { id: 'fal-flux-3-klein-t2i', provider: 'fal', model: 'blackforestlabs/flux-3/klein/text-to-image', kind: 'image', unitCost: withMargin(0.009), unitLabel: 'image', label: 'FAL FLUX.3 Klein T2I (1K)' },
     { id: 'fal-flux-3-klein-edit', provider: 'fal', model: 'blackforestlabs/flux-3/klein/edit-image', kind: 'edit', unitCost: withMargin(0.009), unitLabel: 'request', label: 'FAL FLUX.3 Klein Edit (1K)' },
-    { id: 'fal-flux-3-t2v', provider: 'fal', model: 'blackforestlabs/flux-3/text-to-video', kind: 'video', unitCost: withMargin(0.29), unitLabel: 'second', label: 'FAL FLUX.3 Video T2V (1080p)' },
-    { id: 'fal-flux-3-i2v', provider: 'fal', model: 'blackforestlabs/flux-3/image-to-video', kind: 'video', unitCost: withMargin(0.29), unitLabel: 'second', label: 'FAL FLUX.3 Video I2V (1080p)' },
     // MachGen (machgen.ai) pricebook, October 2026. Images bill per megapixel; these are ~1 MP prices.
-    { id: 'machgen-minimax-h3-turbo', provider: 'machgen', model: 'MiniMax-H3-Turbo', kind: 'video', unitCost: withMargin(0.02), unitLabel: 'second', label: 'MachGen MiniMax H3 Turbo (480/768p; $0.01/s promo until Nov 1)' },
-    { id: 'machgen-minimax-h3', provider: 'machgen', model: 'MiniMax-H3', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'second', label: 'MachGen MiniMax H3 (768p, 1-15 s)' },
-    { id: 'machgen-ltx-23-pro', provider: 'machgen', model: 'LTX-2.3-Pro', kind: 'video', unitCost: withMargin(0.03), unitLabel: 'second', label: 'MachGen LTX-2.3 Pro (1080p)' },
-    { id: 'machgen-vidu-q3-turbo', provider: 'machgen', model: 'Vidu-Q3-Turbo', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'second', label: 'MachGen Vidu Q3 Turbo (720p, 6-10 s)' },
-    { id: 'machgen-wan22-a14b', provider: 'machgen', model: 'Wan2.2-A14B', kind: 'video', unitCost: withMargin(0.036), unitLabel: 'second', label: 'MachGen Wan 2.2 A14B (720p)' },
     { id: 'machgen-flux2-dev', provider: 'machgen', model: 'FLUX.2-dev', kind: 'image', unitCost: withMargin(0.004), unitLabel: 'image', label: 'MachGen FLUX.2 dev ($0.004/MP)' },
     { id: 'machgen-flux2-dev-edit', provider: 'machgen', model: 'FLUX.2-dev', kind: 'edit', unitCost: withMargin(0.004), unitLabel: 'image', label: 'MachGen FLUX.2 dev edit ($0.004/MP)' },
-    // MAGI-2 (Sand AI), December 2026: $0.08 per output second on both hosts.
-    { id: 'magi-2-sandai', provider: 'sandai', model: 'magi-2', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'MAGI-2 via Sand AI (1080p, 4-30 s)' },
-    { id: 'magi-2-wavespeed', provider: 'wavespeed', model: 'magi-2', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'MAGI-2 Preview via WaveSpeedAI (1080p, 4-30 s)' },
     { id: 'machgen-hidream-o1', provider: 'machgen', model: 'HiDream-O1-Image', kind: 'image', unitCost: withMargin(0.003), unitLabel: 'image', label: 'MachGen HiDream O1 ($0.003/MP)' },
     { id: 'runway-ruby', provider: 'runway', model: 'ruby', kind: 'edit', unitCost: withMargin(0.5), unitLabel: 'clip', label: 'Runway Ruby SDR to HDR' },
-    { id: 'fal-kling-o3', provider: 'fal', model: 'fal-ai/kling-video/o3/pro/image-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Kling O3 Pro I2V' },
-    { id: 'fal-kling-o3-ref', provider: 'fal', model: 'fal-ai/kling-video/o3/pro/reference-to-video', kind: 'video', unitCost: withMargin(0.28), unitLabel: 'second', label: 'FAL Kling O3 Pro Reference-to-Video' },
-    { id: 'fal-kling-v3-i2v', provider: 'fal', model: 'fal-ai/kling-video/v3/pro/image-to-video', kind: 'video', unitCost: withMargin(0.336), unitLabel: 'second', label: 'FAL Kling v3 Pro I2V' },
-    { id: 'fal-kling-v3-t2v', provider: 'fal', model: 'fal-ai/kling-video/v3/pro/text-to-video', kind: 'video', unitCost: withMargin(0.336), unitLabel: 'second', label: 'FAL Kling v3 Pro T2V' },
-    { id: 'fal-pixverse-c1-ref', provider: 'fal', model: 'fal-ai/pixverse/c1/reference-to-video', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'FAL PixVerse C1 Reference-to-Video (720p base)' },
-    { id: 'fal-aurora', provider: 'fal', model: 'fal-ai/creatify/aurora', kind: 'video', unitCost: withMargin(0.14), unitLabel: 'second', label: 'FAL Creatify Aurora (720p)' },
-    { id: 'fal-grok-i2v', provider: 'fal', model: 'xai/grok-imagine-video/image-to-video', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'FAL Grok Imagine I2V' },
 
     // Replicate image generation
     { id: 'replicate-z-image', provider: 'replicate', model: 'prunaai/z-image-turbo', kind: 'image', unitCost: withMargin(0.004), unitLabel: 'image', label: 'Z-Image Turbo' },
@@ -158,18 +127,6 @@ export const DEFAULT_MODEL_RATES: CostRate[] = [
     { id: 'ltx-video-to-video-hdr', provider: 'ltx', model: 'video-to-video-hdr', kind: 'edit', unitCost: withMargin(0.2), unitLabel: 'clip', label: 'LTX Color Science Upscale (ACES HDR)' },
 
     // Replicate video generation
-    { id: 'replicate-veo-fast', provider: 'replicate', model: 'google/veo-3.1-fast', kind: 'video', unitCost: withMargin(0.15), unitLabel: 'second', label: 'Veo 3.1 Fast (Replicate)' },
-    { id: 'replicate-veo-hq', provider: 'replicate', model: 'google/veo-3.1', kind: 'video', unitCost: withMargin(0.4), unitLabel: 'second', label: 'Veo 3.1 HQ (Replicate)' },
-    { id: 'replicate-seedance', provider: 'replicate', model: 'bytedance/seedance-1.5-pro', kind: 'video', unitCost: withMargin(0.052), unitLabel: 'second', label: 'Seedance 1.5 Pro' },
-    { id: 'replicate-wan-i2v', provider: 'replicate', model: 'wan-video/wan-2.2-i2v-fast', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'Wan I2V' },
-    { id: 'replicate-kling-26', provider: 'replicate', model: 'kwaivgi/kling-v2.6', kind: 'video', unitCost: withMargin(0.14), unitLabel: 'second', label: 'Kling 2.6 Pro' },
-    { id: 'replicate-kling-turbo', provider: 'replicate', model: 'kwaivgi/kling-v2.5-turbo-pro', kind: 'video', unitCost: withMargin(0.07), unitLabel: 'second', label: 'Kling 2.5 Turbo Pro' },
-    { id: 'replicate-kling-motion', provider: 'replicate', model: 'kwaivgi/kling-v2.6-motion-control', kind: 'video', unitCost: withMargin(0.18), unitLabel: 'second', label: 'Kling Motion Control' },
-    { id: 'replicate-ltx', provider: 'replicate', model: 'lightricks/ltx-2-fast', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'second', label: 'LTX 2 Fast' },
-    { id: 'replicate-ltx-23-fast', provider: 'replicate', model: 'lightricks/ltx-2.3-fast', kind: 'video', unitCost: withMargin(0.05), unitLabel: 'second', label: 'LTX 2.3 Fast (estimated)' },
-    { id: 'replicate-ltx-23-pro', provider: 'replicate', model: 'lightricks/ltx-2.3-pro', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'LTX 2.3 Pro (estimated)' },
-    { id: 'replicate-ltx-audio', provider: 'replicate', model: 'lightricks/audio-to-video', kind: 'video', unitCost: withMargin(0.08), unitLabel: 'second', label: 'LTX Audio-to-Video (estimated)' },
-    { id: 'replicate-p-video', provider: 'replicate', model: 'prunaai/p-video', kind: 'video', unitCost: withMargin(0.02), unitLabel: 'second', label: 'P-Video 720p' },
     { id: 'replicate-rife', provider: 'replicate', model: 'sczhou/rife', kind: 'video', unitCost: withMargin(0.04), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
     { id: 'replicate-rife-interpolation', provider: 'replicate', model: 'pollinations/rife-video-interpolation', kind: 'video', unitCost: withMargin(0.037), unitLabel: 'clip', label: 'RIFE Frame Interpolation' },
 
@@ -205,6 +162,7 @@ export const DEFAULT_COST_SETTINGS: CostSettings = {
 // The provider's price read last, except where the project has its own rate (#73).
 export const getEffectiveCostRates = derived(() => {
     const { costSettings, currentPrices } = app.get();
+    void currentPrices; // read again when the providers' prices change
     return withProviderPrices(
     costSettings.rates && costSettings.rates.length > 0 ? costSettings.rates : DEFAULT_COST_SETTINGS.rates,
     DEFAULT_COST_SETTINGS.rates,

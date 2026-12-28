@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, runnableVideoModels, VIDEO_WORKSPACE_RANKING_IDS, type KeyedHost, type VideoHostEnv } from './videoModelHosts.ts';
 import { pickVideoModel } from './modelAutoSelect.ts';
 
-const CATALOG = new Set(['wan-3.0-prime-fal', 'kling-3-fal', 'higgsfield-only']);
 
 const env = (keys: KeyedHost[], extra: Partial<VideoHostEnv> = {}): VideoHostEnv => ({
     hasKey: (host) => keys.includes(host),
@@ -13,7 +12,6 @@ const env = (keys: KeyedHost[], extra: Partial<VideoHostEnv> = {}): VideoHostEnv
     byteDanceOnBytePlus: () => keys.includes('byteplus') && !keys.includes('fal'),
     magi2Preference: 'auto',
     isRunwayModel: (id) => id.startsWith('runway-'),
-    isCatalogModel: (id) => CATALOG.has(id),
     ...extra,
 });
 

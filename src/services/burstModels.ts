@@ -10,6 +10,7 @@
  * Models without a documented limit get none.
  */
 import { ratePrice } from '../utils/providerPrices.ts';
+import { VIDEO_MODELS, videoModelProvider } from './videoModels.ts';
 import { BURST_FRAME_SETTINGS, fitBurstFramePrompt, nearestAspectRatio, type BurstFit, type BurstFrameInput, type BurstNumbering } from './burstFrame.ts';
 
 export type BurstModelFamily = 'seedance' | 'kling' | 'wan' | 'minimax';
@@ -21,10 +22,10 @@ export type BurstModelProfile = {
   /** Ids the same model has elsewhere (Video workspace, Project Hub filming list). */
   aliases?: string[];
   label: string;
-  provider: 'FAL' | 'MachGen';
+  provider: string;
   family: BurstModelFamily;
   runner: BurstModelRunner;
-  /** fal catalog id or MachGen model name passed to the runner. */
+  /** Our id or the MachGen model name passed to the runner. */
   target: string;
   durations: number[];
   aspectRatios: string[];
@@ -40,48 +41,13 @@ export type BurstModelProfile = {
   note?: string;
 };
 
-const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => from + index);
-const WIDE_ASPECTS = ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'];
-
-/** MiniMax / Hailuo read square brackets as camera commands: number with "#07" and lead with "[Static shot]". */
-const MINIMAX = { family: 'minimax' as const, promptLimit: 2000, numbering: 'hash' as const, leadIn: '[Static shot]' };
-
-export const BURST_MODELS: BurstModelProfile[] = [
-  {
-    id: 'seedance-2.5-i2v-fal', aliases: ['seedance-25-i2v-fal'], label: 'Seedance 2.5 I2V (FAL)', provider: 'FAL', family: 'seedance',
-    runner: 'seedance-2.5-i2v', target: 'seedance-2.5-i2v', durations: range(4, 30), aspectRatios: WIDE_ASPECTS,
-    note: 'Reference model for Burst Frame: holds identity and set across hard cuts.',
-  },
-  {
-    id: 'seedance-2.0-fal', aliases: ['seedance-2-fal'], label: 'Seedance 2.0 I2V (FAL)', provider: 'FAL', family: 'seedance',
-    runner: 'seedance-2.0-i2v', target: 'seedance-2.0-i2v', durations: range(4, 15), aspectRatios: WIDE_ASPECTS,
-  },
-  {
-    id: 'kling-v3-std-fal', label: 'Kling 3.0 Standard (FAL)', provider: 'FAL', family: 'kling', runner: 'fal-catalog', target: 'kling-v3-std-fal',
-    durations: range(3, 15), aspectRatios: ['16:9', '9:16', '1:1'], promptLimit: 2500, rateId: 'burst-kling-v3-std-silent',
-  },
-  {
-    id: 'wan-3.0-fal', label: 'Wan 3.0 (FAL)', provider: 'FAL', family: 'wan', runner: 'fal-catalog', target: 'wan-3.0-fal',
-    durations: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4'], rateId: 'fal-catalog-wan-3.0-fal-image-to-video',
-  },
-  {
-    id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)', provider: 'FAL', ...MINIMAX, runner: 'fal-catalog', target: 'minimax-h3-fal',
-    durations: [4, 5, 6, 8, 10], aspectRatios: ['16:9', '9:16', '1:1'], rateId: 'fal-catalog-minimax-h3-fal-image-to-video',
-  },
-  {
-    id: 'hailuo-2.3-fal', aliases: ['hailuo-23-fal'], label: 'MiniMax Hailuo 2.3 (FAL)', provider: 'FAL', ...MINIMAX, runner: 'fal-catalog', target: 'hailuo-2.3-fal',
-    durations: [6, 10], aspectRatios: ['16:9'], rateId: 'fal-catalog-hailuo-2.3-fal-image-to-video',
-    note: 'Hailuo 2.3 renders 6 or 10 s: the burst runs 6 s (0.3 s per shot).',
-  },
-  {
-    id: 'machgen-minimax-h3-turbo', label: 'MiniMax H3 Turbo (MachGen)', provider: 'MachGen', ...MINIMAX, runner: 'machgen', target: 'MiniMax-H3-Turbo',
-    durations: [5, 6, 8, 10, 12, 15], aspectRatios: WIDE_ASPECTS, usdPerSecond: 0.02,
-  },
-  {
-    id: 'machgen-minimax-h3', label: 'MiniMax H3 (MachGen)', provider: 'MachGen', ...MINIMAX, runner: 'machgen', target: 'MiniMax-H3',
-    durations: [5, 6, 8, 10, 12, 15], aspectRatios: WIDE_ASPECTS, usdPerSecond: 0.04,
-  },
-];
+export const BURST_MODELS: BurstModelProfile[] = VIDEO_MODELS.flatMap((spec): BurstModelProfile[] => (spec.burst ? [{
+  ...spec.burst, id: spec.id, aliases: [...(spec.pageId ? [spec.pageId] : []), ...(spec.burst.aliases ?? [])], label: spec.label, provider: videoModelProvider(spec),
+  runner: spec.machgen ? 'machgen' : spec.request ? 'fal-catalog' : spec.id === 'seedance-2.5-i2v-fal' ? 'seedance-2.5-i2v' : 'seedance-2.0-i2v',
+  target: spec.machgen?.model ?? spec.id, durations: [...spec.durations], aspectRatios: [...spec.aspectRatios],
+  // The price of a model with a body of its own is for another resolution than the burst's.
+  usdPerSecond: (spec.machgen || spec.request) && spec.price && 'usdPerSecond' in spec.price ? spec.price.usdPerSecond : undefined,
+}] : []));
 
 export const DEFAULT_BURST_MODEL_ID = 'seedance-2.5-i2v-fal';
 

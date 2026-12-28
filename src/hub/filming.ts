@@ -4,8 +4,6 @@ import type { LabelledFilmingImage, ShotFilmingReference } from '../utils/filmin
 import type { AudioReference } from '../utils/audioReferences';
 import type { RunwayImageMode } from '../services/runwayVideoRequest';
 import { GEMINI_OMNI_FLASH_MODEL, geminiOmniImagesText } from '../services/geminiOmniVideo';
-import { getFalVideoCatalogEntry, isFalCatalogVideoModel } from '../services/falVideoCatalog';
-import { DOP_ENTRY, higgsfieldHostsVideoModel } from '../services/higgsfieldService';
 import { filmingModelFlags } from '../utils/filmingShotSettings';
 import { runwayReferencesBesideFrames } from '../services/runwayVideoOptions';
 import { buildReferenceImagesLine, orderShotFilmingImages } from '../utils/filmingShotReferences';
@@ -15,7 +13,6 @@ import { adaptPromptForModel } from '../services/promptStyle';
 import { buildReferenceAudioLine, cleanAudioLabel, planShotAudioReferences } from '../utils/audioReferences';
 import { draftEnhancePending } from '../utils/runwayPendingTasks';
 import { RUNWAY_DRAFT_TTL_MS } from '../services/runwayVideoModels';
-import { FILMING_MODELS_WITH_OWN_REQUEST } from './models.ts';
 import { resolveShotFilmingSettings, shotFilmingDurationSeconds } from './filmingSettings.ts';
 import { resolveShotFilmingReferences } from './wardrobe.ts';
 import {
@@ -31,16 +28,13 @@ import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { alignShotToConcept } from './conceptMatch.ts';
 import { projectStore } from '../project/session.ts';
 
-/** Does this shot's request carry its end frame? Catalog-only models take one when given. */
+/** Does this shot's request carry its end frame? */
 export const shotSendsEndFrame = (shot: ShotPrompt, settings: FilmingModelSettings) => {
     if (!shot.endFrameUrl) return false;
     const model = settings.videoModel;
     // Gemini Omni Flash takes an end frame only beside a start frame (#22): without one it is not sent, shown or described.
     if (model === GEMINI_OMNI_FLASH_MODEL && !resolveShotStartFrameUrl(shot)) return false;
-    // Catalog models take an end frame only when they have an end-image field (not Hailuo 2.3).
-    const catalogOnly = (isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model)) && !FILMING_MODELS_WITH_OWN_REQUEST.has(model) && !model.startsWith('veo-')
-        && Boolean((getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null))?.endField);
-    return catalogOnly || filmingModelFlags(model, settings).usesEndFrame;
+    return filmingModelFlags(model, settings).usesEndFrame;
 };
 
 /** The start frame Filming sends (none for a references-only Burst Frame). */

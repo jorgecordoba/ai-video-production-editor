@@ -2,15 +2,14 @@ import { allowLibraryItem } from '../mcp/libraryItem';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { LibraryImagePicker, ReferenceImageAdder } from '../components/LibraryImagePicker';
 import { addReferenceImages, agentMediaUrl, imageUploadProblem, isOfferableLibraryUrl, libraryImagesFromAssets, safeReferenceName, urlForState } from '../utils/libraryImages';
-import { registerModelList } from '../services/modelToggles';
 import { stillOffered } from '../utils/removedModels';
 import { CostRate, MediaItem, RecentProject, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { UploadIcon, SparklesIcon, DownloadIcon, VideoIcon } from '../components/icons';
-import { geminiOmniAudioWarning, GEMINI_OMNI_DEFAULT_DURATION, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, GEMINI_OMNI_RESOLUTIONS, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniRateModel, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
-import { RUNWAY_ASPECT_RATIOS, RUNWAY_DURATION_OPTIONS, RUNWAY_MODEL_OPTIONS, RUNWAY_PRICING, hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem, type RunwayVideoModelId } from '../services/runwayVideoModels';
+import { geminiOmniAudioWarning, GEMINI_OMNI_LABEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_MIX_NOTE, GEMINI_OMNI_RESOLUTIONS, geminiOmniDuration, geminiOmniDurationOptions, geminiOmniResolutionOrDefault, type GeminiOmniResolution } from '../services/geminiOmniVideo';
+import { hasRunwayApiKey, isRunwayVideoModel, runwayApiReadiness, runwayReferenceCap, runwaySettingsProblem } from '../services/runwayVideoModels';
 import { useRunwayImageMode, useRunwayVideo } from '../hooks/useRunwayVideo';
 import { RunwayDraftEnhanceButton, RunwayModelOptions } from '../components/RunwayVideoControls';
-import { ModelPicker, type ModelPickerOption } from '../components/ModelPicker';
+import { ModelPicker } from '../components/ModelPicker';
 import { liveModelEnv } from '../services/modelAvailability';
 import { autoVideoModelPool, groupVideoModels, pickWithRankingIds, resolveVideoModelHost, VIDEO_WORKSPACE_RANKING_IDS } from '../utils/videoModelHosts';
 import type { ModelEnv } from '../utils/modelHosts';
@@ -25,35 +24,18 @@ import { useLibraryAssets } from '../hooks/useLibraryAssets';
 import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle } from '../utils/generationPricing';
 import { structurePromptForModel } from '../utils/modelPromptGuides';
 import { pickVideoModel } from '../utils/modelAutoSelect';
-import { MAGI2_ASPECT_RATIOS, MAGI2_DURATIONS, describeMagi2Cost } from '../services/magi2Editor';
-import { MACHGEN_VIDEO_MODELS, getMachgenApiKey, type MachgenVideoModelId } from '../services/machgenService';
+import { describeMagi2Cost } from '../services/magi2Editor';
+import { getMachgenApiKey } from '../services/machgenService';
 import { generateVideo } from '../services/videoGenerationDispatch';
 import { parseCsvList, parseKlingMultiPrompt } from '../utils/klingText';
 import { videoPageJob } from './videoGen/videoJob';
-import { getFalVideoCatalogEntry } from '../services/falVideoCatalog';
-
-/**
- * Auto never picks a local model (it may not be downloaded), a Runway model (Gen-4.5 refuses long
- * prompts), or Motion Control (it needs a motion reference video).
- */
-const option_isCloud = (id: string) => !id.endsWith('-local') && !isRunwayVideoModel(id) && id !== 'kling-motion';
+import { needsStartFrame, videoModelSpec } from '../services/videoModels';
+import { ASPECT_RATIOS, AUTO_CANDIDATES, MODEL_ASPECT_RATIOS, MODEL_OPTIONS, VIDEO_DURATION_OPTIONS, videoEngineOptionsFor, videoPagePricing, type AspectRatioOption, type VideoModelId } from './videoGen/videoPageModels';
 
 /** Auto's fallbacks here, in order; without a start frame the text-to-video model comes first. */
 const autoVideoFallbacksHere = (hasStartFrame: boolean): VideoModelId[] =>
   hasStartFrame ? ['seedance-25-i2v-fal', 'seedance-25-t2v-fal'] : ['seedance-25-t2v-fal', 'seedance-25-i2v-fal'];
 
-/** Auto's candidates: every cloud model in the list (MODEL_OPTIONS is defined below; called at run time). */
-// Auto never picks Gemini Omni Flash (#22): it runs only when chosen.
-const autoVideoCandidates = (): VideoModelId[] => MODEL_OPTIONS.map((option) => option.id).filter((id) => id !== 'auto' && id !== 'gemini-omni-flash' && option_isCloud(id));
-
-/** Video workspace ids for the models served by MachGen. */
-const MACHGEN_VIDEO_IDS: Partial<Record<VideoModelId, MachgenVideoModelId>> = {
-  'machgen-minimax-h3-turbo': 'MiniMax-H3-Turbo',
-  'machgen-minimax-h3': 'MiniMax-H3',
-  'machgen-ltx-23-pro': 'LTX-2.3-Pro',
-  'machgen-vidu-q3-turbo': 'Vidu-Q3-Turbo',
-  'machgen-wan22-a14b': 'Wan2.2-A14B',
-};
 import { getProductionFormat, type ProductionFormatId } from '../data/productionFormats';
 import { adaptPromptForModel } from '../services/promptStyle';
 import PromptPreview from '../components/PromptPreview';
@@ -81,68 +63,6 @@ interface VideoGenerationWorkspaceProps {
   onRunwayPendingTasksChange?: (update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => void;
 }
 
-type VideoModelId =
-  | 'auto'
-  | RunwayVideoModelId
-  | 'veo-fast'
-  | 'veo'
-  | 'gemini-omni-flash'
-  | 'grok-video'
-  | 'seedance'
-  | 'seedance-2-fal'
-  | 'seedance-2-omni-fal'
-  | 'seedance-25-t2v-fal'
-  | 'seedance-25-i2v-fal'
-  | 'seedance-25-ref-fal'
-  | 'wan-i2v'
-  | 'wan-v27-t2v-fal'
-  | 'wan-v27-i2v-fal'
-  | 'wan-30-t2v-fal'
-  | 'wan-30-i2v-fal'
-  | 'flux-3-t2v-fal'
-  | 'flux-3-i2v-fal'
-  | 'machgen-minimax-h3-turbo'
-  | 'machgen-minimax-h3'
-  | 'minimax-h3-fal'
-  | 'happy-wan-fal'
-  | 'happy-wan-prime-fal'
-  | 'kling-4.5-fal'
-  | 'hailuo-2.3-fal'
-  | 'machgen-ltx-23-pro'
-  | 'machgen-vidu-q3-turbo'
-  | 'machgen-wan22-a14b'
-  | 'magi-2'
-  | 'wan-22-5b-local'
-  | 'ltx-23-local'
-  | 'ltx-25-local'
-  | 'happy-horse-t2v-fal'
-  | 'happy-horse-i2v-fal'
-  | 'kling-26'
-  | 'kling-25'
-  | 'kling-o3-pro-fal'
-  | 'kling-v3-pro-i2v-fal'
-  | 'kling-v3-pro-t2v-fal'
-  | 'pixverse-c1-ref-fal'
-  | 'grok-imagine-i2v-fal'
-  | 'aurora-fal'
-  | 'kling-motion'
-  | 'ltx'
-  | 'ltx-23-fast'
-  | 'ltx-23-pro'
-  | 'ltx-audio'
-  | 'p-video';
-
-type ModelOption = {
-  id: VideoModelId;
-  label: string;
-  provider: string;
-  supportsImage?: boolean;
-  requiresImage?: boolean;
-  supportsAudio?: boolean;
-  requiresAudio?: boolean;
-  supportsEndFrame?: boolean;
-};
-
 type GenerationReadinessItem = {
   label: string;
   detail: string;
@@ -150,128 +70,13 @@ type GenerationReadinessItem = {
   state: 'ready' | 'needed' | 'optional';
 };
 
-/**
- * The Video Engine picker's entries, with the labels the old select used. Grouped by the provider
- * that runs each model and filtered by API key (ModelPicker + groupVideoModels). Models without an
- * entry here (FLUX.3 Video, Wan 3.0, some MachGen and the local ones) stay reachable as before:
- * through Auto, saved settings or agents.
- */
-const VIDEO_ENGINE_ENTRIES: Array<[VideoModelId, string]> = [
-  ['veo-fast', "Veo 3.1 Fast"],
-  ['veo', "Veo 3.1 (HQ)"],
-  ['gemini-omni-flash', GEMINI_OMNI_LABEL],
-  ['grok-video', "Grok Imagine Video"],
-  ['grok-imagine-i2v-fal', "Grok Imagine I2V (FAL)"],
-  ['happy-horse-t2v-fal', "Happy Horse 1.0 T2V"],
-  ['happy-horse-i2v-fal', "Happy Horse 1.0 I2V"],
-  ['wan-v27-t2v-fal', "WAN 2.7 T2V"],
-  ['wan-v27-i2v-fal', "WAN 2.7 I2V"],
-  ['kling-26', "Kling 2.6"],
-  ['kling-25', "Kling 2.5 Turbo"],
-  ['kling-o3-pro-fal', "Kling O3 Pro (FAL)"],
-  ['kling-v3-pro-i2v-fal', "Kling v3 Pro I2V (FAL)"],
-  ['kling-v3-pro-t2v-fal', "Kling v3 Pro T2V (FAL)"],
-  ['kling-motion', "Kling 2.6 Motion Control"],
-  ['magi-2', "MAGI-2 1080p \u00b7 $0.08/s (Sand AI / WaveSpeed)"],
-  ['machgen-minimax-h3-turbo', "MiniMax H3 Turbo (MachGen)"],
-  ['machgen-minimax-h3', "MiniMax H3 (MachGen)"],
-  ['minimax-h3-fal', "MiniMax H3 (FAL)"],
-  ['hailuo-2.3-fal', "MiniMax Hailuo 2.3 (FAL)"],
-  ['happy-wan-fal', "HappyWan \u00b7 up to 45 s (FAL)"],
-  ['happy-wan-prime-fal', "HappyWan Prime (FAL)"],
-  ['kling-4.5-fal', "Kling 4.5 Preview \u00b7 up to 45 s (FAL)"],
-  ['seedance', "Seedance 1.5 Pro"],
-  ['seedance-2-fal', "Seedance 2.0 I2V (FAL)"],
-  ['seedance-2-omni-fal', "Seedance 2.0 Omni (FAL)"],
-  ['seedance-25-t2v-fal', "Seedance 2.5 T2V (FAL)"],
-  ['seedance-25-i2v-fal', "Seedance 2.5 I2V (FAL)"],
-  ['seedance-25-ref-fal', "Seedance 2.5 Omni (FAL)"],
-  ['wan-i2v', "Wan 2.2 I2V Fast"],
-  ['pixverse-c1-ref-fal', "PixVerse C1 Reference (FAL)"],
-  ['aurora-fal', "Creatify Aurora (Avatar)"],
-  ['ltx', "LTX 2 Fast"],
-  ['ltx-23-fast', "LTX 2.3 Fast"],
-  ['ltx-23-pro', "LTX 2.3 Pro"],
-  ['ltx-audio', "LTX Audio-to-Video"],
-  ['p-video', "P-Video"],
-];
-
 const REQUIRED_GUIDE_READINESS_LABELS = new Set(['Start frame', 'Reference', 'Motion ref', 'Ref video', 'Audio']);
 
-const MODEL_OPTIONS: ModelOption[] = [
-  { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', supportsImage: true, supportsAudio: true, supportsEndFrame: true },
-  ...RUNWAY_MODEL_OPTIONS,
-  { id: 'veo-fast', label: 'Veo 3.1 Fast', provider: 'Google/Replicate', supportsImage: true },
-  { id: 'veo', label: 'Veo 3.1', provider: 'Google/Replicate', supportsImage: true },
-  { id: 'gemini-omni-flash', label: GEMINI_OMNI_LABEL, provider: 'Google', supportsImage: true, supportsEndFrame: true },
-  { id: 'grok-video', label: 'Grok Imagine Video', provider: 'xAI', supportsImage: false },
-  { id: 'seedance', label: 'Seedance 1.5 Pro', provider: 'Replicate', supportsImage: true },
-  { id: 'seedance-2-fal', label: 'Seedance 2.0 I2V', provider: 'FAL', supportsImage: true, requiresImage: true, supportsEndFrame: true },
-  { id: 'seedance-2-omni-fal', label: 'Seedance 2.0 Omni', provider: 'FAL', supportsImage: true, supportsAudio: true },
-  { id: 'seedance-25-t2v-fal', label: 'Seedance 2.5 T2V', provider: 'FAL', supportsImage: false, supportsAudio: false },
-  { id: 'seedance-25-i2v-fal', label: 'Seedance 2.5 I2V', provider: 'FAL', supportsImage: true, requiresImage: true, supportsEndFrame: true },
-  { id: 'seedance-25-ref-fal', label: 'Seedance 2.5 Omni', provider: 'FAL', supportsImage: true, supportsAudio: true },
-  { id: 'wan-i2v', label: 'Wan 2.2 I2V Fast', provider: 'Replicate', supportsImage: true, requiresImage: true },
-  { id: 'wan-v27-t2v-fal', label: 'WAN 2.7 (Text-to-Video)', provider: 'FAL', supportsImage: false, supportsAudio: true },
-  { id: 'wan-v27-i2v-fal', label: 'WAN 2.7 (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true, supportsAudio: true, supportsEndFrame: true },
-  { id: 'wan-30-t2v-fal', label: 'Wan 3.0 (Text-to-Video)', provider: 'FAL', supportsImage: false },
-  { id: 'wan-30-i2v-fal', label: 'Wan 3.0 (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true, supportsEndFrame: true },
-  { id: 'flux-3-t2v-fal', label: 'FLUX.3 Video (Text-to-Video)', provider: 'FAL', supportsImage: false },
-  { id: 'flux-3-i2v-fal', label: 'FLUX.3 Video (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'machgen-minimax-h3-turbo', label: 'MiniMax H3 Turbo (MachGen, fast, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
-  { id: 'machgen-minimax-h3', label: 'MiniMax H3 (MachGen, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
-  { id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
-  { id: 'happy-wan-fal', label: 'HappyWan', provider: 'FAL / Higgsfield', supportsImage: true, supportsEndFrame: true },
-  { id: 'happy-wan-prime-fal', label: 'HappyWan Prime', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
-  { id: 'kling-4.5-fal', label: 'Kling 4.5 Preview', provider: 'FAL', supportsImage: true, supportsEndFrame: true },
-  { id: 'hailuo-2.3-fal', label: 'MiniMax Hailuo 2.3 (FAL)', provider: 'FAL', supportsImage: true },
-  { id: 'machgen-ltx-23-pro', label: 'LTX-2.3 Pro 1080p (MachGen, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
-  { id: 'machgen-vidu-q3-turbo', label: 'Vidu Q3 Turbo (MachGen, audio)', provider: 'MachGen', supportsImage: true, supportsEndFrame: true },
-  { id: 'machgen-wan22-a14b', label: 'Wan 2.2 A14B (MachGen)', provider: 'MachGen', supportsImage: true },
-  { id: 'magi-2', label: 'MAGI-2 1080p (Sand AI / WaveSpeed, audio, 4–30 s, $0.08/s)', provider: 'Sand AI', supportsImage: true, supportsEndFrame: true },
-  { id: 'wan-22-5b-local', label: 'Wan 2.2 5B (Local)', provider: 'Local', supportsImage: true },
-  { id: 'ltx-23-local', label: 'LTX-2.3 with audio (Local)', provider: 'Local', supportsImage: true },
-  { id: 'ltx-25-local', label: 'LTX-2.5 with audio (Local)', provider: 'Local', supportsImage: true },
-  { id: 'happy-horse-t2v-fal', label: 'Happy Horse 1.0 (Text-to-Video)', provider: 'FAL', supportsImage: false },
-  { id: 'happy-horse-i2v-fal', label: 'Happy Horse 1.0 (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'kling-26', label: 'Kling 2.6', provider: 'Replicate', supportsImage: true },
-  { id: 'kling-25', label: 'Kling 2.5 Turbo', provider: 'Replicate', supportsImage: true, requiresImage: true },
-  { id: 'kling-o3-pro-fal', label: 'Kling O3 Pro', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'kling-v3-pro-i2v-fal', label: 'Kling v3 Pro (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'kling-v3-pro-t2v-fal', label: 'Kling v3 Pro (Text-to-Video)', provider: 'FAL', supportsImage: false },
-  { id: 'pixverse-c1-ref-fal', label: 'PixVerse C1 Reference', provider: 'FAL', supportsImage: true },
-  { id: 'grok-imagine-i2v-fal', label: 'Grok Imagine (Image-to-Video)', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'aurora-fal', label: 'Creatify Aurora (Avatar)', provider: 'FAL', supportsImage: true, requiresImage: true },
-  { id: 'kling-motion', label: 'Kling 2.6 Motion Control', provider: 'Replicate', supportsImage: true, requiresImage: true },
-  { id: 'ltx', label: 'LTX 2 Fast', provider: 'Replicate', supportsImage: true },
-  { id: 'ltx-23-fast', label: 'LTX 2.3 Fast', provider: 'Replicate', supportsImage: true, supportsEndFrame: true },
-  { id: 'ltx-23-pro', label: 'LTX 2.3 Pro', provider: 'Replicate', supportsImage: true, supportsAudio: true, supportsEndFrame: true },
-  { id: 'ltx-audio', label: 'LTX Audio-to-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true, requiresAudio: true },
-  { id: 'p-video', label: 'P-Video', provider: 'Replicate', supportsImage: true, supportsAudio: true },
-];
-registerModelList('Video workspace', 'video', MODEL_OPTIONS); // Settings → Models lists it
-
-const VIDEO_ENGINE_OPTIONS: ModelPickerOption[] = [
-  { id: 'auto', label: 'Auto (best for the shot)', provider: 'Studio', badge: '✨ Auto' },
-  ...RUNWAY_MODEL_OPTIONS.map((option) => ({ id: option.id, label: option.label, provider: option.provider, goodFor: option.hint })),
-  ...VIDEO_ENGINE_ENTRIES.filter(([id]) => !isRunwayVideoModel(id)).map(([id, label]) => ({ id, label, provider: MODEL_OPTIONS.find((option) => option.id === id)?.provider || '' })),
-];
-
-/**
- * The engine list, plus the current model when it is not in it (a saved preference or an agent can
- * set one of the models the list leaves out): it then shows with its label and any "cannot run" note.
- */
-const videoEngineOptionsFor = (current: VideoModelId): ModelPickerOption[] => {
-  if (VIDEO_ENGINE_OPTIONS.some((option) => option.id === current)) return VIDEO_ENGINE_OPTIONS;
-  const extra = MODEL_OPTIONS.find((option) => option.id === current);
-  return extra ? [...VIDEO_ENGINE_OPTIONS, { id: extra.id, label: extra.label, provider: extra.provider }] : VIDEO_ENGINE_OPTIONS;
-};
-
-const isSeedanceI2V = (modelId: VideoModelId) => modelId === 'seedance-2-fal' || modelId === 'seedance-25-i2v-fal';
-const isSeedanceOmni = (modelId: VideoModelId) => modelId === 'seedance-2-omni-fal' || modelId === 'seedance-25-ref-fal';
-const isSeedance25 = (modelId: VideoModelId) => modelId === 'seedance-25-t2v-fal' || modelId === 'seedance-25-i2v-fal' || modelId === 'seedance-25-ref-fal';
+/** Seedance from a start frame, from references, and the 2.5 family (it also runs on BytePlus, which adds 4K). */
+const isSeedanceI2V = (modelId: string) => { const spec = videoModelSpec(modelId); return spec?.settings === 'seedance' && needsStartFrame(spec); };
+const isSeedanceOmni = (modelId: string) => videoModelSpec(modelId)?.settings === 'seedance-omni';
+const isSeedance25 = (modelId: string) => videoModelSpec(modelId)?.host === 'fal or byteplus';
 type SeedanceResolution = '480p' | '720p' | '1080p' | '4k';
-const SEEDANCE_25_DURATIONS = Array.from({ length: 27 }, (_, index) => index + 4);
 
 const VIDEO_WORKSPACE_UI_PREFS_KEY = 'video_workspace_ui_prefs_v1';
 
@@ -312,168 +117,6 @@ const writeVideoWorkspaceUiPrefs = (scope: string, patch: VideoWorkspaceUiPrefs)
   } catch {
     // ignore storage errors
   }
-};
-
-const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3', '21:9', '2.39:1'] as const;
-type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
-const MODEL_ASPECT_RATIOS: Record<VideoModelId, AspectRatioOption[]> = {
-  auto: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  ...RUNWAY_ASPECT_RATIOS,
-  'veo-fast': ['16:9', '9:16'],
-  veo: ['16:9', '9:16'],
-  'gemini-omni-flash': ['16:9', '9:16'],
-  'grok-video': ['16:9', '9:16', '1:1'],
-  seedance: ['16:9', '9:16', '1:1'],
-  'seedance-2-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'seedance-2-omni-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'seedance-25-t2v-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'seedance-25-i2v-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'seedance-25-ref-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'wan-i2v': ['16:9', '9:16'],
-  'wan-v27-t2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'wan-v27-i2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'wan-30-t2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'wan-30-i2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'flux-3-t2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'flux-3-i2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'machgen-minimax-h3-turbo': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  'machgen-minimax-h3': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  'minimax-h3-fal': ['16:9', '9:16', '1:1'],
-  'happy-wan-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'happy-wan-prime-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-  'kling-4.5-fal': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
-  'hailuo-2.3-fal': ['16:9'],
-  'machgen-ltx-23-pro': ['16:9'],
-  'machgen-vidu-q3-turbo': ['16:9', '9:16', '1:1', '4:3'],
-  'machgen-wan22-a14b': ['16:9'],
-  'magi-2': MAGI2_ASPECT_RATIOS,
-  'wan-22-5b-local': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'ltx-23-local': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'ltx-25-local': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'happy-horse-t2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'happy-horse-i2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'kling-26': ['16:9', '9:16', '1:1'],
-  'kling-25': ['16:9', '9:16', '1:1'],
-  'kling-o3-pro-fal': ['16:9', '9:16', '1:1'],
-  'kling-v3-pro-i2v-fal': ['16:9', '9:16', '1:1'],
-  'kling-v3-pro-t2v-fal': ['16:9', '9:16', '1:1'],
-  'pixverse-c1-ref-fal': ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16', '3:2', '2:3'],
-  'grok-imagine-i2v-fal': ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'aurora-fal': ['16:9', '9:16', '1:1'],
-  'kling-motion': ['16:9', '9:16', '1:1'],
-  ltx: ['16:9', '9:16', '1:1', '4:3', '3:4'],
-  'ltx-23-fast': ['16:9', '9:16'],
-  'ltx-23-pro': ['16:9', '9:16'],
-  'ltx-audio': ['16:9'],
-  'p-video': ['16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '1:1'],
-};
-
-type VideoModelPricing = {
-  provider: CostRate['provider'];
-  kind: CostRate['kind'];
-  model?: string;
-};
-
-const VIDEO_MODEL_PRICING: Partial<Record<VideoModelId, VideoModelPricing>> = {
-  auto: { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/image-to-video' },
-  ...RUNWAY_PRICING,
-  'veo-fast': { provider: 'gemini', kind: 'video', model: 'veo-3.1-fast-generate-preview' },
-  veo: { provider: 'gemini', kind: 'video', model: 'veo-3.1-generate-preview' },
-  // 720p; the estimate uses the chosen resolution (videoPricingFor).
-  'gemini-omni-flash': { provider: 'gemini', kind: 'video', model: geminiOmniRateModel('720p') },
-  'grok-video': { provider: 'xai', kind: 'video', model: 'grok-imagine-video' },
-  seedance: { provider: 'replicate', kind: 'video', model: 'bytedance/seedance-1.5-pro' },
-  'seedance-2-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.0/image-to-video' },
-  'seedance-2-omni-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.0/reference-to-video' },
-  'seedance-25-t2v-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/text-to-video' },
-  'seedance-25-i2v-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/image-to-video' },
-  'seedance-25-ref-fal': { provider: 'fal', kind: 'video', model: 'bytedance/seedance-2.5/reference-to-video' },
-  'wan-i2v': { provider: 'replicate', kind: 'video', model: 'wan-video/wan-2.2-i2v-fast' },
-  'wan-v27-t2v-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/wan/v2.7/text-to-video' },
-  'wan-v27-i2v-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/wan/v2.7/image-to-video' },
-  'wan-30-t2v-fal': { provider: 'fal', kind: 'video', model: 'alibaba/wan-3.0/text-to-video' },
-  'wan-30-i2v-fal': { provider: 'fal', kind: 'video', model: 'alibaba/wan-3.0/image-to-video' },
-  'flux-3-t2v-fal': { provider: 'fal', kind: 'video', model: 'blackforestlabs/flux-3/text-to-video' },
-  'flux-3-i2v-fal': { provider: 'fal', kind: 'video', model: 'blackforestlabs/flux-3/image-to-video' },
-  'machgen-minimax-h3-turbo': { provider: 'machgen', kind: 'video', model: 'MiniMax-H3-Turbo' },
-  'machgen-minimax-h3': { provider: 'machgen', kind: 'video', model: 'MiniMax-H3' },
-  'minimax-h3-fal': { provider: 'fal', kind: 'video', model: 'minimax/h3/image-to-video' },
-  'happy-wan-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-wan/image-to-video' },
-  'happy-wan-prime-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-wan/prime/image-to-video' },
-  'kling-4.5-fal': { provider: 'fal', kind: 'video', model: 'kling/v4.5-preview/image-to-video' },
-  'hailuo-2.3-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/minimax/hailuo-2.3/standard/image-to-video' },
-  'machgen-ltx-23-pro': { provider: 'machgen', kind: 'video', model: 'LTX-2.3-Pro' },
-  'machgen-vidu-q3-turbo': { provider: 'machgen', kind: 'video', model: 'Vidu-Q3-Turbo' },
-  'machgen-wan22-a14b': { provider: 'machgen', kind: 'video', model: 'Wan2.2-A14B' },
-  'magi-2': { provider: 'sandai', kind: 'video', model: 'magi-2' },
-  'happy-horse-t2v-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-horse/text-to-video' },
-  'happy-horse-i2v-fal': { provider: 'fal', kind: 'video', model: 'alibaba/happy-horse/image-to-video' },
-  'kling-26': { provider: 'replicate', kind: 'video', model: 'kwaivgi/kling-v2.6' },
-  'kling-25': { provider: 'replicate', kind: 'video', model: 'kwaivgi/kling-v2.5-turbo-pro' },
-  'kling-o3-pro-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/kling-video/o3/pro/image-to-video' },
-  'kling-v3-pro-i2v-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/kling-video/v3/pro/image-to-video' },
-  'kling-v3-pro-t2v-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/kling-video/v3/pro/text-to-video' },
-  'pixverse-c1-ref-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/pixverse/c1/reference-to-video' },
-  'grok-imagine-i2v-fal': { provider: 'fal', kind: 'video', model: 'xai/grok-imagine-video/image-to-video' },
-  'aurora-fal': { provider: 'fal', kind: 'video', model: 'fal-ai/creatify/aurora' },
-  'kling-motion': { provider: 'replicate', kind: 'video', model: 'kwaivgi/kling-v2.6-motion-control' },
-  ltx: { provider: 'replicate', kind: 'video', model: 'lightricks/ltx-2-fast' },
-  'ltx-23-fast': { provider: 'replicate', kind: 'video', model: 'lightricks/ltx-2.3-fast' },
-  'ltx-23-pro': { provider: 'replicate', kind: 'video', model: 'lightricks/ltx-2.3-pro' },
-  'ltx-audio': { provider: 'replicate', kind: 'video', model: 'lightricks/audio-to-video' },
-  'p-video': { provider: 'replicate', kind: 'video', model: 'prunaai/p-video' },
-};
-
-const VIDEO_DURATION_OPTIONS: Record<VideoModelId, { supported: boolean; options: number[]; fallback: number }> = {
-  auto: { supported: true, options: [4, 5, 6, 8, 10, 12, 15], fallback: 5 },
-  ...RUNWAY_DURATION_OPTIONS,
-  'veo-fast': { supported: false, options: [5], fallback: 5 },
-  veo: { supported: false, options: [5], fallback: 5 },
-  'gemini-omni-flash': { supported: true, options: geminiOmniDurationOptions(false), fallback: GEMINI_OMNI_DEFAULT_DURATION },
-  'grok-video': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
-  seedance: { supported: false, options: [5], fallback: 5 },
-  'seedance-2-fal': { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 10 },
-  'seedance-2-omni-fal': { supported: true, options: [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 10 },
-  'seedance-25-t2v-fal': { supported: true, options: SEEDANCE_25_DURATIONS, fallback: 10 },
-  'seedance-25-i2v-fal': { supported: true, options: SEEDANCE_25_DURATIONS, fallback: 10 },
-  'seedance-25-ref-fal': { supported: true, options: SEEDANCE_25_DURATIONS, fallback: 10 },
-  'wan-i2v': { supported: true, options: [3, 5, 8, 10, 12], fallback: 5 },
-  'wan-v27-t2v-fal': { supported: true, options: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 },
-  'wan-v27-i2v-fal': { supported: true, options: [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 },
-  'wan-30-t2v-fal': { supported: true, options: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
-  'wan-30-i2v-fal': { supported: true, options: [2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30], fallback: 5 },
-  'flux-3-t2v-fal': { supported: true, options: [5, 6, 8, 10, 12, 15, 20], fallback: 8 },
-  'flux-3-i2v-fal': { supported: true, options: [5, 6, 8, 10, 12, 15, 20], fallback: 8 },
-  'machgen-minimax-h3-turbo': { supported: true, options: MACHGEN_VIDEO_MODELS['MiniMax-H3-Turbo'].durations, fallback: MACHGEN_VIDEO_MODELS['MiniMax-H3-Turbo'].durations[0] },
-  'machgen-minimax-h3': { supported: true, options: MACHGEN_VIDEO_MODELS['MiniMax-H3'].durations, fallback: MACHGEN_VIDEO_MODELS['MiniMax-H3'].durations[0] },
-  'minimax-h3-fal': { supported: true, options: getFalVideoCatalogEntry('minimax-h3-fal')!.durations, fallback: 5 },
-  'happy-wan-fal': { supported: true, options: getFalVideoCatalogEntry('happy-wan-fal')!.durations, fallback: 5 },
-  'happy-wan-prime-fal': { supported: true, options: getFalVideoCatalogEntry('happy-wan-prime-fal')!.durations, fallback: 5 },
-  'kling-4.5-fal': { supported: true, options: getFalVideoCatalogEntry('kling-4.5-fal')!.durations, fallback: 5 },
-  'hailuo-2.3-fal': { supported: true, options: getFalVideoCatalogEntry('hailuo-2.3-fal')!.durations, fallback: 6 },
-  'machgen-ltx-23-pro': { supported: true, options: MACHGEN_VIDEO_MODELS['LTX-2.3-Pro'].durations, fallback: MACHGEN_VIDEO_MODELS['LTX-2.3-Pro'].durations[0] },
-  'machgen-vidu-q3-turbo': { supported: true, options: MACHGEN_VIDEO_MODELS['Vidu-Q3-Turbo'].durations, fallback: MACHGEN_VIDEO_MODELS['Vidu-Q3-Turbo'].durations[0] },
-  'machgen-wan22-a14b': { supported: false, options: MACHGEN_VIDEO_MODELS['Wan2.2-A14B'].durations, fallback: MACHGEN_VIDEO_MODELS['Wan2.2-A14B'].durations[0] },
-  'magi-2': { supported: true, options: MAGI2_DURATIONS, fallback: 5 },
-  'wan-22-5b-local': { supported: true, options: [2, 3, 4, 5], fallback: 5 },
-  'ltx-23-local': { supported: true, options: [4, 5, 6, 8, 10, 12, 15, 20], fallback: 6 },
-  'ltx-25-local': { supported: true, options: [4, 5, 6, 8, 10, 12, 15, 20], fallback: 6 },
-  'happy-horse-t2v-fal': { supported: true, options: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 },
-  'happy-horse-i2v-fal': { supported: true, options: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 },
-  'kling-26': { supported: true, options: [5, 10], fallback: 5 },
-  'kling-25': { supported: false, options: [5], fallback: 5 },
-  'kling-o3-pro-fal': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
-  'kling-v3-pro-i2v-fal': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
-  'kling-v3-pro-t2v-fal': { supported: true, options: [3, 5, 8, 10, 12, 15], fallback: 5 },
-  'pixverse-c1-ref-fal': { supported: true, options: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], fallback: 5 },
-  'grok-imagine-i2v-fal': { supported: true, options: [3, 5, 6, 8, 10, 12, 15], fallback: 6 },
-  'aurora-fal': { supported: false, options: [8], fallback: 8 },
-  'kling-motion': { supported: false, options: [5], fallback: 5 },
-  ltx: { supported: true, options: [6, 8, 10, 12, 14, 16, 18, 20], fallback: 6 },
-  'ltx-23-fast': { supported: true, options: [6, 8, 10, 12, 14, 16, 18, 20], fallback: 6 },
-  'ltx-23-pro': { supported: true, options: [6, 8, 10], fallback: 6 },
-  'ltx-audio': { supported: true, options: [6, 8, 10], fallback: 6 },
-  'p-video': { supported: true, options: [1, 2, 3, 4, 5, 6, 8, 10], fallback: 5 },
 };
 
 const closestDurationOption = (options: number[], requested: number, fallback: number) => {
@@ -682,10 +325,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [ltxAudioResolution, setLtxAudioResolution] = useState<'720p' | '1080p' | '1440p' | '2160p'>('1080p');
   const [pVideoResolution, setPVideoResolution] = useState<'720p' | '1080p'>('720p');
   const [omniResolution, setOmniResolution] = useState<GeminiOmniResolution>('720p');
-  /** The price row for a model; Gemini Omni Flash's depends on the chosen resolution. */
-  const videoPricingFor = (id: VideoModelId): VideoModelPricing | undefined => (id === 'gemini-omni-flash'
-    ? { provider: 'gemini', kind: 'video', model: geminiOmniRateModel(omniResolution) }
-    : VIDEO_MODEL_PRICING[id]);
   const [pVideoFps, setPVideoFps] = useState<24 | 48>(24);
   const [pVideoDraftMode, setPVideoDraftMode] = useState<boolean>(false);
   const [pVideoPromptUpsampling, setPVideoPromptUpsampling] = useState<boolean>(true);
@@ -698,7 +337,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   // as hosted URLs (falAiService.generateVideoWithFalSeedance25Reference).
   const runHostEnv = (runModelId: VideoModelId): ModelEnv => {
     const env = liveModelEnv();
-    if (runModelId === 'seedance-25-ref-fal' && (motionReferenceFile || motionReferenceUrl || audioFile)) {
+    if (isSeedance25(runModelId) && isSeedanceOmni(runModelId) && (motionReferenceFile || motionReferenceUrl || audioFile)) {
       return { ...env, byteDanceOnBytePlus: () => false };
     }
     return seedanceResolution === '4k' && (runModelId === 'auto' || isSeedance25(runModelId))
@@ -732,29 +371,32 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   });
 
   const modelOption = useMemo(() => MODEL_OPTIONS.find((option) => option.id === modelId), [modelId]);
+  const modelSpec = videoModelSpec(modelId);
+  const settingsGroup = modelSpec?.settings;
+  const isOmniFlash = settingsGroup === 'gemini-omni';
   const readyForGeneration = apiKeyReady !== false;
   const availableAspectRatios = MODEL_ASPECT_RATIOS[modelId] || ASPECT_RATIOS;
-  const supportsVeoElements = modelId === 'veo-fast' || modelId === 'veo';
-  const supportsKlingAdvanced = modelId === 'kling-o3-pro-fal' || modelId === 'kling-v3-pro-i2v-fal' || modelId === 'kling-v3-pro-t2v-fal';
+  const supportsVeoElements = settingsGroup === 'veo';
+  const supportsKlingAdvanced = settingsGroup === 'kling-o3' || settingsGroup === 'kling-v3';
   const runwayImages = useRunwayImageMode(modelId);
-  const supportsStoryboardRefs = modelId === 'seedance' || isSeedanceI2V(modelId) || isSeedanceOmni(modelId) || modelId === 'pixverse-c1-ref-fal' || modelId === 'gemini-omni-flash' || runwayImages.usesReferences;
-  const usesStoryboardCollageFallback = modelId === 'seedance' || isSeedanceI2V(modelId);
+  const supportsStoryboardRefs = Boolean(modelSpec?.storyboardCollage || modelSpec?.references) || runwayImages.usesReferences;
+  const usesStoryboardCollageFallback = Boolean(modelSpec?.storyboardCollage);
   const supportsElements = supportsVeoElements || supportsKlingAdvanced;
-  const needsMotionRef = modelId === 'kling-motion' || (modelId === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3);
-  const supportsMotionReference = needsMotionRef || modelId === 'kling-o3-pro-fal' || isSeedanceOmni(modelId) || modelId === 'magi-2';
-  const needsAudio = modelOption?.requiresAudio === true || modelId === 'aurora-fal';
-  const supportsAudioInput = modelOption?.supportsAudio === true || modelId === 'aurora-fal';
-  const supportsEndFrame = modelOption?.supportsEndFrame === true || supportsKlingAdvanced || runwayImages.usesEndFrame;
+  const needsMotionRef = modelSpec?.video === 'required' || (modelSpec?.video === 'when chosen' && klingUseReferenceVideoForO3);
+  const supportsMotionReference = Boolean(modelSpec?.video);
+  const needsAudio = modelOption?.requiresAudio === true;
+  const supportsAudioInput = modelOption?.supportsAudio === true;
+  const supportsEndFrame = modelOption?.supportsEndFrame === true || runwayImages.usesEndFrame;
   const hasPrompt = prompt.trim().length > 0;
   const hasStartFrame = Boolean(referenceFile || referenceUrl);
   const hasEndFrame = Boolean(endFrameFile || endFrameUrl);
   // Gemini Omni Flash offers up to 10 s between a start and an end frame (#22).
-  const durationConfig = modelId === 'gemini-omni-flash' && hasStartFrame && hasEndFrame
+  const durationConfig = isOmniFlash && hasStartFrame && hasEndFrame
     ? { ...VIDEO_DURATION_OPTIONS[modelId], options: geminiOmniDurationOptions(true) }
     : VIDEO_DURATION_OPTIONS[modelId];
   const hasMotionReference = Boolean(motionReferenceFile || motionReferenceUrl);
   const hasAudioTrack = Boolean(audioFile);
-  const omniAudioWarning = modelId === 'gemini-omni-flash'
+  const omniAudioWarning = isOmniFlash
     ? geminiOmniAudioWarning({ attached: [...(hasAudioTrack ? ['the audio track'] : []), ...(runwayAudioClips.length ? ['the reference audio'] : [])], prompt })
     : null;
   const hasStoryboardReferences = storyboardReferenceAssets.length > 0;
@@ -764,7 +406,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     ? closestDurationOption(durationConfig.options, Number(videoDurationSeconds) || durationConfig.fallback, durationConfig.fallback)
     : durationConfig.fallback;
   // Gemini Omni Flash makes at most 10 s between two frames (#22): the estimate, the prompt and the request use the same length.
-  const normalizedDurationSeconds = modelId === 'gemini-omni-flash'
+  const normalizedDurationSeconds = isOmniFlash
     ? geminiOmniDuration(chosenDurationSeconds, hasStartFrame && hasEndFrame)
     : chosenDurationSeconds;
   const estimatedDurationSeconds = useMemo(() => {
@@ -785,22 +427,18 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const runwayAudioPlan = planAudioReferences(runwayAudioClips, runwayApiModel, runwayImages.mode, runwayApiModel ? runwayInputImageCount(runwayApiModel, runwayImages.mode, runwayPickedImages) : 0);
   const libraryAudio = useMemo(() => libraryAssets.flatMap((asset) => (asset.kind === 'audio' && asset.url && isOfferableLibraryAudioUrl(asset.url, asset.origin, asset.projectPath) ? [{ id: asset.id, name: asset.name, url: asset.url }] : [])), [libraryAssets]);
   // At most 9 storyboard references; Runway models allow fewer for some modes and frames.
-  // What each path really sends: PixVerse 4 images with the start frame, the Seedance collage 9 tiles
-  // with the start frame; Runway models allow fewer for some modes and frames.
+  // What each path really sends: the storyboard collage has 9 tiles, the start frame among them; Runway models allow
+  // fewer for some modes and frames.
   const startFrameTakesSlot = Boolean(referenceFile || referenceUrl);
-  const storyboardReferenceCap = modelId === 'pixverse-c1-ref-fal'
-    ? 4 - (startFrameTakesSlot ? 1 : 0)
-    : (modelId === 'seedance' || isSeedanceI2V(modelId))
-      ? 9 - (startFrameTakesSlot ? 1 : 0)
-      : modelId === 'gemini-omni-flash'
-        ? GEMINI_OMNI_MAX_IMAGES - (startFrameTakesSlot ? 1 : 0) - (hasEndFrame ? 1 : 0)
-        : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
+  const storyboardReferenceCap = modelSpec?.storyboardCollage || modelSpec?.references
+    ? Math.min(9, (modelSpec.references ?? 9) - (startFrameTakesSlot ? 1 : 0) - (isOmniFlash && hasEndFrame ? 1 : 0))
+    : Math.min(9, runwayReferenceCap(modelId, runwayImages.mode, runwayPickedImages) ?? 9);
   // Runway image tasks share the project's task list but are collected in Images, into the Library (#35).
   const videoPendingTasks = useMemo(() => runwayPendingTasks?.filter((task) => task.kind !== 'image'), [runwayPendingTasks]);
   const runway = useRunwayVideo({ modelId, images: runwayImages, durationSeconds: estimatedDurationSeconds, pickedImages: runwayPickedImages, projectPath: currentProjectPath, setStatus, setIsGenerating, onAdd: (item) => { onAddGeneratedMedia(item); setGenerated((prev) => [item, ...prev].slice(0, 12)); }, pendingTasks: videoPendingTasks, onPendingTasksChange: onRunwayPendingTasksChange, projectMedia: mediaItems, projectShots: shotPrompts });
   const generationCostEstimate = useMemo(() => {
     if (runway.costEstimate) return runway.costEstimate;
-    const pricing = videoPricingFor(modelId);
+    const pricing = videoPagePricing(modelId, omniResolution);
     if (!pricing) return null;
     return estimateGenerationCost({
       rates: costRates,
@@ -811,11 +449,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     });
   }, [costRates, estimatedDurationSeconds, modelId, runway.costEstimate, omniResolution]);
   const generationCostDetail = useMemo(() => {
-    if (modelId.endsWith('-local')) return 'Runs on your computer; not billed. Download the model in Local AI first.';
+    if (modelSpec?.host === 'local') return 'Runs on your computer; not billed. Download the model in Local AI first.';
     if (!generationCostEstimate) return 'No price mapping found for the selected model.';
     const base = runway.costDetail(formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)) ?? `Based on ${formatUnitSummary(generationCostEstimate.units, generationCostEstimate.unitLabel)}.`;
     if (needsAudio) return `${base} Final cost can vary with uploaded audio length.`;
-    if (modelId === 'pixverse-c1-ref-fal' && pixverseGenerateAudio) {
+    if (settingsGroup === 'pixverse' && pixverseGenerateAudio) {
       return `${base} PixVerse audio generation can increase the final provider cost above the base 720p estimate.`;
     }
     return base;
@@ -838,54 +476,19 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     } else if (supportsAudioInput) {
       badges.push('Audio optional');
     }
-    const machgenModel = MACHGEN_VIDEO_IDS[modelId];
-    if (modelId === 'happy-horse-t2v-fal' || modelId === 'happy-horse-i2v-fal' || modelId === 'happy-wan-fal' || modelId === 'happy-wan-prime-fal' || modelId === 'kling-4.5-fal' || modelId === 'flux-3-t2v-fal' || modelId === 'flux-3-i2v-fal' || (machgenModel && MACHGEN_VIDEO_MODELS[machgenModel].audio)) {
-      badges.push('Native audio');
-    }
+    if (modelSpec?.nativeAudio) badges.push('Native audio');
     return badges;
   }, [durationConfig, modelId, modelOption, needsAudio, supportsAudioInput, supportsEndFrame]);
   const selectedModelGuidance = useMemo(() => {
     if (!modelOption) return 'Select a model to see required inputs before you generate.';
-    if (modelId === 'wan-30-t2v-fal') {
-      return 'Wan 3.0 renders 2–30 s in one pass at up to 1080p with native audio; describe the shot beat by beat for long takes.';
-    }
-    if (modelId === 'wan-30-i2v-fal') {
-      return 'Wan 3.0 animates your start frame (optional end frame) for 2–30 s with native audio; keep the frame clean and well composed.';
-    }
-    if (modelId === 'wan-22-5b-local' || modelId === 'ltx-23-local' || modelId === 'ltx-25-local') {
+    if (modelSpec?.host === 'local') {
       return 'Runs on your GPU through ComfyUI (download it in Local AI first). Add a start frame for image-to-video, leave it empty for text-to-video. The first run loads the model and takes a while.';
     }
-    if (modelId === 'happy-wan-fal' || modelId === 'happy-wan-prime-fal') {
-      const host = modelId === 'happy-wan-fal' ? ' Runs on fal.ai or Higgsfield (Settings → Higgsfield decides which).' : ' Runs on fal.ai.';
-      return `HappyWan renders 2–45 s in one take with native audio and dialogue. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.${host}`;
-    }
-    if (modelId === 'kling-4.5-fal') {
-      return 'Kling 4.5 Preview on fal.ai: 3–45 s at 1080p with native audio. Prompt only for text-to-video; add a start frame (optional end frame) for image-to-video.';
-    }
-    if (modelId === 'minimax-h3-fal' || modelId === 'hailuo-2.3-fal') {
-      return modelId === 'hailuo-2.3-fal'
-        ? 'MiniMax Hailuo 2.3 on fal.ai: 6 or 10 s at 768p from a start frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].'
-        : 'MiniMax H3 (Hailuo 3) on fal.ai: 4–10 s up to 4K, start + optional end frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].';
-    }
-    if (MACHGEN_VIDEO_IDS[modelId]) {
+    if (modelSpec?.host === 'machgen') {
       const keyHint = getMachgenApiKey() ? '' : ' Add your MachGen key in Settings → AI providers first.';
-      if (modelId === 'machgen-minimax-h3-turbo') {
-        return `MiniMax H3 Turbo on MachGen: fast and cheap (about $0.02/s), 5–15 s with native stereo audio. Prompt only for text-to-video, add a start frame (and optional end frame) for image-to-video.${keyHint}`;
-      }
-      return `Runs on MachGen. Prompt only for text-to-video; add a start frame for image-to-video.${keyHint}`;
+      return `${modelSpec.guidance ?? 'Runs on MachGen. Prompt only for text-to-video; add a start frame for image-to-video.'}${keyHint}`;
     }
-    if (modelId === 'flux-3-t2v-fal') {
-      return 'FLUX.3 renders 5–20 s with native audio in one continuous shot; describe the motion and the sound you want to hear.';
-    }
-    if (modelId === 'flux-3-i2v-fal') {
-      return 'FLUX.3 starts the clip on your frame and unfolds the prompt from there, with native audio, for 5–20 s.';
-    }
-    if (modelId === 'happy-horse-t2v-fal') {
-      return 'Generates 1080p video with native audio from text; use clear shot timing when you want a controlled sequence.';
-    }
-    if (modelId === 'happy-horse-i2v-fal') {
-      return 'Uses your start frame as the first frame, so choose a clean image that already has the composition you want.';
-    }
+    if (modelSpec?.guidance) return modelSpec.guidance;
     if (modelOption.requiresImage && supportsEndFrame) {
       return 'Add a start frame; add an end frame only when the final composition needs to land on a specific image.';
     }
@@ -914,7 +517,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         detail: hasSeedanceOmniReference ? 'Reference attached' : 'Add image, video, or storyboard ref',
         state: hasSeedanceOmniReference ? 'ready' : 'needed',
       });
-    } else if (isSeedanceI2V(modelId) || modelId === 'pixverse-c1-ref-fal' || modelOption?.requiresImage) {
+    } else if (modelSpec?.modes.every((mode) => mode === 'reference') || modelOption?.requiresImage) {
       items.push({
         label: 'Start frame',
         detail: hasRequiredImageReference ? 'Image guide ready' : 'Required for this engine',
@@ -1122,7 +725,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       const modelEnv = runHostEnv(modelId);
       if (modelId === 'auto') {
         try {
-          autoVideoModelPool(autoVideoCandidates(), modelEnv, autoVideoFallbacksHere(true));
+          autoVideoModelPool(AUTO_CANDIDATES, modelEnv, autoVideoFallbacksHere(true));
         } catch (error) {
           setStatus(error instanceof Error ? error.message : String(error));
           return;
@@ -1136,11 +739,11 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       }
     }
     // An audio track attached for another model would be ignored: refused before paying, like reference audio (#70).
-    if (modelId === 'gemini-omni-flash' && hasAudioTrack) {
+    if (isOmniFlash && hasAudioTrack) {
       setStatus(`${omniAudioWarning} Remove the audio track to generate without it. Nothing was sent.`);
       return;
     }
-    if (modelId === 'gemini-omni-flash' && hasEndFrame && !hasStartFrame) {
+    if (isOmniFlash && hasEndFrame && !hasStartFrame) {
       setStatus(`${GEMINI_OMNI_LABEL} takes an end frame only with a start frame. Add a start frame or remove the end frame. Nothing was sent.`);
       return;
     }
@@ -1149,7 +752,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       return;
     }
     if (modelOption?.requiresImage && !referenceFile && !referenceUrl && !(supportsStoryboardRefs && storyboardReferenceAssets.length > 0)) {
-      setStatus(`${modelOption.label} requires a reference image.`);
+      setStatus(`${modelOption.label} requires ${supportsStoryboardRefs ? 'a start frame or storyboard references' : 'a reference image'}.`);
       return;
     }
     const runwayProblem = runwaySettingsProblem(modelId, runwayImages.mode, runway.resolution);
@@ -1164,7 +767,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
     // The other reference models cut the list to what they send; say so instead (the cap drops when
     // a start frame is set or the model changes after the list was filled).
     if (supportsStoryboardRefs && !runwayImages.usesReferences && runwayPickedImages.referenceCount > storyboardReferenceCap) {
-      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ` next to the start${modelId === 'gemini-omni-flash' && hasEndFrame ? ' and end frames' : ' frame'}` : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
+      setStatus(`${modelOption?.label || 'This model'} takes ${storyboardReferenceCap} storyboard reference${storyboardReferenceCap === 1 ? '' : 's'}${hasStartFrame ? ` next to the start${isOmniFlash && hasEndFrame ? ' and end frames' : ' frame'}` : ''}; remove ${runwayPickedImages.referenceCount - storyboardReferenceCap}. Nothing was sent.`);
       return;
     }
     // Reference audio that would not be sent: refused before paying instead of filming without it.
@@ -1173,16 +776,12 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       setStatus(`${audioBlocked.replace(/^Not sent: /, '')} Remove the audio clips or change the model or Images mode. Nothing was sent.`);
       return;
     }
-    if (isSeedanceI2V(modelId) && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
-      setStatus('Seedance 2.0 I2V requires a start frame or storyboard references.');
-      return;
-    }
     if (isSeedanceOmni(modelId) && !referenceFile && !referenceUrl && !motionReferenceFile && !motionReferenceUrl && storyboardReferenceAssets.length === 0) {
-      setStatus('Seedance 2.0 Omni requires at least one image or video reference.');
+      setStatus(`${modelOption?.label} requires at least one image or video reference.`);
       return;
     }
-    if (modelId === 'pixverse-c1-ref-fal' && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
-      setStatus('PixVerse C1 Reference requires at least one image reference.');
+    if (modelSpec?.modes.every((mode) => mode === 'reference') && !isSeedanceOmni(modelId) && !referenceFile && !referenceUrl && storyboardReferenceAssets.length === 0) {
+      setStatus(`${modelOption?.label} requires at least one image reference.`);
       return;
     }
     if (needsAudio && !audioFile) {
@@ -1190,7 +789,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       return;
     }
     if (needsMotionRef && !motionReferenceFile && !motionReferenceUrl) {
-      setStatus('Kling Motion Control requires a reference video.');
+      setStatus(`${modelOption?.label} requires a reference video.`);
       return;
     }
 
@@ -1212,12 +811,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         : allowFrameGuides && referenceUrl
           ? await getBase64FromUrl(referenceUrl)
           : undefined;
-      const endFrameReference = allowFrameGuides && endFrameFile
+      // One left from another model is neither read nor announced in the prompt.
+      const takesEndFrame = allowFrameGuides && supportsEndFrame;
+      const endFrameReference = takesEndFrame && endFrameFile
         ? {
           base64: await fileToBase64(endFrameFile),
           mimeType: endFrameFile.type || 'image/png',
         }
-        : allowFrameGuides && endFrameUrl
+        : takesEndFrame && endFrameUrl
           ? await getBase64FromUrl(endFrameUrl)
           : undefined;
       const motionReference = motionReferenceFile
@@ -1285,7 +886,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         ? elements.map((entry) => ({ type: 'text' as const, prompt: entry }))
         : undefined;
       // Runway models in reference mode (and Gen-4.5) send no end frame, so they get no end-frame hint.
-      const endFrameHint = endFrameReference && (!isRunwayVideoModel(modelId) || supportsEndFrame)
+      const endFrameHint = endFrameReference
         ? 'End frame reference provided; match the ending composition and lighting.'
         : '';
       const activeFormat = productionFormatId ? getProductionFormat(productionFormatId) : null;
@@ -1302,7 +903,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       // Auto picks only cloud models that can run with the saved keys (see autoVideoModelPool).
       const autoHasStartFrame = Boolean(reference || startImage);
       const autoPool = modelId === 'auto'
-        ? autoVideoModelPool(autoVideoCandidates(), runHostEnv('auto'), autoVideoFallbacksHere(autoHasStartFrame))
+        ? autoVideoModelPool(AUTO_CANDIDATES, runHostEnv('auto'), autoVideoFallbacksHere(autoHasStartFrame))
         : null;
       // The ranking knows models by their Filming ids; pickWithRankingIds translates.
       const autoPick = autoPool
@@ -1314,14 +915,16 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
         }, available, fallback))
         : null;
       const resolvedModelId: VideoModelId = autoPick ? autoPick.model : modelId;
+      // Auto may have picked a model that takes no end frame.
+      const pickedPrompt = endFrameHint && autoPick && !videoModelSpec(resolvedModelId)?.end ? finalPrompt.replace(endFrameHint, '').trim() : finalPrompt;
       // Per-model shaping happens last, once the model is known (see PromptPreview under the prompt box).
-      const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, finalPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || startImage), durationSeconds: normalizedDurationSeconds });
+      const shapedPrompt = burstMode ? finalPrompt : adaptPromptForModel(resolvedModelId, pickedPrompt, { kind: 'video', aspectRatio, hasReferences: Boolean(reference || startImage), durationSeconds: normalizedDurationSeconds });
       if (autoPick) setStatus(`Auto picked ${MODEL_OPTIONS.find((option) => option.id === resolvedModelId)?.label || resolvedModelId}: ${autoPick.reason}`);
       if (isRunwayVideoModel(resolvedModelId)) {
         const referenceAudio = runwayAudioPlan.sent.length ? await audioReferencePayloads(runwayAudioPlan.sent, getBase64FromUrl) : undefined;
         item = await runway.generate(resolvedModelId, { prompt: shapedPrompt, image: reference, endImage: endFrameReference, referenceImages: storyboardReferencePayloads, referenceAudio, aspectRatio, duration: normalizedDurationSeconds });
       } else {
-        if (resolvedModelId === 'magi-2') setStatus(`MAGI-2: ${describeMagi2Cost(normalizedDurationSeconds)} will be billed by the provider…`);
+        if (videoModelSpec(resolvedModelId)?.settings === 'magi') setStatus(`MAGI-2: ${describeMagi2Cost(normalizedDurationSeconds)} will be billed by the provider…`);
         item = await generateVideo(videoPageJob({
           modelId: resolvedModelId,
           prompt: shapedPrompt,
@@ -1460,7 +1063,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       latestResults: latestResults.map(({ id, name, url, generatedBy }) => ({ id, name, url, generatedBy })),
       library: filteredLibraryAssets.slice(0, 40).map(({ id, name, url, kind, projectName }) => ({ id, name, url, kind, projectName })),
       catalogs: {
-        models: stillOffered(MODEL_OPTIONS).map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: videoPricingFor(option.id) ?? null })),
+        models: stillOffered(MODEL_OPTIONS).map((option) => ({ ...option, aspectRatios: MODEL_ASPECT_RATIOS[option.id] ?? ASPECT_RATIOS, durations: VIDEO_DURATION_OPTIONS[option.id] ?? null, pricing: videoPagePricing(option.id, omniResolution) ?? null })),
       },
     }),
     actions: {
@@ -1627,7 +1230,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     options={videoEngineOptionsFor(modelId)}
                     value={modelId}
                     onChange={(id) => setModelId(id as VideoModelId)}
-                    group={(list, selected) => groupVideoModels(list, selected, liveModelEnv(), option_isCloud)}
+                    group={(list, selected) => groupVideoModels(list, selected, liveModelEnv(), (id) => AUTO_CANDIDATES.includes(id as VideoModelId))}
                     testId="video-model-picker"
                     minWidthClass="min-w-0"
                   />
@@ -1825,7 +1428,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   placeholder="Multi-shot (optional): one segment per line, e.g. 2|Push in to subject"
                   className="app-textarea h-20"
                 />
-                {modelId === 'kling-o3-pro-fal' && (
+                {settingsGroup === 'kling-o3' && (
                   <label className="text-xs text-gray-300 flex items-center gap-2">
                     <input
                       type="checkbox"
@@ -1835,7 +1438,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     Use motion reference video in O3 reference mode
                   </label>
                 )}
-                {(modelId === 'kling-v3-pro-i2v-fal' || modelId === 'kling-v3-pro-t2v-fal') && (
+                {settingsGroup === 'kling-v3' && (
                   <div className="grid gap-3 md:grid-cols-3">
                     <input
                       value={klingNegativePrompt}
@@ -1873,7 +1476,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <p className="text-[11px] text-gray-500">
                   {usesStoryboardCollageFallback
                     ? 'Add multiple library frames to auto-build a storyboard collage for Seedance multi-shot prompting.'
-                    : modelId === 'gemini-omni-flash'
+                    : isOmniFlash
                       ? `Sent to Gemini as reference images (cast, location, props), up to ${GEMINI_OMNI_MAX_IMAGES} images with the frames. A line saying what each image is, by its name here, is added to the prompt.`
                     : isRunwayVideoModel(modelId)
                       ? 'Sent to Runway as reference images (cast, location, props).'
@@ -1927,7 +1530,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {(modelId === 'ltx-23-fast' || modelId === 'ltx-23-pro') && (
+            {(settingsGroup === 'ltx-2.3-fast' || settingsGroup === 'ltx-2.3-pro') && (
               <div className="app-panel p-4 space-y-3">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">LTX 2.3 Controls</div>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -1948,7 +1551,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       <option value={50}>50</option>
                     </select>
                   </div>
-                  {modelId === 'ltx-23-pro' && (
+                  {settingsGroup === 'ltx-2.3-pro' && (
                     <div>
                       <label className="text-[10px] text-gray-400">Camera Motion</label>
                       <select value={ltxCameraMotion} onChange={(event) => setLtxCameraMotion(event.target.value as 'none' | 'low' | 'medium' | 'high')} className="app-select mt-1">
@@ -1959,7 +1562,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       </select>
                     </div>
                   )}
-                  {modelId === 'ltx-23-pro' && (
+                  {settingsGroup === 'ltx-2.3-pro' && (
                     <label className="text-xs text-gray-300 flex items-center gap-2 mt-5">
                       <input type="checkbox" checked={ltxGenerateAudio} onChange={(event) => setLtxGenerateAudio(event.target.checked)} />
                       Generate audio
@@ -1967,14 +1570,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   )}
                 </div>
                 <p className="text-[11px] text-gray-500">
-                  {modelId === 'ltx-23-pro'
+                  {settingsGroup === 'ltx-2.3-pro'
                     ? 'LTX 2.3 Pro can switch between text, image, and audio-driven generation based on the inputs you provide.'
                     : 'LTX 2.3 Fast supports start and end frame guidance with higher frame-rate control.'}
                 </p>
               </div>
             )}
 
-            {modelId === 'ltx-audio' && (
+            {settingsGroup === 'ltx-audio' && (
               <div className="app-panel p-4 space-y-3">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Audio-to-Video Controls</div>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -1994,7 +1597,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {modelId === 'gemini-omni-flash' && (
+            {isOmniFlash && (
               <div className="app-panel p-4 space-y-3" data-testid="video-gemini-omni-options">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Gemini Omni Flash Controls</div>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -2009,7 +1612,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {modelId === 'p-video' && (
+            {settingsGroup === 'p-video' && (
               <div className="app-panel p-4 space-y-3">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">P-Video Controls</div>
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
@@ -2040,7 +1643,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {modelId === 'seedance-25-t2v-fal' && (
+            {settingsGroup === 'seedance' && !isSeedanceI2V(modelId) && (
               <div className="app-panel p-4 space-y-3">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Seedance 2.5 Text-to-Video</div>
                 <label className="text-xs text-gray-300 flex items-center gap-2">
@@ -2138,7 +1741,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {modelId === 'pixverse-c1-ref-fal' && (
+            {settingsGroup === 'pixverse' && (
               <div className="app-panel p-4 space-y-3">
                 <div className="text-xs uppercase tracking-[0.2em] text-gray-400">PixVerse C1 Reference</div>
                 <label className="text-xs text-gray-300 flex items-center gap-2">
@@ -2347,7 +1950,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     </label>
                   )}
                 </div>
-                {modelId === 'kling-o3-pro-fal' && !klingUseReferenceVideoForO3 && (
+                {settingsGroup === 'kling-o3' && !klingUseReferenceVideoForO3 && (
                   <p className="text-xs text-gray-500 mt-2">Optional for Kling O3. Enable “Use motion reference video” above to require it.</p>
                 )}
                 {isSeedanceOmni(modelId) && (
@@ -2436,7 +2039,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   </div>
                 )}
                 {/* References can be left from another model, and their list may be collapsed (#71). */}
-                {modelId === 'gemini-omni-flash' && runwayPickedImages.referenceCount > 0 && (
+                {isOmniFlash && runwayPickedImages.referenceCount > 0 && (
                   <div className="rounded border border-gray-600 p-2 text-[11px] text-gray-300 space-y-2" data-testid="video-gemini-omni-references-note">
                     <div>Reference images that will be sent: {storyboardReferenceAssets.filter((item) => item.url && item.url !== (referenceFile ? null : referenceUrl)).map((item) => item.name).join(', ')}.{hasStartFrame ? ` ${GEMINI_OMNI_MIX_NOTE}` : ''}</div>
                     <button type="button" className="app-button app-secondary text-xs" onClick={() => setStoryboardReferenceAssets([])}>Remove the references</button>
@@ -2624,7 +2227,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                             >
                               {storyboardReferenceAssets.some((entry) => entry.url === asset.url)
                                 ? 'Remove Storyboard'
-                                : modelId === 'pixverse-c1-ref-fal'
+                                : settingsGroup === 'pixverse'
                                   ? 'Add as Ref'
                                   : 'Add to Storyboard'}
                             </button>

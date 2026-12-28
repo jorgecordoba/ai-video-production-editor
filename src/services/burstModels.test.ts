@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { BURST_MODELS, buildBurstPromptForModel, getBurstModel, isMiniMaxBurstModel, nearestBurstDuration, resolveBurstParams } from './burstModels.ts';
 import { burstShotLines, checkBurstFramePrompt } from './burstFrame.ts';
-import { FAL_VIDEO_CATALOG } from './falVideoCatalog.ts';
+import { videoModelSpec } from './videoModels.ts';
 import { MACHGEN_VIDEO_MODELS, buildMachgenVideoInput } from './machgenModels.ts';
 
 const LONG_CONTINUITY =
@@ -15,10 +15,10 @@ const input = { continuity: LONG_CONTINUITY, style: LONG_STYLE };
 test('every burst model maps to an existing provider model with a matching duration list', () => {
   for (const model of BURST_MODELS) {
     if (model.runner === 'fal-catalog') {
-      const entry = FAL_VIDEO_CATALOG.find((item) => item.id === model.target);
-      assert.ok(entry, `${model.id} has no fal catalog entry`);
-      assert.deepEqual(model.durations, entry!.durations, `${model.id} durations drifted from the catalog`);
-      assert.ok(entry!.paths.image, `${model.id} needs an image-to-video endpoint`);
+      const entry = videoModelSpec(model.target);
+      assert.ok(entry, `${model.id} has no entry`);
+      assert.deepEqual(model.durations, entry!.durations, `${model.id} durations drifted from its entry`);
+      assert.ok(entry!.request?.paths?.image, `${model.id} needs an image-to-video endpoint`);
     }
     if (model.runner === 'machgen') {
       const spec = MACHGEN_VIDEO_MODELS[model.target as keyof typeof MACHGEN_VIDEO_MODELS];

@@ -7,7 +7,7 @@ import { resolveImageModelHost, type ImageHostEnv } from './imageModelHosts.ts';
 
 const env: ImageHostEnv = {
   hasKey: () => true, googleProvider: 'gemini', catalogHost: () => 'fal', byteDanceOnBytePlus: () => false,
-  magi2Preference: 'auto', isRunwayModel: () => false, isCatalogModel: () => false,
+  magi2Preference: 'auto', isRunwayModel: () => false,
 };
 const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 

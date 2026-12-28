@@ -5,7 +5,6 @@
  */
 import { hasLocalProviderKey } from '../utils/localProviderKeys';
 import { hasBytePlusApiKey, shouldUseBytePlus } from './byteplusService';
-import { isFalCatalogVideoModel } from './falVideoCatalog';
 import { getGoogleModelProvider } from './googleModelProvider';
 import { hasHiggsfieldApiKey } from './higgsfieldService';
 import { getMagi2HostPreference, SANDAI_API_KEY_STORAGE_KEY, WAVESPEED_API_KEY_STORAGE_KEY } from './magi2Service';
@@ -51,7 +50,6 @@ export const liveModelEnv = (): ModelEnv => ({
     byteDanceOnBytePlus: () => safely(() => shouldUseBytePlus(), false),
     magi2Preference: safely(getMagi2HostPreference, 'auto'),
     isRunwayModel: isRunwayVideoModel,
-    isCatalogModel: isFalCatalogVideoModel,
     toggles: loadModelToggles(),
 });
 

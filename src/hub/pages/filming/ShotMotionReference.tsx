@@ -15,13 +15,13 @@ export const ShotMotionReference = observer(function ShotMotionReference({ shot 
     const { geminiFilmingContextShotId } = hub.get();
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const motionRefUploadId = `motion-ref-upload-${shot.shot}`;
-    const { hasImplicitMotionRef, videoModel, klingUseReferenceVideoForO3 } = getShotFilming(shot);
+    const { hasImplicitMotionRef, followsVideo, klingUseReferenceVideoForO3 } = getShotFilming(shot);
     return (
-        (videoModel === 'kling-v2.6-motion-control' || videoModel === 'kling-o3-pro-fal' || (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')) && (
+        followsVideo && (
             <div className="space-y-2">
                 <div className="flex items-center justify-between">
                     <span className="text-[10px] uppercase tracking-wider text-gray-500">
-                        {(videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal') ? 'Reference Video' : 'Motion Reference Video'}
+                        {followsVideo === 'optional' ? 'Reference Video' : 'Motion Reference Video'}
                     </span>
                     <div className="flex items-center gap-2">
                         <button
@@ -78,10 +78,10 @@ export const ShotMotionReference = observer(function ShotMotionReference({ shot 
                     <video src={shot.motionReferenceUrl} controls className="w-full h-20 rounded border border-gray-700 object-cover" />
                 ) : (
                     <div className="w-full h-20 rounded border border-dashed border-gray-700 flex items-center justify-center text-[10px] text-gray-500">
-                        {videoModel === 'kling-v2.6-motion-control'
+                        {followsVideo === 'required'
                             ? 'Reference video required for motion control'
-                            : (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')
-                                ? 'Optional extra video reference for Seedance Omni'
+                            : followsVideo === 'optional'
+                                ? 'Optional video for this model to follow'
                                 : (klingUseReferenceVideoForO3 ? 'Reference video required for Kling O3 mode' : 'Optional reference video for Kling O3')}
                     </div>
                 )}
@@ -90,7 +90,7 @@ export const ShotMotionReference = observer(function ShotMotionReference({ shot 
                         Gemini can auto-supply a ranked prior-shot video reference for this render.
                     </div>
                 )}
-                {videoModel === 'kling-v2.6-motion-control' && (
+                {followsVideo === 'required' && (
                     <>
                         <div className="grid grid-cols-2 gap-2">
                             <div>

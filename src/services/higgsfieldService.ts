@@ -6,10 +6,10 @@ import { recordUsage } from '../utils/usageTracker';
 import { startTask } from './taskCenter';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
-import { getFalVideoCatalogEntry } from './falVideoCatalog';
-import { DOP_ENTRY, HIGGSFIELD_VIDEO_PATHS, buildHiggsfieldVideoInput } from './higgsfieldVideoModels.ts';
+import { buildHiggsfieldVideoInput } from './higgsfieldVideoModels.ts';
+import { schemaVideoPath, videoModelSpec } from './videoModels.ts';
 
-export { DOP_ENTRY, HIGGSFIELD_VIDEO_PATHS, buildHiggsfieldVideoInput, higgsfieldHostsVideoModel, type HiggsfieldVideoPaths } from './higgsfieldVideoModels.ts';
+export { higgsfieldHostsVideoModel } from './higgsfieldVideoModels.ts';
 
 /**
  * Higgsfield API (https://docs.higgsfield.ai) — an alternative host for the same
@@ -202,12 +202,10 @@ export const generateVideoWithHiggsfield = async (
   prompt: string,
   opts?: { image?: { base64: string; mimeType: string }; endImage?: { base64: string; mimeType: string }; duration?: number; aspectRatio?: string; resolution?: string; audio?: boolean; negativePrompt?: string },
 ): Promise<MediaItem> => {
-  const entry = getFalVideoCatalogEntry(modelId) || DOP_ENTRY;
-  const paths = HIGGSFIELD_VIDEO_PATHS[modelId];
-  if (!paths) throw new Error(`Higgsfield does not host ${modelId}.`);
+  const entry = videoModelSpec(modelId);
+  if (!entry?.request?.higgsfield) throw new Error(`Higgsfield does not host ${modelId}.`);
   const hasImage = Boolean(opts?.image?.base64);
-  const path = hasImage ? paths.image : paths.text;
-  if (!path) throw new Error(`${entry.label} on Higgsfield needs ${hasImage ? 'a text-to-video' : 'an image-to-video'} endpoint.`);
+  const path = schemaVideoPath(entry, entry.request.higgsfield, hasImage);
   const imageUrl = hasImage ? await uploadToHiggsfield(opts!.image!) : undefined;
   const endImageUrl = hasImage && opts?.endImage?.base64 ? await uploadToHiggsfield(opts.endImage) : undefined;
   const { input, duration } = buildHiggsfieldVideoInput(modelId, prompt, { ...opts, imageUrl, endImageUrl });

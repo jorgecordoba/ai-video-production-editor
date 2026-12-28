@@ -7,7 +7,7 @@ import { hub, setActivePhase, setVideoDurationSeconds, setVideoModel } from '../
 import { handleGenerateAllVideos, shotFilmingBlocker } from '../../filmBatch.ts';
 import { handleSendTakesToTimeline } from '../../../app/timelineActions.ts';
 import { sendShotsToTimeline } from '../../timeline.ts';
-import { getVideoDurationConfig, resolveVideoDurationSeconds } from '../../filmingSettings.ts';
+import { getFilmingModelFlags, getVideoDurationConfig, resolveVideoDurationSeconds } from '../../filmingSettings.ts';
 import { renderSceneStrip } from '../../components/SceneStrip.tsx';
 import { getEffectiveSceneNumber, getFilmingVisibleShots, selectScene } from '../../scenes.ts';
 import { getShotsOutOfSync, openSync } from '../../scriptSync.ts';
@@ -20,6 +20,7 @@ import { observer } from '../../../state/observer.ts';
 export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
     const { timelineNotice, videoModel, klingUseReferenceVideoForO3, videoDurationSeconds } = hub.get();
     const { shotPrompts } = projectStore.get();
+    const { followsVideo, requiresShotAudio, supportsAudioDrivenFilmingModel } = getFilmingModelFlags();
     const directorPersonaMeta = getDirectorPersonaMeta();
     const filmingVisibleShots = getFilmingVisibleShots();
     const effectiveSceneNumber = getEffectiveSceneNumber();
@@ -70,19 +71,16 @@ export const FilmingPhaseBar = observer(function FilmingPhaseBar() {
                 <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                     <span className="text-xs font-bold text-gray-400 px-2">Video Model:</span>
                     <VideoModelPicker options={FILMING_VIDEO_MODEL_OPTIONS} value={videoModel} onChange={setVideoModel} getEnv={liveVideoHostEnv} />
-                    {videoModel === 'kling-v2.6-motion-control' && (
+                    {followsVideo === 'required' && (
                         <span className="text-[10px] text-amber-300 font-semibold px-2">Motion ref required</span>
                     )}
-                    {videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3 && (
+                    {followsVideo === 'when chosen' && klingUseReferenceVideoForO3 && (
                         <span className="text-[10px] text-amber-300 font-semibold px-2">O3 ref video enabled</span>
                     )}
-                    {videoModel === 'aurora-fal' && (
+                    {requiresShotAudio && (
                         <span className="text-[10px] text-amber-300 font-semibold px-2">Voiceover required</span>
                     )}
-                    {videoModel === 'ltx-audio-to-video' && (
-                        <span className="text-[10px] text-amber-300 font-semibold px-2">Voiceover required</span>
-                    )}
-                    {(videoModel === 'p-video' || videoModel === 'wan-2.7-t2v-fal' || videoModel === 'wan-2.7-i2v-fal' || (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')) && (
+                    {supportsAudioDrivenFilmingModel && !requiresShotAudio && (
                         <span className="text-[10px] text-cyan-300 font-semibold px-2">Audio optional</span>
                     )}
                 </div>

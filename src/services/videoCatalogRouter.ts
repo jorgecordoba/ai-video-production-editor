@@ -1,6 +1,7 @@
 import { MediaItem } from '../types';
 import { generateVideoWithFalCatalog } from './falAiService';
-import { getFalVideoCatalogEntry } from './falVideoCatalog';
+import { generateVideoWithReplicateSchema } from './replicateService';
+import { videoModelSpec } from './videoModels';
 import { generateVideoWithHiggsfield, getVideoProviderPreference, hasHiggsfieldApiKey, higgsfieldHostsVideoModel } from './higgsfieldService';
 
 const hasFalKey = () => { try { return Boolean(localStorage.getItem('fal_api_key')); } catch { return false; } };
@@ -21,7 +22,7 @@ export type CatalogVideoOptions = {
  * to Higgsfield.
  */
 export const resolveCatalogProvider = (modelId: string): 'fal' | 'higgsfield' => {
-  const onFal = Boolean(getFalVideoCatalogEntry(modelId));
+  const onFal = videoModelSpec(modelId)?.host === 'fal';
   const onHf = higgsfieldHostsVideoModel(modelId) && hasHiggsfieldApiKey();
   if (!onFal) return 'higgsfield';
   if (!onHf) return 'fal';
@@ -31,7 +32,9 @@ export const resolveCatalogProvider = (modelId: string): 'fal' | 'higgsfield' =>
   return hasFalKey() ? 'fal' : 'higgsfield';
 };
 
+/** A take of a model whose request is described in its entry. */
 export const generateCatalogVideo = (modelId: string, prompt: string, opts?: CatalogVideoOptions): Promise<MediaItem> =>
-  resolveCatalogProvider(modelId) === 'higgsfield'
+  videoModelSpec(modelId)?.host === 'replicate' ? generateVideoWithReplicateSchema(modelId, prompt, opts)
+    : resolveCatalogProvider(modelId) === 'higgsfield'
     ? generateVideoWithHiggsfield(modelId, prompt, opts)
     : generateVideoWithFalCatalog(modelId, prompt, opts);

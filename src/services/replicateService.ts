@@ -1,4 +1,5 @@
 
+import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
@@ -1955,6 +1956,25 @@ export const generateOpenPose = async (
         note: 'OpenPose',
     });
     return item;
+};
+
+/** A model whose request is described in `videoModelSpecs.ts`. */
+export const generateVideoWithReplicateSchema = async (
+    modelId: string,
+    prompt: string,
+    opts?: Omit<SchemaVideoOptions, 'imageUrl' | 'endImageUrl'> & { image?: { base64: string; mimeType: string }; endImage?: { base64: string; mimeType: string } }
+): Promise<MediaItem> => {
+    const spec = videoModelSpec(modelId);
+    if (spec?.host !== 'replicate' || !spec.request) throw new Error(`Replicate does not host ${modelId}. Nothing was sent.`);
+    const uri = (image?: { base64: string; mimeType: string }) => (image?.base64 ? `data:${image.mimeType};base64,${image.base64}` : undefined);
+    const { image, endImage, ...options } = opts ?? {};
+    const imageUrl = uri(image);
+    const model = schemaVideoPath(spec, spec.request.paths, Boolean(imageUrl));
+    const { input, duration: asked } = buildSchemaVideoInput(spec, prompt, { ...options, imageUrl, endImageUrl: uri(endImage) });
+    const url = await ensureDisplayableFileUrl(pickBestImageUrl(await runReplicate(model, input)), { forceDownload: true });
+    const duration = await getVideoDuration(url).catch(() => asked);
+    recordUsage({ provider: 'replicate', model, kind: 'video', units: duration || asked, unitLabel: 'second', note: spec.label });
+    return { id: `${spec.id}-${Date.now()}`, name: `${spec.id.replace(/[^a-z0-9]+/gi, '_')}_${prompt.slice(0, 15) || 'clip'}.mp4`, type: 'video', url, source: 'generated', generatedBy: spec.label, prompt, duration };
 };
 
 export const generateVideoWithLtx = async (

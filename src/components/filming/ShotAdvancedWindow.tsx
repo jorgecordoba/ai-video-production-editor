@@ -32,7 +32,7 @@ export type { LibraryImage } from '../../utils/libraryImages';
 import type { LibraryImage } from '../../utils/libraryImages';
 import { LibraryImagePicker } from '../LibraryImagePicker';
 import { AudioReferenceList, type LibraryAudio } from '../AudioReferenceList';
-import { filmingAudioLimitText, planShotAudioReferences } from '../../utils/audioReferences';
+import { filmingAudioLimitText, filmingModelTakesAudio, planShotAudioReferences } from '../../utils/audioReferences';
 
 type Props = {
   shot: ShotPrompt;
@@ -243,8 +243,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
       })),
     };
   const projectModelLabel = props.modelOptions.find((option) => option.id === globalSettings.videoModel)?.label || globalSettings.videoModel;
-  const usesMotionReference = settings.videoModel === 'kling-v2.6-motion-control' || settings.videoModel === 'kling-o3-pro-fal'
-    || settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal' || settings.videoModel === 'magi-2';
+  const usesMotionReference = Boolean(flags.followsVideo);
   // End frame alone (Runway Seedance 2.x/2.5, HappyWan): the start frame stays on the shot but is not sent.
   // A Burst Frame prompt sends its own frames, so the option does not apply then (as in Filming).
   const hasBurstPrompt = Boolean(shot.burstFrame?.prompt?.trim());
@@ -481,7 +480,7 @@ export const ShotAdvancedWindow: React.FC<Props> = (props) => {
             <span className={LABEL}>Voiceover{props.voiceLabel ? ` · ${props.voiceLabel}` : ''}</span>
             {shot.voiceoverUrl ? <audio src={shot.voiceoverUrl} controls className="w-full h-8" /> : <div className="text-[10px] text-red-300">This model needs the shot's voiceover; add it in Voice.</div>}
             <div className="text-[10px] text-gray-400">{!flags.supportsAudioDrivenFilmingModel ? 'Not sent to this model.'
-              : (settings.videoModel === 'seedance-2.0-omni-fal' || settings.videoModel === 'seedance-2.5-omni-fal') && (shot.filmingAudioReferences || []).length > 0
+              : filmingModelTakesAudio(settings.videoModel) && (shot.filmingAudioReferences || []).length > 0
                 ? 'Not sent on its own: the Reference audio list decides (add the voiceover there).'
                 : 'Sent to the model with the shot.'}</div>
           </section>

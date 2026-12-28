@@ -12,7 +12,6 @@ const videoEnv = (keys: KeyedHost[], toggles?: ModelToggles): VideoHostEnv => ({
     byteDanceOnBytePlus: () => false,
     magi2Preference: 'auto',
     isRunwayModel: (id) => id.startsWith('runway-'),
-    isCatalogModel: () => false,
     toggles,
 });
 

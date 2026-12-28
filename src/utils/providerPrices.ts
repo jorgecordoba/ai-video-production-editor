@@ -107,6 +107,7 @@ export const BUILT_IN_RATE_PRICES: Readonly<Record<string, number>> = {
   'fal-catalog-pixverse-v6-fal-image-to-video': 0.115,
   'fal-pixverse-c1-ref': 0.05,
   'fal-catalog-ltx-2.5-pro-fal-pro': 0.17,
+  'fal-catalog-ltx-2.5-pro-fal-pro-image': 0.17,
   'fal-aurora': 0.14,
   'fal-grok-i2v': 0.07,
   'xai-grok-video': 0.05,

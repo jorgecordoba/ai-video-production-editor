@@ -29,8 +29,17 @@ const vite = {
   },
 };
 
+/** Files of src/ with other contents: path from src/ → what to do with its text. */
+const edited = (edits) => ({
+  name: 'edited',
+  setup: ({ onLoad }) => onLoad({ filter: /[\\/]src[\\/].*\.ts$/ }, ({ path }) => {
+    const name = Object.keys(edits).find((file) => path === join(ROOT, 'src', file));
+    return name && { loader: 'ts', contents: edits[name](readFileSync(path, 'utf8')) };
+  }),
+});
+
 /** `modules`: export name → path from src/. The answer has each module under its name, and what the backend saw. */
-export const startHeadlessApp = async (modules) => {
+export const startHeadlessApp = async (modules, edits = {}) => {
   const disk = new Map();
   const asked = [];
   const saves = [];
@@ -81,7 +90,7 @@ export const startHeadlessApp = async (modules) => {
       outfile, bundle: true, format: 'esm', platform: 'node', jsx: 'automatic', logLevel: 'error',
       define: { 'import.meta.env': '{"MODE":"test","DEV":false,"PROD":true}' },
       loader: { '.png': 'dataurl', '.jpg': 'dataurl', '.svg': 'dataurl', '.webp': 'dataurl', '.css': 'empty' },
-      plugins: [vite],
+      plugins: [edited(edits), vite],
       banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
     });
     return { ...await import(pathToFileURL(outfile).href), disk, saves, asked, answers, requests };

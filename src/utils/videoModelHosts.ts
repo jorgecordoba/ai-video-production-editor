@@ -1,50 +1,20 @@
 /**
- * Which provider (and so which API key) runs each Filming video model, and how the model picker
- * groups them. The display `provider` on a model option is only a label ("Bytedance" for Kling on
- * Replicate, "FAL" for a catalog model that may run on Higgsfield); this module follows the real
- * request routing in renderVideoAttempt (src/hub/filmShot.ts) and the services it calls.
+ * Which provider (and so which API key) runs each video model now, and how the model picker groups
+ * them: the `host` of its entry (services/videoModelSpecs.ts), with the keys and choices in Settings.
  *
  * Grouping and the shared types live in modelHosts.ts; live lookups in services/modelAvailability.ts.
  */
 
+import { modelTable } from './modelTable.ts';
+import { VIDEO_MODELS, videoModelSpec, videoPageId } from '../services/videoModels.ts';
 import { applyModelToggles, groupModels, needsKey, removedHost, runnableModels, type GroupedModels, type HostResolution, type ModelEnv, type PickerOption } from './modelHosts.ts';
 
 export type { KeyedHost, PickerOption } from './modelHosts.ts';
 export type VideoHostEnv = ModelEnv;
 export type VideoModelHost = HostResolution;
 
-// Filming (src/hub/filmShot.ts) and the Video workspace (VideoGenerationWorkspace's
-// generate switch) name the same models differently; both sets of ids are listed.
-
-/** Models served by replicateService (the Kling and Wan ids are labelled "Bytedance"). */
-const REPLICATE_MODELS = new Set([
-    'wan-2.2-i2v-fast', 'kling-v2.6-motion-control', 'kling-v2.5-turbo-pro',
-    'ltx-2-fast', 'ltx-2.3-fast', 'ltx-2.3-pro', 'ltx-audio-to-video', 'p-video',
-    // Video workspace
-    'wan-i2v', 'kling-26', 'kling-25', 'kling-motion', 'ltx', 'ltx-23-fast', 'ltx-23-pro', 'ltx-audio',
-]);
-
-/** Gemini Omni Flash 1.2: Filming id, then the Video workspace id. */
-export const GEMINI_OMNI_MODELS = new Set(['gemini-omni-1.2-flash', 'gemini-omni-flash']);
-
-/** Video workspace ids served by MachGen (machgenService). */
-const MACHGEN_MODELS = new Set(['machgen-minimax-h3-turbo', 'machgen-minimax-h3', 'machgen-ltx-23-pro', 'machgen-vidu-q3-turbo', 'machgen-wan22-a14b']);
-
-/** Video workspace ids run by local ComfyUI: no key; they need the model downloaded. */
-const LOCAL_MODELS = new Set(['wan-22-5b-local', 'ltx-23-local', 'ltx-25-local']);
-
-/** Seedance 2.5 ids whose fal functions hand the request to BytePlus when BytePlus is chosen. */
-const SEEDANCE_25_MODELS = new Set(['seedance-2.5-i2v-fal', 'seedance-2.5-t2v-fal', 'seedance-2.5-omni-fal', 'seedance-25-t2v-fal', 'seedance-25-i2v-fal', 'seedance-25-ref-fal']);
-
-/** fal-only ids with their own request in renderVideoAttempt. */
-const FAL_MODELS = new Set([
-    'seedance-2.0-fal', 'seedance-2.0-omni-fal', 'minimax-h3-reference-fal', 'wan-2.7-t2v-fal', 'wan-2.7-i2v-fal',
-    'pixverse-c1-reference-fal', 'grok-imagine-i2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal',
-    'kling-v3-pro-t2v-fal', 'aurora-fal',
-    // Video workspace
-    'seedance-2-fal', 'seedance-2-omni-fal', 'wan-v27-t2v-fal', 'wan-v27-i2v-fal', 'wan-30-t2v-fal', 'wan-30-i2v-fal',
-    'flux-3-t2v-fal', 'flux-3-i2v-fal', 'happy-horse-t2v-fal', 'happy-horse-i2v-fal', 'pixverse-c1-ref-fal',
-]);
+/** Models Auto never picks, by the name of either page: they run only when chosen. */
+export const ONLY_WHEN_CHOSEN = new Set(VIDEO_MODELS.filter((spec) => spec.onlyWhenChosen).flatMap((spec) => [spec.id, videoPageId(spec)]));
 
 /** Where the request for `modelId` really goes, and whether that host has a key (no user switches). */
 export const routeVideoModelHost = (modelId: string, env: VideoHostEnv): VideoModelHost => {
@@ -52,29 +22,25 @@ export const routeVideoModelHost = (modelId: string, env: VideoHostEnv): VideoMo
     const removed = removedHost(modelId);
     if (removed) return removed;
     if (env.isRunwayModel(modelId)) return needsKey('runway', env);
-    if (/^veo-\d/.test(modelId) || modelId === 'veo' || modelId === 'veo-fast') {
-        if (env.googleProvider !== 'replicate') {
-            return { host: 'replicate', available: false, reason: 'Veo runs only with "Run Google models via: Replicate" (Settings → API keys)', blockedBy: 'route' };
-        }
-        return needsKey('replicate', env);
+    const spec = videoModelSpec(modelId);
+    // Unknown to this version: shown as Replicate's, and the request is refused.
+    if (!spec) return needsKey('replicate', env);
+    switch (spec.host) {
+        case 'veo':
+            return env.googleProvider === 'replicate' ? needsKey('replicate', env)
+                : { host: 'replicate', available: false, reason: 'Veo runs only with "Run Google models via: Replicate" (Settings → API keys)', blockedBy: 'route' };
+        // Gemini Omni Flash (#22) runs only through the Gemini API, whatever "Run Google models via" says.
+        case 'local': return { host: 'local', available: true };
+        // The fal functions hand Seedance 2.5 to BytePlus when BytePlus is chosen.
+        case 'fal or byteplus': return needsKey(env.byteDanceOnBytePlus() ? 'byteplus' : 'fal', env);
+        case 'sandai or wavespeed':
+            if (env.magi2Preference !== 'auto') return needsKey(env.magi2Preference, env);
+            if (env.hasKey('sandai')) return { host: 'sandai', available: true };
+            if (env.hasKey('wavespeed')) return { host: 'wavespeed', available: true };
+            return { host: 'sandai', available: false, reason: 'Needs a Sand AI or WaveSpeedAI API key', blockedBy: 'key' };
+        case 'fal': return needsKey(spec.request ? env.catalogHost(spec.id) : 'fal', env);
+        default: return needsKey(spec.host, env);
     }
-    // Gemini Omni Flash (#22) runs only through the Gemini API, whatever "Run Google models via" says.
-    if (GEMINI_OMNI_MODELS.has(modelId)) return needsKey('gemini', env);
-    if (modelId === 'grok-imagine-video' || modelId === 'grok-video') return needsKey('xai', env);
-    if (MACHGEN_MODELS.has(modelId)) return needsKey('machgen', env);
-    if (LOCAL_MODELS.has(modelId)) return { host: 'local', available: true };
-    if (REPLICATE_MODELS.has(modelId)) return needsKey('replicate', env);
-    if (SEEDANCE_25_MODELS.has(modelId)) return needsKey(env.byteDanceOnBytePlus() ? 'byteplus' : 'fal', env);
-    if (FAL_MODELS.has(modelId)) return needsKey('fal', env);
-    if (modelId === 'magi-2') {
-        if (env.magi2Preference !== 'auto') return needsKey(env.magi2Preference, env);
-        if (env.hasKey('sandai')) return { host: 'sandai', available: true };
-        if (env.hasKey('wavespeed')) return { host: 'wavespeed', available: true };
-        return { host: 'sandai', available: false, reason: 'Needs a Sand AI or WaveSpeedAI API key', blockedBy: 'key' };
-    }
-    if (modelId === 'higgsfield-dop-lite' || env.isCatalogModel(modelId)) return needsKey(env.catalogHost(modelId), env);
-    // Unknown id: renderVideoAttempt's last branch is LTX on Replicate.
-    return needsKey('replicate', env);
 };
 
 
@@ -87,8 +53,12 @@ export const groupVideoModels = <T extends PickerOption>(options: readonly T[], 
     groupModels(options, selectedId, (id) => resolveVideoModelHost(id, env), {
         noun: 'video',
         // Auto never picks Gemini Omni Flash (#22), so it does not make Auto look runnable either.
-        isAutoCandidate: (id) => !GEMINI_OMNI_MODELS.has(id) && (isAutoCandidate ? isAutoCandidate(id) : true),
+        isAutoCandidate: (id) => !ONLY_WHEN_CHOSEN.has(id) && (isAutoCandidate ? isAutoCandidate(id) : true),
     });
+
+/** Auto may try it: it runs when not chosen, and needs no clip to follow (or there is one). */
+export const autoMayPickVideo = (id: string, hasMotionReference = false): boolean =>
+    id !== 'auto' && !ONLY_WHEN_CHOSEN.has(id) && (hasMotionReference || videoModelSpec(id)?.video !== 'required');
 
 /** Model ids Auto may pick: only those that can run now. */
 export const runnableVideoModels = <T extends string>(ids: readonly T[], env: VideoHostEnv): T[] =>
@@ -120,19 +90,7 @@ export const AUTO_VIDEO_FALLBACKS = ['seedance-2.5-i2v-fal', 'runway-seedance25'
  * same models differently. Each workspace id here maps to its ranking id, so the ranking can find it.
  * Motion Control is left out: it needs a motion reference video.
  */
-export const VIDEO_WORKSPACE_RANKING_IDS: Readonly<Record<string, string>> = {
-    'seedance-25-i2v-fal': 'seedance-2.5-i2v-fal',
-    'seedance-25-t2v-fal': 'seedance-2.5-t2v-fal',
-    'seedance-25-ref-fal': 'seedance-2.5-omni-fal',
-    'seedance-2-fal': 'seedance-2.0-fal',
-    'seedance-2-omni-fal': 'seedance-2.0-omni-fal',
-    veo: 'veo-3.1-generate-preview',
-    'veo-fast': 'veo-3.1-fast-generate-preview',
-    'gemini-omni-flash': 'gemini-omni-1.2-flash',
-    'wan-v27-i2v-fal': 'wan-2.7-i2v-fal',
-    'wan-v27-t2v-fal': 'wan-2.7-t2v-fal',
-    'pixverse-c1-ref-fal': 'pixverse-c1-reference-fal',
-};
+export const VIDEO_WORKSPACE_RANKING_IDS: Readonly<Record<string, string>> = modelTable(Object.fromEntries(VIDEO_MODELS.flatMap((spec) => (spec.pageId && spec.video !== 'required' ? [[spec.pageId, spec.id]] : []))));
 
 /**
  * Runs Auto's ranking over workspace ids: translates them to ranking ids, picks, and translates the

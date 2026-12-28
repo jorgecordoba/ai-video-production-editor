@@ -31,7 +31,6 @@ export const WAVESPEED_API_KEY_STORAGE_KEY = 'wavespeed_api_key';
 export const MAGI2_PROVIDER_STORAGE_KEY = 'magi2_provider';
 export const MAGI2_MODEL_ID = 'magi-2';
 export const MAGI2_PRICE_PER_SECOND_USD = 0.08;
-export const MAGI2_DURATIONS = Array.from({ length: 27 }, (_, i) => i + 4);
 export const MAGI2_ASPECT_RATIOS: Array<'16:9' | '9:16' | '1:1' | '4:3' | '3:4' | '21:9'> = ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'];
 
 const SANDAI_BASE = 'https://api.sand.ai';

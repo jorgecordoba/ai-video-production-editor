@@ -240,7 +240,7 @@ export const PRICE_RULES: Rule[] = [
   ...rate(['fal-catalog-pixverse-v6-fal-text-to-video'], 'fal:fal-ai/pixverse/v6/text-to-video', '1080p: [^ ]+ / $'),
   ...rate(['fal-catalog-pixverse-v6-fal-image-to-video'], 'fal:fal-ai/pixverse/v6/image-to-video', '1080p: [^ ]+ / $'),
   ...rate(['fal-pixverse-c1-ref'], 'fal:fal-ai/pixverse/c1/reference-to-video', '720p: $ /'),
-  ...rate(['fal-catalog-ltx-2.5-pro-fal-pro'], 'fal:lightricks/ltx-2.5/image-to-video/pro', '$ per second for 1080p'),
+  ...rate(['fal-catalog-ltx-2.5-pro-fal-pro', 'fal-catalog-ltx-2.5-pro-fal-pro-image'], 'fal:lightricks/ltx-2.5/image-to-video/pro', '$ per second for 1080p'),
   ...rate(['fal-aurora'], 'fal:fal-ai/creatify/aurora', '$ per video second for 720p'),
   ...rate(['fal-grok-i2v'], 'fal:xai/grok-imagine-video/image-to-video', 'at 720p, every second costs $'),
   ...rate(['xai-grok-video'], 'xai', '\\| grok-imagine-video \\| $ / sec'),

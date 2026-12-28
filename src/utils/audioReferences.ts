@@ -5,6 +5,8 @@
 import { unknownFieldsOf } from './unknownFields.ts';
 import { runwayAudioProblem, runwayUsesReferenceAudio, RUNWAY_VIDEO_SPECS, type RunwayAudioInput, type RunwayImageMode, type RunwayVideoModel } from '../services/runwayVideoRequest.ts';
 import { isRunwayVideoModel, RUNWAY_API_MODEL } from '../services/runwayVideoOptions.ts';
+import { VIDEO_MODELS } from '../services/videoModels.ts';
+import { modelTable } from './modelTable.ts';
 import { isPublicHttpsUrl } from './publicUrl.ts';
 import { lineKeyPart, voiceKeyLinePart } from './shotCast.ts';
 
@@ -94,10 +96,8 @@ export const planShotAudioReferences = (
 };
 
 /** fal reference-to-video models that take `audio_urls`, with the limits of the same model on Runway. */
-export const FAL_OMNI_AUDIO_MODELS: Record<string, RunwayVideoModel> = {
-  'seedance-2.0-omni-fal': 'seedance2',
-  'seedance-2.5-omni-fal': 'seedance2_5',
-};
+export const FAL_OMNI_AUDIO_MODELS: Record<string, RunwayVideoModel> = modelTable(Object.fromEntries(
+  VIDEO_MODELS.flatMap((spec) => (spec.audioLimitsOf ? [[spec.id, spec.audioLimitsOf]] : []))));
 
 /** The limit line for a Filming model, or null when it takes no reference audio. */
 export const filmingAudioLimitText = (filmingModel: string) =>

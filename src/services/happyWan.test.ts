@@ -1,18 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFalVideoCatalogEntry, pickCatalogDuration } from './falVideoCatalog.ts';
+import { pickVideoDuration, videoModelSpec } from './videoModels.ts';
 import { buildHiggsfieldVideoInput, higgsfieldHostsVideoModel } from './higgsfieldVideoModels.ts';
 
 test('HappyWan is in the fal catalog with fal field names and 2–45 s', () => {
-  const entry = getFalVideoCatalogEntry('happy-wan-fal');
-  assert.ok(entry);
-  assert.equal(entry.paths.text, 'alibaba/happy-wan/text-to-video');
-  assert.equal(entry.paths.image, 'alibaba/happy-wan/image-to-video');
-  assert.equal(entry.imageField, 'start_image_url');
-  assert.equal(entry.audioField?.name, 'audio');
-  assert.equal(pickCatalogDuration(entry, 45), 45);
-  assert.equal(pickCatalogDuration(entry, 60), 45);
-  assert.equal(getFalVideoCatalogEntry('happy-wan-prime-fal')?.paths.image, 'alibaba/happy-wan/prime/image-to-video');
+  const entry = videoModelSpec('happy-wan-fal');
+  assert.ok(entry?.request?.paths);
+  assert.equal(entry.request.paths.text, 'alibaba/happy-wan/text-to-video');
+  assert.equal(entry.request.paths.image, 'alibaba/happy-wan/image-to-video');
+  assert.equal(entry.request.imageField, 'start_image_url');
+  assert.equal(entry.request.audioField?.name, 'audio');
+  assert.equal(pickVideoDuration(entry, 45), 45);
+  assert.equal(pickVideoDuration(entry, 60), 45);
+  assert.equal(videoModelSpec('happy-wan-prime-fal')?.request?.paths?.image, 'alibaba/happy-wan/prime/image-to-video');
 });
 
 test('HappyWan on Higgsfield uses image_url and generate_audio', () => {

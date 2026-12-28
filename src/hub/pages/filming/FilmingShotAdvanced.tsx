@@ -2,7 +2,6 @@ import type { FilmingVideoModel } from '../../models.ts';
 import { liveVideoHostEnv } from '../../../services/modelAvailability';
 import { isRunwayVideoModel, runwayResolutionOptions } from '../../../services/runwayVideoModels';
 import { filmingModelFlags } from '../../../utils/filmingShotSettings';
-import { GEMINI_OMNI_FLASH_MODEL } from '../../../services/geminiOmniVideo';
 import { hasShotDialogue, spokenTexts } from '../../../utils/scriptPassages';
 import { ShotAdvancedWindow } from '../../../components/filming/ShotAdvancedWindow';
 import { describeVoice } from '../../../utils/characterVoice';
@@ -48,7 +47,7 @@ export const FilmingShotAdvanced = observer(function FilmingShotAdvanced() {
                 ...(advancedFlags.isKlingFalVideoModel && advancedSettings.klingBindConceptElements ? ['Kling binds matching Concept images as elements (up to 4).'] : []),
             ];
             const startFrame = resolveShotStartFrameUrl(advancedShot);
-            const canFilmAdvanced = (advancedFlags.isTextOnlyVideoModel || advancedSettings.videoModel === 'ltx-audio-to-video' || advancedSettings.videoModel === GEMINI_OMNI_FLASH_MODEL || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || (isRunwayVideoModel(advancedSettings.videoModel) && advancedFlags.filmsFromReferencesAlone) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
+            const canFilmAdvanced = (advancedFlags.startFrameOptional || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || Boolean(advancedShot.burstFrame?.prompt?.trim()))
                 && (!advancedFlags.requiresShotAudio || Boolean(advancedShot.voiceoverUrl))
                 // The same blockers as the card and Film all (a motion-control model without its reference video, #27).
                 && !shotFilmingBlocker(advancedShot);

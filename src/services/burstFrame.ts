@@ -7,6 +7,7 @@
  * the prompt works with every video model that takes a start frame or
  * reference images (Seedance, Kling, Wan, FLUX.3 Video, Veo, Grok, …).
  */
+import { VIDEO_MODELS } from './videoModels.ts';
 
 export const BURST_FRAME_SETTINGS = {
   durationSeconds: 5,
@@ -51,7 +52,7 @@ export type BurstFrameInput = {
 };
 
 /** Video models that can render a burst from reference images alone (no start frame). */
-export const BURST_REFERENCE_VIDEO_MODELS = ['seedance-2.5-omni-fal', 'seedance-2.0-omni-fal', 'minimax-h3-reference-fal', 'pixverse-c1-reference-fal'];
+export const BURST_REFERENCE_VIDEO_MODELS = VIDEO_MODELS.filter((spec) => spec.modes.every((mode) => mode === 'reference')).map((spec) => spec.id);
 
 const referenceList = (refs: BurstFrameInput['references']) =>
   (refs || []).filter((ref) => ref.name.trim()).map((ref) => (ref.kind ? `${ref.name.trim()} (${ref.kind})` : ref.name.trim()));

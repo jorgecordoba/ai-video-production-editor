@@ -6,7 +6,7 @@ import { assertNotRemoved } from '../utils/removedModels.ts';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { listedFalSeedream2K, listedImages } from '../utils/usagePrice.ts';
-import { getFalVideoCatalogEntry, pickCatalogAspect, pickCatalogDuration } from './falVideoCatalog';
+import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec } from './videoModels';
 import { startTask, type TaskKind } from './taskCenter';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
@@ -2987,7 +2987,7 @@ export const generateVideoWithFalFlux3Image = async (
 };
 
 // ---------------------------------------------------------------------------
-// Catalog-driven generators (see falVideoCatalog.ts). One code path for every
+// Catalog-driven generators (see videoModelSpecs.ts). One code path for every
 // vendor-namespaced fal endpoint that follows the common prompt / image_url /
 // duration / aspect_ratio / resolution shape.
 
@@ -3004,21 +3004,15 @@ export const generateVideoWithFalCatalog = async (
         negativePrompt?: string;
     }
 ): Promise<MediaItem> => {
-    const entry = getFalVideoCatalogEntry(modelId);
-    if (!entry) throw new Error(`Unknown fal catalog model: ${modelId}`);
+    const entry = videoModelSpec(modelId);
+    if (entry?.host !== 'fal' || !entry.request?.paths) throw new Error(`fal.ai does not host ${modelId}. Nothing was sent.`);
     const hasImage = Boolean(opts?.image?.base64);
-    const path = hasImage ? entry.paths.image : entry.paths.text;
-    if (!path) throw new Error(`${entry.label} needs ${hasImage ? 'a text-to-video' : 'an image-to-video'} endpoint, which it does not have.`);
-
-    const duration = pickCatalogDuration(entry, opts?.duration);
-    const input: Record<string, any> = { prompt, ...(entry.extra || {}) };
-    if (hasImage) input[entry.imageField] = toDataUri(opts!.image!);
-    if (hasImage && entry.endField && opts?.endImage?.base64) input[entry.endField] = toDataUri(opts.endImage);
-    if (!entry.aspectOnlyForText || !hasImage) input.aspect_ratio = pickCatalogAspect(entry, opts?.aspectRatio);
-    if (entry.resolutions) input.resolution = opts?.resolution && entry.resolutions.includes(opts.resolution) ? opts.resolution : entry.defaultResolution || entry.resolutions[0];
-    if (!entry.noDuration) input.duration = entry.durationAsString ? String(duration) : duration;
-    if (entry.audioField) input[entry.audioField.name] = entry.audioField.kind === 'onoff' ? (opts?.audio === false ? 'off' : 'on') : opts?.audio !== false;
-    if (entry.supportsNegativePrompt && opts?.negativePrompt) input.negative_prompt = opts.negativePrompt;
+    const path = schemaVideoPath(entry, entry.request.paths, hasImage);
+    const { input, duration } = buildSchemaVideoInput(entry, prompt, {
+        ...opts,
+        imageUrl: hasImage ? toDataUri(opts!.image!) : undefined,
+        endImageUrl: hasImage && opts?.endImage?.base64 ? toDataUri(opts.endImage) : undefined,
+    });
 
     const output = await runFalQueue(path, input, { pollIntervalMs: 5000, maxChecks: 360 });
     const urls = Array.from(new Set(collectFalVideoUrls(output)));

@@ -79,7 +79,6 @@ export type ModelEnv = {
     /** MAGI-2 host preference (magi2Service.getMagi2HostPreference). */
     magi2Preference: 'auto' | 'sandai' | 'wavespeed';
     isRunwayModel: (modelId: string) => boolean;
-    isCatalogModel: (modelId: string) => boolean;
     /** Providers and models turned off by the user; none when absent. */
     toggles?: ModelToggles;
 };

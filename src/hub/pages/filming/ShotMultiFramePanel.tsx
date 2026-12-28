@@ -14,8 +14,8 @@ export const ShotMultiFramePanel = observer(function ShotMultiFramePanel({ shot 
     const setShotPrompts = getSessionWriters().setShotPrompts;
     const klingMultiFrameSourceShots = getKlingMultiFrameSourceShots();
     const klingMultiFrameSourceMap = getKlingMultiFrameSourceMap();
-    const { videoModel, supportsFrameGuides, isSeedanceStoryboardPanelModel } = getShotFilming(shot);
-    const supportsStoryboardMultiFramePanel = (videoModel === 'kling-o3-pro-fal' || videoModel === 'kling-v3-pro-i2v-fal' || isSeedanceStoryboardPanelModel) && supportsFrameGuides;
+    const { isKlingFalVideoModel, supportsFrameGuides, isSeedanceStoryboardPanelModel } = getShotFilming(shot);
+    const supportsStoryboardMultiFramePanel = (isKlingFalVideoModel || isSeedanceStoryboardPanelModel) && supportsFrameGuides;
     const multiFramePanelLabel = isSeedanceStoryboardPanelModel ? 'Seedance Multi-Shot Panel' : 'Kling Multi-Shot Panel';
     const multiFramePanelDescription = isSeedanceStoryboardPanelModel
         ? 'Create one 2x2 start frame from four shots to push Seedance into a storyboard-style multi-shot composition.'

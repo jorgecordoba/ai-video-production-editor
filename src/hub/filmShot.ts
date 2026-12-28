@@ -8,7 +8,7 @@ import type { FilmingVideoModel } from './models.ts';
 import { shotAlreadyFilmingMessage } from '../utils/projectLocks';
 import { hasUncollectedRunwayTake, removeRunwayPendingTask, runwayTasksInFlight } from '../utils/runwayPendingTasks';
 import { liveVideoHostEnv } from '../services/modelAvailability';
-import { AUTO_VIDEO_FALLBACKS, autoVideoModelPool } from '../utils/videoModelHosts';
+import { AUTO_VIDEO_FALLBACKS, autoMayPickVideo, autoVideoModelPool } from '../utils/videoModelHosts';
 import { withoutShutDownVeo } from '../utils/geminiVeo';
 import {
     attachedAudioNames,
@@ -35,8 +35,7 @@ import { getBase64FromUrl } from '../utils/helpers';
 import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
 import { audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
 import { pickVideoModel } from '../utils/modelAutoSelect';
-import { getFalVideoCatalogEntry, isFalCatalogVideoModel, pickCatalogAspect } from '../services/falVideoCatalog';
-import { DOP_ENTRY, higgsfieldHostsVideoModel } from '../services/higgsfieldService';
+import { pickVideoAspect, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
@@ -77,7 +76,7 @@ import { getDeliverToShots, getLatestShotsRef, getUpdatePendingTasks, runTracked
 import { applyGeminiContinuityReviewToShots, handleRunGeminiContinuityReview } from './continuity.ts';
 import { projectStore } from '../project/session.ts';
 import { claimShotFilming, isShotBeingFilmed } from './paidWork.ts';
-import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_MODELS_WITH_OWN_REQUEST, FILMING_VIDEO_MODEL_OPTIONS, FILMING_VIDEO_MODELS } from './models.ts';
+import { FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS, FILMING_VIDEO_MODEL_OPTIONS, FILMING_VIDEO_MODELS } from './models.ts';
 import { app } from '../app/appState.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
 import { assertVideoModelRuns } from './filmShotChecks.ts';
@@ -92,9 +91,6 @@ import { assertVideoModelRuns } from './filmShotChecks.ts';
  * review: a user click on Film/Re-Film: the review panel opens before the paid render unless
  * "don't ask again" is set for the project. Batches and agents do not open it.
  */
-/** The catalog's entry of a model it runs (fal or Higgsfield), or nothing. */
-const filmingCatalogEntry = (model: string) => (FILMING_MODELS_WITH_OWN_REQUEST.has(model) ? null : getFalVideoCatalogEntry(model) || (higgsfieldHostsVideoModel(model) ? DOP_ENTRY : null));
-
 export const handleGenerateShotVideo = async (shotNumber: number, opts: { confirmUncollected?: boolean; review?: boolean; omniWarningSeen?: boolean } = {}): Promise<boolean> => {
     const { shotPrompts, storyBible, references } = projectStore.get();
     const { useGeminiContextMemory, useFilmingContinuityAutoRefine, skipFilmingReview } = hub.get();
@@ -126,7 +122,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
         klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingUseReferenceVideoForO3,
     } = filming;
-    const { isKlingFalVideoModel, isTextOnlyVideoModel, requiresShotAudio, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
+    const { isKlingFalVideoModel, startFrameOptional, requiresShotAudio, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
     if (requiresShotAudio && !shot.voiceoverUrl) {
         throw new Error(`${FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === videoModel)?.label || 'This model'} requires a voiceover audio track for shot ${shot.shot}.`);
     }
@@ -134,13 +130,12 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     // A references-only burst has no start frame: the reference images carry the scene.
     const referenceImageUrl = resolveShotStartFrameUrl(shot);
     const burstFromReferences = !referenceImageUrl && burstReferences.length > 0;
-    const needsStoryboardFrame = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video' || videoModel === GEMINI_OMNI_FLASH_MODEL || (isRunwayVideoModel(videoModel) && filmsFromReferencesAlone));
     if (burstFromReferences && !BURST_REFERENCE_VIDEO_MODELS.includes(videoModel) && !filmsFromReferencesAlone) {
         const message = `Burst Frame for shot ${shot.shot} has no start frame: pick a model that films from references (Seedance 2.5 Omni, MiniMax H3 Reference, PixVerse C1 Reference).`;
         setShotPrompts(prev => prev.map(s => s.shot === shotNumber ? { ...s, analysisNotes: [...(s.analysisNotes || []).filter((note) => !note.startsWith('Burst Frame')), message] } : s));
         throw new Error(message);
     }
-    if (needsStoryboardFrame && !referenceImageUrl && !burstFromReferences && !shotFilmsFromEndFrameOnly(shot, filming)) return false;
+    if (!startFrameOptional && !referenceImageUrl && !burstFromReferences && !shotFilmsFromEndFrameOnly(shot, filming)) return false;
     // Before the claim and any paid step (the motion prompt is written with Gemini first).
     const runwayProblem = runwaySettingsProblem(videoModel, filming.runwayImageMode, filming.runwayResolution as Parameters<typeof runwaySettingsProblem>[2]);
     if (runwayProblem) throw new Error(`Shot ${shot.shot}: ${runwayProblem} Nothing was sent.`);
@@ -329,16 +324,17 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             const reason = clip ? plan.notSent[clip.id] : undefined;
             return `Reference audio ${clip?.label || ''} can't be sent${reason ? ` (${reason.replace(/^Not sent: /, '').replace(/\.$/, '')})` : ''}. Untick it or tick a reference image. Nothing was sent.`;
         };
-        const isOmniReferenceModel = (model: string) => model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal' || model === 'minimax-h3-reference-fal';
+        /** Films from images (or clips) alone. */
+        const isReferenceModel = (model: string) => Boolean(videoModelSpec(model)?.modes.every((mode) => mode === 'reference'));
+        /** Seedance Omni: also clips and voices to follow. */
+        const isSeedanceOmni = (model: string) => videoModelSpec(model)?.settings === 'seedance-omni';
         // Auto picks only models with a key, and Motion Control only with a motion reference video.
         const resolveActiveVideoModel = (candidatePrompt: string): FilmingVideoModel => {
             if (videoModel !== 'auto') return videoModel;
             const autoPool = autoVideoModelPool(
-                // Auto never picks Gemini Omni Flash (#22): it runs only when chosen.
-                withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => id !== 'auto' && id !== GEMINI_OMNI_FLASH_MODEL), getGoogleModelProvider()),
+                withoutShutDownVeo(FILMING_VIDEO_MODELS.filter((id) => autoMayPickVideo(id, Boolean(resolvedMotionReferenceUrl))), getGoogleModelProvider()),
                 liveVideoHostEnv(),
                 AUTO_VIDEO_FALLBACKS as readonly FilmingVideoModel[],
-                resolvedMotionReferenceUrl ? [] : ['kling-v2.6-motion-control'],
             );
             return pickVideoModel({
                 prompt: candidatePrompt,
@@ -347,7 +343,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 environment: shot.environment,
                 products: (shot.products || []) as string[],
                 hasStartFrame: Boolean(referencePayload),
-                referenceCount: isOmniReferenceModel(videoModel) ? labelledImages.length : 0,
+                referenceCount: isReferenceModel(videoModel) ? labelledImages.length : 0,
                 durationSeconds: normalizedDurationSeconds,
             }, autoPool.pool, autoPool.fallback).model as FilmingVideoModel;
         };
@@ -357,7 +353,6 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: asStarted(() => onScreenIn(shot)), endFrame: asStarted(() => shotSendsEndFrame(shot, filming)) }));
         // What the model is sent besides the text: the review and the take
         // record both read this, so neither can list an image that is not sent (or miss one).
-        const KLING_BINDING_BRANCHES = new Set<string>(['kling-v3-pro-t2v-fal', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal']);
         const sentImagesFor = (model: FilmingVideoModel): FilmingReviewImage[] => {
             const flags = filmingModelFlags(model, filming);
             const startInLabels = labelledImages.some((image) => image.isStartFrame);
@@ -369,14 +364,12 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 ? asStarted(() => shotSendsEndFrame(shot, filming))
                 : model === 'magi-2'
                     ? Boolean(referencePayload) && !shot.motionReferenceUrl
-                    : asStarted(() => shotSendsEndFrame(shot, { ...filming, videoModel: model })) && (FILMING_MODELS_WITH_OWN_REQUEST.has(model) || !(isFalCatalogVideoModel(model) || higgsfieldHostsVideoModel(model))
-                        // Catalog models take it only when they have an end-image field, with a start frame.
-                        || Boolean((getFalVideoCatalogEntry(model) || (model === 'higgsfield-dop-lite' ? DOP_ENTRY : null))?.endField && referencePayload)));
+                    : asStarted(() => shotSendsEndFrame(shot, { ...filming, videoModel: model })) && (!videoModelSpec(model)?.request || Boolean(referencePayload)));
             return [
                 ...(sendsStart ? [{ url: referenceImageUrl!, label: 'start frame', purpose: 'composition, pose and the opening moment', kind: 'start' as const }] : []),
                 ...labelledImages.map((image) => ({ url: image.url, label: image.label, purpose: image.purpose, kind: image.isStartFrame ? 'start' as const : 'reference' as const })),
                 // Kling element bindings travel apart from the labelled images (fal Kling branches only).
-                ...(isKlingFalVideoModel && KLING_BINDING_BRANCHES.has(model)
+                ...(isKlingFalVideoModel && flags.isKlingFalVideoModel
                     ? klingBound.filter((item) => !labelledImages.some((image) => image.url === item.url))
                         .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element binding', kind: 'reference' as const }))
                     : []),
@@ -384,8 +377,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             ];
         };
         const sentMotionReferencesFor = (model: FilmingVideoModel): string[] => {
-            if ((model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal') && videoModel === model) return resolvedMotionReferenceCandidates.slice(0, 3).map((entry) => entry.name);
-            if (model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3)) return resolvedMotionReferenceCandidates.slice(0, 1).map((entry) => entry.name);
+            if (isSeedanceOmni(model) && videoModel === model) return resolvedMotionReferenceCandidates.slice(0, 3).map((entry) => entry.name);
+            const { video } = videoModelSpec(model) ?? {};
+            if (video === 'required' || (video === 'when chosen' && klingUseReferenceVideoForO3)) return resolvedMotionReferenceCandidates.slice(0, 1).map((entry) => entry.name);
             if (model === 'magi-2' && shot.motionReferenceUrl) return ['Manual motion reference'];
             return [];
         };
@@ -482,7 +476,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             klingBound = klingBound.filter((item) => !excluded.includes(item.url));
             resolvedKlingBindings = klingBindingsOf(klingBound);
         }
-        const seedanceOmniVideoPayloads = (videoModel === 'seedance-2.0-omni-fal' || videoModel === 'seedance-2.5-omni-fal')
+        const seedanceOmniVideoPayloads = isSeedanceOmni(videoModel)
             ? await Promise.all(
                 resolvedMotionReferenceCandidates
                     .slice(0, 3)
@@ -575,12 +569,15 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     onTaskStarted,
                 }), undefined, (taskId) => { filmingTaskIds.push(taskId); runwayTasksInFlight.add(taskId); }));
             }
+            const spec = videoModelSpec(activeVideoModel);
+            const group = spec?.settings;
             const isKling = isKlingFalVideoModel || activeVideoModel.startsWith('kling-');
-            const isOmni = isOmniReferenceModel(activeVideoModel) && activeVideoModel !== 'minimax-h3-reference-fal';
+            const isKlingPro = group === 'kling-o3' || group === 'kling-v3';
+            const isOmni = isSeedanceOmni(activeVideoModel);
             const omniAudios = isOmni ? await loaded(omniAudioPayloads(activeVideoModel)) : undefined;
             // MAGI-2 follows only the shot's own motion reference (a clay or previs render you chose), never an auto-picked clip.
-            const followsVideo = activeVideoModel === 'kling-v2.6-motion-control' || (activeVideoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3);
-            const motionUrl = activeVideoModel === 'magi-2' ? shot.motionReferenceUrl : followsVideo ? resolvedMotionReferenceUrl : undefined;
+            const followsVideo = spec?.video === 'required' || (spec?.video === 'when chosen' && klingUseReferenceVideoForO3);
+            const motionUrl = group === 'magi' ? shot.motionReferenceUrl : followsVideo ? resolvedMotionReferenceUrl : undefined;
             const motionVideo = motionUrl ? await loaded(getBase64FromUrl(motionUrl)) : undefined;
             const deliveryAspectRatio = () => asStarted(() => resolveFilmingDeliveryAspectRatio(filming)) || asStarted(() => resolveShotEffectiveAspectRatio(shot));
             const isOmniFlash = activeVideoModel === GEMINI_OMNI_FLASH_MODEL;
@@ -590,31 +587,31 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 duration: secondsFor(activeVideoModel),
                 aspectRatio: isOmniFlash ? geminiOmniAspectOrDefault(filming.geminiOmniAspectRatio)
                     : activeVideoModel === 'minimax-h3-reference-fal' ? shot.burstFrame?.aspectRatio || 'adaptive'
-                    : activeVideoModel.startsWith('ltx-2.3-') ? ltxAspectRatio
-                    : activeVideoModel === 'p-video' ? pVideoAspectRatio
-                    : activeVideoModel === 'kling-o3-pro-fal' || activeVideoModel.startsWith('kling-v3-pro-') ? klingAspectRatio
-                    : activeVideoModel === 'magi-2' ? deliveryAspectRatio()
-                    : filmingCatalogEntry(activeVideoModel) ? pickCatalogAspect(filmingCatalogEntry(activeVideoModel)!, deliveryAspectRatio())
+                    : group?.startsWith('ltx-2.3-') ? ltxAspectRatio
+                    : group === 'p-video' ? pVideoAspectRatio
+                    : isKlingPro ? klingAspectRatio
+                    : group === 'magi' ? deliveryAspectRatio()
+                    : spec?.request ? pickVideoAspect(spec, deliveryAspectRatio())
                     : '16:9',
                 resolution: isOmniFlash ? geminiOmniResolutionOrDefault(filming.geminiOmniResolution)
-                    : activeVideoModel.startsWith('ltx-2.3-') ? ltxResolution
-                    : activeVideoModel === 'ltx-audio-to-video' ? ltxAudioResolution
-                    : activeVideoModel === 'p-video' ? pVideoResolution
+                    : group?.startsWith('ltx-2.3-') ? ltxResolution
+                    : group === 'ltx-audio' ? ltxAudioResolution
+                    : group === 'p-video' ? pVideoResolution
                     : undefined,
-                fps: activeVideoModel === 'p-video' ? pVideoFps : ltxFps,
+                fps: group === 'p-video' ? pVideoFps : ltxFps,
                 startImage: referencePayload,
                 startImageUrl: referenceImageUrl && /^https?:\/\//.test(referenceImageUrl) ? referenceImageUrl : undefined,
                 endImage: !isOmniFlash || asStarted(() => shotSendsEndFrame(shot, filming)) ? endFramePayload : undefined,
                 references: isOmniFlash ? labelledPayloads.filter((_, index) => !labelledImages[index].isStartFrame)
-                    : isOmniReferenceModel(activeVideoModel) || activeVideoModel === 'pixverse-c1-reference-fal' ? labelledPayloads
+                    : isReferenceModel(activeVideoModel) ? labelledPayloads
                     : undefined,
                 videos: isOmni ? seedanceOmniVideoPayloads : motionVideo && [motionVideo],
                 audios: isOmni ? omniAudios : voiceoverPayload && [voiceoverPayload],
                 // A Burst Frame is silent. Omni makes sound only with a clip to follow, PixVerse never.
                 generateAudio: !burstPrompt && (isOmni ? Boolean(omniAudios?.length)
-                    : activeVideoModel === 'ltx-2.3-pro' ? ltxGenerateAudio
-                    : activeVideoModel === 'kling-o3-pro-fal' || activeVideoModel.startsWith('kling-v3-pro-') ? klingGenerateAudio
-                    : activeVideoModel !== 'pixverse-c1-reference-fal'),
+                    : group === 'ltx-2.3-pro' ? ltxGenerateAudio
+                    : isKlingPro ? klingGenerateAudio
+                    : group !== 'pixverse'),
                 exactPrompt: Boolean(burstPrompt),
                 kling: {
                     negativePrompt: klingNegative,

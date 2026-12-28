@@ -2,12 +2,14 @@
  * MachGen model specs and request building, kept free of browser imports so it can be
  * unit-tested. The network side lives in machgenService.ts.
  */
+import { modelTable } from '../utils/modelTable.ts';
+import { VIDEO_MODELS, type MachgenVideoModelId } from './videoModels.ts';
 
 // ---------------------------------------------------------------------------
 // Models (the self-hosted ones listed in https://www.machgen.ai/docs/models)
 // ---------------------------------------------------------------------------
 
-export type MachgenVideoModelId = 'MiniMax-H3-Turbo' | 'MiniMax-H3' | 'LTX-2.3-Pro' | 'Vidu-Q3-Turbo' | 'Wan2.2-A14B';
+export type { MachgenVideoModelId } from './videoModels.ts';
 export type MachgenImageModelId = 'FLUX.2-dev' | 'HiDream-O1-Image';
 
 export type MachgenVideoSpec = {
@@ -19,17 +21,11 @@ export type MachgenVideoSpec = {
   audio: boolean;
   /** Second image = end frame. */
   endFrame: boolean;
-  /** USD per second at the default height (https://www.machgen.ai/pricing, October 2026). */
-  usdPerSecond: number;
 };
 
-export const MACHGEN_VIDEO_MODELS: Record<MachgenVideoModelId, MachgenVideoSpec> = {
-  'MiniMax-H3-Turbo': { heights: [768, 480], aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], durations: [5, 6, 8, 10, 12, 15], fps: 24, audio: true, endFrame: true, usdPerSecond: 0.02 },
-  'MiniMax-H3': { heights: [768, 480, 1080, 1440], aspectRatios: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'], durations: [5, 6, 8, 10, 12, 15], fps: 24, audio: true, endFrame: true, usdPerSecond: 0.04 },
-  'LTX-2.3-Pro': { heights: [1080], aspectRatios: ['16:9'], durations: [6, 8, 10], fps: 24, audio: true, endFrame: true, usdPerSecond: 0.03 },
-  'Vidu-Q3-Turbo': { heights: [720, 540], aspectRatios: ['16:9', '9:16', '1:1', '4:3'], durations: [4, 5, 6, 8, 10, 12, 16], fps: 24, audio: true, endFrame: true, usdPerSecond: 0.04 },
-  'Wan2.2-A14B': { heights: [720, 480], aspectRatios: ['16:9'], durations: [5], fps: 16, audio: false, endFrame: false, usdPerSecond: 0.036 },
-};
+export const MACHGEN_VIDEO_MODELS = modelTable(Object.fromEntries(VIDEO_MODELS.flatMap((spec) => (spec.machgen ? [[spec.machgen.model, {
+  heights: [...spec.machgen.heights], aspectRatios: [...spec.aspectRatios], durations: [...spec.durations], fps: spec.machgen.fps, audio: Boolean(spec.nativeAudio), endFrame: Boolean(spec.end),
+}]] : [])))) as Record<MachgenVideoModelId, MachgenVideoSpec>;
 
 export const nearestOption = (value: number, options: number[]) =>
   options.reduce((best, option) => (Math.abs(option - value) < Math.abs(best - value) ? option : best), options[0]);

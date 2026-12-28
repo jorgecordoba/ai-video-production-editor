@@ -5,10 +5,12 @@
  */
 
 import { isGeminiVeoModel } from './geminiVeo.ts';
-import { FAL_VIDEO_CATALOG } from '../services/falVideoCatalog.ts';
+import type { VideoSettingsGroup } from '../services/videoModelSpecs.ts';
+import { modelTable } from './modelTable.ts';
+import { VIDEO_MODELS, videoModelSpec } from '../services/videoModels.ts';
 import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
 import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
-import { GEMINI_OMNI_ASPECT_RATIOS, GEMINI_OMNI_FLASH_MODEL, GEMINI_OMNI_MAX_IMAGES, GEMINI_OMNI_RESOLUTIONS, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo.ts';
+import { GEMINI_OMNI_ASPECT_RATIOS, GEMINI_OMNI_RESOLUTIONS, type GeminiOmniAspect, type GeminiOmniResolution } from '../services/geminiOmniVideo.ts';
 
 export type FilmingModelSettings = {
   videoModel: string;
@@ -80,29 +82,22 @@ export const RUNWAY_FILMING_MODEL_IDS = RUNWAY_VIDEO_MODEL_IDS;
 const isRunwayFilmingModel = (model: string): model is typeof RUNWAY_VIDEO_MODEL_IDS[number] => (RUNWAY_FILMING_MODEL_IDS as readonly string[]).includes(model);
 const runwaySpec = (model: typeof RUNWAY_VIDEO_MODEL_IDS[number]) => RUNWAY_VIDEO_SPECS[RUNWAY_API_MODEL[model]];
 
-/** Filming sends at most this many references to a Runway model (the shot's reference picker caps at 9). */
-const RUNWAY_FILMING_REFERENCE_CAP = 9;
+/** Filming sends at most this many references (the shot's reference picker caps at 9). */
+const FILMING_REFERENCE_CAP = 9;
 
 /** Models that take reference images (cast, location, props) as separate inputs in Filming. */
-const REFERENCE_IMAGE_LIMITS: Record<string, number> = {
-  'seedance-2.0-omni-fal': 9,
-  'seedance-2.5-omni-fal': 9,
-  'minimax-h3-reference-fal': 9,
-  'pixverse-c1-reference-fal': 4,
-  // Frames included (#71).
-  [GEMINI_OMNI_FLASH_MODEL]: GEMINI_OMNI_MAX_IMAGES,
+const REFERENCE_IMAGE_LIMITS: Record<string, number> = modelTable({
+  // Gemini Omni Flash: frames included (#71).
+  ...Object.fromEntries(VIDEO_MODELS.map((spec) => [spec.id, Math.min(FILMING_REFERENCE_CAP, spec.references ?? 0)])),
   ...Object.fromEntries(RUNWAY_FILMING_MODEL_IDS
     .filter((model) => runwaySpec(model).maxReferences > 0)
-    .map((model) => [model, Math.min(RUNWAY_FILMING_REFERENCE_CAP, runwaySpec(model).maxReferences)])),
-};
+    .map((model) => [model, Math.min(FILMING_REFERENCE_CAP, runwaySpec(model).maxReferences)])),
+});
 
 /** Models whose request carries an end frame. */
 const END_FRAME_MODELS = new Set([
-  'seedance-2.0-fal', 'seedance-2.5-i2v-fal', 'wan-2.7-i2v-fal', 'ltx-2.3-fast', 'ltx-2.3-pro', 'kling-o3-pro-fal', 'kling-v3-pro-i2v-fal', 'magi-2',
-  GEMINI_OMNI_FLASH_MODEL,
+  ...VIDEO_MODELS.filter((spec) => spec.end).map((spec) => spec.id),
   ...RUNWAY_FILMING_MODEL_IDS.filter((model) => runwaySpec(model).endFrame),
-  // fal catalog models that send `endField` (Kling 4.5 Preview, HappyWan, MiniMax H3, WAN 3.0, Kling 3.0 Std…).
-  ...FAL_VIDEO_CATALOG.filter((entry) => entry.endField).map((entry) => entry.id),
 ]);
 
 /** Runway models that take keyframes OR references (Kling 4.0 and O3 take both, Gen-4.5 a start frame only). */
@@ -115,6 +110,10 @@ export type FilmingModelFlags = {
   supportsAudioDrivenFilmingModel: boolean;
   requiresShotAudio: boolean;
   isSeedanceStoryboardPanelModel: boolean;
+  /** A clip to follow; 'when chosen': its switch is klingUseReferenceVideoForO3. */
+  followsVideo?: 'optional' | 'required' | 'when chosen';
+  /** Films with no start frame, storyboard image or end frame. */
+  startFrameOptional: boolean;
   isRunway: boolean;
   /** Reference images (beyond the start frame) the model takes, after the Runway image mode; 0 = none. */
   referenceImageLimit: number;
@@ -136,20 +135,24 @@ export const filmingModelFlags = (model: string, settings?: Pick<FilmingModelSet
   const runwayReferences = runwayChoosesImageMode && settings?.runwayImageMode === 'references';
   const runwayKeyframes = runwayChoosesImageMode && !runwayReferences;
   const referenceImageLimit = runwayKeyframes ? 0 : REFERENCE_IMAGE_LIMITS[model] || 0;
-  const isTextOnlyVideoModel = model === 'grok-imagine-video' || model === 'seedance-2.5-t2v-fal' || model === 'kling-v3-pro-t2v-fal' || model === 'wan-2.7-t2v-fal' || model === 'p-video';
+  const spec = videoModelSpec(model);
+  const isTextOnlyVideoModel = Boolean(spec && (spec.filmingStart === 'none' || spec.modes.every((mode) => mode === 't2v')));
+  const filmsFromReferencesAlone = referenceImageLimit > 0 && !(isRunway && runwaySpec(model).referencesNeedStart);
   return {
-    isKlingFalVideoModel: model === 'kling-o3-pro-fal' || model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal',
-    isKlingFalV3Model: model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal',
+    isKlingFalVideoModel: spec?.settings === 'kling-o3' || spec?.settings === 'kling-v3',
+    isKlingFalV3Model: spec?.settings === 'kling-v3',
     isTextOnlyVideoModel,
-    supportsAudioDrivenFilmingModel: model === 'aurora-fal' || model === 'ltx-audio-to-video' || model === 'p-video' || model === 'ltx-2.3-pro' || model === 'wan-2.7-t2v-fal' || model === 'wan-2.7-i2v-fal' || model === 'seedance-2.0-omni-fal' || model === 'seedance-2.5-omni-fal',
-    requiresShotAudio: model === 'aurora-fal' || model === 'ltx-audio-to-video',
-    isSeedanceStoryboardPanelModel: model === 'seedance-1.5-pro' || model === 'seedance-2.0-fal' || model === 'seedance-2.5-i2v-fal',
+    supportsAudioDrivenFilmingModel: Boolean(spec?.audio),
+    requiresShotAudio: spec?.audio === 'required',
+    isSeedanceStoryboardPanelModel: Boolean(spec?.storyboardCollage),
+    followsVideo: spec?.video,
+    startFrameOptional: isTextOnlyVideoModel || spec?.filmingStart === 'optional' || (isRunway && filmsFromReferencesAlone),
     isRunway,
     referenceImageLimit,
     usesEndFrame: END_FRAME_MODELS.has(model) && !runwayReferences,
     usesStartFrame: !isTextOnlyVideoModel && !runwayReferences,
     runwayChoosesImageMode,
-    filmsFromReferencesAlone: referenceImageLimit > 0 && !(isRunway && runwaySpec(model).referencesNeedStart),
+    filmsFromReferencesAlone,
     filmsFromEndFrameAlone: isRunway && Boolean(runwaySpec(model).endOnly) && !runwayReferences,
   };
 };
@@ -181,30 +184,35 @@ const LTX_CONTROLS: FilmingSettingControl[] = [
   { key: 'ltxFps', label: 'FPS', type: 'select', options: opts([24, 25, 48, 50]) },
 ];
 
-/** The options shown for a model; duration is handled separately. */
-export const filmingSettingControls = (model: string, runwayResolutions: string[] = []): FilmingSettingControl[] => {
-  if (model === 'kling-o3-pro-fal') return [...KLING_FAL_CONTROLS, { key: 'klingUseReferenceVideoForO3', label: 'Use the motion reference video', type: 'toggle' }];
-  if (model === 'kling-v3-pro-i2v-fal' || model === 'kling-v3-pro-t2v-fal') return [...KLING_FAL_CONTROLS, ...KLING_V3_EXTRA];
-  if (model === 'ltx-2.3-fast') return LTX_CONTROLS;
-  if (model === 'ltx-2.3-pro') return [...LTX_CONTROLS,
+const SETTING_CONTROLS: Partial<Record<VideoSettingsGroup, FilmingSettingControl[]>> = {
+  'kling-o3': [...KLING_FAL_CONTROLS, { key: 'klingUseReferenceVideoForO3', label: 'Use the motion reference video', type: 'toggle' }],
+  'kling-v3': [...KLING_FAL_CONTROLS, ...KLING_V3_EXTRA],
+  'ltx-2.3-fast': LTX_CONTROLS,
+  'ltx-2.3-pro': [...LTX_CONTROLS,
     { key: 'ltxCameraMotion', label: 'Camera motion', type: 'select', options: opts(['none', 'low', 'medium', 'high']) },
-    { key: 'ltxGenerateAudio', label: 'Generate audio', type: 'toggle' }];
-  if (model === 'ltx-audio-to-video') return [{ key: 'ltxAudioResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p', '1440p', '2160p']) }];
-  if (model === 'p-video') return [
+    { key: 'ltxGenerateAudio', label: 'Generate audio', type: 'toggle' }],
+  'ltx-audio': [{ key: 'ltxAudioResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p', '1440p', '2160p']) }],
+  'p-video': [
     { key: 'pVideoAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '1:1']) },
     { key: 'pVideoResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p']) },
     { key: 'pVideoFps', label: 'FPS', type: 'select', options: opts([24, 48]) },
     { key: 'pVideoDraftMode', label: 'Draft mode', type: 'toggle' },
     { key: 'pVideoPromptUpsampling', label: 'Prompt upsampling', type: 'toggle' },
-  ];
-  if (model.startsWith('veo-')) return [
+  ],
+  veo: [
     { key: 'veoElementsText', label: 'Elements (one per line or comma-separated)', type: 'text', multiline: true },
     { key: 'veoBindConceptElements', label: 'Add Concept names as elements', type: 'toggle' },
-  ];
-  if (model === GEMINI_OMNI_FLASH_MODEL) return [
+  ],
+  'gemini-omni': [
     { key: 'geminiOmniAspectRatio', label: 'Aspect ratio', type: 'select', options: opts([...GEMINI_OMNI_ASPECT_RATIOS]) },
     { key: 'geminiOmniResolution', label: 'Resolution (1080p and 4K are upscaled)', type: 'select', options: opts([...GEMINI_OMNI_RESOLUTIONS], (value) => String(value).replace(/k$/, 'K')) },
-  ];
+  ],
+};
+
+/** The options shown for a model; duration is handled separately. */
+export const filmingSettingControls = (model: string, runwayResolutions: string[] = []): FilmingSettingControl[] => {
+  const group = videoModelSpec(model)?.settings;
+  if (group && Object.hasOwn(SETTING_CONTROLS, group)) return SETTING_CONTROLS[group]!;
   if (isRunwayFilmingModel(model)) {
     const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(RUNWAY_ASPECT_RATIOS[model]) }];
     if (runwayResolutions.length > 1) controls.push({ key: 'runwayResolution', label: 'Resolution', type: 'select', options: opts(runwayResolutions, (value) => String(value).replace(/k$/, 'K')) });
@@ -248,11 +256,10 @@ export const filmingBlocker = (input: {
   if (burstFromReferences && !input.burstReferenceModels.includes(model) && !flags.filmsFromReferencesAlone) {
     return `its Burst Frame has no start frame and ${modelLabel} cannot film from references`;
   }
-  // Gemini Omni Flash films from text alone, or from a start frame when the shot has one (#22).
-  const needsFrame = !(flags.isTextOnlyVideoModel || model === 'ltx-audio-to-video' || model === GEMINI_OMNI_FLASH_MODEL || (flags.isRunway && flags.filmsFromReferencesAlone));
+  const needsFrame = !flags.startFrameOptional;
   const fromEndFrame = Boolean(input.endFrameOnly) && flags.filmsFromEndFrameAlone;
   if (needsFrame && !input.hasStartFrame && !burstFromReferences && !fromEndFrame) return 'no storyboard or start frame';
-  const needsMotionReference = model === 'kling-v2.6-motion-control' || (model === 'kling-o3-pro-fal' && settings.klingUseReferenceVideoForO3);
+  const needsMotionReference = flags.followsVideo === 'required' || (flags.followsVideo === 'when chosen' && settings.klingUseReferenceVideoForO3);
   if (needsMotionReference && !input.hasMotionReference && !input.canAutoResolveMotionReference) return `${modelLabel} needs a reference video`;
   return null;
 };
