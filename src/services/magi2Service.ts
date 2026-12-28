@@ -22,6 +22,8 @@
  * Generation requests are never sent twice: they are not idempotent and every send is billed.
  */
 
+import { httpError } from './providerTasks.ts';
+import { submitPaid } from './paidSubmit.ts';
 import type { RunwayPendingTask } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
@@ -225,15 +227,16 @@ const uploadAll = async (opts: Magi2Options, upload: (media: Magi2Media, name: s
 };
 
 /** Submit once; if the request itself fails in transit it is not resent (it may already be billed). */
-const submitOnce = async (f: typeof fetch, url: string, init: RequestInit, label: string) => {
-  let response: Response;
-  try {
-    response = await f(url, init);
-  } catch (error) {
-    throw new Error(`${label}: the request did not complete (${error instanceof Error ? error.message : String(error)}). It was not sent again, because it may already be running and billed; check the provider's dashboard before retrying.`);
-  }
-  if (!response.ok) throw new Error(`${label} (${response.status}): ${await readError(response)}`);
-  return response.json();
+const submitOnce = <T,>(f: typeof fetch, url: string, init: RequestInit, host: Magi2Host, duration: number, idOf: (answer: T) => string | undefined): Promise<T> => {
+  const label = `MAGI-2 (${hostName(host)})`;
+  return submitPaid({ provider: 'magi2', kind: 'video', model: MAGI2_MODEL_ID, label, duration }, async () => {
+    const response = await f(url, init);
+    if (!response.ok) throw httpError(`${label} (${response.status}): ${await readError(response)}`, response.status);
+    return await response.json() as T;
+  }, (answer) => {
+    const taskId = idOf(answer);
+    return taskId ? { taskId, statusUrl: magi2StatusUrl(host, taskId) } : null;
+  });
 };
 
 const defaultSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -249,6 +252,7 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   const pollMs = deps.pollMs ?? 4000;
   const timeoutMs = deps.timeoutMs ?? 30 * 60 * 1000;
   const host = resolveMagi2Host(opts.host);
+  const scope = providerJobs.scope();
   const mode = magi2Mode(opts);
   const duration = clampMagi2Duration(opts.duration);
   const status = (message: string) => deps.onStatus?.(message);
@@ -260,9 +264,9 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
     status('MAGI-2 (Sand AI): uploading references…');
     const uploaded = await uploadAll(opts, (media, name) => uploadSandAi(media, name, key, f));
     status(`MAGI-2 (Sand AI): submitting (${describeMagi2Cost(duration)})…`);
-    const created = (await submitOnce(f, SANDAI_TASKS, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(buildSandAiBody(prompt, opts, uploaded)) }, 'MAGI-2 (Sand AI)')) as { id?: string };
+    const created = await submitOnce<{ id?: string }>(f, SANDAI_TASKS, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(buildSandAiBody(prompt, opts, uploaded)) }, 'sandai', duration, (answer) => answer.id);
     if (!created.id) throw new Error('Sand AI returned no task id.');
-    const url = await waitForMagi2Job({ host, id: created.id, key, duration, f, sleep, pollMs, timeoutMs, status });
+    const url = await waitForMagi2Job({ host, id: created.id, key, duration, f, sleep, pollMs, timeoutMs, status, scope });
     return { url, host, taskId: created.id, duration, mode };
   }
 
@@ -272,10 +276,10 @@ export const runMagi2 = async (prompt: string, opts: Magi2Options = {}, deps: De
   const uploaded = await uploadAll(opts, (media, name) => uploadWaveSpeed(media, name, key, f));
   const request = buildWaveSpeedRequest(prompt, opts, uploaded);
   status(`MAGI-2 (WaveSpeed): submitting (${describeMagi2Cost(duration)})…`);
-  const created = (await submitOnce(f, `${WAVESPEED_BASE}/${request.path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request.body) }, 'MAGI-2 (WaveSpeed)')) as { data?: { id?: string } };
+  const created = await submitOnce<{ data?: { id?: string } }>(f, `${WAVESPEED_BASE}/${request.path}`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(request.body) }, 'wavespeed', duration, (answer) => answer.data?.id);
   const id = created.data?.id;
   if (!id) throw new Error('WaveSpeed returned no prediction id.');
-  const url = await waitForMagi2Job({ host: 'wavespeed', id, key, duration, f, sleep, pollMs, timeoutMs, status });
+  const url = await waitForMagi2Job({ host: 'wavespeed', id, key, duration, f, sleep, pollMs, timeoutMs, status, scope });
   return { url, host: 'wavespeed', taskId: id, duration, mode };
 };
 
@@ -313,11 +317,11 @@ const readMagi2Job = async (f: typeof fetch, statusUrl: string, key: string): Pr
  * is asked again, and a wait that ends without an answer throws TaskStillRunningError with the id,
  * so it stays to be collected later (review 4, #15).
  */
-const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; duration: number; f: typeof fetch; sleep: (ms: number) => Promise<void>; pollMs: number; timeoutMs: number; status: (message: string) => void }): Promise<string> => {
-  const { host, id, key, f, sleep, status } = job;
+const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; duration: number; f: typeof fetch; sleep: (ms: number) => Promise<void>; pollMs: number; timeoutMs: number; status: (message: string) => void; scope: number | undefined }): Promise<string> => {
+  const { host, id, key, f, sleep, status, scope } = job;
   const statusUrl = magi2StatusUrl(host, id);
   const label = `MAGI-2 (${hostName(host)})`;
-  providerJobs.emit({ type: 'started', task: { taskId: id, provider: 'magi2', model: MAGI2_MODEL_ID, statusUrl, kind: 'video', label: `MAGI-2 · ${hostName(host)}`, duration: job.duration, startedAt: new Date().toISOString() } });
+  providerJobs.emit({ scope, type: 'started', task: { taskId: id, provider: 'magi2', model: MAGI2_MODEL_ID, statusUrl, kind: 'video', label: `MAGI-2 · ${hostName(host)}`, duration: job.duration, startedAt: new Date().toISOString() } });
   let kept = false;
   try {
     const started = Date.now();
@@ -343,7 +347,7 @@ const waitForMagi2Job = async (job: { host: Magi2Host; id: string; key: string; 
     kept = error instanceof TaskStillRunningError;
     throw error;
   } finally {
-    providerJobs.emit({ type: 'ended', taskId: id, kept });
+    providerJobs.emit({ scope, type: 'ended', taskId: id, kept });
   }
 };
 

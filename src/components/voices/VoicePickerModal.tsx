@@ -192,7 +192,7 @@ const VoicePickerModal: React.FC<Props> = ({ title, value, clearLabel = 'Clear v
       }
       // No project path: a test line is played from memory, not written into the project on
       // every press (review 4, L4).
-      const item = await speakWithVoice(testLine, draft, { projectPath: null, label: `Voice test: ${draft.name || draft.id}` });
+      const item = await speakWithVoice(testLine, draft, { projectPath: null, isSample: true, label: `Voice test: ${draft.name || draft.id}` });
       releaseTest();
       lastTest.current = { key, url: item.url };
       setTestUrl(item.url);

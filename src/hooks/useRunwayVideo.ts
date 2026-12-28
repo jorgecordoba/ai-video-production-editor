@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import type { MediaItem, RunwayPendingTask, ShotPrompt } from '../types';
 import { type RunwayResolution } from '../services/runwayService';
+import { paidTaskEnder } from '../services/paidSubmit';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { RUNWAY_DRAFT_ID_PREFIX } from '../services/runwayVideoOptions';
 import { draftEnhanceStatus, enhancedDraftTaskIds, runwayTasksInFlight, trackRunwayTask, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
@@ -79,9 +80,10 @@ export const useRunwayVideo = ({
 }) => {
   const [collectingTaskIds, setCollectingTaskIds] = useState<string[]>([]);
   // Recorded as soon as Runway accepts a task, so one the app stops waiting for can be collected.
+  const ended = paidTaskEnder();
   const taskStore = {
     add: (task: RunwayPendingTask) => onPendingTasksChange?.((prev) => withPendingTask(prev, task)),
-    remove: (taskId: string) => onPendingTasksChange?.((prev) => withoutPendingTask(prev, taskId)),
+    remove: (taskId: string) => { onPendingTasksChange?.((prev) => withoutPendingTask(prev, taskId)); ended(taskId); },
   };
   const [pickedResolution, setResolution] = useState<RunwayResolution>('720p');
   const [draft, setDraft] = useState(false);

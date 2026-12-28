@@ -13,4 +13,9 @@ export const isProviderAddress = (url: unknown, hosts: readonly string[]): url i
   }
 };
 
-export const providerJobUrl = (url: unknown, hosts: readonly string[], fromId: string): string => (isProviderAddress(url, hosts) ? url : fromId);
+export const providerJobUrl = (url: unknown, hosts: readonly string[], fromId: string): string => {
+  if (isProviderAddress(url, hosts)) return url;
+  // The model and the id may also be of that project: they name a job, never another place of the provider.
+  if (/\.\.|[?#\\\s%]/.test(fromId)) throw new Error('This task does not name a job of its provider. Nothing was asked.');
+  return fromId;
+};

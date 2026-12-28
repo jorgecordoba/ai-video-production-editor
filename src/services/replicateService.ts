@@ -1,4 +1,6 @@
 
+import { httpError } from './providerTasks.ts';
+import { paidTaskEnder, submitPaid, wasInputRefused } from './paidSubmit.ts';
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec, type SchemaVideoOptions } from './videoModels';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { providerFetch } from './providerFetch.ts';
@@ -315,8 +317,6 @@ const waitForPrediction = async (prediction: any, token: string, model: string, 
 
 /** Create a prediction (retries rate limits). */
 const createPrediction = async (model: string, input: any, token: string): Promise<any> => {
-    assertNotRemoved(model.split(/[:@]/)[0]);
-    assertProviderOn('replicate'); // Settings → Models
     const modelParts = model.split('/');
     const owner = modelParts[0];
     const nameWithVersion = modelParts.slice(1).join('/');
@@ -350,7 +350,7 @@ const createPrediction = async (model: string, input: any, token: string): Promi
         // Only a refusal: after a server error the first request may have been accepted, and a second one would be paid too.
         const retryable = status === 429;
         if (!retryable || attempt >= maxRetries) {
-            throw new Error(`Replicate API Error (${status}): ${errorText}`);
+            throw httpError(`Replicate API Error (${status}): ${errorText}`, status);
         }
 
         const delay = Math.min(1000 * Math.pow(2, attempt), 8000);
@@ -359,37 +359,54 @@ const createPrediction = async (model: string, input: any, token: string): Promi
     }
 };
 
-const runReplicateInner = async (model: string, input: any): Promise<any> => {
+/** The file of an answer, where the app can show it. */
+const fileOf = (opts?: { forceDownload?: boolean }) => (output: any) => ensureDisplayableFileUrl(pickBestImageUrl(output), opts);
+
+/** `deliver` takes the result out of the answer. Until it has, the job stays to be collected: the result is paid. */
+const runReplicateInner = async <T>(model: string, input: any, deliver: (output: any) => T | Promise<T>): Promise<T> => {
     const token = getReplicateKeyOptional() || null;
     if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
     }
     const kind = replicateTaskKind(model);
-    const prediction = await createPrediction(model, input, token);
+    // Here, so that what is wrong before sending is not taken for a lost answer.
+    assertNotRemoved(model.split(/[:@]/)[0]);
+    assertProviderOn('replicate'); // Settings → Models
+    const scope = providerJobs.scope();
+    const ended = paidTaskEnder();
+    const isCollectable = kind === 'video' || kind === 'image';
+    const label = `Replicate · ${describeReplicateModel(model)}`;
+    const about = { provider: 'replicate' as const, model, kind, label, duration: kind === 'video' ? Number(input?.duration) || undefined : 0 };
+    const statusUrlOf = (prediction: any) => providerJobUrl(prediction?.urls?.get, REPLICATE_HOSTS, `https://api.replicate.com/v1/predictions/${prediction.id}`);
+    const prediction = await submitPaid(about, () => createPrediction(model, input, token), (made: any) => (made?.id ? { taskId: String(made.id), statusUrl: statusUrlOf(made), isCollectable } : null));
     const id = prediction?.id ? String(prediction.id) : null;
-    // A video prediction is listed as soon as Replicate creates it, so one the app stops waiting
-    // for can be collected later from the Video tasks list (review 4, #15). Replicate removes API
-    // results after an hour.
-    if (kind !== 'video' || !id) return waitForPrediction(prediction, token, model, kind);
-    const duration = Number(input?.duration);
-    providerJobs.emit({ type: 'started', task: {
-        taskId: id,
-        provider: 'replicate',
-        model,
-        statusUrl: providerJobUrl(prediction?.urls?.get, REPLICATE_HOSTS, `https://api.replicate.com/v1/predictions/${id}`),
-        kind: 'video',
-        label: `Replicate · ${describeReplicateModel(model)}`,
-        duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
-        startedAt: new Date().toISOString(),
-    } });
+    // Listed as soon as Replicate creates it, so one the app stops waiting for can be collected later: a video from the
+    // Video tasks list (review 4, #15), an image from the one of Images (#118). Replicate removes API results after an hour.
+    if (id && isCollectable) {
+        providerJobs.emit({ scope, type: 'started', task: {
+            ...about,
+            kind,
+            duration: about.duration as number,
+            taskId: id,
+            statusUrl: statusUrlOf(prediction),
+            startedAt: new Date().toISOString(),
+        } });
+    }
     let kept = false;
     try {
-        return await waitForPrediction(prediction, token, model, kind);
+        const output = await waitForPrediction(prediction, token, model, kind);
+        try {
+            return await deliver(output);
+        } catch (error) {
+            if (!id || !isCollectable) throw error;
+            throw new TaskStillRunningError(`${label} is made and paid for, but its result could not be fetched (${error instanceof Error ? error.message : String(error)}). It stays in the task list: collect it there within an hour, and do not generate it again.`, id, 'replicate');
+        }
     } catch (error) {
         kept = error instanceof TaskStillRunningError;
         throw error;
     } finally {
-        providerJobs.emit({ type: 'ended', taskId: id, kept });
+        if (id && isCollectable) providerJobs.emit({ scope, type: 'ended', taskId: id, kept });
+        else if (id && !kept) ended(id);
     }
 };
 
@@ -400,22 +417,39 @@ const describeReplicateModel = (model: string) => {
 
 const replicateTaskKind = (model: string): TaskKind => {
     const normalized = model.toLowerCase();
+    if (model === MODELS.GEMINI_3_PRO_TEXT) return 'other';
+    if (model === MODELS.WAN_2_7_IMAGE_PRO) return 'image'; // its maker is called "wan-video"
     if (normalized.includes('video') || normalized.includes('veo') || normalized.includes('kling') || normalized.includes('wan') || normalized.includes('seedance') || normalized.includes('ltx') || normalized.includes('omni-human') || normalized.includes('rife')) return 'video';
     if (normalized.includes('whisper') || normalized.includes('audio') || normalized.includes('music')) return 'audio';
     return 'image';
 };
 
-const runReplicate = async (model: string, input: any): Promise<any> => {
+const runReplicate = async <T = any>(model: string, input: any, deliver: (output: any) => T | Promise<T> = (output) => output): Promise<T> => {
     const kind = replicateTaskKind(model);
     const task = startTask({ label: describeReplicateModel(model), kind, provider: 'replicate', estimatedMs: kind === 'video' ? 120_000 : 30_000, message: 'Running…' });
     try {
-        const output = await runReplicateInner(model, input);
+        const result = await runReplicateInner(model, input, deliver);
         task.complete();
-        return output;
+        return result;
     } catch (error) {
         task.fail(error);
         throw error;
     }
+};
+
+/**
+ * For models whose field names changed: the next form of the request is sent only when Replicate refused the one before
+ * for what is in it. After any other error the first may be paid (#118).
+ */
+const runFirstAccepted = async <T>(model: string, inputs: any[], deliver: (output: any) => T | Promise<T>): Promise<T> => {
+    for (const [index, input] of inputs.entries()) {
+        try {
+            return await runReplicate(model, input, deliver);
+        } catch (error) {
+            if (index === inputs.length - 1 || !wasInputRefused(error)) throw error;
+        }
+    }
+    throw new Error('There is nothing to send.');
 };
 
 const coerceTextOutput = (output: any): string => {
@@ -475,40 +509,28 @@ export const generateImageWithRunwayGen4Turbo = async (
         { prompt },
     ];
 
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.RUNWAY_GEN4_TURBO, payload);
-            const rawUrl = pickBestImageUrl(output);
-            const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
-            const item: MediaItem = {
-                id: `gen4-turbo-${Date.now()}`,
-                name: `gen4_turbo_${prompt.slice(0, 15)}.png`,
-                type: 'image',
-                url: imageUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.RUNWAY_GEN4_TURBO,
-                kind: 'image',
-                units: 1,
-                unitLabel: 'image',
-                note: 'Runway Gen-4 Turbo',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('Runway Gen-4 Turbo failed.');
+    const imageUrl = await runFirstAccepted(MODELS.RUNWAY_GEN4_TURBO, payloads, fileOf({ forceDownload: true }));
+    const item: MediaItem = {
+        id: `gen4-turbo-${Date.now()}`,
+        name: `gen4_turbo_${prompt.slice(0, 15)}.png`,
+        type: 'image',
+        url: imageUrl,
+        source: 'generated',
+    };
+    recordUsage({
+        provider: 'replicate',
+        model: MODELS.RUNWAY_GEN4_TURBO,
+        kind: 'image',
+        units: 1,
+        unitLabel: 'image',
+        note: 'Runway Gen-4 Turbo',
+    });
+    return item;
 };
 
 /** Twice the frames per second of the clip. */
 export const interpolateVideoWithRife = async (video: { base64: string; mimeType: string }): Promise<MediaItem> => {
-    const output = await runReplicate(MODELS.RIFE, { video: `data:${video.mimeType};base64,${video.base64}`, interpolation_factor: 2 });
-    const url = await ensureDisplayableFileUrl(pickBestImageUrl(output), { forceDownload: true });
+    const url = await runReplicate(MODELS.RIFE, { video: `data:${video.mimeType};base64,${video.base64}`, interpolation_factor: 2 }, fileOf({ forceDownload: true }));
     recordUsage({
         provider: 'replicate',
         model: normalizeReplicateModelForUsage(MODELS.RIFE),
@@ -540,10 +562,7 @@ export const generateImageWithFlux = async (
     if (typeof opts?.loraScale === 'number') {
         payload.lora_scale = opts.loraScale;
     }
-    const output = await runReplicate(MODELS.FLUX_PRO, payload);
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl);
+    const imageUrl = await runReplicate(MODELS.FLUX_PRO, payload, fileOf());
 
     const item: MediaItem = {
         id: `flux-${Date.now()}`,
@@ -589,29 +608,21 @@ export const generateImageWithFluxKlein = async (
     }
     const initialPayload = dataUri ? { ...basePayload, image: dataUri } : basePayload;
 
-    let output: any;
-    try {
-        output = await runReplicate(MODELS.FLUX_2_KLEIN_9B_BASE, initialPayload);
-    } catch {
-        const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-        const fallbackPayload: Record<string, any> = {
-            prompt,
-            width,
-            height,
-            output_format: "jpg",
-        };
-        if (opts?.loraUrl) {
-            fallbackPayload.lora = opts.loraUrl;
-        }
-        if (typeof opts?.loraScale === 'number') {
-            fallbackPayload.lora_scale = opts.loraScale;
-        }
-        if (dataUri) fallbackPayload.image = dataUri;
-        output = await runReplicate(MODELS.FLUX_2_KLEIN_9B_BASE, fallbackPayload);
+    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
+    const fallbackPayload: Record<string, any> = {
+        prompt,
+        width,
+        height,
+        output_format: "jpg",
+    };
+    if (opts?.loraUrl) {
+        fallbackPayload.lora = opts.loraUrl;
     }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl);
+    if (typeof opts?.loraScale === 'number') {
+        fallbackPayload.lora_scale = opts.loraScale;
+    }
+    if (dataUri) fallbackPayload.image = dataUri;
+    const imageUrl = await runFirstAccepted(MODELS.FLUX_2_KLEIN_9B_BASE, [initialPayload, fallbackPayload], fileOf());
 
     const item: MediaItem = {
         id: `flux-klein-${Date.now()}`,
@@ -658,29 +669,21 @@ export const generateImageWithFlux2Turbo = async (
     }
     const initialPayload = dataUri ? { ...basePayload, image: dataUri } : basePayload;
 
-    let output: any;
-    try {
-        output = await runReplicate(MODELS.FLUX_2_TURBO, initialPayload);
-    } catch {
-        const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-        const fallbackPayload: Record<string, any> = {
-            prompt,
-            width,
-            height,
-            output_format: "jpg",
-        };
-        if (opts?.loraUrl) {
-            fallbackPayload.lora = opts.loraUrl;
-        }
-        if (typeof opts?.loraScale === 'number') {
-            fallbackPayload.lora_scale = opts.loraScale;
-        }
-        if (dataUri) fallbackPayload.image = dataUri;
-        output = await runReplicate(MODELS.FLUX_2_TURBO, fallbackPayload);
+    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
+    const fallbackPayload: Record<string, any> = {
+        prompt,
+        width,
+        height,
+        output_format: "jpg",
+    };
+    if (opts?.loraUrl) {
+        fallbackPayload.lora = opts.loraUrl;
     }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl);
+    if (typeof opts?.loraScale === 'number') {
+        fallbackPayload.lora_scale = opts.loraScale;
+    }
+    if (dataUri) fallbackPayload.image = dataUri;
+    const imageUrl = await runFirstAccepted(MODELS.FLUX_2_TURBO, [initialPayload, fallbackPayload], fileOf());
 
     const item: MediaItem = {
         id: `flux-2-turbo-${Date.now()}`,
@@ -722,15 +725,7 @@ export const generateImageWithZTurbo = async (
     }
     const modelId = loraValues ? MODELS.Z_IMAGE_TURBO_LORA : MODELS.Z_IMAGE_TURBO;
 
-    let output: any;
-    try {
-        output = await runReplicate(modelId, { ...basePayload, width, height });
-    } catch {
-        output = await runReplicate(modelId, basePayload);
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const imageUrl = await runFirstAccepted(modelId, [{ ...basePayload, width, height }, basePayload], fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `z-turbo-${Date.now()}`,
@@ -769,23 +764,16 @@ export const generateImageWithZImage = async (
         basePayload.lora_scales = loraValues.loraScales;
     }
 
-    let output: any;
+    let imageUrl: string;
     try {
-        output = await runReplicate(modelId, { ...basePayload, width, height });
-    } catch {
-        try {
-            output = await runReplicate(modelId, basePayload);
-        } catch (error) {
-            const msg = error instanceof Error ? error.message : String(error);
-            if (msg.includes('404')) {
-                throw new Error('Z-Image API endpoint not found. Open the Replicate model page and copy the Version ID, then provide it so we can set `prunaai/z-image:<version>`.');
-            }
-            throw error;
+        imageUrl = await runFirstAccepted(modelId, [{ ...basePayload, width, height }, basePayload], fileOf({ forceDownload: true }));
+    } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        if (msg.includes('404')) {
+            throw new Error('Z-Image API endpoint not found. Open the Replicate model page and copy the Version ID, then provide it so we can set `prunaai/z-image:<version>`.');
         }
+        throw error;
     }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
 
     const item: MediaItem = {
         id: `z-image-${Date.now()}`,
@@ -832,15 +820,7 @@ export const generateImageWithZTurboImg2Img = async (
         basePayload.lora_scales = loraValues.loraScales;
     }
 
-    let output: any;
-    try {
-        output = await runReplicate(MODELS.Z_IMAGE_TURBO_IMG2IMG, { ...basePayload, width, height });
-    } catch {
-        output = await runReplicate(MODELS.Z_IMAGE_TURBO_IMG2IMG, basePayload);
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const imageUrl = await runFirstAccepted(MODELS.Z_IMAGE_TURBO_IMG2IMG, [{ ...basePayload, width, height }, basePayload], fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `z-turbo-img2img-${Date.now()}`,
@@ -869,54 +849,14 @@ export const generateImageWithGptImage15 = async (
     const imageInput = referenceImages && referenceImages.length > 0
         ? referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`)
         : null;
-    let output: any;
-    try {
-        const payload: Record<string, any> = {
-            prompt,
-            width,
-            height,
-        };
-        if (imageInput) {
-            payload.image_input = imageInput;
-        }
-        output = await runReplicate(MODELS.GPT_IMAGE_1_5, payload);
-    } catch {
-        try {
-            const payload: Record<string, any> = {
-                prompt,
-                width,
-                height,
-            };
-            if (imageInput) {
-                payload.image = imageInput[0];
-            }
-            output = await runReplicate(MODELS.GPT_IMAGE_1_5, payload);
-        } catch {
-            const size = `${width}x${height}`;
-            try {
-                const payload: Record<string, any> = {
-                    prompt,
-                    size,
-                };
-                if (imageInput) {
-                    payload.image_input = imageInput;
-                }
-                output = await runReplicate(MODELS.GPT_IMAGE_1_5, payload);
-            } catch {
-                const payload: Record<string, any> = {
-                    prompt,
-                    size,
-                };
-                if (imageInput) {
-                    payload.image = imageInput[0];
-                }
-                output = await runReplicate(MODELS.GPT_IMAGE_1_5, payload);
-            }
-        }
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const size = `${width}x${height}`;
+    const [all, first] = imageInput ? [{ image_input: imageInput }, { image: imageInput[0] }] : [{}, {}];
+    const imageUrl = await runFirstAccepted(MODELS.GPT_IMAGE_1_5, [
+        { prompt, width, height, ...all },
+        ...(imageInput ? [{ prompt, width, height, ...first }] : []),
+        { prompt, size, ...all },
+        ...(imageInput ? [{ prompt, size, ...first }] : []),
+    ], fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `gpt-image-1.5-${Date.now()}`,
@@ -944,9 +884,7 @@ export const generateImageWithNanoBananaPro = async (
     referenceImages?: { base64: string; mimeType: string }[]
 ): Promise<MediaItem> => {
     const input = buildNanoBananaProReplicateInput(prompt, normalizeAspectRatio(aspectRatio), imageSize, referenceImages);
-    const output = await runReplicate(MODELS.NANO_BANANA_PRO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.NANO_BANANA_PRO, input, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `nano-banana-${Date.now()}`,
@@ -995,9 +933,7 @@ export const generateImageWithQwenImage = async (
         inputPayload.image = dataUri;
     }
 
-    const output = await runReplicate(MODELS.QWEN_IMAGE_2512, inputPayload);
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.QWEN_IMAGE_2512, inputPayload, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `qwen-2512-${Date.now()}`,
@@ -1024,16 +960,13 @@ export const generateImageWithSeedream = async (
 ): Promise<MediaItem> => {
     const normalizedSize = size === '4K' ? '4K' : '2K';
     const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const output = await runReplicate(MODELS.SEEDREAM_45, {
+    const imageUrl = await runReplicate(MODELS.SEEDREAM_45, {
         prompt,
         size: normalizedSize,
         aspect_ratio: normalizedRatio,
         max_images: 1,
         sequential_image_generation: "disabled"
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl);
+    }, fileOf());
 
     const item: MediaItem = {
         id: `seedream-${Date.now()}`,
@@ -1062,17 +995,14 @@ export const generateImageWithSeedreamReferences = async (
     const normalizedSize = size === '4K' ? '4K' : '2K';
     const normalizedRatio = normalizeAspectRatio(aspectRatio);
     const imageInput = referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`);
-    const output = await runReplicate(MODELS.SEEDREAM_45, {
+    const imageUrl = await runReplicate(MODELS.SEEDREAM_45, {
         prompt,
         size: normalizedSize,
         aspect_ratio: normalizedRatio,
         max_images: 1,
         sequential_image_generation: "disabled",
         image_input: imageInput
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl);
+    }, fileOf());
 
     const item: MediaItem = {
         id: `seedream-ref-${Date.now()}`,
@@ -1129,9 +1059,7 @@ export const generateImageWithWan27ImagePro = async (
         input.seed = Math.round(opts.seed);
     }
 
-    const output = await runReplicate(MODELS.WAN_2_7_IMAGE_PRO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.WAN_2_7_IMAGE_PRO, input, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `wan27-image-pro-${Date.now()}`,
@@ -1156,16 +1084,14 @@ export const inpaintWithNanoBanana = async (
     maskedImageDataUrl: string,
     resolution: '1K' | '2K' | '4K' = '2K'
 ): Promise<MediaItem> => {
-    const output = await runReplicate(MODELS.NANO_BANANA_PRO, {
+    const imageUrl = await runReplicate(MODELS.NANO_BANANA_PRO, {
         prompt,
         image_input: [maskedImageDataUrl],
         aspect_ratio: 'match_input_image',
         resolution,
         output_format: 'png',
         safety_filter_level: 'block_only_high'
-    });
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output));
+    }, fileOf());
     const item: MediaItem = {
         id: `nano-banana-${Date.now()}`,
         name: `nano_banana_${prompt.slice(0, 15)}.png`,
@@ -1190,16 +1116,14 @@ export const inpaintWithFlux2Pro = async (
     maskedImageDataUrl: string,
     resolution: 'match_input_image' | '0.5 MP' | '1 MP' | '2 MP' | '4 MP' = 'match_input_image'
 ): Promise<MediaItem> => {
-    const output = await runReplicate(MODELS.FLUX_2_PRO, {
+    const imageUrl = await runReplicate(MODELS.FLUX_2_PRO, {
         prompt,
         input_images: [maskedImageDataUrl],
         aspect_ratio: 'match_input_image',
         resolution,
         output_format: 'png',
         safety_tolerance: 2
-    });
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output));
+    }, fileOf());
     const item: MediaItem = {
         id: `flux2-pro-${Date.now()}`,
         name: `flux2_inpaint_${prompt.slice(0, 15)}.png`,
@@ -1222,13 +1146,11 @@ export const inpaintWithZTurboInpaint = async (
     prompt: string,
     maskedImageDataUrl: string
 ): Promise<MediaItem> => {
-    const output = await runReplicate(MODELS.Z_IMAGE_TURBO_INPAINT, {
+    const imageUrl = await runReplicate(MODELS.Z_IMAGE_TURBO_INPAINT, {
         prompt,
         image: maskedImageDataUrl,
         output_format: 'png',
-    });
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
         id: `z-turbo-inpaint-${Date.now()}`,
         name: `z_turbo_inpaint_${prompt.slice(0, 15)}.png`,
@@ -1252,7 +1174,7 @@ export const upscaleImage = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.REAL_ESRGAN, { image: dataUri, ...upscaleInput(MODELS.REAL_ESRGAN, opts) });
+    const output = await runReplicate(MODELS.REAL_ESRGAN, { image: dataUri, ...upscaleInput(MODELS.REAL_ESRGAN, opts) }, fileOf());
     if (!output) throw new Error('Real-ESRGAN upscale failed.');
 
     const item: MediaItem = {
@@ -1278,10 +1200,7 @@ export const upscaleImageWithCrystal = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.CRYSTAL_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CRYSTAL_UPSCALER, opts) });
-    if (!output) throw new Error('Crystal upscale failed.');
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.CRYSTAL_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CRYSTAL_UPSCALER, opts) }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
         id: `crystal-upscale-${Date.now()}`,
         name: `crystal_upscaled.png`,
@@ -1306,10 +1225,7 @@ export const upscaleImageWithClarity = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.CLARITY_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CLARITY_UPSCALER, opts) });
-    if (!output) throw new Error('Clarity upscale failed.');
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.CLARITY_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.CLARITY_UPSCALER, opts) }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
         id: `clarity-upscale-${Date.now()}`,
         name: `clarity_upscaled.png`,
@@ -1333,10 +1249,7 @@ export const upscaleImageWithTopaz = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.TOPAZ_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.TOPAZ_UPSCALER, opts) });
-    if (!output) throw new Error('Topaz upscale failed.');
-
-    const imageUrl = await ensureDisplayableImageUrl(pickBestImageUrl(output), { forceDownload: true });
+    const imageUrl = await runReplicate(MODELS.TOPAZ_UPSCALER, { image: dataUri, ...upscaleInput(MODELS.TOPAZ_UPSCALER, opts) }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
         id: `topaz-upscale-${Date.now()}`,
         name: `topaz_upscaled.png`,
@@ -1364,10 +1277,7 @@ export const upscaleVideoWithCrystal = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${video.mimeType};base64,${video.base64}`;
-    const output = await runReplicate(MODELS.CRYSTAL_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.CRYSTAL_VIDEO_UPSCALER, opts) });
-    if (!output) throw new Error('Crystal video upscale failed.');
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.CRYSTAL_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.CRYSTAL_VIDEO_UPSCALER, opts) }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1401,11 +1311,7 @@ export const upscaleVideoWithTopaz = async (
     opts?: UpscaleOptions
 ): Promise<MediaItem> => {
     const dataUri = `data:${video.mimeType};base64,${video.base64}`;
-    const output = await runReplicate(MODELS.TOPAZ_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.TOPAZ_VIDEO_UPSCALER, opts) });
-    if (!output) throw new Error('Topaz video upscale failed.');
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.TOPAZ_VIDEO_UPSCALER, { video: dataUri, ...upscaleInput(MODELS.TOPAZ_VIDEO_UPSCALER, opts) }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1450,10 +1356,7 @@ export const editImageWithFlux = async (prompt: string, image: { base64: string,
         inputPayload.mask = maskUri;
     }
 
-    const output = await runReplicate(MODELS.FLUX_FILL, inputPayload);
-
-    let imageUrl = output;
-    if (Array.isArray(output)) imageUrl = output[0];
+    const imageUrl = await runReplicate(MODELS.FLUX_FILL, inputPayload, fileOf());
 
     const item: MediaItem = {
         id: `flux-edit-${Date.now()}`,
@@ -1491,17 +1394,14 @@ export const editImageWithQwen = async (
             : `data:${img.mimeType};base64,${img.base64}`
     );
 
-    const output = await runReplicate(MODELS.QWEN_IMAGE_EDIT, {
+    const imageUrl = await runReplicate(MODELS.QWEN_IMAGE_EDIT, {
         prompt,
         image: dataUris,
         aspect_ratio: opts?.aspectRatio || 'match_input_image',
         go_fast: opts?.goFast ?? true,
         output_format: opts?.outputFormat || 'webp',
         output_quality: opts?.outputQuality ?? 95,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `qwen-edit-${Date.now()}`,
@@ -1544,7 +1444,7 @@ export const editImageWithFireRed = async (
             : `data:${img.mimeType};base64,${img.base64}`
     );
 
-    const output = await runReplicate(MODELS.FIRERED_IMAGE_EDIT, {
+    const imageUrl = await runReplicate(MODELS.FIRERED_IMAGE_EDIT, {
         prompt,
         image: dataUris,
         aspect_ratio: opts?.aspectRatio || 'match_input_image',
@@ -1554,10 +1454,7 @@ export const editImageWithFireRed = async (
         true_cfg_scale: opts?.trueCfgScale ?? 4,
         num_inference_steps: opts?.numInferenceSteps ?? 40,
         seed: opts?.seed,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableImageUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `firered-edit-${Date.now()}`,
@@ -1610,20 +1507,12 @@ export const editImageWithQwenMultiAngle = async (
         input.num_outputs = opts.numOutputs;
     }
 
-    const output = await runReplicate(MODELS.QWEN_EDIT_MULTIANGLE, input);
-    let urls = normalizeImageUrls(output);
-    if (urls.length === 0) {
-        const fallback = pickBestImageUrl(output);
-        if (fallback) urls = [fallback];
-    }
-    if (urls.length === 0) {
-        throw new Error('Qwen multi-angle returned no images.');
-    }
-
-    const uniqueUrls = Array.from(new Set(urls));
-    const displayUrls = await Promise.all(
-        uniqueUrls.map((url) => ensureDisplayableImageUrl(url, { forceDownload: true }))
-    );
+    const displayUrls = await runReplicate(MODELS.QWEN_EDIT_MULTIANGLE, input, (output) => {
+        const urls = normalizeImageUrls(output);
+        const all = urls.length ? urls : [pickBestImageUrl(output)].filter(Boolean);
+        if (!all.length) throw new Error('Qwen multi-angle returned no images.');
+        return Promise.all(Array.from(new Set(all)).map((url) => ensureDisplayableImageUrl(url, { forceDownload: true })));
+    });
 
     recordUsage({
         provider: 'replicate',
@@ -1662,22 +1551,8 @@ export const generateVideoWithVeoReplicate = async (
         basePayload.image = imageUri;
     }
 
-    let output: any;
     onProgress?.('Starting Veo on Replicate...');
-    try {
-        output = await runReplicate(modelId, basePayload);
-    } catch (error) {
-        // A prediction the app stopped waiting for may still finish and is paid: never send a second one.
-        if (error instanceof TaskStillRunningError) throw error;
-        const fallbackPayload: Record<string, any> = { prompt };
-        if (imageUri) {
-            fallbackPayload.image = imageUri;
-        }
-        output = await runReplicate(modelId, fallbackPayload);
-    }
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runFirstAccepted(modelId, [basePayload, { prompt, ...(imageUri ? { image: imageUri } : {}) }], fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1711,17 +1586,14 @@ export const generateVideoWithWanI2V = async (
     opts?: { resolution?: '480p' | '720p'; numFrames?: number; fps?: number; interpolate?: boolean }
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.WAN_2_2_I2V_FAST, {
+    const videoUrl = await runReplicate(MODELS.WAN_2_2_I2V_FAST, {
         prompt,
         image: dataUri,
         resolution: opts?.resolution || '720p',
         num_frames: opts?.numFrames || 81,
         frames_per_second: opts?.fps || 16,
         interpolate_output: opts?.interpolate || false,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1759,9 +1631,7 @@ export const generateVideoWithSeedance = async (
         input.image = imageUri;
     }
 
-    const output = await runReplicate(MODELS.SEEDANCE_1_5_PRO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.SEEDANCE_1_5_PRO, input, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1802,17 +1672,14 @@ export const generateVideoWithKling26 = async (
     const startImageUri = opts?.startImage
         ? `data:${opts.startImage.mimeType};base64,${opts.startImage.base64}`
         : undefined;
-    const output = await runReplicate(MODELS.KLING_V2_6, {
+    const videoUrl = await runReplicate(MODELS.KLING_V2_6, {
         prompt,
         negative_prompt: opts?.negativePrompt || '',
         start_image: startImageUri,
         aspect_ratio: opts?.aspectRatio || '16:9',
         duration: opts?.duration || 5,
         generate_audio: opts?.generateAudio ?? true,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1845,13 +1712,10 @@ export const generateVideoWithKling = async (
     image: { base64: string; mimeType: string }
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.KLING_V2_5_TURBO_PRO, {
+    const videoUrl = await runReplicate(MODELS.KLING_V2_5_TURBO_PRO, {
         prompt,
         image: dataUri,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1887,17 +1751,14 @@ export const generateVideoWithKlingMotionControl = async (
 ): Promise<MediaItem> => {
     const imageUri = `data:${image.mimeType};base64,${image.base64}`;
     const videoUri = `data:${video.mimeType};base64,${video.base64}`;
-    const output = await runReplicate(MODELS.KLING_V2_6_MOTION_CONTROL, {
+    const videoUrl = await runReplicate(MODELS.KLING_V2_6_MOTION_CONTROL, {
         prompt,
         image: imageUri,
         video: videoUri,
         mode: opts?.mode || 'std',
         keep_original_sound: opts?.keepOriginalSound ?? true,
         character_orientation: opts?.characterOrientation || 'image',
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -1930,15 +1791,12 @@ export const generateOpenPose = async (
     opts?: { includeFace?: boolean; includeHands?: boolean; useOpenpose?: boolean }
 ): Promise<MediaItem> => {
     const dataUri = `data:${image.mimeType};base64,${image.base64}`;
-    const output = await runReplicate(MODELS.OPENPOSE, {
+    const imageUrl = await runReplicate(MODELS.OPENPOSE, {
         image: dataUri,
         use_openpose: opts?.useOpenpose ?? true,
         include_face: opts?.includeFace ?? true,
         include_hands: opts?.includeHands ?? true,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const imageUrl = await ensureDisplayableFileUrl(rawUrl);
+    }, fileOf());
 
     const item: MediaItem = {
         id: `openpose-${Date.now()}`,
@@ -1971,7 +1829,7 @@ export const generateVideoWithReplicateSchema = async (
     const imageUrl = uri(image);
     const model = schemaVideoPath(spec, spec.request.paths, Boolean(imageUrl));
     const { input, duration: asked } = buildSchemaVideoInput(spec, prompt, { ...options, imageUrl, endImageUrl: uri(endImage) });
-    const url = await ensureDisplayableFileUrl(pickBestImageUrl(await runReplicate(model, input)), { forceDownload: true });
+    const url = await runReplicate(model, input, fileOf({ forceDownload: true }));
     const duration = await getVideoDuration(url).catch(() => asked);
     recordUsage({ provider: 'replicate', model, kind: 'video', units: duration || asked, unitLabel: 'second', note: spec.label });
     return { id: `${spec.id}-${Date.now()}`, name: `${spec.id.replace(/[^a-z0-9]+/gi, '_')}_${prompt.slice(0, 15) || 'clip'}.mp4`, type: 'video', url, source: 'generated', generatedBy: spec.label, prompt, duration };
@@ -1987,16 +1845,13 @@ export const generateVideoWithLtx = async (
     }
 ): Promise<MediaItem> => {
     const dataUri = opts?.image ? `data:${opts.image.mimeType};base64,${opts.image.base64}` : undefined;
-    const output = await runReplicate(MODELS.LTX_2_FAST, {
+    const videoUrl = await runReplicate(MODELS.LTX_2_FAST, {
         prompt,
         image: dataUri,
         duration: opts?.duration || 6,
         resolution: opts?.resolution || '1080p',
         generate_audio: opts?.generateAudio ?? true,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -2039,7 +1894,7 @@ export const generateVideoWithLtx23Fast = async (
 ): Promise<MediaItem> => {
     const imageUri = opts?.image ? `data:${opts.image.mimeType};base64,${opts.image.base64}` : undefined;
     const lastFrameUri = opts?.lastFrameImage ? `data:${opts.lastFrameImage.mimeType};base64,${opts.lastFrameImage.base64}` : undefined;
-    const output = await runReplicate(MODELS.LTX_2_3_FAST, {
+    const videoUrl = await runReplicate(MODELS.LTX_2_3_FAST, {
         prompt,
         image: imageUri,
         last_frame_image: lastFrameUri,
@@ -2049,10 +1904,7 @@ export const generateVideoWithLtx23Fast = async (
         fps: opts?.fps || 24,
         loop: opts?.loop ?? false,
         seed: opts?.seed,
-    });
-
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    }, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -2122,9 +1974,7 @@ export const generateVideoWithLtx23Pro = async (
         seed: opts?.seed,
     };
 
-    const output = await runReplicate(MODELS.LTX_2_3_PRO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.LTX_2_3_PRO, input, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -2172,9 +2022,7 @@ export const generateVideoWithLtxAudioToVideo = async (
         resolution: opts?.resolution || '1080p',
         seed: opts?.seed,
     };
-    const output = await runReplicate(MODELS.LTX_AUDIO_TO_VIDEO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.LTX_AUDIO_TO_VIDEO, input, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -2231,9 +2079,7 @@ export const generateVideoWithPVideo = async (
         prompt_upsampling: opts?.promptUpsampling ?? true,
         seed: opts?.seed,
     };
-    const output = await runReplicate(MODELS.P_VIDEO, input);
-    const rawUrl = pickBestImageUrl(output);
-    const videoUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
+    const videoUrl = await runReplicate(MODELS.P_VIDEO, input, fileOf({ forceDownload: true }));
 
     let duration: number | undefined;
     try {
@@ -2287,7 +2133,6 @@ const requestReplicateTraining = async (
     method: 'GET' | 'POST',
     body?: Record<string, any>
 ) => {
-    if (method === 'POST') assertProviderOn('replicate'); // Settings → Models
     const token = getReplicateKeyOptional();
     if (!token) {
         throw new Error("Replicate API Token is missing. Please add it in settings.");
@@ -2302,7 +2147,7 @@ const requestReplicateTraining = async (
     });
     if (!response.ok) {
         const errorText = await response.text().catch(() => '');
-        throw new Error(`Replicate training request failed (${response.status}): ${errorText || response.statusText}`);
+        throw httpError(`Replicate training request failed (${response.status}): ${errorText || response.statusText}`, response.status);
     }
     return response.json();
 };
@@ -2321,14 +2166,16 @@ export const startFastFluxLoraTraining = async (opts: {
     if (!triggerWord) throw new Error('Trigger word is required.');
 
     const url = `https://api.replicate.com/v1/models/${FAST_FLUX_TRAINER_MODEL}/versions/${FAST_FLUX_TRAINER_VERSION}/trainings`;
-    const payload = await requestReplicateTraining(url, 'POST', {
+    if (!getReplicateKeyOptional()) throw new Error("Replicate API Token is missing. Please add it in settings.");
+    assertProviderOn('replicate'); // Settings → Models
+    const payload = await submitPaid({ provider: 'replicate', kind: 'other', model: FAST_FLUX_TRAINER_MODEL, label: `Replicate · LoRA training of ${destination}` }, () => requestReplicateTraining(url, 'POST', {
         destination,
         input: {
             input_images: inputImagesUrl,
             trigger_word: triggerWord,
             lora_type: opts.loraType || 'subject',
         },
-    });
+    }));
     return mapReplicateTraining(payload);
 };
 
@@ -2345,9 +2192,10 @@ export const getReplicateTraining = async (trainingId: string): Promise<Replicat
  * removes API results after an hour. Throws TaskStillRunningError (kept) while it runs or cannot
  * be asked; a plain error when it failed, its result was removed, or it is gone (404/410).
  */
-export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+/** The output of a prediction the app stopped waiting for. */
+const collectReplicateOutput = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<unknown> => {
     const id = pending.taskId;
-    const label = pending.label || 'Replicate video';
+    const label = pending.label || 'Replicate';
     const token = getReplicateKeyOptional() || null;
     onStatus?.(`Asking Replicate for prediction ${id}…`);
     let state: any;
@@ -2362,7 +2210,12 @@ export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onSta
     if (state?.status === 'failed' || state?.status === 'canceled') throw new Error(`Replicate prediction ${id} ended without a result (${state?.error || state.status}).`);
     if (state?.status !== 'succeeded') throw waitRanOut('replicate', label, id, state?.status);
     if (state?.data_removed || state?.output == null) throw new Error(`Replicate removed the result of prediction ${id}; it keeps API results for an hour.`);
-    const videoUrl = pickBestImageUrl(state.output);
+    return state.output;
+};
+
+export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+    const id = pending.taskId;
+    const videoUrl = pickBestImageUrl(await collectReplicateOutput(pending, onStatus));
     if (!videoUrl) throw new Error(`Replicate prediction ${id} finished but returned no video.`);
     let duration = pending.duration || 5;
     try { duration = await getVideoDuration(videoUrl); } catch { /* keep requested */ }
@@ -2375,4 +2228,20 @@ export const collectReplicateVideoJob = async (pending: RunwayPendingTask, onSta
         source: 'generated',
         duration,
     };
+};
+
+/** The same for images (#118): all that the prediction made. */
+export const collectReplicateImageJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem[]> => {
+    const id = pending.taskId;
+    const addresses = [...new Set(collectOutputUrls(await collectReplicateOutput(pending, onStatus)))];
+    if (!addresses.length) throw new Error(`Replicate prediction ${id} finished but returned no image.`);
+    const urls = await Promise.all(addresses.map((url) => ensureDisplayableImageUrl(url)));
+    recordUsage({ provider: 'replicate', model: normalizeReplicateModelForUsage(pending.model || 'replicate'), kind: 'image', units: urls.length, unitLabel: 'image', note: `Replicate prediction collected (${id})` }, id);
+    return urls.map((url, index) => ({
+        id: `replicate-image-${index ? `${index + 1}-` : ''}${id}`,
+        name: `replicate_image${index ? `_${index + 1}` : ''}.png`,
+        type: 'image',
+        url,
+        source: 'generated',
+    }));
 };

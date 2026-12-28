@@ -32,7 +32,7 @@ test('the services refuse a removed model and let the others through (#76)', () 
   for (const id of ['qwen/qwen-image-2512', 'google/gemini-3-pro', 'constructor', '']) assert.doesNotThrow(() => assertNotRemoved(id), id);
   assert.equal(removedReason(undefined), null);
   // geminiService cannot be loaded here: its check stays before the request.
-  assert.match(source('../services/geminiService.ts'), /assertNotRemoved\('imagen-4\.0-generate-001'\);[\s\S]{0,400}generateImages\(/);
+  assert.match(source('../services/geminiService.ts'), /assertNotRemoved\('imagen-4\.0-generate-001'\);[\s\S]{0,600}generateImages\(/);
 });
 
 test('nothing chooses a removed model on its own (#76)', () => {

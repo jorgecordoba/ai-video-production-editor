@@ -1,3 +1,6 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid } from './paidSubmit.ts';
+import { alone, forItsProject } from './paidMedia.ts';
 import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
@@ -44,8 +47,9 @@ export const fetchElevenLabsVoices = async (): Promise<ElevenLabsVoice[]> => {
 
 export const generateSpeechWithElevenLabs = async (
   text: string,
-  opts?: { voiceId?: string; modelId?: string; outputFormat?: string; settings?: VoiceSettings; context?: SpeechContext },
+  opts?: { voiceId?: string; modelId?: string; outputFormat?: string; settings?: VoiceSettings; context?: SpeechContext; /** Only to hear a voice: it is of no project. */ isSample?: boolean },
 ): Promise<MediaItem> => {
+  return (opts?.isSample ? alone : forItsProject)(async (atEnd) => {
   const key = getElevenLabsKeyOptional();
   const voiceId = opts?.voiceId || DEFAULT_VOICE_ID;
   const modelId = opts?.modelId || DEFAULT_MODEL_ID;
@@ -56,22 +60,22 @@ export const generateSpeechWithElevenLabs = async (
     throw new Error('ElevenLabs API Key is missing. Please add it in settings.');
   }
 
-  const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`, {
-    method: 'POST',
-    headers: {
-      'xi-api-key': key,
-      'Content-Type': 'application/json',
-      Accept: 'audio/mpeg',
-    },
-    body: JSON.stringify(requestBody),
+  const audioBlob = await submitPaid({ provider: 'elevenlabs', kind: 'audio', model: modelId, label: 'ElevenLabs speech', atEnd }, async () => {
+    const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`, {
+      method: 'POST',
+      headers: {
+        'xi-api-key': key,
+        'Content-Type': 'application/json',
+        Accept: 'audio/mpeg',
+      },
+      body: JSON.stringify(requestBody),
+    });
+    if (!response.ok) {
+      const body = await response.text().catch(() => '');
+      throw httpError(`ElevenLabs API Error (${response.status}): ${body || response.statusText}`, response.status);
+    }
+    return response.blob();
   });
-
-  if (!response.ok) {
-    const body = await response.text().catch(() => '');
-    throw new Error(`ElevenLabs API Error (${response.status}): ${body || response.statusText}`);
-  }
-
-  const audioBlob = await response.blob();
   const audioUrl = URL.createObjectURL(audioBlob);
 
   let duration: number | undefined;
@@ -98,6 +102,7 @@ export const generateSpeechWithElevenLabs = async (
     source: 'generated',
     duration,
   };
+  });
 };
 
 // --- Creating voices (Voice Design, Instant Voice Cloning). These need the user's own key. ---
@@ -115,7 +120,7 @@ const elevenLabsRequest = async <T>(path: string, init: RequestInit): Promise<T>
   });
   if (!response.ok) {
     const body = await response.text().catch(() => '');
-    throw new Error(`ElevenLabs error (${response.status}): ${body || response.statusText}`);
+    throw httpError(`ElevenLabs error (${response.status}): ${body || response.statusText}`, response.status);
   }
   return response.json() as Promise<T>;
 };
@@ -124,10 +129,11 @@ export type ElevenLabsVoicePreview = { generatedVoiceId: string; audioUrl: strin
 
 /** POST /v1/text-to-voice/design (body from buildElevenLabsDesignBody): a few previews of the described voice. */
 export const designElevenLabsVoice = async (body: Record<string, unknown>): Promise<{ previews: ElevenLabsVoicePreview[]; text: string }> => {
-  const data = await elevenLabsRequest<{ previews?: Array<{ audio_base_64: string; generated_voice_id: string; media_type?: string; duration_secs?: number; language?: string | null }>; text?: string }>(
+  requireElevenLabsKey();
+  const data = await submitPaid({ provider: 'elevenlabs', kind: 'audio', model: String(body.model_id || 'voice-design'), label: 'ElevenLabs voice design' }, () => elevenLabsRequest<{ previews?: Array<{ audio_base_64: string; generated_voice_id: string; media_type?: string; duration_secs?: number; language?: string | null }>; text?: string }>(
     '/text-to-voice/design',
     { method: 'POST', body: JSON.stringify(body) },
-  );
+  ));
   recordUsage({ provider: 'elevenlabs', model: String(body.model_id || 'voice-design'), kind: 'audio', units: 1, unitLabel: 'request', note: 'ElevenLabs Voice Design previews' });
   return {
     text: data.text || '',
@@ -157,7 +163,8 @@ export const cloneElevenLabsVoice = async (input: { name: string; description?: 
   if (input.description?.trim()) form.append('description', input.description.trim());
   if (input.removeBackgroundNoise) form.append('remove_background_noise', 'true');
   input.files.forEach((file) => form.append('files', file.blob, file.name));
-  const data = await elevenLabsRequest<{ voice_id?: string; requires_verification?: boolean }>('/voices/add', { method: 'POST', body: form });
+  requireElevenLabsKey();
+  const data = await submitPaid({ provider: 'elevenlabs', kind: 'audio', model: 'instant-voice-clone', label: 'ElevenLabs voice clone' }, () => elevenLabsRequest<{ voice_id?: string; requires_verification?: boolean }>('/voices/add', { method: 'POST', body: form }));
   if (!data.voice_id) throw new Error('ElevenLabs did not return a voice id.');
   recordUsage({ provider: 'elevenlabs', model: 'instant-voice-clone', kind: 'audio', units: 1, unitLabel: 'request', note: 'ElevenLabs voice clone' });
   return { voiceId: data.voice_id, requiresVerification: Boolean(data.requires_verification) };

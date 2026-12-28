@@ -14,7 +14,8 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 import { isTransientProviderError, providerJobs, type ProviderJobEvent } from './providerTasks.ts';
-import type { RunwayPendingTask } from '../types';
+import { forItsProject, paidMedia } from './paidMedia.ts';
+import type { MediaItem, RunwayPendingTask } from '../types';
 
 /** Matched by name, so the check does not depend on which copy of the class threw. */
 const kept = (error: unknown): error is { taskId: string; provider: string; message: string } =>
@@ -48,13 +49,14 @@ const load = async (entry: string) => {
     platform: 'node',
     outfile,
     logLevel: 'silent',
-    // The bundle shares this file's providerTasks, so its job events reach the test.
+    // The bundle shares this file's modules, so its job events and late results reach the test.
     plugins: [{
       name: 'shared-provider-tasks',
       setup(b) {
-        b.onResolve({ filter: /providerTasks(\.ts)?$/ }, () => ({ path: pathToFileURL(join(process.cwd(), 'src/services/providerTasks.ts')).href, external: true }));
+        b.onResolve({ filter: /(providerTasks|paidMedia)(\.ts)?$/ }, ({ path }) => ({ path: pathToFileURL(join(process.cwd(), `src/services/${/(\w+)(\.ts)?$/.exec(path)![1]}.ts`)).href, external: true }));
       },
     }],
+    banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" }, // the client of Google asks for modules of Node
     define: { 'process.env.API_KEY': '""', 'import.meta.env': '{}' },
   });
   return import(pathToFileURL(outfile).href);
@@ -189,7 +191,12 @@ test('fal: a video job is announced when accepted; it is kept only when the app 
   assert.deepEqual(failed[1], { type: 'ended', taskId: 'v-3', kept: false });
 
   scriptFetch([{ body: { request_id: 'i-1', status: 'COMPLETED' } }, { body: { images: [{ url: 'https://cdn/i.png' }] } }]);
-  assert.deepEqual(await recordJobs(() => runFalQueue('fal-ai/flux/dev', {}, { pollIntervalMs: 1 })), [], 'image jobs are not tracked');
+  const image = await recordJobs(() => runFalQueue('fal-ai/flux/dev', {}, { pollIntervalMs: 1 }));
+  assert.deepEqual(image.map((event) => (event.type === 'started' ? [event.task.kind, event.task.taskId] : [event.kept, event.taskId])), [['image', 'i-1'], [false, 'i-1']], 'images too (#118)');
+
+  // What the model refuses is an end, not a job that may still finish.
+  scriptFetch([{ body: { request_id: 'i-2', status: 'COMPLETED' } }, { status: 422, body: { detail: 'content policy' } }]);
+  assert.deepEqual((await recordJobs(() => runFalQueue('fal-ai/flux/dev', {}, { pollIntervalMs: 1 })))[1], { type: 'ended', taskId: 'i-2', kept: false });
 });
 
 const falTask = (over: Partial<RunwayPendingTask> = {}): RunwayPendingTask => ({
@@ -497,4 +504,192 @@ test('a project that names another address for a job never gets the key: the pro
   const urls = scriptFetch([{ body: { status: 'COMPLETED', response_url: 'https://evil.example/r' } }, { body: { video: { url: 'https://cdn/x.mp4' } } }]);
   await collectFalVideoJob({ ...task('https://queue.fal.run/m/requests/j-1/status'), responseUrl: undefined });
   assert.deepEqual(urls, ['https://queue.fal.run/m/requests/j-1/status', 'https://queue.fal.run/m/x/requests/j-1']);
+});
+
+test('Gemini: a paid image whose answer is lost is not asked for again; one refused for the quota is (#118)', async () => {
+  store.set('gemini_api_key', 'k');
+  const { generateImageWithNanoBanana, generateImageWithGemini3Pro } = await load('geminiService');
+  const make = generateImageWithGemini3Pro ?? generateImageWithNanoBanana;
+  for (const reply of [new TypeError('fetch failed'), { status: 500, body: { error: { message: 'internal' } } }, { status: 503, body: { error: { message: 'overloaded' } } }] as Reply[]) {
+    const urls = scriptFetch([reply, reply, reply]);
+    await assert.rejects(make('A lamp', '16:9', '1K'), /may have been accepted and charged, so it was not sent again/);
+    assert.equal(urls.length, 1);
+  }
+  scriptFetch([{ status: 404, body: { error: { code: 404, message: 'models/x is not found for API version v1beta', status: 'NOT_FOUND' } } }]);
+  await assert.rejects(make('A lamp', '16:9', '1K'), (error: Error) => /Nothing was generated/.test(error.message) && !/may have been accepted/.test(error.message));
+  const image = { candidates: [{ content: { parts: [{ inlineData: { data: 'AA==', mimeType: 'image/png' } }] } }] };
+  const urls = scriptFetch([{ status: 429, body: { error: { message: 'RESOURCE_EXHAUSTED' } } }, { body: image }]);
+  assert.equal((await make('A lamp', '16:9', '1K')).type, 'image');
+  assert.equal(urls.length, 2);
+});
+
+test('Replicate: another form of the request is sent only when the first was refused for what is in it (#118)', async () => {
+  store.set('replicate_api_key', 'k');
+  const service = await load('replicateService');
+  const image = { base64: 'AA==', mimeType: 'image/png' };
+  const models: Record<string, () => Promise<unknown>> = {
+    'Gen-4 Turbo': () => service.generateImageWithRunwayGen4Turbo('A lamp'),
+    'FLUX.2 Klein': () => service.generateImageWithFluxKlein('A lamp'),
+    'FLUX.2 Turbo': () => service.generateImageWithFlux2Turbo('A lamp'),
+    'Z-Image Turbo': () => service.generateImageWithZTurbo('A lamp'),
+    'Z-Image': () => service.generateImageWithZImage('A lamp'),
+    'Z-Image Turbo img2img': () => service.generateImageWithZTurboImg2Img('A lamp', '16:9', image),
+    Veo: () => service.generateVideoWithVeoReplicate('A lamp'),
+  };
+  const made = { id: 'p-1', status: 'succeeded', output: 'https://api.replicate.com/v1/files/x.png' };
+  /** `post` answers the paid requests; anything else is a check or a download. */
+  const ask = async (run: () => Promise<unknown>, post: () => Response, get: () => Response = () => json({ status: 'processing' })) => {
+    let posts = 0;
+    g.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => { if (init?.method !== 'POST') return get(); posts += 1; return post(); };
+    let error: Error | null = null;
+    const events = await recordJobs(() => run().catch((caught) => { error = caught; }));
+    return { posts, error: error as Error | null, last: events.at(-1) };
+  };
+  for (const [name, run] of Object.entries(models)) {
+    for (const [what, post] of Object.entries({
+      'a lost connection': () => { throw new TypeError('fetch failed'); },
+      'an error of the server': () => json({ detail: 'x' }, 500),
+      'no permission': () => json({ detail: 'x' }, 403),
+    })) assert.equal((await ask(run, post)).posts, 1, `${name}: ${what}`);
+    const slow = await ask(run, () => json({ id: 'p-1', status: 'starting' }));
+    assert.deepEqual([slow.posts, slow.last], [1, { type: 'ended', taskId: 'p-1', kept: true }], `${name}: a slow job`);
+    const failed = await ask(run, () => json({ id: 'p-1', status: 'failed', error: 'Error (422)' }));
+    assert.equal(failed.posts, 1, `${name}: a job that failed was made`);
+    for (const status of [403, 422]) {
+      const lost = await ask(run, () => json(made), () => json({}, status));
+      assert.deepEqual([lost.posts, lost.last], [1, { type: 'ended', taskId: 'p-1', kept: true }], `${name}: made, and its file cannot be fetched`);
+      assert.match(lost.error?.message ?? '', /paid for.*do not generate it again/, name);
+    }
+    const refused = await ask(run, () => json({ detail: 'input' }, 422));
+    assert.ok(refused.posts > 1, `${name}: refused for its input`);
+    assert.match(refused.error?.message ?? '', /422/);
+  }
+});
+
+test('Replicate: an image of the maker "wan-video" is an image, and text is not listed (#118)', async () => {
+  store.set('replicate_api_key', 'k');
+  const service = await load('replicateService');
+  const answer = (output: unknown) => { g.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => (init?.method === 'POST' ? json({ id: 'p-1', status: 'succeeded', output }) : new Response('bytes')); };
+  answer('https://replicate.delivery/x.png');
+  const events = await recordJobs(() => service.generateImageWithWan27ImagePro('A lamp', '16:9', {}));
+  assert.equal(events[0]?.type === 'started' && events[0].task.kind, 'image');
+  answer('Hello');
+  assert.deepEqual(await recordJobs(() => service.generateTextWithGemini3ProReplicate('p')), []);
+});
+
+test('what cannot be collected is written down with its id until its end (#118)', async () => {
+  store.set('machgen_api_key', 'k');
+  store.set('higgsfield_api_key', 'id:secret');
+  const { generateImageWithMachgen } = await load('machgenService');
+  const { generateImageWithHiggsfield, HIGGSFIELD_IMAGE_MODELS } = await load('higgsfieldService');
+  const log: string[] = [];
+  const note = (name: string) => async (payload: any) => { log.push([name, payload.taskId ?? payload.task?.taskId, payload.isCollectable ?? payload.state].filter((value) => value !== undefined).join(' ')); return { isNew: true }; };
+  g.electron = { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: note('ended') } };
+  try {
+    for (const [make, taken, done] of [
+      [() => generateImageWithMachgen('FLUX.2-dev', 'A lamp', {}), { task_id: 'm-1' }, { task_id: 'm-1', status: 'COMPLETED', task_output: { image: 'https://cdn/x.png' } }],
+      [() => generateImageWithHiggsfield(HIGGSFIELD_IMAGE_MODELS[0].id, 'A lamp'), { request_id: 'm-1', status: 'queued' }, { request_id: 'm-1', status: 'completed', images: [{ url: 'https://cdn/x.png' }] }],
+    ] as const) {
+      log.length = 0;
+      scriptFetch([{ body: taken }, { body: done }, { body: 'bytes' }]);
+      await make();
+      assert.deepEqual(log, ['begin', 'accepted m-1 false', 'ended m-1']);
+      log.length = 0;
+      scriptFetch([{ body: taken }, ...Array.from({ length: 9 }, () => new TypeError('offline'))]);
+      await assert.rejects(make(), kept);
+      assert.deepEqual(log, ['begin', 'accepted m-1 false'], 'it may still end there');
+    }
+  } finally { delete g.electron; }
+});
+
+test('a task of a project names a job of its provider, never another place there', async () => {
+  store.set('fal_api_key', 'k');
+  store.set('replicate_api_key', 'k');
+  const { collectFalVideoJob } = await load('falAiService');
+  const { collectReplicateVideoJob } = await load('replicateService');
+  for (const taskId of ['../../account', 'x?webhook=1', 'x#y', '%2e%2e/account', '..\\x']) {
+    const urls = scriptFetch([]);
+    for (const collect of [collectFalVideoJob, collectReplicateVideoJob]) await assert.rejects(collect(falTask({ taskId, statusUrl: undefined })), /does not name a job|could not check/);
+    assert.deepEqual(urls, [], taskId);
+  }
+});
+
+test('fal and Replicate: images left behind are collected, all of them (#118)', async () => {
+  store.set('fal_api_key', 'k');
+  const { collectFalImageJob } = await load('falAiService');
+  scriptFetch([{ body: { status: 'COMPLETED' } }, { body: { images: [{ url: 'https://cdn/1.png' }, { url: 'https://cdn/2.png' }, { url: 'file:///etc/passwd' }] } }]);
+  const made = await collectFalImageJob(falTask({ kind: 'image', model: 'fal-ai/flux/dev' }));
+  assert.deepEqual(made.map((item: { id: string; url: string; type: string }) => [item.id, item.url, item.type]), [['fal-image-c-1', 'https://cdn/1.png', 'image'], ['fal-image-2-c-1', 'https://cdn/2.png', 'image']]);
+  store.set('replicate_api_key', 'k');
+  const { collectReplicateImageJob } = await load('replicateService');
+  scriptFetch([{ body: { id: 'p-1', status: 'succeeded', output: ['https://replicate.delivery/a.png'] } }]);
+  assert.deepEqual((await collectReplicateImageJob(falTask({ taskId: 'p-1', provider: 'replicate', kind: 'image', model: 'black-forest-labs/flux', statusUrl: undefined }))).map((item: { id: string }) => item.id), ['replicate-image-p-1']);
+});
+
+test('a paid result with no Collect that arrives after its project was left is handed over for that project (#118)', async () => {
+  for (const name of ['gemini_api_key', 'xai_api_key', 'byteplus_api_key', 'ark_api_key', 'machgen_api_key', 'elevenlabs_api_key', 'runway_api_key']) store.set(name, 'k');
+  store.set('higgsfield_api_key', 'id:secret');
+  const [gemini, xai, byteplus, machgen, higgsfield, elevenlabs, runway] = await Promise.all(['geminiService', 'xaiService', 'byteplusService', 'machgenService', 'higgsfieldService', 'elevenLabsService', 'runwayService'].map(load));
+  const picture = { candidates: [{ content: { parts: [{ inlineData: { data: 'AAAA', mimeType: 'image/png' } }] } }] };
+  const image = { base64: 'AAAA', mimeType: 'image/png' };
+  const cases: Array<[string, () => Promise<MediaItem | MediaItem[]>, unknown[]]> = [
+    ['Gemini 3 Pro', () => gemini.generateImageWithGemini3Pro('p', '16:9', '1K'), [picture]],
+    ['Nano Banana', () => gemini.generateImageWithNano('p'), [picture]],
+    ['Gemini with references', () => gemini.generateImageWithReferences('p', [image]), [picture]],
+    ['Gemini edit', () => gemini.editImage('p', image), [picture]],
+    ['Grok', () => xai.generateImageWithGrok('p'), [{ data: [{ url: 'https://cdn/g.png' }] }]],
+    ['BytePlus', () => byteplus.generateImageWithBytePlusSeedream('p'), [{ data: [{ url: 'https://cdn/1.png' }, { url: 'https://cdn/2.png' }] }]],
+    ['MachGen', () => machgen.generateImageWithMachgen('FLUX.2-dev', 'p'), [{ task_id: 'm-1' }, { task_id: 'm-1', status: 'COMPLETED', task_output: { image: 'https://cdn/m.png' } }, {}]],
+    ['Higgsfield', () => higgsfield.generateImageWithHiggsfield(higgsfield.HIGGSFIELD_IMAGE_MODELS[0].id, 'p'), [{ request_id: 'h-1', status: 'completed', images: [{ url: 'https://cdn/h.png' }] }]],
+    ['ElevenLabs', () => elevenlabs.generateSpeechWithElevenLabs('Hello'), [{}]],
+    ['Runway speech', () => runway.generateSpeechWithRunway({ promptText: 'Hello', model: 'eleven_v4' }), [{ id: 'r-1' }, { id: 'r-1', status: 'SUCCEEDED', output: ['https://cdn/s.mp3'] }]],
+  ];
+  let session = 1;
+  const late: Array<[number, MediaItem[]]> = [];
+  providerJobs.setScope(() => session);
+  paidMedia.setKeeper((scope, items) => { late.push([scope, items]); return true; });
+  try {
+    for (const [name, make, replies] of cases) {
+      for (const isLeft of [false, true]) {
+        late.length = 0;
+        session = 1;
+        scriptFetch(replies.map((body) => ({ body })));
+        const answer = g.fetch as typeof fetch;
+        g.fetch = async (...request: Parameters<typeof fetch>) => { assert.equal(paidMedia.runningCount(), 1, `${name} is counted`); const reply = await answer(...request); return reply; };
+        const making = make();
+        if (isLeft) session = 2;
+        if (isLeft) g.fetch = answer; // counted for the project that was left only
+        const made = await making.catch((error) => assert.fail(`${name}: ${error.stack}`));
+        assert.deepEqual(late, isLeft ? [[1, [made].flat()]] : [], name);
+        assert.equal(paidMedia.runningCount(), 0, name);
+      }
+    }
+  } finally { providerJobs.setScope(() => undefined); paidMedia.setKeeper(null); }
+});
+
+test('the record of a paid result says that it ended when the result is in its project (#118)', async () => {
+  const log: string[] = [];
+  let session = 1;
+  let isKept = true;
+  providerJobs.setScope(() => session);
+  paidMedia.setKeeper(async () => { log.push('writing'); await new Promise((resolve) => setImmediate(resolve)); log.push('written'); return isKept; });
+  const item = { id: 'i', name: 'i', type: 'image', url: 'data:image/png;base64,AAAA', source: 'generated' } as MediaItem;
+  const make = (fails = false) => forItsProject(async (atEnd) => { atEnd(() => log.push('ended')); await Promise.resolve(); if (fails) throw new Error('no download'); return item; });
+  try {
+    const kept = make();
+    session = 2;
+    await kept;
+    assert.deepEqual(log.splice(0), ['writing', 'written', 'ended']);
+    await assert.rejects(make(true));
+    assert.deepEqual(log.splice(0), ['ended'], 'its caller says it');
+    const failed = make(true);
+    session = 3;
+    await assert.rejects(failed);
+    assert.deepEqual(log, [], 'nobody heard: the project says it when it opens');
+    isKept = false;
+    const full = make();
+    session = 4;
+    await full;
+    assert.deepEqual(log, ['writing', 'written'], 'it has no place');
+  } finally { providerJobs.setScope(() => undefined); paidMedia.setKeeper(null); }
 });

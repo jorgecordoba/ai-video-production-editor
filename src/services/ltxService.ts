@@ -1,3 +1,5 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid } from './paidSubmit.ts';
 import type { MediaItem, RunwayPendingTask, UsageEntry } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks.ts';
@@ -199,23 +201,26 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
     const response = await fetchImpl(url, init);
     if (!response.ok) {
       const message = await parseErrorBody(response);
-      throw new Error(`LTX request failed (${response.status}): ${message}`);
+      throw httpError(`LTX request failed (${response.status}): ${message}`, response.status);
     }
     return response.json() as Promise<T>;
   };
 
-  const submitVideoToHdr = async (videoUri: string) => {
+  const submitVideoToHdr = async (videoUri: string, label = 'LTX · ACES HDR') => {
     assertProviderOn('ltx'); // Settings → Models
     const payload = { video_uri: assertSupportedVideoUri(videoUri) };
-    const response = await requestJson<LtxSubmitResponse>({
-      method: 'POST',
-      path: `/${LTX_VIDEO_TO_VIDEO_HDR_ENDPOINT}`,
-      body: payload,
-    });
-    if (!response.id) {
-      throw new Error('LTX HDR submit response did not include a job id.');
-    }
-    return response;
+    if (!resolveApiKey()) throw new Error('LTX API key is missing. Add it in Settings.');
+    return submitPaid({ provider: 'ltx', kind: 'video', model: LTX_VIDEO_TO_VIDEO_HDR_MODEL, label }, async () => {
+      const response = await requestJson<LtxSubmitResponse>({
+        method: 'POST',
+        path: `/${LTX_VIDEO_TO_VIDEO_HDR_ENDPOINT}`,
+        body: payload,
+      });
+      if (!response.id) {
+        throw new Error('LTX HDR submit response did not include a job id.');
+      }
+      return response;
+    }, ({ id }) => ({ taskId: id, statusUrl: `${baseUrl}${buildJobStatusPath(id)}` }));
   };
 
   const getJobStatus = (id: string) => requestJson<LtxJobResponse>({
@@ -293,17 +298,19 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
   };
 
   const upscaleVideoToAcesHdr = async (input: LtxUpscaleInput): Promise<MediaItem> => {
-    const submit = await submitVideoToHdr(input.videoUri);
+    const scope = providerJobs.scope();
+    const label = `LTX · ACES HDR${input.sourceName ? ` · ${input.sourceName}` : ''}`;
+    const submit = await submitVideoToHdr(input.videoUri, label);
     // Listed as soon as LTX accepts (and bills) the job, so one the app stops waiting for can be
     // collected later from the Video tasks list (review 4, #15).
-    providerJobs.emit({ type: 'started', task: {
+    providerJobs.emit({ scope, type: 'started', task: {
       taskId: submit.id,
       provider: 'ltx',
       model: LTX_VIDEO_TO_VIDEO_HDR_MODEL,
       statusUrl: `${baseUrl}${buildJobStatusPath(submit.id)}`,
       kind: 'video',
       duration: 0,
-      label: `LTX · ACES HDR${input.sourceName ? ` · ${input.sourceName}` : ''}`,
+      label,
       startedAt: new Date(now()).toISOString(),
     } });
     let job: LtxJobResponse;
@@ -317,7 +324,7 @@ export const createLtxVideoToVideoHdrClient = (deps: LtxClientDeps = {}) => {
       kept = error instanceof TaskStillRunningError;
       throw error;
     } finally {
-      providerJobs.emit({ type: 'ended', taskId: submit.id, kept });
+      providerJobs.emit({ scope, type: 'ended', taskId: submit.id, kept });
     }
     const exrFramesUrl = extractExrFramesUrl(job);
     const item = buildMediaItem({

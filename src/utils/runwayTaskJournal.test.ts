@@ -91,3 +91,10 @@ test('broken entries do not stop a project opening (#35 review)', () => {
   assert.doesNotThrow(() => restoreDeliveredResults([], [image], [{ id: 42 } as never, null as never], null));
   assert.deepEqual(mergeRunwayTaskJournal([], loadedTaskList([null, image]), null).videoTasks, [image]);
 });
+
+test('the journal of a project from someone else adds only media (#118)', () => {
+  const urls = ['https://cdn/a.png', 'file:///p/a.png', 'media/a.png', 'data:image/png;base64,AA', 'data:text/html,x', ' javascript:x'];
+  const read = parseRunwayTaskJournal(JSON.stringify({ version: 1, shots: [], video: [], media: urls.map((url, id) => ({ id: String(id), name: 7, type: 'image', url, source: 'generated', surprise: {} })) }));
+  assert.deepEqual(read?.media?.map(({ url }) => url), urls.slice(0, 4));
+  assert.deepEqual(read?.media?.[0], { id: '0', name: 'image', type: 'image', url: urls[0], source: 'generated' });
+});

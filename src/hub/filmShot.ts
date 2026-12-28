@@ -39,6 +39,7 @@ import { pickVideoAspect, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
+import { paidTaskEnder } from '../services/paidSubmit';
 import { parseCsvList, parseKlingMultiPrompt } from '../utils/klingText';
 import { runFilmingAttempts } from '../utils/filmingAttempts';
 import { filmingResultHolder } from '../utils/shotActivityFlags';
@@ -763,6 +764,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 return drafts.length > 0 ? { ...withTakes, runwayDrafts: [...(entry.runwayDrafts || []), ...drafts] } : withTakes;
             });
         });
+        if (sameProject()) filmingTaskIds.forEach(paidTaskEnder());
         setShotPrompts((prev) => {
             const withVideo = prev.map((entry) => {
                 if (entry.shot !== shotNumber) return entry;

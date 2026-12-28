@@ -1,3 +1,6 @@
+import { mayHaveStarted, submitPaid, uncollectableEnded, untilPaidTaskEnds, type AtEnd } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
+import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES } from './providerTasks.ts';
 import { GeminiImageOutcomeError, assertGeminiReferenceCount, describeNoImageResponse, geminiImageUsageUnits } from '../utils/geminiImageResponse';
 import { backend } from '../backend/client.ts';
 import { buildReferenceDetailsPrompt, parseReferenceDetails } from '../utils/referenceDetailsPrompt';
@@ -76,6 +79,19 @@ const withRetry = async <T>(
         }
     }
 };
+
+/** Paid images and videos (#118): tried again only when Google refused them for the quota. After any other failure the first may be paid. */
+const sendPaid = <T>(work: { kind: 'image' | 'video'; model: string; duration?: number; atEnd: AtEnd }, call: () => Promise<T>, idOf: (answer: T) => string | undefined = () => undefined): Promise<T> =>
+    submitPaid({ ...work, provider: 'gemini', label: `Google ${work.model}` }, async () => {
+        for (let attempt = 0; ; attempt += 1) {
+            try {
+                return await call();
+            } catch (error) {
+                if (attempt >= 4 || (errorStatus(error) !== 429 && !/RESOURCE_EXHAUSTED/.test(error instanceof Error ? error.message : ''))) throw error;
+                await new Promise((resolve) => setTimeout(resolve, 2000 * 2 ** attempt + Math.random() * 1000));
+            }
+        }
+    }, (answer) => { const taskId = idOf(answer); return taskId ? { taskId, isCollectable: false } : null; });
 
 const withTimeout = async <T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> => {
     let timeoutId: number | undefined;
@@ -380,6 +396,7 @@ const generateVideoWithVeoInner = async (
     if (shouldUseReplicateForGoogleModels()) {
         return generateVideoWithVeoReplicate(prompt, aspectRatio, model, referenceImage, onProgress);
     }
+    return forItsProject(async (atEnd) => {
     onProgress(`Initializing video generation (${model})...`);
     const ai = getAiClient();
 
@@ -402,7 +419,15 @@ const generateVideoWithVeoInner = async (
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    let operation: Operation<any> = await withRetry(() => ai.models.generateVideos(requestPayload));
+    const started: Operation<any> = await sendPaid({ kind: 'video', model, atEnd }, () => ai.models.generateVideos(requestPayload), (answer) => answer.name);
+    return started.name ? untilPaidTaskEnds(started.name, () => finishVeo(ai, started, model, prompt, onProgress), atEnd) : finishVeo(ai, started, model, prompt, onProgress);
+    });
+};
+
+/** Google works on it, and it is paid. */
+const finishVeo = async (ai: ReturnType<typeof getAiClient>, started: Operation<any>, model: string, prompt: string, onProgress: (message: string) => void): Promise<MediaItem> => {
+    let operation = started;
+    let failedChecks = 0;
 
     onProgress("Video generation started. This may take a few minutes...");
     let checks = 0;
@@ -419,7 +444,13 @@ const generateVideoWithVeoInner = async (
         onProgress(`Polling for results... (${progressMessages[messageIndex]})`);
 
         await new Promise(resolve => setTimeout(resolve, 10000));
-        operation = await ai.operations.getVideosOperation({ operation: operation });
+        try {
+            operation = await ai.operations.getVideosOperation({ operation: operation });
+            failedChecks = 0;
+        } catch (error) {
+            failedChecks += 1;
+            if (!isTransientProviderError(error) || failedChecks > MAX_STATUS_CHECK_FAILURES) throw new Error(`Could not ask Google for the video (${error instanceof Error ? error.message : String(error)}). It may still be made and charged (operation ${started.name || 'without a name'}): check your Google account before you generate it again.`);
+        }
     }
 
     if (operation.error) {
@@ -555,11 +586,11 @@ const omniFetch = async (url: string, init: RequestInit, timeoutMs: number, labe
     const timer = window.setTimeout(() => controller.abort(), timeoutMs);
     try {
         const response = await fetch(url, { ...init, credentials: 'omit', redirect: 'error', signal: controller.signal });
-        if (!response.ok) throw new Error(await geminiOmniHttpError(response, apiKey, label));
+        if (!response.ok) throw Object.assign(new Error(await geminiOmniHttpError(response, apiKey, label)), { status: response.status });
         return { body: await readCapped(response, cap, label), type: response.headers.get('content-type') || '' };
     } catch (error) {
         if ((error as { name?: string })?.name === 'AbortError') throw new Error(`${label} timed out after ${Math.round(timeoutMs / 60_000)} min`);
-        throw new Error(redactOmniText(error instanceof Error ? error.message : String(error), apiKey));
+        throw Object.assign(new Error(redactOmniText(error instanceof Error ? error.message : String(error), apiKey)), { status: (error as { status?: number } | null)?.status });
     } finally {
         clearTimeout(timer);
     }
@@ -596,7 +627,7 @@ export const generateVideoWithGeminiOmni = (
     } catch (error) {
         return Promise.reject(error);
     }
-    return trackTask({ label: GEMINI_OMNI_LABEL, kind: 'video', provider: 'gemini', estimatedMs: 120_000, message: 'Generating…' }, async (task) => {
+    return trackTask({ label: GEMINI_OMNI_LABEL, kind: 'video', provider: 'gemini', estimatedMs: 120_000, message: 'Generating…' }, (task) => forItsProject(async (atEnd) => {
         const progress = (message: string) => { task.update({ message }); onProgress(message); };
         assertProviderOn('gemini'); // Settings → Models
         const apiKey = getApiKey().trim();
@@ -606,41 +637,51 @@ export const generateVideoWithGeminiOmni = (
         progress(`Sending to ${GEMINI_OMNI_LABEL}…`);
         let reply: ReturnType<typeof readGeminiOmniInteraction>;
         try {
-            reply = await omniInteraction(GEMINI_OMNI_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) }, GEMINI_OMNI_REQUEST_TIMEOUT_MS, `${GEMINI_OMNI_LABEL} request`, apiKey);
+            reply = await submitPaid({ provider: 'gemini', kind: 'video', model: GEMINI_OMNI_LABEL, label: GEMINI_OMNI_LABEL, duration: options.durationSeconds, saysLost: true, atEnd },
+                () => omniInteraction(GEMINI_OMNI_ENDPOINT, { method: 'POST', headers, body: JSON.stringify(body) }, GEMINI_OMNI_REQUEST_TIMEOUT_MS, `${GEMINI_OMNI_LABEL} request`, apiKey),
+                (answer) => (geminiOmniPollableId(answer.id) ? { taskId: answer.id, isCollectable: false } : null));
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
-            // An HTTP error means Google refused it; anything else (timeout, dropped connection) may still be billed.
-            throw new Error(/request failed \(HTTP \d+\)/.test(message) ? message : `${message}. Google may still make and bill the video; check your Google AI Studio usage before trying again.`);
+            // A 4xx means Google refused it; anything else (timeout, dropped connection, server error) may still be billed.
+            throw new Error(!mayHaveStarted(error) ? message : `${message}. Google may still make and bill the video; check your Google AI Studio usage before trying again.`);
         }
-        // Foreground requests return the video; if Google still reports it running, poll the id the first reply gave.
-        if (reply.state === 'running') {
-            const interactionId = reply.id;
-            if (!geminiOmniPollableId(interactionId)) throw new Error(`${GEMINI_OMNI_LABEL} is still running but Google sent no usable id to follow it. Google may still bill it; check your Google AI Studio usage.`);
-            const started = Date.now();
-            while (reply.state === 'running') {
-                if (Date.now() - started > GEMINI_OMNI_POLL_LIMIT_MS) throw new Error(`${GEMINI_OMNI_LABEL} did not finish in 20 minutes (interaction ${interactionId}). Google may still bill it.`);
-                progress('Google is still making the video…');
-                await new Promise((resolve) => setTimeout(resolve, GEMINI_OMNI_POLL_INTERVAL_MS));
-                try {
-                    reply = await omniInteraction(`${GEMINI_OMNI_ENDPOINT}/${encodeURIComponent(interactionId)}`, { headers: { 'x-goog-api-key': apiKey } }, 5 * 60_000, `${GEMINI_OMNI_LABEL} status`, apiKey);
-                } catch (error) {
-                    // Google already has the job: say so, with its id, so it is not filmed (and paid) twice by accident.
-                    throw new Error(`${error instanceof Error ? error.message : String(error)} Google may still finish and bill interaction ${interactionId}; check your Google AI Studio usage before trying again.`);
+        let blob: Blob;
+        const followed = geminiOmniPollableId(reply.id) ? reply.id : undefined;
+        try {
+            // Foreground requests return the video; if Google still reports it running, poll the id the first reply gave.
+            if (reply.state === 'running') {
+                const interactionId = reply.id;
+                if (!geminiOmniPollableId(interactionId)) throw new Error(`${GEMINI_OMNI_LABEL} is still running but Google sent no usable id to follow it. Google may still bill it; check your Google AI Studio usage.`);
+                const started = Date.now();
+                while (reply.state === 'running') {
+                    if (Date.now() - started > GEMINI_OMNI_POLL_LIMIT_MS) throw new Error(`${GEMINI_OMNI_LABEL} did not finish in 20 minutes (interaction ${interactionId}). Google may still bill it.`);
+                    progress('Google is still making the video…');
+                    await new Promise((resolve) => setTimeout(resolve, GEMINI_OMNI_POLL_INTERVAL_MS));
+                    try {
+                        reply = await omniInteraction(`${GEMINI_OMNI_ENDPOINT}/${encodeURIComponent(interactionId)}`, { headers: { 'x-goog-api-key': apiKey } }, 5 * 60_000, `${GEMINI_OMNI_LABEL} status`, apiKey);
+                    } catch (error) {
+                        // Google already has the job: say so, with its id, so it is not filmed (and paid) twice by accident.
+                        throw new Error(`${error instanceof Error ? error.message : String(error)} Google may still finish and bill interaction ${interactionId}; check your Google AI Studio usage before trying again.`);
+                    }
                 }
             }
+            if (reply.state === 'failed') throw new Error(`${GEMINI_OMNI_LABEL}: ${redactOmniText(reply.message, apiKey)}`);
+            progress('Saving the video…');
+            if ('data' in reply.video) {
+                blob = await base64VideoToBlob(reply.video.data, reply.video.mimeType);
+            } else {
+                const uri = reply.video.uri;
+                const download = await omniFetch(uri, geminiOmniUriTakesKey(uri) ? { headers: { 'x-goog-api-key': apiKey } } : {}, 10 * 60_000, `${GEMINI_OMNI_LABEL} download`, apiKey);
+                // Always a video Blob, whatever type the server names.
+                blob = new Blob([download.body], { type: /^video\/[\w.+-]+$/i.test(download.type) ? download.type : 'video/mp4' });
+            }
+            if (blob.size === 0) throw new Error(`${GEMINI_OMNI_LABEL}: Google sent an empty video.`);
+        } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            throw followed && !message.includes(followed) ? new Error(`${message} (interaction ${followed}; Google may have charged it)`) : error;
+        } finally {
+            if (followed) atEnd(() => uncollectableEnded(followed));
         }
-        if (reply.state === 'failed') throw new Error(`${GEMINI_OMNI_LABEL}: ${redactOmniText(reply.message, apiKey)}`);
-        progress('Saving the video…');
-        let blob: Blob;
-        if ('data' in reply.video) {
-            blob = await base64VideoToBlob(reply.video.data, reply.video.mimeType);
-        } else {
-            const uri = reply.video.uri;
-            const download = await omniFetch(uri, geminiOmniUriTakesKey(uri) ? { headers: { 'x-goog-api-key': apiKey } } : {}, 10 * 60_000, `${GEMINI_OMNI_LABEL} download`, apiKey);
-            // Always a video Blob, whatever type the server names.
-            blob = new Blob([download.body], { type: /^video\/[\w.+-]+$/i.test(download.type) ? download.type : 'video/mp4' });
-        }
-        if (blob.size === 0) throw new Error(`${GEMINI_OMNI_LABEL}: Google sent an empty video.`);
         const videoUrl = URL.createObjectURL(blob);
         let duration = options.durationSeconds;
         try {
@@ -663,7 +704,7 @@ export const generateVideoWithGeminiOmni = (
             source: 'generated',
             duration,
         };
-    });
+    }));
 };
 
 export const generateImageWithNano = async (
@@ -673,10 +714,11 @@ export const generateImageWithNano = async (
     if (shouldUseReplicateForGoogleModels()) {
         throw new Error(replicateGoogleImageRefusal(config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL) || 'Nothing was generated.');
     }
+    return forItsProject(async (atEnd) => {
     const ai = getAiClient();
     const model = config?.model || GEMINI_NANO_BANANA_2_IMAGE_MODEL;
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
         model,
         contents: {
             parts: [{ text: prompt }],
@@ -718,16 +760,18 @@ export const generateImageWithNano = async (
     }
 
     throw new GeminiImageOutcomeError(describeNoImageResponse(model, response as never));
+    });
 };
 
 export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: string, imageSize: string): Promise<MediaItem> => {
     if (shouldUseReplicateForGoogleModels()) {
         return generateImageWithGemini3ProReplicate(prompt, aspectRatio, imageSize);
     }
+    return forItsProject(async (atEnd) => {
     assertProviderOn('gemini'); // Settings → Models
     const ai = getAiClient();
     const model = GEMINI_3_PRO_IMAGE_MODEL;
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
         model,
         contents: {
             parts: [{ text: prompt }],
@@ -769,6 +813,7 @@ export const generateImageWithGemini3Pro = async (prompt: string, aspectRatio: s
 
     console.error("Image generation (Gemini 3 Pro) failed.", JSON.stringify(response, null, 2));
     throw new Error("Image generation failed.");
+    });
 };
 
 export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1' | '16:9' | '9:16' | '4:3' | '3:4'): Promise<MediaItem> => {
@@ -776,9 +821,10 @@ export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1'
     if (shouldUseReplicateForGoogleModels()) {
         throw new Error('Imagen is only available via Gemini. Switch Google models to Gemini in settings.');
     }
+    return forItsProject(async (atEnd) => {
     const ai = getAiClient();
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateImagesResponse = await withRetry(() => ai.models.generateImages({
+    const response: GenerateImagesResponse = await sendPaid({ kind: 'image', model: 'imagen-4.0-generate-001', atEnd }, () => ai.models.generateImages({
         model: 'imagen-4.0-generate-001',
         prompt: prompt,
         config: {
@@ -809,6 +855,7 @@ export const generateImageWithImagen = async (prompt: string, aspectRatio: '1:1'
         note: 'Imagen generation',
     });
     return item;
+    });
 };
 
 const getApiKey = () => {
@@ -968,6 +1015,7 @@ export const prepareVideoFileDataForGemini = async (
 };
 
 export const editImage = async (prompt: string, image: { base64: string; mimeType: string }, referenceImage?: { base64: string; mimeType: string }): Promise<MediaItem> => {
+    return forItsProject(async (atEnd) => {
     const ai = getAiClient();
     const model = GEMINI_NANO_BANANA_2_IMAGE_MODEL;
     const parts: any[] = [
@@ -981,7 +1029,7 @@ export const editImage = async (prompt: string, image: { base64: string; mimeTyp
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
         model,
         contents: {
             parts: parts,
@@ -1006,6 +1054,7 @@ export const editImage = async (prompt: string, image: { base64: string; mimeTyp
         }
     }
     throw new Error("Image editing failed.");
+    });
 };
 
 export const relightImageWithGemini3Pro = async (
@@ -3284,6 +3333,7 @@ export const generateImageWithReferences = async (
             combinedReferences.length > 0 ? combinedReferences : undefined
         );
     }
+    return forItsProject(async (atEnd) => {
     assertGeminiReferenceCount(model, referenceImages.length + (sketchImage ? 1 : 0));
     const ai = getAiClient();
 
@@ -3325,7 +3375,7 @@ export const generateImageWithReferences = async (
     }
 
     assertProviderOn('gemini'); // Settings → Models
-    const response: GenerateContentResponse = await withRetry(() => ai.models.generateContent({
+    const response: GenerateContentResponse = await sendPaid({ kind: 'image', model, atEnd }, () => ai.models.generateContent({
         model: model,
         contents,
         config: modelConfig,
@@ -3360,6 +3410,7 @@ export const generateImageWithReferences = async (
 
     // No silent retry without the references or with another model (#32): say why, stop.
     throw new GeminiImageOutcomeError(describeNoImageResponse(model, response as never));
+    });
 };
 
 export const generateMotionPromptForShot = async (

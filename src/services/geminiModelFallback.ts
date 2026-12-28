@@ -97,7 +97,7 @@ export const withModelFallback = (ai: GoogleGenAI): GoogleGenAI => {
       return await original(first);
     } catch (error) {
       if (!requested || !isModelNotFoundError(error)) throw error;
-      if (isImageModel(requested)) throw new GeminiImageOutcomeError(missingImageModelMessage(requested));
+      if (isImageModel(requested)) throw Object.assign(new GeminiImageOutcomeError(missingImageModelMessage(requested)), { status: 404 }); // a refusal: nothing was paid
       const available = await listAvailableModels(ai);
       const fallback = pickFallbackModel(known || requested, available);
       if (!fallback || fallback === (known || requested)) throw error;

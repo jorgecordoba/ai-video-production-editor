@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import type { MediaItem, RunwayPendingTask } from '../types';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
-import { collectRunwayTaskResult } from '../services/runwayVideoModels';
+import { paidTaskEnder } from '../services/paidSubmit';
+import { collectTaskResults } from '../services/runwayVideoModels';
 import { runwayTasksInFlight, withoutPendingTask } from '../utils/runwayPendingTasks';
 
 /**
- * Collect and Forget for tasks in the project's task list that a workspace shows (Images: Runway
- * image tasks, #35). Same rules as the Video workspace: a task this session still waits for is
+ * Collect and Forget for tasks in the project's task list that a workspace shows (Images: #35,
+ * #118). Same rules as the Video workspace: a task this session still waits for is
  * not collected (it delivers by itself); a task still running stays; one that ended without a
  * result is dropped.
  */
@@ -22,7 +23,8 @@ export const usePendingTaskCollector = (opts: {
   isProjectCurrent?: () => boolean;
 }) => {
   const [collectingTaskIds, setCollectingTaskIds] = useState<string[]>([]);
-  const remove = (taskId: string) => opts.onTasksChange?.((prev) => withoutPendingTask(prev, taskId));
+  const ended = paidTaskEnder();
+  const remove = (taskId: string) => { opts.onTasksChange?.((prev) => withoutPendingTask(prev, taskId)); ended(taskId); };
 
   const collectTask = async (taskId: string) => {
     const pending = opts.tasks.find((task) => task.taskId === taskId);
@@ -34,17 +36,17 @@ export const usePendingTaskCollector = (opts: {
     const name = providerLabel(pending.provider);
     setCollectingTaskIds((prev) => [...prev, taskId]);
     try {
-      const item = await collectRunwayTaskResult(pending, opts.projectPath, opts.setStatus);
-      // Another project opened meanwhile: the item is not added there, so the task stays to collect again.
+      const items = await collectTaskResults(pending, opts.projectPath, opts.setStatus);
+      // Another project opened meanwhile: they are not added there, so the task stays to collect again.
       if (opts.isProjectCurrent && !opts.isProjectCurrent()) return;
-      opts.onAdd(item);
+      items.forEach(opts.onAdd);
       remove(taskId);
       opts.setStatus(`${name} result collected and added to ${opts.destination}.`);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (error instanceof TaskStillRunningError) {
         opts.setStatus(`The ${name} task is still not done. ${message}`);
-      } else {
+      } else if (!opts.isProjectCurrent || opts.isProjectCurrent()) {
         remove(taskId);
         opts.setStatus(`${name} task could not be collected: ${message}`);
       }

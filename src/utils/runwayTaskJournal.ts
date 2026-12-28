@@ -42,6 +42,15 @@ export const buildRunwayTaskJournal = (
   ...(unsaved?.media.length ? { media: unsaved.media } : {}),
 });
 
+/** What the journal keeps of a Library item. */
+export const deliveredMedia = ({ id, name, type, url, source, generatedBy, prompt, duration, enhancedFromDraftTaskId }: DeliveredMedia): DeliveredMedia => ({
+  id, name: typeof name === 'string' ? name : type, type, url, source,
+  ...(generatedBy && typeof generatedBy === 'string' ? { generatedBy } : {}),
+  ...(prompt && typeof prompt === 'string' ? { prompt } : {}),
+  ...(duration && Number.isFinite(duration) ? { duration } : {}),
+  ...(enhancedFromDraftTaskId && typeof enhancedFromDraftTaskId === 'string' ? { enhancedFromDraftTaskId } : {}),
+});
+
 /** A URL that still points at the file after a restart (not blob: or data:). */
 const lastsAfterRestart = (url: string) => Boolean(url) && !/^(blob|data):/i.test(url.trim());
 
@@ -71,13 +80,7 @@ const createUnsavedDeliveries = () => {
     },
     recordMedia: (item: MediaItem) => {
       if (!item.url || !lastsAfterRestart(item.url)) return;
-      const { id, name, type, url, source, generatedBy, prompt, duration, enhancedFromDraftTaskId } = item;
-      const media: DeliveredMedia = { id, name, type, url, source };
-      if (generatedBy) media.generatedBy = generatedBy;
-      if (prompt) media.prompt = prompt;
-      if (duration) media.duration = duration;
-      if (enhancedFromDraftTaskId) media.enhancedFromDraftTaskId = enhancedFromDraftTaskId;
-      entries = [...entries, { seq: ++seq, media }];
+      entries = [...entries, { seq: ++seq, media: deliveredMedia(item) }];
       changed();
     },
     /** A loaded project's results restored from the journal: kept until the next save writes them. */
@@ -148,8 +151,8 @@ export const parseRunwayTaskJournal = (text: string | null | undefined): RunwayT
           .filter((entry) => entry.urls.length),
       } : {}),
       ...(Array.isArray(value.media) ? {
-        media: value.media.filter((item) => item && typeof item.id === 'string' && typeof item.url === 'string' && item.url
-          && (item.type === 'video' || item.type === 'image' || item.type === 'audio')),
+        media: value.media.filter((item) => item && typeof item.id === 'string' && typeof item.url === 'string' && /^(?!javascript:|data:(?!image\/|video\/|audio\/))./i.test(item.url.trim())
+          && (item.type === 'video' || item.type === 'image' || item.type === 'audio')).map(deliveredMedia),
       } : {}),
     };
   } catch {
@@ -255,9 +258,12 @@ export const restoreDeliveredResults = <S extends ShotPrompt>(
       restored += 1;
     }
   }
+  const known = new Set(nextMedia.flatMap(({ id, url }) => [`id ${id}`, `url ${url}`]));
+  if (journal.media?.length) nextMedia = [...nextMedia];
   for (const item of journal.media || []) {
-    if (nextMedia.some((known) => known.id === item.id || known.url === item.url)) continue;
-    nextMedia = [...nextMedia, { ...item }];
+    if (known.has(`id ${item.id}`) || known.has(`url ${item.url}`)) continue;
+    known.add(`id ${item.id}`).add(`url ${item.url}`);
+    nextMedia.push({ ...item });
     restored += 1;
     unsaved.media.push(item);
   }

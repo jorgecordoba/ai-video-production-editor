@@ -37,6 +37,7 @@ tags:
   - { name: project, description: 'Project folders and their files, and the MP4 of the timeline' }
   - { name: media, description: Media for the player }
   - { name: handoff, description: Files for DaVinci Resolve }
+  - { name: paidJobs, description: 'The record of paid work, so that nothing is lost or paid twice' }
   - { name: providerMode, description: Mock mode }
   - { name: providers, description: AI providers and their keys }
   - { name: prices, description: Price pages of the providers }
@@ -458,6 +459,141 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [files, notes], properties: { files: { type: array, items: { type: string } }, notes: { type: array, items: { type: string } }, texts: { type: array, items: { type: string } } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/begin:
+    post:
+      operationId: paidJobs.begin
+      tags: [paidJobs]
+      summary: Writes a paid request down before it is sent. When `isNew` is false it was sent before and nothing may be sent
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId, provider, label, kind]
+              properties:
+                jobId: { $ref: '#/components/schemas/PaidJobId' }
+                provider: { type: string }
+                label: { type: string }
+                kind: { type: string }
+                model: { type: string }
+                folderPath: { $ref: '#/components/schemas/FolderPath' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaidJob' }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/accepted:
+    post:
+      operationId: paidJobs.accepted
+      tags: [paidJobs]
+      summary: The provider took it. Its task can be collected from now on
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId, task]
+              properties:
+                jobId: { $ref: '#/components/schemas/PaidJobId' }
+                task: { $ref: '#/components/schemas/PaidTask' }
+                isCollectable: { type: boolean, default: true, description: 'False when only its id is known: it stays `sending` until `taskEnded`, and the user is told when the page goes away before' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaidJob' }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/settle:
+    post:
+      operationId: paidJobs.settle
+      tags: [paidJobs]
+      summary: How a request ended. `unknown` when no clear answer came
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobId, state]
+              properties:
+                jobId: { $ref: '#/components/schemas/PaidJobId' }
+                state: { enum: [done, failed, unknown] }
+                isSeen: { type: boolean, default: false, description: The user is being told that no answer came }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaidJob' }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/taskEnded:
+    post:
+      operationId: paidJobs.taskEnded
+      tags: [paidJobs]
+      summary: A task has given its result, has none, or is not wanted
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [taskId]
+              properties:
+                taskId: { type: string }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/open:
+    post:
+      operationId: paidJobs.open
+      tags: [paidJobs]
+      summary: The tasks of the project that did not end, and its requests without an answer that the user does not know about
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [folderPath]
+              properties:
+                folderPath: { $ref: '#/components/schemas/FolderPath' }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/PaidJob' } }
+        default: { $ref: '#/components/responses/Failed' }
+  /paidJobs/seen:
+    post:
+      operationId: paidJobs.seen
+      tags: [paidJobs]
+      summary: The user was told about these requests without an answer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jobIds]
+              properties:
+                jobIds: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/PaidJobId' } }
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { type: object, required: [ok], properties: { ok: { type: boolean } } }
         default: { $ref: '#/components/responses/Failed' }
   /project/cancelExport:
     post:
@@ -1218,17 +1354,6 @@ paths:
         '200': { description: What the provider answered, content: { '*/*': {} } }
         '202': { description: This `jobId` was sent before. Nothing was sent now, content: { application/json: { schema: { $ref: '#/components/schemas/PaidJob' } } } }
         default: { $ref: '#/components/responses/Failed' }
-  /jobs/{jobId}:
-    get:
-      operationId: providers.job
-      tags: [providers]
-      summary: What became of paid work, also after a lost answer or a restart
-      x-planned: '#118'
-      parameters:
-        - { name: jobId, in: path, required: true, schema: { type: string } }
-      responses:
-        '200': { description: Its state, content: { application/json: { schema: { $ref: '#/components/schemas/PaidJob' } } } }
-        default: { $ref: '#/components/responses/Failed' }
   /mcp:
     servers:
       - url: http://127.0.0.1:{port}
@@ -1361,15 +1486,20 @@ components:
     AgentId: { enum: [claude-code, codex] }
     WriterId: { enum: [claude-code, codex, antigravity] }
     Agent: { type: object, required: [id, label, installed, adapterAvailable], properties: { id: { $ref: '#/components/schemas/WriterId' }, label: { type: string }, installed: { type: boolean }, adapterAvailable: { type: boolean, description: Whether the program that talks to it is there too }, binary: { type: [string, 'null'] }, loginCommand: { type: string }, version: { type: [string, 'null'] }, login: { enum: [signed-in, likely, unknown] }, loginHint: { type: string }, running: { type: boolean } } }
+    PaidJobId: { type: string, pattern: '^[A-Za-z0-9-]{8,64}$' }
+    PaidTask: { type: object, required: [taskId], properties: { taskId: { type: string, minLength: 1 }, provider: { type: string }, kind: { type: string }, label: { type: string }, startedAt: { type: string }, model: { type: string }, statusUrl: { type: string }, responseUrl: { type: string }, duration: { type: number }, draft: { type: boolean }, draftTaskId: { type: string }, estimatedCredits: { type: number } } }
     PaidJob:
       type: object
       required: [jobId, state]
       properties:
-        jobId: { type: string }
+        jobId: { $ref: '#/components/schemas/PaidJobId' }
         state: { enum: [sending, running, done, failed, unknown], description: '`unknown`: it was sent and no answer came. It may be paid, so only the user sends it again' }
-        providerTaskId: { type: string }
-        answer: { description: 'What the provider answered to the first request, once it is there' }
-        error: { type: string }
+        provider: { type: string }
+        label: { type: string }
+        kind: { type: string }
+        task: { $ref: '#/components/schemas/PaidTask' }
+        createdAt: { type: number }
+        isNew: { type: boolean, description: Only in the answer of `begin` }
     ToolActivity: { type: object, required: [tool, source, at], properties: { phase: { enum: [start, end] }, callId: { type: string }, tool: { type: string }, source: { type: string }, client: { type: [string, 'null'] }, ok: { type: boolean }, error: { type: string }, at: { type: string } } }
     ConnectStatus:
       type: object

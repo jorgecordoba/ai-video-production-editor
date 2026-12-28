@@ -1,3 +1,4 @@
+import { WaitingResults } from '../components/WaitingResults.tsx';
 import { ConceptProps } from './concept/ConceptProps.tsx';
 import { ConceptEnvironments } from './concept/ConceptEnvironments.tsx';
 import { ConceptCharacters } from './concept/ConceptCharacters.tsx';
@@ -39,6 +40,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
     } = hub.get();
     return (
         <div className="space-y-8">
+            <WaitingResults kind="image" />
             <div className="phase-bar phase-bar--stack">
                 <div className="phase-bar__row">
                 <div className="phase-bar__title">

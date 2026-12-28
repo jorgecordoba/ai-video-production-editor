@@ -219,6 +219,29 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     assert.deepEqual(readdirSync(join(folderPath, 'exports')), ['cut.mp4']);
   });
 
+  contractTest('paid work is written down: a second one with its id is not new, and its task waits for the list of the project (#118)', async () => {
+    const folderPath = await makeProject();
+    const jobId = 'contract-job-1';
+    const work = { jobId, provider: 'fal', label: 'fal · Kling', kind: 'video', folderPath };
+    assert.equal((await client.paidJobs.begin(work)).isNew, true);
+    assert.deepEqual(await client.paidJobs.open({ folderPath }), [], 'it is being sent');
+    assert.equal((await client.paidJobs.begin(work)).isNew, false);
+    const task = { taskId: 't-1', provider: 'fal' as const, kind: 'video' as const, label: 'fal · Kling', startedAt: '2026-12-28T10:00:00Z', duration: 5 };
+    await client.paidJobs.accepted({ jobId, task });
+    assert.deepEqual((await client.paidJobs.open({ folderPath })).map((job) => job.task), [task]);
+    await client.project.writeProjectFile({ folderPath, relativePath: 'pending-tasks.json', data: JSON.stringify({ version: 1, shots: [], video: [task] }), encoding: 'utf8' });
+    assert.equal((await client.paidJobs.open({ folderPath })).length, 1, 'whatever the list of the project says');
+    await client.paidJobs.taskEnded({ taskId: 't-1' });
+    assert.deepEqual(await client.paidJobs.open({ folderPath }), [], 'only its end closes it');
+    await client.paidJobs.begin({ ...work, jobId: 'contract-job-4' });
+    assert.equal((await client.paidJobs.accepted({ jobId: 'contract-job-4', task: { ...task, taskId: 't-4' }, isCollectable: false })).state, 'sending');
+    await client.paidJobs.taskEnded({ taskId: 't-4' });
+    await client.paidJobs.begin({ ...work, jobId: 'contract-job-2' });
+    assert.equal((await client.paidJobs.settle({ jobId: 'contract-job-2', state: 'failed' })).state, 'failed');
+    await client.paidJobs.seen({ jobIds: ['contract-job-2'] });
+    await assert.rejects(client.paidJobs.begin({ ...work, jobId: 'contract-job-3', folderPath: undefined, label: 'x' }).then(() => client.paidJobs.settle({ jobId: 'not-recorded', state: 'done' })), /not recorded/);
+  });
+
   contractTest('the timeline goes to deliver/ for DaVinci Resolve, with the list of its files and no copy of them (#117)', async () => {
     const folderPath = await makeProject();
     const timelineTracks = [{ id: 'v1', name: 'V1', type: 'video' as const, isMuted: false, isLocked: false }];

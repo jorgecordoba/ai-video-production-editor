@@ -1,4 +1,5 @@
 import type { RunwayPendingTask, ShotPrompt } from '../types';
+import { sameProjectFolder } from './projectFolder.ts';
 import { buildRunwayTaskJournal, type RunwayTaskJournal } from './runwayTaskJournal.ts';
 
 /**
@@ -17,14 +18,14 @@ export type ReplacedProject = {
   journal: RunwayTaskJournal;
 };
 
-export const replacedProject = (folderPath: string | null, shots: ShotPrompt[], videoTasks: RunwayPendingTask[]): ReplacedProject => ({
+export const replacedProject = (folderPath: string | null, shots: ShotPrompt[], videoTasks: RunwayPendingTask[], unsaved?: Parameters<typeof buildRunwayTaskJournal>[2]): ReplacedProject => ({
   folderPath,
   shots,
   videoTasks,
-  journal: buildRunwayTaskJournal(shots, videoTasks),
+  journal: buildRunwayTaskJournal(shots, videoTasks, unsaved),
 });
 
-/** The tasks of both journals, each once (by task id), per shot and in the video list. */
+/** Both journals: each task once (by its id), per shot and in the video list, and the Library items; what `base` has delivered stays. */
 export const unionTaskJournals = (base: RunwayTaskJournal, extra: RunwayTaskJournal): RunwayTaskJournal => {
   const known = new Set([...base.shots.flatMap((entry) => entry.tasks), ...base.video].map((task) => task.taskId));
   const shots = base.shots.map((entry) => ({ ...entry, tasks: [...entry.tasks] }));
@@ -37,7 +38,15 @@ export const unionTaskJournals = (base: RunwayTaskJournal, extra: RunwayTaskJour
     else shots.push({ shot: entry.shot, tasks: fresh });
   }
   const video = [...base.video, ...extra.video.filter((task) => !known.has(task.taskId) && known.add(task.taskId))];
-  return { version: 1, shots, video };
+  const media = extra.media?.filter((item) => !base.media?.some(({ id }) => id === item.id)) ?? [];
+  return { ...base, shots, video, ...(media.length ? { media: [...base.media ?? [], ...media] } : {}) };
+};
+
+/** The tasks of `next` that `before` had not: the others may have been collected or saved since. */
+export const newTasksOf = (before: RunwayTaskJournal, next: RunwayTaskJournal): RunwayTaskJournal => {
+  const known = new Set([...before.shots.flatMap((entry) => entry.tasks), ...before.video].map((task) => task.taskId));
+  const fresh = (tasks: RunwayPendingTask[]) => tasks.filter((task) => !known.has(task.taskId));
+  return { version: 1, shots: next.shots.map((entry) => ({ ...entry, tasks: fresh(entry.tasks) })).filter((entry) => entry.tasks.length), video: fresh(next.video) };
 };
 
 const taskCount = (journal: RunwayTaskJournal) => journal.shots.reduce((sum, entry) => sum + entry.tasks.length, 0) + journal.video.length;
@@ -58,6 +67,12 @@ export const lateVideoTaskUpdate = (project: ReplacedProject, update: (prev: Run
 };
 
 /**
+ * Whether the result of a job that ended reached its project. One left meanwhile got nothing, also when it is open again
+ * now, so its task stays to be collected (#118).
+ */
+export const wasJobDelivered = (scope: number | undefined, openSession: number) => scope === undefined || scope === openSession;
+
+/**
  * Where a provider job event goes (#35 review): the open project's list, or the project it was
  * started in when that one was left. A project left and opened again (A → B → A) is the open one:
  * writing through its old session would replace the reopened project's journal with an older copy.
@@ -66,5 +81,5 @@ export const jobEventTarget = (scope: number | undefined, openSession: number, l
   if (scope === undefined || scope === openSession) return 'open';
   const project = left.get(scope);
   if (!project) return 'open';
-  return project.folderPath && project.folderPath === openPath ? 'open' : 'left';
+  return sameProjectFolder(project.folderPath, openPath) ? 'open' : 'left';
 };

@@ -6,7 +6,7 @@
  * A call that fails rejects with an Error whose message can be shown as it is. A group that is missing is not offered
  * here: in a plain browser there is none.
  */
-import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
+import type { MediaItem, RunwayPendingTask, TimelineClip, TimelineTrack } from '../types';
 import type { AgentActivityItem } from '../services/agentActivity.ts';
 import type { WriterAgentId, WriterAgentInfo } from '../services/agentWriterClient.ts';
 import type { LocalAgentEvent, LocalAgentId, LocalAgentInfo, StudioToolSource } from '../services/localAgentsService.ts';
@@ -34,6 +34,23 @@ export type LoadedProjectFile = {
   recoveryReason?: string;
   unreadableKept?: boolean;
 };
+
+/** `unknown`: it was sent and no answer came. It may be paid, so only the user sends it again. */
+export type PaidJob = { jobId: string; state: 'sending' | 'running' | 'done' | 'failed' | 'unknown'; provider?: string; label?: string; kind?: string; task?: RunwayPendingTask; createdAt?: number };
+/** Paid work, written down before it is sent and again when the provider takes it (#118). */
+export interface PaidJobsBackend {
+  /** When `isNew` is false the job was sent before, and nothing may be sent. */
+  begin: (payload: { jobId: string; provider: string; label: string; kind: string; model?: string; folderPath?: string }) => Promise<PaidJob & { isNew: boolean }>;
+  /** `isCollectable: false`: only its id is known, and the user is told when the page goes away before its end. */
+  accepted: (payload: { jobId: string; task: RunwayPendingTask; isCollectable?: boolean }) => Promise<PaidJob>;
+  /** `isSeen`: the user is being told that no answer came. */
+  settle: (payload: { jobId: string; state: 'done' | 'failed' | 'unknown'; isSeen?: boolean }) => Promise<PaidJob>;
+  /** The task has given its result, has none, or is not wanted. Until then the project gets it again when it opens. */
+  taskEnded: (payload: { taskId: string }) => Promise<Answer>;
+  /** Of a project: the tasks that did not end, and the requests without an answer that the user has not been told about. */
+  open: (payload: { folderPath: string }) => Promise<PaidJob[]>;
+  seen: (payload: { jobIds: string[] }) => Promise<Answer>;
+}
 
 export interface ProjectBackend {
   selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
@@ -165,6 +182,7 @@ export interface StudioBackendClient {
   prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
   /** The timeline for DaVinci Resolve, in the project's deliver folder (#117). `files` are paths in the project: the formats in the order asked for, and then the list of the media of each. `texts`, of the formats, only when asked for. */
   handoff?: { write: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[]; markers?: unknown[] }; formats: ReadonlyArray<'fcpxml' | 'otio'>; settings: { filename: string; width: number; height: number; fps: number }; hostFolder?: string; includeText?: boolean }) => Promise<{ files: string[]; notes: string[]; texts?: string[] }> };
+  paidJobs?: PaidJobsBackend;
   voice?: { sampleCacheDir: () => Promise<Answer & { path?: string }> };
   comfyui?: ComfyUiBackend;
   localAgents?: LocalAgentsBackend;

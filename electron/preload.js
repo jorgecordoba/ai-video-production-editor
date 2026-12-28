@@ -45,6 +45,14 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
   handoff: {
     write: (payload) => ipcRenderer.invoke('handoff:write', payload),
   },
+  paidJobs: {
+    begin: (payload) => ipcRenderer.invoke('paidJobs:begin', payload),
+    accepted: (payload) => ipcRenderer.invoke('paidJobs:accepted', payload),
+    settle: (payload) => ipcRenderer.invoke('paidJobs:settle', payload),
+    taskEnded: (payload) => ipcRenderer.invoke('paidJobs:taskEnded', payload),
+    open: (payload) => ipcRenderer.invoke('paidJobs:open', payload),
+    seen: (payload) => ipcRenderer.invoke('paidJobs:seen', payload),
+  },
   voice: {
     sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),
   },

@@ -303,7 +303,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     const id = `${c.req.param('group')}.${c.req.param('method')}`;
     if (!channelOf.has(id)) throw new Refused(404, 'There is no such operation.');
     pageOf(c);
-    const payload = await payloadOf(c.req.raw);
+    const payload = await payloadOf(c.req.raw, id.startsWith('paidJobs.') ? SMALL : MOST_JSON);
     const page = pageOf(c); // again: it can go while a long one is sent
     return soonOrLater(page, () => run(id, page, payload).then((value) => (id === 'project.readProjectFile' && value === null ? new Response(null, { status: 204 }) : answerOf(value)), (error) => errorAnswer(error instanceof Refused ? error.status : 400, messageOf(error))));
   });

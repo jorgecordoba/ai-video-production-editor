@@ -9,6 +9,7 @@ import {
 } from '../utils/runwayPendingTasks';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
 import { collectRunwayTaskResult, enhanceRunwayDraftTask } from '../services/runwayVideoModels';
+import { paidTaskEnder } from '../services/paidSubmit';
 import { providerLabel, TaskStillRunningError } from '../services/providerTasks';
 import { discardShotTake, shownTakeIndex, takesOf, withVideoVersion } from '../utils/shotTakes';
 import { archiveShotMedia, shotMediaUrls } from '../utils/shotEditing';
@@ -68,9 +69,10 @@ export const runTrackedRunwayTask = async <T,>(
     const updatePendingTasks = getUpdatePendingTasks();
     const latestShotsRef = getLatestShotsRef();
     const deliverToShots = getDeliverToShots();
+    const ended = paidTaskEnder();
     return trackRunwayTask(meta, run, {
         add: (task) => updatePendingTasks((prev) => addRunwayPendingTask(prev, shotNumber, task)),
-        remove: (taskId) => updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId)),
+        remove: (taskId) => { updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId)); ended(taskId); },
         finish: deliver
             ? (taskId, result) => {
                 if (deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (shot) => shot).deliveredTo === null) {
@@ -82,6 +84,7 @@ export const runTrackedRunwayTask = async <T,>(
                 deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (shot) => deliver(shot, result)).shots);
                 const url = (result as { url?: string } | null)?.url;
                 if (url) unsavedDeliveries.recordTake(delivered, [url], task);
+                ended(taskId);
             }
             : keepPending,
     });
@@ -96,6 +99,7 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
     const deliverToShots = getDeliverToShots();
     const updatePendingTasks = getUpdatePendingTasks();
     const asStarted = rememberStart();
+    const ended = paidTaskEnder();
     const shot = shotPrompts.find((entry) => entry.shot === shotNumber);
     const pending = shot?.runwayPendingTasks?.find((entry) => entry.taskId === taskId);
     // Still being waited for (filming, enhancement): it delivers by itself (review 4, #12).
@@ -109,6 +113,7 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
         const deliveredTo = deliverRunwayResult(latestShotsRef.current, taskId, shotNumber, (entry) => entry).deliveredTo ?? shotNumber;
         deliverToShots((prev) => deliverRunwayResult(prev, taskId, shotNumber, (entry) => applyCollectedRunwayTask(entry, pending, item)).shots);
         unsavedDeliveries.recordTake(deliveredTo, [item.url], pending);
+        ended(taskId);
         pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: Runway result collected as the newest take.`);
     } catch (collectError) {
         const message = collectError instanceof Error ? collectError.message : String(collectError);
@@ -116,6 +121,7 @@ export const handleCollectRunwayTask = async (shotNumber: number, taskId: string
             pushUiStatus(`Shot ${asStarted(() => formatShotLabel(shot))}: the ${providerLabel(pending.provider)} task is still not done. ${message}`);
         } else {
             updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
+            ended(taskId);
             setError(`Could not collect the Runway task for Shot ${shotNumber}: ${message}`);
         }
     } finally {
@@ -127,6 +133,7 @@ export const handleForgetRunwayTask = (taskId: string) => {
     const updatePendingTasks = getUpdatePendingTasks();
     if (!window.confirm('Stop tracking this Runway task? Runway bills it once started; if it finished, its result will not be added to the shot.')) return;
     updatePendingTasks((prev) => removeRunwayPendingTask(prev, taskId));
+    paidTaskEnder()(taskId);
 };
 
 /** Runway re-renders a Seedance draft at 1080p; the result becomes the shot's newest take. */

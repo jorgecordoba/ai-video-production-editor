@@ -41,22 +41,26 @@ const edited = (edits) => ({
 /** `modules`: export name → path from src/. The answer has each module under its name, and what the backend saw. */
 export const startHeadlessApp = async (modules, edits = {}) => {
   const disk = new Map();
+  /** What is written into a project's folder besides project.json: '<folder>/<path>' → bytes. */
+  const files = new Map();
   const asked = [];
   const saves = [];
   const requests = [];
   /** `fetch`: what the network answers (a Response, or JSON). Unset: the request is written down and fails.
-   *  `load`: waits before a project is read. `allowFiles`: the main process's question about files an agent reaches. */
-  const answers = { confirm: true, fetch: null, load: null, allowFiles: null };
+   *  `load`: waits before a project is read. `write`: the same for a file written into one. `allowFiles`: the main process's question about files an agent reaches. */
+  const answers = { confirm: true, fetch: null, load: null, write: null, allowFiles: null };
   const realFetch = globalThis.fetch;
+  const queued = new Map();
   const notOffered = new Proxy({}, { get: () => async () => ({}) });
   const project = {
     loadProject: async ({ folderPath }) => { await answers.load?.(folderPath); if (!disk.has(folderPath)) throw new Error('There is no project here.'); return { project: structuredClone(disk.get(folderPath)) }; },
     saveProject: async ({ folderPath, project: saved }) => { disk.set(folderPath, JSON.parse(JSON.stringify(saved))); saves.push(folderPath); return { ok: true }; },
     statProject: async ({ folderPath }) => ({ exists: disk.has(folderPath), mtimeMs: 1, size: 1 }),
-    statProjectPath: async () => ({ exists: true }),
+    statProjectPath: async ({ folderPath, relativePath }) => ({ exists: !relativePath?.startsWith('media/') || files.has(`${folderPath}/${relativePath}`) }),
+    writeProjectFile: async ({ folderPath, relativePath, data, encoding }) => { await answers.write?.(relativePath); files.set(`${folderPath}/${relativePath}`, new Uint8Array(Buffer.from(data, encoding))); return { ok: true }; },
     probeFolder: async ({ folderPath }) => ({ exists: disk.has(folderPath), folderExists: true, empty: !disk.has(folderPath) }),
     initFolder: async () => ({ ok: true }),
-    readProjectFile: async ({ folderPath, relativePath }) => (relativePath === 'project.json' && disk.has(folderPath) ? new TextEncoder().encode(JSON.stringify(disk.get(folderPath))) : null),
+    readProjectFile: async ({ folderPath, relativePath }) => (relativePath === 'project.json' && disk.has(folderPath) ? new TextEncoder().encode(JSON.stringify(disk.get(folderPath))) : files.get(`${folderPath}/${relativePath}`) ?? null),
   };
   const electron = { project: new Proxy(project, { get: (target, key) => target[key] ?? (async () => ({})) }), media: notOffered, studioTools: { allowFiles: async (names) => answers.allowFiles?.(names) ?? [] } };
   const listeners = { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true };
@@ -69,11 +73,19 @@ export const startHeadlessApp = async (modules, edits = {}) => {
   globalThis.fetch = async (address, options) => {
     const url = String(address?.url ?? address);
     if (/^(data|blob):/.test(url)) return realFetch(address, options);
+    if (queued.has(url)) return Response.json(queued.get(url));
     const body = typeof options?.body === 'string' ? options.body : address instanceof Request ? await address.clone().text() : '';
     requests.push({ url, body });
     const answer = await answers.fetch?.(url, body);
     if (answer === undefined || answer === null) throw new Error('There is no network here.');
-    return answer instanceof Response ? answer : Response.json(answer);
+    if (answer instanceof Response) return answer;
+    // fal's queue gives a number first. What a test says is what the job makes.
+    if (options?.method === 'POST' && url.startsWith('https://queue.fal.run/') && !answer.request_id) {
+      const job = `${url}/requests/job-${queued.size + 1}`;
+      queued.set(job, answer);
+      return Response.json({ request_id: job.split('/').pop(), status: 'COMPLETED', response_url: job });
+    }
+    return Response.json(answer);
   };
   globalThis.FileReader = class {
     readAsDataURL(blob) {
@@ -93,7 +105,7 @@ export const startHeadlessApp = async (modules, edits = {}) => {
       plugins: [edited(edits), vite],
       banner: { js: "import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);" },
     });
-    return { ...await import(pathToFileURL(outfile).href), disk, saves, asked, answers, requests };
+    return { ...await import(pathToFileURL(outfile).href), disk, files, saves, asked, answers, requests };
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }

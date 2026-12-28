@@ -1,3 +1,6 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -12,16 +15,22 @@ export const GROK_VIDEO_MODEL = 'grok-imagine-video';
 
 const getXaiKeyOptional = () => localStorage.getItem('xai_api_key');
 
-const xaiFetch = async (
-  path: string,
-  options: RequestInit = {},
-) => {
+/** What stops a call before anything is sent. Gives the key. */
+const assertXaiCanBeCalled = (method: string) => {
   // New work is a POST; polling a submitted job (GET) stays allowed.
-  if ((options.method || 'GET').toUpperCase() === 'POST') assertProviderOn('xai'); // Settings → Models
+  if (method.toUpperCase() === 'POST') assertProviderOn('xai'); // Settings → Models
   const key = getXaiKeyOptional();
   if (!key) {
     throw new Error('xAI API key is missing. Please add it in Settings.');
   }
+  return key;
+};
+
+const xaiFetch = async (
+  path: string,
+  options: RequestInit = {},
+) => {
+  const key = assertXaiCanBeCalled(options.method || 'GET');
 
   const url = `${XAI_BASE_URL}${path}`;
   const headers = new Headers(options.headers);
@@ -35,7 +44,7 @@ const xaiFetch = async (
   if (!response.ok) {
     const body = await response.text().catch(() => '');
     const message = body || response.statusText;
-    throw new Error(`xAI API error (${response.status}): ${message}`);
+    throw httpError(`xAI API error (${response.status}): ${message}`, response.status);
   }
   const json = await response.json().catch(() => null);
   return json;
@@ -52,15 +61,17 @@ const extractImageUrl = (payload: any): string => {
 };
 
 export const generateImageWithGrok = async (prompt: string): Promise<MediaItem> => {
+  return forItsProject(async (atEnd) => {
   const payload = {
     model: GROK_IMAGE_MODEL,
     prompt,
     n: 1,
   };
-  const response = await xaiFetch('/images/generations', {
+  assertXaiCanBeCalled('POST');
+  const response = await submitPaid({ provider: 'xai', kind: 'image', model: GROK_IMAGE_MODEL, label: 'xAI · Grok image', atEnd }, () => xaiFetch('/images/generations', {
     method: 'POST',
     body: JSON.stringify(payload),
-  });
+  }));
   const imageUrl = extractImageUrl(response);
   if (!imageUrl) {
     throw new Error('xAI did not return an image URL.');
@@ -82,6 +93,7 @@ export const generateImageWithGrok = async (prompt: string): Promise<MediaItem> 
     url: imageUrl,
     source: 'generated',
   };
+  });
 };
 
 const extractVideoStatus = (payload: any) => {
@@ -115,7 +127,7 @@ const readGrokVideoState = (payload: any): { url?: string; failed?: string } => 
   return {};
 };
 
-const pollGrokVideo = (requestId: string) => xaiFetch(`/videos/${requestId}`, { method: 'GET' });
+const pollGrokVideo = (requestId: string) => xaiFetch(`/videos/${encodeURIComponent(requestId)}`, { method: 'GET' });
 
 export const generateVideoWithGrok = async (options: {
   prompt: string;
@@ -146,19 +158,21 @@ export const generateVideoWithGrok = async (options: {
     payload.image_url = imageUrl;
   }
 
-  const startResponse = await xaiFetch('/videos/generations', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-  const requestId = startResponse?.request_id || startResponse?.id || startResponse?.data?.request_id;
-  if (!requestId) {
-    throw new Error('xAI did not return a request_id for video generation.');
-  }
+  assertXaiCanBeCalled('POST');
+  const scope = providerJobs.scope();
+  const jobId = await submitPaid({ provider: 'xai', kind: 'video', model: GROK_VIDEO_MODEL, label: 'xAI · Grok video', duration }, async () => {
+    const answer = await xaiFetch('/videos/generations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const id = answer?.request_id || answer?.id || answer?.data?.request_id;
+    if (!id) throw new Error('xAI did not return a request_id for video generation.');
+    return String(id);
+  }, (taskId) => ({ taskId }));
 
   // Listed as soon as xAI accepts the request, so one the app stops waiting for can be collected
   // later from the Video tasks list (review 4, #15).
-  const jobId = String(requestId);
-  providerJobs.emit({ type: 'started', task: {
+  providerJobs.emit({ scope, type: 'started', task: {
     taskId: jobId, provider: 'xai', model: GROK_VIDEO_MODEL, kind: 'video', label: 'xAI · Grok video', duration, startedAt: new Date().toISOString(),
   } });
   let kept = false;
@@ -212,7 +226,7 @@ export const generateVideoWithGrok = async (options: {
     kept = error instanceof TaskStillRunningError;
     throw error;
   } finally {
-    providerJobs.emit({ type: 'ended', taskId: jobId, kept });
+    providerJobs.emit({ scope, type: 'ended', taskId: jobId, kept });
   }
 };
 

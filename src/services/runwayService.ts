@@ -1,3 +1,5 @@
+import { mayHaveStarted, submitPaid, untilPaidTaskEnds, type AtEnd, type PaidWork } from './paidSubmit.ts';
+import { alone, forItsProject } from './paidMedia.ts';
 import { providerJobs, TaskStillRunningError } from './providerTasks.ts';
 import { assertProviderOn } from './modelToggles.ts';
 import type { MediaItem, RunwayPendingTask, UsageKind } from '../types';
@@ -132,14 +134,20 @@ const readError = async (response: Response) => {
   }
 };
 
-const runwayFetch = async (path: string, init: RequestInit) => {
+/** What stops a call before anything is sent. Gives the key. */
+const assertRunwayCanBeCalled = (method: string) => {
   // New work is a POST; reading or collecting tasks already paid for (GET) stays allowed.
-  if ((init.method || 'GET').toUpperCase() === 'POST') assertProviderOn('runway'); // Settings → Models
+  if (method.toUpperCase() === 'POST') assertProviderOn('runway'); // Settings → Models
   const apiKey = getRunwayApiKeyOptional();
   if (!apiKey) {
     throw new Error('Runway API key missing. Add it in Settings to use Runway.');
   }
   if (!isElectronRuntime() && import.meta.env?.PROD) throw new Error('Runway only takes calls from the desktop app. Nothing was sent.');
+  return apiKey;
+};
+
+const runwayFetch = async (path: string, init: RequestInit) => {
+  const apiKey = assertRunwayCanBeCalled(init.method || 'GET');
   // Electron calls Runway directly. The browser build goes through /api/runway/proxy, which
   // `npm run dev` serves (scripts/vite-runway-dev-proxy.mjs). Never route this through a public CORS proxy: it would see the user's key.
   const response = isElectronRuntime()
@@ -206,7 +214,7 @@ export const runwayRubyTaskLabel = (input: Pick<RunwayRubyInput, 'outputFormat' 
 
 export const submitRunwayRubyJob = async (input: RunwayRubyInput): Promise<string> => {
   const request = buildRunwayRubyRequest(input);
-  return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body);
+  return submitRunwayTask(runwayRubyTaskLabel(input), request.endpoint, request.body, { kind: 'video', model: RUNWAY_RUBY_MODEL }, false);
 };
 
 /** Runway task ids are UUIDs; anything else (e.g. ".." from an edited project file) is refused. */
@@ -232,19 +240,26 @@ const STATUS_WORDS: Record<string, string> = { PENDING: 'queued', THROTTLED: 'wa
 
 const formatWait = (ms: number) => (ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${Math.round(ms / 1000)} s`);
 
+type RunwayWait = {
+  label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind;
+  /** false: the app does not keep this task (Ruby, speech), so errors must not send the user to Collect (review 6, L8). */
+  collectable?: boolean;
+  /** For one without Collect (paidMedia.ts). */
+  atEnd?: AtEnd;
+  /** Where Collect is for this task (default: on the shot or in Video). */
+  collectWhere?: string;
+};
+
 /**
  * Poll a task until it ends. `label` says what the task is doing (e.g. "Runway Seedance 2.5
  * image-to-video (720p, 5 s)"); status lines and errors start with it.
  */
-export const waitForRunwayTask = async (
+export const waitForRunwayTask = (taskId: string, opts?: RunwayWait): Promise<RunwayTask> =>
+  (opts?.collectable === false ? untilPaidTaskEnds(taskId, () => waitForTask(taskId, opts), opts.atEnd) : waitForTask(taskId, opts));
+
+const waitForTask = async (
   taskId: string,
-  opts?: {
-    label?: string; pollIntervalMs?: number; maxChecks?: number; onStatus?: (message: string) => void; usageKind?: UsageKind;
-    /** false: the app does not keep this task (Ruby, speech), so errors must not send the user to Collect (review 6, L8). */
-    collectable?: boolean;
-    /** Where Collect is for this task (default: on the shot or in Video). */
-    collectWhere?: string;
-  },
+  opts?: RunwayWait,
 ): Promise<RunwayTask> => {
   const label = opts?.label || 'Runway task';
   const collectable = opts?.collectable !== false;
@@ -316,19 +331,25 @@ export const runwaySubmitMayHaveStarted = (error: unknown) => {
   return error instanceof TypeError || error instanceof SyntaxError || name === 'AbortError' || name === 'TimeoutError' || name === 'NetworkError';
 };
 
-export const runwaySubmitFailureMessage = (label: string, error: unknown) => {
+export const runwaySubmitFailureMessage = (label: string, error: unknown, mayHaveBegun = runwaySubmitMayHaveStarted(error)) => {
   const reason = error instanceof Error ? error.message : String(error);
-  if (!runwaySubmitMayHaveStarted(error)) return `${label} was not started. ${reason}`;
+  if (!mayHaveBegun) return `${label} was not started. ${reason}`;
   return `${label}: Runway did not answer clearly (${reason}), so the task may have started and been charged. Check your task history in the Runway developer portal before trying again, so you don't pay twice.`;
 };
 
 /** POST a generation and return its task id; errors say which request Runway refused. */
-const submitRunwayTask = async (label: string, endpoint: string, body: Record<string, unknown>): Promise<string> => {
+const submitRunwayTask = async (label: string, endpoint: string, body: Record<string, unknown>, about: Omit<PaidWork, 'label' | 'provider' | 'saysLost'>, isCollectable = true): Promise<string> => {
   let submitted: { id?: unknown } | null;
+  let isSent = false;
   try {
-    submitted = await runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
+    assertRunwayCanBeCalled('POST');
+    submitted = await submitPaid<{ id?: unknown } | null>(
+      { ...about, provider: 'runway', label, saysLost: true },
+      () => { isSent = true; return runwayFetch(endpoint, { method: 'POST', body: JSON.stringify(body) }); },
+      (answer) => (answer?.id ? { taskId: String(answer.id), isCollectable } : null),
+    );
   } catch (error) {
-    throw new Error(runwaySubmitFailureMessage(label, error));
+    throw new Error(runwaySubmitFailureMessage(label, error, isSent && mayHaveStarted(error)));
   }
   if (!submitted?.id) throw new Error(`${label}: Runway accepted the request but returned no task id.`);
   return String(submitted.id);
@@ -338,11 +359,12 @@ const submitRunwayTask = async (label: string, endpoint: string, body: Record<st
 export const runwayVideoTaskLabel = (model: RunwayVideoModel, endpoint: string, resolution: RunwayResolution, duration: number, draft?: boolean) =>
   `${RUNWAY_VIDEO_SPECS[model].label} ${endpoint === '/image_to_video' ? 'image-to-video' : 'text-to-video'} (${draft ? 'draft 480p' : resolution}, ${duration} s)`;
 
-const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Promise<MediaItem> => {
+const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput, atEnd: AtEnd): Promise<MediaItem> => {
   input.onStatus?.('Submitting to Runway Ruby…');
   const taskId = await submitRunwayRubyJob(input);
   const task = await waitForRunwayTask(taskId, {
     collectable: false,
+    atEnd,
     label: runwayRubyTaskLabel(input),
     usageKind: 'edit',
     pollIntervalMs: input.pollIntervalMs,
@@ -375,13 +397,13 @@ const convertVideoToHdrWithRunwayRubyInner = async (input: RunwayRubyInput): Pro
 
 export const convertVideoToHdrWithRunwayRuby = (input: RunwayRubyInput): Promise<MediaItem> =>
   trackTask({ label: 'Runway Ruby HDR', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, (task) =>
-    convertVideoToHdrWithRunwayRubyInner({
+    forItsProject((atEnd) => convertVideoToHdrWithRunwayRubyInner({
       ...input,
       onStatus: (message) => {
         task.update({ message });
         input.onStatus?.(message);
       },
-    }));
+    }, atEnd)));
 
 export type RunwayVideoInput = {
   prompt: string;
@@ -429,7 +451,7 @@ export const generateVideoWithRunway = (input: RunwayVideoInput): Promise<MediaI
     // Build (and validate) before any network call.
     const request = buildRunwayVideoRequestFromInput(input);
     const taskLabel = runwayVideoTaskLabel(model, request.endpoint, request.resolution, input.duration, input.draft);
-    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body, { kind: 'video', model, duration: input.duration, draft: input.draft });
     input.onTaskStarted?.({ taskId, label: taskLabel });
     const task = await waitForRunwayTask(taskId, {
       label: taskLabel,
@@ -481,10 +503,10 @@ export const generateImageWithRunway = (input: RunwayImageRequestInput & { onSta
   return trackTask({ label: spec.label, kind: 'image', provider: 'runway', estimatedMs: 60_000, message: 'Submitting…' }, async (tracked) => {
     const request = buildRunwayImageRequest(input);
     const taskLabel = `Runway ${spec.label.replace(/ \(Runway\)$/, '')} image (${request.size}, ${request.ratio})`;
-    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const estimate = estimateRunwayImageCost(input.model, input.size, input.aspectRatio, request.referenceCount);
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body, { kind: 'image', model: spec.apiModel, estimatedCredits: estimate.credits });
     // Paid from here on: the task joins the project's task list (saved with the project and in the
     // task journal), so it can be collected in Images if the wait below ends without the image (#35).
-    const estimate = estimateRunwayImageCost(input.model, input.size, input.aspectRatio, request.referenceCount);
     providerJobs.emit({ scope, type: 'started', task: { taskId, provider: 'runway', kind: 'image', label: taskLabel, startedAt: new Date().toISOString(), duration: 0, model: spec.apiModel, estimatedCredits: estimate.credits } });
     let kept = false;
     try {
@@ -551,7 +573,7 @@ export const enhanceRunwaySeedanceDraft = (
   trackTask({ label: 'Runway Seedance 2.5 Enhance', kind: 'video', provider: 'runway', estimatedMs: 180_000, message: 'Submitting…' }, async (tracked) => {
     const request = buildRunwayDraftEnhanceRequest(draftTaskId);
     const taskLabel = `Runway Seedance 2.5 draft enhancement to 1080p (${duration} s, draft task ${draftTaskId})`;
-    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body);
+    const taskId = await submitRunwayTask(taskLabel, request.endpoint, request.body, { kind: 'draft-enhance', duration, draftTaskId });
     onTaskStarted?.({ taskId, label: taskLabel });
     const task = await waitForRunwayTask(taskId, { label: taskLabel, onStatus: (status) => {
       tracked.update({ message: status });
@@ -631,14 +653,15 @@ export const listRunwayVoices = async (): Promise<RunwayVoiceRecord[]> => {
 };
 
 /** Speak a line with POST /v1/text_to_speech (body from buildRunwaySpeechBody). The output URL expires: keep a copy. */
-export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: { label?: string; onStatus?: (message: string) => void }): Promise<MediaItem> =>
-  trackTask({ label: opts?.label || 'Runway speech', kind: 'audio', provider: 'runway', estimatedMs: 30_000, message: 'Submitting…' }, async (tracked) => {
+export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: { label?: string; onStatus?: (message: string) => void; /** Only to hear a voice: it is of no project. */ isSample?: boolean }): Promise<MediaItem> =>
+  trackTask({ label: opts?.label || 'Runway speech', kind: 'audio', provider: 'runway', estimatedMs: 30_000, message: 'Submitting…' }, (tracked) => (opts?.isSample ? alone : forItsProject)(async (atEnd) => {
     const text = String(body.promptText || '');
     const model = String(body.model || 'eleven_v4');
     const taskLabel = `${opts?.label || 'Runway speech'} (Runway text-to-speech, ${model}, ${text.length} characters)`;
-    const taskId = await submitRunwayTask(taskLabel, '/text_to_speech', body);
+    const taskId = await submitRunwayTask(taskLabel, '/text_to_speech', body, { kind: 'audio', model }, false);
     const task = await waitForRunwayTask(taskId, {
       collectable: false,
+      atEnd,
       label: taskLabel,
       pollIntervalMs: 2000,
       usageKind: 'audio',
@@ -659,7 +682,7 @@ export const generateSpeechWithRunway = (body: Record<string, unknown>, opts?: {
       generatedBy: `Runway ${model}`,
       prompt: text,
     };
-  });
+  }));
 
 /** One custom voice (GET /v1/voices/{id}). */
 export const getRunwayVoice = async (id: string): Promise<RunwayVoiceRecord> =>
@@ -669,14 +692,17 @@ export const getRunwayVoice = async (id: string): Promise<RunwayVoiceRecord> =>
 /** The voice preview request body. Pure. */
 export const buildRunwayVoicePreviewBody = (prompt: string, model: string) => ({ prompt, model });
 
-export const previewRunwayVoice = async (prompt: string, model: string): Promise<{ url: string; durationSecs: number }> =>
-  runwayFetch('/voices/preview', { method: 'POST', body: JSON.stringify(buildRunwayVoicePreviewBody(prompt, model)) });
+export const previewRunwayVoice = async (prompt: string, model: string): Promise<{ url: string; durationSecs: number }> => {
+  assertRunwayCanBeCalled('POST');
+  return submitPaid({ provider: 'runway', kind: 'audio', model, label: 'Runway voice preview' }, () => runwayFetch('/voices/preview', { method: 'POST', body: JSON.stringify(buildRunwayVoicePreviewBody(prompt, model)) }));
+};
 
 /** Create a custom voice (POST /v1/voices, body from buildRunwayVoiceFromText/Audio); it starts PROCESSING. */
 export const createRunwayVoice = async (body: Record<string, unknown>): Promise<string> => {
+  assertRunwayCanBeCalled('POST');
   let created: { id?: string };
   try {
-    created = await runwayFetch('/voices', { method: 'POST', body: JSON.stringify(body) }) as { id?: string };
+    created = await submitPaid({ provider: 'runway', kind: 'audio', label: 'Runway voice', saysLost: true }, () => runwayFetch('/voices', { method: 'POST', body: JSON.stringify(body) }) as Promise<{ id?: string }>);
   } catch (error) {
     // A timeout, network error or 5xx may come after Runway created (and charged for) the voice.
     if (isTransientRunwayError(error)) throw new RunwayVoiceOutcomeUnknownError(error instanceof Error ? error.message : String(error));

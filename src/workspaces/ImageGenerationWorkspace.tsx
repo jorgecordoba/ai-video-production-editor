@@ -771,7 +771,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const [status, setStatus] = useState<string | null>(null);
   // Runway image tasks the app stopped waiting for: Collect puts the image in the Library (#35).
   // Only Runway image tasks: a task edited in project.json cannot reach another provider's collector from here.
-  const imageTasks = useMemo(() => (runwayPendingTasks || []).filter((task) => task.kind === 'image' && (task.provider || 'runway') === 'runway'), [runwayPendingTasks]);
+  const imageTasks = useMemo(() => (runwayPendingTasks || []).filter((task) => task.kind === 'image'), [runwayPendingTasks]);
   const imageTaskCollector = usePendingTaskCollector({
     tasks: imageTasks,
     onTasksChange: onRunwayPendingTasksChange,

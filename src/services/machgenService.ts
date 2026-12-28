@@ -1,3 +1,6 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid, uncollectableEnded } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
 import { isProviderAddress } from '../utils/providerJobUrl.ts';
 import type { MediaItem, RunwayPendingTask } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -90,14 +93,14 @@ export const runMachgenTask = async (input: Record<string, unknown>, label: stri
   assertProviderOn('machgen'); // Settings → Models
   const task = startTask({ label: `MachGen · ${label}`, kind, provider: 'machgen', estimatedMs: kind === 'video' ? 90 * 1000 : 15 * 1000, message: 'Queued…' });
   try {
-    const submit = await fetch(`${BASE_URL}/api/v0/generate`, {
-      method: 'POST',
-      headers: { ...authHeaders(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    if (!submit.ok) throw new Error(`MachGen (${submit.status}): ${await readError(submit)}`);
-    const { task_id: taskId } = (await submit.json()) as { task_id?: string };
-    if (!taskId) throw new Error('MachGen returned no task id.');
+    const headers = { ...authHeaders(), 'Content-Type': 'application/json' };
+    const taskId = await submitPaid({ provider: 'machgen', kind, model: typeof input.model === 'string' ? input.model : undefined, label: `MachGen · ${label}` }, async () => {
+      const submit = await fetch(`${BASE_URL}/api/v0/generate`, { method: 'POST', headers, body: JSON.stringify(input) });
+      if (!submit.ok) throw httpError(`MachGen (${submit.status}): ${await readError(submit)}`, submit.status);
+      const answer = (await submit.json()) as { task_id?: string };
+      if (!answer.task_id) throw new Error('MachGen returned no task id.');
+      return answer.task_id;
+    }, (id) => ({ taskId: id, isCollectable: kind === 'video' }));
     onAccepted?.(taskId);
     const started = Date.now();
     const timeoutMs = kind === 'video' ? 30 * 60 * 1000 : 5 * 60 * 1000;
@@ -171,12 +174,13 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
   // one the app stops waiting for can be collected later from the Video tasks list (review 4, #15).
   const label = `${model} ${input.task_type}`;
   let announcedId: string | null = null;
+  const scope = providerJobs.scope();
   let state: MachgenTaskStatus;
   let url: string;
   try {
     state = await runMachgenTask(input, label, 'video', (taskId) => {
       announcedId = taskId;
-      providerJobs.emit({ type: 'started', task: { taskId, provider: 'machgen', model, kind: 'video', label: `MachGen · ${label}`, duration, startedAt: new Date().toISOString() } });
+      providerJobs.emit({ scope, type: 'started', task: { taskId, provider: 'machgen', model, kind: 'video', label: `MachGen · ${label}`, duration, startedAt: new Date().toISOString() } });
     });
     try {
       url = await downloadAsset(state, 'video');
@@ -184,10 +188,10 @@ export const generateVideoWithMachgen = async (model: MachgenVideoModelId, promp
       throw statusCheckFailed('machgen', `MachGen · ${label}`, state.task_id, downloadError);
     }
   } catch (error) {
-    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
+    if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
     throw error;
   }
-  if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: false });
+  if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: false });
   const seconds = typeof state.metadata?.duration_secs === 'number' ? state.metadata.duration_secs : duration;
   recordUsage({ provider: 'machgen', model, kind: 'video', units: seconds, unitLabel: 'second', note: `MachGen ${model} ${input.task_type}` });
   return {
@@ -255,6 +259,7 @@ export const generateImageWithMachgen = async (
   prompt: string,
   opts: { aspectRatio?: string; imageSize?: '1K' | '2K' | '4K'; seed?: number; references?: Array<{ base64: string; mimeType: string }> } = {}
 ): Promise<MediaItem> => {
+  return forItsProject(async (atEnd) => {
   const [baseW, baseH] = IMAGE_SIZES[opts.aspectRatio || '16:9'] || IMAGE_SIZES['16:9'];
   const scale = opts.imageSize === '2K' ? 1.5 : opts.imageSize === '4K' ? 2 : 1;
   const round = (value: number) => Math.round((value * scale) / 16) * 16;
@@ -271,8 +276,15 @@ export const generateImageWithMachgen = async (
     input.task_type = 'I2I';
     input.src_image_urls = urls;
   }
-  const state = await runMachgenTask(input, `${model} ${input.task_type}`, 'image');
-  const url = await downloadAsset(state, 'image');
+  let taskId = '';
+  let url: string;
+  try {
+    url = await downloadAsset(await runMachgenTask(input, `${model} ${input.task_type}`, 'image', (id) => { taskId = id; }), 'image');
+    atEnd(() => uncollectableEnded(taskId));
+  } catch (error) {
+    if (taskId && !(error instanceof TaskStillRunningError)) atEnd(() => uncollectableEnded(taskId));
+    throw error;
+  }
   recordUsage({ provider: 'machgen', model, kind: input.task_type === 'I2I' ? 'edit' : 'image', units: 1, unitLabel: 'image', note: `MachGen ${model} ${input.task_type}`,
     listed: listedImages(model === 'FLUX.2-dev' ? 'machgen-flux2-dev' : 'machgen-hidream-o1', { imageSize: opts.imageSize || '1K', aspectRatio: opts.aspectRatio || '16:9' }) });
   return {
@@ -284,4 +296,5 @@ export const generateImageWithMachgen = async (
     generatedBy: `${model} (MachGen)`,
     prompt,
   } as MediaItem;
+  });
 };

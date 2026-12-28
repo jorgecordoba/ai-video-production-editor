@@ -759,3 +759,17 @@ test('a path that leaves the project folder is not turned into an address (#20)'
   assert.deepEqual(loaded.storyBible.moodboard.map((entry: { url: string }) => entry.url), ['', 'file:///pT/media/c.png']);
   assert.ok(loaded.mediaItems[1].url.endsWith('/pT/media/images/y.png'));
 });
+
+test('opening a project brings the tasks a provider took right before the app closed, once, and says what got no answer (#118)', async () => {
+  const task = (taskId: string) => ({ taskId, provider: 'fal', kind: 'video', label: 'fal · Kling', startedAt: '2026-12-28T10:00:00Z', duration: 5 });
+  saved['/paid'] = { version: 3, name: 'P', videoRunwayPendingTasks: [task('known')] };
+  const jobs = [
+    { jobId: 'a', state: 'running', task: task('known') }, { jobId: 'b', state: 'running', task: task('new') },
+    { jobId: 'c', state: 'running', task: { taskId: 'voice', kind: 'audio' } }, { jobId: 'd', state: 'unknown', label: 'fal · Kling' },
+  ];
+  (globalThis as any).window.electron.paidJobs = { open: async () => jobs };
+  const opened = await loadProjectFromFolder('/paid');
+  assert.deepEqual(opened.videoRunwayPendingTasks?.map((entry) => entry.taskId), ['known', 'new']);
+  assert.equal(opened.journalTaskCount, 1);
+  assert.deepEqual(opened.lostPaidJobs.map((job) => job.jobId), ['d']);
+});

@@ -1,3 +1,5 @@
+import { backend } from '../../backend/client.ts';
+import { lostPaidJobsMessage } from '../../services/paidSubmit.ts';
 import type { ProjectSyncConfig, RecentProject } from '../../types';
 import { createOpenRequests, prepareOpenedProject } from '../../utils/openedProject';
 import {
@@ -74,7 +76,7 @@ import {
     setStoryBible,
     setVideoRunwayPendingTasks,
 } from '../session.ts';
-import { confirmLeavingRunningWork, sessionFolderRef, startProjectSession } from './sessionWriters.ts';
+import { addLateMedia, confirmLeavingRunningWork, sessionFolderRef, startProjectSession } from './sessionWriters.ts';
 import { askAboutOutsideFiles, clearOpenedQuestions } from './questions.ts';
 import { autosaveTimerRef, changedSinceSave, getSaveState, openedAsSavedRef, saveProjectAt } from './save.ts';
 import { DEFAULT_PROJECT_COLLABORATION, DEFAULT_PROJECT_SYNC, INITIAL_REVIEW_DATA, nextPaint } from '../../app/appConfig.ts';
@@ -219,6 +221,10 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
             ...(project.newerVersion !== null ? [{ title: 'Read-only project', text: readOnlyMessage(project.newerVersion) }] : []),
             ...(project.recoveredFromBackup ? [{ title: 'The previous save was opened', text: recoveredMessage(project.recoveryReason, project.unreadableKept) }] : []),
         ];
+        if (project.lostPaidJobs.length) {
+            notes.push({ title: 'Check a paid request', text: lostPaidJobsMessage(project.lostPaidJobs) });
+            void backend().paidJobs?.seen({ jobIds: project.lostPaidJobs.map((job) => job.jobId) }).catch((error) => console.warn('[paid jobs]', error));
+        }
         // A pull or a reload of the same project says it again: it is about what is on disk now.
         setProjectNotice(notes.length ? { title: notes.map((note) => note.title).join('. '), text: notes.map((note) => note.text).join(' ') } : null);
         setProjectSyncStatus(project.newerVersion !== null
@@ -251,6 +257,7 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
         // Results of the journal, takes not saved yet and a recovered project still need a save.
         openedAsSavedRef.current = project.newerVersion !== null || !project.journalRestoredCount && !project.pendingTakeCount && !project.recoveredFromBackup;
         setProjectPath(folderPath);
+        if (addLateMedia(folderPath)) openedAsSavedRef.current = false;
         setProjectName(opened.name);
         setLastSavedAt(opened.savedAt);
         setLastAutoSavedAt(null);

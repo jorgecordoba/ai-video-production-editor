@@ -26,10 +26,11 @@ const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
 const { registerFilmExportIpc } = require('./film-export');
 const { createHandoff } = require('./resolve-handoff');
+const { createPaidJobs } = require('./paid-jobs');
 const { registerPricePagesIpc } = require('./price-pages');
 const localAgents = require('./local-agents');
 const agentWriter = require('./agent-writer');
-const { untilRendererResets } = require('./renderer-lifecycle');
+const { untilRendererResets, whileRendererLives } = require('./renderer-lifecycle');
 const studioMcp = require('./studio-mcp-server');
 const agentConnect = require('./agent-connect');
 const localAi = require('./local-ai');
@@ -348,6 +349,51 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return untilRendererResets(sender, () => stop.abort(), () => writeHandoff(payload, sender, stop.signal));
   };
   ipc.handle('handoff:write', async (event, payload) => untilHandoffEnds(event.sender, payload));
+
+  /** Paid work (#118): written down before it is sent, so that nothing is lost or paid twice after a crash. */
+  const paidJobs = createPaidJobs({ dataFolder });
+  void paidJobs.clean().catch((error) => console.warn('[paid jobs] the old ones were not cleaned', error));
+  /** What each page is sending now. When the page goes away its answers will not come. */
+  const sending = new Map();
+  const noLongerSending = (sender, jobId) => {
+    const page = sending.get(sender);
+    if (!page?.jobs.delete(jobId) || page.jobs.size) return;
+    page.stop();
+    sending.delete(sender);
+  };
+  const paidJobAnswer = ({ jobId, state, provider, label, kind, task, createdAt }) => JSON.parse(JSON.stringify({ jobId, state, provider, label, kind, task, createdAt }));
+  ipc.handle('paidJobs:begin', async (event, payload) => {
+    if (event.sender?.isDestroyed?.()) throw new Error('The page was closed. Nothing was sent.');
+    const jobId = payload?.jobId;
+    // Before it is written: the page can go away meanwhile, and then `lose` waits its turn.
+    let page = sending.get(event.sender);
+    const isWatched = page?.jobs.has(jobId);
+    if (!isWatched) {
+      if (!page) {
+        const jobs = new Set();
+        const stop = whileRendererLives(event.sender, () => {
+          sending.delete(event.sender);
+          for (const lost of jobs) void paidJobs.lose(lost).catch((error) => console.warn('[paid jobs]', error));
+        });
+        page = { jobs, stop };
+        sending.set(event.sender, page);
+      }
+      page.jobs.add(jobId);
+    }
+    try {
+      const { isNew, job } = await paidJobs.begin(payload ?? {});
+      if (!isNew && !isWatched) noLongerSending(event.sender, jobId);
+      return { ...paidJobAnswer(job), isNew };
+    } catch (error) {
+      if (!isWatched) noLongerSending(event.sender, jobId);
+      throw error;
+    }
+  });
+  ipc.handle('paidJobs:accepted', async (event, payload) => { const job = await paidJobs.accepted(payload ?? {}); if (job.state !== 'sending') noLongerSending(event.sender, job.jobId); return paidJobAnswer(job); });
+  ipc.handle('paidJobs:settle', async (event, payload) => { const job = await paidJobs.settle(payload ?? {}); noLongerSending(event.sender, job.jobId); return paidJobAnswer(job); });
+  ipc.handle('paidJobs:taskEnded', async (event, { taskId } = {}) => { for (const jobId of await paidJobs.taskEnded(taskId)) noLongerSending(event.sender, jobId); return { ok: true }; });
+  ipc.handle('paidJobs:open', async (_event, { folderPath } = {}) => (typeof folderPath === 'string' && folderPath ? (await paidJobs.openOf(folderPath)).map(paidJobAnswer) : []));
+  ipc.handle('paidJobs:seen', async (_event, { jobIds } = {}) => { await paidJobs.seen(Array.isArray(jobIds) ? jobIds : []); return { ok: true }; });
 
   /** Which of these files came from the mock mode (#124), in the same order. */
   const mockFilesSeen = new Map();

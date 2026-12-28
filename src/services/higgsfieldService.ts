@@ -1,3 +1,6 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid, uncollectableEnded, type AtEnd } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
 import { providerJobUrl } from '../utils/providerJobUrl.ts';
 import { MediaItem } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -84,27 +87,31 @@ export const uploadToHiggsfield = async (file: { base64: string; mimeType: strin
 export const runHiggsfieldQueue = async (
   model: string,
   input: Record<string, unknown>,
-  opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number },
+  opts?: { pollIntervalMs?: number; maxChecks?: number; label?: string; estimatedMs?: number; atEnd?: AtEnd },
 ): Promise<HiggsfieldStatus> => {
+  const atEnd: AtEnd = opts?.atEnd ?? ((end) => { end(); });
   assertProviderOn('higgsfield'); // Settings → Models
   const kind = /image|soul/.test(model) && !/video/.test(model) ? 'image' : 'video';
   const task = startTask({ label: opts?.label || `Higgsfield · ${model}`, kind, provider: 'higgsfield', estimatedMs: opts?.estimatedMs || 3 * 60 * 1000, message: 'Queued…' });
   // A paid video job is listed as soon as Higgsfield accepts it, so one the app stops waiting for
   // can be collected later from the Video tasks list (review 4, #15).
   let announcedId: string | null = null;
+  let imageId: string | null = null;
+  const scope = providerJobs.scope();
   try {
-    const submit = await fetch(`${HIGGSFIELD_BASE_URL}/${model}`, {
-      method: 'POST',
-      headers: { Authorization: authHeader(), 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    if (!submit.ok) throw new Error(`Higgsfield error (${submit.status}): ${await submit.text().catch(() => submit.statusText)}`);
-    let state = (await submit.json()) as HiggsfieldStatus;
-    const statusUrl = providerJobUrl(state.status_url, HIGGSFIELD_HOSTS, `${HIGGSFIELD_BASE_URL}/requests/${state.request_id}/status`);
+    const headers = { Authorization: authHeader(), 'Content-Type': 'application/json' };
+    const statusUrlOf = (answer: HiggsfieldStatus) => providerJobUrl(answer.status_url, HIGGSFIELD_HOSTS, `${HIGGSFIELD_BASE_URL}/requests/${answer.request_id}/status`);
+    let state = await submitPaid<HiggsfieldStatus>({ provider: 'higgsfield', kind, model, label: opts?.label || `Higgsfield · ${model}`, duration: Number(input.duration) || undefined }, async () => {
+      const submit = await fetch(`${HIGGSFIELD_BASE_URL}/${model}`, { method: 'POST', headers, body: JSON.stringify(input) });
+      if (!submit.ok) throw httpError(`Higgsfield error (${submit.status}): ${await submit.text().catch(() => submit.statusText)}`, submit.status);
+      return (await submit.json()) as HiggsfieldStatus;
+    }, (answer) => (answer.request_id ? { taskId: answer.request_id, isCollectable: kind === 'video', statusUrl: statusUrlOf(answer) } : null));
+    const statusUrl = statusUrlOf(state);
+    if (kind !== 'video') imageId = state.request_id || null;
     if (kind === 'video' && state.request_id) {
       announcedId = state.request_id;
       const duration = Number(input.duration);
-      providerJobs.emit({ type: 'started', task: {
+      providerJobs.emit({ scope, type: 'started', task: {
         taskId: state.request_id,
         provider: 'higgsfield',
         model,
@@ -141,11 +148,13 @@ export const runHiggsfieldQueue = async (
       throw new Error(state.status === 'nsfw' ? 'Higgsfield blocked the request (nsfw).' : state.error ? `Higgsfield failed: ${state.error}` : `Higgsfield ended with status ${state.status || 'unknown'}.`);
     }
     task.complete();
-    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: false });
+    if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: false });
+    if (imageId) atEnd(() => uncollectableEnded(imageId!));
     return state;
   } catch (error) {
     task.fail(error instanceof Error ? error.message : String(error));
-    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
+    if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
+    if (imageId && !(error instanceof TaskStillRunningError)) atEnd(() => uncollectableEnded(imageId!));
     throw error;
   }
 };
@@ -228,13 +237,15 @@ export const generateVideoWithHiggsfield = async (
 };
 
 export const generateImageWithHiggsfield = async (modelId: string, prompt: string, opts?: { aspectRatio?: string; resolution?: '720p' | '1080p' }): Promise<MediaItem> => {
+  return forItsProject(async (atEnd) => {
   const model = HIGGSFIELD_IMAGE_MODELS.find((m) => m.id === modelId);
   if (!model) throw new Error(`Unknown Higgsfield image model: ${modelId}`);
   const requested = (opts?.aspectRatio || '16:9').replace(/\s/g, '');
   const aspect = ['1:1', '3:4', '4:3', '9:16', '16:9', '2:3', '3:2'].includes(requested) ? requested : /^(9:16|3:4|2:3|4:5)$/.test(requested) ? '3:4' : '16:9';
-  const state = await runHiggsfieldQueue(model.path, { prompt, aspect_ratio: aspect, resolution: opts?.resolution || '1080p', batch_size: 1, enhance_prompt: false }, { label: model.label, pollIntervalMs: 2500, maxChecks: 120 });
+  const state = await runHiggsfieldQueue(model.path, { prompt, aspect_ratio: aspect, resolution: opts?.resolution || '1080p', batch_size: 1, enhance_prompt: false }, { label: model.label, pollIntervalMs: 2500, maxChecks: 120, atEnd });
   const url = state.images?.[0]?.url;
   if (!url) throw new Error(`${model.label} returned no image.`);
   recordUsage({ provider: 'higgsfield', model: model.path, kind: 'image', units: 1, unitLabel: 'image', note: model.label });
   return { id: `${modelId}-${Date.now()}`, name: `${modelId}_${prompt.slice(0, 15) || 'image'}.png`, type: 'image', url, source: 'generated', generatedBy: model.label, prompt };
+  });
 };

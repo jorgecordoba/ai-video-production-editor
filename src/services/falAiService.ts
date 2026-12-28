@@ -1,4 +1,6 @@
-import { providerJobUrl } from '../utils/providerJobUrl.ts';
+import { httpError } from './providerTasks.ts';
+import { paidTaskEnder, submitPaid } from './paidSubmit.ts';
+import { isProviderAddress, providerJobUrl } from '../utils/providerJobUrl.ts';
 import { providerFetch } from './providerFetch.ts';
 import { MediaItem, type ListedPrice } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
@@ -232,32 +234,6 @@ const falEstimateMs = (model: string) => {
     return 25_000;
 };
 
-const runFalInner = async (model: string, input: Record<string, any>) => {
-    assertNotRemoved(model);
-    assertProviderOn('fal'); // Settings → Models
-    const token = getFalKeyOptional();
-    const url = `https://fal.run/${model}`;
-    if (!token) {
-        throw new Error('FAL API key is missing. Add it in Settings.');
-    }
-
-    const response = await providerFetch(url, {
-        method: 'POST',
-        headers: {
-            'Authorization': `Key ${token}`,
-            'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(input),
-    });
-
-    if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
-        throw new Error(`FAL API Error (${response.status}): ${errorText || response.statusText}`);
-    }
-
-    return response.json();
-};
-
 type FalQueueStatus = {
     request_id?: string;
     status?: string;
@@ -267,19 +243,20 @@ type FalQueueStatus = {
     error?: string;
 };
 
-const runFal = async (model: string, input: Record<string, any>) => {
-    const task = startTask({ label: describeFalModel(model), kind: falTaskKind(model), provider: 'fal', estimatedMs: falEstimateMs(model), message: 'Generating…' });
-    try {
-        const output = await runFalInner(model, input);
-        task.complete();
-        return output;
-    } catch (error) {
-        task.fail(error);
-        throw error;
-    }
-};
+/** Through fal's queue too, never the call that waits: a paid result can then still be collected after the page is closed (#118). */
+const runFal = (model: string, input: Record<string, any>) =>
+    runFalQueue(model, input, falTaskKind(model) === 'video' ? { maxChecks: 360 } : { pollIntervalMs: 1000, maxChecks: 1800 });
 
 const FAL_HOSTS = ['queue.fal.run'];
+
+/** What the task list and the record of paid work say of a job. */
+const falTaskAbout = (model: string, input: Record<string, any>) => {
+    const kind = falTaskKind(model);
+    return { provider: 'fal' as const, model, kind, label: `fal · ${describeFalModel(model)}`, duration: kind === 'video' ? Number(input.duration) || undefined : 0 };
+};
+
+/** A finished job answers with the error of the model (its rules, a wrong input): there is no result to wait for. */
+const wasRefusedByModel = (error: unknown) => [400, 422].includes(errorStatus(error));
 
 const runFalQueueInner = async (
     model: string,
@@ -291,27 +268,32 @@ const runFalQueueInner = async (
     const token = getFalKeyOptional();
     if (!token) throw new Error('FAL API key is missing. Add it in Settings.');
     const url = `https://queue.fal.run/${model}`;
-    const start = (await (async () => {
-            const response = await providerFetch(url, {
-                method: 'POST',
-                headers: {
-                    'Authorization': `Key ${token}`,
-                    'Content-Type': 'application/json',
-                },
-                body: JSON.stringify(input),
-            });
-
-            if (!response.ok) {
-                const errorText = await response.text().catch(() => '');
-                throw new Error(`FAL Queue Error (${response.status}): ${errorText || response.statusText}`);
-            }
-            return response.json().catch(() => ({}));
-        })()) as FalQueueStatus;
+    const falTaskOf = (answer: FalQueueStatus) => {
+        const id = answer.request_id;
+        if (!id) return null;
+        const jobUrl = `https://queue.fal.run/${model}/requests/${id}`;
+        return { taskId: id, isCollectable: falTaskKind(model) !== 'audio', statusUrl: providerJobUrl(answer.status_url, FAL_HOSTS, `${jobUrl}/status`), responseUrl: providerJobUrl(answer.response_url, FAL_HOSTS, jobUrl) };
+    };
+    const start = await submitPaid<FalQueueStatus>(falTaskAbout(model, input), async () => {
+        const response = await providerFetch(url, {
+            method: 'POST',
+            headers: {
+                'Authorization': `Key ${token}`,
+                'Content-Type': 'application/json',
+            },
+            body: JSON.stringify(input),
+        });
+        if (!response.ok) {
+            const errorText = await response.text().catch(() => '');
+            throw httpError(`FAL Queue Error (${response.status}): ${errorText || response.statusText}`, response.status);
+        }
+        const answer = await response.json() as FalQueueStatus;
+        if (!answer?.request_id) throw new Error('FAL Queue did not return a request_id.');
+        return answer;
+    }, falTaskOf);
 
     const requestId = start.request_id;
-    if (!requestId) {
-        throw new Error('FAL Queue did not return a request_id.');
-    }
+    if (!requestId) throw new Error('FAL Queue did not return a request_id.');
     let status = (start.status || '').toUpperCase();
     const jobUrl = `https://queue.fal.run/${model}/requests/${requestId}`;
     let responseUrl = providerJobUrl(start.response_url, FAL_HOSTS, jobUrl);
@@ -356,8 +338,8 @@ const runFalQueueInner = async (
         failedChecks = 0;
 
         status = (statusBody.status || status).toUpperCase();
-        responseUrl = providerJobUrl(statusBody.response_url, FAL_HOSTS, responseUrl);
-        statusUrl = providerJobUrl(statusBody.status_url, FAL_HOSTS, statusUrl);
+        if (isProviderAddress(statusBody.response_url, FAL_HOSTS)) responseUrl = statusBody.response_url;
+        if (isProviderAddress(statusBody.status_url, FAL_HOSTS)) statusUrl = statusBody.status_url;
         if (statusBody.error) {
             throw new Error(`FAL Queue error: ${statusBody.error}`);
         }
@@ -387,6 +369,7 @@ const runFalQueueInner = async (
         try {
             return await fetchResult();
         } catch (resultError) {
+            if (wasRefusedByModel(resultError)) throw resultError;
             if (!isTransientProviderError(resultError) || attempt > MAX_STATUS_CHECK_FAILURES) {
                 throw statusCheckFailed('fal', `fal ${model}`, requestId, resultError);
             }
@@ -419,35 +402,31 @@ export const runFalQueue = async (
             }
         },
     });
-    // A paid video job is announced as soon as fal accepts it, so one the app stops waiting for
-    // can be collected later from the Video tasks list (review 4, #15).
+    // A paid job is announced as soon as fal accepts it, so one the app stops waiting for can be collected later: a
+    // video from the Video tasks list (review 4, #15), an image from the one of Images (#118).
     let announcedId: string | null = null;
+    let audioId: string | null = null;
+    const ended = paidTaskEnder();
+    const scope = providerJobs.scope();
     const announce = (job: { requestId: string; statusUrl: string; responseUrl?: string }) => {
-        if (falTaskKind(model) !== 'video') return;
+        const about = falTaskAbout(model, input);
+        if (about.kind === 'audio') { audioId = job.requestId; return; }
         announcedId = job.requestId;
-        providerJobs.emit({ type: 'started', task: {
-            taskId: job.requestId,
-            provider: 'fal',
-            model,
-            statusUrl: job.statusUrl,
-            responseUrl: job.responseUrl,
-            kind: 'video',
-            label: `fal · ${describeFalModel(model)}`,
-            duration: typeof input.duration === 'number' ? input.duration : Number(input.duration) || undefined,
-            startedAt: new Date().toISOString(),
-        } });
+        providerJobs.emit({ scope, type: 'started', task: { ...about, kind: about.kind === 'video' ? 'video' : 'image', duration: about.duration as number, taskId: job.requestId, statusUrl: job.statusUrl, responseUrl: job.responseUrl, startedAt: new Date().toISOString() } });
     };
     try {
         const output = await runFalQueueInner(model, input, opts, (status) => {
             task.update({ message: status === 'IN_PROGRESS' ? 'Rendering…' : status === 'IN_QUEUE' ? 'Waiting in queue…' : status ? status.toLowerCase() : 'Working…' });
         }, { onQueued: (url, job) => { cancelUrl = url; announce(job); }, isCancelled: () => cancelled });
         task.complete();
-        if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: false });
+        if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: false });
+        if (audioId) ended(audioId);
         return output;
     } catch (error) {
         task.fail(error);
         // Cancelled by the user: fal was told to drop it, nothing to collect.
-        if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError && !cancelled });
+        if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError && !cancelled });
+        if (audioId && (cancelled || !(error instanceof TaskStillRunningError))) ended(audioId);
         throw error;
     }
 };
@@ -464,12 +443,8 @@ const falQueueGet = async (url: string) => {
     return response.json();
 };
 
-/**
- * Collect a fal video job the app stopped waiting for (review 4, #15). Throws TaskStillRunningError
- * (the job is kept) while it is still running or fal cannot be asked; a plain error when the job
- * failed, is gone (404/410, fal keeps results for a limited time) or holds no video.
- */
-export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+/** The answer of a job the app stopped waiting for. */
+const collectFalOutput = async (pending: RunwayPendingTask, onStatus?: (message: string) => void) => {
     const model = pending.model || '';
     const requestId = pending.taskId;
     const label = pending.label || `fal ${model}`;
@@ -478,6 +453,7 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
             return await falQueueGet(url);
         } catch (error) {
             const code = errorStatus(error);
+            if (wasRefusedByModel(error)) throw error;
             if (code === 404 || code === 410) throw new Error(`fal no longer has job ${requestId} (${code}); it expired or was deleted.`);
             throw statusCheckFailed('fal', label, requestId, error);
         }
@@ -490,7 +466,18 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
         throw new Error(`fal job ${requestId} ended without a result (${state?.error || status}).`);
     }
     if (status !== 'COMPLETED') throw waitRanOut('fal', label, requestId, status || undefined);
-    const output = await ask(providerJobUrl(pending.responseUrl, FAL_HOSTS, providerJobUrl(state?.response_url, FAL_HOSTS, jobUrl)));
+    return ask(providerJobUrl(isProviderAddress(pending.responseUrl, FAL_HOSTS) ? pending.responseUrl : state?.response_url, FAL_HOSTS, jobUrl));
+};
+
+/**
+ * Collect a fal video job the app stopped waiting for (review 4, #15). Throws TaskStillRunningError
+ * (the job is kept) while it is still running or fal cannot be asked; a plain error when the job
+ * failed, is gone (404/410, fal keeps results for a limited time) or holds no video.
+ */
+export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem> => {
+    const model = pending.model || '';
+    const requestId = pending.taskId;
+    const output = await collectFalOutput(pending, onStatus);
     const videoUrl = collectFalVideoUrls(output)[0];
     if (!videoUrl) throw new Error(`fal job ${requestId} finished but returned no video.`);
     let duration = pending.duration || 5;
@@ -508,6 +495,21 @@ export const collectFalVideoJob = async (pending: RunwayPendingTask, onStatus?: 
         source: 'generated',
         duration,
     };
+};
+
+/** The same for images (#118): all that the job made. */
+export const collectFalImageJob = async (pending: RunwayPendingTask, onStatus?: (message: string) => void): Promise<MediaItem[]> => {
+    const model = pending.model || '';
+    const urls = [...new Set(collectFalImageUrls(await collectFalOutput(pending, onStatus)))].filter((url) => /^(https:\/\/|data:image\/)/i.test(url));
+    if (!urls.length) throw new Error(`fal job ${pending.taskId} finished but returned no image.`);
+    recordUsage({ provider: 'fal', model, kind: 'image', units: urls.length, unitLabel: 'image', note: `fal job collected (${pending.taskId})` }, pending.taskId);
+    return urls.map((url, index) => ({
+        id: `fal-image-${index ? `${index + 1}-` : ''}${pending.taskId}`,
+        name: `fal_${describeFalModel(model).replace(/[^a-z0-9]+/gi, '_').toLowerCase().slice(0, 40) || 'image'}${index ? `_${index + 1}` : ''}.png`,
+        type: 'image',
+        url,
+        source: 'generated',
+    }));
 };
 
 export const editImageWithFalQwenMultiAngle = async (

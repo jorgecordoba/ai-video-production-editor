@@ -1,11 +1,14 @@
 import type { ReplacedProject } from '../../utils/projectSessionGuard';
 import type { RunwayTaskJournal } from '../../utils/runwayTaskJournal';
 import type { MediaItem, ReferenceItem, RunwayPendingTask, ShotPrompt } from '../../types';
-import { lateShotUpdate, lateVideoTaskUpdate, replacedProject } from '../../utils/projectSessionGuard';
-import { unsavedDeliveries } from '../../utils/runwayTaskJournal';
+import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, newTasksOf, replacedProject, unionTaskJournals } from '../../utils/projectSessionGuard';
+import { deliveredMedia, unsavedDeliveries } from '../../utils/runwayTaskJournal';
+import { isPublicHttpsUrl } from '../../utils/publicUrl.ts';
 import { runwayTasksInFlight } from '../../utils/runwayPendingTasks';
 import React from 'react';
-import { writeRunwayTaskJournal } from '../../services/projectService';
+import { addToRunwayTaskJournal, collectMediaIntoProject } from '../../services/projectService';
+import { paidMedia } from '../../services/paidMedia.ts';
+import { sameProjectFolder } from '../../utils/projectFolder.ts';
 import {
     getProjectSession,
     nextProjectSession,
@@ -18,7 +21,7 @@ import {
     setVideoRunwayPendingTasks,
     tellProjectChange,
 } from '../session.ts';
-import { app, setTakeFailurePrompt } from '../../app/appState.ts';
+import { app, setProjectNotice, setTakeFailurePrompt } from '../../app/appState.ts';
 import { lastSavedStateRef, openedAsSavedRef, resaveWantedRef } from './save.ts';
 import { derived, latest } from '../../state/store.ts';
 
@@ -51,7 +54,7 @@ export const startProjectSession = (folderPath: string | null = null) => {
     app.now().takeFailurePrompt?.resolve('keep');
     setTakeFailurePrompt(null);
     const latest = latestProjectStateRef.current;
-    replacedProjectsRef.current.set(getProjectSession(), replacedProject(latest.path, latest.shots, latest.videoTasks));
+    replacedProjectsRef.current.set(getProjectSession(), replacedProject(latest.path, latest.shots, latest.videoTasks, unsavedDeliveries.current()));
     nextProjectSession();
 
     // What was delivered and not saved belongs to the project left (its journal keeps it).
@@ -59,15 +62,24 @@ export const startProjectSession = (folderPath: string | null = null) => {
     tellProjectChange({ sameFolder });
 };
 
+const whereItGoes = (tasks: number, media: number) => {
+    if (!app.now().projectPath) return 'this project was never saved, so what they make is lost. Save it first to keep it.';
+    const collect = tasks > 0 && `${tasks === 1 ? 'the task stays' : 'the tasks stay'} in this project's task list, so you can collect ${tasks === 1 ? 'it' : 'them'} when you reopen it`;
+    const added = media > 0 && `${tasks ? `what the other${media === 1 ? ' makes' : 's make'}` : 'what arrives'} is added to this project's Library`;
+    return `${[collect, added].filter(Boolean).join(', and ')}.`;
+};
+
 /**
  * Paid work still running (provider jobs the app waits for). Opening, creating or closing a
- * project asks first: results that arrive later go to no project, though tasks stay in this
- * project's task list to collect when it is reopened.
+ * project asks first: results that arrive later are not added to the next one. Tasks stay in this
+ * project's list to collect when it is reopened, and what has no task goes to its Library (#118).
  */
 export const confirmLeavingRunningWork = () => {
-    const running = runwayTasksInFlight.count();
+    const tasks = runwayTasksInFlight.count();
+    const media = paidMedia.runningCount();
+    const running = tasks + media;
     if (!running) return true;
-    return window.confirm(`${running} paid generation${running === 1 ? ' is' : 's are'} still running for this project. If you continue, ${running === 1 ? 'its result is' : 'their results are'} not added to the project you open; ${running === 1 ? 'the task stays' : 'the tasks stay'} in this project's task list, so you can collect ${running === 1 ? 'it' : 'them'} when you reopen it. Continue?`);
+    return window.confirm(`${running} paid generation${running === 1 ? ' is' : 's are'} still running for this project. If you continue, ${running === 1 ? 'its result is' : 'their results are'} not added to the project you open; ${whereItGoes(tasks, media)} Continue?`);
 };
 
 /** Who works for a project writes with these: to the open one while it is that one, and to its task journal after. */
@@ -78,25 +90,95 @@ export const writersFor = (session: number) => {
     return made;
 };
 
+/** A project left more than once has one journal: the one of the last time. */
+const leftProject = (session: number) => {
+    const project = replacedProjectsRef.current.get(session);
+    return project?.folderPath ? [...replacedProjectsRef.current.values()].filter(({ folderPath }) => sameProjectFolder(folderPath, project.folderPath)).pop() : project;
+};
+
+/** Added to projects that were left, until those are opened again: one being read then may have been read before. */
+let lateMedia: Array<{ folderPath: string; item: MediaItem }> = [];
+/** Says whether it added any to the project just opened. */
+export const addLateMedia = (folderPath: string): boolean => {
+    const isOf = (late: { folderPath: string }) => sameProjectFolder(late.folderPath, folderPath);
+    const known = new Set(projectStore.now().mediaItems.map(({ id }) => id));
+    const mine = lateMedia.filter((late) => isOf(late) && !known.has(late.item.id));
+    lateMedia = lateMedia.filter((late) => !isOf(late));
+    mine.forEach(({ item }) => writersFor(getProjectSession()).addGeneratedMedia(item));
+    return mine.length > 0;
+};
+
+/** A paid result with no task to collect, for a project that was left (#118): its file and its place in the Library. False when one has none. */
+export const keepLateMedia = async (session: number, items: MediaItem[]): Promise<boolean> => {
+    let isAllKept = true;
+    const isOpenAgain = () => jobEventTarget(session, getProjectSession(), replacedProjectsRef.current, app.now().projectPath) === 'open';
+    const addToOpen = (item: MediaItem) => {
+        openedAsSavedRef.current = false; // also when it was opened a moment ago
+        writersFor(getProjectSession()).addGeneratedMedia(item);
+    };
+    const said: string[] = [];
+    for (const item of items) {
+        const folderPath = leftProject(session)?.folderPath;
+        if (!folderPath) { said.push(`"${item.name}" was made for a project that was closed and never saved, so it was not kept. It was charged.`); isAllKept = false; continue; }
+        // Nobody looks at it before it is written: an answer must not name a file or a service of this computer.
+        if (!/^(blob:|data:(image|video|audio)\/)/i.test(item.url) && !isPublicHttpsUrl(item.url)) {
+            said.push(`"${item.name}" was not added to the project in ${folderPath}: its address is not one of a provider. It was charged.`);
+            isAllKept = false;
+            continue;
+        }
+        const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+        let kept = item;
+        try {
+            // Its file also when the project is open again: until a save, a picture in memory would be nowhere else.
+            kept = { ...item, url: (await collectMediaIntoProject({ folderPath, item })).url };
+        } catch (error) {
+            console.warn('[project] a paid result could not be written into its project', error);
+            if (!isPublicHttpsUrl(item.url) && !isOpenAgain()) {
+                said.push(`"${item.name}" was made for the project in ${folderPath}, but could not be written there (${words(error)}). It was charged.`);
+                isAllKept = false;
+                continue;
+            }
+            // An address at a provider lasts for some hours, and a save asks for it again.
+            said.push(`The file of "${item.name}" could not be written into the project in ${folderPath} (${words(error)}). Open and save that project today: later it may be gone. It was charged.`);
+        }
+        if (isOpenAgain()) { addToOpen(kept); continue; }
+        lateMedia.push({ folderPath, item: kept });
+        const left = leftProject(session)!;
+        const extra: RunwayTaskJournal = { version: 1, shots: [], video: [], media: [deliveredMedia(kept)] };
+        const known = left.journal;
+        left.journal = unionTaskJournals(known, extra);
+        await addToRunwayTaskJournal(folderPath, known, extra).catch((error) => {
+            console.warn('[project] the journal of a project could not be written', error);
+            said.push(`"${item.name}" is in the media folder of the project in ${folderPath}, but not yet in its Library (${words(error)}). Open and save that project before you close the app.`);
+        });
+    }
+    if (!said.length) return isAllKept;
+    const shown = app.now().projectNotice;
+    setProjectNotice({ title: [shown?.title, 'Check a paid result'].filter(Boolean).join('. '), text: [shown?.text, ...said].filter(Boolean).join(' ') });
+    return isAllKept;
+};
+
 const writersMade = new Map<number, ReturnType<typeof makeWriters>>();
 
 const makeWriters = (session: number) => {
     const isCurrent = () => session === getProjectSession();
     const asUpdate = <T,>(value: React.SetStateAction<T>) => (typeof value === 'function' ? value as (prev: T) => T : () => value);
     const keepTasks = (journal: RunwayTaskJournal | null) => {
-        const project = replacedProjectsRef.current.get(session);
+        const project = leftProject(session);
         if (!project || !journal) return;
+        const fresh = newTasksOf(project.journal, journal);
+        const known = project.journal;
         project.journal = journal;
         if (!project.folderPath) {
             console.warn('[project] a task for a project that is no longer open could not be recorded: that project was never saved');
             return;
         }
-        void writeRunwayTaskJournal(project.folderPath, journal).catch((error) => {
+        void addToRunwayTaskJournal(project.folderPath, known, fresh).catch((error) => {
             console.warn('[project] a task for a project that is no longer open could not be recorded', error);
         });
     };
     const lateShots = (value: React.SetStateAction<ShotPrompt[]>) => {
-        const project = replacedProjectsRef.current.get(session);
+        const project = leftProject(session);
         if (project) keepTasks(lateShotUpdate(project, asUpdate(value)));
     };
     return {
@@ -114,7 +196,7 @@ const makeWriters = (session: number) => {
         setShotPromptsInWholeHistory: (update: (prev: ShotPrompt[]) => ShotPrompt[]) => (isCurrent() ? setShotPromptsInWholeHistory(update) : lateShots(update)),
         setVideoRunwayPendingTasks: ((value) => {
             if (isCurrent()) { setVideoRunwayPendingTasks(value); return; }
-            const project = replacedProjectsRef.current.get(session);
+            const project = leftProject(session);
             if (project) keepTasks(lateVideoTaskUpdate(project, asUpdate(value)));
         }) as React.Dispatch<React.SetStateAction<RunwayPendingTask[]>>,
         /** Library changes undo must not take back (frames and takes of deleted shots, #42); dropped after a project switch. */

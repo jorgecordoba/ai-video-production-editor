@@ -9,6 +9,7 @@ import { clearBusyFlags } from '../utils/busyFlags.ts';
 import { audioFileExtension, sanitizeAudioReferences } from '../utils/audioReferences.ts';
 import { filmingReferencesFromSave, isOfferableLibraryAudioUrl } from '../utils/libraryImages.ts';
 import { asFileUrl, fileAddress, isAnyFolderServed, isServedAddress, mapAddresses, playbackAddress, projectFileUrl, projectRelativePath, serveFolder } from '../utils/fileUrl.ts';
+import { unionTaskJournals } from '../utils/projectSessionGuard.ts';
 import { LEGACY_RUNWAY_TASK_JOURNAL_FILE, loadedTaskList, mergeRunwayTaskJournal, parseRunwayTaskJournal, PENDING_TASK_JOURNAL_FILE, restoreDeliveredResults, type RunwayTaskJournal } from '../utils/runwayTaskJournal.ts';
 import type {
   AngleMetadata,
@@ -749,8 +750,27 @@ const arrayBufferToBase64 = (value: Uint8Array) => {
  */
 const foldersWithLegacyJournal = new Set<string>();
 
+/** One write of a journal at a time, in order: each has all of it, so an older one that ended last would drop a paid result. */
+const journalWrites = new Map<string, Promise<void>>();
+const inJournalTurn = (folderPath: string, write: () => Promise<void>): Promise<void> => {
+  const writing = (journalWrites.get(folderPath) ?? Promise.resolve()).catch(() => undefined).then(write);
+  journalWrites.set(folderPath, writing);
+  const forget = () => { if (journalWrites.get(folderPath) === writing) journalWrites.delete(folderPath); };
+  writing.then(forget, forget);
+  return writing;
+};
+
 /** Write the pending task journal into the project folder; see runwayTaskJournal.ts. */
-export const writeRunwayTaskJournal = async (folderPath: string, journal: RunwayTaskJournal) => {
+export const writeRunwayTaskJournal = (folderPath: string, journal: RunwayTaskJournal) => inJournalTurn(folderPath, () => writeTaskJournal(folderPath, journal));
+
+/** Into the journal of a project that is not open here: another window may have written there since. `known` is what it had, for when it has no file. */
+export const addToRunwayTaskJournal = (folderPath: string, known: RunwayTaskJournal, extra: RunwayTaskJournal) => inJournalTurn(folderPath, async () => {
+  const data = await ensureProjectApi().readProjectFile?.({ folderPath: resolveProjectFolderPath(folderPath), relativePath: PENDING_TASK_JOURNAL_FILE });
+  const written = parseRunwayTaskJournal(data instanceof Uint8Array ? new TextDecoder().decode(data) : null);
+  await writeTaskJournal(folderPath, unionTaskJournals(written ?? known, extra));
+});
+
+const writeTaskJournal = async (folderPath: string, journal: RunwayTaskJournal) => {
   const api = ensureProjectApi();
   if (!api.writeProjectFile) return;
   const resolved = resolveProjectFolderPath(folderPath);
@@ -2369,13 +2389,21 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
   const currentJournal = mergeRunwayTaskJournal(legacyJournal.shots, legacyJournal.videoTasks, pendingJournal);
   // Takes and Library items delivered after the last save (review 6, M1).
   const delivered = restoreDeliveredResults(currentJournal.shots as ShotPrompt[], currentJournal.videoTasks, mediaItems, pendingJournal);
-  const withJournal = { shots: delivered.shots, videoTasks: delivered.videoTasks, added: legacyJournal.added + currentJournal.added };
+  // Tasks a provider took right before the app closed, and requests that never got an answer (#118).
+  const paidJobs = await backend().paidJobs?.open({ folderPath: resolvedFolderPath }).catch((error) => { console.warn('[project] the record of paid work could not be read', error); return []; }) ?? [];
+  const knownTasks = new Set([
+    ...(delivered.videoTasks ?? []), ...delivered.shots.flatMap((shot) => shot.runwayPendingTasks ?? []), ...(pendingJournal?.delivered ?? []).flatMap((entry) => entry.task ?? []),
+  ].map((task) => task.taskId));
+  const recordedTasks = loadedTaskList(paidJobs.filter((job) => job.state === 'running').map((job) => job.task)).filter((task) => !knownTasks.has(task.taskId));
+  const withJournal = { shots: delivered.shots, videoTasks: recordedTasks.length ? [...(delivered.videoTasks ?? []), ...recordedTasks] : delivered.videoTasks, added: legacyJournal.added + currentJournal.added + recordedTasks.length };
 
   const folderIds = new Set((storyBible?.libraryFolders || []).map((folder) => folder.id));
   const opened = {
     ...project,
     keptFields: { project: unknownFieldsOf(loaded, PROJECT_FIELDS), projectHub: unknownFieldsOf(loaded.projectHub, PROJECT_HUB_FIELDS) } satisfies KeptProjectFields,
     videoRunwayPendingTasks: withJournal.videoTasks,
+    /** Paid requests without an answer, which the user has not been told about (#118). */
+    lostPaidJobs: paidJobs.filter((job) => job.state === 'unknown'),
     /** Runway tasks found only in the task journal (accepted after the last save). */
     journalTaskCount: withJournal.added,
     /**

@@ -2,10 +2,11 @@ import type { RecentProject, RunwayPendingTask, UserProfile, Workspace } from '.
 import { useEffect } from 'react';
 import { UI_MODE_STORAGE_KEY } from '../config/uiModes';
 import { handleCloudOAuthCallback } from '../services/cloudAuthService';
-import { backend } from '../backend/client.ts';
 import { parseRecentProjects, startupProjectPath } from '../utils/projectGate';
+import { backend } from '../backend/client.ts';
 import { providerJobs } from '../services/providerTasks';
-import { jobEventTarget } from '../utils/projectSessionGuard';
+import { paidMedia } from '../services/paidMedia.ts';
+import { jobEventTarget, wasJobDelivered } from '../utils/projectSessionGuard';
 import { trackProviderJobs, withoutPendingTask, withPendingTask } from '../utils/runwayPendingTasks';
 import { generateWaveformData } from '../utils/helpers';
 import { recordsMatchScript, syncScenesWithScript } from '../utils/sceneIdentity';
@@ -63,7 +64,7 @@ import {
     setStoryBible,
     setVideoRunwayPendingTasks,
 } from '../project/session.ts';
-import { replacedProjectsRef, writersFor } from '../project/lifecycle/sessionWriters.ts';
+import { keepLateMedia, replacedProjectsRef, writersFor } from '../project/lifecycle/sessionWriters.ts';
 
 export const ProjectWatch = observer(function ProjectWatch() {
     const { mediaItems, storyBible, shotPrompts, references } = projectStore.get();
@@ -73,6 +74,8 @@ export const ProjectWatch = observer(function ProjectWatch() {
     // stops waiting for them (review 4, #15); each to the project it was started in, also after another one is opened (#35 review).
     useEffect(() => {
         providerJobs.setScope(() => getProjectSession());
+        providerJobs.setFolder(() => app.now().projectPath);
+        paidMedia.setKeeper(keepLateMedia);
         const write = (scope: number | undefined, update: (prev: RunwayPendingTask[]) => RunwayPendingTask[]) => {
             // The project it was started in is open again (A → B → A): its list is the open one. Writing
             // through the old session would replace the reopened project's journal with an older copy.
@@ -82,9 +85,13 @@ export const ProjectWatch = observer(function ProjectWatch() {
         };
         const stop = trackProviderJobs({
             add: (task, scope) => write(scope, (prev) => withPendingTask(prev, task)),
-            remove: (taskId, scope) => write(scope, (prev) => withoutPendingTask(prev, taskId)),
+            remove: (taskId, scope) => {
+                if (!wasJobDelivered(scope, getProjectSession())) return;
+                write(scope, (prev) => withoutPendingTask(prev, taskId));
+                void backend().paidJobs?.taskEnded({ taskId }).catch((error) => console.warn('[paid jobs]', error));
+            },
         });
-        return () => { stop(); providerJobs.setScope(() => undefined); };
+        return () => { stop(); paidMedia.setKeeper(null); providerJobs.setScope(() => undefined); providerJobs.setFolder(() => null); };
     }, []);
 
     useEffect(() => {

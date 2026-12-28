@@ -108,7 +108,7 @@ export const pickCastVoiceSample = async (character: string, voice: CharacterVoi
     stillHere();
     const made = runwayPreset
         ? await generatePresetSample(voice.id)
-        : (await speakWithVoice(line, voice, { projectPath, label: `Voice sample: ${name}` })).url;
+        : (await speakWithVoice(line, voice, { projectPath, label: `Voice sample: ${name}`, isSample: true })).url;
     const url = fileAddress(made).startsWith('file:') && !usable(made) ? await audioUrlAsData(made, fetch, VOICE_SOURCE_MAX_BYTES) : made;
     // Kept for this project's session so a failed add never means paying again.
     stillHere();

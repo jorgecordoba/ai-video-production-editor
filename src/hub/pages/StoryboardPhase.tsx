@@ -1,3 +1,4 @@
+import { WaitingResults } from '../components/WaitingResults.tsx';
 import { StoryboardPhaseBar } from './storyboard/StoryboardPhaseBar.tsx';
 import { StoryboardSceneBoard } from './storyboard/StoryboardSceneBoard.tsx';
 import { StoryboardShotsTab } from './storyboard/StoryboardShotsTab.tsx';
@@ -97,6 +98,7 @@ export const StoryboardPhase = observer(function StoryboardPhase() {
     const { isTextOnlyVideoModel } = getFilmingModelFlags();
     return (
         <div className="space-y-6">
+            <WaitingResults kind="image" />
             {burstShotNumber !== null && (
                 <BurstFrameShotModal
                     shots={shotPrompts}

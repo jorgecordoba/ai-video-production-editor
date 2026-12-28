@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
@@ -197,6 +197,98 @@ const checks = {
       await save(second.page, folder);
     } finally { await second.close(); }
     assert.equal((await mockFiles(folder)).length, 1);
+  },
+
+  'an image that Google answers after its project was left is in that project, and only there (#118)': async () => {
+    const [folder, other] = ['answered', 'answered-other'].map((name) => realpathSync(makeProject('legacy', join(work, name))));
+    const chosen = { image_workspace_ui_prefs_v1: JSON.stringify(Object.fromEntries([folder, other].map((path) => [path.toLowerCase(), { modelId: 'gemini-pro' }]))) };
+    const session = await start({ localStorage: chosen });
+    const { page } = session;
+    const questions = [];
+    page.on('dialog', (dialog) => { questions.push(dialog.message()); void dialog.accept(); });
+    const change = async (to) => {
+      await session.chooseInDialogs(join(to, 'project.json'));
+      await page.getByRole('button', { name: /Project menu/ }).first().click();
+      await page.getByTestId('project-menu.open').click();
+      await until(page, 'the other project is open', () => page.evaluate((path) => JSON.parse(localStorage.getItem('recent_projects_v1') ?? '[]')[0]?.path === path, to));
+    };
+    const ask = async () => {
+      await goToWorkspace(page, 'image_gen');
+      await page.locator('[data-automation-id="image-gen.prompt"]').fill('A lamp by a window [[mock:slow=8]]');
+      await page.locator('[data-automation-id="image-gen.generate"]').click();
+      await page.locator('[data-automation-id="image-gen.status"]').getByText('Generating image').waitFor();
+      await page.waitForTimeout(1500); // it has been sent
+    };
+    try {
+      await openProject(session, folder);
+      await ask();
+      await change(other);
+      assert.match(questions.at(-1), /1 paid generation is still running.*added to this project's Library/);
+      await until(page, 'the image is in the folder of its project', async () => (await mockFiles(folder)).length === 1);
+      await change(folder);
+      await save(page, folder);
+      const items = readProject(folder).mediaItems.filter(({ id }) => id.startsWith('gemini-pro-'));
+      assert.deepEqual(items.map(({ path }) => path), await mockFiles(folder), 'and in its Library, once');
+
+      // There and back before it ends.
+      await ask();
+      await change(other);
+      await change(folder);
+      await until(page, 'the second one is there', async () => { await save(page, folder); return readProject(folder).mediaItems.filter(({ id }) => id.startsWith('gemini-pro-')).length === 2; });
+      await page.screenshot({ path: join(ROOT, 'test-results/mock-left.png') });
+      assert.deepEqual(session.errors, []);
+    } finally { await session.close(); }
+    assert.equal((await mockFiles(folder)).length, 2);
+    assert.deepEqual(await mockFiles(other), []);
+  },
+
+  'the app is killed while an image and a video are made: both are collected, and what got no answer is said (#118)': async () => {
+    const folder = realpathSync(makeProject('legacy', join(work, 'killed')));
+    const home = join(work, 'killed-home');
+    const options = { home, localStorage: { ...chooseVideoModel(folder, 'wan-v27-t2v-fal'), image_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'seedream-v5-lite-fal' } }) } };
+    const records = join(home, 'user-data', 'paid-jobs');
+    const running = () => { try { return readdirSync(records).filter((name) => name.endsWith('.json')).filter((name) => /"state":"running"/.test(readFileSync(join(records, name), 'utf8'))).length; } catch { return 0; } };
+    const first = await start(options);
+    const { page } = first;
+    await openProject(first, folder);
+    await goToWorkspace(page, 'image_gen');
+    await page.locator('[data-automation-id="image-gen.prompt"]').fill('A lamp by a window [[mock:slow=15]]');
+    await page.locator('[data-automation-id="image-gen.generate"]').click();
+    await until(page, 'the image is written down', () => running() === 1);
+    await goToWorkspace(page, 'video_gen');
+    await video(page).generate('A train leaves [[mock:slow=15]]');
+    await until(page, 'the video is written down', () => running() === 2);
+    const gone = new Promise((done) => { first.app.process().once('exit', done); });
+    first.app.process().kill('SIGKILL');
+    await gone;
+    // As if it had died before the project's own list was written, and while it was sending one more.
+    rmSync(join(folder, 'pending-tasks.json'), { force: true });
+    rmSync(join(home, 'user-data/Local Storage'), { recursive: true, force: true }); // whether the page's own settings were on the disk is by chance
+    writeFileSync(join(records, 'lost-job-1.json'), JSON.stringify({ jobId: 'lost-job-1', state: 'sending', run: 'before', pid: first.app.process().pid, createdAt: Date.now(), provider: 'fal', label: 'fal · Lost one', kind: 'video', folderPath: folder }));
+
+    const second = await start(options);
+    try {
+      const again = second.page;
+      await openProject(second, folder);
+      await again.getByText(/did not arrive: fal · Lost one/).first().waitFor();
+      await again.screenshot({ path: join(ROOT, 'test-results/mock-killed.png') });
+      const collect = async (what) => {
+        const button = again.getByTestId('runway-pending-tasks').getByRole('button', { name: 'Collect' });
+        for (let tries = 0; (await mockFiles(folder)).length < what; tries += 1) {
+          assert.ok(tries < 40, `result ${what} was not collected`);
+          if (await button.isEnabled({ timeout: 500 }).catch(() => false)) await button.click();
+          else if (!(await button.count())) await save(again, folder);
+          await again.waitForTimeout(1000);
+        }
+      };
+      await goToWorkspace(again, 'image_gen');
+      await collect(1);
+      await goToWorkspace(again, 'video_gen');
+      await collect(2);
+    } finally { await second.close(); }
+    assert.deepEqual((await mockFiles(folder)).map((name) => name.split('.').pop()).sort(), ['mp4', 'png']);
+    assert.equal(readdirSync(records).length, 3, 'one record each, and nothing sent again');
+    assert.equal(running(), 0, 'what was collected is not offered again');
   },
 };
 

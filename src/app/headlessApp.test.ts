@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -298,4 +298,88 @@ test('a text typed in one project is kept when paid work of the project left bef
   app.store.keepDraft({}, () => app.references.updateReferenceItem(id, { designNotes: 'typed meanwhile' }));
   asStarted(() => projectStore.now());
   assert.equal(projectStore.now().references[0].designNotes, 'typed meanwhile');
+});
+
+test('a paid result that arrives after its project was left goes to its Library, also when that is open again (#118)', async () => {
+  const { keepLateMedia } = app.writers;
+  const picture = (id: string) => [{ id, name: `${id}.png`, type: 'image', url: 'data:image/png;base64,AAAA', source: 'generated' }];
+  const library = () => projectStore.now().mediaItems.map(({ id }) => id);
+  const filesOf = (folder: string) => [...app.files.keys()].filter((file: string) => file.startsWith(`${folder}/media/`));
+  await project('/p/late', 'A lamp');
+  const first = projectStore.now().projectSession;
+  await agent.project_open({ folderPath: '/p/two' });
+  const others = library();
+  await keepLateMedia(first, picture('late-1') as never);
+  assert.deepEqual(library(), others, 'not into the open one');
+  assert.equal(filesOf('/p/late').length, 1);
+  const journal = () => JSON.parse(new TextDecoder().decode(app.files.get('/p/late/pending-tasks.json')));
+  assert.deepEqual(journal().media.map((item: { id: string }) => item.id), ['late-1']);
+
+  await agent.project_open({ folderPath: '/p/late' });
+  assert.ok(library().includes('late-1'));
+  await keepLateMedia(first, picture('late-2') as never);
+  assert.ok(library().includes('late-2'), 'the project is open again');
+  assert.match(projectStore.now().mediaItems.find(({ id }) => id === 'late-2')!.url, /^file:/, 'and its file is written before any save');
+  assert.deepEqual(app.journal.unsavedDeliveries.current().media.map(({ id }: { id: string }) => id).slice(-1), ['late-2']);
+
+  // Left twice: what the first time still brings must not take away what the last one wrote. And it was read before this came.
+  await agent.project_save({});
+  await agent.project_open({ folderPath: '/p/two' });
+  const second = [...app.writers.replacedProjectsRef.current.keys()].at(-1);
+  // Another window has the project open and has written there since; and the first write here ends last.
+  const elsewhere = { ...journal(), video: [{ taskId: 'of-another-window', kind: 'video', label: 'x', startedAt: '2026-12-28T10:00:00Z', duration: 5 }] };
+  app.files.set('/p/late/pending-tasks.json', new TextEncoder().encode(JSON.stringify(elsewhere)));
+  let slow = 40;
+  app.answers.write = async (path: string) => { if (path === 'pending-tasks.json') { const ms = slow; slow = 0; await wait(ms); } };
+  try { await Promise.all([keepLateMedia(second, picture('late-3') as never), keepLateMedia(first, picture('late-4') as never)]); } finally { app.answers.write = null; }
+  assert.equal(journal().video[0].taskId, 'of-another-window');
+  assert.deepEqual(journal().media.map((item: { id: string }) => item.id).slice(-2), ['late-3', 'late-4']);
+  await keepLateMedia(second, [{ ...picture('late-5')[0], url: 'https://cdn.example/late-5.png' }] as never);
+  assert.equal(journal().media.at(-1).url, 'https://cdn.example/late-5.png', 'its address, when the file cannot be fetched now');
+  assert.match(state.now().projectNotice.text, /late-5.*save that project today/);
+  app.state.setProjectNotice(null);
+  app.files.delete('/p/late/pending-tasks.json');
+  await agent.project_open({ folderPath: '/p/late' });
+  assert.deepEqual(['late-3', 'late-4'].map((id) => library().filter((known: string) => known === id).length), [1, 1]);
+  assert.equal(app.save.changedSinceSave(), true, 'it still needs a save');
+});
+
+test('a paid result that cannot be kept is said (#118)', async () => {
+  await agent.project_new({});
+  await agent.project_open({ folderPath: '/p/late' });
+  const noFolder = [...app.writers.replacedProjectsRef.current.entries()].filter(([, left]) => !left.folderPath).at(-1)[0];
+  const picture = [{ id: 'gone', name: 'gone.png', type: 'image', url: 'data:image/png;base64,AAAA', source: 'generated' }] as never;
+  await app.writers.keepLateMedia(noFolder, picture);
+  assert.match(state.now().projectNotice.text, /"gone\.png" was made for a project that was closed and never saved.*charged/);
+  const session = projectStore.now().projectSession;
+  await agent.project_open({ folderPath: '/p/two' });
+  app.answers.write = async () => { throw new Error('the disk is full'); };
+  try { assert.equal(await app.writers.keepLateMedia(session, picture), false); } finally { app.answers.write = null; }
+  assert.match(state.now().projectNotice.text, /project in \/p\/late.*the disk is full/);
+  app.answers.write = async (path: string) => { if (path === 'pending-tasks.json') throw new Error('it is in use'); };
+  try { assert.equal(await app.writers.keepLateMedia(session, picture), true); } finally { app.answers.write = null; }
+  assert.match(state.now().projectNotice.text, /the disk is full.*is in the media folder.*it is in use/, 'what was said stays');
+  const written = app.files.size;
+  for (const url of ['file:///etc/hosts', 'http://127.0.0.1:8188/view', 'data:text/html,x']) await app.writers.keepLateMedia(session, [{ ...picture[0] as object, url }] as never);
+  await agent.project_open({ folderPath: '/p/late' });
+  await app.writers.keepLateMedia(session, [{ ...picture[0] as object, id: 'local', url: 'http://127.0.0.1:8188/view' }] as never);
+  assert.equal(app.files.size, written, 'an answer names no file or service of this computer');
+  assert.ok(!projectStore.now().mediaItems.some(({ id }) => id === 'local'), 'also when the project is open again');
+});
+
+test('leaving a project says where the paid work goes that is still running (#118)', async () => {
+  const { paid, writers, asked } = app as any;
+  await agent.project_open({ folderPath: '/p/one' });
+  let finish = (_: unknown) => {};
+  const making = paid.forItsProject(() => new Promise((resolve) => { finish = resolve; }));
+  writers.confirmLeavingRunningWork();
+  assert.match(asked.at(-1), /^1 paid generation is still running.*what arrives is added to this project's Library\. Continue\?$/);
+  await agent.project_new({});
+  writers.confirmLeavingRunningWork();
+  assert.match(asked.at(-1), /never saved, so what they make is lost/);
+  finish([]);
+  await making;
+  const questions = asked.length;
+  assert.equal(writers.confirmLeavingRunningWork(), true);
+  assert.equal(asked.length, questions, 'nothing runs');
 });

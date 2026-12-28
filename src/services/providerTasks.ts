@@ -80,9 +80,10 @@ export type ProviderJobEvent =
 
 const jobListeners = new Set<(event: ProviderJobEvent) => void>();
 let currentScope: () => number | undefined = () => undefined;
+let currentFolder: () => string | null = () => null;
 
 export const providerJobs = {
-  emit: (event: ProviderJobEvent) => { jobListeners.forEach((listener) => listener(event)); },
+  emit: ({ scope, ...event }: ProviderJobEvent) => { jobListeners.forEach((listener) => listener((scope === undefined ? event : { ...event, scope }) as ProviderJobEvent)); },
   subscribe: (listener: (event: ProviderJobEvent) => void) => { jobListeners.add(listener); return () => { jobListeners.delete(listener); }; },
   /**
    * The open project's session (App sets the getter). A service reads it when the user starts the
@@ -91,7 +92,13 @@ export const providerJobs = {
    */
   setScope: (getter: () => number | undefined) => { currentScope = getter; },
   scope: () => currentScope(),
+  /** The folder of the open project, for the record of paid work (#118). App sets the getter. */
+  setFolder: (getter: () => string | null) => { currentFolder = getter; },
+  folder: () => currentFolder(),
 };
+
+/** What a provider answered instead of doing it. Paid requests need its number apart from the words (paidSubmit.ts). */
+export const httpError = (message: string, status: number) => Object.assign(new Error(message), { status });
 
 /** HTTP status read from an error's `status` or a "(NNN)" in its message. */
 export const errorStatus = (error: unknown) => {

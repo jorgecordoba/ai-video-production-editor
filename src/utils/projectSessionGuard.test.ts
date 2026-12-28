@@ -5,7 +5,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, unionTaskJournals, jobEventTarget } from './projectSessionGuard.ts';
+import { lateShotUpdate, lateVideoTaskUpdate, replacedProject, unionTaskJournals, jobEventTarget, wasJobDelivered } from './projectSessionGuard.ts';
 import { addRunwayPendingTask, deliverRunwayResult, removeRunwayPendingTask, withPendingTask, withoutPendingTask } from './runwayPendingTasks.ts';
 import type { RunwayPendingTask, ShotPrompt } from '../types';
 
@@ -48,4 +48,22 @@ test('a provider job event goes to the project it was started in, or the open on
   assert.equal(jobEventTarget(1, 2, left, '/p/A'), 'left', 'started in B, A open now: B keeps it');
   assert.equal(jobEventTarget(0, 2, left, '/p/A'), 'open', 'A → B → A: the reopened A');
   assert.equal(jobEventTarget(3, 4, left, null), 'left', 'a never-saved project is never the open one');
+});
+
+test('a job that ends after its project was left stays to be collected, also when that project is open again (#118)', () => {
+  assert.equal(wasJobDelivered(4, 4), true);
+  assert.equal(wasJobDelivered(undefined, 4), true, 'one without a project is of the open one');
+  assert.equal(wasJobDelivered(3, 4), false);
+  assert.equal(wasJobDelivered(3, 5), false, 'A, B and A again: the result went nowhere');
+});
+
+test('a late task leaves in the journal what was delivered and not saved when the project was left (#118)', () => {
+  const media = [{ id: 'm', name: 'm.png', type: 'image' as const, url: 'https://cdn/m.png', source: 'generated' as const }];
+  const left = replacedProject('/A', [], [], { takes: [{ shot: 1, urls: ['https://cdn/t.mp4'] }], media });
+  const journal = lateVideoTaskUpdate(left, (prev) => withPendingTask(prev, task('late')));
+  assert.deepEqual([journal?.video.length, journal?.media, journal?.delivered?.length], [1, media, 1]);
+});
+
+test('a project opened again by another way to write its folder is the open one', () => {
+  assert.equal(jobEventTarget(1, 2, new Map([[1, { folderPath: 'C:\\Films\\A' }]]), 'c:/films/A/'), 'open');
 });

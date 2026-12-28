@@ -83,8 +83,16 @@ export const enhanceRunwayDraftTask = async (
  * Collect a task started earlier and keep a copy, as generating or enhancing would. fal jobs are
  * asked from fal, Higgsfield, BytePlus, MachGen, xAI, MAGI-2, Replicate and LTX jobs from their providers (review 4, #15); their services load only then.
  */
+export const collectTaskResults = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem[]> => {
+  if (pending.kind !== 'image' || (pending.provider !== 'fal' && pending.provider !== 'replicate')) return [await collectRunwayTaskResult(pending, projectPath, onStatus)];
+  const items = pending.provider === 'fal'
+    ? await (await import('./falAiService')).collectFalImageJob(pending, onStatus)
+    : await (await import('./replicateService')).collectReplicateImageJob(pending, onStatus);
+  return Promise.all(items.map((item) => keepRunwayVideo(item, projectPath, onStatus, pending.provider === 'fal' ? 'fal' : 'Replicate')));
+};
+
+/** The same for a task with one result: a video, or a Runway image. */
 export const collectRunwayTaskResult = async (pending: RunwayPendingTask, projectPath: string | null | undefined, onStatus: (message: string) => void): Promise<MediaItem> => {
-  // Image tasks are Runway's only (#35); another provider on one comes from an edited file.
   if (pending.kind === 'image' && (pending.provider || 'runway') !== 'runway') throw new Error(`Image task ${pending.taskId} names ${pending.provider}, which has no image collect; nothing was asked.`);
   if (pending.provider === 'fal') {
     const { collectFalVideoJob } = await import('./falAiService');

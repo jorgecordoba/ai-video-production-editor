@@ -1,3 +1,4 @@
+import { WaitingResults } from '../components/WaitingResults.tsx';
 import { FilmingPhaseBar } from './filming/FilmingPhaseBar.tsx';
 import { FilmingShotInspector } from './filming/FilmingShotInspector.tsx';
 import {
@@ -24,6 +25,7 @@ export const FilmingPhase = observer(function FilmingPhase() {
     return (
         <div className="space-y-6">
             <FilmingPhaseBar />
+            <WaitingResults kind="video" />
 
             <div className="shot-page shot-page--filming">
                 {shotPrompts.length > 0 ? (

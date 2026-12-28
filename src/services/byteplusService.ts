@@ -1,3 +1,6 @@
+import { httpError } from './providerTasks.ts';
+import { submitPaid } from './paidSubmit.ts';
+import { forItsProject } from './paidMedia.ts';
 import { MediaItem, type RunwayPendingTask } from '../types';
 import { assertProviderOn } from './modelToggles.ts';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
@@ -105,6 +108,7 @@ export const generateImageWithBytePlusSeedream = async (
     background?: 'auto' | 'transparent' | 'opaque';
   },
 ): Promise<MediaItem[]> => {
+  return forItsProject(async (atEnd) => {
   const version = opts?.version || '5.5';
   const model = version === '5.5' ? BYTEPLUS_MODELS.SEEDREAM_55 : BYTEPLUS_MODELS.SEEDREAM_50_PRO;
   const label = version === '5.5' ? 'Seedream 5.5' : 'Seedream 5.0 Pro';
@@ -124,9 +128,12 @@ export const generateImageWithBytePlusSeedream = async (
   assertProviderOn('byteplus'); // Settings → Models
   const task = startTask({ label: `${label} · BytePlus`, kind: 'image', provider: 'byteplus', estimatedMs: 45_000, message: 'Rendering…' });
   try {
-    const response = await fetch(`${BYTEPLUS_BASE_URL}/images/generations`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
-    if (!response.ok) throw new Error(`BytePlus ${label} error (${response.status}): ${await readError(response)}`);
-    const payload = (await response.json()) as { data?: Array<{ url?: string; error?: { message?: string } }> };
+    const headers = authHeaders();
+    const payload = await submitPaid({ provider: 'byteplus', kind: 'image', model, label: `${label} · BytePlus`, atEnd }, async () => {
+      const response = await fetch(`${BYTEPLUS_BASE_URL}/images/generations`, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!response.ok) throw httpError(`BytePlus ${label} error (${response.status}): ${await readError(response)}`, response.status);
+      return (await response.json()) as { data?: Array<{ url?: string; error?: { message?: string } }> };
+    });
     const urls = (payload.data || []).map((item) => item.url).filter((url): url is string => Boolean(url));
     if (urls.length === 0) {
       const reason = payload.data?.find((item) => item.error)?.error?.message;
@@ -149,6 +156,7 @@ export const generateImageWithBytePlusSeedream = async (
     task.fail(error instanceof Error ? error.message : String(error));
     throw error;
   }
+  });
 };
 
 /* ─── Seedance 2.5 (video) ─── */
@@ -164,7 +172,7 @@ type SeedanceTask = {
 };
 
 const readSeedanceTask = async (id: string): Promise<SeedanceTask> => {
-  const poll = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks/${id}`, { headers: authHeaders() });
+  const poll = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks/${encodeURIComponent(id)}`, { headers: authHeaders() });
   if (!poll.ok) throw new Error(`BytePlus Seedance status error (${poll.status}): ${await readError(poll)}`);
   return (await poll.json()) as SeedanceTask;
 };
@@ -211,13 +219,18 @@ export const generateVideoWithBytePlusSeedance25 = async (
   // Listed as soon as BytePlus accepts the task, so one the app stops waiting for can be collected
   // later from the Video tasks list (review 4, #15).
   let announcedId: string | null = null;
+  const scope = providerJobs.scope();
   try {
-    const created = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks`, { method: 'POST', headers: authHeaders(), body: JSON.stringify(body) });
-    if (!created.ok) throw new Error(`BytePlus Seedance error (${created.status}): ${await readError(created)}`);
-    const { id } = (await created.json()) as { id?: string };
-    if (!id) throw new Error('BytePlus Seedance returned no task id.');
+    const headers = authHeaders();
+    const id = await submitPaid({ provider: 'byteplus', kind: 'video', model: BYTEPLUS_MODELS.SEEDANCE_25, label: `${label} · BytePlus`, duration: duration > 0 ? duration : undefined }, async () => {
+      const created = await fetch(`${BYTEPLUS_BASE_URL}/contents/generations/tasks`, { method: 'POST', headers, body: JSON.stringify(body) });
+      if (!created.ok) throw httpError(`BytePlus Seedance error (${created.status}): ${await readError(created)}`, created.status);
+      const answer = (await created.json()) as { id?: string };
+      if (!answer.id) throw new Error('BytePlus Seedance returned no task id.');
+      return answer.id;
+    }, (taskId) => ({ taskId }));
     announcedId = id;
-    providerJobs.emit({ type: 'started', task: {
+    providerJobs.emit({ scope, type: 'started', task: {
       taskId: id, provider: 'byteplus', model: BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video',
       label: `${label} · BytePlus`, duration: duration > 0 ? duration : undefined, startedAt: new Date().toISOString(),
     } });
@@ -243,7 +256,7 @@ export const generateVideoWithBytePlusSeedance25 = async (
     let resolvedDuration = state.duration || (duration > 0 ? duration : 10);
     try { resolvedDuration = await getVideoDuration(videoUrl); } catch { /* keep reported */ }
     task.complete();
-    providerJobs.emit({ type: 'ended', taskId: id, kept: false });
+    providerJobs.emit({ scope, type: 'ended', taskId: id, kept: false });
     recordUsage({ provider: 'byteplus', model: BYTEPLUS_MODELS.SEEDANCE_25, kind: 'video', units: resolvedDuration, unitLabel: 'second', note: `${label} ${body.resolution} via BytePlus` });
     return {
       id: `byteplus-seedance-25-${Date.now()}`,
@@ -257,7 +270,7 @@ export const generateVideoWithBytePlusSeedance25 = async (
     };
   } catch (error) {
     task.fail(error instanceof Error ? error.message : String(error));
-    if (announcedId) providerJobs.emit({ type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
+    if (announcedId) providerJobs.emit({ scope, type: 'ended', taskId: announcedId, kept: error instanceof TaskStillRunningError });
     throw error;
   }
 };
