@@ -3469,3 +3469,10 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
   - Not changed: outside Linux, a program that swaps a folder for a link and back in the same instant can still get a file read. It has to run on this computer as the user, and can then read that file by itself.
 
 - **What QA found in the browser version:** a job of a provider waited for ever, because the page may only talk to its server. Until #119 each provider says that it does not work there yet, and nothing is sent, in the mock mode too. The bottom of the side bar said "Saved" after a save that failed.
+
+## 2026-12-28: #117, the files for DaVinci Resolve from the server
+
+- **What it is:** `handoff.write` makes the FCPXML and the OTIO in one service (`electron/resolve-handoff.js`), for the desktop app, the browser and the agents' tool. It writes to `deliver/` in the project (it was `exports/`), each with a `.paths.json` next to it: each file the timeline uses, where it is in the project and where the computer with Resolve looks for it. No media is copied.
+- The MP4, its progress and its cancel were already on the server since #116. It stays in `exports/`.
+- **Tests:** `npm run test:handoff:server` starts the server and asks it for all the exports of the handoff suite (DTD 1.10, `opentimelineio`, `ffprobe`; 60 checks, five frame rates). CI runs it too. One contract test covers both backends.
+- **From the reviews:** one list for each file, because the two formats can be made at different times for different computers (Sol); all the files are ready before the first one replaces an earlier one (Sol); the order of the formats is the one asked for (Neon); one at a time, stopped when its page closes, and nothing is measured before knowing that it can be written (Security Alt).

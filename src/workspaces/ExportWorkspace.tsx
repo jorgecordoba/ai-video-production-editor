@@ -6,8 +6,7 @@ import { backend } from '../backend/client.ts';
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { useFilmState } from '../hooks/useFilmState';
 import { removedFromClips, removedNotice } from '../playback/basicClip';
-import { writeProjectMetaFile } from '../services/projectService';
-import { cancelFilm, canExportFilm, exportFilm, setFilmSettings, withSavedFiles } from '../services/filmExport';
+import { cancelFilm, canExportFilm, exportFilm, setFilmSettings, writeResolveFile } from '../services/filmExport';
 import { endOfTimeline } from '../utils/basicTimeline';
 import { downloadTextFile } from '../utils/fcpxmlExport';
 import { FILM_QUALITIES, FILM_RATES, FILM_SIZES, filmName, hostFolderFor, jobOf, type FilmQuality } from '../utils/filmSettings';
@@ -46,15 +45,14 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
   const saveFor = async (format: ResolveFormat) => {
     setHandoff({ format, text: 'Measuring the files…', isError: false });
     try {
-      const file = await buildResolveFile(format, settings, { ...project, mediaItems: withSavedFiles(mediaItems, projectPath) });
       if (!projectPath) {
+        const file = await buildResolveFile(format, settings, project);
         downloadTextFile(file.fileName, file.text, file.mimeType);
         setHandoff({ format: null, text: `${file.fileName} saved. ${file.note}`, isError: false });
         return;
       }
-      const { ok } = await writeProjectMetaFile(projectPath, `exports/${file.fileName}`, file.text);
-      if (!ok) throw new Error(`${file.fileName} could not be written.`);
-      setHandoff({ format: null, text: `Saved in the exports folder: ${file.fileName}. ${file.note}`, isError: false });
+      const { fileName, note } = await writeResolveFile(format, project);
+      setHandoff({ format: null, text: `Saved in the deliver folder: ${fileName}. ${note}`, isError: false });
     } catch (error) {
       setHandoff({ format: null, text: error instanceof Error ? error.message : String(error), isError: true });
     }
@@ -114,7 +112,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
 
       <section aria-labelledby="film-resolve">
         <h3 id="film-resolve">DaVinci Resolve</h3>
-        <p>The timeline as a file that opens there with each clip, cut, volume and marker. The clips stay where they are; nothing is copied. It goes to the exports folder too, in place of an earlier one of the same name.</p>
+        <p>The timeline as a file that opens there with each clip, cut, volume and marker. The clips stay where they are; nothing is copied. It goes to the deliver folder of the project, in place of an earlier one of the same name, with a list of the files it uses.</p>
         <div className="film__fields">
           <label className="film__wide">Project folder there
             <input className="app-input" value={hostFolderFor(settings, projectPath)} placeholder="Only if Resolve runs on another computer: D:\Films\My Film" onChange={(event) => setFilmSettings({ hostFolder: event.target.value, hostFolderOf: projectPath ?? '' })} data-automation-id="export.hostFolder" />

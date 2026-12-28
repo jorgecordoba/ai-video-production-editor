@@ -307,7 +307,7 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
     if (isRemovedTitle(clip, item)) { count.text += 1; continue; }
     const from = Number(clip.start);
     const to = Number(clip.end);
-    if (!item) { problems.add(`A clip at ${from.toFixed(2)} s has lost its media.`); continue; }
+    if (!item || !['video', 'image', 'audio'].includes(item.type)) { problems.add(`A clip at ${from.toFixed(2)} s has lost its media.`); continue; }
     const name = label(item.name) || label(clip.id) || 'Clip';
     const sourceIn = item.type === 'image' ? 0 : Math.max(0, Number(clip.sourceIn) || 0);
     if (!Number.isFinite(from) || !Number.isFinite(to) || to > LONGEST || from < -LONGEST || sourceIn > LONGEST) { problems.add(`"${name}" has a place on the timeline that makes no sense.`); continue; }

@@ -1,7 +1,8 @@
 /**
  * What DaVinci Resolve and other editors would find in our exports, checked without Resolve (#101). One film at five
  * rates goes out as FCPXML, OTIO and MP4. The first two are read by Apple's DTD and the official OTIO library, the third
- * is taken apart picture by picture; all have to show the same. Needs ffprobe and `npm run test:handoff:tools`, once.
+ * is taken apart picture by picture; all have to show the same. With `--server`, the local server makes them, over HTTP (#117).
+ * Needs ffprobe and `npm run test:handoff:tools`, once.
  */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -141,13 +142,14 @@ const checkRate = async (film, read) => {
   check(`${rate} mp4 sound`);
 };
 
+const by = process.argv.includes('--server') ? ['server'] : [];
 const work = mkdtempSync(join(tmpdir(), 'studio-handoff-'));
 const env = testNetworkEnv();
 let failed = false;
 try {
   const rates = Object.keys(RATES);
   // The app's own part is stopped from using the network, as the tests are. Python and ffprobe only read what it made.
-  for (let at = 0; at < rates.length; at += 2) await Promise.all(rates.slice(at, at + 2).map((rate) => run(process.execPath, ['--no-warnings', join(here, 'make.mjs'), work, rate], { ...big, cwd: root, env })));
+  for (let at = 0; at < rates.length; at += 2) await Promise.all(rates.slice(at, at + 2).map((rate) => run(process.execPath, ['--no-warnings', join(here, 'make.mjs'), work, rate, ...by], { ...big, cwd: root, env })));
   const films = rates.map((rate) => JSON.parse(readFileSync(join(work, `film-${rate}.json`), 'utf8')));
   const { stdout } = await run(join(tools, 'bin', 'python'), ['-I', join(here, 'read.py'), join(tools, 'FCPXMLv1_10.dtd'), ...films.flatMap((film) => film.exports.map(({ file }) => file))], big);
   const read = JSON.parse(stdout);

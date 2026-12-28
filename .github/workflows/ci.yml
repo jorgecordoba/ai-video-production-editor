@@ -88,3 +88,5 @@ jobs:
 
       - name: FCPXML, OTIO and MP4 of one film
         run: npm run test:handoff
+      - name: The same, made by the local server
+        run: npm run test:handoff:server

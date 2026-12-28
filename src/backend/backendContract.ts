@@ -219,6 +219,45 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     assert.deepEqual(readdirSync(join(folderPath, 'exports')), ['cut.mp4']);
   });
 
+  contractTest('the timeline goes to deliver/ for DaVinci Resolve, with the list of its files and no copy of them (#117)', async () => {
+    const folderPath = await makeProject();
+    const timelineTracks = [{ id: 'v1', name: 'V1', type: 'video' as const, isMuted: false, isLocked: false }];
+    const url = pathToFileURL(join(folderPath, 'media/images/a.png')).href;
+    const mediaItems = [{ id: 'm', name: 'a', type: 'image', url, duration: 1 }] as any;
+    const timelineClips = [0, 1].map((at) => ({ id: `c${at}`, mediaId: 'm', trackId: 'v1', start: at, end: at + 1, duration: 1, speed: 1, effect: null })) as any;
+    const settings = { filename: '../My: film', width: 64, height: 36, fps: 24 };
+    const media = () => readdirSync(join(folderPath, 'media'), { recursive: true }).length;
+    const before = media();
+    const project = { mediaItems, timelineClips, timelineTracks, markers: [] };
+    const made = await client.handoff!.write({ folderPath, project, formats: ['fcpxml', 'otio'], settings });
+    assert.deepEqual(made.files, ['deliver/My film.fcpxml', 'deliver/My film.otio', 'deliver/My film.fcpxml.paths.json', 'deliver/My film.otio.paths.json']);
+    assert.equal(made.notes.length, 2);
+    assert.deepEqual(readdirSync(join(folderPath, 'deliver')).sort(), made.files.map((file) => file.slice('deliver/'.length)).sort(), 'and nothing half made');
+    assert.equal(media(), before);
+    const text = (file: string) => readFileSync(join(folderPath, file), 'utf8');
+    for (const file of made.files.slice(0, 2)) assert.ok(text(file).includes(url), file);
+    assert.deepEqual(JSON.parse(text(made.files[2])), { version: 1, sequence: 'My film', framesPerSecond: 24, projectFolder: folderPath, files: [{ name: 'a', kind: 'image', inProject: 'media/images/a.png', path: join(folderPath, 'media/images/a.png'), address: url, clips: 2 }] });
+    // As the computer with Resolve sees them, over the files of before.
+    await client.handoff!.write({ folderPath, project, formats: ['otio'], settings, hostFolder: 'D:\\Films\\My film' });
+    const [there] = JSON.parse(text(made.files[3])).files;
+    assert.equal(JSON.parse(text(made.files[2])).projectFolder, folderPath, 'the FCPXML of before keeps its own list');
+    assert.deepEqual([there.path, there.address], ['D:\\Films\\My film\\media\\images\\a.png', 'file:///D:/Films/My%20film/media/images/a.png']);
+    assert.ok(text('deliver/My film.otio').includes(there.address) && text('deliver/My film.fcpxml').includes(url));
+    const refused = async (more: object, why: RegExp) => assert.rejects(client.handoff!.write({ folderPath, project, formats: ['otio'], settings, ...more }), why);
+    for (const formats of [[], ['otio', 'edl'], ['otio', 'otio']]) await refused({ formats }, /formats/);
+    // In the order asked for, with the text when it is wanted.
+    const other = await client.handoff!.write({ folderPath, project, formats: ['otio', 'fcpxml'], settings, includeText: true });
+    assert.deepEqual(other.files.slice(0, 2), ['deliver/My film.otio', 'deliver/My film.fcpxml']);
+    assert.deepEqual(other.texts, other.files.slice(0, 2).map(text));
+    // Nothing is replaced when one of them cannot be written.
+    mkdirSync(join(folderPath, 'deliver/Next.otio.paths.json'), { recursive: true });
+    await refused({ settings: { ...settings, filename: 'Next' } }, /folder named/);
+    assert.ok(!existsSync(join(folderPath, 'deliver/Next.otio')));
+    await refused({ project: { ...project, timelineClips: [] } }, /empty/);
+    await refused({ hostFolder: 'films' }, /full path/);
+    await refused({ project: { ...project, mediaItems: [{ ...mediaItems[0], url: `${url}.gone` }] } }, /a/);
+  });
+
   contractTest('a listener hears only what is sent while it listens', async () => {
     const heard: string[] = [];
     const stop = client.localAi.onStreamEvent((event) => { heard.push(event.id); });

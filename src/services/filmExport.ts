@@ -4,7 +4,7 @@
  */
 import type { MediaItem } from '../types';
 import { backend } from '../backend/client.ts';
-import type { FilmProject } from '../utils/resolveFiles';
+import { handoffOf, type FilmProject, type ResolveFormat } from '../utils/resolveFiles.ts';
 import { DEFAULT_FILM_SETTINGS, filmName, normalizeFilmSettings, type FilmSettings } from '../utils/filmSettings.ts';
 import { savedFileUrl } from './projectService';
 import { startTask } from './taskCenter.ts';
@@ -48,6 +48,16 @@ export const withSavedFiles = (items: MediaItem[], projectPath?: string | null):
   const url = savedFileUrl(projectPath, item.url);
   return url ? { ...item, url } : item;
 }) : items);
+
+/** The timeline for DaVinci Resolve, in the deliver folder of its project. */
+export const writeResolveFile = async (format: ResolveFormat, project: FilmProject, includeText = false): Promise<{ fileName: string; path: string; note: string; text?: string }> => {
+  const write = backend().handoff?.write;
+  if (!write || !project.projectPath) throw new Error('Files for other editors need a saved project.');
+  const { timelineClips, timelineTracks, markers, projectPath } = project;
+  const { name, hostFolder, ...size } = handoffOf(state.settings, project);
+  const { files: [path], notes: [note], texts } = await write({ folderPath: projectPath, project: { mediaItems: withSavedFiles(project.mediaItems, projectPath), timelineClips, timelineTracks, markers }, formats: [format], settings: { filename: name, ...size }, hostFolder, ...(includeText ? { includeText } : {}) });
+  return { fileName: path.split('/').pop()!, path, note, ...(texts ? { text: texts[0] } : {}) };
+};
 
 const api = () => backend().project;
 export const canExportFilm = () => Boolean(api()?.exportFilm);

@@ -115,7 +115,7 @@ Siehe D unten.
 |---|---|
 | Einstellungen und Stand des Exports lesen, Einstellungen ändern | `export_get`, `export_settings_set` |
 | Ganze Timeline als eine MP4, abbrechen | `export_film`, `export_cancel` |
-| Datei für DaVinci Resolve (`.fcpxml`, `.otio`) in `exports/` | `export_resolve_file` |
+| Datei für DaVinci Resolve (`.fcpxml`, `.otio`) in `deliver/` | `export_resolve_file` |
 
 Den Projektordner auf dem anderen Rechner trägt nur der Mensch ein.
 

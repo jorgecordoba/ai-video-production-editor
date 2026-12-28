@@ -163,6 +163,8 @@ export interface StudioBackendClient {
   project?: ProjectBackend;
   providerMode?: ProviderModeBackend;
   prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
+  /** The timeline for DaVinci Resolve, in the project's deliver folder (#117). `files` are paths in the project: the formats in the order asked for, and then the list of the media of each. `texts`, of the formats, only when asked for. */
+  handoff?: { write: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[]; markers?: unknown[] }; formats: ReadonlyArray<'fcpxml' | 'otio'>; settings: { filename: string; width: number; height: number; fps: number }; hostFolder?: string; includeText?: boolean }) => Promise<{ files: string[]; notes: string[]; texts?: string[] }> };
   voice?: { sampleCacheDir: () => Promise<Answer & { path?: string }> };
   comfyui?: ComfyUiBackend;
   localAgents?: LocalAgentsBackend;

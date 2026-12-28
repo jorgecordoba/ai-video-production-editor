@@ -100,7 +100,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
   Effects, titles, transitions, keyframes and speed ramps left the app; projects that have them open
   and keep them in their file.
 - One export: the whole timeline as one MP4, frame by frame the same as the preview, or as FCPXML /
-  OpenTimelineIO for DaVinci Resolve.
+  OpenTimelineIO for DaVinci Resolve. The MP4 goes to `exports/` in the project, the files for Resolve to `deliver/`.
 
 **Generation**
 - Images page as a single-screen flow (model → prompt → references → format →
@@ -204,6 +204,7 @@ npm run test:e2e             # the built app, needs a display (npm run build fir
 npm run test:e2e:browser     # the browser version in Chrome, or in STUDIO_BROWSER
 npm run test:handoff:tools   # once: readers for the next one, needs Python 3.12 or 3.13
 npm run test:handoff         # FCPXML, OTIO and MP4 of one film, needs ffprobe
+npm run test:handoff:server  # the same, asked of the local server
 npm run check:public-release
 npm run check:public-release:strict
 ```

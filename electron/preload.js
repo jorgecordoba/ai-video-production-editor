@@ -42,6 +42,9 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
       return () => ipcRenderer.removeListener('export:progress', handler);
     },
   },
+  handoff: {
+    write: (payload) => ipcRenderer.invoke('handoff:write', payload),
+  },
   voice: {
     sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),
   },

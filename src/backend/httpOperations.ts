@@ -2,6 +2,7 @@
 const GROUPS = {
   project: ['selectFolder', 'selectFile', 'probeFolder', 'initFolder', 'saveProject', 'loadProject', 'statProject', 'statProjectPath', 'readProjectFile', 'writeProjectFile', 'deleteProjectFile',
     'fingerprintFile', 'clearPull', 'stagePull', 'applyPull', 'adoptProject', 'readFile', 'mediaFacts', 'mockMedia', 'prepareVideoForEditing', 'openFolder', 'outputFolders', 'exportFilm', 'cancelExport', 'exportStoryboardPdf'],
+  handoff: ['write'],
   providerMode: ['get', 'choose'],
   prices: ['fetchPages'],
   voice: ['sampleCacheDir'],

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { makeSameFilm } from '../fixtures/same-film.mjs';
@@ -115,8 +115,9 @@ try {
   for (const format of ['fcpxml', 'otio']) {
     await at(`export.${format}`).click();
     await at('export.handoff.status').getByText(`Ma película.${format}`).waitFor();
-    assert.match(readFileSync(join(folder, 'exports', `Ma película.${format}`), 'utf8'), /media/);
+    assert.match(readFileSync(join(folder, 'deliver', `Ma película.${format}`), 'utf8'), /media/);
   }
+  assert.ok(JSON.parse(readFileSync(join(folder, 'deliver/Ma película.fcpxml.paths.json'), 'utf8')).files.every(({ path }) => existsSync(path)));
   await page.screenshot({ path: join(ROOT, 'test-results/export-page.png') });
 
   // A file imported now plays from memory: once the project is saved, it is exported from there.

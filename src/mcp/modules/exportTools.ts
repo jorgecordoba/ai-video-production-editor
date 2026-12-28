@@ -6,7 +6,6 @@ import { removedFromClips, removedNotice } from '../../playback/basicClip.ts';
 import { FILM_QUALITIES, FILM_RATES, hostFolderFor, jobOf, type FilmSettings } from '../../utils/filmSettings.ts';
 import type { FilmProject, ResolveFormat } from '../../utils/resolveFiles.ts';
 import type { FilmJob, FilmState } from '../../services/filmExport.ts';
-import { writeProjectTextFile } from '../projectFiles.ts';
 import { createServiceLoader } from '../serviceLoader.ts';
 import { registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 
@@ -16,7 +15,7 @@ type ExportLib = {
   canExportFilm: () => boolean;
   exportFilm: (project: FilmProject) => Promise<FilmJob>;
   cancelFilm: () => Promise<boolean>;
-  withSavedFiles: (items: FilmProject['mediaItems'], projectPath?: string | null) => FilmProject['mediaItems'];
+  writeResolveFile: (format: ResolveFormat, project: FilmProject, includeText?: boolean) => Promise<{ fileName: string; path: string; note: string; text?: string }>;
   buildResolveFile: typeof import('../../utils/resolveFiles.ts').buildResolveFile;
 };
 export const exportLib = createServiceLoader<ExportLib>(async () => {
@@ -110,19 +109,21 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'export_resolve_file',
-      description: 'Make a file of the timeline for DaVinci Resolve and other editors, with the current export settings: fcpxml, or otio (Resolve 18.5 and later). It is written to the exports folder of the project; includeText also returns it.',
+      description: 'Make a file of the timeline for DaVinci Resolve and other editors, with the current export settings: fcpxml, or otio (Resolve 18.5 and later). It is written to the deliver folder of the project, with a list of the files it uses (.paths.json); includeText also returns it.',
       writes: true,
       parameters: { type: 'object', properties: { format: { type: 'string', enum: FORMATS }, includeText: { type: 'boolean' } }, required: ['format'] },
       handler: async (args, ctx) => {
         const format = str(args, 'format') as ResolveFormat;
         if (!FORMATS.includes(format)) throw new Error(`format must be one of ${FORMATS.join(', ')}.`);
         const lib = await exportLib.get();
-        const { projectPath } = ctx.getState();
         const project = projectOf(ctx);
-        const file = await lib.buildResolveFile(format, lib.getFilmState().settings, { ...project, mediaItems: lib.withSavedFiles(project.mediaItems, project.projectPath) });
-        if (ctx.getState().projectPath !== projectPath) throw new Error('Another project was opened meanwhile: nothing was written.');
-        const path = await writeProjectTextFile(ctx, `exports/${file.fileName}`, file.text);
-        return { format, fileName: file.fileName, note: file.note, path, ...(args.includeText === true || !path ? { text: file.text } : {}) };
+        const { projectPath } = project;
+        if (!projectPath) {
+          const { fileName, note, text } = await lib.buildResolveFile(format, lib.getFilmState().settings, project);
+          return { format, fileName, note, path: null, text };
+        }
+        const { fileName, path, note, text } = await lib.writeResolveFile(format, project, args.includeText === true); // in the project it was asked for, whichever is open now
+        return { format, fileName, note, path: `${projectPath.replace(/[/\\]$/, '')}/${path}`, ...(text === undefined ? {} : { text }) };
       },
     },
   ],

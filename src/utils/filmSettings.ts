@@ -57,9 +57,10 @@ export const hostFolderFor = (settings: FilmSettings, projectPath: string | null
 export const filmName = (typed: string, projectName?: string | null, projectPath?: string | null): string => {
   const folder = (projectPath ?? '').replace(/[/\\]+$/, '').split(/[/\\]/).pop() ?? '';
   for (const name of [typed, projectName ?? '', folder]) {
+    // Nor the marks that turn text around and make a name read as another.
     // eslint-disable-next-line no-control-regex
-    const clean = name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120).trim();
-    if (clean) return clean;
+    const clean = name.replace(/[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').replace(/^[. ]+/, '').slice(0, 120).replace(/[. ]+$/, '');
+    if (clean) return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(clean) ? `Film ${clean}` : clean; // Windows keeps those names
   }
   return 'Film';
 };

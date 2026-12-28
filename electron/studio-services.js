@@ -25,6 +25,7 @@ const { findLinks, computersOf, holdsProject, someLeaves, linksOutside } = requi
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
 const { registerFilmExportIpc } = require('./film-export');
+const { createHandoff } = require('./resolve-handoff');
 const { registerPricePagesIpc } = require('./price-pages');
 const localAgents = require('./local-agents');
 const agentWriter = require('./agent-writer');
@@ -328,7 +329,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
   });
 
   // What a file of the project, or one linked from it, really is: the exports for other editors need it (#99).
-  ipc.handle('project:mediaFacts', async (_event, { folderPath, path: inside, url } = {}) => {
+  const factsOf = async ({ folderPath, path: inside, url } = {}) => {
     try {
       // Without a folder, a path would be looked for next to the app.
       const folder = typeof folderPath === 'string' ? folderPath : '';
@@ -339,7 +340,14 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     } catch {
       return { exists: false, duration: null };
     }
-  });
+  };
+  ipc.handle('project:mediaFacts', async (_event, payload) => factsOf(payload));
+  const writeHandoff = createHandoff({ look: factsOf, guard: outputGuard });
+  const untilHandoffEnds = (sender, payload) => {
+    const stop = new AbortController();
+    return untilRendererResets(sender, () => stop.abort(), () => writeHandoff(payload, sender, stop.signal));
+  };
+  ipc.handle('handoff:write', async (event, payload) => untilHandoffEnds(event.sender, payload));
 
   /** Which of these files came from the mock mode (#124), in the same order. */
   const mockFilesSeen = new Map();

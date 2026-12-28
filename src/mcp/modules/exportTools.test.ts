@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 
 import { exportLib } from './exportTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
-import { overrideProjectFileWriter } from '../projectFiles.ts';
 import { DEFAULT_FILM_SETTINGS, normalizeFilmSettings } from '../../utils/filmSettings.ts';
 import type { FilmState } from '../../services/filmExport.ts';
 import type { MediaItem, TimelineClip } from '../../types.ts';
@@ -15,7 +14,7 @@ const item: MediaItem = { id: 'm1', name: 'a.mp4', type: 'video', url: 'file:///
 const mount = async (partial: Parameters<typeof createTestContext>[0] = {}) => {
   const film: FilmState = { settings: DEFAULT_FILM_SETTINGS, job: { status: 'idle', percent: 0 } };
   const exported: unknown[] = [];
-  const written: Array<[string, string, string]> = [];
+  const written: Array<[string, string]> = [];
   const test = createTestContext({ timelineClips: [clip], mediaItems: [item], projectPath: '/proj', projectName: 'My film', ...partial });
   exportLib.override({
     getFilmState: () => film,
@@ -23,12 +22,11 @@ const mount = async (partial: Parameters<typeof createTestContext>[0] = {}) => {
     canExportFilm: () => true,
     exportFilm: async (project) => { exported.push(project); film.job = { status: 'running', percent: 0, projectPath: '/proj' }; return film.job; },
     cancelFilm: async () => { const running = film.job.status === 'running'; film.job = { status: 'cancelled', percent: 0, projectPath: '/proj' }; return running; },
-    withSavedFiles: (items) => items,
+    writeResolveFile: async (format, project, includeText) => { const fileName = `${project.projectName}.${format}`; written.push([project.projectPath!, format]); return { fileName, path: `deliver/${fileName}`, note: 'n', ...(includeText ? { text: `text of ${project.projectPath}/deliver/${fileName}` } : {}) }; },
     buildResolveFile: async (format, _settings, project) => ({ fileName: `${project.projectName}.${format}`, mimeType: 'application/xml', text: `<${format}/>`, note: 'n' }),
   });
-  overrideProjectFileWriter(async (folder, path, data) => { written.push([folder, path, data]); return true; });
   const mcp = await createMcpHarness(test.ctx);
-  return { ...test, mcp, film, exported, written, done: () => { exportLib.override(null); overrideProjectFileWriter(null); mcp.dispose(); } };
+  return { ...test, mcp, film, exported, written, done: () => { exportLib.override(null); mcp.dispose(); } };
 };
 
 test('settings are read and changed, and a wrong one changes nothing', async () => {
@@ -82,17 +80,18 @@ test('an agent is told what an export leaves out of an older project (#104, #108
   } finally { done(); }
 });
 
-test('a file for Resolve goes to the exports folder of the project it was made from (#99)', async () => {
+test('a file for Resolve goes to the deliver folder of its project; without one, its text is the answer (#99, #117)', async () => {
   const { mcp, state, written, done } = await mount();
   try {
     const made = await mcp.call('export_resolve_file', { format: 'fcpxml' });
-    assert.equal(made.path, '/proj/exports/My film.fcpxml');
+    assert.equal(made.path, '/proj/deliver/My film.fcpxml');
     assert.equal(made.text, undefined);
-    assert.equal((await mcp.call('export_resolve_file', { format: 'otio', includeText: true })).text, '<otio/>');
+    assert.equal((await mcp.call('export_resolve_file', { format: 'otio', includeText: true })).text, 'text of /proj/deliver/My film.otio');
     assert.equal((await mcp.call('export_resolve_file', { format: 'nuke' })).ok, false);
-    assert.deepEqual(written, [['/proj', 'exports/My film.fcpxml', '<fcpxml/>'], ['/proj', 'exports/My film.otio', '<otio/>']]);
-    exportLib.override({ ...(await exportLib.get()), buildResolveFile: async () => { state.projectPath = '/other'; return { fileName: 'a.fcpxml', mimeType: '', text: '<a/>', note: '' }; } });
-    assert.match(String((await mcp.call('export_resolve_file', { format: 'fcpxml' })).message), /Another project/);
+    assert.deepEqual(written, [['/proj', 'fcpxml'], ['/proj', 'otio']]);
+    state.projectPath = null;
+    const { path, text } = await mcp.call('export_resolve_file', { format: 'fcpxml' });
+    assert.deepEqual([path, text], [null, '<fcpxml/>']);
     assert.equal(written.length, 2);
   } finally { done(); }
 });

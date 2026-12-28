@@ -19,4 +19,5 @@ test('a film is called as it was asked, or as its project', () => {
   assert.equal(filmName('...', 'Prólogo', '/x/y'), 'Prólogo');
   assert.equal(filmName('', '', '/films/El río/'), 'El río');
   assert.equal(filmName('', null, null), 'Film');
+  assert.deepEqual([filmName('a\u202egnp.x'), filmName('nul'), filmName('COM1.v2'), filmName('Concha'), filmName(`${'a'.repeat(119)}.b`)], ['agnp.x', 'Film nul', 'Film COM1.v2', 'Concha', 'a'.repeat(119)]);
 });
