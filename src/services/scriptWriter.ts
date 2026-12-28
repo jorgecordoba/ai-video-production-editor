@@ -3,7 +3,7 @@ import type { ScriptLength } from '../types';
 /**
  * Project AI Writer: one screenplay prompt for every provider, and the routing between
  * Gemini (geminiService) and terminal agents (Codex, Claude Code, Antigravity) driven over
- * ACP by the Electron main process. Free of service imports so it can be unit tested;
+ * ACP by the local server. Free of service imports so it can be unit tested;
  * callers pass the Gemini and agent functions in.
  */
 

@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** What the two builds are made of. */
-const SOURCES = ['src', 'server', 'electron', 'public', 'index.html', 'index.css', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'scripts/build-main.js'];
+const SOURCES = ['src', 'server', 'public', 'index.html', 'index.css', 'package.json', 'package-lock.json', 'vite.config.ts', 'tsconfig.json', 'scripts/build-server.js'];
 const BUILT = ['dist/index.html', 'dist-server/main.js'];
 
 const newestOf = (path) => {
@@ -26,7 +26,7 @@ const start = () => {
   if (!existsSync(join(root, 'node_modules/vite'))) { console.error('First: npm install'); process.exit(1); }
   if (needsBuild(root)) {
     console.log('Building the app. The next start is faster.');
-    for (const args of [[join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], [join(root, 'scripts/build-main.js')]]) {
+    for (const args of [[join(root, 'node_modules/vite/bin/vite.js'), 'build', '--logLevel', 'error'], [join(root, 'scripts/build-server.js')]]) {
       const { status } = spawnSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
       if (status !== 0) process.exit(status ?? 1);
     }

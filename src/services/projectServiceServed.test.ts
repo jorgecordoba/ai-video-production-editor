@@ -1,5 +1,5 @@
-// The same project saved with its files played from the disk and from the local server (#111), over the real main
-// process: nothing is copied, downloaded or written twice, and project.json is the same.
+// The same project saved with its files played from the disk and from the local server (#111), over the real
+// services: nothing is copied, downloaded or written twice, and project.json is the same.
 import assert from 'node:assert/strict';
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -8,30 +8,31 @@ import { join } from 'node:path';
 import { after, afterEach, beforeEach, test } from 'node:test';
 // @ts-expect-error a plain script, shared with the E2E tests
 import { makeProject, png } from '../../tests/fixtures/make-projects.mjs';
+import { channelOf } from '../../server/operations.ts';
 import { fileAddress, isServedAddress, playbackAddress, projectFileUrl } from '../utils/fileUrl.ts';
 import { removeShotTakes } from '../utils/shotTakes.ts';
 import { allowAssistantFiles, allowServedFiles } from './localAgentsService.ts';
 import { parseOpenTimelineIOToTimeline } from '../utils/openTimelineIOImport.ts';
 import { copyOutsideFiles, filesLeftOutside, forgetOutsideFiles, isLeftOutside, keepOutsideFiles, loadProjectFromFolder, mayLeadOutside, savedFileUrl, saveProjectToFolder, writeMediaIntoProject, writeRunwayTaskJournal } from './projectService.ts';
 
-const { startMain } = createRequire(import.meta.url)('../../tests/support/electron-main.cjs');
+const { startServices } = createRequire(import.meta.url)('../../tests/support/local-services.cjs');
 const scope = globalThis as { window?: unknown };
 const ROOT = 'http://127.0.0.1:4310/api/v1/projects';
-const main = startMain();
+const main = startServices(channelOf);
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-served-')));
 const realFetch = globalThis.fetch;
 let asked: string[] = [];
 let written: string[] = [];
 let projects = 0;
 
-/** The bridge of the desktop app; `served`: as the backend of the local server answers. */
+/** `served`: as the local server answers, with the addresses it plays the files from. */
 const use = (served: boolean) => {
   const project = {
-    ...main.bridge.project,
-    saveProject: (payload: { assets: Array<{ relativePath: string }> }) => { written.push(...payload.assets.map((asset) => asset.relativePath)); return main.bridge.project.saveProject(payload); },
-    ...(served ? { loadProject: async (payload: unknown) => ({ ...await main.bridge.project.loadProject(payload), projectId: `p${++projects}` }) } : {}),
+    ...main.client.project,
+    saveProject: (payload: { assets: Array<{ relativePath: string }> }) => { written.push(...payload.assets.map((asset) => asset.relativePath)); return main.client.project.saveProject(payload); },
+    ...(served ? { loadProject: async (payload: unknown) => ({ ...await main.client.project.loadProject(payload), projectId: `p${++projects}` }) } : {}),
   };
-  scope.window = { electron: { ...main.bridge, project, ...(served ? { mediaRoot: ROOT } : {}) } };
+  scope.window = { studioBackend: { ...main.client, project, ...(served ? { mediaRoot: ROOT } : {}) } };
 };
 beforeEach(() => {
   asked = [];
@@ -111,7 +112,7 @@ test('served: Save As copies the files from the disk, not over the network', asy
   use(true);
   const opened = await load(folder);
   const copy = join(root, 'copy ñ');
-  await main.bridge.project.initFolder({ folderPath: copy });
+  await main.client.project.initFolder({ folderPath: copy });
   const result = await saveProjectToFolder(copy, snapshotOf(opened));
   assert.deepEqual([result.skippedTakes, result.unreadableAssets, asked], [[], [], []]);
   const { videoPath } = jsonOf(copy).projectHub.shotPrompts.find((shot: { videoPath?: string }) => shot.videoPath) ?? {};
@@ -132,7 +133,7 @@ test('served: what a save reports has the addresses of the page', async () => {
   assert.ok(isServedAddress(played));
   unlinkSync(new URL(fileAddress(played)));
   const copy = join(root, 'copy without a take');
-  await main.bridge.project.initFolder({ folderPath: copy });
+  await main.client.project.initFolder({ folderPath: copy });
   let told: string[] = [];
   const result = await saveProjectToFolder(copy, opened, undefined, { onTakeFailures: async (failures) => { told = failures.map((failure) => failure.url); return 'remove'; } });
   assert.deepEqual(told, [played]);
@@ -223,7 +224,7 @@ test('served: an export after Save As uses the copy', async () => {
   const opened = await load(folder);
   const url = opened.projectHub!.shotPrompts.find((shot) => shot.imageUrl)!.imageUrl!;
   const copy = join(root, 'copy to export');
-  await main.bridge.project.initFolder({ folderPath: copy });
+  await main.client.project.initFolder({ folderPath: copy });
   await saveProjectToFolder(copy, snapshotOf(opened));
   assert.ok(savedFileUrl(copy, url)?.startsWith(projectFileUrl(copy, 'media')));
 });
@@ -231,10 +232,10 @@ test('served: an export after Save As uses the copy', async () => {
 test('served: an agent that names a file by the address of the page is asked about the file', async () => {
   const { secret } = await withOther();
   const told: unknown[] = [];
-  const { electron } = scope.window as any;
-  scope.window = { electron: { ...electron, studioTools: { ...electron.studioTools, allowFiles: async (args: unknown) => { told.push(args); return []; } } } };
+  const { studioBackend } = scope.window as any;
+  scope.window = { studioBackend: { ...studioBackend, studioTools: { ...studioBackend.studioTools, allowFiles: async (args: unknown) => { told.push(args); return []; } } } };
   await allowServedFiles({ shot: 1, note: 'hello', url: 'https://example.com/a.png' });
-  assert.deepEqual(told, [], 'the main process has seen these');
+  assert.deepEqual(told, [], 'the local server has seen these');
   await allowServedFiles({ list: [` ${playbackAddress(secret)} `] });
   await allowAssistantFiles({ url: playbackAddress(secret) });
   await allowServedFiles({ item: JSON.stringify({ url: playbackAddress(secret) }) });

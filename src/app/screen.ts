@@ -1,4 +1,4 @@
-/** What is on the screen, for the agents that look at it (electron/studio-mcp-server.js asks). */
+/** What is on the screen, for the agents that look at it (server/services/studio-mcp-server.js asks). */
 export type Box = { x: number; y: number; width: number; height: number };
 export type Drawing = { image: string; width: number; height: number; shownWidth: number; shownHeight: number; x: number; y: number };
 

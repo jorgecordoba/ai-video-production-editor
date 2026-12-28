@@ -10,9 +10,8 @@
 !NOTICE
 !src
 !server
-!electron
 !public
-!scripts/build-main.js
+!scripts/build-server.js
 **/.env*
 **/*.test.ts
 **/*.test.js

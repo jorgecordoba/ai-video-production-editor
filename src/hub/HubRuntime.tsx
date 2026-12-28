@@ -446,7 +446,7 @@ const LibraryAssets = observer(function LibraryAssets() {
             if (!backend().project) {
                 setLibraryAssets([]);
                 setLibraryStatus('error');
-                setLibraryError('Asset library is available in the desktop app.');
+                setLibraryError('The asset library needs the local server (npm start).');
                 return;
             }
 

@@ -1,6 +1,6 @@
 /**
  * Limits how many terminal-agent turns run at once. Every turn starts its own agent
- * process (electron/agent-writer.js), and several text steps can fire together.
+ * process (server/services/agent-writer.js), and several text steps can fire together.
  * A queued turn can be cancelled before it starts.
  */
 

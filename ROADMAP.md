@@ -9,20 +9,17 @@ provider API changes, and release quality.
 - Make the first download and first launch feel clear and trustworthy.
 - Improve onboarding for provider API keys and local project setup.
 - Make the first 10 minutes after cloning easier to understand.
-- Keep official macOS builds signed and notarized.
-- Keep Windows installers easy to find and test.
 - Collect focused feedback through GitHub Issues.
 
 ## Near-Term Priorities
 
-- Better first-run onboarding inside the desktop app.
+- Better first-run onboarding inside the app.
 - Clearer setup flow for bring-your-own-key providers.
 - Expand the public demo project with screenshots and, later, importable project
   fixtures.
 - Public demo screenshots, workflow GIFs, and contributor-friendly examples.
-- Improved release notes for each desktop build.
+- Improved release notes for each version.
 - More short tutorial videos for common workflows.
-- Windows code signing evaluation to reduce SmartScreen friction.
 
 ## Product Areas
 
@@ -40,7 +37,7 @@ provider API changes, and release quality.
 - Add issue templates for provider-specific bugs.
 - Improve error messages when API keys, quotas, or provider settings are wrong.
 
-### Desktop Reliability
+### Reliability
 
 - Faster startup.
 - Clearer local storage behavior.

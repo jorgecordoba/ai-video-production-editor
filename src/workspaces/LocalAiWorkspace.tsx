@@ -375,7 +375,7 @@ const ImageModelsPanel: React.FC = () => {
       <section className="local-ai-section">
         <div className="plugin-install__hero">
           <h2>Image & video models</h2>
-          <p>Downloading and running open-weights models needs the desktop app.</p>
+          <p>Downloading and running open-weights models needs the local server (npm start).</p>
         </div>
       </section>
     );

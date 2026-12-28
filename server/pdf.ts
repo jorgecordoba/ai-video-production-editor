@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { extname, join } from 'node:path';
 import { chromium } from 'playwright-core';
-import { filePathOfUrl } from '../electron/file-access.js';
+import { filePathOfUrl } from './services/file-access.js';
 import { readWhole, TYPES } from './media.ts';
 
 const WHERE = process.platform === 'win32'

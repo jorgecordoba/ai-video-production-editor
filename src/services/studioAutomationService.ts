@@ -317,7 +317,7 @@ export const STUDIO_AGENT_CAPABILITIES: StudioAgentCapability[] = [
     scope: 'export',
     risk: 'medium',
     policy: 'approval_required',
-    description: 'Export the current storyboard to PDF from the desktop app.',
+    description: 'Export the current storyboard to PDF.',
     inputs: [],
     expectedOutcome: 'A storyboard PDF is saved to disk.',
   },
@@ -328,7 +328,7 @@ export const STUDIO_AGENT_CAPABILITIES: StudioAgentCapability[] = [
     risk: 'high',
     policy: 'approval_required',
     description:
-      'Run the project export flow for the current edit in the desktop app.',
+      'Run the project export flow for the current edit.',
     requiresHumanReview: true,
     inputs: [],
     expectedOutcome: 'A rendered timeline export is saved to the project exports folder.',

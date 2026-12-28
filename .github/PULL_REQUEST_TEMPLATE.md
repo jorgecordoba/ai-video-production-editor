@@ -22,7 +22,7 @@ Helpful context:
 - [ ] `npm run build:web`
 - [ ] `npm test`
 - [ ] `npm run check:public-release`
-- [ ] Electron-specific checks, if applicable
+- [ ] `npm run test:e2e`, if the server or a workflow of the app changed
 
 ## Notes for reviewers
 

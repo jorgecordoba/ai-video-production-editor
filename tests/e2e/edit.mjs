@@ -1,6 +1,6 @@
 /**
  * The basic timeline (#108), as a person uses it: media to three tracks of pictures and three of sounds, cuts, trims,
- * volumes, a saved frame, one MP4 and the files for DaVinci Resolve. Needs a display and `npm run build`.
+ * volumes, a saved frame, one MP4 and the files for DaVinci Resolve. Needs `npm run build`.
  */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';

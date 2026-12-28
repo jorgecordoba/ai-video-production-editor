@@ -1,5 +1,5 @@
 /**
- * What the browser version takes from the desktop app when the user asks for it (#122), by its name in Local Storage.
+ * What the app takes from the old desktop app when the user asks for it (#122), by its name in Local Storage.
  * Not here: the keys (they go to the server), sign-ins of cloud storage, chats, histories and what the app works out again.
  */
 export const DESKTOP_PREFERENCES = [

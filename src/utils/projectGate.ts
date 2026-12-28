@@ -68,7 +68,7 @@ export const isNetworkPath = (path: string) => /^(\\\\|\/\/)/.test(path.trim());
 
 /**
  * Why a folder can't take a new project (null when it can): it holds a project, or other files.
- * `probe` is what the desktop app reports about the folder.
+ * `probe` is what the server reports about the folder.
  */
 export const newProjectFolderProblem = (folderPath: string, probe: { exists: boolean; folderExists?: boolean; empty?: boolean }) => {
   if (probe.exists) return `A project already exists in ${folderPath}. Open it, or choose another name.`;

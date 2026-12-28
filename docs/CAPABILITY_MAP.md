@@ -2,7 +2,7 @@
 
 AI Video Production Editor is more than a prompt UI. This page maps the public
 source code to the production capabilities that are already present in the
-desktop app.
+app.
 
 Use it as a quick orientation guide before opening the larger workspaces.
 
@@ -59,7 +59,7 @@ first, then come back here when you want code pointers.
 | --- | --- | --- |
 | OpenTimelineIO-style export/import | Timeline interchange helpers. | `src/utils/openTimelineIOExport.ts`, `src/utils/openTimelineIOImport.ts` |
 | FCPXML export | Export helper for Final Cut Pro-style workflows. | `src/utils/fcpxmlExport.ts` |
-| MP4 export | The whole timeline in one file, by whole frames. | `electron/film-export.js`, `src/playback/basicClip.ts` |
+| MP4 export | The whole timeline in one file, by whole frames. | `server/services/film-export.js`, `src/playback/basicClip.ts` |
 
 ## Contributor Entry Points
 
@@ -69,14 +69,14 @@ first, then come back here when you want code pointers.
 | The script-to-filming flow | `src/hub/` and `src/services/studioAgentTaskService.ts`. |
 | An image or video model | `src/services/imageGenerationDispatch.ts` or `src/services/videoGenerationDispatch.ts`: the one place that says what each model is sent, for every page. |
 | Continuity and review | `src/services/geminiEmbeddingService.ts`, `src/workspaces/ReviewWorkspace.tsx`. |
-| Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `electron/film-export.js`. |
+| Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `server/services/film-export.js`. |
 | Docs and onboarding | `README.md`, `docs/ui-production-workflow-guide.md`, `examples/demo-project`. |
 
 ## How to Verify Locally
 
 ```bash
 npm install
-npm run electron:dev
+npm start
 ```
 
 For source quality checks:

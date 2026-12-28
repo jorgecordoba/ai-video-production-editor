@@ -11,7 +11,7 @@ import { describeAgentPrompt } from './agentActivity.ts';
  * Same pattern as `withLocalLlm`: the app's text steps call Gemini through
  * `ai.models.generateContent`; when an agent is the selected text provider,
  * `withAgentLlm` answers text-only requests with one text-only agent turn
- * (electron/agent-writer.js: no studio MCP, no client file access, permission
+ * (server/services/agent-writer.js: no studio MCP, no client file access, permission
  * requests refused, restricted session mode, empty temp folder; Claude Code also
  * without user settings, MCP servers or tools) and returns a Gemini-shaped
  * response. Requests with images, video, audio or function calling are passed on
@@ -28,7 +28,7 @@ export const AGENT_TEXT_PROVIDER_LABELS: Record<AgentTextProvider, string> = {
 };
 
 /**
- * What each agent can still do in a text step (electron/agent-utils.js: textOnlySessionParams,
+ * What each agent can still do in a text step (server/services/agent-utils.js: textOnlySessionParams,
  * textOnlyEnv, textOnlyModePlan). Shown next to the choice: only Claude Code is fully isolated.
  */
 export const AGENT_TEXT_PROVIDER_ISOLATION: Record<AgentTextProvider, string> = {

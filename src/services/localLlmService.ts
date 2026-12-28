@@ -78,7 +78,7 @@ export const onLocalLlmConfigChange = (listener: (config: LocalLlmConfig) => voi
 export const isLocalLlmReady = (config = getLocalLlmConfig()) => Boolean(config.model && config.baseUrl);
 
 // ---------------------------------------------------------------------------
-// Transport: through the Electron main process when available (no CORS), else fetch.
+// Transport: through the local server when available (no CORS), else fetch.
 // ---------------------------------------------------------------------------
 
 export const localAiBridge = () => backend().localAi;
@@ -147,7 +147,7 @@ export type LocalLlmModel = {
   vision?: boolean;
 };
 
-/** The main process's answer when the user refused the connection (electron/local-ai.js). */
+/** The local server's answer when the user refused the connection (server/services/local-ai.js). */
 export const isConnectionRefusedByUser = (error?: string) => /^You did not allow the app to connect/.test(error || '');
 
 export type LocalServerStatus = { provider: LocalLlmProvider; baseUrl: string; online: boolean; version?: string; error?: string };

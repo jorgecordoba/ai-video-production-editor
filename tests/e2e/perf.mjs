@@ -1,7 +1,7 @@
 /**
  * Speed of the app on the large project (60 scenes, 300 shots); see docs/plans/performance-baseline.md.
  *
- *   npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/perf.mjs [--runs 3] [--check] [--json out.json]
+ *   npm run build && E2E_WINDOW=1 xvfb-run -a -s "-screen 0 1920x1080x24" node tests/e2e/perf.mjs [--runs 3] [--check] [--json out.json]
  *
  * - open and phase: from the click to the first frame painted with the new content.
  * - typing: from the key to the frame painted after it.
@@ -116,15 +116,11 @@ try {
       await page.reload();
       await page.getByTestId('project-gate').waitFor();
       await page.evaluate(installClock);
-      await session.chooseInDialogs(`${project}/project.json`);
       await page.waitForTimeout(1000);
-      // In the browser version the file is chosen in the page: from its last click.
-      if (session.pickInPage) {
-        await page.getByTestId('project-gate.open').click();
-        await session.pickInPage(`${project}/project.json`, page, { accept: false });
-        await page.locator('[data-testid="backend-question.accept"]:enabled').waitFor();
-      }
-      add('open project', await page.evaluate((button) => window.meter.clickUntil(document.querySelector(`[data-testid="${button}"]`), () => !document.querySelector('[data-testid="project-gate"]') && Boolean(document.querySelector('.project-hub__title')?.textContent.includes('Large fixture'))), session.pickInPage ? 'backend-question.accept' : 'project-gate.open'));
+      await page.getByTestId('project-gate.open').click();
+      await session.pickInPage(`${project}/project.json`, page, { accept: false });
+      await page.locator('[data-testid="backend-question.accept"]:enabled').waitFor();
+      add('open project', await page.evaluate(() => window.meter.clickUntil(document.querySelector('[data-testid="backend-question.accept"]'), () => !document.querySelector('[data-testid="project-gate"]') && Boolean(document.querySelector('.project-hub__title')?.textContent.includes('Large fixture')))));
       await page.waitForTimeout(1500);
       await goToPhase(page, 'script');
       await page.waitForTimeout(700);

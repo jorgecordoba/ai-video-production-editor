@@ -14,7 +14,7 @@ beforeEach(() => {
   log = [];
   answers = {};
   const note = (name: string) => async (payload: any) => { log.push([name, payload.state ?? payload.task?.taskId ?? payload.folderPath].filter(Boolean).join(' ')); return (answers as any)[name]?.() ?? { isNew: true }; };
-  scope.window = { electron: { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: async ({ taskId, isLeft }: { taskId: string; isLeft?: boolean }) => { log.push(`${isLeft ? 'left' : 'ended'} ${taskId}`); return { ok: true }; } } } };
+  scope.window = { studioBackend: { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: async ({ taskId, isLeft }: { taskId: string; isLeft?: boolean }) => { log.push(`${isLeft ? 'left' : 'ended'} ${taskId}`); return { ok: true }; } } } };
   providerJobs.setFolder(() => '/film');
 });
 afterEach(() => { delete scope.window; providerJobs.setFolder(() => null); });
@@ -88,7 +88,7 @@ test('the end of a task is written, unless it waits in the project that was left
 });
 
 test('an answer that is lost is on the list of its project until the user checked it, and nothing else takes it off (#127)', async () => {
-  const { paidJobs } = scope.window.electron;
+  const { paidJobs } = scope.window.studioBackend;
   const record = new Map<string, any>();
   paidJobs.begin = async (job: any) => { record.set(job.jobId, { ...job, state: 'sending' }); return { isNew: true }; };
   paidJobs.settle = async ({ jobId, state }: any) => { record.get(jobId).state = state; return {}; };
@@ -132,7 +132,7 @@ test('an image that can be collected goes to the list of its project only when t
 
 test('a request is of the project it was asked for, also when another one is open by the time it leaves (#127)', async () => {
   const folders: unknown[] = [];
-  scope.window.electron.paidJobs.begin = async (job: any) => { folders.push(job.folderPath); return { isNew: true }; };
+  scope.window.studioBackend.paidJobs.begin = async (job: any) => { folders.push(job.folderPath); return { isNew: true }; };
   let session = 1;
   providerJobs.setScope(() => session);
   providerJobs.setFolder((of) => ((of ?? session) === 1 ? '/film' : '/other'));

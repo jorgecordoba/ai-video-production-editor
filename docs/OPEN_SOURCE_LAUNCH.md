@@ -1,6 +1,7 @@
 # Open Source Launch Plan
 
-> Historical: written before the hosted portal, billing and team sync were removed from this repository (#103).
+> Historical: written before the hosted portal, billing and team sync were removed from this repository (#103),
+> and before the desktop app and its installers were (#123): a release is now the source, by the "Fork Release" workflow.
 
 Goal: launch AI Video Production Editor as a credible local-first open-source AI
 video studio, not as a paywalled SaaS clone.

@@ -21,11 +21,11 @@ element or a region, so an agent can check its own changes.
 
 ## Files of this computer
 
-Before a tool runs, `electron/studio-mcp-server.js` looks for files named anywhere in its arguments. One
+Before a tool runs, `server/services/studio-mcp-server.js` looks for files named anywhere in its arguments. One
 outside the project and the folders the user opened asks them first (`createFileConsent` in
-`electron/consent.js`), so a tool does not need its own question. One that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
+`server/services/consent.js`), so a tool does not need its own question. One that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
 
-A tool that writes where the agent says must be in `OUTPUT_ARGS` (`electron/agent-file-args.js`): the user is
+A tool that writes where the agent says must be in `OUTPUT_ARGS` (`server/services/agent-file-args.js`): the user is
 asked about that folder, apart from the files the agent may read. A project folder (`project_open`, `project_new`)
 has a question of its own: a yes to one is not a yes to the other.
 

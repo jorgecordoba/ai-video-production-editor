@@ -17,7 +17,7 @@ For the fastest repository orientation, start with:
 
 ```bash
 npm install
-npm run electron:dev
+npm start
 ```
 
 Then create a local project and add provider keys only for the models you want

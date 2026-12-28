@@ -13,7 +13,7 @@ afterEach(() => {
 
 test('a result that cannot be copied into the project keeps its Runway URL', async () => {
   globalThis.fetch = (async () => { throw new TypeError('Failed to fetch'); }) as typeof fetch;
-  (globalThis as { window?: unknown }).window = { electron: { project: {} } };
+  (globalThis as { window?: unknown }).window = { studioBackend: { project: {} } };
   const statuses: string[] = [];
   const kept = await keepRunwayVideo(item, '/project', (status) => statuses.push(status));
   assert.equal(kept.url, item.url);

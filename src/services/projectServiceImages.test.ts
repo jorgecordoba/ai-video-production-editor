@@ -38,7 +38,7 @@ beforeEach(() => {
     readProjectFile: async ({ folderPath, relativePath }: any) => disk.get(`${folderPath}/${relativePath}`.replace(/\/{2,}/g, '/')) ?? null,
     readFile: async ({ filePath }: any) => { const data = disk.get(filePath); if (!data) throw new Error('ENOENT'); return data; },
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
-  (globalThis as any).window = { electron: { project: api } };
+  (globalThis as any).window = { studioBackend: { project: api } };
   globalThis.fetch = (async (input: string | URL) => {
     const url = String(input);
     fetched.push(url);

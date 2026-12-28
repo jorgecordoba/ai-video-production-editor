@@ -41,7 +41,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
   const size = FILM_SIZES.find(({ width, height }) => width === settings.width && height === settings.height);
   const isRunning = job.status === 'running';
   const blocked = !timelineClips.length ? 'The timeline is empty.' : isChecking ? 'Checking the media of the film…' : null;
-  const filmBlocked = blocked ?? (!canExportFilm() ? 'The MP4 export needs the desktop app.' : !projectPath ? 'Save the project first: the film goes to its exports folder.' : null);
+  const filmBlocked = blocked ?? (!canExportFilm() ? 'The MP4 export needs the local server (npm start).' : !projectPath ? 'Save the project first: the film goes to its exports folder.' : null);
 
   const saveFor = async (format: ResolveFormat) => {
     setHandoff({ format, text: 'Measuring the files…', isError: false });

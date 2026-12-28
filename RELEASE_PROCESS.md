@@ -1,15 +1,8 @@
-# Public Release Process
+# Release process
 
-This repository is download-only. It must contain only public release metadata,
-download links, docs, issue templates, and visual assets.
+A release is the source at a version tag; there are no installers.
 
-Do not push the application source tree here. The private source checkout must
-publish public releases through its guarded script:
+1. Write `docs/release-notes/ai-video-studio-X.Y.Z.md` and push it to `main`.
+2. Run the "Fork Release" workflow in GitHub Actions with the version `X.Y.Z`.
 
-```bash
-PATH=/opt/homebrew/bin:$PATH npm run release:public -- --version X.Y.Z
-```
-
-The public `vX.Y.Z` tag must point to this clean download repository, not to the
-private source tree. GitHub's automatic `Source code (zip/tar.gz)` links are
-therefore safe because they contain only this repository's public metadata.
+It runs every check, and only then creates the tag `vX.Y.Z` and the release with those notes.

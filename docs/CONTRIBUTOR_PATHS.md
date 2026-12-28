@@ -119,7 +119,7 @@ Start here:
 - `src/utils/openTimelineIOImport.ts`
 - `src/utils/fcpxmlExport.ts`
 - `src/utils/basicTimeline.ts`
-- `electron/film-export.js`
+- `server/services/film-export.js`
 
 Useful contributions:
 
@@ -154,7 +154,7 @@ Since #112 the state, the project and the agents' tools work without any page on
 
 | Folder | What it has |
 |---|---|
-| `server/` | The same app in a browser, served by this computer (`server/README.md`). What it does with projects is `electron/studio-services.js`, shared with the desktop app: a new operation goes there, and in `docs/openapi/studio-backend.yaml`. |
+| `server/` | The program behind the page (`server/README.md`). What it does with projects is `server/services/studio-services.js`: a new operation goes there, and in `docs/openapi/studio-backend.yaml`. |
 | `src/state/` | The store: `createStore`, `derived` (a value worked out from stores) and `observer` (a component that renders again only when something it read changed). |
 | `src/project/session.ts` | The open project: story, references, shots, library and timeline, with their undo. |
 | `src/project/lifecycle/` | Opening, saving, autosave, cloud copies and what happens when another project replaces the open one. |

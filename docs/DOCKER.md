@@ -1,4 +1,4 @@
-# The browser version in Docker
+# The app in Docker
 
 The whole studio in one container: the page, the server, FFmpeg (and ffprobe), and a Chromium that prints the storyboard PDF. It is for
 this computer only: the port is published on `127.0.0.1`.
@@ -53,7 +53,7 @@ Or give them at the start as secrets, with a `docker-compose.override.yml` that 
 
 The other names are in [server/README.md](../server/README.md).
 
-## Settings of the desktop app
+## Settings of the old desktop app
 
 Settings → Startup → **Settings of the desktop app** brings its preferences, presets and keys, when you ask for it. The container only sees them if
 you give it that folder, for reading:

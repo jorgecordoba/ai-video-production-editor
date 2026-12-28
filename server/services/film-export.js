@@ -1,0 +1,271 @@
+/**
+ * The film as one MP4 (#108): the clips of the timeline, up to the end of the last one, with the sound of all of them.
+ * Every cut falls on a whole picture of the film, so that no black one is left between two clips that touch.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawn } = require('child_process');
+const { ffmpegBinaryPath, inspectVideoStream, resolveExportSourcePath, resolveSourcePath, needsLibvpxAlphaDecode, buildColorMetadataOptions, getFileGuard } = require('./ffmpeg-handler');
+const { onlyFile } = require('./media-facts');
+const { untilRendererResets } = require('./renderer-lifecycle');
+const { replaceLink } = require('./project-paths');
+const { basicClip, activeTracks, volumeOfTrack } = require('../../src/playback/basicClip.ts');
+
+const CANCELLED = 'Export cancelled.';
+const QUALITIES = {
+    high: { crf: 16, preset: 'medium', audio: '320k' },
+    standard: { crf: 20, preset: 'medium', audio: '256k' },
+    small: { crf: 27, preset: 'fast', audio: '160k' },
+};
+const SAMPLE_RATE = 48000;
+/** A damaged or hostile project could fill the disk or open more files than the system allows. */
+const MOST_SECONDS = 24 * 3600;
+const MOST_CLIPS = 1000;
+
+const number = (value, precision = 9) => Number(value).toFixed(precision).replace(/\.?0+$/, '');
+const evenSize = (value, fallback) => Math.round(Math.min(8192, Math.max(16, Number(value) || fallback)) / 2) * 2;
+
+/** 23.976, 29.97 and 59.94 are short for 24000/1001, 30000/1001 and 60000/1001: rounded, an hour would be some frames off. */
+const exactRate = (value) => {
+    const fps = Math.min(240, Math.max(1, Number(value) || 24));
+    const whole = Math.ceil(fps);
+    return whole !== fps && [24, 30, 48, 60, 120].includes(whole) && Math.abs(whole * 1000 / 1001 - fps) < 0.006
+        ? { fps: whole * 1000 / 1001, text: `${whole * 1000}/1001`, frame: `1001/${whole * 1000}` }
+        : { fps, text: number(fps), frame: `1/${number(fps)}` };
+};
+
+/**
+ * A clip's place in whole frames. Frame `last` belongs to the next clip, so two clips that touch share the boundary, whatever the
+ * rounding of their times. Of a clip that starts before 0 s, the frames before it are skipped.
+ */
+const frameWindow = (start, end, fps) => {
+    const asked = Math.round(start * fps);
+    const first = Math.max(0, asked);
+    const last = Math.max(first + 1, Math.round(end * fps));
+    return { first, last, count: last - first, skip: first - asked };
+};
+
+/** The name of the file, without a folder nor what a system does not take. */
+const fileStem = (name) => String(name || '').replace(/\.mp4$/i, '').replace(/[\u0000-\u001f<>:"/\\|?*]+/g, '-').replace(/^[. ]+|[. ]+$/g, '').slice(0, 120).trim() || 'film';
+
+/** Never over another file. */
+const freePath = (folder, stem) => {
+    for (let nth = 1; ; nth += 1) {
+        const file = path.join(folder, `${stem}${nth > 1 ? ` (${nth})` : ''}.mp4`);
+        if (!fs.lstatSync(file, { throwIfNoEntry: false })) return file;
+    }
+};
+
+/** What is on the timeline, from the bottom to the top, with its file. Throws with everything that has to be put right. */
+const planFilm = (folderPath, project) => {
+    const list = (value) => (Array.isArray(value) ? value.filter(Boolean) : []);
+    const items = new Map(list(project?.mediaItems).map((item) => [item.id, item]));
+    const tracks = list(project?.timelineTracks);
+    const isOn = activeTracks(tracks);
+    const order = new Map(tracks.map((track, index) => [track.id, index]));
+    const problems = [];
+    const pictures = [];
+    const sounds = [];
+    for (const saved of list(project?.timelineClips)) {
+        const item = items.get(saved.mediaId);
+        const clip = basicClip(saved, item);
+        if (!clip || clip.end <= 0 || !isOn(clip.trackId, item?.type ?? 'video')) continue;
+        const name = `${item?.name || clip.id} @ ${number(clip.start, 2)}s`;
+        if (!item) { problems.push(`${name}: its media is missing.`); continue; }
+        const source = item.type === 'audio' ? resolveSourcePath(folderPath, item) : resolveExportSourcePath(folderPath, item);
+        if (!source) { problems.push(`${name}: its file is missing or offline.`); continue; }
+        const volume = clip.volume * volumeOfTrack(tracks[order.get(clip.trackId)]);
+        (item.type === 'audio' ? sounds : pictures).push({ clip: { ...clip, volume }, kind: item.type, source });
+    }
+    if (problems.length) throw new Error(['The film cannot be exported yet:', ...problems.slice(0, 8).map((problem) => `- ${problem}`), ...(problems.length > 8 ? [`- and ${problems.length - 8} more.`] : [])].join('\n'));
+    if (!pictures.length) throw new Error(sounds.length ? 'There is only sound on the timeline: add a video or an image.' : 'There is nothing to export: no clip on an active track.');
+    if (pictures.length + sounds.length > MOST_CLIPS) throw new Error(`The film has more than ${MOST_CLIPS} clips, too many for one MP4: send it to DaVinci Resolve.`);
+    if (![...pictures, ...sounds].every(({ clip }) => clip.start >= -MOST_SECONDS && clip.end <= MOST_SECONDS)) throw new Error('A film can last 24 hours at most: a clip is placed after that.');
+    pictures.sort((a, b) => order.get(a.clip.trackId) - order.get(b.clip.trackId) || a.clip.start - b.clip.start || String(a.clip.id).localeCompare(String(b.clip.id)));
+    return { pictures, sounds };
+};
+
+const pictureFilters = ({ clip, kind, input }, index, { width, height, rate }) => {
+    const { fps } = rate;
+    const { first, last, count, skip } = frameWindow(clip.start, clip.end, fps);
+    // Exactly `count` frames: the last picture is held when the file has fewer than the clip (its sound can be longer, or its
+    // stated length rounded), and the rest is cut. `stop` counts frames: `stop_duration` adds nothing without a known rate.
+    const holdAndCut = `tpad=stop_mode=clone:stop=${count + skip}${skip ? `,trim=start_frame=${skip}` : ''},trim=end_frame=${count}`;
+    const read = kind === 'image'
+        ? `fps=${rate.text}`
+        // Source times are counted from the cut, wherever the pictures fall: the one before it can still be on screen there, so
+        // it is read from a second before (#101). A millisecond early, as the player does (stillTimeOf): some files round the
+        // times of their pictures to one. In microseconds first: some files count whole pictures, and the sums would round to them.
+        // round=up keeps, for each frame, the last picture at or before its time: the one a player shows.
+        // eof_action=pass: a last picture shorter than a frame is kept, so there is one to hold.
+        : `settb=AVTB,trim=start=${number(Math.max(0, clip.sourceIn - 1))}:end=${number(clip.sourceOut)},`
+            + `setpts=(PTS-${number(Math.min(clip.sourceIn + 0.001, clip.sourceOut - 0.0001))}/TB)/${number(clip.speed)},fps=${rate.text}:start_time=0:round=up:eof_action=pass`;
+    // Only what falls inside the frame is enlarged: each clip keeps a picture in memory all along. Cut by the same on both sides,
+    // in whole steps of the colour, it stays centred on the same point.
+    const seenOf = (side, at) => number(Math.ceil((2 * Math.max(Math.abs(at), Math.abs(1 - at)) * side) / clip.scale) + 4);
+    const cropped = clip.scale > 1 ? `,crop=w='iw-4*floor(max(0,iw-${seenOf(width, clip.x / 100)})/4)':h='ih-4*floor(max(0,ih-${seenOf(height, clip.y / 100)})/4)'` : '';
+    const size = clip.scale === 1 ? '' : `${cropped},scale=w='max(2,trunc(iw*${number(clip.scale)}/2)*2)':h='max(2,trunc(ih*${number(clip.scale)}/2)*2)'`;
+    const seen = clip.opacity === 1 ? '' : `,format=rgba,colorchannelmixer=aa=${number(clip.opacity, 4)}`;
+    return [
+        // Numbered in frames of the film, so that its first picture lands on its frame with no rounding.
+        `[${input}:v:0]${read},${holdAndCut},scale=${width}:${height}:force_original_aspect_ratio=decrease,setsar=1${size}${seen},settb=${rate.frame},setpts=N+${first}[p${index}]`,
+        // It starts and ends half a frame before one: no frame falls on the edges.
+        `[film${index}][p${index}]overlay=x='main_w*${number(clip.x / 100)}-overlay_w/2':y='main_h*${number(clip.y / 100)}-overlay_h/2':`
+        + `enable='between(t,${number((first - 0.5) / fps)},${number((last - 0.5) / fps)})':eof_action=pass[film${index + 1}]`,
+    ];
+};
+
+/** atempo takes from half to double. */
+const tempo = (speed) => {
+    const steps = [];
+    let left = speed;
+    while (left > 2) { steps.push('atempo=2,'); left /= 2; }
+    while (left < 0.5) { steps.push('atempo=0.5,'); left *= 2; }
+    return `${steps.join('')}${Math.abs(left - 1) < 0.0001 ? '' : `atempo=${number(left)},`}`;
+};
+const soundFilter = ({ clip, input }, index) => {
+    // What is before the start of the film is not heard.
+    const skipped = Math.max(0, -clip.start);
+    const from = clip.sourceIn + skipped * clip.speed;
+    return `[${input}:a:0]atrim=start=${number(from)}:end=${number(Math.max(from + 0.001, clip.sourceOut))},asetpts=PTS-STARTPTS,${tempo(clip.speed)}atrim=duration=${number(clip.end - clip.start - skipped)},`
+        + `volume=${number(clip.volume, 4)},aresample=${SAMPLE_RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,adelay=${Math.round(Math.max(0, clip.start) * 1000)}:all=1[s${index}]`;
+};
+
+/** Everything FFmpeg is told, but the output. */
+const filmCommand = (plan, { width, height, rate }) => {
+    const inputs = [];
+    const add = (entry, options = []) => { inputs.push([...options, ...onlyFile(entry.source)]); return { ...entry, input: inputs.length - 1 }; };
+    const pictures = plan.pictures.map((entry) => {
+        const { count, skip } = frameWindow(entry.clip.start, entry.clip.end, rate.fps);
+        return add(entry, entry.kind === 'image' ? ['-loop', '1', '-t', number((count + skip) / rate.fps + 1)] : entry.isVp9Alpha ? ['-c:v', 'libvpx-vp9'] : []);
+    });
+    const sounds = [...pictures.filter((entry) => entry.hasAudio), ...plan.sounds.map((entry) => add(entry))].filter(({ clip }) => clip.volume > 0);
+    const frames = Math.max(...[...pictures, ...sounds].map(({ clip }) => frameWindow(clip.start, clip.end, rate.fps).last));
+    const seconds = frames / rate.fps;
+    const graph = [
+        `color=c=black:s=${width}x${height}:r=${rate.text},trim=end_frame=${frames}[film0]`,
+        ...pictures.flatMap((entry, index) => pictureFilters(entry, index, { width, height, rate })),
+        ...sounds.map(soundFilter),
+        sounds.length
+            ? `${sounds.map((_, index) => `[s${index}]`).join('')}amix=inputs=${sounds.length}:normalize=0:dropout_transition=0,apad=whole_dur=${number(seconds)},atrim=duration=${number(seconds)}[sound]`
+            : `anullsrc=r=${SAMPLE_RATE}:cl=stereo,atrim=duration=${number(seconds)}[sound]`,
+    ];
+    return { inputs: inputs.flat(), graph: graph.join(';\n'), video: `film${pictures.length}`, seconds, frames };
+};
+
+const runFfmpeg = (args, { seconds, onProgress, signal }) => new Promise((resolve, reject) => {
+    const child = spawn(ffmpegBinaryPath, args, { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    let said = '';
+    let line = '';
+    const stop = () => child.kill('SIGKILL');
+    signal?.addEventListener('abort', stop, { once: true });
+    child.stdout.on('data', (chunk) => {
+        const lines = (line + chunk).split('\n');
+        line = lines.pop();
+        for (const entry of lines) {
+            const done = /^out_time_us=(\d+)/.exec(entry);
+            if (done) onProgress?.(Math.min(99.5, (Number(done[1]) / 1e6 / seconds) * 100));
+        }
+    });
+    child.stderr.on('data', (chunk) => { said = (said + chunk).slice(-4000); });
+    child.on('error', reject);
+    child.on('close', (code) => {
+        signal?.removeEventListener('abort', stop);
+        if (signal?.aborted) reject(new Error(CANCELLED));
+        else if (code === 0) resolve();
+        else reject(new Error(`FFmpeg stopped (${code}): ${said.trim().split('\n').slice(-4).join('\n') || 'no reason given'}`));
+    });
+});
+
+/**
+ * `settings`: filename, width, height, fps and quality (high, standard or small). It goes to the project's exports folder, under a
+ * name nobody has, and only once it is whole.
+ */
+const exportFilm = async (folderPath, project, settings = {}, { onProgress, signal, sender } = {}) => {
+    if (!folderPath) throw new Error('Save the project first: the film goes to its exports folder.');
+    const guard = getFileGuard();
+    const rate = exactRate(settings.fps);
+    const width = evenSize(settings.width, 1920);
+    const height = evenSize(settings.height, 1080);
+    const quality = QUALITIES[settings.quality] || QUALITIES.high;
+    const plan = planFilm(folderPath, project);
+    for (const entry of plan.pictures) {
+        if (entry.kind !== 'video') continue;
+        entry.info = await inspectVideoStream(entry.source, signal);
+        if (signal?.aborted) throw new Error(CANCELLED);
+        entry.hasAudio = Boolean(entry.info?.hasAudio);
+        entry.isVp9Alpha = needsLibvpxAlphaDecode(entry.info);
+    }
+    const { inputs, graph, video, seconds, frames } = filmCommand(plan, { width, height, rate });
+
+    const folder = path.join(folderPath, 'exports');
+    guard.assertWritable(path.join(folder, 'film.mp4'));
+    await guard.allowInside?.(folderPath, folder, sender);
+    await fs.promises.mkdir(folder, { recursive: true });
+    const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'avpe-film-'));
+    const partial = path.join(folder, `.film-${process.pid}-${Date.now()}.partial.mp4`);
+    try {
+        if (signal?.aborted) throw new Error(CANCELLED);
+        // In a file: the filters of a long film do not fit in a command.
+        const script = path.join(work, 'filters.txt');
+        await fs.promises.writeFile(script, graph);
+        await replaceLink(partial);
+        partials.add(partial);
+        onProgress?.(0);
+        await runFfmpeg([
+            '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-progress', 'pipe:1', ...inputs, '-filter_complex_script', script, '-map', `[${video}]`, '-map', '[sound]',
+            '-r', rate.text, '-c:v', 'libx264', '-preset', quality.preset, '-crf', String(quality.crf), '-pix_fmt', 'yuv420p',
+            ...buildColorMetadataOptions(plan.pictures.find((entry) => entry.info)?.info).flatMap((option) => option.split(' ')),
+            '-c:a', 'aac', '-b:a', quality.audio, '-movflags', '+faststart', partial,
+        ], { seconds, onProgress, signal });
+        const outputPath = freePath(folder, fileStem(settings.filename));
+        await fs.promises.rename(partial, outputPath);
+        onProgress?.(100);
+        return { outputPath, seconds, frames };
+    } finally {
+        partials.delete(partial);
+        await fs.promises.rm(partial, { force: true });
+        await fs.promises.rm(work, { recursive: true, force: true });
+    }
+};
+
+/** Files that are not whole yet: gone too when the app closes meanwhile. */
+const partials = new Set();
+
+/** The exports that are running, by the id the page gives them. */
+const registerFilmExportIpc = (ipcMain) => {
+    const running = new Map();
+    ipcMain.handle('project:exportFilm', async (event, { folderPath, project, settings, jobId } = {}) => {
+        const id = String(jobId || '');
+        if (running.size) return { ok: false, error: 'A film is already being exported.' };
+        const controller = new AbortController();
+        running.set(id, controller);
+        try {
+            // Nobody could stop it after the page is loaded again.
+            const made = await untilRendererResets(event.sender, () => controller.abort(), () => exportFilm(folderPath, project, settings, {
+                signal: controller.signal,
+                sender: event.sender,
+                onProgress: (percent) => { if (!event.sender.isDestroyed()) event.sender.send('export:progress', { jobId: id, percent }); },
+            }));
+            return { ok: true, ...made };
+        } catch (error) {
+            return { ok: false, cancelled: controller.signal.aborted, error: error instanceof Error ? error.message : String(error) };
+        } finally {
+            running.delete(id);
+        }
+    });
+    ipcMain.handle('project:cancelExport', (_event, { jobId } = {}) => {
+        const controller = running.get(String(jobId || ''));
+        controller?.abort();
+        return { ok: Boolean(controller) };
+    });
+    return {
+        stopAll: () => {
+            for (const controller of running.values()) controller.abort();
+            for (const partial of partials) try { fs.rmSync(partial, { force: true }); } catch { /* in use: it stays, with its name */ }
+        },
+    };
+};
+
+module.exports = { exportFilm, registerFilmExportIpc, exactRate, frameWindow, fileStem };

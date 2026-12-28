@@ -1,9 +1,9 @@
 /**
- * The app without its page (#112): the real modules of src/, bundled for Node, over a made-up desktop backend that keeps
+ * The app without its page (#112): the real modules of src/, bundled for Node, over a made-up backend that keeps
  * the project files in memory. Nothing is mounted, so a test that passes here proves that the state, the project
  * lifecycle and the agents' tools need no page. One app per process: `node --test` runs each test file in its own.
  */
-import taskJournal from '../../electron/task-journal.js';
+import taskJournal from '../../server/services/task-journal.js';
 import { globSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -75,10 +75,10 @@ export const startHeadlessApp = async (modules, edits = {}) => {
     initFolder: async () => ({ ok: true }),
     readProjectFile: async ({ folderPath, relativePath }) => (relativePath === 'project.json' && disk.has(folderPath) ? new TextEncoder().encode(JSON.stringify(disk.get(folderPath))) : files.get(`${folderPath}/${relativePath}`) ?? null),
   };
-  const electron = { project: new Proxy(project, { get: (target, key) => target[key] ?? (async () => ({})) }), media: notOffered, studioTools: { allowFiles: async (names) => answers.allowFiles?.(names) ?? [] } };
+  const studioBackend = { project: new Proxy(project, { get: (target, key) => target[key] ?? (async () => ({})) }), media: notOffered, studioTools: { allowFiles: async (names) => answers.allowFiles?.(names) ?? [] } };
   const listeners = { addEventListener: () => {}, removeEventListener: () => {}, dispatchEvent: () => true };
   Object.assign(globalThis, listeners, {
-    window: globalThis, localStorage: storage(), sessionStorage: storage(), electron,
+    window: globalThis, localStorage: storage(), sessionStorage: storage(), studioBackend,
     requestAnimationFrame: (run) => setTimeout(() => run(performance.now()), 0), cancelAnimationFrame: clearTimeout,
     confirm: (question) => { asked.push(question); return answers.confirm; }, alert: (text) => { asked.push(text); },
     location: { href: 'file:///app/index.html', protocol: 'file:', search: '', hash: '', origin: 'null', reload: () => {} },

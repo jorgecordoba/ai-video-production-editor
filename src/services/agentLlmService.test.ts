@@ -168,7 +168,7 @@ test('no agent selected: everything is delegated unchanged', () => {
   }
 });
 
-test('the agent setting only counts in the desktop app', () => {
+test('the agent setting only counts where there are local agents', () => {
   assert.equal(selectedAgentTextProvider({ textProvider: 'codex' }, true), 'codex');
   assert.equal(selectedAgentTextProvider({ textProvider: 'codex' }, false), null);
   assert.equal(selectedAgentTextProvider({ textProvider: 'local' }, true), null);
@@ -180,7 +180,7 @@ test('withAgentLlm is idempotent and delegates when no agent is selected', async
   const ai = { models: { generateContent: async (params: unknown) => { seen.push(params); return { text: 'gemini' }; } } } as never;
   const wrapped = withAgentLlm(withAgentLlm(ai, true), true);
   assert.equal(wrapped, ai);
-  // No window/electron here, so no agent is selected and the original client answers.
+  // No backend here, so no agent is selected and the original client answers.
   const result = await (wrapped as any).models.generateContent(textRequest);
   assert.equal(result.text, 'gemini');
   assert.equal(seen.length, 1);

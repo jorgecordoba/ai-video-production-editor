@@ -17,7 +17,6 @@ const drive = async <T>(promise: Promise<T>): Promise<T> => {
 beforeEach(() => {
   const storage = new Map([['runway_api_key', 'test-key-not-real']]);
   (globalThis as any).window = { localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: () => {}, removeItem: () => {} } };
-  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 Electron/39.0.0 electron/39.0.0' }, configurable: true });
   mock.timers.enable({ apis: ['setTimeout'] });
 });
 afterEach(() => {

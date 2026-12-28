@@ -1,4 +1,4 @@
-/** How the desktop app finds and measures the files of a sequence (#99). */
+/** How the app finds and measures the files of a sequence (#99). */
 import { onHost, type HostFolder } from './hostFolder.ts';
 import type { SequenceClip, SequenceSources } from './sequence.ts';
 import { backend } from '../backend/client.ts';
@@ -10,7 +10,7 @@ export const desktopSequenceSources = (projectFolder: string | null | undefined)
     projectPath: (url) => (folderUrl ? projectRelativePath(url, folderUrl) : null),
     look: async ({ path, url, kind }) => {
       const read = backend().project?.mediaFacts;
-      if (!read) throw new Error('Exports for other editors need the desktop app, which measures the files.');
+      if (!read) throw new Error('Exports for other editors need the local server (npm start), which measures the files.');
       return read({ folderPath: projectFolder || '', path, url, kind });
     },
   };

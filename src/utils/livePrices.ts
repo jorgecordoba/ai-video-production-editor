@@ -1,6 +1,6 @@
 /**
- * Reads the provider prices out of the pages the main process downloads when the app starts
- * (electron/price-pages.js, #73). The pages are untrusted text: only numbers are taken from them,
+ * Reads the provider prices out of the pages the local server downloads when the app starts
+ * (server/services/price-pages.js, #73). The pages are untrusted text: only numbers are taken from them,
  * each by a pattern for one price, and a number far from the last known one is ignored. A price
  * that is not found keeps its last value and its date.
  */

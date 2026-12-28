@@ -25,6 +25,7 @@ const blockedArtifactNames = new Set([
   'certificate.txt',
   'dist-electron',
   'dist-server',
+  'studio-connect.json',
 ]);
 const blockedArtifactPatterns = [
   /^\.env(?:\.(?!example$).+)?$/u,
@@ -40,7 +41,8 @@ const brandDomainPattern = new RegExp('bucks' + 'wood' + 'studios\\.com', 'iu');
 // The app logo is the brand mark (Ludwig's decision): the brand name may appear only in these folders.
 const brandMarkDirs = ['src/brand/', 'scripts/brand/'];
 const forbiddenPatterns = [
-  new RegExp('/' + 'Users/', 'u'),
+  // Made-up names of tests and examples are fine.
+  new RegExp('/' + 'Users/(?!(?:me|ann|x)/)', 'iu'),
   new RegExp('Downloads/' + 'claude' + '-code-main', 'iu'),
   brandPattern,
   brandDomainPattern,
@@ -48,7 +50,9 @@ const forbiddenPatterns = [
   new RegExp('\\b' + 'li' + 'dl' + '\\b', 'iu'),
   new RegExp('star\\s*' + 'wars|' + 'star' + 'wars|' + 'dar' + 'th|' + 'ma' + 'lak|' + 're' + 'van', 'iu'),
   new RegExp('studio\\s*' + 'ghib' + 'li|' + 'pix' + 'ar|' + 'dis' + 'ney', 'iu'),
-  new RegExp('blade\\s*' + 'runner|' + 'the\\s*mat' + 'rix|\\b' + 'du' + 'ne' + '\\b|' + 'tron\\s*legacy', 'iu'),
+  new RegExp('blade\\s*' + 'runner|' + '\\b' + 'du' + 'ne' + '\\b|' + 'tron\\s*legacy', 'iu'),
+  // Only as a title: "the matrix" is also a table of cases.
+  new RegExp('The\\s*Mat' + 'rix', 'u'),
   new RegExp('her' + 'editary|' + 'mid' + 'sommar|' + 'sin\\s*' + 'city', 'iu'),
   new RegExp('christopher\\s*' + 'nolan|' + 'quentin\\s*' + 'tarantino|' + 'steven\\s*' + 'spielberg', 'iu'),
   new RegExp('wes\\s*' + 'anderson|' + 'alfred\\s*' + 'hitchcock|' + 'edward\\s*' + 'hopper', 'iu'),

@@ -9,19 +9,12 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 
 ## Installing
 
-- Installers are published on the fork's releases page: Windows (NSIS), Linux (AppImage) and,
-  when built, macOS (universal DMG). They are **not signed**:
-  - On Windows, SmartScreen asks for confirmation: choose "More info", then "Run anyway".
-  - On macOS, the first time, right-click the app and choose Open.
-- AI Video Studio is its own app: name "AI Video Studio", appId `com.aivideostudio.app`, data
-  folder `%APPDATA%\ai-video-studio`. It installs **next to** AI Video Production Editor and does
-  not replace it.
-- **Coming from AI Video Production Editor:** close the old app before starting AI Video Studio for
-  the first time. On that first start, it copies your settings and API keys from the old app's
-  data folder once (caches are skipped). The old folder is left as it was. Projects are folders on
-  disk and open in both apps.
-- **Agents:** if you connected Claude Code or Codex to the studio from the old app, press
-  "Connect" again in Settings. The old connection still starts the old app's executable.
+- There are no installers and no desktop app any more: it runs on your computer and opens in your browser. Get the source, then
+  `npm install` and `npm start` with Node.js 22, or `docker compose up` (`docs/DOCKER.md`).
+- **Coming from the desktop app of this fork, or from AI Video Production Editor:** Settings → Startup → "Settings of the desktop
+  app" brings preferences, presets and API keys. Projects are folders on disk and open as they are.
+- **Agents:** if you connected Claude Code, Codex or Claude Desktop from a desktop app, press "Connect" again in Settings. The old
+  connection still starts the old app's program.
 
 ## What's new
 
@@ -153,7 +146,7 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 
 ### Local agents: Claude Code, Codex and Antigravity
 - **AI Writer:** write the script with **Claude Code, Codex or Antigravity**, signed in through
-  each tool's own login (desktop app only).
+  each tool's own login.
 - **Text steps** (analyze script, director, shot prompts, scene breakdown, auto cut, and others)
   can run on Claude Code, Codex or Antigravity instead of Gemini. Steps that need images, video,
   audio or function calling still need Gemini or a local model, and the app says so. At most two
@@ -413,7 +406,6 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   ones.
 
 ## Known limitations
-- The installers are unsigned.
 - Antigravity has not been tested with a real `agy` install.
 - The Seedance 480p draft rate (20 credits/s) is an assumption, not a published price.
 - Kling 4.0 4K and HDR are not offered, because Runway lists no price for them.
@@ -432,7 +424,7 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - Fork CI (`.github/workflows/ci.yml`) runs on Ubuntu with Node 22: type check, tests, icon check
   and web build, plus a report-only `npm audit`. Test failures are shown as annotations.
 - One-click release (`.github/workflows/fork-release.yml`), started from the Actions tab with a
-  version number. It runs the checks, builds the installers and creates the tag and release.
+  version number. It runs the checks, builds and tests the app, and creates the tag and release with its notes.
 - Offline Runway contract tests against the vendored OpenAPI spec.
 - `AI.md`, `handover.md` and `ai_journal.md` let any AI agent continue the work: the user's
   rules, the current state, and the history of every change with its tests.

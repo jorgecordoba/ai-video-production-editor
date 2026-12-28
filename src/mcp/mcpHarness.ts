@@ -46,7 +46,7 @@ export async function createMcpHarness(ctx: StudioToolContext) {
   const previousWindow = g.window;
   g.window = {
     ...(previousWindow ?? {}),
-    electron: {
+    studioBackend: {
       studioTools: {
         register: async (list: Listed[]) => { listed = list; return { ok: true, count: list.length }; },
         onCall: (cb: typeof onCall) => { onCall = cb; return () => { onCall = null; }; },

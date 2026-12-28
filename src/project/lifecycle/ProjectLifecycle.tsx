@@ -157,7 +157,7 @@ export const CloudWatch = observer(function CloudWatch() {
             return;
         }
         if (!backend().project) {
-            setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: 'Cloud sync is available in the desktop app.', incoming: undefined }));
+            setProjectSyncStatus(prev => ({ ...prev, state: 'error', message: 'Cloud sync needs the local server (npm start).', incoming: undefined }));
             return;
         }
         const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();

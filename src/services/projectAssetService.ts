@@ -69,7 +69,7 @@ export const copyEach = async (paths: string[], copy: (path: string, index: numb
       if (skipped) failed.push({ path, reason: skipped });
       else inARow = 0;
     } catch (error) {
-      failed.push({ path, reason: (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']*': (Error: )?/, '') });
+      failed.push({ path, reason: (error instanceof Error ? error.message : String(error)) });
       inARow += 1;
       if (inARow >= maxInARow) return { failed, left: paths.length - index - 1 };
     }

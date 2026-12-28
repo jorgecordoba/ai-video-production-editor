@@ -1,6 +1,6 @@
 /**
  * "Save frame": capture one frame of a video at its native size as PNG and add it to the project
- * as a new image. The video itself is never copied or moved. With a project folder (desktop app)
+ * as a new image. The video itself is never copied or moved. With a project folder
  * the PNG is written to media/images at once, like collected media; without one it stays a data
  * URL, which the next project save writes to disk like any other generated image.
  */

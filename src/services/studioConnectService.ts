@@ -1,6 +1,6 @@
 /**
- * Renderer side of the external-agent connection (electron/agent-connect.js and
- * electron/studio-mcp-server.js): status, one-click connect for Claude Code / Codex /
+ * Renderer side of the external-agent connection (server/services/agent-connect.js and
+ * server/services/studio-mcp-server.js): status, one-click connect for Claude Code / Codex /
  * Claude Desktop, the token, and a live feed of tool calls agents make.
  */
 import { backend } from '../backend/client.ts';
@@ -21,7 +21,7 @@ export type StudioConnectStatus = {
   };
   serverName: string;
   bridge: { command: string; args: string[]; env: Record<string, string> };
-  clients: Array<{ id: StudioConnectClientId; label: string; installed: boolean; connected: boolean }>;
+  clients: Array<{ id: StudioConnectClientId; label: string; installed: boolean; connected: boolean; isOld?: boolean }>;
 };
 
 export type StudioConnectActivity = { phase?: 'start' | 'end'; callId?: string; tool: string; source: string; client?: string; ok?: boolean; error?: string; at: string };

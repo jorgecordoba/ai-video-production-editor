@@ -45,4 +45,4 @@ Write one of these in the prompt:
 - Programs you start yourself from the app, such as ComfyUI or the installers of its Python tools, use the network on their own.
 - Text answers have the right form and no sense.
 
-The code is in `electron/mock/`. `tests/e2e/mock.mjs` goes through it in the built app.
+The code is in `server/services/mock/`. `tests/e2e/mock.mjs` goes through it in the built app.

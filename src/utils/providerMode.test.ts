@@ -48,7 +48,7 @@ test('a real job collected in the mock mode counts, a mock one does not', async 
   const record = (note: string, jobId?: string) => recordUsage({ provider: 'fal', model: 'a/b', kind: 'video', units: 1, unitLabel: 'second', note }, jobId);
   const scope = globalThis as { window?: unknown };
   const before = scope.window;
-  scope.window = { electron: { providerMode: { mode: 'mock', live: [] } } };
+  scope.window = { studioBackend: { providerMode: { mode: 'mock', live: [] } } };
   try { record('no id'); record('real', '4f1c-77'); record('mock', 'mock-v-50-1280x720-1-ok-0-0001-x'); } finally { scope.window = before; stop(); }
   assert.deepEqual(seen, ['real']);
 });

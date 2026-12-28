@@ -3,7 +3,7 @@
  * floating Agent activity window. Kept in memory only (last MAX_TURNS turns, cleared when the app
  * closes): prompts and replies are not written to the project.
  *
- * electron/agent-writer.js streams each turn's reply, thoughts, tool calls and plan on
+ * server/services/agent-writer.js streams each turn's reply, thoughts, tool calls and plan on
  * 'localAgents:writeActivity'; agentWriterClient.ts records when a turn is queued, starts and ends.
  */
 

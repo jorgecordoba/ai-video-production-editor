@@ -1,4 +1,4 @@
-/** The API keys as the page sees them. In the desktop app they are in localStorage; with the local server they never are (#119). */
+/** The API keys as the page sees them. They stay in the local server and are never in localStorage (#119). */
 import { backend, type ProvidersBackend } from './client.ts';
 import { KEPT_KEY, KEY_OWNERS, NOT_A_KEY, ownerOfKey, PROVIDER_KEYS, type KeyState } from './providerKeys.ts';
 

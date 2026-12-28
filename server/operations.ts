@@ -1,4 +1,4 @@
-/** The operations the page can ask for (docs/openapi/studio-backend.yaml), and the service of each one (electron/studio-services.js). */
+/** The operations the page can ask for (docs/openapi/studio-backend.yaml), and the service of each one (server/services/studio-services.js). */
 import { HTTP_OPERATIONS } from '../src/backend/httpOperations.ts';
 
 /** Those whose service has another name. */

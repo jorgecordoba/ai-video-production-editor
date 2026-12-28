@@ -10,8 +10,8 @@ import { HEIGHT, WIDTH, expectedPictures, makeSameFilm } from '../fixtures/same-
 
 const require = createRequire(import.meta.url);
 const ffmpeg = require('ffmpeg-static');
-const { readMediaFacts } = require('../../electron/media-facts.js');
-const { exportFilm } = require('../../electron/film-export.js');
+const { readMediaFacts } = require('../../server/services/media-facts.js');
+const { exportFilm } = require('../../server/services/film-export.js');
 
 /** The same project folder as Resolve sees it: here, on Windows, on a network share and outside a container. */
 const HOSTS = { here: '', windows: 'D:\\Films\\Same Film ñ', share: '\\\\nas\\films\\Same Film', container: '/srv/films/Same Film' };

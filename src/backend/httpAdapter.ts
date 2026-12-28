@@ -136,7 +136,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   if (start.mode !== 'live') serveFolder(`https://${MOCK_HOST}`, mediaRoot, 'mock-media');
   void listen();
 
-  const client: any = { kind: 'http', mediaRoot, session: {}, ...(start.hostFolder ? { hostFolder: start.hostFolder } : {}) };
+  const client: any = { mediaRoot, session: {}, ...(start.hostFolder ? { hostFolder: start.hostFolder } : {}) };
   for (const id of HTTP_OPERATIONS) {
     const [group, method] = id.split('.');
     (client[group] ??= {})[method] = (payload?: unknown) => call(id, payload);
@@ -162,9 +162,6 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
 };
 
 const KEY = 'studio-server-key';
-let connected: StudioBackendClient | null = null;
-/** Null until `startHttpBackend` ends, and in any page that the server did not give. */
-export const httpBackend = () => connected;
 
 /** Before the app starts: the page of the local server names it. Without one there is nothing to do. */
 export const startHttpBackend = async () => {
@@ -181,6 +178,6 @@ export const startHttpBackend = async () => {
     installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);
     window.fetch = relayedFetch(ask, window.location.origin, own);
     sendThroughServer(true);
-    connected = client;
+    window.studioBackend = client;
   } catch (error) { throw Object.assign(error as Error, { name: 'NoBackend' }); }
 };

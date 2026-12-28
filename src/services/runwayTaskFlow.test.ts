@@ -66,8 +66,6 @@ beforeEach(() => {
   (globalThis as { window?: unknown }).window = {
     localStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => storage.set(k, v), removeItem: (k: string) => storage.delete(k) },
   };
-  // The desktop app: Electron calls Runway directly.
-  Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'Mozilla/5.0 AIVideoEditor/3.4 Electron/39.0.0 electron/39.0.0' }, configurable: true });
   mock.timers.enable({ apis: ['setTimeout'] });
 });
 

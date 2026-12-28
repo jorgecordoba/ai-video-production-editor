@@ -1,11 +1,10 @@
 # The browser version in a container (#122): docs/DOCKER.md. Start it with docker-compose.yml, which publishes it on this computer only.
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
-ENV ELECTRON_SKIP_BINARY_DOWNLOAD=1
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY . .
-RUN node node_modules/vite/bin/vite.js build && NODE_ENV=production node scripts/build-main.js
+RUN node node_modules/vite/bin/vite.js build && NODE_ENV=production node scripts/build-server.js
 # The rest is inside dist and dist-server already.
 RUN mkdir -p /out/node_modules/@hono \
   && cp -r node_modules/ffmpeg-static node_modules/hono node_modules/playwright-core /out/node_modules/ \

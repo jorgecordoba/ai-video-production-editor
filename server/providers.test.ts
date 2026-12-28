@@ -94,7 +94,7 @@ describe('every provider works from a page of the local server', () => {
     installKeptKeys(FakeStorage.prototype, await moveKeysToServer(storage, page.client.providers!, page.keys));
     g.localStorage = storage;
     g.window = globalThis;
-    g.electron = { paidJobs: page.client.paidJobs };
+    g.studioBackend = { paidJobs: page.client.paidJobs };
     g.fetch = relayedFetch(page.ask, server.origin, asPage);
   });
   after(async () => { g.fetch = ownFetch; page.close(); await new Promise((resolve) => { setTimeout(resolve, 50); }); await server.close(); rmSync(root, { recursive: true, force: true }); });

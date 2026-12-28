@@ -228,7 +228,7 @@ type CollectProjectMediaResult = {
 
 const ensureProjectApi = (): ProjectBackend => {
   const { project } = backend();
-  if (!project) throw new Error('Local project storage is only available in the desktop app.');
+  if (!project) throw new Error('Local project storage needs the local server (npm start).');
   return project;
 };
 
@@ -414,7 +414,7 @@ const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadL
     const extension = fileUrlExtension(url);
     return { buffer: toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
   };
-  // A file of a project (Save as copies them, the Library imports them): the main process refuses
+  // A file of a project (Save as copies them, the Library imports them): the local server refuses
   // links that leave its folder (#78).
   const folder = [...projectFolders].filter((candidate) => projectRelativePath(url, candidate)).sort((a, b) => b.length - a.length)[0];
   // One the user has accepted by its address is read like any other file.
@@ -460,7 +460,7 @@ const resolveExtension = (name: string, mime: string, fallback: string) => {
   if (parts.length > 1) {
     const ext = parts[parts.length - 1];
     // Only a plain extension: it is appended to the written path (no "/", "\\" or "..").
-    // JSON is never media, and the main process refuses to write it as such (#78).
+    // JSON is never media, and the local server refuses to write it as such (#78).
     if (/^[a-z0-9]{1,5}$/.test(ext) && ext !== 'json') {
       return ext;
     }
@@ -658,7 +658,7 @@ const resolveProjectFolderPath = (pathValue: string) => {
   return normalized;
 };
 
-// Same encoding as Electron main's pathToFileURL ('#' and '?' in a folder name included).
+// Same encoding as Node's pathToFileURL ('#' and '?' in a folder name included).
 const toFileUrl = (rootPath: string, relativePath: string) => projectFileUrl(rootPath, relativePath);
 
 const ensureUniqueProjectPath = async (api: ProjectBackend, folderPath: string, relativePath: string) => {
@@ -695,7 +695,7 @@ export const selectProjectFile = async () => {
 export const statProjectFile = async (folderPath: string) => {
   const api = ensureProjectApi();
   if (!api.statProject) {
-    throw new Error('Project file status is only available in the desktop app.');
+    throw new Error('Project file status needs the local server (npm start).');
   }
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   return api.statProject({ folderPath: resolvedFolderPath });
@@ -708,7 +708,7 @@ export const readProjectBinaryFile = async (folderPath: string, relativePath: st
     return api.readProjectFile({ folderPath: resolvedFolderPath, relativePath });
   }
   if (!api.readFile) {
-    throw new Error('Project file access is only available in the desktop app.');
+    throw new Error('Project file access needs the local server (npm start).');
   }
   const filePath = `${resolvedFolderPath.replace(/[/\\]+$/, '')}/${relativePath}`;
   return api.readFile({ filePath });
@@ -717,14 +717,14 @@ export const readProjectBinaryFile = async (folderPath: string, relativePath: st
 /** For the cloud copy (#79). */
 export const fingerprintProjectAsset = async (folderPath: string, relativePath: string) => {
   const api = ensureProjectApi();
-  if (!api.fingerprintFile) throw new Error('The cloud copy is only available in the desktop app.');
+  if (!api.fingerprintFile) throw new Error('The cloud copy needs the local server (npm start).');
   return api.fingerprintFile({ folderPath: resolveProjectFolderPath(folderPath), relativePath });
 };
 
 /** A temporary folder inside the project for the files of a pull, until all have arrived. */
 export const projectPull = (folderPath: string) => {
   const { clearPull, stagePull, applyPull } = ensureProjectApi();
-  if (!clearPull || !stagePull || !applyPull) throw new Error('The cloud copy is only available in the desktop app.');
+  if (!clearPull || !stagePull || !applyPull) throw new Error('The cloud copy needs the local server (npm start).');
   const folder = resolveProjectFolderPath(folderPath);
   return {
     clear: () => clearPull({ folderPath: folder }),
@@ -790,7 +790,7 @@ export const writeProjectBinaryFile = async (folderPath: string, relativePath: s
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   if (!api.writeProjectFile) {
-    throw new Error('Project file access is only available in the desktop app.');
+    throw new Error('Project file access needs the local server (npm start).');
   }
   const base64 = arrayBufferToBase64(data);
   return api.writeProjectFile({ folderPath: resolvedFolderPath, relativePath, data: base64, encoding: 'base64' });
@@ -841,7 +841,7 @@ export const readProjectMetaFile = async (folderPath: string, relativePath: stri
     return new TextDecoder().decode(result);
   }
   if (!api.readFile) {
-    throw new Error('Project file access is only available in the desktop app.');
+    throw new Error('Project file access needs the local server (npm start).');
   }
   const filePath = `${resolvedFolderPath.replace(/[/\\]+$/, '')}/${relativePath}`;
   const data = await api.readFile({ filePath });
@@ -852,7 +852,7 @@ export const writeProjectMetaFile = async (folderPath: string, relativePath: str
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   if (!api.writeProjectFile) {
-    throw new Error('Project file access is only available in the desktop app.');
+    throw new Error('Project file access needs the local server (npm start).');
   }
   return api.writeProjectFile({ folderPath: resolvedFolderPath, relativePath, data, encoding: 'utf8' });
 };
@@ -861,7 +861,7 @@ export const deleteProjectMetaFile = async (folderPath: string, relativePath: st
   const api = ensureProjectApi();
   const resolvedFolderPath = resolveProjectFolderPath(folderPath);
   if (!api.deleteProjectFile) {
-    throw new Error('Project file access is only available in the desktop app.');
+    throw new Error('Project file access needs the local server (npm start).');
   }
   return api.deleteProjectFile({ folderPath: resolvedFolderPath, relativePath });
 };
@@ -1003,7 +1003,7 @@ export const isLeftOutside = (url: string) => {
   return !acceptedFiles.has(file) && [url, file].some((address) => outsideFiles.has(address) || libraryOutsideFiles.has(address));
 };
 
-/** An agent needs the user's yes for it, if the main process finds that it leads outside. */
+/** An agent needs the user's yes for it, if the local server finds that it leads outside. */
 export const mayLeadOutside = (url: string) => isLeftOutside(url) || Boolean(maybeLinkedFiles?.has(fileAddress(url))) || libraryMaybeLinked.has(fileAddress(url));
 
 /** Without what the browser ignores, and with its other way to write a dot. */

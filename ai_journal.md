@@ -3589,3 +3589,19 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **Found by a test that failed only on a busy computer:** a paid image that came after the last save of its project, while the user was choosing the next one, was in neither. It is written into its own project now (`paidMedia.takeUnsaved`), whatever made it; so is one that came while a project was being read (Sol, Neon), which the page does not write down at that moment. An autosave now also counts as a save for them.
 - A result of a provider with an https address of this computer or the local network was opened by the page (Security Alt). fal, Replicate, Higgsfield and Runway take only public addresses.
 - **Tests:** eleven E2E runs (five desktop, six browser), the speed budgets in both versions.
+
+## 2026-12-28: #123, the desktop app (Electron) is gone
+
+- **One version is left:** the page in a browser and the server of this computer (`npm start -- --root FOLDER`, or Docker). The last commit with Electron is tagged `electron-last`.
+- **Removed:** windows, preload, installers, signing and their workflow, and 250 packages. The services moved from `electron/` to `server/services/` without a change of behaviour, except that the looser rules that only the desktop app had are gone: every page is strict.
+- **Tests:** 1745 unit tests (those removed tested the window, its preload and the copy of old profiles), six E2E groups in Chrome, the handoff of Resolve, and the speed budgets. A test checks that nothing of Electron comes back.
+- **From the reviews (all fixed):**
+  - Bringing the desktop app's settings left two things behind (Sol): paid requests without an answer, so one could be paid again, and the mock mode, so a try could be charged. The first always come now, also when the settings beside them are damaged, and stay checked once checked; the second when the user leaves it ticked, from the next start of the server.
+  - The release workflow could never publish: its check for private data ran after the build and refuses build folders (Neon, Sol), and it took made-up names of the tests for real ones (Security Claude).
+  - An old connection of Claude Code or Codex counted as connected, with no way to renew it (Sol). Settings says so now and has **Connect again**.
+  - Node 20 was still named, but the server needs 22.12 and the tests 22.18 (Sol). The desktop's own screenshots and tool server are gone from the code (Neon).
+- **Accepted:** an https address of this computer inside a project file is still asked for by the page (only a GET, and its answer cannot be read).
+- **QA passed:** the whole journey, two tabs, a server killed during a paid task, the import of a made-up desktop profile, `/mcp`, and `npm start` from a clean copy. Real agent programs and real keys were not tried.
+- **Lost for now:** sync with cloud storage (postponed by the plan) and the app's own window and installers.
+- **For who used the desktop app:** bring its settings (Settings → Startup) before deleting its data folder; press **Connect again** for Claude Code, Codex and Claude Desktop.
+- **Left as history:** the tutorials, marketing texts and `conductor/` still speak of Electron; the recording scripts of `tutorials/` need the tagged commit.

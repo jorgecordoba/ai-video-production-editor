@@ -190,7 +190,7 @@ export const handleImportLibraryAsset = async (given: LibraryAsset, options: Lib
     const canCollect = Boolean(shouldCollect && projectPath && backend().project);
 
     if (shouldCollect && !canCollect) {
-        alert('Save the project locally in the desktop app first to collect footage into the project folder. Importing by reference instead.');
+        alert('Save the project first to collect footage into the project folder. Importing by reference instead.');
     }
 
     const file = asset.url && fileAddress(asset.url);

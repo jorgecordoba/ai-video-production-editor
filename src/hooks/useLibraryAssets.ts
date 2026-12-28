@@ -224,7 +224,7 @@ export const useLibraryAssets = ({
       }
       if (!backend().project) {
         setRemoteAssets([]);
-        setError('Asset library is available in the desktop app.');
+        setError('The asset library needs the local server (npm start).');
         return;
       }
       setIsLoading(true);

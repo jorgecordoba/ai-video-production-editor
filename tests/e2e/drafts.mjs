@@ -1,6 +1,6 @@
 /**
  * Texts of Project Hub keep what is typed to themselves until the typing pauses (#114). None may be lost: each case acts
- * at once after the last key, before any pause. Needs a display and `npm run build`.
+ * at once after the last key, before any pause. Needs `npm run build`.
  */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

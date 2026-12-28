@@ -31,7 +31,6 @@ g.localStorage = {
   key: () => null,
   length: 0,
 };
-Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'test electron/1.0' }, configurable: true });
 g.window = globalThis;
 // Waits between status checks are instant.
 const realSetTimeout = globalThis.setTimeout;
@@ -589,7 +588,7 @@ test('an image of MachGen or Higgsfield is written down until its end, and can b
   const { generateImageWithHiggsfield, HIGGSFIELD_IMAGE_MODELS } = await load('higgsfieldService');
   const log: string[] = [];
   const note = (name: string) => async (payload: any) => { log.push([name, payload.taskId ?? payload.task?.taskId, payload.isCollectable ?? payload.state].filter((value) => value !== undefined).join(' ')); return { isNew: true }; };
-  g.electron = { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: note('ended') } };
+  g.studioBackend = { paidJobs: { begin: note('begin'), accepted: note('accepted'), settle: note('settle'), taskEnded: note('ended') } };
   try {
     for (const [make, taken, done] of [
       [() => generateImageWithMachgen('FLUX.2-dev', 'A lamp', {}), { task_id: 'm-1' }, { task_id: 'm-1', status: 'COMPLETED', task_output: { image: 'https://cdn.example.com/x.png' } }],
@@ -604,7 +603,7 @@ test('an image of MachGen or Higgsfield is written down until its end, and can b
       await assert.rejects(make(), kept);
       assert.deepEqual(log, ['begin', 'accepted m-1 true'], 'it may still end there');
     }
-  } finally { delete g.electron; }
+  } finally { delete g.studioBackend; }
 });
 
 test('a task of a project names a job of its provider, never another place there', async () => {

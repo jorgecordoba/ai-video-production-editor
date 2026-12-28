@@ -9,13 +9,13 @@ import { Readable } from 'node:stream';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { serve, type ServerType } from '@hono/node-server';
 import { Hono, type Context } from 'hono';
-import { setBroadcast } from '../electron/broadcast.js';
-import { isLocalWebUrl } from '../electron/file-access.js';
-import { ffmpegBinaryPath } from '../electron/ffmpeg-handler.js';
-import localAgents from '../electron/local-agents.js';
-import studioMcp from '../electron/studio-mcp-server.js';
-import { createProviderMode } from '../electron/mock/mock-gate.js';
-import { createStudioServices } from '../electron/studio-services.js';
+import { setBroadcast } from './services/broadcast.js';
+import { isLocalWebUrl } from './services/file-access.js';
+import { ffmpegBinaryPath } from './services/ffmpeg-handler.js';
+import localAgents from './services/local-agents.js';
+import studioMcp from './services/studio-mcp-server.js';
+import { createProviderMode } from './services/mock/mock-gate.js';
+import { createStudioServices } from './services/studio-services.js';
 import { mapAddresses } from '../src/utils/fileUrl.ts';
 import { hostFolderOf } from '../src/utils/hostFolder.ts';
 import { API, createGuards, Refused } from './guards.ts';
@@ -189,7 +189,6 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     windowOf: (page: Page | null) => { const open = page && pages.living(page.id); return open ? { webContents: open } : null; },
     foldersOf: (paths: string[]) => [...new Set(paths.map((path) => dirname(path)))].map((folderPath) => ({ folderPath, projectId: media.serve(folderPath) })),
     around,
-    isStrict: true,
     isInRoots: (real: string) => roots.holds(real),
   });
   const printPdf = createPdfPrinter({ assertReadable: services.assertReadable });
@@ -228,7 +227,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
       if (isThisServer(payload.url)) throw new Error('This address is the app itself.');
       if (!await services.programAllowed(payload.url, page)) throw new Error(notAllowed(payload.url));
     }
-    if (id === 'localModels.download') payload.token = keys.get('huggingface'); // electron/local-ai.js sends it to huggingface.co only
+    if (id === 'localModels.download') payload.token = keys.get('huggingface'); // server/services/local-ai.js sends it to huggingface.co only
     const answer = await handlers.get(channelOf.get(id)!)!({ sender: page }, payload);
     if (id === 'project.loadProject') return { ...(answer as object), projectId: media.serve(payload.folderPath) };
     if (id === 'studioTools.reply') return undefined;
@@ -301,8 +300,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   /** What the page needs before it starts. */
   app.post(`${API}/session`, async () => {
     const state = await handlers.get('providerMode:get')!({ sender: null as never }, undefined) as { mode: string };
-    const [, ...live] = providerMode.argument.split('=')[1].split(',');
-    return Response.json({ mode: state.mode, live, agents, ...(around ? { hostFolder: around } : {}), keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
+    return Response.json({ mode: state.mode, live: providerMode.live, agents, ...(around ? { hostFolder: around } : {}), keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
   });
   app.get(`${API}/events`, (c) => {
     const page = pageOf(c);
@@ -366,7 +364,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     for (const page of pages.all()) page.tell('providers.onKeys', status);
     return Response.json(status);
   });
-  const desktop = createDesktopSettings({ folders: desktopFolders(env), keys, around });
+  const desktop = createDesktopSettings({ folders: desktopFolders(env), keys, around, dataFolder });
   app.post(`${API}/desktop/look`, async () => Response.json(await desktop.look()));
   app.post(`${API}/desktop/take`, async (c) => {
     const taken = await desktop.take((await payloadOf(c.req.raw, SMALL)) ?? {});

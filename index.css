@@ -133,16 +133,11 @@ kbd {
   --toolbar-height: 3.25rem;
   --sidebar-width: 14.5rem;
   --sidebar-width-collapsed: 3.75rem;
-  --traffic-light-inset: 0px;
   --shell-radius: 0.5rem;
   --shell-hairline: rgb(var(--app-muted-rgb) / 0.12);
   --shell-hover: rgb(var(--app-muted-rgb) / 0.09);
   --shell-selected: rgb(var(--app-accent-rgb) / 0.16);
   --shell-selected-strong: rgb(var(--app-accent-rgb) / 0.24);
-}
-
-html[data-platform="mac"][data-runtime="electron"] {
-  --traffic-light-inset: 4.75rem;
 }
 
 .app-shell {
@@ -224,7 +219,7 @@ body[data-theme="light"] .app-toolbar {
   align-items: center;
   gap: 0.75rem;
   min-height: var(--toolbar-height);
-  padding: 0 0.75rem 0 calc(0.75rem + var(--traffic-light-inset));
+  padding: 0 0.75rem;
 }
 
 .app-toolbar__leading,

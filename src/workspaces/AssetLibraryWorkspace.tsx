@@ -347,7 +347,7 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
         return;
       }
       if (!backend().project) {
-        setLoadError('Assets from other projects are available in the desktop app.');
+        setLoadError('Assets from other projects need the local server (npm start).');
         setRemoteAssets([]);
         return;
       }

@@ -88,7 +88,7 @@ Every budget is met (`npm run test:perf -- --check`, three runs). The first colu
 
 ### Before Electron was removed (#123, 2026-12-28)
 
-The same project with `--check`, three runs, median / 95 %, on the same computer. Every budget is met in both versions.
+The same project with `--check`, three runs, median / 95 %, on the same computer. Every budget is met in both versions; from here on `npm run test:perf` measures the browser version, the only one left.
 
 | What | Desktop app | Chrome and the local server | Budget |
 |---|---:|---:|---:|

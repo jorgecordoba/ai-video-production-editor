@@ -10,8 +10,8 @@ would in a terminal.
 
 | Where | What |
 |---|---|
-| `electron/local-agents.js` | Detects `claude` / `codex` on PATH (+ `~/.local/bin` etc.), spawns the ACP adapter (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`) with Electron as the node runtime, speaks ACP (ndjson JSON-RPC) — `initialize`, `session/new`, `session/prompt`, `session/cancel`; answers `session/request_permission` (forwarded to the UI) and `fs/*`. |
-| `electron/studio-mcp-server.js` | MCP server (Streamable HTTP, JSON responses) on `127.0.0.1:47820/mcp` with a bearer token; also serves external agents (see [agent-connect.md](agent-connect.md)). `tools/list` returns the editor's tools, `tools/call` forwards to the renderer over IPC. Passed to every session as `mcpServers: [{ name: 'studio', type: 'http', url, headers: [Authorization] }]`. |
+| `server/services/local-agents.js` | Detects `claude` / `codex` on PATH (+ `~/.local/bin` etc.), spawns the ACP adapter (`@agentclientprotocol/claude-agent-acp`, `@agentclientprotocol/codex-acp`) with the Node of the server, speaks ACP (ndjson JSON-RPC) — `initialize`, `session/new`, `session/prompt`, `session/cancel`; answers `session/request_permission` (forwarded to the UI) and `fs/*`. |
+| `server/services/studio-mcp-server.js` | MCP server (Streamable HTTP, JSON responses) at `/mcp` of the local server (port 4310) with a bearer token; also serves external agents (see [agent-connect.md](agent-connect.md)). `tools/list` returns the editor's tools, `tools/call` forwards to the open page. Passed to every session as `mcpServers: [{ name: 'studio', type: 'http', url, headers: [Authorization] }]`. |
 | `src/services/localAgentsService.ts` | Renderer wrapper; `registerStudioTools` converts the Gemini `FunctionDeclaration`s to JSON Schema and serves calls with the same executor the Gemini assistant uses (App registers them once, whether or not the assistant panel is open). |
 | `src/components/AIAssistant.tsx` | Agent switch in the header (Gemini · Claude Code · Codex), streamed replies, tool-call lines (`▸` running, `✓` done, `✗` failed), inline permission prompts, Stop. |
 | `src/components/ApiKeyModal.tsx` | Settings → Local agents: detection, version, login hint, "Sign in in Terminal", Stop. |
@@ -33,7 +33,7 @@ Reject) and answers. Unanswered requests time out after ten minutes as `cancelle
 
 An agent does not inherit everything the app was started with: it gets the system variables it needs to run
 plus its own settings (`ANTHROPIC_*`, `CLAUDE_*`, `OPENAI_*`, `CODEX_*`, `GEMINI_*`, `GOOGLE_*`), so a token
-exported for another tool does not reach it (`electron/agent-env.js`). To pass more, for example a key named by
+exported for another tool does not reach it (`server/services/agent-env.js`). To pass more, for example a key named by
 `env_key` in Codex's config or a token one of your MCP servers reads, list the names before starting the app:
 `AVS_AGENT_ENV="MY_KEY,GITHUB_TOKEN"`. Claude Code on Bedrock, Vertex or Foundry gets the `AWS_*`, `GOOGLE_*` or
 `AZURE_*` variables when `CLAUDE_CODE_USE_BEDROCK` (or its Vertex or Foundry name) is set in the same environment; if you set it

@@ -58,12 +58,12 @@ How it works: `src/data/localModelCatalog.generated.json` holds each model's fil
 and exact sizes checked against the Hugging Face file trees) and the official Comfy-Org
 workflow templates converted to ComfyUI's API format, with bindings for prompt, size,
 seed, length and reference images. All workflow variants pass ComfyUI's own prompt
-validation and use no custom nodes. `localModelService` downloads through the desktop
-app (`electron/local-ai.js`), fills a workflow and queues it in ComfyUI.
+validation and use no custom nodes. `localModelService` downloads through the local
+server (`server/services/local-ai.js`), fills a workflow and queues it in ComfyUI.
 
 **What the app asks before it connects or starts something**
 
-- *A server on another computer* (ComfyUI, Ollama or LM Studio on your network): the desktop app asks once per computer.
+- *A server on another computer* (ComfyUI, Ollama or LM Studio on your network): the app asks once per computer.
   After a Cancel it asks again when you restart it.
 - *Starting ComfyUI from the app:* the first time, and whenever the command or the folder changes, it shows both and asks,
   because an agent can fill in those settings.

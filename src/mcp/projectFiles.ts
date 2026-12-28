@@ -1,5 +1,5 @@
 /**
- * Writes text files into the open project folder (desktop app), e.g.
+ * Writes text files into the open project folder, e.g.
  * exports/<name>.cube or exports/<name>.fcpxml. Tests replace the writer.
  */
 import { backend } from '../backend/client.ts';
@@ -7,18 +7,18 @@ import type { StudioToolContext } from './toolModules.ts';
 
 type Writer = (folderPath: string, relativePath: string, data: string) => Promise<boolean>;
 
-const electronWriter: Writer = async (folderPath, relativePath, data) => {
+const backendWriter: Writer = async (folderPath, relativePath, data) => {
   const api = backend().project;
   if (!api?.writeProjectFile) return false;
   const result = await api.writeProjectFile({ folderPath, relativePath, data, encoding: 'utf8' });
   return Boolean(result?.ok);
 };
 
-let writer: Writer = electronWriter;
+let writer: Writer = backendWriter;
 
 /** Tests only. */
 export function overrideProjectFileWriter(next: Writer | null): void {
-  writer = next ?? electronWriter;
+  writer = next ?? backendWriter;
 }
 
 export const safeFileName = (value: string, fallback = 'export') =>

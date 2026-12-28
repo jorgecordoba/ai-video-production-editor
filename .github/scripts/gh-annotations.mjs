@@ -17,7 +17,7 @@ export default async function* githubAnnotations(source) {
     // Skip parent suites whose failure only repeats a child's.
     if (details?.error?.failureType === 'subtestsFailed') continue;
     total += 1;
-    const where = file ? file.replace(/\\/g, '/').replace(/^.*?\/((?:src|electron)\/)/, '$1') : '?';
+    const where = file ? file.replace(/\\/g, '/').replace(/^.*?\/((?:src|server)\/)/, '$1') : '?';
     const key = `${where}\u0000${firstLine(details?.error)}`;
     groups.set(key, [...(groups.get(key) || []), name]);
   }

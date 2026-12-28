@@ -30,7 +30,7 @@ const toFileUrl = (absolutePath: string) => `file://${absolutePath.split('/').ma
 
 const readText = async (filePath: string) => {
   const read = backend().project?.readFile;
-  if (!read) throw new Error('The local library needs the desktop app (file access).');
+  if (!read) throw new Error('The local library needs the local server (npm start).');
   const bytes = await read({ filePath });
   return new TextDecoder('utf-8').decode(bytes);
 };

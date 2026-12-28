@@ -123,7 +123,7 @@ const activeDownloads = new Map<string, { cancelled: boolean; currentId: string 
 /** Download every missing file of a model, one after the other. Resolves when all are on disk. */
 export const downloadLocalModel = async (model: LocalModelEntry, onProgress: (progress: ModelDownloadProgress) => void) => {
   const bridge = localModelsBridge();
-  if (!bridge) throw new Error('Model downloads need the desktop app.');
+  if (!bridge) throw new Error('Model downloads need the local server (npm start).');
   const { modelsRoot } = getLocalModelSettings();
   if (!modelsRoot) throw new Error('Choose ComfyUI\'s models folder first.');
   if (activeDownloads.has(model.id)) return;

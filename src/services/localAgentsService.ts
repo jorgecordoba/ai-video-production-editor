@@ -3,8 +3,8 @@ import { backend } from '../backend/client.ts';
 import { fileAddress, filePathToUrl, isServedAddress, mapAddresses, playbackAddress, serveFolder } from '../utils/fileUrl.ts';
 
 /**
- * Local coding agents (Claude Code, Codex) driven over ACP from the Electron
- * main process or the local server (electron/local-agents.js). They sign in with their own CLI login;
+ * Local coding agents (Claude Code, Codex) driven over ACP from the
+ * local server (server/services/local-agents.js). They sign in with their own CLI login;
  * the editor never sees a token. The editor's tools are offered to them through a
  * local MCP server, registered from the renderer via `registerStudioTools`.
  */
@@ -45,7 +45,7 @@ const toolsApi = () => backend().studioTools;
 
 /** The assistant inside the app names a file of this computer: the user is asked, as with other agents (#80). Throws when they say no. */
 export const allowAssistantFiles = async (args: Record<string, unknown> | undefined) => { await toolsApi()?.allowFiles?.(mapAddresses(args || {}, (text) => fileAddress(text.trim()))); };
-/** The same when any agent names a file by the address the page plays it from, which says nothing to the main process (#111). */
+/** The same when any agent names a file by the address the page plays it from, which says nothing to the local server (#111). */
 export const allowServedFiles = async (args: Record<string, unknown> | undefined) => {
   const files = new Set<string>();
   const look = (value: unknown) => mapAddresses(value, (text) => {
@@ -67,7 +67,7 @@ export const allowServedFiles = async (args: Record<string, unknown> | undefined
 const agreedOutside = new Set<string>();
 export const allowOutsideFiles = async (urls: string[]) => {
   const all = [...new Set(urls.map(fileAddress))].filter((url) => !agreedOutside.has(url));
-  // In parts: the main process refuses a call with too many names (#82).
+  // In parts: the local server refuses a call with too many names (#82).
   for (let at = 0; at < all.length; at += OUTSIDE_PART) await allowOutsidePart(all.slice(at, at + OUTSIDE_PART));
 };
 const OUTSIDE_PART = 2000;

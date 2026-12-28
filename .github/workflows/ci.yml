@@ -1,4 +1,4 @@
-# Fork CI: type check, tests, a build and a smoke test of the built app on every push to main and every pull request.
+# Fork CI: type check, tests, a build and tests of the built app on every push to main and every pull request.
 name: CI
 
 on:
@@ -30,10 +30,6 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      # Electron downloads its program the first time it is asked for, and the tests have no network (#94).
-      - name: Install Electron
-        run: node node_modules/electron/install.js
-
       - name: Type check
         run: npx tsc -p tsconfig.build.json --noEmit && npx tsc -p tsconfig.server.json --noEmit
 
@@ -43,16 +39,11 @@ jobs:
       - name: Build
         run: npm run build
 
-      # The built desktop app, without keys or network: open, edit, generate with a made-up provider, save, open again.
-      # Then a film, picture by picture, against what the exports say (#125).
-      - name: E2E smoke test
-        timeout-minutes: 5
-        run: xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
-
-      # The same film and more in Chrome, against the local server (#116).
-      - name: E2E test of the browser version
-        timeout-minutes: 5
-        run: npm run test:e2e:browser
+      # The built app in Chrome, without keys or network: open, edit, generate in the mock mode, save, open again, two tabs,
+      # agents, a film picture by picture against its exports (#125).
+      - name: E2E test
+        timeout-minutes: 8
+        run: npm run test:e2e
 
       # Reported, not enforced: the dependency tree inherited from upstream has open advisories.
       - name: Dependency audit (report only)

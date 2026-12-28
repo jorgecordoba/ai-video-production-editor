@@ -1,6 +1,6 @@
 // Settings of the desktop app in the browser version (#122): read from a real Electron profile, whose values are made up.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -10,6 +10,8 @@ import { DESKTOP_PREFERENCES } from '../src/utils/desktopPreferences.ts';
 import { createDesktopSettings, desktopFolders } from './desktopSettings.ts';
 import { readLocalStorage, unsnappy } from './desktopStorage.ts';
 import { createKeys } from './keys.ts';
+import { readChoice } from './services/mock/mock-gate.js';
+import { createPaidJobs } from './services/paid-jobs.js';
 
 const FILES: Record<string, string> = JSON.parse(readFileSync(new URL('../tests/fixtures/desktop-storage.json', import.meta.url), 'utf8'));
 const ORIGINS = ['file://'];
@@ -114,7 +116,7 @@ test('looking gives names only; taking gives the preferences to the page and the
   const data = mkdtempSync(join(tmpdir(), 'studio-desktop-data-'));
   t.after(() => rmSync(data, { recursive: true, force: true }));
   const keys = await createKeys({ folder: data, env: { STUDIO_FAL_API_KEY: 'given-at-the-start' } });
-  const desktop = createDesktopSettings({ folders: [join(folder, 'older'), folder], keys });
+  const desktop = createDesktopSettings({ folders: [join(folder, 'older'), folder], keys, dataFolder: data });
 
   const seen = await desktop.look();
   assert.equal(seen.folder, folder);
@@ -139,7 +141,7 @@ test('a preference with a key inside does not go to the page', async (t) => {
   const text = (name: string, value: string): [number, Buffer, Buffer] => [0, Buffer.concat([Buffer.from(`_file://\0\x01${name}`), Buffer.from([1, 255, 255, 255, 0, 0, 0, 0])]), Buffer.from(`\x01${value}`)];
   for (const settings of ['{"hfToken":"hidden-token",', '[{"hfToken":"hidden-token"}]']) {
     writeFileSync(join(store, '000009.ldb'), tableOf([text('local_models_settings_v1', settings), text('comfyui_presets_v1', '[{"workflow":{"key":"made-up-new-key"}}]')]));
-    const { preferences } = await createDesktopSettings({ folders: [folder], keys: {} as never }).take({ preferences: true });
+    const { preferences } = await createDesktopSettings({ folders: [folder], keys: {} as never, dataFolder: join(folder, 'here') }).take({ preferences: true });
     assert.equal(preferences.ui_theme_v1, 'light');
     assert.doesNotMatch(JSON.stringify(preferences), /hidden-token|made-up/, settings);
   }
@@ -147,7 +149,7 @@ test('a preference with a key inside does not go to the page', async (t) => {
 
 test('in a container the recent projects are named by their paths in it, and those of other folders stay out', async (t) => {
   const { folder } = setup(t);
-  const recent = async (there: string) => JSON.parse((await createDesktopSettings({ folders: [folder], keys: {} as never, around: { here: '/projects', there } }).take({ preferences: true })).preferences.recent_projects_v1);
+  const recent = async (there: string) => JSON.parse((await createDesktopSettings({ folders: [folder], keys: {} as never, dataFolder: join(folder, 'here'), around: { here: '/projects', there } }).take({ preferences: true })).preferences.recent_projects_v1);
   assert.deepEqual(await recent('C:\\Films'), [{ name: 'Película', path: '/projects/Película' }]);
   assert.deepEqual(await recent('D:\\Films'), []);
 });
@@ -155,7 +157,7 @@ test('in a container the recent projects are named by their paths in it, and tho
 test('without the desktop app it says where it looked', async (t) => {
   const { folder } = setup(t);
   const folders = desktopFolders({ XDG_CONFIG_HOME: join(folder, 'none') }, 'linux');
-  const desktop = createDesktopSettings({ folders, keys: {} as never });
+  const desktop = createDesktopSettings({ folders, keys: {} as never, dataFolder: join(folder, 'here') });
   assert.deepEqual(await desktop.look(), { folder: null, preferences: [], keys: [], looked: folders });
   await assert.rejects(desktop.take({ preferences: true }), /not there any more/);
   assert.deepEqual(desktopFolders({ STUDIO_DESKTOP_DATA: '/desktop' }), ['/desktop']);
@@ -165,4 +167,73 @@ test('without the desktop app it says where it looked', async (t) => {
 test('no preference of the list is a key or a sign-in', () => {
   const secret = new Set<string>(Object.values(PROVIDER_KEYS));
   assert.deepEqual(DESKTOP_PREFERENCES.filter((name) => secret.has(name) || /cloud_|auth|token|secret|api_key/.test(name)), []);
+});
+
+test('paid requests that did not end come too, and so does the mock mode when the user says so (#123)', async (t) => {
+  const { folder } = setup(t);
+  const data = join(folder, 'here');
+  mkdirSync(data);
+  const put = (jobId: string, job: unknown) => writeFileSync(join(folder, 'paid-jobs', `${jobId}.json`), typeof job === 'string' ? job : JSON.stringify({ jobId, createdAt: 5, pid: 0, run: 'old', provider: 'fal', label: 'fal video', ...job as object }));
+  mkdirSync(join(folder, 'paid-jobs'));
+  const film = join(folder, 'film');
+  mkdirSync(film);
+  put('lost-0001', { state: 'unknown', folderPath: film, extra: { hidden: 1 } });
+  put('sent-0001', { state: 'sending', folderPath: film });
+  put('runs-0001', { state: 'running', folderPath: film, task: { taskId: 't-1', provider: 'fal', other: 'x' } });
+  put('cut-00001', '{"jobId":"cut');
+  put('done-0001', { state: 'done' });
+  put('seen-0001', { state: 'unknown', isChecked: true });
+  put('live-0001', { state: 'sending', createdAt: Date.now(), pid: process.ppid });
+  put('long-0001', 'x'.repeat(70_000));
+  mkdirSync(join(folder, 'paid-jobs', 'folder-01.json'));
+  if (process.platform !== 'win32') symlinkSync('/dev/zero', join(folder, 'paid-jobs', 'link-0001.json'));
+  put('share-001', { state: 'running', folderPath: '\\\\nas\\film', task: { taskId: 't-2', provider: 'fal' } });
+  put('ahead-001', { state: 'sending', createdAt: Date.now() + 9e9, pid: process.ppid, folderPath: film });
+  put('group-001', { state: 'sending', createdAt: Date.now(), pid: -1, folderPath: film });
+  writeFileSync(join(folder, 'provider-mode.json'), '{"mode":"mock"}');
+  const before = readdirSync(join(folder, 'paid-jobs')).length;
+  const desktop = createDesktopSettings({ folders: [folder], keys: {} as never, dataFolder: data });
+
+  const seen = await desktop.look();
+  assert.deepEqual([seen.paidRequests, seen.stillSending, seen.isMock], [7, 1, true]);
+  assert.ok(!existsSync(join(data, 'paid-jobs')), 'looking writes nothing');
+  await assert.rejects(desktop.take({ preferences: true }), /Close it and try again/);
+  assert.ok(!existsSync(join(data, 'paid-jobs')), 'nothing, or all');
+  rmSync(join(folder, 'paid-jobs', 'live-0001.json'));
+  await desktop.take({ preferences: false, keys: [] });
+  assert.ok(!existsSync(join(data, 'provider-mode.json')), 'the mode only when it is chosen');
+  const here = createPaidJobs({ dataFolder: data });
+  const open = await here.openOf(film);
+  assert.deepEqual(open.map(({ jobId, state }: any) => [jobId, state]).sort(), [['ahead-001', 'unknown'], ['cut-00001', 'unknown'], ['group-001', 'unknown'], ['lost-0001', 'unknown'], ['runs-0001', 'running'], ['sent-0001', 'unknown'], ['share-001', 'unknown']], 'one of another computer is told by any project');
+  assert.equal(open.find(({ jobId }: any) => jobId === 'share-001').folderPath, undefined);
+  assert.deepEqual(open.find(({ jobId }: any) => jobId === 'runs-0001').task, { taskId: 't-1', provider: 'fal' });
+  assert.equal((await here.begin({ jobId: 'lost-0001' })).isNew, false, 'it is never sent again');
+
+  await here.checked(['lost-0001']);
+  assert.equal((await desktop.look()).paidRequests, 0);
+  await createPaidJobs({ dataFolder: data, now: () => Date.now() + 90 * 24 * 60 * 60 * 1000 }).clean();
+  assert.equal((await desktop.look()).paidRequests, 0, 'nor after its time: the old record still has it');
+  await desktop.take({ mock: true });
+  assert.ok(!(await here.openOf(film)).some(({ jobId }: any) => jobId === 'lost-0001'), 'what the user checked here stays checked');
+  assert.equal(readChoice(data), 'mock');
+  assert.equal((await desktop.look()).isMock, false);
+  assert.equal(readdirSync(join(folder, 'paid-jobs')).length, before - 1);
+});
+
+test('paid requests are found also when the settings beside them are damaged or gone (#123)', async (t) => {
+  const { folder, store } = setup(t);
+  const data = join(folder, 'here');
+  const desktop = createDesktopSettings({ folders: [folder], keys: {} as never, dataFolder: data });
+  for (const name of readdirSync(store).filter((file) => file.endsWith('.ldb'))) writeFileSync(join(store, name), 'damaged');
+  await assert.rejects(desktop.look(), /cannot be read/);
+  mkdirSync(join(folder, 'paid-jobs'));
+  writeFileSync(join(folder, 'paid-jobs', 'lost-0001.json'), JSON.stringify({ jobId: 'lost-0001', state: 'unknown', createdAt: 5 }));
+  const seen = await desktop.look();
+  assert.deepEqual([seen.folder, seen.paidRequests, seen.preferences], [folder, 1, []]);
+  assert.match(seen.problem!, /cannot be read/);
+  rmSync(store, { recursive: true });
+  assert.equal((await desktop.look()).paidRequests, 1);
+  await desktop.take({ preferences: true, keys: ['fal'] });
+  assert.equal((await createPaidJobs({ dataFolder: data }).openOf(null)).length, 1);
+  assert.deepEqual(readdirSync(join(data, 'paid-jobs')), ['lost-0001.json']);
 });

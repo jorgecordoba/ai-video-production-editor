@@ -14,7 +14,7 @@ This guide explains where and how to configure your API keys, how supported prov
 3. Paste your credentials into the corresponding provider fields (Gemini, FAL, Replicate, xAI, ElevenLabs, Runway, LTX, MachGen, Higgsfield, Brave Search, Unsplash).
 4. Click **Save**.
 
-> **Where keys are stored:** In the browser version (`npm run server`) the local server keeps them in a file that only your user can read, and the page never gets them ([server/README.md](../server/README.md)). In the desktop app: Keys entered locally in the UI are stored exclusively in your browser/webview `localStorage` on your local device. When using direct BYOK keys, requests communicate directly with each provider without passing through any intermediary server.
+> **Where keys are stored:** the local server keeps them in a file that only your user can read, and the page never gets them ([server/README.md](../server/README.md)). Requests go from that server on your computer to each provider, without any service in between.
 
 ---
 

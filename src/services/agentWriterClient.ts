@@ -4,8 +4,8 @@ import { agentActivity, describeAgentPrompt, type AgentActivityItem } from './ag
 import { NO_LOCAL_AGENTS, type LocalAgentId, type LocalAgentInfo } from './localAgentsService.ts';
 
 /**
- * Renderer side of electron/agent-writer.js: text-only turns for the AI Writer and the
- * text steps, each on a fresh, restricted agent session (see electron/agent-writer.js),
+ * Renderer side of server/services/agent-writer.js: text-only turns for the AI Writer and the
+ * text steps, each on a fresh, restricted agent session (see server/services/agent-writer.js),
  * separate from the assistant chat in localAgentsService.ts.
  */
 
@@ -23,7 +23,7 @@ export const listScriptWriterAgents = async (): Promise<WriterAgentInfo[]> => {
   try { return await api.listWriters(); } catch { return []; }
 };
 
-/** Live activity from the main process feeds the Agent activity window (subscribed once). */
+/** Live activity from the local server feeds the Agent activity window (subscribed once). */
 let listeningToActivity = false;
 const listenToActivity = (api: LocalAgentsBackend) => {
   if (listeningToActivity || !api.onWriteActivity) return;
@@ -60,7 +60,7 @@ export const writeTextWithLocalAgent = async (agent: WriterAgentId, text: string
   }
 };
 
-/** Drops a turn still waiting in the queue, or asks the main process to stop a running one. */
+/** Drops a turn still waiting in the queue, or asks the local server to stop a running one. */
 export const cancelLocalAgentWrite = (requestId: string) => {
   if (agentTurnQueue.cancel(requestId)) return Promise.resolve({ ok: true });
   return writerApi()?.cancelWrite?.({ requestId });

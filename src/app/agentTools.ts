@@ -66,7 +66,7 @@ import { observer } from '../state/observer.ts';
 import.meta.glob('../mcp/modules/*Tools.ts', { eager: true });
 
 // External agents (Claude Code, Codex, Claude Desktop, REST scripts) reach the editor through
-// electron/studio-mcp-server.js, in both versions. The registry stays published while the app runs; executors read
+// server/services/studio-mcp-server.js, in both versions. The registry stays published while the app runs; executors read
 // the latest state through refs, so changes land in the open project and autosave.
 export const projectAgentStateRef = {
     get current(): ProjectAgentState | null {

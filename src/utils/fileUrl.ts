@@ -1,5 +1,5 @@
 /**
- * file:// URLs for paths on disk, built the way Electron's main process builds them
+ * file:// URLs for paths on disk, built the way the server builds them
  * (Node's pathToFileURL), so both sides agree on the same file. encodeURI is not enough: it
  * leaves '#' and '?' alone, so a folder like "Ep #1" was cut at the '#' by new URL().
  */
@@ -79,7 +79,7 @@ export const projectRelativePath = (url: string, folderUrl: string): string | nu
 
 /*
  * A file of a project is its folder and its path in it (#111). What a picture or a player loads is only an address for
- * that: the file URL in the desktop app, or one of the local server, which is another one after each start. The app
+ * that: one of the local server, which is another one after each start. The app
  * state holds the address that plays; what is saved, compared or measured goes through `fileAddress` first.
  */
 const servedFolders = new Map<string, string>(); // address of the files of a project → its folder, as a file URL

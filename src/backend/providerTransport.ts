@@ -41,7 +41,7 @@ export const withoutFiles = async (body: string) => {
 const PAID_JOB_HEADER = 'X-Studio-Paid-Job';
 let hasServer = false;
 export const sendThroughServer = (isOn: boolean) => { hasServer = isOn; };
-/** For the one request of paid work that is paid: the server sends it once (#127). The desktop app has no server, and a provider would refuse the header. */
+/** For the one request of paid work that is paid: the server sends it once (#127). */
 export const paidJobHeaders = (jobId: string): Record<string, string> => (hasServer ? { [PAID_JOB_HEADER]: jobId } : {});
 
 const aborted = (signal: AbortSignal) => signal.reason ?? new DOMException('The request was stopped.', 'AbortError');

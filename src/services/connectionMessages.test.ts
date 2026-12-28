@@ -25,8 +25,8 @@ test('An unreachable ComfyUI says so, and mentions the permission only for anoth
   assert.equal(await failWith(aborted, 'http://127.0.0.1:8188'), aborted);
 });
 
-test("The page recognises the main process's refusal, and not a server that is off", () => {
-  const source = fs.readFileSync(new URL('../../electron/local-ai.js', import.meta.url), 'utf8');
+test("The page recognises the local server's refusal, and not a server that is off", () => {
+  const source = fs.readFileSync(new URL('../../server/services/local-ai.js', import.meta.url), 'utf8');
   const refusal = /error: '(You did not allow[^']+)'/.exec(source)?.[1];
   assert.equal(isConnectionRefusedByUser(refusal), true);
   assert.equal(isConnectionRefusedByUser('connect ECONNREFUSED 127.0.0.1:11434'), false);

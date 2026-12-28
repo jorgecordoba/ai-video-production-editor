@@ -19,7 +19,7 @@ const claude = makeFakeAgent(join(bin, 'claude'));
 Object.assign(process.env, { HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex'), PATH: bin, STUDIO_FAL_API_KEY: 'fal-secret', GITHUB_TOKEN: 'gh-secret' });
 const { startStudioServer } = await import('./studioServer.ts');
 const { connectHttpBackend } = await import('../src/backend/httpAdapter.ts');
-const { default: { AGENTS } } = await import('../electron/local-agents.js') as any;
+const { default: { AGENTS } } = await import('./services/local-agents.js') as any;
 Object.assign(AGENTS.codex, { adapterPackage: undefined, args: ['acp'] }); // the real one goes through its adapter
 
 type Server = Awaited<ReturnType<typeof startStudioServer>>;

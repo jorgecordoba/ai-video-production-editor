@@ -1,6 +1,6 @@
 /**
- * What only the browser version has (#116): the start address, the folder picker, questions in the page, long takes given
- * by parts, two tabs, and a server that is started again. The other tests run in it with E2E_BROWSER=1.
+ * The local server and its page (#116): the start address, the folder picker, questions in the page, long takes given
+ * by parts, two tabs, and a server that is started again.
  * Needs `npm run build` and a Chrome, or STUDIO_BROWSER; no display.
  */
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { promisify } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { makeFakeAgent } from '../support/fake-agent.mjs';
-import { ROOT, clean, goToPhase, goToWorkspace, openProject, startBrowserApp, tempFolder } from './lib.mjs';
+import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
 const run = promisify(execFile);
 const ffmpeg = createRequire(import.meta.url)('ffmpeg-static');
@@ -33,7 +33,7 @@ const checks = {
   'a new project in a new folder, opened again after a reload': async () => {
     const root = join(work, 'new');
     mkdirSync(root);
-    const studio = await startBrowserApp({ roots: [root], localStorage: AUTOSAVE_OFF });
+    const studio = await startApp({ roots: [root], localStorage: AUTOSAVE_OFF });
     try {
       const { page } = studio;
       await page.getByTestId('project-gate.name').fill('Película ñ #1');
@@ -69,7 +69,7 @@ const checks = {
     // Noise, so that it is large: more than three parts of 4 MiB.
     await run(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'nullsrc=s=640x360:r=24,geq=random(1)*255:128:128', '-t', '6', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '14', '-pix_fmt', 'yuv420p', join(folder, 'media/long.mp4')]);
     assert.ok(statSync(join(folder, 'media/long.mp4')).size > 13 * 1024 * 1024, 'the file is large enough');
-    const studio = await startBrowserApp({ localStorage: AUTOSAVE_OFF });
+    const studio = await startApp({ localStorage: AUTOSAVE_OFF });
     try {
       const { page } = studio;
       const parts = [];
@@ -107,7 +107,7 @@ const checks = {
     const folder = makeProject('moved', join(work, 'boards'));
     const outside = join(work, 'elsewhere');
     mkdirSync(outside);
-    const studio = await startBrowserApp({ roots: [work], localStorage: AUTOSAVE_OFF });
+    const studio = await startApp({ roots: [work], localStorage: AUTOSAVE_OFF });
     try {
       const { page } = studio;
       await openProject(studio, folder);
@@ -146,7 +146,7 @@ const checks = {
   },
 
   'keys stay in the server: those of the browser are moved there, and Settings never shows one (#119)': async () => {
-    const studio = await startBrowserApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'fake-google-key' } });
+    const studio = await startApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'fake-google-key' } });
     try {
       const { page } = studio;
       const kept = () => JSON.parse(readFileSync(join(studio.home, 'server-data/provider-keys.json'), 'utf8'));
@@ -171,7 +171,7 @@ const checks = {
 
   'an image and a video are made through the server, and saved in the project (#119)': async () => {
     const folder = makeProject('legacy', join(work, 'made'));
-    const studio = await startBrowserApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'wan-v27-t2v-fal' } }) } });
+    const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'wan-v27-t2v-fal' } }) } });
     try {
       const { page } = studio;
       await openProject(studio, folder);
@@ -206,7 +206,7 @@ const checks = {
     const options = { home, env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'wan-v27-t2v-fal' } }) } };
     const lost = (page) => page.getByTestId('lost-paid-requests');
     try {
-      const first = await startBrowserApp(options);
+      const first = await startApp(options);
       try {
         const { page } = first;
         await openProject(first, folder);
@@ -220,7 +220,7 @@ const checks = {
         await page.reload();
         await lost(page).waitFor();
       } finally { await first.close(); }
-      const second = await startBrowserApp(options);
+      const second = await startApp(options);
       try {
         const { page } = second;
         await openProject(second, folder);
@@ -235,7 +235,7 @@ const checks = {
         assert.deepEqual(records().map(({ state, isChecked }) => [state, isChecked]), [['unknown', true]]);
 
         // A sound that was being made when the app closed: its result is still at the provider.
-        const { writeId } = createRequire(import.meta.url)('../../electron/mock/mock-media.js');
+        const { writeId } = createRequire(import.meta.url)('../../server/services/mock/mock-media.js');
         const taskId = writeId({ kind: 'audio', seconds: 1, width: 640, height: 360, count: 1, outcome: 'ok', readyAt: Date.now() - 1000, seed: 'abcd', model: 'speech' });
         writeFileSync(join(home, 'server-data/paid-jobs/lost-sound-1.json'), JSON.stringify({ jobId: 'lost-sound-1', state: 'unknown', createdAt: Date.now(), provider: 'runway', label: 'Runway speech', kind: 'audio', folderPath: folder, task: { taskId, provider: 'runway', kind: 'audio', label: 'Runway speech', startedAt: new Date().toISOString(), duration: 0, model: 'speech' } }));
         await page.evaluate(() => window.dispatchEvent(new Event('focus')));
@@ -255,7 +255,7 @@ const checks = {
   },
 
   'the first key goes from the welcome window to the server, and a voice comes back whole (#119)': async () => {
-    const studio = await startBrowserApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, studio_onboarding_completed_v1: 'false', comfyui_config_v1: JSON.stringify({ baseUrl: 'http://127.0.0.1:9' }) } });
+    const studio = await startApp({ env: { PROVIDER_MODE: 'mock' }, localStorage: { ...AUTOSAVE_OFF, studio_onboarding_completed_v1: 'false', comfyui_config_v1: JSON.stringify({ baseUrl: 'http://127.0.0.1:9' }) } });
     try {
       const { page } = studio;
       await openProject(studio, makeProject('pending', join(work, 'welcome')));
@@ -291,7 +291,7 @@ const checks = {
     writeFileSync(at('adapter/package.json'), '{}');
     writeFileSync(at('adapter.cjs'), `const M = require('module'); const real = M._resolveFilename; M._resolveFilename = function (name, ...rest) { return name === '@agentclientprotocol/codex-acp/package.json' ? ${JSON.stringify(at('adapter/package.json'))} : real.call(this, name, ...rest); };`);
     const folder = makeProject('legacy', join(work, 'agents'));
-    const studio = await startBrowserApp({ home, localStorage: { ...AUTOSAVE_OFF, assistant_agent_choice_v1: 'codex' }, env: { NODE_OPTIONS: `-r ${at('adapter.cjs')}` } });
+    const studio = await startApp({ home, localStorage: { ...AUTOSAVE_OFF, assistant_agent_choice_v1: 'codex' }, env: { NODE_OPTIONS: `-r ${at('adapter.cjs')}` } });
     let bridge;
     try {
       const { page } = studio;
@@ -414,7 +414,7 @@ const checks = {
   },
 
   'without agents, as in a container, nothing offers them (#120)': async () => {
-    const studio = await startBrowserApp({ localStorage: AUTOSAVE_OFF, env: { STUDIO_AGENTS: 'off' } });
+    const studio = await startApp({ localStorage: AUTOSAVE_OFF, env: { STUDIO_AGENTS: 'off' } });
     try {
       const { page } = studio;
       await openProject(studio, makeProject('legacy', join(work, 'no-agents')));
@@ -445,7 +445,7 @@ const checks = {
     });
     await new Promise((done) => { program.listen(0, '127.0.0.1', done); });
     const { port } = program.address();
-    const studio = await startBrowserApp({ env: { E2E_PORTS: String(port) }, localStorage: AUTOSAVE_OFF });
+    const studio = await startApp({ env: { E2E_PORTS: String(port) }, localStorage: AUTOSAVE_OFF });
     try {
       const at = `http://127.0.0.1:${port}`;
       const sending = studio.page.evaluate(async (address) => {
@@ -466,7 +466,7 @@ const checks = {
 
   'two tabs, a second use of the address, and a server started again': async () => {
     const folder = makeProject('pending', join(work, 'tabs'));
-    const studio = await startBrowserApp({ localStorage: AUTOSAVE_OFF });
+    const studio = await startApp({ localStorage: AUTOSAVE_OFF });
     try {
       const { page } = studio;
       await openProject(studio, folder);
@@ -498,7 +498,7 @@ const checks = {
       await third.getByTestId('project-menu.close').click();
       await third.getByTestId('project-gate').waitFor();
       const elsewhere = makeProject('legacy', join(work, 'other film'));
-      await openProject({ page: third, chooseInDialogs: studio.chooseInDialogs, pickInPage: (path) => studio.pickInPage(path, third) }, elsewhere);
+      await openProject({ page: third, pickInPage: (path) => studio.pickInPage(path, third) }, elsewhere);
       await page.getByPlaceholder('In a world where...').fill('From the first tab again.');
       await save(page, folder);
       assert.equal(readProject(folder).storyBible.logline, 'From the first tab again.');
@@ -539,7 +539,10 @@ const checks = {
     const store = join(profile, 'Local Storage/leveldb');
     mkdirSync(store, { recursive: true });
     for (const [name, text] of Object.entries(JSON.parse(readFileSync(join(ROOT, 'tests/fixtures/desktop-storage.json'), 'utf8')))) writeFileSync(join(store, name), gunzipSync(Buffer.from(text, 'base64')));
-    const studio = await startBrowserApp({ roots: [root], localStorage: AUTOSAVE_OFF, env: { STUDIO_DESKTOP_DATA: profile, STUDIO_HOST_PROJECTS_ROOT: 'C:\\Films' } });
+    mkdirSync(join(profile, 'paid-jobs'));
+    writeFileSync(join(profile, 'paid-jobs/lost-0001.json'), JSON.stringify({ jobId: 'lost-0001', state: 'unknown', createdAt: 5, provider: 'fal', label: 'Left by the desktop app', kind: 'video', folderPath: 'C:\\Films\\Película' }));
+    writeFileSync(join(profile, 'provider-mode.json'), '{"mode":"mock"}');
+    const studio = await startApp({ roots: [root], localStorage: AUTOSAVE_OFF, env: { STUDIO_DESKTOP_DATA: profile, STUDIO_HOST_PROJECTS_ROOT: 'C:\\Films' } });
     try {
       const { page } = studio;
       const answers = [];
@@ -558,6 +561,8 @@ const checks = {
       await page.screenshot({ path: join(ROOT, 'test-results/server-desktop-settings.png') });
       await card.locator('[data-automation-id="settings.desktop-import.take"]').click();
       await card.getByText('Save your project first.').waitFor();
+      await card.getByText('Until then, what you generate is charged').waitFor();
+      assert.equal(readFileSync(join(studio.home, 'server-data/provider-mode.json'), 'utf8'), '{"mode":"mock"}');
       const kept = JSON.parse(readFileSync(join(studio.home, 'server-data/provider-keys.json'), 'utf8'));
       assert.deepEqual(kept, { gemini: 'made-up-new-key', huggingface: 'made-up-hf-token' });
       assert.doesNotMatch(await page.evaluate(() => JSON.stringify({ ...window.localStorage })) + answers.join(''), /made-up/, 'no key comes to the page');
@@ -567,6 +572,7 @@ const checks = {
       await page.locator('.settings').waitFor({ state: 'detached' });
 
       await page.getByTestId('project-gate').waitFor({ state: 'detached' }); // the last project opens by itself
+      await page.getByText('Left by the desktop app').first().waitFor();
       assert.equal(await stored('ui_theme_v1'), 'light');
       assert.match(await stored('custom_style_presets'), /Lluvia/);
       await goToWorkspace(page, 'export');

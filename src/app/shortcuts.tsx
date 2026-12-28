@@ -351,7 +351,7 @@ export const Shortcuts = observer(function Shortcuts() {
 
 // Ctrl/Cmd+S saves the open project, also while typing (#31: the menu promised it, nothing handled it).
 // Ctrl/Cmd+S saves the open project. Not while a project dialog is up (a save dialog would open
-// behind it); in the desktop app the key is always taken, in a browser only when it saves.
+// behind it); the key is only taken when it saves.
 export const saveShortcutRef = {
     get current(): () => 'saved' | 'ignored' {
         const { projectPath, projectDialog, isProjectSaving, isProjectLoading } = app.now();

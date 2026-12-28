@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { realpath } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { openPlainFile } from '../electron/project-paths.js';
+import { openPlainFile } from './services/project-paths.js';
 import { Refused } from './guards.ts';
 
 export const TYPES: Record<string, string | undefined> = {

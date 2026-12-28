@@ -17,7 +17,7 @@ const defaults = {
 } as unknown as OpenedProjectDefaults;
 
 const open = async (project: unknown) => {
-  (globalThis as any).window = { electron: { project: { loadProject: async () => ({ project: structuredClone(project) }) } } };
+  (globalThis as any).window = { studioBackend: { project: { loadProject: async () => ({ project: structuredClone(project) }) } } };
   return prepareOpenedProject(await loadProjectFromFolder('/p', { ask: true }), defaults);
 };
 afterEach(() => { delete (globalThis as any).window; });
@@ -94,8 +94,8 @@ test('a project with only empty or wrong values opens like a new one', async () 
   }
 });
 
-test('the main process hands over project.json as it is, also a damaged one', () => {
-  const main = readFileSync(new URL('../../electron/studio-services.js', import.meta.url), 'utf8');
+test('the local server hands over project.json as it is, also a damaged one', () => {
+  const main = readFileSync(new URL('../../server/services/studio-services.js', import.meta.url), 'utf8');
   const load = main.slice(main.indexOf("ipc.handle('project:load'"), main.indexOf("ipc.handle('project:stat'"));
   assert.doesNotMatch(load, /project\.(mediaItems|references|storyBible)/);
 });
@@ -150,11 +150,9 @@ test('a pull that has replaced the project on disk is read again also when anoth
   });
 });
 
-test('the screen is only read for an agent after the page has asked about what it shows', () => {
-  const server = readFileSync(new URL('../../electron/studio-mcp-server.js', import.meta.url), 'utf8');
-  assert.match(server, /await allowWhatIsShown\(page\);\s+let image = [^\n]+capturePage/);
-  assert.doesNotMatch(server, /executeJavaScript/, 'the page looks for the rest itself, after its question');
-  assert.equal(server.match(/await target\.webContents\.capturePage\(/g)!.length, 2, 'both in that line');
+test('the server never looks at the screen by itself: the page asks first and draws it', () => {
+  const server = readFileSync(new URL('../../server/services/studio-mcp-server.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(server, /executeJavaScript|capturePage/);
   // What the page asks: src/app/headlessApp.test.ts.
 });
 

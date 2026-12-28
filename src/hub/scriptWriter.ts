@@ -10,7 +10,7 @@ import { createStore, derived } from '../state/store.ts';
 /**
  * Project AI Writer: the provider (= the app-wide text provider from Local AI), the
  * terminal agents found on this computer, and one write/cancel at a time. Agent turns
- * are text-only (electron/agent-writer.js); the script is only returned once complete.
+ * are text-only (server/services/agent-writer.js); the script is only returned once complete.
  */
 const writer = createStore({
     provider: getLocalLlmConfig().textProvider as ScriptProvider,

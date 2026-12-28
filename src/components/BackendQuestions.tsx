@@ -5,7 +5,7 @@ import type { BackendQuestion, BrowsedFolders, StudioBackendClient } from '../ba
 const SETTLE_MS = 500;
 
 /**
- * What the local server asks the user (#116): the questions that the desktop app shows in a system window, and its folder
+ * What the local server asks the user (#116): its questions, and its folder
  * picker. The server writes them. Nothing else in the page answers them, and no tool of an agent can.
  */
 export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'consent' | 'folders' | 'session'> }> = ({ backend }) => {

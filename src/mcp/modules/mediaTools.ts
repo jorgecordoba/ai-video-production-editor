@@ -70,7 +70,7 @@ export const MEDIA_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'media_import',
-      description: 'Import files into the project: local paths (desktop app) or https, data or file addresses. They are copied into the project folder when it is saved. Returns the new media ids, for timeline_add_clip.',
+      description: 'Import files into the project: local paths or https, data or file addresses. They are copied into the project folder when it is saved. Returns the new media ids, for timeline_add_clip.',
       writes: true,
       parameters: {
         type: 'object',

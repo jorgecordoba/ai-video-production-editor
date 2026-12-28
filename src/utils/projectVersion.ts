@@ -1,4 +1,4 @@
-/** The format of project.json (#96). The main process has the same number in electron/project-file.js, and refuses the write itself. */
+/** The format of project.json (#96). The local server has the same number in server/services/project-file.js, and refuses the write itself. */
 export const SUPPORTED_PROJECT_VERSION = 3;
 
 /** The format of a project this app may only read, as it is newer than its own; null for the others. */

@@ -15,8 +15,7 @@ import { startTask } from './taskCenter';
  * same models, and the only one with Seedance 2.5 in 4K.
  *
  * Auth is `Bearer <API key>`; every model must be activated once in the ModelArk
- * console. The API sends no CORS header for Authorization, which is fine in the
- * Electron window (webSecurity is off) but not in a plain browser tab.
+ * console. The API sends no CORS header for Authorization: the local server asks it for the page.
  */
 
 export const BYTEPLUS_API_KEY_STORAGE_KEY = 'byteplus_api_key';

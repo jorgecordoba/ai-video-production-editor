@@ -1,5 +1,5 @@
 > **AI Video Studio** is an independent fork of AI Video Production Editor, based on AI Video Production Editor by Ludwig Maximillian Kienle
-> ([official project](https://github.com/LudwigKienle/ai-video-production-editor)). It is not the official release. Fork downloads:
+> ([official project](https://github.com/LudwigKienle/ai-video-production-editor)). It is not the official release. Its releases:
 > [releases of this fork](https://github.com/jorgecordoba/ai-video-production-editor/releases/latest). See [NOTICE](NOTICE).
 >
 > Since 2026-12-27 the fork follows its own road and no longer merges the original project; the last commit taken from it is tagged
@@ -13,7 +13,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/releases/latest"><img src="https://img.shields.io/badge/Download-macOS%20DMG%20%7C%20Windows%20EXE-238636?style=for-the-badge&logo=github&logoColor=white" alt="Download the desktop app" /></a>
   <a href="https://youtu.be/p99IG1m5ybU"><img src="https://img.shields.io/badge/Watch-Getting%20started%20%284%20min%29-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the getting-started tutorial" /></a>
   <a href="https://youtu.be/-6jo636vRSw?si=v5XSwSIz4WfLtE9z"><img src="https://img.shields.io/badge/Watch-Launch%20trailer-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the launch trailer" /></a>
   <a href="https://github.com/LudwigKienle/ai-video-production-editor/stargazers"><img src="https://img.shields.io/badge/%E2%AD%90-Star%20the%20repo-0969DA?style=for-the-badge" alt="Star the repository" /></a>
@@ -32,7 +31,7 @@
 </p>
 
 Most AI video tools are a prompt box behind a paywall. This is a **production
-workstation**: a macOS-style desktop app (Electron + React) where the script,
+workstation**: an app in your browser, served by your own computer, where the script,
 the director treatment, the storyboard, the generated shots, the timeline and
 the export live in one project folder you own. Bring your own keys
 for fal.ai, Replicate, Gemini, xAI, ElevenLabs and Runway; route every shot to
@@ -175,33 +174,27 @@ open-weights models for images and video.
 
 **New here?** Follow the [First 10 Minutes Walkthrough](docs/FIRST_10_MINUTES.md) or watch the [4-minute setup video](https://youtu.be/p99IG1m5ybU).
 
-**Just want the app?** Download the newest installer from
-[GitHub Releases](https://github.com/LudwigKienle/ai-video-production-editor/releases/latest)
-(signed macOS `.dmg`, Windows `.exe`), open it, add at least one provider key
-in Settings, choose a project folder.
-
-**Developers:**
+With Node.js, or with nothing but [Docker](docs/DOCKER.md):
 
 ```bash
 npm install
 cp .env.example .env.local   # optional overrides
-npm start                    # the browser version, on this computer only; builds it when needed: server/README.md
-npm run dev                  # browser studio at http://localhost:5173/
-npm run electron:dev         # desktop app against the dev server
-npm run build:web            # production web build
-npm run electron:build       # distributable desktop packages
+npm start                    # builds it when needed and opens it in your browser, on this computer only
 ```
 
-Requirements: Node.js 20.19+ or 22.12+, npm 10+, Python 3 for the optional local
-audio tools. To use it in your browser instead of a
-window of its own, see [the local server](server/README.md).
+Requirements: Node.js 22.18+, npm 10+, Python 3 for the optional local
+audio tools. Its options (folders, port, agents): [the local server](server/README.md). More commands: [build guide](docs/BUILD_GUIDE.md).
+
+Add at least one provider key in Settings and choose a project folder. **Coming from the desktop app?** Settings → Startup →
+"Settings of the desktop app" brings its preferences, presets, keys and the paid requests that did not end; do it before you remove its data folder. Projects are
+folders and open as they are. If you had connected Claude Code, Codex or Claude Desktop, press **Connect again** in Settings:
+the old connection starts the old app.
 
 Checks before a release:
 
 ```bash
 npm test
-npm run test:e2e             # the built app, needs a display (npm run build first)
-npm run test:e2e:browser     # the browser version in Chrome, or in STUDIO_BROWSER
+npm run test:e2e             # the built app in Chrome, or in STUDIO_BROWSER (npm run build first)
 npm run test:handoff:tools   # once: readers for the next one, needs Python 3.12 or 3.13
 npm run test:handoff         # FCPXML, OTIO and MP4 of one film, needs ffprobe
 npm run test:handoff:server  # the same, asked of the local server
@@ -210,7 +203,7 @@ npm run check:public-release:strict
 ```
 
 To try everything without keys or money, start it with
-`PROVIDER_MODE=mock npm run electron:dev` (see [docs/MOCK_MODE.md](docs/MOCK_MODE.md)).
+`PROVIDER_MODE=mock npm start` (see [docs/MOCK_MODE.md](docs/MOCK_MODE.md)).
 
 Screenshots in this README are generated with
 `node scripts/capture-screenshots.mjs` against the dev server.
@@ -243,7 +236,7 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 | `src/utils` | Model auto-selection, prompt guides per model, timeline edits, FCPXML / OTIO |
 | `src/data` | Production formats, moodboard categories, camera/lens/style presets, asset packs |
 | `src/mcp` | MCP tool modules, one per area ([README](src/mcp/README.md)) |
-| `electron` | Desktop shell, preload bridge, local runtime handlers |
+| `server` | The local server: projects, export, providers, local AI and agents ([README](server/README.md)) |
 | `docs` | Product, build, pricing and launch documentation |
 
 ## Contributing
@@ -257,24 +250,19 @@ translations.
 - Security: follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 When asking for help, include the workspace, the selected model, the inputs the
-UI asked for, the error text, and whether you are on the browser dev build or
-the Electron app.
+UI asked for, the error text, your browser and
+whether you use `npm start` or Docker.
 
-## Releases and desktop builds
+## Releases
 
-Installers are published on GitHub Releases, never committed to the tree.
-Pushing a version tag such as `v0.1.0-open-source` runs
-`.github/workflows/desktop-release.yml`, which builds a signed and notarized
-macOS `.dmg` and a Windows `.exe` and attaches both to the release. Public tag
-releases need these GitHub Actions secrets: `MACOS_CERTIFICATE_BASE64`,
-`MACOS_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD`,
-`APPLE_TEAM_ID`. Encode a certificate with `base64 -i cert.p12 | pbcopy`.
+Releases are made by hand with `.github/workflows/fork-release.yml`; they have the source and its notes, and no installers. The
+desktop app (Electron) was removed in 2026-12: its last commit is tagged `electron-last`.
 
 ## Configuration and privacy
 
 - For step-by-step instructions on setting up credentials for Gemini, Replicate, FAL, xAI, ElevenLabs, and more, see the [BYOK Provider Setup Guide](docs/BYOK_PROVIDER_SETUP.md).
 - Provider keys are entered in the app and stored locally. `.env.local` is for
-  development and build signing only.
+  development only.
 - Never commit `.env`, certificates, private keys, release builds or provider
   credentials; `.env.example` holds placeholder names only.
 - There is no account, sign-in or billing: each provider bills your own key.

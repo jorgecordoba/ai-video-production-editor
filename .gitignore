@@ -25,6 +25,7 @@ docker-compose.override.yml
 *.pem
 *.key
 certificate.txt
+studio-connect.json
 
 # Keep distributable app icons, ignore other local build scratch files.
 build/*

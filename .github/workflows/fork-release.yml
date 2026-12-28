@@ -1,18 +1,13 @@
-# Fork release: run it from the Actions tab with a version number. It checks the commit,
-# builds Windows, Linux and (unsigned) macOS installers, then creates the tag and GitHub release.
-# Manual only, so it never clashes with upstream's tag-triggered "Desktop Release" workflow.
-#
-# The fork ships as its own app, AI Video Studio (package name ai-video-studio, appId
-# com.aivideostudio.app): it installs next to upstream's AI Video Production Editor, not over it, and
-# has its own data folder. On its first start it copies the previous app's settings and API keys
-# once (electron/user-data-migration.js). Projects are folders and are not affected.
+# Fork release: run it from the Actions tab with a version number. It checks and builds the commit, then creates the tag and
+# the GitHub release with the notes of docs/release-notes/ai-video-studio-<version>.md. No installers: the app is run from
+# its source, with npm start or docker compose up.
 name: Fork Release
 
 on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version without the leading v, e.g. 3.4.1'
+        description: 'Version without the leading v, e.g. 1.0.0-beta.1. It needs its notes in docs/release-notes'
         required: true
         type: string
       prerelease:
@@ -20,11 +15,6 @@ on:
         required: false
         type: boolean
         default: false
-      macos:
-        description: 'Also build the unsigned macOS DMG (slowest job)'
-        required: false
-        type: boolean
-        default: true
 
 concurrency:
   group: fork-release
@@ -37,27 +27,28 @@ jobs:
   checks:
     name: Checks
     runs-on: ubuntu-latest
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Validate version
-        id: version
         env:
           VERSION: ${{ inputs.version }}
         run: |
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-            echo "::error::'$VERSION' is not a semantic version such as 3.4.1 or 3.5.0-beta.1"
+            echo "::error::The version is not a semantic version such as 3.4.1 or 3.5.0-beta.1"
             exit 1
           fi
           if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
             echo "::error::Tag v$VERSION already exists"
             exit 1
           fi
-          echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+          if [ ! -f "docs/release-notes/ai-video-studio-$VERSION.md" ]; then
+            echo "::error::docs/release-notes/ai-video-studio-$VERSION.md is missing"
+            exit 1
+          fi
 
       - uses: actions/setup-node@v5
         with:
@@ -65,79 +56,30 @@ jobs:
           cache: npm
 
       - run: npm ci
-      # Electron downloads its program the first time it is asked for, and the tests have no network (#94).
-      - run: node node_modules/electron/install.js
-      - run: npx tsc -p tsconfig.build.json --noEmit
+      # Before the build: it refuses build folders.
+      - run: npm run check:public-release:strict
       - run: npm test -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/gh-annotations.mjs --test-reporter-destination=stdout
-
-  build:
-    name: Build ${{ matrix.name }}
-    needs: checks
-    strategy:
-      fail-fast: true
-      matrix:
-        # The macOS entry is only added when the "macos" input is ticked.
-        include: ${{ fromJSON(inputs.macos && '[{"name":"Windows","os":"windows-latest","args":"--win nsis","files":"release/*.exe"},{"name":"Linux","os":"ubuntu-latest","args":"--linux AppImage","files":"release/*.AppImage"},{"name":"macOS","os":"macos-15","args":"--mac dmg","files":"release/*.dmg"}]' || '[{"name":"Windows","os":"windows-latest","args":"--win nsis","files":"release/*.exe"},{"name":"Linux","os":"ubuntu-latest","args":"--linux AppImage","files":"release/*.AppImage"}]') }}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Stamp version
-        run: npm version "${{ inputs.version }}" --no-git-tag-version --allow-same-version
-
-      - name: Build installer
-        shell: bash
-        env:
-          # No signing certificates in the fork: build unsigned and skip notarization.
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-          SKIP_NOTARIZE: 'true'
-        run: npm run electron:build -- ${{ matrix.args }} --publish never
-
-      - uses: actions/upload-artifact@v5
-        with:
-          name: installer-${{ matrix.name }}
-          path: ${{ matrix.files }}
-          if-no-files-found: error
-          retention-days: 7
+      - run: npm run build
+      - run: npm run test:e2e
 
   publish:
     name: Publish release
-    needs: [checks, build]
+    needs: checks
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v5
         with:
-          path: release-assets
-          merge-multiple: true
+          persist-credentials: false
 
       - name: Create tag and release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.checks.outputs.tag }}
+          VERSION: ${{ inputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          mapfile -t ASSETS < <(find release-assets -type f | sort)
-          if [ "${#ASSETS[@]}" -eq 0 ]; then
-            echo "::error::No installers were built"
-            exit 1
-          fi
-          NOTES="AI Video Studio, an independent fork of AI Video Production Editor by Ludwig Maximillian Kienle (GPL-3.0-or-later). It installs as its own app, next to an upstream install; on its first start it copies the settings and API keys of an existing AI Video Production Editor install once. Projects are not affected. The installers are unsigned."
-          FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Studio $TAG" --notes "$NOTES" --generate-notes)
+          FLAGS=(--repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "AI Video Studio v$VERSION" --notes-file "docs/release-notes/ai-video-studio-$VERSION.md")
           if [ "$PRERELEASE" = "true" ]; then FLAGS+=(--prerelease); fi
-          gh release create "$TAG" "${ASSETS[@]}" "${FLAGS[@]}"
-          {
-            echo "### Released $TAG"
-            echo "The installers are unsigned. Windows shows a SmartScreen prompt (More info, then Run anyway);"
-            echo "on macOS, right-click the app and choose Open the first time."
-            echo "AI Video Studio installs as its own app and copies an existing install's settings and keys once."
-          } >> "$GITHUB_STEP_SUMMARY"
+          gh release create "v$VERSION" "${FLAGS[@]}"

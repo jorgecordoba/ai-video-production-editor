@@ -8,7 +8,7 @@ change an agent makes lands in the open project (autosaved) and shows up in the 
 
 Settings → **Claude & Codex** → *Connect* next to Claude Code, Codex or Claude Desktop.
 Each client gets the same stdio bridge (`~/.ai-video-production-editor/studio-mcp-stdio.js`,
-run by the app's own binary with `ELECTRON_RUN_AS_NODE=1`). The bridge reads the live URL
+run by the Node that runs the app). The bridge reads the live URL
 and token from `~/.ai-video-production-editor/studio-connect.json`, so no secret is written
 into the clients' configs and a new token or port needs no reconnect.
 
@@ -25,24 +25,21 @@ Ready-to-paste prompts for common jobs are in [mcp-recipes.md](mcp-recipes.md).
 
 | | |
 |---|---|
-| MCP (Streamable HTTP, JSON responses) | `http://127.0.0.1:47820/mcp` |
+| MCP (Streamable HTTP, JSON responses) | `http://127.0.0.1:4310/mcp` |
 | REST | `GET /api/tools`, `POST /api/tools/<name>` (JSON body = arguments), `GET /api/health` |
 | Auth | `Authorization: Bearer <token>` (Settings → Claude & Codex → *Other tools*; *New token* rotates it) |
 
-In the browser version (`npm run server`) both are at its own port: `http://127.0.0.1:4310/mcp`.
-
-Port 47820 is preferred; if it is taken the server falls back to a free port and the
-discovery file has the real one. Requests with a browser `Origin` or a non-local `Host`
+The port is the one of the app (`--port`); the discovery file has the real one. Requests with a browser `Origin` or a non-local `Host`
 are refused (DNS-rebinding guard).
 
 ```bash
 TOKEN=$(node -p "require(require('os').homedir()+'/.ai-video-production-editor/studio-connect.json').token")
-curl -s -X POST http://127.0.0.1:47820/api/tools/project_get_overview -H "Authorization: Bearer $TOKEN"
+curl -s -X POST http://127.0.0.1:4310/api/tools/project_get_overview -H "Authorization: Bearer $TOKEN"
 ```
 
-## In the browser version
+## Tabs and screenshots
 
-- **Connect** works the same; Node runs the bridge instead of the app's binary. The discovery file has the version that was started last.
+- **Coming from the desktop app:** press **Connect again**. The old connection starts the old app's program.
 - **One tab at a time.** Agents work in the tab opened last. Another tab shows "Agents work in another tab" in Settings → Claude & Codex, with **Use this tab**. After a change of tab, what an agent of the old one had just sent is refused ("Nothing was done"), because the other tab may have another project; from then on it works in the new one. The assistant of a tab works in that tab only, with a conversation of its own. REST scripts have no session, so they get no such warning.
 - **No tab open:** the tools answer that there is no open page.
 - **Screenshots** are the page drawn again by itself, since a browser takes no picture without asking. Pictures of other sites come out grey.
@@ -82,9 +79,9 @@ renderer; `folderPath` gets `~` expanded. Edits go through the history stacks, s
 
 | Where | What |
 |---|---|
-| `electron/studio-mcp-server.js` | Server, token, discovery file, activity feed |
-| `electron/studio-mcp-stdio.js` | stdio ⇄ HTTP bridge |
-| `electron/agent-connect.js` | Connect / disconnect per client, status |
+| `server/services/studio-mcp-server.js` | Server, token, discovery file, activity feed |
+| `server/services/studio-mcp-stdio.js` | stdio ⇄ HTTP bridge |
+| `server/services/agent-connect.js` | Connect / disconnect per client, status |
 | `src/services/projectAgentTools.ts` | Project Space tools (pure merge logic is unit-tested) |
 | `src/app/agentTools.ts` | Publishes the tool registry while the app runs |
 | `src/components/StudioConnectPanel.tsx` | Settings → Claude & Codex |

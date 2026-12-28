@@ -1,7 +1,7 @@
 /**
  * What the player of the app shows, against what the exports say (#125): the film of tests/fixtures/same-film.mjs is
  * opened in Edit and walked through frame by frame with the arrow key. `npm run test:handoff` holds FCPXML, OTIO and MP4
- * to the same numbers. Needs a display and `npm run build`.
+ * to the same numbers. Needs `npm run build`.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';

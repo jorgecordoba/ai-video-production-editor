@@ -1,4 +1,4 @@
-/** The timeline as files for DaVinci Resolve and other editors. The service that writes them in the project is electron/resolve-handoff.js. */
+/** The timeline as files for DaVinci Resolve and other editors. The service that writes them in the project is server/services/resolve-handoff.js. */
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { buildFcpxml } from './fcpxmlExport.ts';
 import { filmName, hostFolderFor, type FilmSettings } from './filmSettings.ts';

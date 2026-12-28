@@ -13,7 +13,7 @@ export const mockNotes = (names: string[]): string[] => (names.length
   ? [`${names.length === 1 ? '1 file of this cut is' : `${names.length} files of this cut are`} mock media, not real takes: ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}.`]
   : []);
 
-/** The same as MARK in electron/mock/mock-media.js: near one of the ends of the file. */
+/** The same as MARK in server/services/mock/mock-media.js: near one of the ends of the file. */
 const MARK = 'AI Video Studio mock media';
 const END_BYTES = 64 * 1024;
 export const hasMockMark = async (file: Blob): Promise<boolean> => {

@@ -94,7 +94,7 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
         const project = projectOf(ctx);
         if (!project.timelineClips.length) throw new Error('The timeline is empty.');
         if (!project.projectPath) throw new Error('Save the project first: the film goes to its exports folder.');
-        if (!lib.canExportFilm()) throw new Error('The MP4 export needs the desktop app.');
+        if (!lib.canExportFilm()) throw new Error('The MP4 export needs the local server (npm start).');
         if (lib.getFilmState().job.status === 'running') throw new Error('A film is already being exported.');
         void lib.exportFilm(project);
         return { ...shown(lib, ctx), ...leftOut(ctx) };

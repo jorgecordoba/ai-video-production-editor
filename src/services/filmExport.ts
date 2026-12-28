@@ -65,17 +65,17 @@ export const canExportFilm = () => Boolean(api()?.exportFilm);
 /** Exports the timeline as it is now. It never throws: how it ended is in the state it returns. */
 export const exportFilm = async (project: FilmProject): Promise<FilmJob> => {
   if (runningId) return { status: 'error', percent: 0, error: 'A film is already being exported.' };
-  const electron = api();
+  const files = api();
   const projectPath = project.projectPath ?? undefined;
   const end = (ended: FilmJob) => { const job = { ...ended, projectPath }; change({ job }); return job; };
-  if (!electron?.exportFilm) return end({ status: 'error', percent: 0, error: 'The MP4 export needs the desktop app.' });
+  if (!files?.exportFilm) return end({ status: 'error', percent: 0, error: 'The MP4 export needs the local server (npm start).' });
   if (!project.projectPath) return end({ status: 'error', percent: 0, error: 'Save the project first: the film goes to its exports folder.' });
   const { filename, width, height, fps, quality } = state.settings;
   const name = filmName(filename, project.projectName, project.projectPath);
   const jobId = runningId = `film-${Date.now()}`;
   const task = startTask({ label: `Export · ${name}.mp4`, kind: 'export', provider: 'ffmpeg', message: 'Starting…', progress: 0 });
   change({ job: { status: 'running', percent: 0, projectPath } });
-  const stopListening = electron.onExportProgress?.((progress) => {
+  const stopListening = files.onExportProgress?.((progress) => {
     if (progress.jobId !== jobId || runningId !== jobId) return;
     change({ job: { status: 'running', percent: progress.percent, projectPath } });
     task.update({ progress: progress.percent / 100, message: `${Math.round(progress.percent)} %` });
@@ -83,7 +83,7 @@ export const exportFilm = async (project: FilmProject): Promise<FilmJob> => {
   try {
     const { timelineClips, timelineTracks } = project;
     const mediaItems = withSavedFiles(project.mediaItems, project.projectPath);
-    const result = await electron.exportFilm({ folderPath: project.projectPath, project: { mediaItems, timelineClips, timelineTracks }, settings: { filename: name, width, height, fps, quality }, jobId });
+    const result = await files.exportFilm({ folderPath: project.projectPath, project: { mediaItems, timelineClips, timelineTracks }, settings: { filename: name, width, height, fps, quality }, jobId });
     if (result.ok) {
       task.complete(`Saved: ${result.outputPath}`);
       return end({ status: 'done', percent: 100, outputPath: result.outputPath, seconds: result.seconds });

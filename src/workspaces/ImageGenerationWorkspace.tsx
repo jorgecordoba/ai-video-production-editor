@@ -1679,7 +1679,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const handleComfyStart = async () => {
     const comfyApi = backend().comfyui;
     if (!comfyApi) {
-      setComfyLaunchStatus('Auto-start is available in the desktop app only.');
+      setComfyLaunchStatus('Auto-start needs the local server (npm start).');
       return;
     }
     const command = comfyLaunchCommand.trim();
@@ -1713,7 +1713,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const handleComfyStop = async () => {
     const comfyApi = backend().comfyui;
     if (!comfyApi) {
-      setComfyLaunchStatus('Auto-start is available in the desktop app only.');
+      setComfyLaunchStatus('Auto-start needs the local server (npm start).');
       return;
     }
     try {
@@ -1766,7 +1766,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const handleComfyLoadLogs = async () => {
     const comfyApi = backend().comfyui;
     if (!comfyApi?.getLogs) {
-      setComfyLogStatus('Log view is available in the desktop app only.');
+      setComfyLogStatus('The log needs the local server (npm start).');
       return;
     }
     setComfyIsLoadingLogs(true);
@@ -1785,7 +1785,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
   const handleComfyClearLogs = async () => {
     const comfyApi = backend().comfyui;
     if (!comfyApi?.clearLogs) {
-      setComfyLogStatus('Log view is available in the desktop app only.');
+      setComfyLogStatus('The log needs the local server (npm start).');
       return;
     }
     try {

@@ -1,6 +1,6 @@
 /**
  * The program monitor: draws the timeline at one moment on a canvas and keeps its videos and sounds in step. It shows what
- * `basicClip` says of each clip, as the MP4 does (electron/film-export.js).
+ * `basicClip` says of each clip, as the MP4 does (server/services/film-export.js).
  */
 import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { activeTracks, basicClip, sourceTimeAt, stillTimeOf, volumeOfTrack, type BasicClip } from './basicClip.ts';

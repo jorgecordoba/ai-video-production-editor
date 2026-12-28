@@ -3,7 +3,7 @@ import { startTask, type TaskHandle } from '../services/taskCenter';
 import { isLocalAgentsAvailable, onLocalAgentEvent, cancelLocalAgent, type LocalAgentId } from '../services/localAgentsService';
 
 /**
- * Local-agent turns run in the Electron main process and
+ * Local-agent turns run in the local server and
  * report through IPC events; this hook mirrors them into the task center so the
  * Activity drawer shows everything that is running, not only API calls.
  */

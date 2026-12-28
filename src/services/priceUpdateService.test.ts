@@ -21,7 +21,7 @@ test('on start: status, new prices saved, unread ones kept with their date, once
   const old = { values: [0.07, 0.07, 0.07], date: today };
   setLivePrices(new Map([['fal:flux-3', { values: [0.05, 0.11, 0.6], date: '2026-12-30' }], ['fal:nano-banana-2', old]]));
   let calls = 0;
-  globals.window = { electron: { prices: { fetchPages: async () => { calls += 1; return { pages: { 'fal:fal-ai/nano-banana-2': nano }, failed: ['google'] }; } } } };
+  globals.window = { studioBackend: { prices: { fetchPages: async () => { calls += 1; return { pages: { 'fal:fal-ai/nano-banana-2': nano }, failed: ['google'] }; } } } };
   const seen: PriceUpdateStatus[] = [];
   await updatePricesOnStart((status) => seen.push(status));
   await updatePricesOnStart((status) => seen.push(status));

@@ -8,30 +8,17 @@ Prefer to watch? The [4-minute video setup](https://youtu.be/p99IG1m5ybU) covers
 
 ## 1. Getting the App
 
-### Option A: Prebuilt Desktop Installers (Recommended for Creators)
-If you simply want to run the studio without configuring a Node.js development environment:
-- Download the latest signed package from [GitHub Releases](https://github.com/LudwigKienle/ai-video-production-editor/releases/latest).
-- **macOS:** Download the `.dmg` (Universal binary).
-- **Windows:** Download the `.exe` installer.
-- **Linux:** Download the `.AppImage`.
-- Launch the application, choose or create a local project directory, and enter your provider API keys under Settings.
-
-### Option B: Running from Source (For Developers)
-Clone the repository and install dependencies:
+You need Node.js 22, or Docker ([DOCKER.md](DOCKER.md)).
 
 ```bash
-git clone https://github.com/LudwigKienle/ai-video-production-editor.git
+git clone https://github.com/jorgecordoba/ai-video-production-editor.git
 cd ai-video-production-editor
 npm install
+npm start
 ```
 
-#### Browser Dev vs. Electron Desktop Dev
-The application supports two distinct local development workflows:
-
-| Mode | Command | Best For | Details |
-| --- | --- | --- | --- |
-| **Browser Dev** | `npm run dev` | UI & Frontend Iteration | Starts a Vite dev server at `http://localhost:5173/`. Delivers fast Hot Module Replacement (HMR) for developing React components, CSS, and web layouts. |
-| **Electron Dev** | `npm run electron:dev` | Full Desktop Experience | Compiles the Electron main and preload processes and runs the native desktop container. Enables native filesystem access, local file exports, and native application menus. |
+It opens in your browser and only this computer can reach it. Choose or create a project folder, and add your provider keys in Settings.
+For work on the look of the page alone, `npm run dev` serves it at `http://localhost:5173/` without projects.
 
 ---
 
@@ -151,12 +138,3 @@ npm run build:web
 npm test
 npm run check:public-release
 ```
-
-For Electron package builds:
-
-```bash
-npm run electron:build
-```
-
-Official public installers should be attached to GitHub Releases, not committed
-to the repository.

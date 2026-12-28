@@ -1,5 +1,5 @@
 /**
- * Reads the providers' prices again when the desktop app starts (#73): in the background, without
+ * Reads the providers' prices again when the app starts (#73): in the background, without
  * asking, with a status message. What cannot be read keeps its last price and its date.
  */
 import { parseSavedPrices, readPrices, type PricePages } from '../utils/livePrices.ts';

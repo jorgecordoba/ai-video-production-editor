@@ -15,7 +15,7 @@ test('pending Runway tasks survive save and reload', async () => {
     saveProject: async ({ project }: { project: unknown }) => { saved = JSON.parse(JSON.stringify(project)); return { ok: true }; },
     loadProject: async () => ({ project: JSON.parse(JSON.stringify(saved)) }),
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
-  (globalThis as { window?: unknown }).window = { electron: { project: api } };
+  (globalThis as { window?: unknown }).window = { studioBackend: { project: api } };
   const task: RunwayPendingTask = { taskId: 'task-9', kind: 'video', label: 'Runway Seedance 2.5 image-to-video (720p, 5 s)', startedAt: '2026-12-09T10:00:00.000Z', duration: 5, model: 'seedance2_5', draft: false };
   const shot: ShotPrompt = { shot: 2, prompt: 'p', description: 'p', characters: [], environment: null, runwayPendingTasks: [task] };
   await saveProjectToFolder('/p', {

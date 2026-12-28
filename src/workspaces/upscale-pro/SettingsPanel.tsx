@@ -21,7 +21,7 @@ type Props = {
   canExport: boolean;
   blockedReason: string | null;
   mock: boolean;
-  electron: boolean;
+  canChooseFolder: boolean;
   rubyFormats: ReadonlyArray<{ id: string; label: string; hint?: string }>;
   runwayKey: boolean;
   onExport: () => void;
@@ -82,7 +82,7 @@ const Seg = <T extends string | number>({ value, options, onChange, id }: { valu
 );
 
 const SettingsPanel: React.FC<Props> = ({
-  settings, update, kind, sourceLabel, plan, sizeLabel, costLabel, costTitle, rangeLabel, canExport, blockedReason, mock, electron,
+  settings, update, kind, sourceLabel, plan, sizeLabel, costLabel, costTitle, rangeLabel, canExport, blockedReason, mock, canChooseFolder,
   rubyFormats, runwayKey, onExport, onChooseFolder,
 }) => {
   const isVideo = kind === 'video';
@@ -264,7 +264,7 @@ const SettingsPanel: React.FC<Props> = ({
             {settings.export.outputFolder && (
               <button type="button" className="ups-icon-btn" title="Remove folder" onClick={() => update((d) => { d.export.outputFolder = null; })} data-automation-id="upscale-output-folder-clear"><X /></button>
             )}
-            <button type="button" className="ups-icon-btn" title={electron ? 'Choose folder' : 'Desktop app only'} disabled={!electron} onClick={onChooseFolder} data-automation-id="upscale-output-folder-choose"><FolderOpen /></button>
+            <button type="button" className="ups-icon-btn" title={canChooseFolder ? 'Choose folder' : 'Needs the local server (npm start)'} disabled={!canChooseFolder} onClick={onChooseFolder} data-automation-id="upscale-output-folder-choose"><FolderOpen /></button>
           </div>
         </Group>
       </div>

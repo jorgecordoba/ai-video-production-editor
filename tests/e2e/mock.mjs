@@ -1,6 +1,6 @@
 /**
  * Review, run, take and recovery without keys, money or network (#124): the app is started with PROVIDER_MODE=mock and
- * answers the providers itself. Needs a display and `npm run build`.
+ * answers the providers itself. Needs `npm run build`.
  */
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { makeProject } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
-const { isMockFile } = createRequire(import.meta.url)('../../electron/mock/mock-media.js');
+const { isMockFile } = createRequire(import.meta.url)('../../server/services/mock/mock-media.js');
 const work = tempFolder('mock');
 const readProject = (folder) => JSON.parse(readFileSync(join(folder, 'project.json'), 'utf8'));
 const mockFiles = async (folder) => {
@@ -29,7 +29,7 @@ const save = async (page, folder) => {
   await until(page, 'the save', async () => { if (presses++ % 10 === 0) await page.keyboard.press('Control+s'); return readProject(folder).savedAt !== before; });
 };
 /** What the pages say when a provider refuses is written to the console too. */
-const start = (options = {}) => startApp({ ...options, answersItself: true, env: { PROVIDER_MODE: 'mock', ...options.env }, localStorage: { autosave_settings_v1: JSON.stringify({ enabled: false, minIntervalMs: 60000, debounceMs: 5000, recoverOnCrash: false }), ...options.localStorage } });
+const start = (options = {}) => startApp({ ...options, env: { PROVIDER_MODE: 'mock', ...options.env }, localStorage: { autosave_settings_v1: JSON.stringify({ enabled: false, minIntervalMs: 60000, debounceMs: 5000, recoverOnCrash: false }), ...options.localStorage } });
 const chooseVideoModel = (folder, modelId) => ({ video_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId } }) });
 
 const video = (page) => {
@@ -166,14 +166,6 @@ const checks = {
     assert.deepEqual(await mockFiles(folder), []);
   },
 
-  'a request that is really sent fails the run': async () => {
-    const session = await start();
-    await session.app.evaluate(({ session: { defaultSession } }) => defaultSession.fetch('https://sent.example.com/', { bypassCustomProtocolHandlers: true }).catch(() => undefined));
-    const answered = await session.page.evaluate(async () => (await fetch('https://not-sent.example.com/')).status);
-    await assert.rejects(session.close(), ({ message }) => { assert.deepEqual(message.split('\n').slice(1), ['page GET https://sent.example.com/ (really sent)']); return true; });
-    assert.equal(answered, 501);
-  },
-
   'a task that was running when the app closed is collected afterwards': async () => {
     const folder = makeProject('legacy', join(work, 'restart'));
     const options = { localStorage: chooseVideoModel(folder, 'runway-seedance25') };
@@ -211,10 +203,9 @@ const checks = {
     const questions = [];
     page.on('dialog', (dialog) => { questions.push(dialog.message()); void dialog.accept(); });
     const change = async (to) => {
-      await session.chooseInDialogs(join(to, 'project.json'));
       await page.getByRole('button', { name: /Project menu/ }).first().click();
       await page.getByTestId('project-menu.open').click();
-      await session.pickInPage?.(join(to, 'project.json'));
+      await session.pickInPage(join(to, 'project.json'));
       await until(page, 'the other project is open', () => page.evaluate((path) => JSON.parse(localStorage.getItem('recent_projects_v1') ?? '[]')[0]?.path === path, to));
     };
     const ask = async () => {
@@ -251,7 +242,7 @@ const checks = {
     const folder = realpathSync(makeProject('legacy', join(work, 'killed')));
     const home = join(work, 'killed-home');
     const options = { home, localStorage: { ...chooseVideoModel(folder, 'wan-v27-t2v-fal'), image_workspace_ui_prefs_v1: JSON.stringify({ [folder.toLowerCase()]: { modelId: 'seedream-v5-lite-fal' } }) } };
-    const records = join(home, process.env.E2E_BROWSER ? 'server-data' : 'user-data', 'paid-jobs');
+    const records = join(home, 'server-data', 'paid-jobs');
     const running = () => { try { return readdirSync(records).filter((name) => name.endsWith('.json')).filter((name) => /"state":"running"/.test(readFileSync(join(records, name), 'utf8'))).length; } catch { return 0; } };
     const first = await start(options);
     const { page } = first;
@@ -263,14 +254,13 @@ const checks = {
     await goToWorkspace(page, 'video_gen');
     await video(page).generate('A train leaves [[mock:slow=15]]');
     await until(page, 'the video is written down', () => running() === 2);
-    const gone = new Promise((done) => { first.program.once('exit', done); });
-    first.program.kill('SIGKILL');
+    const gone = new Promise((done) => { first.server.once('exit', done); });
+    first.server.kill('SIGKILL');
     await gone;
-    await first.context?.browser().close();
+    await first.context.browser().close();
     // As if it had died before the project's own list was written, and while it was sending one more.
     rmSync(join(folder, 'pending-tasks.json'), { force: true });
-    rmSync(join(home, 'user-data/Local Storage'), { recursive: true, force: true }); // whether the page's own settings were on the disk is by chance
-    writeFileSync(join(records, 'lost-job-1.json'), JSON.stringify({ jobId: 'lost-job-1', state: 'sending', run: 'before', pid: first.program.pid, createdAt: Date.now(), provider: 'fal', label: 'fal · Lost one', kind: 'video', folderPath: folder }));
+    writeFileSync(join(records, 'lost-job-1.json'), JSON.stringify({ jobId: 'lost-job-1', state: 'sending', run: 'before', pid: first.server.pid, createdAt: Date.now(), provider: 'fal', label: 'fal · Lost one', kind: 'video', folderPath: folder }));
 
     const second = await start(options);
     try {
@@ -301,9 +291,7 @@ const checks = {
 mkdirSync(join(ROOT, 'test-results'), { recursive: true });
 let failed = 0;
 try {
-  // In the browser version the page may not even ask: its policy forbids it (server/studioServer.test.ts).
-  const desktopOnly = ['a request that is really sent fails the run'];
-  await Promise.all(Object.entries(checks).filter(([name]) => !process.env.E2E_BROWSER || !desktopOnly.includes(name)).map(async ([name, check]) => {
+  await Promise.all(Object.entries(checks).map(async ([name, check]) => {
     try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
   }));
 } finally {

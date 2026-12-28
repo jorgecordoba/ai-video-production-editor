@@ -1,5 +1,5 @@
 /**
- * The tests every backend passes (#110), the same ones over Electron's bridge and over HTTP. What goes in and what comes
+ * The tests every backend passes (#110), whatever it is made of. What goes in and what comes
  * out is checked against docs/openapi/studio-backend.yaml too, so the contract, the client and the backends stay together.
  */
 import assert from 'node:assert/strict';

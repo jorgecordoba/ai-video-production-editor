@@ -97,10 +97,13 @@ const StudioConnectPanel: React.FC = () => {
               <div className="settings-provider__name">
                 <span className={`settings-provider__dot ${client.connected ? 'settings-provider__dot--on' : ''}`} aria-hidden="true" />
                 <strong>{client.label}</strong>
-                {client.connected && <span className="pk-chip pk-chip--ok">connected</span>}
+                {client.connected && (client.isOld ? <span className="pk-chip pk-chip--warn">connected to another program</span> : <span className="pk-chip pk-chip--ok">connected</span>)}
                 {!client.installed && !client.connected && <span className="pk-chip pk-chip--warn">not installed</span>}
               </div>
               <span className="pk-actions">
+                {client.isOld && client.installed && (
+                  <button type="button" className="edit-text-btn edit-text-btn--outline" disabled={busy !== null} onClick={() => { void toggle(client.id, false); }}>Connect again</button>
+                )}
                 <button
                   type="button"
                   className={client.connected ? 'edit-text-btn' : 'edit-text-btn edit-text-btn--outline'}
@@ -111,7 +114,7 @@ const StudioConnectPanel: React.FC = () => {
                 </button>
               </span>
             </div>
-            <p className="pk-hint">{CLIENT_BLURBS[client.id]}</p>
+            <p className="pk-hint">{client.isOld ? 'Its connection starts another program, such as the old desktop app. Connect it again to use this one.' : CLIENT_BLURBS[client.id]}</p>
           </div>
         ))}
       </div>

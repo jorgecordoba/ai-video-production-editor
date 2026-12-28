@@ -1,10 +1,10 @@
 /**
  * What the page asks of the program behind it (#110): the files of the projects, FFmpeg, the local AI and the agents.
- * The page never calls Electron itself, so another backend can take its place. `docs/openapi/studio-backend.yaml` is
+ * Everything that is outside the page goes through here. `docs/openapi/studio-backend.yaml` is
  * the same contract over HTTP: one operation per method, named `<group>.<method>`.
  *
  * A call that fails rejects with an Error whose message can be shown as it is. A group that is missing is not offered
- * here: in a plain browser there is none.
+ * here: a page that the local server did not give has none.
  */
 import type { RunwayTaskJournal } from '../utils/runwayTaskJournal';
 import type { MediaItem, RunwayPendingTask, TimelineClip, TimelineTrack } from '../types';
@@ -17,8 +17,6 @@ import type { KeyOwner, KeyState } from './providerKeys.ts';
 import type { HostFolder } from '../utils/hostFolder.ts';
 import type { ProviderMode, ProviderModeState } from '../utils/providerMode.ts';
 import type { MediaFacts } from '../utils/sequence.ts';
-import { electronBackend } from './electronAdapter.ts';
-import { httpBackend } from './httpAdapter.ts';
 
 type Unsubscribe = () => void;
 type Answer = { ok: boolean; error?: string };
@@ -185,16 +183,15 @@ export type BrowsedFolders = { path: string | null; parent: string | null; folde
 
 export type ProvidersBackend = { status: () => Promise<KeyState>; setKey: (payload: { provider: KeyOwner; key: string }) => Promise<KeyState>; deleteKey: (payload: { provider: KeyOwner }) => Promise<KeyState>; onKeys: (callback: (keys: KeyState) => void) => Unsubscribe };
 
-/** What the desktop app kept on this computer (#122). `folder` is null when there is nothing; `looked` says where. */
-export type DesktopSettings = { folder: string | null; preferences: string[]; keys: KeyOwner[]; looked?: string[] };
+/** What the desktop app kept on this computer (#122). `folder` is null when there is nothing; `looked` says where. `paidRequests` did not end there, and `stillSending` more may be on their way; `problem`: why its settings could not be read; `isMock`: it was in the mock mode and this server is not (#123). */
+export type DesktopSettings = { folder: string | null; preferences: string[]; keys: KeyOwner[]; looked?: string[]; paidRequests?: number; stillSending?: number; isMock?: boolean; problem?: string };
 export type DesktopBackend = {
   look: () => Promise<DesktopSettings>;
-  /** The preferences come to the page; the keys stay in the server. */
-  take: (payload: { preferences: boolean; keys: KeyOwner[] }) => Promise<{ preferences: Record<string, string>; refused: Array<{ provider: KeyOwner; reason: string }> }>;
+  /** The preferences come to the page; the keys stay in the server. The paid requests always come. `mock`: from its next start. */
+  take: (payload: { preferences: boolean; keys: KeyOwner[]; mock?: boolean }) => Promise<{ preferences: Record<string, string>; refused: Array<{ provider: KeyOwner; reason: string }> }>;
 };
 
 export interface StudioBackendClient {
-  kind: 'electron' | 'http';
   /** Where the files of the projects are served from, as in "http://127.0.0.1:4310/api/v1/projects". Without it they are played from the disk. Such a backend turns the addresses it is given back with `fileAddress` (#111). */
   mediaRoot?: string;
   /** The server is in a container: where its projects are on the computer around it. */
@@ -212,20 +209,21 @@ export interface StudioBackendClient {
   localModels?: LocalModelsBackend;
   studioTools?: StudioToolsBackend;
   studioConnect?: StudioConnectBackend;
-  /** The keys of the providers, which stay in the local server (#119). The desktop app has them in its localStorage. */
+  /** The keys of the providers, which stay in the local server (#119). */
   providers?: ProvidersBackend;
-  /** Settings of the desktop app, for the browser version. */
+  /** Settings of the old desktop app. */
   desktop?: DesktopBackend;
-  /** The local server asks in the page; the desktop app has the windows of the system. */
+  /** The local server asks in the page. */
   consent?: { onQuestion: (callback: (question: BackendQuestion) => void) => Unsubscribe; answer: (payload: { questionId: string; accepted: boolean; remember?: boolean; path?: string }) => Promise<void> };
   folders?: { browse: (payload: { path?: string; extensions?: string[] }) => Promise<BrowsedFolders>; create: (payload: { path: string; name: string }) => Promise<BrowsedFolder> };
   /** The local server was started again, so this page can do nothing with it. */
   session?: { onEnd: (callback: () => void) => Unsubscribe };
-  /** Only the desktop app has a window of its own; it is not part of the HTTP contract. */
-  window?: { refocus: () => void };
 }
 
+declare global {
+  interface Window { studioBackend?: Partial<StudioBackendClient> }
+}
 const NONE: Partial<StudioBackendClient> = {};
 
-/** The backend of this page. Looked up on every call: it is never kept in a constant of a module. */
-export const backend = (): Partial<StudioBackendClient> => electronBackend() ?? httpBackend() ?? NONE;
+/** The backend of this page, which startHttpBackend puts there; empty in a page that the local server did not give. Looked up on every call: it is never kept in a constant of a module. */
+export const backend = (): Partial<StudioBackendClient> => (typeof window !== 'undefined' && window.studioBackend) || NONE;

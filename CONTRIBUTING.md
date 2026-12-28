@@ -4,21 +4,17 @@ Thanks for helping improve AI Video Production Editor.
 
 This project is most useful when contributors keep the local creator workflow in
 mind: fast setup, transparent provider integrations, and no hidden hard
-dependency on hosted services for the desktop core.
+dependency on hosted services.
 
 ## Setup
 
 ```bash
 npm install
 cp .env.example .env.local
-npm run dev
+npm start
 ```
 
-For Electron development:
-
-```bash
-npm run electron:dev
-```
+`npm start` builds what changed and opens the app. `npm run dev` serves the page alone, for work on its look.
 
 ## Before opening a pull request
 
@@ -28,7 +24,7 @@ Run the checks that match your change:
 npm run build:web
 ```
 
-If you change Electron runtime code, also run:
+If you change the server (`server/`), also run:
 
 ```bash
 npm run build

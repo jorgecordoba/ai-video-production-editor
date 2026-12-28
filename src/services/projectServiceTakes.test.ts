@@ -41,7 +41,7 @@ beforeEach(() => {
       saved[folderPath] = JSON.parse(JSON.stringify(project));
       return { ok: true };
     },
-    loadProject: async ({ folderPath }: { folderPath: string }) => (folderPath === '/refused' ? Promise.reject(new Error("Error invoking remote method 'project:load': Error: Not opened: other computers (nas).")) : { project: JSON.parse(JSON.stringify(saved[folderPath])) }),
+    loadProject: async ({ folderPath }: { folderPath: string }) => (folderPath === '/refused' ? Promise.reject(new Error("Not opened: other computers (nas).")) : { project: JSON.parse(JSON.stringify(saved[folderPath])) }),
     statProjectPath: async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => ({ exists: disk.has(`${folderPath}/${relativePath}`) }),
     readProjectFile: async ({ folderPath, relativePath }: any) => disk.get(`${folderPath}/${relativePath}`.replace(/\/{2,}/g, '/')) ?? null,
     readFile: async ({ filePath }: { filePath: string }) => {
@@ -50,7 +50,7 @@ beforeEach(() => {
       return data;
     },
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
-  (globalThis as any).window = { electron: { project: api } };
+  (globalThis as any).window = { studioBackend: { project: api } };
   globalThis.fetch = (async (input: string | URL) => {
     const url = String(input);
     fetched.push(url);
@@ -527,7 +527,7 @@ test('a new frame never takes the file of a kept frame moved to another field (r
 test('loading merges Runway tasks from runway-tasks.json that project.json does not have (review 4, #10)', async () => {
   await saveProjectToFolder('/r10', snapshot([shot({ shot: 4 })]));
   const journal = { version: 1, shots: [{ shot: 4, tasks: [{ taskId: 't-1', kind: 'video', label: 'Seedance', startedAt: '2026-12-12T10:00:00Z', duration: 5 }] }], video: [] };
-  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+  (globalThis as any).window.studioBackend.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
     folderPath === '/r10' && relativePath === 'runway-tasks.json' ? new TextEncoder().encode(JSON.stringify(journal)) : null);
   const project = await loadProjectFromFolder('/r10');
   assert.deepEqual(project.projectHub!.shotPrompts[0].runwayPendingTasks?.map((task) => task.taskId), ['t-1']);
@@ -542,7 +542,7 @@ test('loading reads pending-tasks.json and the older runway-tasks.json, keeping 
     { taskId: 'fal-1', provider: 'fal', statusUrl: 'https://queue.fal.run/m/requests/fal-1/status', kind: 'video', label: 'Kling', startedAt: '2026-12-12T11:00:00Z' },
   ] }], video: [] };
   const files: Record<string, unknown> = { 'runway-tasks.json': legacy, 'pending-tasks.json': current };
-  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+  (globalThis as any).window.studioBackend.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
     folderPath === '/r15' && files[relativePath] ? new TextEncoder().encode(JSON.stringify(files[relativePath])) : null);
   const project = await loadProjectFromFolder('/r15');
   const tasks = project.projectHub!.shotPrompts[0].runwayPendingTasks || [];
@@ -554,7 +554,7 @@ test('loading reads pending-tasks.json and the older runway-tasks.json, keeping 
   // The old file goes after the first write of the new one, so a task removed later cannot come back from it.
   const deleted: string[] = [];
   const written: string[] = [];
-  const api = (globalThis as any).window.electron.project;
+  const api = (globalThis as any).window.studioBackend.project;
   api.adoptProject = async () => undefined;
   api.writeTasks = async ({ known, taken }: { known: string[]; taken: string[] }) => { written.push(`${known.join()} | ${taken.join()}`); };
   api.deleteProjectFile = async ({ relativePath }: { relativePath: string }) => { deleted.push(relativePath); delete files[relativePath]; return { ok: true }; };
@@ -588,7 +588,7 @@ test('a take file deleted outside the app is written again at the next save, not
 test('loading puts back a take delivered after the last save from pending-tasks.json (review 6, M1)', async () => {
   await saveProjectToFolder('/m1', snapshot([shot({ shot: 5 })]));
   const journal = { version: 1, shots: [], video: [], delivered: [{ shot: 5, urls: ['file:///m1/media/runway-t9.mp4'], task: { taskId: 't-9', kind: 'video', label: 'Gen-4', startedAt: '2026-12-13T10:00:00Z', duration: 5 } }] };
-  (globalThis as any).window.electron.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
+  (globalThis as any).window.studioBackend.project.readProjectFile = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => (
     folderPath === '/m1' && relativePath === 'pending-tasks.json' ? new TextEncoder().encode(JSON.stringify(journal)) : null);
   const project = await loadProjectFromFolder('/m1');
   assert.ok(project.projectHub!.shotPrompts[0].videoVersions?.includes('file:///m1/media/runway-t9.mp4'));
@@ -599,7 +599,7 @@ test('loading puts back a take delivered after the last save from pending-tasks.
 
 test('a project.json write that fails after the take files were written does not write them again under new numbers (review 6, L1)', async () => {
   remote.set('https://cdn.example/take.mp4', bytes(7));
-  const api = (globalThis as any).window.electron.project;
+  const api = (globalThis as any).window.studioBackend.project;
   const realSave = api.saveProject;
   api.statProjectPath = async ({ folderPath, relativePath }: { folderPath: string; relativePath: string }) => {
     const data = disk.get(`${folderPath}/${relativePath}`);
@@ -623,7 +623,7 @@ test('a project.json write that fails after the take files were written does not
 });
 
 test('save/load details (review 6, L2, L3, L5, L6)', async () => {
-  const api = (globalThis as any).window.electron.project;
+  const api = (globalThis as any).window.studioBackend.project;
   // L6: an upstream project keeps the shown take as a file and every take by its original URL.
   saved['/up'] = { projectHub: { shotPrompts: [{ shot: 1, prompt: 'p', description: 'p', characters: [], environment: null,
     videoPath: 'media/videos/storyboards/shot_1_video.mp4', videoVersions: ['https://old.example.com/take1.mp4', 'https://old.example.com/take2.mp4'], selectedVideoIndex: 1 }] } };
@@ -687,7 +687,7 @@ test('createProjectInFolder makes a subfolder with an empty project and refuses 
   const { createProjectInFolder } = await import('./projectService.ts');
   const writes: Array<{ folderPath: string; relativePath: string; data: string }> = [];
   const inits: string[] = [];
-  const api = (globalThis as any).window.electron.project;
+  const api = (globalThis as any).window.studioBackend.project;
   api.initFolder = async ({ folderPath }: { folderPath: string }) => { inits.push(folderPath); return { ok: true }; };
   api.writeProjectFile = async (args: { folderPath: string; relativePath: string; data: string }) => { writes.push(args); return { ok: true }; };
   api.probeFolder = async ({ folderPath }: { folderPath: string }) => ({ exists: folderPath.endsWith('Taken') });
@@ -747,7 +747,7 @@ test('a reference list the user emptied stays empty after saving and reopening (
   assert.equal(automatic.filmingReferences, undefined, 'a shot never edited keeps the automatic list');
 });
 
-test('a refused project says why, without Electron\'s prefix (#20)', async () => {
+test('a refused project says why (#20)', async () => {
   await assert.rejects(loadProjectFromFolder('/refused'), { message: 'Not opened: other computers (nas).' });
 });
 
@@ -769,7 +769,7 @@ test('opening a project brings the tasks a provider took right before the app cl
     { jobId: 'a', state: 'running', task: task('known') }, { jobId: 'b', state: 'running', task: task('new') },
     { jobId: 'c', state: 'running', task: { taskId: 'voice', kind: 'audio' } }, { jobId: 'd', state: 'unknown', label: 'fal · Kling' },
   ];
-  (globalThis as any).window.electron.paidJobs = { open: async () => jobs };
+  (globalThis as any).window.studioBackend.paidJobs = { open: async () => jobs };
   const opened = await loadProjectFromFolder('/paid');
   assert.deepEqual(opened.videoRunwayPendingTasks?.map((entry) => entry.taskId), ['known', 'new']);
   assert.equal(opened.journalTaskCount, 1);

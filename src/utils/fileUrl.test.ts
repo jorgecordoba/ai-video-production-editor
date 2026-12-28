@@ -10,7 +10,7 @@ import { asFileUrl, fileAddress, filePathToUrl, isServedAddress, mapAddresses, m
 
 const node = (path: string) => pathToFileURL(path, { windows: true }).href;
 
-test('filePathToUrl builds the same URL as Electron main (pathToFileURL)', () => {
+test('filePathToUrl builds the same URL as Node (pathToFileURL)', () => {
   for (const path of [
     'C:\\Projects\\Ep #1\\media\\shot_01.mp4',
     'C:/Projects/What?/a b/[x]^|{}`%;=,@$&+!\'()~*/é ñ.mp4',

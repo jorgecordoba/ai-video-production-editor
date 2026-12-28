@@ -9,7 +9,7 @@ export type ProviderModeState = { mode: ProviderMode; ceiling: ProviderMode; cho
 /** `live`: the open routes of the mixed mode, "provider:model", as in LIVE_ROUTE_ALLOWLIST. */
 type Bridge = { mode: ProviderMode; live: string[] };
 
-/** Both as in electron/mock/provider-mode.js. */
+/** Both as in server/services/mock/provider-mode.js. */
 export const MOCK_KEY = 'mock-key';
 export const MOCK_HOST = 'mock.invalid';
 /** The providers that main answers itself, by the name of their key. */
@@ -30,7 +30,7 @@ export const isPaidFor = (provider: string, model: string, { mode, live }: Bridg
   return models.length > 0 && ((name !== 'gemini' && !model.includes('/')) || models.some((pattern) => (pattern.endsWith('*') ? model.startsWith(pattern.slice(0, -1)) : model === pattern)));
 };
 
-/** A job the app answered itself, as named in electron/mock/mock-media.js. */
+/** A job the app answered itself, as named in server/services/mock/mock-media.js. */
 export const isMockJob = (jobId: string): boolean => /^mock-[via]-\d/.test(jobId);
 
 /** A missing key reads as a made-up one. It is never stored, so it cannot replace a real one or stay behind. */

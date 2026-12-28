@@ -5,8 +5,8 @@
  */
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHash } from 'node:crypto';
-import { wasRefused } from '../electron/paid-jobs.js';
-import { MOCK_HOST } from '../electron/mock/provider-mode.js';
+import { wasRefused } from './services/paid-jobs.js';
+import { MOCK_HOST } from './services/mock/provider-mode.js';
 import { KEPT_KEY, type KeyOwner } from '../src/backend/providerKeys.ts';
 import { isPublicHttpsUrl } from '../src/utils/publicUrl.ts';
 import { Refused } from './guards.ts';

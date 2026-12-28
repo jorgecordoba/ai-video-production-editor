@@ -15,7 +15,7 @@ without a long production setup.
 
 ## Suggested Workflow
 
-1. Open the desktop app with `npm run electron:dev`.
+1. Open the app with `npm start`.
 2. Create a new project named `Rainline`.
 3. Paste `script.md` into the Script or Project Hub script field.
 4. Run a Director pass.

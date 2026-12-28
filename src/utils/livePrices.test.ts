@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { parseSavedPrices, PRICE_RULES, readPrices } from './livePrices.ts';
 import { BUILT_IN_PRICES, BUILT_IN_PRICES_DATE, BUILT_IN_RATE_PRICES } from './providerPrices.ts';
 
-const { PRICE_PAGES } = createRequire(import.meta.url)('../../electron/price-pages.js') as { PRICE_PAGES: Record<string, string> };
+const { PRICE_PAGES } = createRequire(import.meta.url)('../../server/services/price-pages.js') as { PRICE_PAGES: Record<string, string> };
 const DAY = '2027-02-03';
 const read = (pages: Record<string, string>) => readPrices(pages, DAY);
 const values = (pages: Record<string, string>, key: string) => read(pages).prices.get(key)?.values;

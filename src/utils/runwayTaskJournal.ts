@@ -42,7 +42,7 @@ export const buildRunwayTaskJournal = (
   ...(unsaved?.media.length ? { media: unsaved.media } : {}),
 });
 
-/** A name for each entry, the same as in electron/task-journal.js. */
+/** A name for each entry, the same as in server/services/task-journal.js. */
 export const taskJournalKeys = (journal: RunwayTaskJournal | null | undefined): string[] => (journal ? [
   ...[...journal.shots.flatMap((entry) => entry.tasks), ...journal.video].map((task) => `task ${task.taskId}`),
   ...(journal.delivered ?? []).map(({ shot, urls }) => `take ${shot} ${urls.join(' ')}`),

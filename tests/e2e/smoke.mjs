@@ -1,16 +1,15 @@
 /**
  * The way every project goes: open, edit, generate with a made-up provider, save, close and open again.
  *
- *   npm run build && xvfb-run -a -s "-screen 0 1920x1080x24" npm run test:e2e
+ *   npm run build && node tests/e2e/smoke.mjs
  *
  * No key is real and nothing leaves the computer: the last check proves that an attempt fails the run.
  */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { extname, join } from 'node:path';
-import { makeProject, png } from '../fixtures/make-projects.mjs';
+import { join } from 'node:path';
+import { makeProject } from '../fixtures/make-projects.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startApp, tempFolder } from './lib.mjs';
 
 const LOGLINE = 'In a world where...';
@@ -64,7 +63,7 @@ const checks = {
     const home = join(work, 'home');
     const requests = [];
 
-    const first = await startApp({ home, localStorage: AUTOSAVE_OFF, env: { PROVIDER_MODE: 'mock' }, answersItself: true });
+    const first = await startApp({ home, localStorage: AUTOSAVE_OFF, env: { PROVIDER_MODE: 'mock' } });
     try {
       await openProject(first, folder);
       await goToPhase(first.page, 'script');
@@ -205,66 +204,14 @@ const checks = {
   },
 
   'an address outside is refused and fails the run': async () => {
-    const server = createServer((_, response) => response.end('ok'));
-    await new Promise((done) => { server.listen(0, '127.0.0.1', done); });
-    const { port } = server.address();
-    const session = await startApp({ ports: [port], fakes: ['unanswered.example.com'] }).catch((error) => { server.close(); throw error; });
-    let answered;
+    const session = await startApp();
     try {
-      const { page, app } = session;
-      answered = await page.evaluate(async (own) => {
-        const call = (url, init) => fetch(url, { mode: 'no-cors', ...init }).then(() => true, () => false);
-        const cancelled = new AbortController();
-        const late = call('https://cancelled.example.com/', { signal: cancelled.signal });
-        cancelled.abort();
-        const socket = new Promise((done) => { const ws = new WebSocket('wss://socket.example.com/'); ws.onopen = () => done(true); ws.onerror = () => done(false); });
-        return Promise.all([call(`http://127.0.0.1:${own}/`), call('https://example.com/'), call('https://203.0.113.7/'), call('http://127.0.0.1:11434/'), call('http://192.168.200.200/'), late, socket, call('https://unanswered.example.com/')]);
-      }, port);
-      await app.evaluate(async ({ net }) => {
-        const quiet = async (call) => { try { await call(); } catch { /* the log tells */ } };
-        await quiet(() => fetch('https://203.0.113.8/'));
-        await quiet(() => net.fetch('https://net.example.com/'));
-        await quiet(() => process.getBuiltinModule('dns').promises.resolve4('dns.example.com'));
-      });
+      await session.page.evaluate(() => Promise.all([
+        fetch('https://example.com/').catch(() => undefined), // the server sends it for the page
+        new Promise((done) => { const image = new Image(); image.onerror = done; image.src = 'https://picture.example.com/a.png'; }),
+      ]));
     } finally {
-      server.close();
-      await assert.rejects(session.close(), ({ message }) => {
-        // A request cancelled before it starts may never exist; if it does, it is in the list.
-        assert.deepEqual(message.split('\n').slice(1).filter((line) => !line.includes('cancelled')).sort(), [
-          'main 203.0.113.8:443', 'main dns dns.example.com', 'page GET http://127.0.0.1:11434/', 'page GET http://192.168.200.200/', 'page GET https://203.0.113.7/',
-          'page GET https://example.com/', 'page GET https://net.example.com/', 'page GET https://unanswered.example.com/ (not answered by the test)', 'page GET wss://socket.example.com/',
-        ]);
-        return true;
-      });
-    }
-    assert.deepEqual(answered, [true, false, false, false, false, false, false, false]);
-  },
-
-  'a browser opens the build straight into the studio': async () => {
-    const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm' };
-    const dist = join(ROOT, 'dist');
-    const server = createServer((request, response) => {
-      const file = join(dist, decodeURIComponent(new URL(request.url, 'http://x').pathname).replace(/\/$/, '/index.html'));
-      try {
-        const body = readFileSync(file);
-        response.writeHead(200, { 'content-type': types[extname(file)] ?? 'application/octet-stream' }).end(body);
-      } catch { response.writeHead(404).end(); }
-    });
-    await new Promise((ready) => server.listen(0, '127.0.0.1', ready));
-    const { port } = server.address();
-    const session = await startApp({ ports: [port] });
-    try {
-      const opened = session.app.waitForEvent('window');
-      // Without the preload script a window has no more than a browser gives.
-      await session.app.evaluate(({ BrowserWindow }, url) => { void new BrowserWindow({ width: 1600, height: 1000, webPreferences: { partition: 'plain-browser' } }).loadURL(url); }, `http://127.0.0.1:${port}/`);
-      const page = await opened;
-      await page.getByTestId('project-gate').or(page.getByTestId('onboarding')).or(page.locator('[data-studio-action^="workspace:"]')).first().waitFor();
-      assert.equal(await page.evaluate(() => typeof window.electron), 'undefined');
-      assert.equal(await page.getByText(/sign in|log in|subscribe|create account/i).count(), 0);
-      await page.screenshot({ path: join(ROOT, 'test-results/smoke-browser.png') });
-    } finally {
-      server.close();
-      await session.close();
+      await assert.rejects(session.close(), ({ message }) => { assert.deepEqual(message.split('\n').slice(1).sort(), ['main example.com:443', 'page GET https://picture.example.com/a.png']); return true; });
     }
   },
 };
@@ -272,9 +219,7 @@ const checks = {
 let failed = 0;
 try {
   // They do not share anything: each has its own app and folders.
-  // The last ones are about the desktop app.
-  const inBrowser = ['open, edit, generate, save and open again', 'moved folder and waiting tasks', 'a project of a newer app is only read, and a damaged one says so'];
-  await Promise.all(Object.entries(checks).filter(([name]) => !process.env.E2E_BROWSER || inBrowser.includes(name)).map(async ([name, check]) => {
+  await Promise.all(Object.entries(checks).map(async ([name, check]) => {
     try { await check(); console.log(`ok - ${name}`); } catch (error) { failed += 1; console.error(`not ok - ${name}\n${error.stack}`); }
   }));
 } finally {

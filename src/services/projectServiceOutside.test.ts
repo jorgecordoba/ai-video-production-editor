@@ -37,7 +37,7 @@ beforeEach(() => {
     readProjectFile: async ({ folderPath, relativePath }: any) => (folders.push(folderPath), disk.get(`${folderPath}/${relativePath}`.replace(/\/{2,}/g, '/')) ?? null),
     readFile: async ({ filePath }: any) => { read.push(filePath); throw new Error('ENOENT'); },
   } as Record<string, unknown>, { get: (target, key) => target[key as string] ?? (async () => ({})) });
-  (globalThis as any).window = { electron: { project: api } };
+  (globalThis as any).window = { studioBackend: { project: api } };
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     read.push(String(input));
     return answer(String(input), init);
@@ -195,7 +195,7 @@ test('the cloud copy takes only media files of the project, from every field', (
 test('one file that fails does not stop the cloud copy; a lost connection does', async () => {
   const done: string[] = [];
   const copy = async (path: string) => {
-    if (path.startsWith('bad')) throw new Error("Error invoking remote method 'x': Error: no");
+    if (path.startsWith('bad')) throw new Error("no");
     if (path.startsWith('gone')) return 'missing';
     done.push(path);
   };
@@ -233,7 +233,7 @@ test('a file picked later that the project names elsewhere is not left out in si
 test('Save as does not follow a link of the project that leaves its folder', async () => {
   saved['/p'] = state({ mediaItems: [{ ...media(''), path: 'media/images/hero.png' }] });
   const opened = await openProject('/p');
-  (globalThis as any).window.electron.project.readProjectFile = async () => { throw new Error('media/images/hero.png is a link to a file outside the project folder.'); };
+  (globalThis as any).window.studioBackend.project.readProjectFile = async () => { throw new Error('media/images/hero.png is a link to a file outside the project folder.'); };
   const { unreadableAssets } = await saveProjectToFolder('/copy', state(opened));
   assert.match(unreadableAssets[0].reason, /outside the project folder/);
   assert.deepEqual([read, writes], [[], []], 'nor by another way');
@@ -348,7 +348,7 @@ test('Save as with a media folder linked to another disk never suggests removing
   const shots = [{ shot: 1, prompt: '', description: '', characters: [], environment: null, videoVersionPaths: ['media/videos/storyboards/a.mp4'], videoPath: 'media/videos/storyboards/a.mp4' }];
   saved['/linked'] = state({ projectHub: { shotPrompts: shots } });
   const opened = await openProject('/linked');
-  (globalThis as any).window.electron.project.readProjectFile = async ({ relativePath }: any) => { throw new Error(`${relativePath} is a link to a file outside the project folder.`); };
+  (globalThis as any).window.studioBackend.project.readProjectFile = async ({ relativePath }: any) => { throw new Error(`${relativePath} is a link to a file outside the project folder.`); };
   let kinds: string[] = [];
   await saveProjectToFolder('/copy2', state(opened), undefined, { onTakeFailures: async (failures) => { kinds = failures.map((failure) => failure.kind); return 'keep'; } });
   assert.deepEqual(kinds, ['transient']);
@@ -449,13 +449,13 @@ test('before an agent works in a project, what it keeps outside is known without
 });
 
 test('files of a folder with links that lead outside are asked about before an agent, and saved as always (#82)', async () => {
-  const api = (globalThis as any).window.electron.project;
+  const api = (globalThis as any).window.studioBackend.project;
   saved['/work/film'] = { ...base, mediaItems: [{ ...media('x'), url: undefined, path: 'media/cover.png' }] };
   disk.set('/work/film/media/cover.png', png);
   const url = 'file:///work/film/media/cover.png';
   await openProject('/work/film');
   assert.deepEqual(filesLeftOutside(), [], 'without links nothing is asked');
-  (globalThis as any).window.electron.project = new Proxy(api, { get: (target, key) => (key === 'loadProject' ? async (payload: any) => ({ ...(await target.loadProject(payload)), hasLinksOutside: true }) : target[key]) });
+  (globalThis as any).window.studioBackend.project = new Proxy(api, { get: (target, key) => (key === 'loadProject' ? async (payload: any) => ({ ...(await target.loadProject(payload)), hasLinksOutside: true }) : target[key]) });
   const project = await openProject('/work/film');
   assert.deepEqual(filesLeftOutside(), [url]);
   assert.equal(mayLeadOutside(url), true);

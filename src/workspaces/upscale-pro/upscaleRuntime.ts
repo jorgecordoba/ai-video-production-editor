@@ -471,7 +471,7 @@ export const runUpscaleJob = async (req: RunRequest): Promise<RunResult> => {
   if (job.purpose === 'export' && settings.export.outputFolder) {
     try {
       savedPath = await saveToFolder(settings.export.outputFolder, fileName, item.url);
-      if (!savedPath) notes.push('Output folder is only available in the desktop app.');
+      if (!savedPath) notes.push('The output folder needs the local server (npm start).');
     } catch (error) {
       notes.push(`Saving failed: ${error instanceof Error ? error.message : String(error)}`);
     }
