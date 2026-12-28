@@ -277,8 +277,10 @@ const AIAssistant: React.FC<AIAssistantProps> = ({ apiKeyReady, tools, toolExecu
   const agentLabel = agentChoice === 'gemini' ? 'Gemini' : activeLocalAgent?.label || agentChoice;
 
   const handleLocalAgentTurn = async (text: string) => {
-    if (!activeLocalAgent?.installed) {
-      appendAssistantMessage(`${agentLabel} is not installed on this machine. ${activeLocalAgent?.loginHint || ''}`.trim());
+    // Just after the panel opens they are still being looked for.
+    const agent = activeLocalAgent ?? (await listLocalAgents()).find(({ id }) => id === agentChoice);
+    if (!agent?.installed) {
+      appendAssistantMessage(`${agent?.label ?? agentLabel} is not installed on this machine. ${agent?.loginHint || ''}`.trim());
       return;
     }
     setMessages((prev) => [...prev, buildMessage('user', text)]);

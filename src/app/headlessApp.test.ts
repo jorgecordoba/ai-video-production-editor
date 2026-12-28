@@ -5,7 +5,7 @@ import { startHeadlessApp } from '../../tests/support/headless-app.mjs';
 import { rememberCloudLink } from '../utils/cloudLink.ts';
 
 const app = await startHeadlessApp({
-  session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
+  projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
   store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts',
 });
@@ -142,6 +142,26 @@ test('the screen is only given to an agent after the question about what it show
   await screenshot;
   app.answers.allowFiles = async () => { throw new Error('no'); };
   assert.ok(shown);
+  app.answers.allowFiles = null;
+});
+
+test('the files of other projects are part of the question only while a page shows them (#83)', async () => {
+  const { executor } = app.tools.buildStudioTools();
+  app.disk.set('/p/theirs', { ...app.disk.get('/p/two'), mediaItems: [{ id: 'm1', name: 'a.png', type: 'image', path: 'file:///home/theirs/a.png' }, { id: 'm2', name: 'b.png', type: 'image', path: 'file:///home/theirs/b.png' }] });
+  await agent.project_open({ folderPath: '/p/two' });
+  await app.projects.loadProjectFromFolder('/p/theirs'); // for the Library
+  const questions: string[][] = [];
+  app.answers.allowFiles = async (names: { outside?: string[] }) => { if (names.outside) questions.push(names.outside); return []; };
+  await executor.studio_screenshot({}, { source: 'agent' });
+  assert.deepEqual(questions, []);
+  const shown = { getAttribute: (name: string) => (name === 'src' ? 'file:///home/theirs/a.png' : null) };
+  Object.assign(globalThis, { document: { querySelectorAll: (which: string) => (which.startsWith('img') ? [shown] : []) } });
+  await executor.studio_screenshot({}, { source: 'agent' });
+  assert.deepEqual(questions, [['file:///home/theirs/a.png']]);
+  Reflect.deleteProperty(globalThis, 'document');
+  // A tool of the Library reaches them all, shown or not.
+  await executor.media_import?.({ paths: ['recent-m2'] }, { source: 'agent' }).catch(() => undefined);
+  assert.deepEqual(questions[1], ['file:///home/theirs/b.png'], 'only the one without an answer');
   app.answers.allowFiles = null;
 });
 

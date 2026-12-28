@@ -5,6 +5,7 @@
  * - `ask(sender, { title, message, detail, buttons: [no, yes], checkboxLabel })`: false, true or 'checked'. Only the user can answer it;
  * - `pick(sender, { kind: 'folder' | 'file' | 'save', title, defaultPath, filters })`: a path, or null;
  * - `windowOf(sender)`: `{ webContents }` of the page where the tools of agents run, or null;
+ * - `foldersOf(paths)`: where the page finds the files an agent named, when it cannot read the disk: `[{ folderPath, projectId }]`;
  * - `isStrict`: only what is in a folder the user opened, or after a yes, is read. The desktop app reads any file that is not private;
  * - `openPath(folder)`, `printPdf(html)`, `isOwnHost(host)`, and `dataFolder`, `openRoots` and `documents`.
  */
@@ -78,7 +79,7 @@ const {
 } = require('./project-file');
 const { applyPulledFiles, clearPulledFiles, fingerprintProjectFile, stagePulledFile } = require('./cloud-files');
 
-const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerMode, ask: askUser, pick, openPath, printPdf, isOwnHost = () => false, version, windowOf, isStrict = false, isInRoots = (_real) => true }) => {
+const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerMode, ask: askUser, pick, openPath, printPdf, isOwnHost = () => false, version, windowOf, foldersOf, isStrict = false, isInRoots = (_real) => true }) => {
   /** What a project may make the app read (file-access.js). The data and temp folders sit under private ones. */
   const fileAccess = createFileAccess({
     storePath: path.join(dataFolder, 'known-computers.json'),
@@ -312,7 +313,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
   const outputGuard = { ...reading, allowOutput: outputFolders.allow, allowInside: outputFolders.allowInside, maySaveInside: outputFolders.maySaveInside };
   setFileGuard(outputGuard);
-  studioMcp.register(ipc, { dataFolder, version, windowOf });
+  studioMcp.register(ipc, { dataFolder, version, windowOf, foldersOf });
   /** The project each window has open. */
   const openProjects = new WeakMap();
   const setOpenProject = async (sender, folderPath) => { const real = await realFolderOf(path.resolve(folderPath)).catch(() => ''); if (sender) openProjects.set(sender, real); };
@@ -743,12 +744,12 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
 
   // Local coding agents over ACP (see local-agents.js); the editor's tools reach them through studio-mcp-server.js
   localAi.register(ipc, { networkAllowed: (url, sender) => providerMode.staysHere(url) && networkAllowed(url, sender), fileAccess, openFolder, pick, refuse: providerMode.refuse, isInRoots });
-  ipc.handle('localAgents:list', async () => localAgents.list());
+  ipc.handle('localAgents:list', async (event) => localAgents.list({ sender: event.sender }));
   // A reload or a closed window cancels the turn it started (review 4, L7).
-  ipc.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }), () => { providerMode.refuse('A local agent'); return localAgents.prompt(payload); }));
-  ipc.handle('localAgents:cancel', async (_event, payload) => localAgents.cancel(payload));
-  ipc.handle('localAgents:stop', async (_event, payload) => localAgents.stop(payload));
-  ipc.handle('localAgents:answerPermission', async (_event, payload) => localAgents.answerPermission(payload));
+  ipc.handle('localAgents:prompt', async (event, payload) => untilRendererResets(event.sender, () => localAgents.cancel({ agent: payload && payload.agent }, event.sender), () => { providerMode.refuse('A local agent'); return localAgents.promptFrom(event.sender, payload); }));
+  ipc.handle('localAgents:cancel', async (event, payload) => localAgents.cancel(payload, event.sender));
+  ipc.handle('localAgents:stop', async (event, payload) => localAgents.stop(payload, event.sender));
+  ipc.handle('localAgents:answerPermission', async (event, payload) => localAgents.answerPermission(payload, event.sender));
   ipc.handle('localAgents:openLogin', async (_event, payload) => localAgents.openLogin(payload));
   // Text-only agent turns (AI Writer, text steps) on separate short-lived sessions; see agent-writer.js.
   agentWriter.register(ipc, { refuse: () => providerMode.refuse('A local agent') });
@@ -853,13 +854,14 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     assertReadable: reading.assertReadable,
     networkAllowed,
     programAllowed,
+    /** Resolves when the agents have ended: an app that quits does not wait for it. */
     dispose: () => {
       filmExports.stopAll();
-      localAgents.dispose();
-      agentWriter.dispose();
+      const stopping = Promise.all([localAgents.dispose(), agentWriter.dispose()]);
       localAi.dispose();
       if (comfyProcess && !comfyProcess.killed) comfyProcess.kill('SIGTERM');
       comfyProcess = null;
+      return stopping;
     },
   };
 };

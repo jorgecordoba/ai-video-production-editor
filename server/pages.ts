@@ -76,6 +76,8 @@ export const createPages = ({ graceMs = GRACE_MS } = {}) => {
       return page;
     },
     all: () => [...pages.values()],
+    /** The one that has this id now: a tab that lost its connection for a while comes back as another. */
+    living: (id: string) => { const page = pages.get(id); return page && !page.isDestroyed() ? page : null; },
     closeAll: () => { for (const page of pages.values()) page.leave(); },
   };
 };

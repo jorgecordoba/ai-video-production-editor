@@ -1,3 +1,4 @@
+import { NO_LOCAL_AGENTS } from '../services/localAgentsService';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   connectStudioClient,
@@ -7,6 +8,7 @@ import {
   isStudioConnectAvailable,
   onStudioConnectActivity,
   regenerateStudioToken,
+  workInThisTab,
   type StudioConnectActivity,
   type StudioConnectClientId,
   type StudioConnectStatus,
@@ -15,7 +17,7 @@ import {
 const CLIENT_BLURBS: Record<StudioConnectClientId, string> = {
   'claude-code': 'In the terminal or the Claude desktop app’s Code tab.',
   codex: 'OpenAI’s coding agent, signed in with your own login.',
-  'claude-desktop': 'The Claude chat app on this Mac (restart it after connecting).',
+  'claude-desktop': 'The Claude chat app on this computer (restart it after connecting).',
 };
 
 const copy = (text: string) => { void navigator.clipboard?.writeText(text); };
@@ -41,11 +43,11 @@ const StudioConnectPanel: React.FC = () => {
     if (!isStudioConnectAvailable()) return undefined;
     refresh();
     void getStudioConnectActivity().then(setActivity);
-    return onStudioConnectActivity((entry) => setActivity((prev) => [entry, ...prev].slice(0, 20)));
+    return onStudioConnectActivity((entry) => { if (entry.phase !== 'start') setActivity((prev) => [entry, ...prev].slice(0, 20)); });
   }, [refresh]);
 
   if (!isStudioConnectAvailable()) {
-    return <div className="pk-alert pk-alert--info">Connecting Claude and Codex works in the desktop app only.</div>;
+    return <div className="pk-alert pk-alert--info">{NO_LOCAL_AGENTS}</div>;
   }
 
   const toggle = async (client: StudioConnectClientId, connected: boolean) => {
@@ -77,9 +79,16 @@ const StudioConnectPanel: React.FC = () => {
 
       <p className="pk-hint">
         {server?.running
-          ? <>Editor tools are available on this Mac{server.toolCount ? ` · ${server.toolCount} tools` : ''}.</>
+          ? <>Editor tools are available on this computer{server.toolCount ? ` · ${server.toolCount} tools` : ''}.</>
           : 'The tool server is not running. Restart the app.'}
       </p>
+
+      {server?.worksIn === 'elsewhere' && (
+        <div className="pk-alert pk-alert--info" data-testid="studio-connect.elsewhere">
+          Agents work in another tab of the app now.{' '}
+          <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={() => { void workInThisTab().then(refresh); }}>Use this tab</button>
+        </div>
+      )}
 
       <div className="settings__providers">
         {(status?.clients || []).map((client) => (

@@ -287,18 +287,8 @@ const printPdf = async (html) => {
   }
 };
 
-/** The page where the tools of agents run: the one that offered them, or else a studio window. */
-const editorWindow = (sender) => {
-  if (sender && !sender.isDestroyed()) {
-    const owner = BrowserWindow.fromWebContents(sender);
-    if (owner && !owner.isDestroyed()) return owner;
-  }
-  const windows = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
-  return windows.find((w) => /studio\.html|index\.html|localhost:\d+\/?$/.test(w.webContents.getURL()) && w.isVisible())
-    || windows.find((w) => w.isVisible())
-    || windows[0]
-    || null;
-};
+/** The window of a page, or null when it is closed. */
+const editorWindow = (sender) => (sender && !sender.isDestroyed() ? BrowserWindow.fromWebContents(sender) : null);
 
 setBroadcast((channel, payload) => {
   for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send(channel, payload);

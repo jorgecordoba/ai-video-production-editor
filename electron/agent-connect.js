@@ -15,7 +15,7 @@ const execFileAsync = promisify(execFile);
 const HOME = os.homedir();
 const SERVER_NAME = 'ai-video-studio';
 const EXTRA_PATHS = [path.join(HOME, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(HOME, '.npm-global', 'bin'), path.join(HOME, 'bin')];
-const BRIDGE_FILE = path.join(path.dirname(studioMcp.DISCOVERY_FILE), 'studio-mcp-stdio.js');
+const bridgeFile = () => path.join(path.dirname(studioMcp.discoveryFile()), 'studio-mcp-stdio.js');
 const CLAUDE_DESKTOP_CONFIG = path.join(HOME, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json');
 const CODEX_CONFIG = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
 const CLAUDE_CODE_CONFIG = path.join(HOME, '.claude.json');
@@ -45,13 +45,14 @@ const execEnv = (agentId) => ({ ...agentEnv(agentId), PATH: [...EXTRA_PATHS, pro
 
 /** Copy the bridge next to the discovery file: a stable path outside the app bundle (and outside app.asar). */
 const installBridge = () => {
-  fs.mkdirSync(path.dirname(BRIDGE_FILE), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(BRIDGE_FILE, fs.readFileSync(path.join(__dirname, 'studio-mcp-stdio.js'), 'utf8'), { mode: 0o700 });
-  return BRIDGE_FILE;
+  fs.mkdirSync(path.dirname(bridgeFile()), { recursive: true, mode: 0o700 });
+  fs.writeFileSync(bridgeFile(), fs.readFileSync(path.join(__dirname, 'studio-mcp-stdio.js'), 'utf8'), { mode: 0o700 });
+  return bridgeFile();
 };
 
-/** The editor's own binary runs the bridge as plain Node, so no system Node is needed. */
-const bridgeSpec = () => ({ command: process.execPath, args: [installBridge()], env: { ELECTRON_RUN_AS_NODE: '1' } });
+/** What runs the app runs the bridge too, so no other Node is needed: Electron as plain Node, or the Node of the local server. */
+const bridgeSpecPreview = () => ({ command: process.execPath, args: [bridgeFile()], env: process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {} });
+const bridgeSpec = () => { installBridge(); return bridgeSpecPreview(); };
 
 const readJson = (file) => {
   try {
@@ -79,8 +80,8 @@ const isInstalled = (id) => {
   return Boolean(findBinary(CLIENTS[id].binary));
 };
 
-const status = () => ({
-  server: studioMcp.getInfo(),
+const status = (sender) => ({
+  server: studioMcp.getInfo(sender),
   serverName: SERVER_NAME,
   bridge: { ...bridgeSpecPreview() },
   clients: Object.entries(CLIENTS).map(([id, meta]) => ({
@@ -90,11 +91,6 @@ const status = () => ({
     connected: isConfigured(id),
   })),
 });
-
-/** Same as bridgeSpec without writing the file (for display). */
-function bridgeSpecPreview() {
-  return { command: process.execPath, args: [BRIDGE_FILE], env: { ELECTRON_RUN_AS_NODE: '1' } };
-}
 
 const connect = async ({ client }) => {
   const spec = bridgeSpec();
@@ -147,7 +143,7 @@ const disconnect = async ({ client }) => {
 };
 
 const register = (ipcMain) => {
-  ipcMain.handle('studioConnect:status', async () => status());
+  ipcMain.handle('studioConnect:status', async (event) => status(event.sender));
   ipcMain.handle('studioConnect:connect', async (_event, payload) => connect(payload || {}));
   ipcMain.handle('studioConnect:disconnect', async (_event, payload) => disconnect(payload || {}));
   ipcMain.handle('studioConnect:regenerateToken', async () => ({ token: studioMcp.regenerateToken() }));

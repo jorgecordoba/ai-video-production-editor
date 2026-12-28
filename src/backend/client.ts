@@ -142,7 +142,10 @@ export interface ComfyUiBackend {
 
 export interface StudioToolsBackend {
   register: (tools: Array<{ name: string; description: string; inputSchema: Record<string, unknown> }>) => Promise<{ ok: boolean; count: number }>;
-  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource }) => void) => Unsubscribe;
+  /** Agents work in this page from now on. */
+  workHere: () => Promise<{ ok: boolean }>;
+  /** `folders`: where the files that the agent named are played from, when they are served. */
+  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource; folders?: Array<{ folderPath: string; projectId: string }> }) => void) => Unsubscribe;
   reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
   /** Asks the user about files an agent names; answers the ones that are not there now. */
   allowFiles: (args: Record<string, unknown>) => Promise<string[]>;

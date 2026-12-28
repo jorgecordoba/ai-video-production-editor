@@ -29,7 +29,8 @@ Promise.all([esbuild.build({
 }), esbuild.build({
     // The local server (server/README.md).
     ...shared,
-    entryPoints: ['server/main.ts'],
+    // agent-connect copies the bridge out, as in the desktop app.
+    entryPoints: { main: 'server/main.ts', 'studio-mcp-stdio': 'electron/studio-mcp-stdio.js' },
     target: 'node22',
     external: external,
     outdir: 'dist-server',

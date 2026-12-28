@@ -3514,3 +3514,23 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **QA:** keys, two tabs, old keys, ComfyUI on another port, the token and the desktop app pass. After a Cancel the page said that ComfyUI was not running; it says that the user did not allow it.
 - **Tests:** 1701 unit tests; nine E2E runs; the handoff of both versions. New in the browser E2E: keys in Settings, the welcome window, an image, a video and a voice in the mock mode, and a local program that is asked about. Only Chrome was tried; no real key was used.
 - **Not done:** live voice talk never worked anywhere (#149). Cloud sync in the browser version stays out, as the plan says. The server does not know yet which paid work a request is of (#127).
+
+## 2026-12-28: #120 and #83, the agents of this computer in the browser version
+
+- **What it is:** Claude Code, Codex and Antigravity write, chat and use the editor's tools with the local server as they did with the desktop app. The issue asked to move the files to `server/`; that was not needed: those of `electron/` never needed Electron, and both versions use them. `/mcp` has its own token, takes no request of a browser and opens nothing of the page.
+- **An old bug:** the assistant's agents never got the editor's tools, in the desktop app either (since 1c8e943): the code read `mcpUrl` where the field was `url`.
+- **One tab at a time has the edits:** the last one opened, or "Use this tab". An agent that worked in another is refused before anything is done, with all that it had sent; with no tab open it is told so.
+- **Screenshots:** a browser takes none without asking each time, so the page draws itself again, with its fonts, pictures and the frame of the player. Pictures of other sites are grey.
+- **#83:** a screenshot asks only about the files that the page is showing, and a no is remembered for the same files.
+- **From the reviews (all fixed):**
+  - The first call of a chat could go to another tab; two tabs shared one conversation; a turn cancelled while its agent started was still sent, and one that was stopped could go on editing; a list of screenshots could end in another tab (Sol, Neon).
+  - A server that stops waits for its agents to end, also those that ignore the first signal (Sol, Neon). The heartbeat of a page outlived the server, too: a test run that sometimes never ended showed it.
+  - Only the first of several calls was refused after a change of tab (Security Claude).
+  - A chat started in a folder whose Claude Code settings could run commands. Each one has an empty folder now, and takes only the user's own settings (Security Claude).
+  - On the desktop, a closed window could be taken for one that is still open (Neon).
+  - Also: a request of another site to `/api/health`, half an emoji that stopped every drawing, a selector that could guess a key while it is typed, and two programs that took the discovery file from each other.
+- A message sent to the assistant just after opening it said that the agent is not installed (seen in a test that failed once).
+- A server that is stopping sends no more work to a provider, and says so (Sol).
+- The writer's Cancel was under the layer that says that it is writing, so it could not be clicked. It is on that layer now (QA).
+- **Not done:** a tool that already runs in the page goes on after Stop, also when it is asking about a file: a no there ends it. Electron does not wait for its agents when it quits (as before; it goes with #123). Files that a chat agent asks the app to read or write have no question of ours: it runs as the user. The real programs were not tried, only ones that speak like them.
+- **Tests:** 1718 unit tests; nine E2E runs; the handoff of both versions. QA passed (browser and desktop). Leftovers of QA: the texts of the list of Settings with agents off, and a closed tab that keeps the agents busy for some 10 s.

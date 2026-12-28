@@ -93,6 +93,8 @@ const createNetworkGate = ({ unknownHost, trust, ask }) => {
 const createFileConsent = ({ isOpened, ask, isDeep = false }) => {
   const files = new Set();
   const folders = new Set();
+  /** Parts of a whole project that the user said no to: an agent that tries again gets the same answer without a question (#83). */
+  const refusedParts = new Set();
   const queue = oneByOne();
   let refusals = 0;
   const folderOf = ({ real, isFolder }) => (isFolder ? real : dirname(real));
@@ -107,6 +109,8 @@ const createFileConsent = ({ isOpened, ask, isDeep = false }) => {
     return [...byReal.values()].filter((entry) => !allows(entry) && !isOpened(entry));
   };
   const askAbout = async (wanted, inFolders, context) => {
+    const part = context?.inParts ? JSON.stringify(wanted.map((entry) => entry.real).sort()) : '';
+    if (part && refusedParts.has(part)) throw Object.assign(new Error('The user already said no to these files. They can copy them into the project with the notice in the app, or start it again to be asked again.'), { refused: true });
     if (refusals >= MAX_REFUSED) throw new Error('The user refused several files in a row, so the app does not ask any more until it is restarted. They can pick the files in the app.');
     const lines = (wanted.length <= MAX_LISTED
       ? wanted.map(({ path, real }) => (path === real ? path : `${path} (leads to ${real})`))
@@ -116,6 +120,7 @@ const createFileConsent = ({ isOpened, ask, isDeep = false }) => {
     const answer = await ask({ lines, total: wanted.length, folders: inFolders.length, isFolder }, context);
     if (!answer) {
       refusals += 1;
+      if (part) refusedParts.add(part);
       throw Object.assign(new Error(`The user did not allow this: ${wanted.length === 1 ? wanted[0].path : `${wanted.length} files`} outside the project and the folders they opened. Do not try again unless they ask.`), { refused: true });
     }
     refusals = 0;

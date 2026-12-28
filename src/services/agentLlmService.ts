@@ -90,7 +90,7 @@ const usesTools = (params: GenerateParams) =>
   asArray(params.config?.tools).length > 0
   || normalizeContents(params.contents).some((content) => (content.parts || []).some((part: any) => part?.functionCall || part?.functionResponse));
 
-/** The selected agent, or null (Gemini/local selected, or not the desktop app). */
+/** The selected agent, or null (Gemini/local selected, or a server without agents). */
 export const selectedAgentTextProvider = (
   config: Pick<LocalLlmConfig, 'textProvider'> = getLocalLlmConfig(),
   agentsAvailable = isLocalAgentsAvailable(),

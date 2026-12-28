@@ -253,13 +253,4 @@ export const hasAnyLocalApiKey = () => {
     );
 };
 
-export const nextPaint = () =>
-new Promise<void>((resolve) => {
-    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-        setTimeout(resolve, 0);
-        return;
-    }
-    // A hidden or occluded window gets no animation frames; agents drive the app from the background.
-    const fallback = window.setTimeout(resolve, 120);
-    window.requestAnimationFrame(() => { window.clearTimeout(fallback); resolve(); });
-});
+export { nextPaint } from '../utils/nextPaint.ts';

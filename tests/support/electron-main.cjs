@@ -38,7 +38,7 @@ const startMain = () => {
   });
   class BrowserWindow {
     static getAllWindows() { return [{ isDestroyed: () => false, webContents: sender }]; }
-    static fromWebContents() { return null; }
+    static fromWebContents(contents) { return { isDestroyed: () => false, webContents: contents }; }
   }
   const pick = async () => { const filePath = picks.shift(); return { canceled: !filePath, filePaths: filePath ? [filePath] : [], filePath }; };
   let bridge;

@@ -13,7 +13,16 @@ const HELP = `AI Video Studio, local server
                   Without any: your home folder.
   --port N        4310 by default. Also STUDIO_PORT.
   --data FOLDER   Where the app keeps its settings. Also STUDIO_DATA.
-  --no-open       Do not open the browser.`;
+  --no-open       Do not open the browser.
+  --no-agents     Without the agents of this computer (Claude Code, Codex, Antigravity) nor /mcp. Also STUDIO_AGENTS=off.
+                  In a container they are off unless STUDIO_AGENTS=on.`;
+
+/** An isolated server has none: their programs and sign-ins are in the computer around it. */
+const hasAgents = () => {
+  const chosen = (process.env.STUDIO_AGENTS ?? '').trim().toLowerCase();
+  if (chosen) return ['on', '1', 'true', 'yes'].includes(chosen);
+  return !process.env.KUBERNETES_SERVICE_HOST && !['/.dockerenv', '/run/.containerenv'].some((mark) => existsSync(mark));
+};
 
 const defaultData = () => (process.platform === 'win32' ? join(process.env.APPDATA ?? join(homedir(), 'AppData', 'Roaming'), 'ai-video-studio-server')
   : process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'ai-video-studio-server')
@@ -28,12 +37,13 @@ const openWithSystem = (target: string) => new Promise<string>((done) => {
 });
 
 const main = async () => {
-  const { values } = parseArgs({ options: { root: { type: 'string', multiple: true }, port: { type: 'string' }, data: { type: 'string' }, 'no-open': { type: 'boolean' }, help: { type: 'boolean' } } });
+  const { values } = parseArgs({ options: { root: { type: 'string', multiple: true }, port: { type: 'string' }, data: { type: 'string' }, 'no-open': { type: 'boolean' }, 'no-agents': { type: 'boolean' }, help: { type: 'boolean' } } });
   if (values.help) return console.log(HELP);
   const named = values.root ?? process.env.STUDIO_ROOTS?.split(process.platform === 'win32' ? ';' : ':').filter(Boolean) ?? [];
   const port = Number(values.port ?? process.env.STUDIO_PORT ?? 4310);
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port is a number from 0 to 65535.');
   const roots = named.length ? named : [homedir()];
+  const agents = !values['no-agents'] && hasAgents();
   const dataFolder = resolve(values.data ?? process.env.STUDIO_DATA ?? defaultData());
   const server = await startStudioServer({
     dataFolder,
@@ -41,6 +51,7 @@ const main = async () => {
     port,
     dist: join(__dirname, '..', 'dist'),
     openPath: openWithSystem,
+    agents,
   }).catch((error) => { throw error.code === 'EADDRINUSE' ? new Error(`Port ${port} is in use. Is the app running already? Choose another one with --port.`) : error; });
 
   const invite = () => {
@@ -49,6 +60,7 @@ const main = async () => {
     return address;
   };
   console.log(`AI Video Studio is at ${server.origin}, only for this computer.\nProjects can be in: ${roots.map((folder) => resolve(folder)).join(', ')}`);
+  console.log(agents ? `Agents of this computer can use it at ${server.origin}/mcp (Settings → Claude & Codex).` : 'Agents of this computer are off.');
   invite();
   const page = join(dataFolder, `start-${randomBytes(6).toString('hex')}.html`);
   const forgetPage = () => rmSync(page, { force: true });

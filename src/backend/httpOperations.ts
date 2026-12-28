@@ -11,7 +11,7 @@ const GROUPS = {
   localAgents: ['list', 'prompt', 'cancel', 'stop', 'answerPermission', 'openLogin', 'listWriters', 'writeText', 'cancelWrite'],
   localAi: ['request', 'stream', 'cancelStream'],
   localModels: ['download', 'cancel', 'check', 'remove', 'pickFolder', 'openFolder'],
-  studioTools: ['register', 'reply', 'allowFiles'],
+  studioTools: ['register', 'workHere', 'reply', 'allowFiles'],
   studioConnect: ['status', 'connect', 'disconnect', 'regenerateToken', 'activity'],
   folders: ['browse', 'create'],
   consent: ['answer'],

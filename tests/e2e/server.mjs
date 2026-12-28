@@ -4,13 +4,14 @@
  * Needs `npm run build` and a Chrome, or STUDIO_BROWSER; no display.
  */
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { makeProject } from '../fixtures/make-projects.mjs';
+import { makeFakeAgent } from '../support/fake-agent.mjs';
 import { ROOT, clean, goToPhase, goToWorkspace, openProject, startBrowserApp, tempFolder } from './lib.mjs';
 
 const run = promisify(execFile);
@@ -214,6 +215,154 @@ const checks = {
       assert.ok(kept.seconds > 0.2, String(kept.seconds));
       assert.deepEqual(studio.errors.filter((error) => !/You have not allowed the app to connect to the program/.test(error)), []);
     } finally { await studio.close({ looksFor: ['main 127.0.0.1:7860', 'main 127.0.0.1:11434', 'main 127.0.0.1:1234'] }); }
+  },
+
+  'agents of this computer write, work in the open project and look at the page (#120)': async () => {
+    const home = tempFolder('home');
+    const at = (...names) => join(home, ...names);
+    mkdirSync(at('bin'));
+    mkdirSync(at('adapter/dist'), { recursive: true });
+    const [agy, claude] = ['agy', 'claude', 'codex'].map((name) => makeFakeAgent(at('bin', name)));
+    // Codex and its adapter, which speaks for it.
+    const codex = makeFakeAgent(at('adapter/dist/index.js'));
+    writeFileSync(at('adapter/package.json'), '{}');
+    writeFileSync(at('adapter.cjs'), `const M = require('module'); const real = M._resolveFilename; M._resolveFilename = function (name, ...rest) { return name === '@agentclientprotocol/codex-acp/package.json' ? ${JSON.stringify(at('adapter/package.json'))} : real.call(this, name, ...rest); };`);
+    const folder = makeProject('legacy', join(work, 'agents'));
+    const studio = await startBrowserApp({ home, localStorage: { ...AUTOSAVE_OFF, assistant_agent_choice_v1: 'codex' }, env: { NODE_OPTIONS: `-r ${at('adapter.cjs')}` } });
+    let bridge;
+    try {
+      const { page } = studio;
+      await openProject(studio, folder);
+
+      // The AI Writer: only text.
+      await goToPhase(page, 'script');
+      await page.getByRole('radio', { name: 'AI Writer' }).click(); // to have it written
+      await page.locator('select', { has: page.locator('option[value="antigravity"]') }).selectOption('antigravity');
+      await page.getByText('Antigravity fake-agent 1.2.3 writes with your own terminal login').waitFor();
+      const idea = page.getByPlaceholder('Describe your story idea...');
+      await idea.fill('WAIT');
+      await page.getByRole('button', { name: /Generate \((Fast|Quality)\)/ }).click();
+      await until('the writer', () => agy.read().some(({ prompt }) => prompt?.includes('WAIT')));
+      await page.locator('.project-hub__loading').getByRole('button', { name: 'Cancel' }).click();
+      await page.locator('.project-hub__loading').waitFor({ state: 'detached' });
+      await idea.fill('A harbour at night');
+      await page.getByRole('button', { name: /Generate \((Fast|Quality)\)/ }).click();
+      await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(({ value }) => value.includes('Written by the fake agent.')));
+      assert.deepEqual(agy.read().find(({ session }) => session).session.mcpServers, []);
+
+      // Connect: what the button gives Claude Code is what is started here.
+      const openSettings = async (where) => { await where.keyboard.press('Control+,'); await where.locator('.settings').waitFor(); await where.locator('.settings__item', { hasText: 'Claude & Codex' }).click(); };
+      await openSettings(page);
+      await page.locator('.settings-provider', { hasText: 'Claude Code' }).getByRole('button', { name: 'Connect' }).click();
+      await page.getByText('Start a new Claude Code session').waitFor();
+      await page.screenshot({ path: join(ROOT, 'test-results/server-connect.png') });
+      const added = JSON.parse(claude.read().find(({ argv }) => argv?.[1] === 'add-json').argv[3]);
+      await page.locator('.settings').getByRole('button', { name: 'Close', exact: true }).click();
+      bridge = spawn(added.command, added.args, { env: { HOME: home, ...added.env }, stdio: ['pipe', 'pipe', 'inherit'] });
+      const answers = new Map();
+      let said = '';
+      bridge.stdout.on('data', (text) => { const lines = (said + text).split('\n'); said = lines.pop(); lines.forEach((line) => { const { id, ...answer } = JSON.parse(line); answers.set(id, answer); }); });
+      let asked = 0;
+      const start = (method, params = {}) => { asked += 1; bridge.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: asked, method, params })}\n`); return asked; };
+      const ask = async (...args) => { const id = start(...args); await until(`an answer to ${JSON.stringify(args)}`, () => answers.has(id)); return answers.get(id); };
+      const call = async (name, args) => (await ask('tools/call', { name, arguments: args })).result;
+      await ask('initialize', { clientInfo: { name: 'claude-code' } });
+      const { result: { tools } } = await ask('tools/list');
+      assert.ok(tools.length > 50 && tools.some(({ name }) => name === 'studio_screenshot'), String(tools.length));
+
+      await call('project_update_story', { logline: 'Written by an agent.' });
+      await page.waitForFunction(() => document.querySelector('[placeholder="In a world where..."]')?.value === 'Written by an agent.');
+      await call('project_save', {});
+      assert.equal(readProject(folder).storyBible.logline, 'Written by an agent.');
+
+      // What it sees: the page drawn again, with its pictures.
+      const list = JSON.parse((await call('studio_ui_elements', { limit: 5, workspace: 'EDIT', settleMs: 1500 })).content[0].text);
+      assert.ok(list.count > 0 && list.viewport.width === 1600, JSON.stringify(list));
+      await page.getByText('Agent activity', { exact: true }).waitFor({ state: 'detached' }); // it closes by itself after the writer
+      const shot = await call('studio_screenshot', { workspace: 'ASSET_LIBRARY', format: 'png', settleMs: 1500 });
+      assert.equal(shot.isError, false, shot.content[0].text);
+      const picture = Buffer.from(shot.content[1].data, 'base64');
+      writeFileSync(join(ROOT, 'test-results/server-agent-sees.png'), picture);
+      await page.screenshot({ path: join(ROOT, 'test-results/server-agent-real.png') });
+      // Compared small: the same colours in the same places.
+      const far = await page.evaluate(async ([drawn, real]) => {
+        const pixels = async (data) => { const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode(); const canvas = Object.assign(document.createElement('canvas'), { width: 80, height: 50 }); const context = canvas.getContext('2d'); context.drawImage(image, 0, 0, 80, 50); return context.getImageData(0, 0, 80, 50).data; };
+        const [one, other] = [await pixels(drawn), await pixels(real)];
+        return one.reduce((sum, value, index) => sum + Math.abs(value - other[index]), 0) / one.length;
+      }, [picture.toString('base64'), (await page.screenshot()).toString('base64')]);
+      assert.ok(far < 6, `the drawing differs by ${far} of 255`);
+      const part = await call('studio_screenshot', { workspace: 'EDIT', settleMs: 1500, target: list.elements[0].id });
+      assert.equal(part.isError, false, part.content[0].text);
+
+      // A file outside the project: the user is asked in the page, and it is shown and copied from where it is.
+      const still = join(work, 'still.png');
+      writeFileSync(still, picture);
+      const adding = start('tools/call', { name: 'project_upsert_reference', arguments: { type: 'prop', name: 'Lamp', imagePath: still } });
+      await page.getByText('Let the agent use this file?').waitFor();
+      assert.ok(!answers.has(adding));
+      await page.getByRole('button', { name: 'Use this file' }).click();
+      await until('the reference', () => answers.has(adding));
+      assert.equal(answers.get(adding).result.isError, false, JSON.stringify(answers.get(adding)));
+      const seen = await call('project_view_image', { referenceName: 'Lamp' });
+      assert.ok(seen.content.some(({ type }) => type === 'image'), JSON.stringify(seen).slice(0, 300));
+      await call('project_save', {});
+      const lamp = readProject(folder).references.find(({ name }) => name === 'Lamp');
+      const copied = JSON.stringify(lamp).match(/"([^"]+\.png)"/)[1];
+      assert.ok(readFileSync(join(folder, copied)).equals(picture), copied);
+      rmSync(still);
+
+      // The assistant: the agent works through the same tools.
+      const assistant = page.getByPlaceholder(/^Ask anything/);
+      await page.locator('.ai-tool-dock__panel > button').click();
+      await page.getByTitle('AI Assistant').click();
+      await assistant.fill('CALL [["project_update_story",{"logline":"Written from the chat."}]]');
+      await assistant.press('Enter');
+      await until('the chat agent', () => codex.read().some(({ prompt }) => prompt));
+      await call('project_get_overview', {});
+      await until('its change', async () => (await call('project_get_overview', {})).content[0].text.includes('Written from the chat.'));
+      await page.screenshot({ path: join(ROOT, 'test-results/server-agent-chat.png') });
+      await page.getByRole('button', { name: 'Close', exact: true }).click();
+
+      // A second tab takes the edits, says so in the first, and gives them back.
+      const other = await studio.newPage();
+      await other.locator('[data-studio-action="workspace:project"]').first().waitFor();
+      await until('the second tab to be the one', async () => (await call('project_get_overview', {})).isError);
+      await openSettings(page);
+      await page.getByTestId('studio-connect.elsewhere').getByRole('button', { name: 'Use this tab' }).click();
+      await page.getByTestId('studio-connect.elsewhere').waitFor({ state: 'detached' });
+      assert.match((await call('project_get_overview', {})).content[0].text, /Nothing was done/);
+      await other.close();
+      // Opened again, the picture is the copy: the first one is gone.
+      await page.reload();
+      await until('the copy of the picture', async () => (await call('project_view_image', { referenceName: 'Lamp' })).content.some(({ type }) => type === 'image'));
+      await page.close();
+      await until('no tab', async () => /no open page/.test((await call('project_get_overview', {})).content?.[0].text));
+      // The writer also asks for a style as JSON, which this agent does not write.
+      assert.deepEqual(studio.errors.filter((error) => !/^Style suggestion failed|The Antigravity turn was cancelled/.test(error)), []);
+    } finally { bridge?.kill(); await studio.close(); clean(home); }
+  },
+
+  'without agents, as in a container, nothing offers them (#120)': async () => {
+    const studio = await startBrowserApp({ localStorage: AUTOSAVE_OFF, env: { STUDIO_AGENTS: 'off' } });
+    try {
+      const { page } = studio;
+      await openProject(studio, makeProject('legacy', join(work, 'no-agents')));
+      await goToPhase(page, 'script');
+      await page.getByRole('radio', { name: 'AI Writer' }).click();
+      await page.locator('option[value="codex"]').first().waitFor({ state: 'attached' });
+      assert.match(await page.locator('option[value="codex"]').first().innerText(), /off in this server/);
+      assert.equal(await page.locator('option[value="codex"]').first().isDisabled(), true);
+      await page.keyboard.press('Control+,');
+      for (const name of ['Claude & Codex', 'Local agents']) {
+        await page.locator('.settings__item', { hasText: name }).click();
+        await page.getByText('Local agents are off in this server.').waitFor();
+        assert.equal(await page.locator('.settings-provider').count(), 0);
+      }
+      await page.screenshot({ path: join(ROOT, 'test-results/server-no-agents.png') });
+      assert.equal((await fetch(`${studio.origin}/mcp`, { method: 'POST' })).status, 404);
+      assert.ok(!existsSync(join(studio.home, '.ai-video-production-editor')));
+      assert.deepEqual(studio.errors, []);
+    } finally { await studio.close(); }
   },
 
   'programs of local AI are reached through the server (#119)': async () => {

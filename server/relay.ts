@@ -143,14 +143,17 @@ type Options = {
   /** Where the page plays files from, as in "http://127.0.0.1:4310/api/v1/projects". */
   mediaRoot: () => string;
   sendOnce?: SendOnce;
+  /** Nothing more is sent then: nobody would get the answer, which may be paid. */
+  isClosing?: () => boolean;
 };
 
-export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, sendOnce }: Options) => {
+export const createRelay = ({ keys, inMode, readFile, assertLocal, mediaRoot, sendOnce, isClosing = () => false }: Options) => {
   /** Where a provider said that a file should be sent: storage of others, by a signed address. */
   const uploads = new Set<string>();
   /** The request that is being sent. Its key may be changed before the answer comes, which must not show the old one. `hasLeft`: no mode answered in the place of the provider. */
   const sending = new AsyncLocalStorage<{ key?: string; hasLeft: boolean }>();
   const outside = inMode(createOutside((url, headers) => {
+    if (isClosing()) throw new Refused(503, 'The server is stopping.');
     const now = sending.getStore();
     if (now) now.hasLeft = true;
     const owner = ownerOf(url);

@@ -1,10 +1,10 @@
 import type { FunctionDeclaration } from '@google/genai';
 import { backend } from '../backend/client.ts';
-import { fileAddress, isServedAddress, mapAddresses } from '../utils/fileUrl.ts';
+import { fileAddress, filePathToUrl, isServedAddress, mapAddresses, playbackAddress, serveFolder } from '../utils/fileUrl.ts';
 
 /**
  * Local coding agents (Claude Code, Codex) driven over ACP from the Electron
- * main process (electron/local-agents.js). They sign in with their own CLI login;
+ * main process or the local server (electron/local-agents.js). They sign in with their own CLI login;
  * the editor never sees a token. The editor's tools are offered to them through a
  * local MCP server, registered from the renderer via `registerStudioTools`.
  */
@@ -89,6 +89,8 @@ const allowOutsidePart = async (outside: string[]): Promise<void> => {
 
 
 export const isLocalAgentsAvailable = () => Boolean(agentsApi());
+/** Why there are none here. */
+export const NO_LOCAL_AGENTS = 'Local agents are off in this server. They work when it runs on your own computer: not inside Docker, nor started with --no-agents.';
 
 export const listLocalAgents = async (): Promise<LocalAgentInfo[]> => {
   const api = agentsApi();
@@ -98,7 +100,7 @@ export const listLocalAgents = async (): Promise<LocalAgentInfo[]> => {
 
 export const promptLocalAgent = (payload: { agent: LocalAgentId; text: string; cwd?: string | null }) => {
   const api = agentsApi();
-  if (!api) throw new Error('Local agents are only available in the desktop app.');
+  if (!api) throw new Error(NO_LOCAL_AGENTS);
   return api.prompt(payload);
 };
 
@@ -139,7 +141,11 @@ export const registerStudioTools = (
     inputSchema: toJsonSchema(tool.parameters) || { type: 'object', properties: {} },
   }));
   void api.register(list);
-  return api.onCall(async ({ callId, name, args, source }) => {
+  return api.onCall(async ({ callId, name, args: given, source, folders }) => {
+    // A page of the local server plays the files that the agent named, and the user allowed, from there.
+    const { mediaRoot } = backend();
+    if (mediaRoot) for (const { folderPath, projectId } of folders ?? []) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
+    const args = folders?.length ? mapAddresses(given, playbackAddress) : given;
     const fn = executor[name];
     if (!fn) { api.reply({ callId, error: `Unknown tool: ${name}` }); return; }
     try {

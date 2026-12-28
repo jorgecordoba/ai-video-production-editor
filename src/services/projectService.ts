@@ -411,6 +411,10 @@ const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadL
   const url = asFileUrl(source);
   if (isServedAddress(url)) throw new Error('This is an address of a project that is not open here now.'); // never a download (#111)
   if (URL.canParse(url) && /^https?:$/.test(new URL(url).protocol)) return download(url, limits);
+  const inMemory = (data: Uint8Array) => {
+    const extension = fileUrlExtension(url);
+    return { buffer: toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
+  };
   // A file of a project (Save as copies them, the Library imports them): the main process refuses
   // links that leave its folder (#78).
   const folder = [...projectFolders].filter((candidate) => projectRelativePath(url, candidate)).sort((a, b) => b.length - a.length)[0];
@@ -418,9 +422,12 @@ const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadL
   if (folder && !acceptedFiles.has(fileAddress(source)) && api.readProjectFile) {
     const data = await api.readProjectFile({ folderPath: fileUrlToPath(folder), relativePath: projectRelativePath(url, folder)! });
     if (!data) throw new Error('The file is missing from the project folder.');
-    const extension = fileUrlExtension(url);
-    return { buffer: toArrayBuffer(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength)), mime: Object.keys(MIME_EXTENSION).find((mime) => MIME_EXTENSION[mime] === (extension === 'jpeg' ? 'jpg' : extension)) || '' };
+    return inMemory(data);
   }
+  const readFromDisk = async () => inMemory(await api.readFile!({ filePath: fileUrlToPath(url) }));
+  const onDisk = url.startsWith('file://') && Boolean(api.readFile);
+  // A page that came over HTTP may not fetch a file: address (#120).
+  if (onDisk && /^https?:$/.test(globalThis.location?.protocol ?? '')) return readFromDisk();
   try {
     const response = await fetch(url);
     if (!response.ok) {
@@ -430,12 +437,7 @@ const fetchAsset = async (source: string, api: ProjectBackend, limits: DownloadL
     const buffer = await blob.arrayBuffer();
     return { buffer, mime: blob.type };
   } catch (error) {
-    if (url.startsWith('file://') && api.readFile) {
-      const filePath = fileUrlToPath(url);
-      const data = await api.readFile({ filePath });
-      const buffer = data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
-      return { buffer: toArrayBuffer(buffer), mime: '' };
-    }
+    if (onDisk) return readFromDisk();
     throw error;
   }
 };

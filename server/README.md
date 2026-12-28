@@ -25,4 +25,15 @@ Tests: `studioServer.test.ts` (the contract over HTTP, and what is refused), `re
 The page itself reaches no other address (its `connect-src` is this server only): its `fetch` goes through
 `src/backend/providerTransport.ts`.
 
-It is not finished: local agents come with #120.
+## Agents of this computer
+
+Claude Code, Codex and Antigravity work here as in the desktop app: they write (AI Writer), they chat in the assistant, and
+they use the editor's tools at `/mcp` and `/api/tools` of this server, with a token of their own and never with the browser's
+session ([docs/agent-connect.md](../docs/agent-connect.md)). They run as you, with your own terminal logins.
+
+- They work in one tab at a time: the last one opened, or the one chosen with **Use this tab** (Settings → Claude & Codex). With no tab open the tools answer so and do nothing.
+- Each chat starts in an empty folder of its own (in `agents` of `--data`), which goes with it, and takes only your own settings of Claude Code: those of a folder could run commands.
+- A file outside the project is asked about in that tab, as on the desktop.
+- `--no-agents` or `STUDIO_AGENTS=off` turns all of it off. In a container it is off unless `STUDIO_AGENTS=on`: the agents of your computer are not in there.
+
+`agents.test.ts` tests them with programs that only speak as an agent does (`tests/support/fake-agent.mjs`).

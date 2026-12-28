@@ -16,6 +16,8 @@ export type StudioConnectStatus = {
     token: string;
     toolCount: number;
     discoveryFile: string;
+    /** The tab of the app where agents work: this one, another one or none. */
+    worksIn?: 'here' | 'elsewhere' | 'none';
   };
   serverName: string;
   bridge: { command: string; args: string[]; env: Record<string, string> };
@@ -30,6 +32,7 @@ export const isStudioConnectAvailable = () => Boolean(api());
 export const getStudioConnectStatus = () => api()?.status() ?? Promise.resolve(null);
 export const connectStudioClient = (client: StudioConnectClientId) => api()!.connect({ client });
 export const disconnectStudioClient = (client: StudioConnectClientId) => api()!.disconnect({ client });
+export const workInThisTab = async () => { await backend().studioTools?.workHere(); };
 export const regenerateStudioToken = () => api()!.regenerateToken();
 export const getStudioConnectActivity = () => api()?.activity() ?? Promise.resolve([]);
 export const onStudioConnectActivity = (callback: (entry: StudioConnectActivity) => void) => api()?.onActivity(callback) || (() => undefined);

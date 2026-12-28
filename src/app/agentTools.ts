@@ -9,8 +9,10 @@ import { filesLeftOutside, mayLeadOutside } from '../services/projectService';
 import { allowAssistantFiles, allowOutsideFiles, allowServedFiles, registerStudioTools } from '../services/localAgentsService';
 import { tidyClip } from '../utils/basicTimeline';
 import { normalizeMarkers } from '../utils/markers';
+import { fileAddress } from '../utils/fileUrl.ts';
 import { useEffect } from 'react';
 import { startTask } from '../services/taskCenter';
+import { addressesShown, drawScreen, findOnScreen, listOnScreen } from './screen.ts';
 import { onStudioConnectActivity } from '../services/studioConnectService';
 import { collectStudioTools, subscribeStudioToolModules } from '../mcp/toolModules';
 import { mediaAddressesIn } from '../mcp/storedFiles';
@@ -64,7 +66,7 @@ import { observer } from '../state/observer.ts';
 import.meta.glob('../mcp/modules/*Tools.ts', { eager: true });
 
 // External agents (Claude Code, Codex, Claude Desktop, REST scripts) reach the editor through
-// electron/studio-mcp-server.js. The registry stays published while the app runs; executors read
+// electron/studio-mcp-server.js, in both versions. The registry stays published while the app runs; executors read
 // the latest state through refs, so changes land in the open project and autosave.
 export const projectAgentStateRef = {
     get current(): ProjectAgentState | null {
@@ -151,18 +153,20 @@ export const buildStudioTools = () => {
         // Let state written by the previous tool call commit before the next one reads it.
         executor[name] = async (args: Record<string, unknown>) => { await nextPaint(); return run(args); };
     }
-    // Not a tool of the page: the MCP server calls it right before it reads the screen, for the questions below.
-    executor.studio_screenshot = async () => ({ ok: true });
+    // The MCP server calls it for its own tools about the screen, and right before it takes a picture, for the questions below.
+    executor.studio_screenshot = async ({ find, list, draw }: { find?: Parameters<typeof findOnScreen>[0]; list?: Parameters<typeof listOnScreen>[0]; draw?: Parameters<typeof drawScreen>[0] } = {}) => (
+        find ? { found: findOnScreen(find) } : list ? listOnScreen(list) : draw ? drawScreen(draw) : { ok: true });
     for (const [name, run] of Object.entries(executor)) {
         executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
             await allowServedFiles(args);
             // Again after an answer: another project may have been opened while the user decided.
             for (let asked = ''; ;) {
                 const named = mcpStateRef.current ? mediaAddressesIn(args, mcpStateRef.current).filter(mayLeadOutside) : [];
-                // Items of other projects have ids with "recent-"; the screen can show any of them.
-                const withLibrary = name === 'studio_screenshot' || /library|recent-/i.test(`${name} ${JSON.stringify(args ?? {})}`);
+                // Items of other projects have ids with "recent-". The screen has only those that a page is showing (#83).
+                const withLibrary = name !== 'studio_screenshot' && /library|recent-/i.test(`${name} ${JSON.stringify(args ?? {})}`);
+                if (name === 'studio_screenshot') named.push(...addressesShown().filter(mayLeadOutside));
                 // Leaving the project shows nothing of it.
-                const outside = name === 'project_open' || name === 'project_new' ? named : [...filesLeftOutside({ withLibrary }), ...named];
+                const outside = name === 'project_open' || name === 'project_new' ? named : [...new Set([...filesLeftOutside({ withLibrary }), ...named.map(fileAddress)])];
                 if (!outside.length || outside.join('\n') === asked) break;
                 asked = outside.join('\n');
                 await allowOutsideFiles(outside);

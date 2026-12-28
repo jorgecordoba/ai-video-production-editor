@@ -1,0 +1,72 @@
+/**
+ * A program that speaks as an agent does (ACP over stdio), with no model and no network but the editor's tools. Everything
+ * it is started with goes to a log, one JSON per line.
+ */
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
+
+/**
+ * Runs in the agent. A prompt with "CALL [[name, args], …]" runs those tools and answers what they said, "WAIT" waits a
+ * minute, "WAIT 500" those ms before anything else, and "STUBBORN" minds nobody who asks it to stop. With a file
+ * "slow-start" in the home folder it takes a while to begin.
+ */
+const agent = (LOG) => {
+  const { appendFileSync, existsSync } = process.getBuiltinModule('node:fs');
+  const pause = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
+  let isStubborn = false;
+  process.on('SIGTERM', () => { if (!isStubborn) process.exit(0); });
+  const note = (entry) => appendFileSync(LOG, `${JSON.stringify(entry)}\n`);
+  const argv = process.argv.slice(2);
+  if (argv[0] === '--version') { console.log('fake-agent 1.2.3'); return; }
+  if (argv.includes('--help')) { console.log('--sandbox  Run in a sandbox'); return; }
+  note({ argv, pid: process.pid, cwd: process.cwd(), env: Object.keys(process.env) });
+  if (argv[0] === 'mcp') return;
+  const say = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...message })}\n`);
+  let studio;
+  const callTool = async (id, method, params) => {
+    const headers = { 'Content-Type': 'application/json', 'Mcp-Session-Id': studio.session ?? '', ...Object.fromEntries(studio.headers.map(({ name, value }) => [name, value])) };
+    const response = await fetch(studio.url, { method: 'POST', headers, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+    studio.session ??= response.headers.get('mcp-session-id');
+    return response.json();
+  };
+  const answers = {
+    initialize: () => ({ protocolVersion: 1 }),
+    'session/new': async (params) => { note({ session: params }); if (existsSync(`${process.env.HOME}/slow-start`)) await pause(600); [studio] = params.mcpServers; return { sessionId: 'fake-session', modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'read-only', name: 'Read only' }] } }; },
+    'session/set_mode': ({ modeId }) => { note({ modeId }); return {}; },
+    'session/prompt': async ({ prompt }) => {
+      const { text } = prompt[0];
+      note({ prompt: text });
+      isStubborn = text.includes('STUBBORN');
+      const [, ms] = /WAIT (\d+)/.exec(text) ?? [];
+      if (ms) await pause(Number(ms));
+      let reply = 'Written by the fake agent.';
+      const [, calls] = /CALL (\[\[.*\]\])/.exec(text) ?? [];
+      if (calls) {
+        await callTool(0, 'initialize', { clientInfo: { name: 'claude-code' } });
+        const said = [];
+        for (const [name, args] of JSON.parse(calls)) said.push((await callTool(said.length + 1, 'tools/call', { name, arguments: args })).result.content[0].text);
+        reply = said.join('\n');
+      }
+      if (isStubborn || /WAIT(?! \d)/.test(text)) await pause(60_000);
+      say({ method: 'session/update', params: { sessionId: 'fake-session', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: reply } } } });
+      return { stopReason: 'end_turn' };
+    },
+  };
+  let text = '';
+  process.stdin.on('data', (chunk) => {
+    const lines = (text + chunk).split('\n');
+    text = lines.pop();
+    for (const line of lines) {
+      const { id, method, params } = JSON.parse(line);
+      if (method === 'session/cancel') { note({ cancelled: true }); if (isStubborn) continue; process.exit(0); }
+      if (id !== undefined && method) Promise.resolve().then(() => answers[method](params)).then((result) => say({ id, result }), (error) => say({ id, error: { code: -1, message: String(error) } }));
+    }
+  });
+};
+
+/** Writes the program at `path`. `read` gives what it has logged. */
+export const makeFakeAgent = (path, log = `${path}.log`) => {
+  writeFileSync(log, '');
+  writeFileSync(path, `#!${process.execPath}\n(${agent})(${JSON.stringify(log)});\n`);
+  chmodSync(path, 0o755);
+  return { path, read: () => readFileSync(log, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
+};

@@ -22,15 +22,17 @@ const setUp = async (t: TestContext, answer: (sent: Parameters<SendOnce>[0], key
   const sent: Array<{ url: string; method: string; headers: Record<string, string>; body: string }> = [];
   const providerMode = createProviderMode({ env: mode, folder, ffmpeg: '', warn: () => {} });
   const keys = await createKeys({ folder, env });
+  const server = { isClosing: false };
   const { relay } = createRelay({
     keys,
+    isClosing: () => server.isClosing,
     inMode: providerMode.through,
     readFile: async (address) => { if (!address.startsWith('ours/')) throw new Error('Not ours'); return Buffer.from(`file ${address}`); },
     mediaRoot: () => 'http://127.0.0.1:4310/api/v1/projects',
     assertLocal: async (url) => { if (!url.startsWith('http://127.0.0.1:')) throw new Error('Not allowed'); },
     sendOnce: async (request) => { sent.push({ url: request.url.href, method: request.method, headers: request.headers, body: Buffer.from(request.body ?? []).toString() }); return answer(request, keys); },
   });
-  return { keys, sent, ask: (url: string, asked: Partial<RelayRequest> = {}, body = '') => relay({ url, method: 'GET', headers: {}, ...asked }, Buffer.from(body), {} as Page) };
+  return { keys, sent, server, ask: (url: string, asked: Partial<RelayRequest> = {}, body = '') => relay({ url, method: 'GET', headers: {}, ...asked }, Buffer.from(body), {} as Page) };
 };
 const refused = (work: Promise<unknown>, reason: RegExp) => assert.rejects(work, (error: Error) => error.constructor.name === 'Refused' && reason.test(error.message));
 
@@ -69,6 +71,13 @@ test('only the work of the list leaves; reading may go to any public address, an
   for (const [method, url] of [['POST', 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-image:generateContent'], ['POST', 'https://generativelanguage.googleapis.com/v1beta/models/veo-3.1-generate-preview:predictLongRunning'], ['POST', 'https://generativelanguage.googleapis.com/v1beta/interactions'], ['PUT', 'https://queue.fal.run/fal-ai/wan/requests/a-1/cancel'], ['POST', 'https://api.replicate.com/v1/models/black-forest-labs/flux-2/predictions'], ['POST', 'https://api.dev.runwayml.com/v1/image_to_video'], ['DELETE', 'https://api.dev.runwayml.com/v1/tasks/a-1'], ['PATCH', 'https://api.dev.runwayml.com/v1/voices/a-1'], ['POST', 'https://api.elevenlabs.io/v1/text-to-speech/abc?output_format=mp3'], ['POST', 'https://api.elevenlabs.io/v1/voices/abc/edit'], ['POST', 'https://api.x.ai/v1/images/generations'], ['POST', 'https://ark.ap-southeast.bytepluses.com/api/v3/contents/generations/tasks'], ['POST', 'https://api.higgsfield.ai/kling-video/v3/pro'], ['POST', 'https://api.machgen.ai/api/v0/generate'], ['POST', 'https://api.ltx.video/v2/video-to-video-hdr'], ['POST', 'https://api.sand.ai/v1/assets'], ['POST', 'https://api.wavespeed.ai/api/v3/sand-ai/magi-2/image-to-video']]) await ask(url, { method }, '{}');
   assert.equal(sent.length, 18);
   assert.deepEqual(Object.keys(PROVIDER_RULES).sort(), [...KEY_OWNERS].sort());
+});
+
+test('a server that is stopping sends no more work, and says that it did not', async (t) => {
+  const { sent, server, ask } = await setUp(t);
+  server.isClosing = true;
+  await refused(ask('https://queue.fal.run/fal-ai/wan', { method: 'POST' }, '{}'), /server is stopping/);
+  assert.deepEqual(sent, []);
 });
 
 test('a redirect is followed only when reading, without the key, and not to a private address', async (t) => {

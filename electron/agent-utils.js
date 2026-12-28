@@ -252,4 +252,7 @@ const textOnlyEnv = (agentId, { codexConfigText } = {}) => {
   return { CODEX_CONFIG: JSON.stringify({ ...(Object.keys(servers).length ? { mcp_servers: servers } : {}), web_search: 'disabled' }) };
 };
 
-module.exports = { antigravityTextOnlyFlags, writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };
+/** The settings of a folder can run commands (hooks), and the folder may come from someone else (#120): only the user's own. */
+const chatSessionParams = (agentId) => (agentId === 'claude-code' ? { _meta: { claudeCode: { options: { settingSources: ['user'] } } } } : {});
+
+module.exports = { chatSessionParams, antigravityTextOnlyFlags, writerActivity, mergeActivity, textOnlyModePlan, textOnlyEnv, codexMcpServerNames, textOnlySessionParams, findBinary, needsShell, cmdShimTarget, directExecutable, messageChunkText, rejectOutcome, describeAgentError, appendTail, pickRestrictedMode, isRestrictedMode };

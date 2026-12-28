@@ -1049,7 +1049,7 @@ paths:
     post:
       operationId: studioTools.register
       tags: [studioTools]
-      summary: The tools the page offers. The last page to register them runs them
+      summary: The tools the page offers. They run in the page that registered last for the first time, while it is open
       requestBody:
         required: true
         content:
@@ -1061,6 +1061,18 @@ paths:
           content:
             application/json:
               schema: { type: object, required: [ok, count], properties: { ok: { type: boolean }, count: { type: integer } } }
+        default: { $ref: '#/components/responses/Failed' }
+  /studioTools/workHere:
+    post:
+      operationId: studioTools.workHere
+      tags: [studioTools]
+      summary: Agents work in this page from now on. One that was working in another is told before its next call does anything
+      responses:
+        '200':
+          description: The answer
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Done' }
         default: { $ref: '#/components/responses/Failed' }
   /studioTools/reply:
     post:
@@ -1272,7 +1284,7 @@ paths:
           description: The mode of the providers, which of them have a key, and the folders of the app itself with their id in the addresses of files
           content:
             application/json:
-              schema: { type: object, required: [mode, live, keys, folders], properties: { mode: { $ref: '#/components/schemas/ProviderMode' }, keys: { $ref: '#/components/schemas/KeyState' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
+              schema: { type: object, required: [mode, live, agents, keys, folders], properties: { agents: { type: boolean, description: 'Without them, localAgents and studioConnect are refused' }, mode: { $ref: '#/components/schemas/ProviderMode' }, keys: { $ref: '#/components/schemas/KeyState' }, live: { type: array, items: { type: string } }, folders: { type: array, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
         default: { $ref: '#/components/responses/Failed' }
   /calls/{callId}:
     get:
@@ -1391,16 +1403,22 @@ paths:
       operationId: mcp.message
       tags: [studioConnect]
       summary: The MCP server for agents (JSON-RPC). It has its own token, which opens nothing else
-      description: Checks `Host` too, refuses any `Origin` and does not take the session of the page. The session has no use here, nor this token there.
-      x-planned: '#120'
+      description: Checks `Host` too, refuses any `Origin` and does not take the session of the page. The session has no use here, nor this token there. The same door has `GET /api/tools`, `POST /api/tools/{name}` and `GET /api/health` for scripts. Not there when the server has no agents.
+      x-http-only: true
       security:
         - agent: []
+      parameters:
+        - { name: Mcp-Session-Id, in: header, schema: { type: string }, description: The one that the answer to `initialize` gave. With it the agent is told once, before anything is done, when the app works in another tab than before }
       requestBody:
         required: true
         content:
-          application/json: { schema: { type: object } }
+          application/json: { schema: { oneOf: [{ type: object }, { type: array, items: { type: object } }] } }
       responses:
-        '200': { description: The answer, content: { application/json: { schema: { type: object } } } }
+        '200':
+          description: The answer, or a list of them for a list
+          headers: { Mcp-Session-Id: { schema: { type: string } } }
+          content: { application/json: { schema: { oneOf: [{ type: object }, { type: array, items: { type: object } }] } } }
+        '202': { description: Only notifications were sent. There is no answer, headers: { Mcp-Session-Id: { schema: { type: string } } } }
         default: { $ref: '#/components/responses/Failed' }
 x-events:
   providers.onKeys:
@@ -1435,7 +1453,7 @@ x-events:
       - { type: object, required: [type, agent, code], properties: { type: { const: exit }, agent: { $ref: '#/components/schemas/AgentId' }, code: { type: [integer, 'null'] } } }
       - { type: object, required: [type, agent, text], properties: { type: { const: log }, agent: { $ref: '#/components/schemas/AgentId' }, text: { type: string } } }
   localAgents.onWriteActivity: { type: object, required: [requestId, items], properties: { requestId: { type: string }, items: { type: array, items: { type: object } } } }
-  studioTools.onCall: { type: object, required: [callId, name, args], properties: { callId: { type: string }, name: { type: string }, args: { type: object }, source: { enum: [mcp, api, agent] } } }
+  studioTools.onCall: { type: object, required: [callId, name, args], properties: { callId: { type: string }, name: { type: string }, args: { type: object }, source: { enum: [mcp, api, agent] }, folders: { type: array, description: Where the files that the agent named are played from, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
   studioConnect.onActivity: { $ref: '#/components/schemas/ToolActivity' }
 components:
   securitySchemes:
@@ -1536,7 +1554,7 @@ components:
       type: object
       required: [server, serverName, clients]
       properties:
-        server: { type: object, required: [running, token, toolCount], properties: { running: { type: boolean }, port: { type: integer }, mcpUrl: { type: [string, 'null'] }, apiUrl: { type: [string, 'null'] }, token: { type: string }, toolCount: { type: integer }, discoveryFile: { type: string } } }
+        server: { type: object, required: [running, token, toolCount], properties: { running: { type: boolean }, port: { type: integer }, mcpUrl: { type: [string, 'null'] }, apiUrl: { type: [string, 'null'] }, token: { type: string }, toolCount: { type: integer }, discoveryFile: { type: string }, worksIn: { enum: [here, elsewhere, none] } } }
         serverName: { type: string }
         bridge: { type: object }
         clients: { type: array, items: { type: object, required: [id, label, installed, connected], properties: { id: { type: string }, label: { type: string }, installed: { type: boolean }, connected: { type: boolean } } } }

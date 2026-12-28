@@ -128,7 +128,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
     }
   };
 
-  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
+  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; agents: boolean; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
   const mediaRoot = `${base}/projects`;
   // The app's own folders: voice samples and the copies it plays.
   for (const { folderPath, projectId } of start.folders) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
@@ -154,6 +154,8 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   Object.assign(client.providerMode, { mode: start.mode, live: start.live });
   const { clearPull } = client.project;
   client.project.clearPull = async (payload: unknown) => (await clearPull(payload)) ?? Infinity; // JSON has no Infinity
+  // Not offered here, like a group that a backend does not have.
+  if (!start.agents) { delete client.localAgents; delete client.studioConnect; }
   const { reply } = client.studioTools;
   client.studioTools.reply = (payload: unknown) => { void reply(payload).catch((error: Error) => console.error('An answer for an agent was lost:', error.message)); };
   return { client, keys: start.keys, ask, close: () => { closing.abort(); for (const wake of [...waiting.values()]) wake(); } };

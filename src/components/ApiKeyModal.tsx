@@ -12,7 +12,7 @@ import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
 import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
 import { UNSPLASH_ACCESS_KEY_STORAGE_KEY } from '../services/unsplashService';
-import { isLocalAgentsAvailable, listLocalAgents, openLocalAgentLogin, stopLocalAgent, type LocalAgentInfo } from '../services/localAgentsService';
+import { NO_LOCAL_AGENTS, isLocalAgentsAvailable, listLocalAgents, openLocalAgentLogin, stopLocalAgent, type LocalAgentInfo } from '../services/localAgentsService';
 import StudioConnectPanel from './StudioConnectPanel';
 import SplashSettingsSection from '../splash/SplashSettingsSection';
 import ModelTogglesSettingsSection from './ModelTogglesSettingsSection';
@@ -515,7 +515,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
                                     </div>
                                     <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={refreshLocalAgents}>Refresh</button>
                                 </div>
-                                {!isLocalAgentsAvailable() && <div className="pk-alert pk-alert--info">Local agents are available in the desktop app only.</div>}
+                                {!isLocalAgentsAvailable() && <div className="pk-alert pk-alert--info">{NO_LOCAL_AGENTS}</div>}
                                 <div className="settings__providers">
                                     {localAgents.map((agent) => (
                                         <div key={agent.id} className={`settings-provider ${agent.installed ? 'settings-provider--on' : ''}`}>

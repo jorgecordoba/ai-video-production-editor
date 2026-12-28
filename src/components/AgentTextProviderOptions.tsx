@@ -6,7 +6,7 @@ import type { LocalLlmConfig } from '../services/localLlmService';
 
 /**
  * Extra "Use for text features" choices in Local AI: a terminal agent signed in on this
- * computer answers every text step (see agentLlmService.ts). Desktop app only.
+ * computer answers every text step (see agentLlmService.ts).
  */
 const AgentTextProviderOptions: React.FC<{
   value: LocalLlmConfig['textProvider'];
@@ -22,7 +22,7 @@ const AgentTextProviderOptions: React.FC<{
     <>
       {AGENT_TEXT_PROVIDERS.map((id) => {
         const info = agents.find((agent) => agent.id === id);
-        const status = !available ? 'desktop app only'
+        const status = !available ? 'off in this server'
           : !info ? 'checking…'
             : !info.installed ? `not installed. ${info.loginHint}`
               : `${info.version || 'installed'}; uses your own CLI login`;

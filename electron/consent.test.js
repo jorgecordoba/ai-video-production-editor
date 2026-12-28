@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { createProgramConsent, createNetworkGate } = require('./consent');
+const { createProgramConsent, createNetworkGate, createFileConsent } = require('./consent');
 const { createFileAccess } = require('./file-access');
 
 const store = (t) => {
@@ -82,6 +82,22 @@ test('a computer allowed while another question was open is not asked about agai
   answer(false);
   assert.deepEqual(await Promise.all(results), [false, true]);
   assert.deepEqual(asked, ['a']);
+});
+
+test('a no to the files of a project is the answer to the same ones, not another refusal (#83)', async () => {
+  let asked = 0;
+  let answer = false;
+  const consent = createFileConsent({ isOpened: () => false, ask: async () => { asked += 1; return answer; } });
+  const files = (...names) => names.map((name) => ({ path: `/x/${name}`, real: `/x/${name}` }));
+  for (let time = 0; time < 8; time += 1) await assert.rejects(consent(files('a', 'b'), { inParts: true }), /did not allow|already said no/);
+  assert.equal(asked, 1);
+  answer = true;
+  await consent(files('a', 'b', 'c'), { inParts: true });
+  assert.equal(asked, 2, 'other files are another question');
+  // One that an agent names is asked about again: the user may have told it to.
+  answer = false;
+  for (let time = 0; time < 2; time += 1) await assert.rejects(consent(files('z'), {}), /did not allow/);
+  assert.equal(asked, 4);
 });
 
 test('after five refusals nothing else is asked', async () => {

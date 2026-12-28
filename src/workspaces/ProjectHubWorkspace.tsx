@@ -44,6 +44,7 @@ import { getAngleSameLabel, setAngleImageModel } from '../hub/angles.ts';
 import { deliverShotImageEdit, handleRelightApply, markRetouching } from '../hub/relight.ts';
 import { handleCreatureStep, handleGenerateCharacterAngles, handleGenerateCharacterSheet } from '../hub/characterSheets.ts';
 import { closeLibraryPicker, getFilteredLibraryAssets, handleLibrarySelect } from '../hub/libraryPicker.ts';
+import { getScriptWriter } from '../hub/scriptWriter.ts';
 import { HubPageLeft } from '../hub/components/HubWindows.tsx';
 import { PHASE_DESCRIPTIONS } from '../hub/phases.ts';
 import { ShotInpaintModal } from '../hub/components/ShotInpaintModal.tsx';
@@ -64,6 +65,7 @@ import { getCompareShot, getCompareVersions } from '../hub/versions.ts';
 import { getDirectorLiveSystemInstruction } from '../hub/script.ts';
 
 const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
+    const writer = getScriptWriter();
     const {
         scriptLineDialog,
         voicePickerTarget,
@@ -152,6 +154,7 @@ const ProjectHubWorkspace = observer(function ProjectHubWorkspace() {
                     <div className="project-hub__loading" role="status" aria-live="polite">
                         <span className="pk-spinner" />
                         <span>{typeof isLoading === 'string' ? isLoading : 'Working…'}</span>
+                        {writer.isWriting && <button type="button" className="edit-text-btn edit-text-btn--outline" onClick={writer.cancel}>Cancel</button>}
                     </div>
                 )}
 

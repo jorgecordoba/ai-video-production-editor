@@ -112,6 +112,7 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
   },
   studioTools: {
     register: (tools) => ipcRenderer.invoke('studioTools:register', tools),
+    workHere: () => ipcRenderer.invoke('studioTools:workHere'),
     onCall: (callback) => {
       const handler = (_event, value) => callback(value);
       ipcRenderer.on('studioTools:call', handler);

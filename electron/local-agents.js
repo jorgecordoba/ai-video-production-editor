@@ -7,6 +7,7 @@
 // and add subtitles" becomes an agent session that operates the app.
 
 const { spawn, execFile } = require('child_process');
+const { randomUUID } = require('crypto');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -67,7 +68,8 @@ const AGENTS = {
 };
 
 const listeners = new Set();
-const emit = (event) => { for (const listener of listeners) { try { listener(event); } catch { /* ignore */ } } };
+/** `owner`: the page whose conversation it is. */
+const emit = (event, owner) => { for (const listener of listeners) { try { listener(event, owner); } catch { /* ignore */ } } };
 const onEvent = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 
 const pathWithExtras = () => [process.env.PATH || '', ...EXTRA_PATHS].filter(Boolean).join(path.delimiter);
@@ -143,7 +145,7 @@ const loginStatus = (id) => {
   return 'unknown';
 };
 
-const list = async ({ includeWriterOnly = false } = {}) => {
+const list = async ({ includeWriterOnly = false, sender } = {}) => {
   const result = [];
   for (const [id, agent] of Object.entries(AGENTS)) {
     if (agent.writerOnly && !includeWriterOnly) continue;
@@ -159,7 +161,7 @@ const list = async ({ includeWriterOnly = false } = {}) => {
       adapterAvailable: Boolean(adapter),
       login: binary ? loginStatus(id) : 'unknown',
       loginHint: agent.loginHint,
-      running: sessions.has(id),
+      running: sessions.has(keyOf(id, sender)),
     });
   }
   return result;
@@ -168,15 +170,23 @@ const list = async ({ includeWriterOnly = false } = {}) => {
 // ---------------------------------------------------------------------------
 // ACP connection: one adapter process + one session per agent
 
+/** One conversation for each page and agent. */
 const sessions = new Map();
+/** The ones that are being ended. */
+const ending = new Set();
+const nameOf = (sender) => sender?.id ?? sender;
+const keyOf = (agent, owner) => `${agent} ${nameOf(owner) ?? ''}`;
 
 class AcpConnection {
   // textOnly: a writer turn — no studio MCP, no client file access, every permission request
   // rejected (see agentUtils.textOnlySessionParams for what each agent can be isolated from), and
   // events go to the caller's `emit` instead of the shared chat stream.
-  constructor(id, agent, adapterPath, binaryPath, { textOnly = false, emit: emitFn = emit } = {}) {
+  constructor(id, agent, adapterPath, binaryPath, { textOnly = false, owner = null, emit: emitFn = (event) => emit(event, owner) } = {}) {
     this.textOnly = textOnly;
     this.emit = emitFn;
+    this.owner = owner;
+    this.key = keyOf(id, owner);
+    this.chatId = randomUUID();
     this.id = id;
     this.agent = agent;
     this.adapterPath = adapterPath;
@@ -204,7 +214,7 @@ class AcpConnection {
     if (this.textOnly) Object.assign(env, agentUtils.textOnlyEnv(this.id, { codexConfigText: this.id === 'codex' ? readCodexConfigText() : '' }));
     if (this.agent.adapterPackage) {
       // The adapter needs a node binary; Electron can act as one.
-      env.ELECTRON_RUN_AS_NODE = '1';
+      if (process.versions.electron) env.ELECTRON_RUN_AS_NODE = '1';
       this.proc = spawn(process.execPath, [this.adapterPath], { cwd, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, ...treeSpawnOptions() });
     } else {
       // Native ACP server (Antigravity): run the CLI itself.
@@ -218,7 +228,7 @@ class AcpConnection {
     const failAll = (message) => {
       for (const { reject } of this.pending.values()) reject(new Error(message));
       this.pending.clear();
-      if (sessions.get(this.id) === this) sessions.delete(this.id);
+      if (sessions.get(this.key) === this) sessions.delete(this.key);
     };
     // Without this handler a binary that fails to start would crash the main process.
     this.proc.on('error', (error) => failAll(`${this.agent.label} could not start: ${error.message}`));
@@ -281,7 +291,7 @@ class AcpConnection {
           return reply({ outcome: agentUtils.rejectOutcome(options) });
         }
         const requestId = `perm-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
-        emit({ type: 'permission', agent: this.id, requestId, toolCall: params.toolCall, options });
+        this.emit({ type: 'permission', agent: this.id, requestId, toolCall: params.toolCall, options });
         const decision = await new Promise((resolve) => {
           const timer = setTimeout(() => { this.permissionWaiters.delete(requestId); resolve(null); }, 10 * 60 * 1000);
           this.permissionWaiters.set(requestId, (optionId) => { clearTimeout(timer); resolve(optionId); });
@@ -317,9 +327,9 @@ class AcpConnection {
       clientInfo: { name: 'ai-video-production-editor', version: '1.0.0' },
     });
     const session = await this.request('session/new', {
-      ...(this.textOnly ? agentUtils.textOnlySessionParams(this.id) : {}),
+      ...(this.textOnly ? agentUtils.textOnlySessionParams(this.id) : agentUtils.chatSessionParams(this.id)),
       cwd,
-      mcpServers: mcpUrl && !this.textOnly ? [{ name: 'studio', type: 'http', url: mcpUrl, headers: [{ name: 'Authorization', value: `Bearer ${studioMcp.getToken()}` }] }] : [],
+      mcpServers: mcpUrl && !this.textOnly ? [{ name: 'studio', type: 'http', url: mcpUrl, headers: [{ name: 'Authorization', value: `Bearer ${studioMcp.getToken()}` }, ...(this.owner ? [{ name: 'X-Studio-Page', value: String(nameOf(this.owner)) }, { name: 'X-Studio-Chat', value: this.chatId }] : [])] }] : [],
     });
     this.sessionId = session.sessionId;
     return session;
@@ -349,56 +359,120 @@ class AcpConnection {
     this.pending.clear();
     const proc = this.proc;
     this.proc = null;
-    if (sessions.get(this.id) === this) sessions.delete(this.id);
-    return proc && proc.exitCode === null && proc.signalCode === null ? stopProcessTree(proc) : Promise.resolve();
+    if (sessions.get(this.key) === this) sessions.delete(this.key);
+    if (!this.textOnly) studioMcp.setChatStopped(this.chatId, true);
+    const ended = proc && proc.exitCode === null && proc.signalCode === null ? stopProcessTree(proc) : Promise.resolve();
+    ending.add(ended);
+    void ended.then(() => ending.delete(ended));
+    return ended;
   }
 }
 
-const ensureSession = async (id, { cwd } = {}) => {
+/** The turns that run now: { agent, sender, isCancelled }. */
+const turns = new Set();
+
+const watchClosed = (owner, onClosed) => {
+  if (typeof owner?.once !== 'function') return () => {};
+  owner.once('destroyed', onClosed);
+  return () => { try { owner.removeListener('destroyed', onClosed); } catch { /* destroyed */ } };
+};
+
+/** Where each chat starts, in an empty folder of its own: what one leaves there is not read by the next. The home folder without it. */
+let chatsFolder = null;
+/** One folder for each running program, and those of the ones that ended are deleted. */
+const useChatsFolder = (folder) => {
+  chatsFolder = path.join(folder, String(process.pid));
+  fs.mkdirSync(chatsFolder, { recursive: true });
+  for (const pid of fs.readdirSync(folder)) {
+    if (!/^\d+$/.test(pid)) continue;
+    try { process.kill(Number(pid), 0); } catch (error) { if (error.code === 'ESRCH') fs.rmSync(path.join(folder, pid), { recursive: true, force: true }); }
+  }
+};
+
+const ensureSession = async (id, { cwd, owner = null, check = () => undefined } = {}) => {
   const agent = AGENTS[id];
   if (!agent || agent.writerOnly) throw new Error(`Unknown agent: ${id}`);
-  let connection = sessions.get(id);
+  let connection = sessions.get(keyOf(id, owner));
   if (connection && connection.proc && !connection.proc.killed) {
     return connection;
   }
   const binary = findBinary(agent.binary);
   if (!binary) throw new Error(`${agent.label} is not installed (looked for \`${agent.binary}\` on PATH).`);
-  const adapter = resolveAdapter(agent);
+  const adapter = agent.adapterPackage ? resolveAdapter(agent) : binary;
   if (!adapter) throw new Error(`The ACP adapter for ${agent.label} is missing (${agent.adapterPackage}).`);
-  const { url } = await studioMcp.start();
-  connection = new AcpConnection(id, agent, adapter, binary);
+  const { mcpUrl } = await studioMcp.start();
+  connection = new AcpConnection(id, agent, adapter, binary, { owner });
   if (id === 'codex') connection.codexPath = await pickCodexPath(binary, adapter);
-  connection.start(cwd || HOME);
-  sessions.set(id, connection);
+  check();
+  const own = !cwd && chatsFolder ? fs.mkdtempSync(path.join(chatsFolder, 'chat-')) : null;
+  const folder = cwd || own || HOME;
+  connection.start(folder);
+  if (own) connection.proc.once('close', () => fs.rm(own, { recursive: true, force: true }, () => undefined));
+  sessions.set(connection.key, connection);
+  // Loading a window again goes on with the conversation; closing it ends it.
+  const started = connection;
+  const stopWatching = watchClosed(owner, () => { void started.stop(); });
+  connection.proc.once('close', stopWatching);
   try {
-    await connection.initialize(cwd || HOME, url);
+    await connection.initialize(folder, mcpUrl);
   } catch (error) {
     connection.stop();
     throw error;
   }
-  emit({ type: 'session', agent: id, sessionId: connection.sessionId });
+  connection.emit({ type: 'session', agent: id, sessionId: connection.sessionId });
   return connection;
 };
 
-const prompt = async ({ agent, text, cwd }) => {
-  const connection = await ensureSession(agent, { cwd });
-  emit({ type: 'turn', agent, phase: 'start' });
+const CANCELLED = 'The turn was cancelled.';
+/** What an agent has, once it is asked to stop, to end the turn by itself. */
+const CANCEL_MS = 10_000;
+
+/** One page at a time has turns, and it is where the agents work from then on. */
+const promptFrom = async (sender, { agent, text, cwd }) => {
+  if ([...turns].some((turn) => nameOf(turn.sender) !== nameOf(sender))) throw new Error('An agent is working for another tab of the app. Wait until it ends, or stop it there.');
+  if ([...turns].some((turn) => turn.agent === agent)) throw new Error('This agent is still answering. Wait until it ends, or stop it.');
+  const turn = { agent, sender, isCancelled: false };
+  const check = () => { if (turn.isCancelled) throw new Error(CANCELLED); };
+  turns.add(turn);
+  const tell = (phase, more) => emit({ type: 'turn', agent, phase, ...more }, sender);
   try {
+    studioMcp.workIn(sender);
+    const connection = await ensureSession(agent, { cwd, owner: sender, check });
+    check();
+    studioMcp.setChatStopped(connection.chatId, false);
+    tell('start');
     const result = await connection.prompt(text);
-    emit({ type: 'turn', agent, phase: 'end', stopReason: result && result.stopReason });
+    tell('end', { stopReason: result && result.stopReason });
     return { ok: true, stopReason: result && result.stopReason };
   } catch (error) {
-    emit({ type: 'turn', agent, phase: 'error', error: error.message });
+    if (turn.isCancelled) { tell('end', { stopReason: 'cancelled' }); return { ok: true, stopReason: 'cancelled' }; }
+    tell('error', { error: error.message });
     throw error;
-  }
+  } finally { turns.delete(turn); }
 };
 
-const cancel = ({ agent }) => { const c = sessions.get(agent); if (c) c.cancel(); return { ok: true }; };
-const stop = ({ agent }) => { const c = sessions.get(agent); if (c) c.stop(); return { ok: true }; };
-const answerPermission = ({ agent, requestId, optionId }) => {
-  const c = sessions.get(agent);
-  return { ok: Boolean(c && c.answerPermission(requestId, optionId)) };
+/** Marks the turns of this page with this agent, and returns them. */
+const cancelTurns = (agent, sender) => {
+  const running = [...turns].filter((turn) => turn.agent === agent && nameOf(turn.sender) === nameOf(sender));
+  running.forEach((turn) => { turn.isCancelled = true; });
+  return running;
 };
+const cancel = ({ agent }, sender) => {
+  const running = cancelTurns(agent, sender);
+  const connection = sessions.get(keyOf(agent, sender));
+  if (!connection) return { ok: true };
+  if (!connection.sessionId) { void connection.stop(); return { ok: true }; } // still starting
+  studioMcp.setChatStopped(connection.chatId, true); // until the next turn
+  connection.cancel();
+  setTimeout(() => { if (running.some((turn) => turns.has(turn))) void connection.stop(); }, CANCEL_MS).unref();
+  return { ok: true };
+};
+const stop = ({ agent }, sender) => {
+  cancelTurns(agent, sender);
+  void sessions.get(keyOf(agent, sender))?.stop();
+  return { ok: true };
+};
+const answerPermission = ({ agent, requestId, optionId }, sender) => ({ ok: Boolean(sessions.get(keyOf(agent, sender))?.answerPermission(requestId, optionId)) });
 
 // Open the user's terminal with the CLI's own login command — we stay out of the auth flow.
 const openLogin = async ({ agent }) => {
@@ -416,16 +490,19 @@ const openLogin = async ({ agent }) => {
   return { ok: false, hint: meta.loginHint };
 };
 
+/** Resolves when they have ended. */
 const dispose = () => {
-  for (const connection of sessions.values()) connection.stop();
-  sessions.clear();
+  for (const turn of turns) turn.isCancelled = true;
+  for (const connection of [...sessions.values()]) void connection.stop();
   studioMcp.stop();
+  return Promise.all(ending);
 };
 
-onEvent((event) => broadcast('localAgents:event', event));
+// What an agent still says to a page that was closed is not for another one.
+onEvent((event, owner) => { if (typeof owner?.send !== 'function') broadcast('localAgents:event', event); else if (!owner.isDestroyed()) owner.send('localAgents:event', event); });
 
 module.exports = {
-  list, prompt, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
+  list, useChatsFolder, promptFrom, cancel, stop, answerPermission, openLogin, dispose, onEvent, parseVersion, compareVersions,
   // For agent-writer.js (text-only turns on their own short-lived sessions).
   AGENTS, AcpConnection, findBinary, resolveAdapter, pickCodexPath, pathWithExtras, antigravityTextOnlyArgs,
 };

@@ -15,23 +15,23 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { broadcast: tell } = require('./broadcast');
+const { whileRendererLives } = require('./renderer-lifecycle');
 const { resolveFileArgs, filesNamedIn, outputOf, assertProjectFolder } = require('./agent-file-args');
 
 const DEFAULT_PORT = 47820;
 const CALL_TIMEOUT_MS = 15 * 60 * 1000;
 const TOOL_WAIT_MS = 10 * 1000;
-const DISCOVERY_DIR = path.join(os.homedir(), '.ai-video-production-editor');
-const DISCOVERY_FILE = path.join(DISCOVERY_DIR, 'studio-connect.json');
+/** Where the bridge looks too (studio-mcp-stdio.js). Tests give another one. */
+const discoveryFile = () => process.env.STUDIO_CONNECT_FILE || path.join(os.homedir(), '.ai-video-production-editor', 'studio-connect.json');
 
 let server = null;
 let port = 0;
 let token = null;
-let tools = [];
 let callSeq = 0;
 const pendingCalls = new Map();
 const toolWaiters = new Set();
 const activity = [];
-/** MCP session id → the client's own name from initialize (claude-code, codex-mcp-client, claude-ai …). */
+/** MCP session id → `client`, its own name from initialize (claude-code, codex-mcp-client, claude-ai …), and `page`, where its last tool ran. */
 const sessions = new Map();
 
 const CLIENT_LABELS = [
@@ -46,26 +46,55 @@ const labelForClient = (name) => {
   return match ? match[1] : name;
 };
 
-// The window whose renderer registered the tools. Tool calls and screenshots go there, not to
-// whatever window happens to be in front (the app also opens other windows, e.g. for a PDF).
-let toolsWebContents = null;
+/**
+ * The pages that offer their tools, by id, and the one where agents work: the last one, while it is open. A page goes last
+ * when it is loaded, when the user asks an agent for something in it, or chooses it in the settings.
+ */
+const pages = new Map();
+const MOST_PAGES = 100;
+let openings = 0;
+const idOf = (sender) => sender.id ?? sender;
+const workIn = (sender) => {
+  const page = sender && pages.get(idOf(sender));
+  if (!page) return;
+  pages.delete(idOf(sender));
+  pages.set(idOf(sender), page);
+};
 
-/** Of the program around: where the tools run (`windowOf(sender)`), its version and its folder. */
-let editorWindow = () => null;
+/** Of the program around: `windowOf(sender)` is where the tools of that page run, or null when it is closed. */
+let windowOf = () => null;
+let foldersOf = () => [];
+const activePage = () => {
+  for (const [id, page] of [...pages].reverse()) {
+    const window = windowOf(page.sender);
+    if (window) return { id, tools: page.tools, window, opening: page.opening };
+  }
+  return null;
+};
+const toolsNow = () => activePage()?.tools ?? [];
 let version = '1.0.0';
 let dataFolder = '';
 
 const register = (ipc, program) => {
   dataFolder = program.dataFolder;
   version = program.version || version;
-  editorWindow = () => program.windowOf(toolsWebContents);
+  windowOf = program.windowOf;
+  if (program.foldersOf) foldersOf = program.foldersOf;
   ipc.handle('studioTools:register', (event, list) => {
-    tools = Array.isArray(list) ? list : [];
-    toolsWebContents = event.sender;
+    const tools = Array.isArray(list) ? list : [];
+    const id = idOf(event.sender);
+    const known = pages.get(id);
+    if (known) known.tools = tools; // it keeps its place
+    else {
+      pages.set(id, { sender: event.sender, tools, opening: ++openings });
+      whileRendererLives(event.sender, () => pages.delete(id)); // loaded again, a window can have another project
+    }
+    if (pages.size > MOST_PAGES) pages.delete(pages.keys().next().value);
     for (const resolve of toolWaiters) resolve();
     toolWaiters.clear();
     return { ok: true, count: tools.length };
   });
+  ipc.handle('studioTools:workHere', (event) => { workIn(event.sender); return { ok: true }; });
   ipc.on('studioTools:result', (event, { callId, result, error }) => {
     const pending = pendingCalls.get(callId);
     if (!pending || pending.sender !== event.sender) return; // only the page that was asked
@@ -78,7 +107,7 @@ const register = (ipc, program) => {
 };
 
 /** Wait briefly for the renderer to publish its tools (agents often connect while the app is still loading). */
-const waitForTools = () => (tools.length > 0
+const waitForTools = () => (toolsNow().length > 0
   ? Promise.resolve()
   : new Promise((resolve) => {
     const timer = setTimeout(() => { toolWaiters.delete(done); resolve(); }, TOOL_WAIT_MS);
@@ -101,19 +130,35 @@ const recordActivity = (entry) => {
   broadcast(activity[0]);
 };
 
-const callTool = async (name, args, source = 'agent', client = null) => {
-  const asking = editorWindow();
-  if (!asking) throw new Error('No editor window to run the tool in.');
+/** The conversations whose turn the user stopped: an agent can take a while to notice. */
+const stoppedChats = new Set();
+/** How often each one was stopped: a call that waited for an answer meanwhile is of the turn before. */
+const stops = new Map();
+const setChatStopped = (chat, isStopped) => { if (isStopped) { stoppedChats.add(chat); stops.set(chat, (stops.get(chat) ?? 0) + 1); } else stoppedChats.delete(chat); };
+const STOPPED = 'Nothing was done: the user stopped this turn.';
+
+const NO_PAGE = 'AI Video Studio has no open page to work in, so nothing was done. Ask the user to open the app, and try again.';
+/** `only`: the opening of the page where it has to run, when it is a part of something that began there. `chat`: the conversation it is of. */
+const callTool = async (name, args, source = 'agent', client = null, only = null, chat = null) => {
+  const page = activePage();
+  if (!page) throw new Error(NO_PAGE);
+  if (only !== null && page.opening !== only) throw new Error(MOVED);
+  const asking = page.window;
+  const stopsBefore = stops.get(chat);
   const { args: resolvedArgs, reads, folder: outputFolder, isProject } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
   // The open project is always saved in its own folder: naming it is no reason to refuse.
-  if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client);
+  if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client, page.opening, chat);
   const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
-  await allowFiles(await filesNamedIn(reads, fileGuard), context);
+  const named = await filesNamedIn(reads, fileGuard);
+  await allowFiles(named, context);
   if (outputFolder) await allowOutput(outputFolder, { ...context, isProject });
   assertProjectFolder(name, resolvedArgs.folderPath); // what is in a folder is only told to an agent that may use it (#87)
-  const target = editorWindow(); // the answer may have taken a while
-  if (!target) throw new Error('No editor window to run the tool in.');
-  return sendCall(target, name, resolvedArgs, source, client);
+  const now = activePage(); // the answer may have taken a while
+  if (!now) throw new Error(NO_PAGE);
+  // They said yes in that page, with its project on the screen.
+  if (now.opening !== page.opening) throw new Error(MOVED);
+  if (stops.get(chat) !== stopsBefore) throw new Error(STOPPED);
+  return sendCall(now.window, name, resolvedArgs, source, client, foldersOf(named.map((entry) => entry.path)));
 };
 
 /** For the page: before a tool of the assistant inside the app, and for files that a project keeps outside its folder. */
@@ -130,21 +175,23 @@ const allowFilesOfPage = async (event, args) => {
   return missing;
 };
 
-const sendCall = (target, name, resolvedArgs, source, client) => new Promise((resolve, reject) => {
+const sendCall = (target, name, resolvedArgs, source, client, folders = []) => new Promise((resolve, reject) => {
   const callId = `call-${++callSeq}`;
   const clientLabel = source === 'api' ? 'Script' : labelForClient(client);
   broadcast({ phase: 'start', callId, tool: name, source, client: clientLabel, at: new Date().toISOString() });
-  const timer = setTimeout(() => {
-    pendingCalls.delete(callId);
-    reject(new Error(`Tool ${name} timed out.`));
-  }, CALL_TIMEOUT_MS);
+  const giveUp = (why) => { clearTimeout(timer); pendingCalls.delete(callId); reject(new Error(why)); };
+  const timer = setTimeout(() => { stopWatching(); giveUp(`Tool ${name} timed out.`); }, CALL_TIMEOUT_MS);
+  const stopWatching = whileRendererLives(target.webContents, () => {
+    recordActivity({ callId, tool: name, source, client: clientLabel, ok: false, error: 'The page was closed.' });
+    giveUp('The page of the app was closed or loaded again while this ran. Part of it may be done: read the project again before you repeat it, above all if it is paid.');
+  });
   pendingCalls.set(callId, {
-    resolve: (value) => { recordActivity({ callId, tool: name, source, client: clientLabel, ok: true }); resolve(value); },
-    reject: (error) => { recordActivity({ callId, tool: name, source, client: clientLabel, ok: false, error: error.message }); reject(error); },
+    resolve: (value) => { stopWatching(); recordActivity({ callId, tool: name, source, client: clientLabel, ok: true }); resolve(value); },
+    reject: (error) => { stopWatching(); recordActivity({ callId, tool: name, source, client: clientLabel, ok: false, error: error.message }); reject(error); },
     timer,
     sender: target.webContents,
   });
-  target.webContents.send('studioTools:call', { callId, name, args: resolvedArgs, source });
+  target.webContents.send('studioTools:call', { callId, name, args: resolvedArgs, source, ...(folders.length ? { folders } : {}) });
 });
 
 const readBody = (req) => new Promise((resolve, reject) => {
@@ -213,74 +260,49 @@ const BUILTIN_TOOLS = [
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Renderer-side lookup of an element rectangle (CSS px, viewport) by automation id, selector or text. */
-const LOCATE_SCRIPT = (query) => `(() => {
-  const q = ${JSON.stringify(query)};
-  const visible = (el) => { const r = el.getBoundingClientRect(); const cs = getComputedStyle(el); return r.width > 1 && r.height > 1 && cs.visibility !== 'hidden' && cs.display !== 'none' && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth; };
-  let el = null;
-  if (q.target) {
-    const byId = Array.from(document.querySelectorAll('[data-automation-id]')).filter((node) => node.getAttribute('data-automation-id') === q.target);
-    el = byId.find(visible) || byId[0] || null;
-    if (!el) { try { const all = Array.from(document.querySelectorAll(q.target)); el = all.find(visible) || all[0] || null; } catch (e) { /* not a selector */ } }
-  } else if (q.text) {
-    const needle = q.text.toLowerCase();
-    let best = null; let bestArea = Infinity;
-    for (const node of document.querySelectorAll('body *')) {
-      if (!visible(node)) continue;
-      const own = (node.innerText || node.getAttribute('aria-label') || node.getAttribute('title') || '').toLowerCase();
-      if (!own.includes(needle)) continue;
-      const r = node.getBoundingClientRect(); const area = r.width * r.height;
-      if (area < bestArea) { best = node; bestArea = area; }
-    }
-    el = best;
-  }
-  if (!el) return null;
-  try { el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } catch (e) { /* ignore */ }
-  const r = el.getBoundingClientRect();
-  return { x: r.left, y: r.top, width: r.width, height: r.height, id: el.getAttribute('data-automation-id') || null, tag: el.tagName.toLowerCase() };
-})()`;
+/** A picture is of the page where it was asked for, also when the user goes to another tab meanwhile. */
+const callIn = (page, name, args) => callTool(name, args, 'mcp', null, page.opening);
 
-const LIST_SCRIPT = (filter, limit) => `(() => {
-  const f = ${JSON.stringify((filter || '').toLowerCase())};
-  const out = [];
-  for (const el of document.querySelectorAll('[data-automation-id]')) {
-    const r = el.getBoundingClientRect(); const cs = getComputedStyle(el);
-    if (r.width < 2 || r.height < 2 || cs.visibility === 'hidden' || cs.display === 'none' || r.bottom <= 0 || r.right <= 0 || r.top >= innerHeight || r.left >= innerWidth) continue;
-    const id = el.getAttribute('data-automation-id');
-    const text = (el.innerText || el.getAttribute('aria-label') || el.getAttribute('title') || '').replace(/\\s+/g, ' ').trim().slice(0, 60);
-    if (f && !id.toLowerCase().includes(f) && !text.toLowerCase().includes(f)) continue;
-    out.push({ id, tag: el.tagName.toLowerCase(), text, x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) });
-    if (out.length >= ${Math.max(1, Math.min(1000, Number(limit) || 150))}) break;
-  }
-  return { viewport: { width: innerWidth, height: innerHeight }, count: out.length, elements: out };
-})()`;
-
-const activeWorkspaceId = async () => {
+const activeWorkspaceId = async (page) => {
   try {
-    const info = await callTool('workspace_list', {}, 'mcp');
+    const info = await callIn(page, 'workspace_list', {});
     return (info && info.activeWorkspace) || null;
   } catch {
     return null;
   }
 };
 
-const openWorkspace = async (workspace, settleMs) => {
-  await callTool('workspace_open', { workspace }, 'mcp');
+const openWorkspace = async (page, workspace, settleMs) => {
+  await callIn(page, 'workspace_open', { workspace });
   await delay(settleMs);
 };
 
 /** What is on screen can be a file outside the project, or a folder nobody opened: the page asks about it (src/app/agentTools.ts) right before it is read (#80). */
-const allowWhatIsShown = async () => { await waitForTools(); await callTool('studio_screenshot', {}, 'mcp'); };
+const allowWhatIsShown = async (page) => { await waitForTools(); await callIn(page, 'studio_screenshot', {}); };
+
+const maxWidthOf = (args) => Math.max(200, Math.min(4096, Number(args.maxWidth) || 1600));
+const drawnByPage = async (page, args, rect, label, note) => {
+  await waitForTools();
+  const { image, width, height, shownWidth, shownHeight, x, y } = await callIn(page, 'studio_screenshot', { draw: { rect, maxWidth: maxWidthOf(args), format: args.format === 'png' ? 'png' : 'jpeg' } });
+  const [, mimeType, data] = /^data:(image\/(?:png|jpeg));base64,(.+)$/s.exec(image) || [];
+  if (!data) throw new Error('The page could not be drawn.');
+  return [
+    { type: 'text', text: `${label}${note}${rect ? ` at x=${x} y=${y} (CSS px)` : ''}: ${width}×${height}, shown at ${shownWidth}×${shownHeight}. Drawn again from the page: small details can differ from the screen.` },
+    { type: 'image', data, mimeType },
+  ];
+};
 
 /** One capture of the window or a rectangle of it (CSS px). */
-const captureImage = async (target, args, label) => {
-  const zoom = target.webContents.getZoomFactor() || 1;
+const captureImage = async (page, args, label) => {
+  const target = page.window;
+  const zoom = target.webContents.getZoomFactor?.() || 1;
   let rect = null;
   let note = '';
   const padding = Math.max(0, Math.min(400, Number.isFinite(Number(args.padding)) ? Number(args.padding) : 8));
   if (args.target || args.text) {
-    await allowWhatIsShown(); // finding a text, or not, also tells what is there
-    const found = await target.webContents.executeJavaScript(LOCATE_SCRIPT({ target: args.target || null, text: args.text || null }), true);
+    // After the question about what is shown: finding a text, or not, also tells what is there.
+    await waitForTools();
+    const { found } = await callIn(page, 'studio_screenshot', { find: { target: args.target ? String(args.target) : null, text: args.text ? String(args.text) : null } });
     if (!found) throw new Error(`UI element not found: ${args.target || `text "${args.text}"`}. studio_ui_elements lists what is on screen.`);
     await delay(80); // scrollIntoView
     rect = { x: found.x - padding, y: found.y - padding, width: found.width + padding * 2, height: found.height + padding * 2 };
@@ -289,6 +311,8 @@ const captureImage = async (target, args, label) => {
     rect = { x: Number(args.region.x), y: Number(args.region.y), width: Number(args.region.width), height: Number(args.region.height) };
     note = ' region';
   }
+  // A browser gives no picture of its page: the page draws itself.
+  if (!target.webContents.capturePage) return drawnByPage(page, args, rect, label, note);
   const [contentWidth, contentHeight] = target.getContentSize();
   let captureRect;
   if (rect) {
@@ -299,10 +323,10 @@ const captureImage = async (target, args, label) => {
     if (right - x < 2 || bottom - y < 2) throw new Error('The requested area is outside the window.');
     captureRect = { x, y, width: right - x, height: bottom - y };
   }
-  await allowWhatIsShown();
+  await allowWhatIsShown(page);
   let image = captureRect ? await target.webContents.capturePage(captureRect) : await target.webContents.capturePage();
   const size = image.getSize();
-  const maxWidth = Math.max(200, Math.min(4096, Number(args.maxWidth) || 1600));
+  const maxWidth = maxWidthOf(args);
   if (size.width > maxWidth) image = image.resize({ width: maxWidth, quality: 'good' });
   const shown = image.getSize();
   const png = args.format === 'png';
@@ -314,35 +338,53 @@ const captureImage = async (target, args, label) => {
 };
 
 const runBuiltinTool = async (name, args = {}) => {
-  const target = editorWindow();
-  if (!target) throw new Error('No editor window.');
+  const page = activePage();
+  if (!page) throw new Error(NO_PAGE);
+  const target = page.window;
   const settleMs = Math.max(0, Math.min(10000, Number.isFinite(Number(args.settleMs)) ? Number(args.settleMs) : 600));
   if (name === 'studio_screenshot') {
-    const pages = Array.isArray(args.workspaces) ? args.workspaces.filter(Boolean).map(String) : [];
-    if (pages.length > 0) {
-      const before = await activeWorkspaceId();
+    const names = Array.isArray(args.workspaces) ? args.workspaces.filter(Boolean).map(String) : [];
+    if (names.length > 0) {
+      const before = await activeWorkspaceId(page);
       const content = [];
       try {
-        for (const page of pages.slice(0, 20)) {
-          await openWorkspace(page, settleMs);
-          content.push(...await captureImage(target, args, `Page ${page}`));
+        for (const name of names.slice(0, 20)) {
+          await openWorkspace(page, name, settleMs);
+          content.push(...await captureImage(page, args, `Page ${name}`));
         }
       } finally {
-        if (before && before !== pages[pages.length - 1]) await callTool('workspace_open', { workspace: before }, 'mcp').catch(() => undefined);
+        if (before && before !== names[names.length - 1] && pages.get(page.id)?.opening === page.opening) await sendCall(target, 'workspace_open', { workspace: before }, 'mcp', null).catch(() => undefined); // also when another tab is the one now
       }
       return { __mcpContent: content };
     }
-    if (args.workspace) await openWorkspace(String(args.workspace), settleMs);
-    return { __mcpContent: await captureImage(target, args, `Editor window "${target.getTitle()}"`) };
+    if (args.workspace) await openWorkspace(page, String(args.workspace), settleMs);
+    return { __mcpContent: await captureImage(page, args, target.getTitle ? `Editor window "${target.getTitle()}"` : 'Editor') };
   }
   if (name === 'studio_ui_elements') {
-    if (args.workspace) await openWorkspace(String(args.workspace), settleMs);
-    await allowWhatIsShown();
-    const result = await target.webContents.executeJavaScript(LIST_SCRIPT(args.filter, args.limit), true);
+    if (args.workspace) await openWorkspace(page, String(args.workspace), settleMs);
+    await waitForTools();
+    const result = await callIn(page, 'studio_screenshot', { list: { filter: String(args.filter || ''), limit: Math.max(1, Math.min(1000, Number(args.limit) || 150)) } });
     return { __mcpContent: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
   }
   throw new Error(`Unknown tool: ${name}`);
 };
+
+/**
+ * Another page may have another project open, so an agent that worked in one is told before anything of it is changed (#120).
+ * Scripts (REST) say no session: each of their calls stands alone.
+ */
+const MOVED = 'Nothing was done: the app is now open in another tab, or was loaded again, and may have another project. Your next calls work there. Read it first (project_get_overview).';
+/** The chat of a tab works in that one only: what it does is told there. */
+const NOT_HERE = 'Nothing was done: this conversation belongs to a tab of the app where agents do not work now. Ask the user to choose "Use this tab" in the settings of that tab, or to go on in the other one.';
+const hasMoved = (session) => {
+  const page = activePage();
+  if (!session || !page || session.own) return false;
+  const before = session.page;
+  session.page = page.opening;
+  return before !== null && before !== page.opening;
+};
+/** What it sends before it can have read that is refused too: those calls were meant for the other page. */
+const refuseSent = (session) => { session.refusedUntil = performance.now() + 500; };
 
 const textResult = (result) => (typeof result === 'string' ? result : JSON.stringify(result ?? { ok: true }, null, 2));
 
@@ -350,7 +392,7 @@ const handleRpc = async (message, context = {}) => {
   const { id, method, params } = message;
   switch (method) {
     case 'initialize':
-      if (context.sessionId) sessions.set(context.sessionId, (params && params.clientInfo && params.clientInfo.name) || null);
+      if (context.sessionId) sessions.set(context.sessionId, { client: (params && params.clientInfo && params.clientInfo.name) || null, page: null, own: context.own });
       return rpcResult(id, {
         protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: { listChanged: false } },
@@ -364,27 +406,41 @@ const handleRpc = async (message, context = {}) => {
       return rpcResult(id, {});
     case 'tools/list':
       await waitForTools();
-      return rpcResult(id, { tools: [...tools, ...BUILTIN_TOOLS] });
+      // An agent keeps the list it gets: without the tools of the page it would have none in all its session.
+      return toolsNow().length ? rpcResult(id, { tools: [...toolsNow(), ...BUILTIN_TOOLS] }) : rpcError(id, -32000, NO_PAGE);
     case 'tools/call': {
       const name = params && params.name;
+      const session = sessions.get(context.sessionId);
+      await waitForTools();
+      if (stoppedChats.has(context.chat)) return rpcResult(id, { content: [{ type: 'text', text: STOPPED }], isError: true });
+      const own = context.own || session?.own;
+      if (own && activePage() && String(activePage().id) !== own) return rpcResult(id, { content: [{ type: 'text', text: NOT_HERE }], isError: true });
+      const isMoved = hasMoved(session);
+      if (isMoved) refuseSent(session);
+      if (isMoved || context.at <= session?.refusedUntil) return rpcResult(id, { content: [{ type: 'text', text: MOVED }], isError: true });
+      const client = session?.client || null;
+      // The user changed of tab while it ran: it has been told now.
+      const wasTold = (error) => { if (error?.message === MOVED && session) { session.page = activePage()?.opening ?? null; refuseSent(session); } };
       if (BUILTIN_TOOLS.some((tool) => tool.name === name)) {
         try {
           const result = await runBuiltinTool(name, params.arguments || {});
-          recordActivity({ callId: `builtin-${++callSeq}`, tool: name, source: 'mcp', client: labelForClient(sessions.get(context.sessionId) || null), ok: true });
+          recordActivity({ callId: `builtin-${++callSeq}`, tool: name, source: 'mcp', client: labelForClient(client), ok: true });
           return rpcResult(id, { content: result.__mcpContent, isError: false });
         } catch (error) {
+          wasTold(error);
           return rpcResult(id, { content: [{ type: 'text', text: error instanceof Error ? error.message : String(error) }], isError: true });
         }
       }
-      await waitForTools();
-      const known = tools.find((tool) => tool.name === name);
+      if (!toolsNow().length) return rpcResult(id, { content: [{ type: 'text', text: NO_PAGE }], isError: true });
+      const known = toolsNow().find((tool) => tool.name === name);
       if (!known) return rpcError(id, -32602, `Unknown tool: ${name}`);
       try {
-        const result = await callTool(name, params.arguments, 'mcp', sessions.get(context.sessionId) || null);
+        const result = await callTool(name, params.arguments, 'mcp', client, null, context.chat);
         // Tools may return MCP content blocks directly (e.g. project_view_image returns an image).
         const content = result && Array.isArray(result.__mcpContent) ? result.__mcpContent : [{ type: 'text', text: textResult(result) }];
         return rpcResult(id, { content, isError: false });
       } catch (error) {
+        wasTold(error);
         const message = (error instanceof Error ? error.message : String(error)).replace(/data:[^"'\s]{80,}/g, 'data:…');
         return rpcResult(id, { content: [{ type: 'text', text: message.length > 2000 ? `${message.slice(0, 2000)}…` : message }], isError: true });
       }
@@ -410,17 +466,18 @@ const isAuthorized = (req) => {
 
 const handleRest = async (req, res, url) => {
   if (url.pathname === '/api/health') {
-    return sendJson(res, 200, { ok: true, app: 'ai-video-production-editor', tools: tools.length });
+    return sendJson(res, 200, { ok: true, app: 'ai-video-production-editor', tools: toolsNow().length });
   }
   if (url.pathname === '/api/tools' && req.method === 'GET') {
     await waitForTools();
-    return sendJson(res, 200, { tools });
+    return toolsNow().length ? sendJson(res, 200, { tools: toolsNow() }) : sendJson(res, 503, { ok: false, error: NO_PAGE });
   }
   const match = url.pathname.match(/^\/api\/tools\/([A-Za-z0-9_.-]+)$/);
   if (match && req.method === 'POST') {
     await waitForTools();
     const name = match[1];
-    if (!tools.find((tool) => tool.name === name)) return sendJson(res, 404, { ok: false, error: `Unknown tool: ${name}` });
+    if (!toolsNow().length) return sendJson(res, 503, { ok: false, error: NO_PAGE });
+    if (!toolsNow().find((tool) => tool.name === name)) return sendJson(res, 404, { ok: false, error: `Unknown tool: ${name}` });
     const raw = await readBody(req);
     const args = raw ? JSON.parse(raw) : {};
     try {
@@ -438,19 +495,22 @@ const handleMcp = async (req, res) => {
     // No server-initiated stream; agents fall back to plain POST/JSON.
     res.writeHead(405, { Allow: 'POST' }); res.end(); return;
   }
-  if (req.method === 'DELETE') { res.writeHead(200); res.end(); return; }
+  if (req.method === 'DELETE') { sessions.delete(String(req.headers['mcp-session-id'] || '')); res.writeHead(200); res.end(); return; }
   if (req.method !== 'POST') { res.writeHead(405); res.end(); return; }
+  const at = performance.now();
   const body = JSON.parse((await readBody(req)) || 'null');
   const messages = Array.isArray(body) ? body : [body];
   // Each initialize opens a session (so tool calls can be shown as "Claude Code is …"); clients echo the id.
   const isInitialize = messages.some((message) => message && message.method === 'initialize');
   let sessionId = String(req.headers['mcp-session-id'] || '');
   if (isInitialize || !sessionId) sessionId = crypto.randomBytes(12).toString('hex');
+  // One that is not known, as after a restart: what it had read may not be what is open.
+  else if (!sessions.has(sessionId)) sessions.set(sessionId, { client: null, page: 'gone', own: null });
   if (sessions.size > 200) sessions.delete(sessions.keys().next().value);
   const responses = [];
   for (const message of messages) {
     if (!message || typeof message !== 'object') continue;
-    const response = await handleRpc(message, { sessionId });
+    const response = await handleRpc(message, { sessionId, at, own: String(req.headers['x-studio-page'] || '') || null, chat: String(req.headers['x-studio-chat'] || '') || null });
     if (response && message.id !== undefined) responses.push(response);
   }
   if (responses.length === 0) { res.writeHead(202, { 'Mcp-Session-Id': sessionId }); res.end(); return; }
@@ -458,12 +518,11 @@ const handleMcp = async (req, res) => {
 };
 
 const handleRequest = async (req, res) => {
-  const url = new URL(req.url || '/', 'http://127.0.0.1');
-  // Browsers send an Origin; agents do not. Refusing browser origins blocks DNS-rebinding and drive-by pages.
-  const origin = req.headers.origin;
-  if (origin && origin !== 'null') return sendJson(res, 403, { ok: false, error: 'Browser requests are not allowed.' });
+  // Browsers say where a request comes from; agents do not. Refusing them blocks DNS-rebinding and drive-by pages.
+  if (req.headers.origin || req.headers['sec-fetch-site']) return sendJson(res, 403, { ok: false, error: 'Browser requests are not allowed.' });
   const host = String(req.headers.host || '').replace(/:\d+$/, '');
   if (host && host !== '127.0.0.1' && host !== 'localhost') return sendJson(res, 403, { ok: false, error: 'Bad host.' });
+  const url = URL.canParse(req.url || '/', 'http://127.0.0.1') ? new URL(req.url || '/', 'http://127.0.0.1') : { pathname: '' };
   if (url.pathname !== '/api/health' && !isAuthorized(req)) {
     return sendJson(res, 401, { ok: false, error: 'Missing or wrong token. Copy it from the editor: Settings → Claude & Codex.' });
   }
@@ -509,22 +568,25 @@ const regenerateToken = () => {
   return token;
 };
 
-const getInfo = () => ({
+/** `sender`: the page that asks, to know whether agents work in it. */
+const worksIn = (sender) => { const page = activePage(); return !page ? 'none' : page.id === idOf(sender) ? 'here' : 'elsewhere'; };
+const getInfo = (sender) => ({
   running: Boolean(server),
   port,
   mcpUrl: server ? `http://127.0.0.1:${port}/mcp` : null,
   apiUrl: server ? `http://127.0.0.1:${port}/api` : null,
   token: ensureToken(),
-  toolCount: tools.length,
-  discoveryFile: DISCOVERY_FILE,
+  toolCount: toolsNow().length,
+  discoveryFile: discoveryFile(),
+  ...(sender ? { worksIn: worksIn(sender) } : {}),
 });
 
 function writeDiscovery() {
   if (!server) return;
   try {
-    fs.mkdirSync(DISCOVERY_DIR, { recursive: true, mode: 0o700 });
+    fs.mkdirSync(path.dirname(discoveryFile()), { recursive: true, mode: 0o700 });
     const info = getInfo();
-    fs.writeFileSync(DISCOVERY_FILE, JSON.stringify({ mcpUrl: info.mcpUrl, apiUrl: info.apiUrl, token: info.token, pid: process.pid, updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
+    fs.writeFileSync(discoveryFile(), JSON.stringify({ mcpUrl: info.mcpUrl, apiUrl: info.apiUrl, token: info.token, pid: process.pid, updatedAt: new Date().toISOString() }, null, 2), { mode: 0o600 });
   } catch (error) {
     console.warn('[studio-mcp] could not write discovery file', error);
   }
@@ -539,6 +601,17 @@ const listenOn = (candidate) => new Promise((resolve, reject) => {
   });
 });
 
+/** Another program of the app writes the same file, and takes it away when it ends. One that was killed leaves it there. */
+let watch = null;
+const isDiscoveryLost = () => {
+  try { process.kill(JSON.parse(fs.readFileSync(discoveryFile(), 'utf8')).pid, 0); return false; } catch (error) { return error.code !== 'EPERM'; }
+};
+const keepDiscovery = () => {
+  writeDiscovery();
+  clearInterval(watch);
+  watch = setInterval(() => { if (isDiscoveryLost()) writeDiscovery(); }, 5000).unref();
+};
+
 const start = async () => {
   if (server) return getInfo();
   ensureToken();
@@ -550,15 +623,23 @@ const start = async () => {
     server = await listenOn(0);
   }
   port = server.address().port;
-  writeDiscovery();
+  keepDiscovery();
   return getInfo();
 };
 
+/** The local server (server/) answers at its own port, and gives `handleRequest` what is for agents. */
+const attach = (ownPort) => {
+  server = { close: () => {} };
+  port = ownPort;
+  keepDiscovery();
+};
+
 const stop = () => {
+  clearInterval(watch);
   if (server) { server.close(); server = null; port = 0; }
   try {
-    const current = JSON.parse(fs.readFileSync(DISCOVERY_FILE, 'utf8'));
-    if (current.pid === process.pid) fs.unlinkSync(DISCOVERY_FILE);
+    const current = JSON.parse(fs.readFileSync(discoveryFile(), 'utf8'));
+    if (current.pid === process.pid) fs.unlinkSync(discoveryFile());
   } catch {
     /* nothing to clean up */
   }
@@ -568,4 +649,4 @@ const getUrl = () => (server ? `http://127.0.0.1:${port}/mcp` : null);
 const getToken = () => ensureToken();
 const getActivity = () => activity.slice();
 
-module.exports = { register, setFileGuard, start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, DISCOVERY_FILE };
+module.exports = { register, setFileGuard, workIn, setChatStopped, handleRequest, attach, start, stop, getUrl, getToken, getInfo, getActivity, regenerateToken, callTool, discoveryFile };

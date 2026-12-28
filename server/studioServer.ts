@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { Readable } from 'node:stream';
@@ -11,13 +12,15 @@ import { Hono, type Context } from 'hono';
 import { setBroadcast } from '../electron/broadcast.js';
 import { isLocalWebUrl } from '../electron/file-access.js';
 import { ffmpegBinaryPath } from '../electron/ffmpeg-handler.js';
+import localAgents from '../electron/local-agents.js';
+import studioMcp from '../electron/studio-mcp-server.js';
 import { createProviderMode } from '../electron/mock/mock-gate.js';
 import { createStudioServices } from '../electron/studio-services.js';
 import { mapAddresses } from '../src/utils/fileUrl.ts';
 import { API, createGuards, Refused } from './guards.ts';
 import { createKeys } from './keys.ts';
 import { createMedia, readWhole } from './media.ts';
-import { answeredHere, channelOf, placesOf } from './operations.ts';
+import { channelOf, isForAgents, placesOf } from './operations.ts';
 import type { SendOnce } from './outside.ts';
 import { createPages, createQuestions, type Page } from './pages.ts';
 import { createPdfPrinter } from './pdf.ts';
@@ -52,6 +55,8 @@ export type ServerOptions = {
   /** The built page. */
   dist: string;
   openPath?: (folder: string) => Promise<string>;
+  /** Claude Code, Codex and Antigravity of this computer, and `/mcp`. */
+  agents?: boolean;
   /** Only tests change these. `sendOnce`: how a request leaves this computer. */
   sendOnce?: SendOnce;
   graceMs?: number;
@@ -109,7 +114,7 @@ const answerOf = (value: unknown): Response => {
   return value === undefined ? new Response(null, { status: 204 }) : Response.json(value);
 };
 
-export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, graceMs, slowMs = SLOW_MS, env = process.env, sendOnce }: ServerOptions) => {
+export const startStudioServer = async ({ dataFolder, roots: rootFolders, port = 4310, dist, openPath, agents = false, graceMs, slowMs = SLOW_MS, env = process.env, sendOnce }: ServerOptions) => {
   await mkdir(dataFolder, { recursive: true, mode: 0o700 });
   const keys = await createKeys({ folder: dataFolder, env });
   const providerMode = createProviderMode({ env, folder: dataFolder, ffmpeg: ffmpegBinaryPath });
@@ -173,7 +178,8 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     openPath: openPath ?? (async () => 'This server cannot open folders.'),
     printPdf: (html: string) => printPdf(html),
     version: undefined,
-    windowOf: (page: Page | null) => { const open = page && !page.isDestroyed() ? page : pages.all()[0]; return open ? { webContents: open } : null; },
+    windowOf: (page: Page | null) => { const open = page && pages.living(page.id); return open ? { webContents: open } : null; },
+    foldersOf: (paths: string[]) => [...new Set(paths.map((path) => dirname(path)))].map((folderPath) => ({ folderPath, projectId: media.serve(folderPath) })),
     isStrict: true,
     isInRoots: (real: string) => roots.holds(real),
   });
@@ -200,9 +206,10 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   const asFiles = (text: string) => { const root = `${mediaRoot.replace(/[.]/g, '\\.')}/[\\w-]+/files/`; return (mediaRoot && text.includes(mediaRoot) ? text.replaceAll(new RegExp(`(?<=")${root}[^"]+(?=")|${root}[^"'\\s<>)]+`, 'g'), (address) => asFile(address.replaceAll('&#39;', "'").replaceAll('&amp;', '&')).replaceAll('&', '&amp;')) : text); };
 
   const notAllowed = (url: string) => `You have not allowed the app to connect to the program at "${new URL(url).host}".`;
+  let isClosing = false;
   const run = async (id: string, page: Page, sent: any) => {
-    const here = answeredHere.get(id);
-    if (here) return here();
+    if (isClosing) throw new Error('The server is stopping.');
+    if (!agents && isForAgents(id)) throw new Error('Local agents are off in this server.');
     // What is saved is written as it comes: the page turned its addresses back, and an old one that it could not stays readable as such.
     const change = id === 'project.exportStoryboardPdf' ? asFiles : id !== 'studioTools.reply' ? asFile
       : (text: string) => { try { return asFile(text); } catch { return text; } }; // an agent waits for this answer
@@ -235,6 +242,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
       if (!await services.networkAllowed(url, page)) throw new Refused(403, `You have not allowed the app to connect to "${new URL(url).hostname}".`);
     },
     sendOnce,
+    isClosing: () => isClosing,
   });
   let ownPort = 0;
   const isThisServer = (address: string) => { try { const url = new URL(address); return Number(url.port || (url.protocol === 'https:' ? 443 : 80)) === ownPort && /^(127\.|0\.0\.0\.0|localhost|.*\.localhost|\[)/.test(url.hostname); } catch { return false; } };
@@ -284,7 +292,7 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
   app.post(`${API}/session`, async () => {
     const state = await handlers.get('providerMode:get')!({ sender: null as never }, undefined) as { mode: string };
     const [, ...live] = providerMode.argument.split('=')[1].split(',');
-    return Response.json({ mode: state.mode, live, keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
+    return Response.json({ mode: state.mode, live, agents, keys: keys.status(), folders: ownFolders.map((folder) => ({ folderPath: folder, projectId: media.serve(folder) })) });
   });
   app.get(`${API}/events`, (c) => {
     const page = pageOf(c);
@@ -296,13 +304,13 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
         controller.enqueue(encoder.encode(': open\n\n'));
         // Without a word for long, some programs in between close it.
         const beat = setInterval(() => { try { controller.enqueue(encoder.encode(':\n\n')); } catch { /* closed */ } }, 20_000);
-        const end = () => { try { controller.close(); } catch { /* closed */ } };
+        const end = () => { close(); try { controller.close(); } catch { /* closed */ } };
         page.once('destroyed', end);
         close = () => { clearInterval(beat); page.removeListener('destroyed', end); stop(); };
       },
       cancel: () => close(),
     });
-    c.req.raw.signal.addEventListener('abort', () => close(), { once: true });
+    if (c.req.raw.signal.aborted) close(); else c.req.raw.signal.addEventListener('abort', () => close(), { once: true });
     return new Response(stream, { headers: { 'Content-Type': 'text/event-stream' } });
   });
   app.get(`${API}/projects/:id/files/*`, async (c) => {
@@ -393,13 +401,18 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     return new Response(html.replace('<head>', `<head>\n    <meta name="studio-backend" content="${API}">`), { headers });
   });
 
+  /** Agents come in by another door, with a token that opens nothing else, and never through a browser (studio-mcp-server.js). */
+  const doors = ((options: object, forPage: RequestListener) => createServer(options, (request, answer) => {
+    if (agents && /^\/(mcp|api\/(tools|health))(?=[/?]|$)/.test(request.url ?? '')) void studioMcp.handleRequest(request, answer); else forPage(request, answer);
+  })) as typeof createServer;
   const server = await new Promise<ServerType>((resolve, reject) => {
-    const made = serve({ fetch: app.fetch, port, hostname: '127.0.0.1', serverOptions: { maxHeaderSize: 256 * 1024 } }, () => resolve(made));
+    const made = serve({ fetch: app.fetch, port, hostname: '127.0.0.1', serverOptions: { maxHeaderSize: 256 * 1024 }, createServer: doors }, () => resolve(made));
     made.once('error', reject);
   });
   ownPort = (server.address() as AddressInfo).port;
   guards = createGuards(`127.0.0.1:${ownPort}`);
   mediaRoot = `${guards.origin}${API}/projects`;
+  if (agents) { studioMcp.attach(ownPort); localAgents.useChatsFolder(join(dataFolder, 'agents')); }
 
   return {
     origin: guards.origin,
@@ -407,8 +420,10 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     /** What a service tells every page. */
     broadcast: (channel: string, payload: unknown) => { for (const page of pages.all()) page.send(channel, payload); },
     close: async () => {
+      isClosing = true;
       pages.closeAll();
-      services.dispose();
+      await services.dispose();
+      pages.closeAll(); // one that connected again meanwhile
       await new Promise<void>((resolve) => { server.close(() => resolve()); (server as { closeAllConnections?: () => void }).closeAllConnections?.(); });
     },
   };

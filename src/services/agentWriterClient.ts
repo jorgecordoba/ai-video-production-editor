@@ -1,7 +1,7 @@
 import { agentTurnQueue, AgentTurnCancelledError } from './agentTurnQueue.ts';
 import { backend, type LocalAgentsBackend } from '../backend/client.ts';
 import { agentActivity, describeAgentPrompt, type AgentActivityItem } from './agentActivity.ts';
-import type { LocalAgentId, LocalAgentInfo } from './localAgentsService.ts';
+import { NO_LOCAL_AGENTS, type LocalAgentId, type LocalAgentInfo } from './localAgentsService.ts';
 
 /**
  * Renderer side of electron/agent-writer.js: text-only turns for the AI Writer and the
@@ -43,7 +43,7 @@ export const isCancelledTurnError = (error: unknown) => error instanceof AgentTu
 export const writeTextWithLocalAgent = async (agent: WriterAgentId, text: string, requestId: string, label?: string): Promise<string> => {
   const api = writerApi();
   const writeText = api?.writeText;
-  if (!writeText) throw new Error('Terminal agents are only available in the desktop app.');
+  if (!writeText) throw new Error(NO_LOCAL_AGENTS);
   listenToActivity(api!);
   agentActivity.begin({ id: requestId, agent, agentLabel: WRITER_AGENT_LABELS[agent] || agent, label: label || describeAgentPrompt(text), prompt: text });
   try {

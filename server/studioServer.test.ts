@@ -19,6 +19,9 @@ import { eventOf } from './operations.ts';
 import { createRoots } from './roots.ts';
 import { startStudioServer } from './studioServer.ts';
 
+// Not the one of the user, which their agents read.
+process.env.STUDIO_CONNECT_FILE = join(tmpdir(), `studio-connect-${process.pid}.json`);
+
 type Server = Awaited<ReturnType<typeof startStudioServer>>;
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAAAAAA6mKC9AAAADUlEQVR42mNgGAXIAAABEAABf80DtQAAAABJRU5ErkJggg==', 'base64');
 const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
@@ -56,7 +59,7 @@ const open = async (server: Server, { cookie, key }: { cookie: string; key: stri
 
 testBackendContract('HTTP', async (approvedFolder) => {
   const { root, dist, dataFolder } = makeFolders();
-  const server = await startStudioServer({ dataFolder, dist, roots: [approvedFolder], port: 0, env: {} });
+  const server = await startStudioServer({ dataFolder, dist, roots: [approvedFolder], port: 0, env: {}, agents: true });
   const { client, close } = await open(server, await signIn(server));
   const picks: string[] = [];
   client.consent!.onQuestion(({ questionId, pick }) => { const path = pick && picks.shift(); void client.consent!.answer({ questionId, accepted: Boolean(path), ...(path ? { path } : {}) }); });
@@ -67,7 +70,7 @@ testBackendContract('HTTP', async (approvedFolder) => {
 
 test('the contract has every operation and event of the server, and the server those of the contract', () => {
   const later = (entry: any) => entry['x-planned'];
-  const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer', 'calls.stop', 'providers.request'];
+  const own = ['events.stream', 'media.read', 'session.open', 'session.start', 'calls.answer', 'calls.stop', 'providers.request', 'mcp.message'];
   assert.deepEqual([...operations.values()].filter((entry) => !later(entry)).map((entry) => entry.operationId).sort(), [...HTTP_OPERATIONS, ...own].sort());
   assert.deepEqual(Object.entries(contract['x-events']).filter(([, entry]) => !later(entry)).map(([name]) => name).sort(), [...HTTP_EVENTS, 'calls.onDone'].sort());
 });
@@ -554,11 +557,9 @@ describe('the server', () => {
     assert.ok(usable(contract.components.responses.Failed.content['application/json'].schema)(failed));
   });
 
-  test('the local AI bridge is not a way back into this server, and agents are not offered yet', async () => {
+  test('the local AI bridge is not a way back into this server', async () => {
     const url = `${server.origin}/api/v1/providerMode/get`;
     for (const address of [url, url.replace('127.0.0.1', 'localhost'), url.replace('127.0.0.1', '127.0.0.2'), url.replace('127.0.0.1', '[::1]'), url.replace('127.0.0.1', '0.0.0.0')]) await assert.rejects(page.client.localAi!.request({ url: address, method: 'POST' }), /the app itself/, address);
-    await assert.rejects(page.client.localAgents!.prompt({ agent: 'codex', text: 'x' }), /not work in the browser version yet/);
-    assert.deepEqual(await page.client.localAgents!.list(), []);
   });
 
   test('a program of this computer that is not at a usual address is asked about, once', async () => {

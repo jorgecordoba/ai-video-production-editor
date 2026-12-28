@@ -2,7 +2,7 @@ import type { ScriptLength } from '../types';
 import { generateScriptWithMode } from '../services/geminiService';
 import { isAgentTextProvider } from '../services/agentLlmService';
 import { getLocalLlmConfig, onLocalLlmConfigChange, setLocalLlmConfig } from '../services/localLlmService';
-import { isLocalAgentsAvailable } from '../services/localAgentsService';
+import { NO_LOCAL_AGENTS, isLocalAgentsAvailable } from '../services/localAgentsService';
 import { cancelLocalAgentWrite, listScriptWriterAgents, writeTextWithLocalAgent, type WriterAgentInfo } from '../services/agentWriterClient';
 import { SCRIPT_PROVIDER_LABELS, writeScriptWithProvider, type ScriptProvider, type ScriptWritingMode } from '../services/scriptWriter';
 import { createStore, derived } from '../state/store.ts';
@@ -42,7 +42,7 @@ const write = async (idea: string, length: ScriptLength, mode: ScriptWritingMode
         refreshAgents();
         throw failure;
     };
-    if (agent && !isLocalAgentsAvailable()) fail(new Error(`${SCRIPT_PROVIDER_LABELS[agent]} runs through its terminal login and is only available in the desktop app.`));
+    if (agent && !isLocalAgentsAvailable()) fail(new Error(`${SCRIPT_PROVIDER_LABELS[agent]} runs through its terminal login. ${NO_LOCAL_AGENTS}`));
     const requestId = `script-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
     writer.patch({ error: null, activeRequestId: agent ? requestId : null });
     try {

@@ -230,9 +230,10 @@ test('what is in a folder is told to an agent only after the user said yes, and 
   const studioMcp = require('./studio-mcp-server');
   const handlers = {};
   const calls = [];
-  const page = { isDestroyed: () => false, send: (_channel, { callId, name, args }) => { calls.push([name, args]); handlers['studioTools:result']({ sender: page }, { callId, result: 'done' }); } };
+  const page = Object.assign(new (require('events'))(), { isDestroyed: () => false, send: (_channel, { callId, name, args }) => { calls.push([name, args]); handlers['studioTools:result']({ sender: page }, { callId, result: 'done' }); } });
   const ipc = { handle: (name, handler) => { handlers[name] = handler; }, on: (name, handler) => { handlers[name] = handler; } };
   studioMcp.register(ipc, { dataFolder: dir, version: '1', windowOf: () => ({ webContents: page }) });
+  handlers['studioTools:register']({ sender: page }, [{ name: 'project_new' }]);
   const asked = [];
   let answer = false;
   studioMcp.setFileGuard(access, async () => {}, async (folder) => { asked.push(folder.path); if (!answer) throw new Error('The user did not allow this'); }, (sender, real) => sender === page && real === path.join(dir, 'film'));
@@ -245,4 +246,14 @@ test('what is in a folder is told to an agent only after the user said yes, and 
   assert.equal(await studioMcp.callTool('project_save', { folderPath: path.join(dir, 'film') }), 'done');
   assert.deepEqual([asked, calls[0][1].folderPath], [[], undefined]);
   await assert.rejects(studioMcp.callTool('project_save_as', { folderPath: path.join(dir, 'film') }), /already contains a project/);
+
+  // While the user thinks about it: the turn is stopped and another one begins, or the window is loaded again.
+  calls.length = 0;
+  let answerNow;
+  studioMcp.setFileGuard(access, () => new Promise((resolve) => { answerNow = resolve; }), async () => {});
+  const ask = async (meanwhile) => { const asked = studioMcp.callTool('project_new', {}, 'mcp', null, null, 'a-chat'); await new Promise(setImmediate); meanwhile(); answerNow(); return asked; };
+  await assert.rejects(ask(() => { studioMcp.setChatStopped('a-chat', true); studioMcp.setChatStopped('a-chat', false); }), /user stopped this turn/);
+  await assert.rejects(ask(() => { page.emit('did-navigate'); handlers['studioTools:register']({ sender: page }, [{ name: 'project_new' }]); }), /was loaded again/);
+  assert.deepEqual(calls, []);
+  assert.equal(await ask(() => {}), 'done');
 });

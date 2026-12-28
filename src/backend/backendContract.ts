@@ -343,6 +343,7 @@ export const testBackendContract = (name: string, start: (approvedFolder: string
     assert.equal((await client.localAgents.cancelWrite({ requestId: 'none' })).ok, false);
     assert.equal((await client.localAgents.answerPermission({ agent: 'codex', requestId: 'none', optionId: 'yes' })).ok, false);
     assert.equal((await client.studioTools.register([{ name: 'a', description: 'b', inputSchema: { type: 'object' } }])).count, 1);
+    assert.equal((await client.studioTools.workHere()).ok, true);
     assert.deepEqual(await client.studioTools.allowFiles({}), []);
     assert.equal(await client.studioTools.reply({ callId: 'none', error: 'late' }), undefined, 'an answer nobody waits for is no error');
     assert.equal((await client.studioConnect.status()).server.toolCount, 1);

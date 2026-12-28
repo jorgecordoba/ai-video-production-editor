@@ -29,6 +29,8 @@ Ready-to-paste prompts for common jobs are in [mcp-recipes.md](mcp-recipes.md).
 | REST | `GET /api/tools`, `POST /api/tools/<name>` (JSON body = arguments), `GET /api/health` |
 | Auth | `Authorization: Bearer <token>` (Settings → Claude & Codex → *Other tools*; *New token* rotates it) |
 
+In the browser version (`npm run server`) both are at its own port: `http://127.0.0.1:4310/mcp`.
+
 Port 47820 is preferred; if it is taken the server falls back to a free port and the
 discovery file has the real one. Requests with a browser `Origin` or a non-local `Host`
 are refused (DNS-rebinding guard).
@@ -37,6 +39,14 @@ are refused (DNS-rebinding guard).
 TOKEN=$(node -p "require(require('os').homedir()+'/.ai-video-production-editor/studio-connect.json').token")
 curl -s -X POST http://127.0.0.1:47820/api/tools/project_get_overview -H "Authorization: Bearer $TOKEN"
 ```
+
+## In the browser version
+
+- **Connect** works the same; Node runs the bridge instead of the app's binary. The discovery file has the version that was started last.
+- **One tab at a time.** Agents work in the tab opened last. Another tab shows "Agents work in another tab" in Settings → Claude & Codex, with **Use this tab**. After a change of tab, what an agent of the old one had just sent is refused ("Nothing was done"), because the other tab may have another project; from then on it works in the new one. The assistant of a tab works in that tab only, with a conversation of its own. REST scripts have no session, so they get no such warning.
+- **No tab open:** the tools answer that there is no open page.
+- **Screenshots** are the page drawn again by itself, since a browser takes no picture without asking. Pictures of other sites come out grey.
+- **Off** with `--no-agents` or `STUDIO_AGENTS=off`, and by default in a container.
 
 ## Tools
 

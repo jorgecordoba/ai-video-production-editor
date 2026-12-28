@@ -1,0 +1,310 @@
+// The agents of this computer over the local server (#120), with programs that only pretend to be agents.
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { request as httpRequest } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, beforeEach, describe, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import type { HttpConnection } from '../src/backend/httpAdapter.ts';
+import { makeFakeAgent } from '../tests/support/fake-agent.mjs';
+
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'studio-agents-')));
+const [home, bin, films, dist, dataFolder] = ['home', 'bin', 'films', 'dist', 'data'].map((name) => { const folder = join(root, name); mkdirSync(folder); return folder; });
+writeFileSync(join(dist, 'index.html'), '<html><head></head></html>');
+const agy = makeFakeAgent(join(bin, 'agy'));
+const codex = makeFakeAgent(join(bin, 'codex'));
+const claude = makeFakeAgent(join(bin, 'claude'));
+// Before the services are loaded: they look for the agents of the user, and their settings.
+Object.assign(process.env, { HOME: home, USERPROFILE: home, CODEX_HOME: join(home, '.codex'), PATH: bin, STUDIO_FAL_API_KEY: 'fal-secret', GITHUB_TOKEN: 'gh-secret' });
+const { startStudioServer } = await import('./studioServer.ts');
+const { connectHttpBackend } = await import('../src/backend/httpAdapter.ts');
+const { default: { AGENTS } } = await import('../electron/local-agents.js') as any;
+Object.assign(AGENTS.codex, { adapterPackage: undefined, args: ['acp'] }); // the real one goes through its adapter
+
+type Server = Awaited<ReturnType<typeof startStudioServer>>;
+type Tab = HttpConnection & { calls: Array<{ name: string; args: any; folders?: Array<{ folderPath: string; projectId: string }> }>; asked: string[]; cookie: string };
+const wait = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const until = async (check: () => unknown, what: string) => { for (let time = 0; time < 200; time += 1) { if (await check()) return; await wait(20); } assert.fail(what); };
+const send = (server: Server, method: string, path: string, headers: Record<string, string> = {}, body?: unknown) => new Promise<{ status: number; headers: Record<string, any>; json: any }>((resolve, reject) => {
+  const { hostname, port } = new URL(server.origin);
+  const sent = httpRequest({ hostname, port, method, path, headers }, (response) => {
+    let text = '';
+    response.on('data', (part) => { text += part; });
+    response.on('end', () => { let json; try { json = JSON.parse(text); } catch { json = text; } resolve({ status: response.statusCode!, headers: response.headers, json }); });
+  });
+  sent.on('error', reject);
+  sent.end(body === undefined ? undefined : JSON.stringify(body));
+});
+const TOOLS = ['project_get_overview', 'project_update_story', 'slow'].map((name) => ({ name, description: name, inputSchema: { type: 'object' } }));
+const openTab = async (server: Server, name = '', { isOffering = true } = {}): Promise<Tab> => {
+  const { headers } = await send(server, 'GET', server.startAddress().slice(server.origin.length));
+  const cookie = headers['set-cookie'][0].split(';')[0];
+  const connection = await connectHttpBackend(`${server.origin}/api/v1`, headers.location.split('=')[1], (input, init) => fetch(input, { ...init, headers: { ...(init?.headers as Record<string, string>), cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' } }));
+  const tab: Tab = Object.assign(connection, { calls: [], asked: [], cookie });
+  tab.client.studioTools!.onCall((call) => { tab.calls.push(call); if (call.name !== 'slow') tab.client.studioTools!.reply({ callId: call.callId, result: `${name}: ${call.name}` }); });
+  tab.client.consent!.onQuestion(({ questionId, message }) => { tab.asked.push(message); void tab.client.consent!.answer({ questionId, accepted: true }); });
+  await wait(50); // its stream opens
+  if (isOffering) await tab.client.studioTools!.register(TOOLS);
+  return tab;
+};
+/** An outside agent. */
+const joinAsAgent = async (server: Server, token: string) => {
+  const post = (method: string, params: object, session = '') => send(server, 'POST', '/mcp', { authorization: `Bearer ${token}`, ...(session ? { 'mcp-session-id': session } : {}) }, { jsonrpc: '2.0', id: 1, method, params });
+  const session = (await post('initialize', { clientInfo: { name: 'claude-code' } })).headers['mcp-session-id'];
+  return { list: async () => (await post('tools/list', {}, session)).json, call: async (name: string, args = {}) => { const { result } = (await post('tools/call', { name, arguments: args }, session)).json; return { text: result.content[0].text as string, isError: result.isError as boolean, content: result.content }; } };
+};
+/** An agent that was refused reads why before it goes on. */
+const readIt = () => wait(520);
+const discovery = join(home, '.ai-video-production-editor/studio-connect.json');
+
+describe('with agents', () => {
+  let server: Server;
+  let token = '';
+  let tabs: Tab[] = [];
+  const tab = async (...args: [string?, { isOffering?: boolean }?]) => { const opened = await openTab(server, ...args); tabs.push(opened); return opened; };
+  before(async () => {
+    server = await startStudioServer({ dataFolder, dist, roots: [films], port: 0, env: {}, agents: true, graceMs: 30 });
+    ({ token } = JSON.parse(readFileSync(discovery, 'utf8')));
+  });
+  beforeEach(async () => { tabs.forEach(({ close }) => close()); tabs = []; await wait(80); });
+  after(async () => { tabs.forEach(({ close }) => close()); await wait(80); await server.close(); assert.ok(!existsSync(discovery), 'the bridge is told that it stopped'); rmSync(root, { recursive: true, force: true }); });
+
+  test('/mcp has its own token, and takes neither a browser nor the session of the page', async () => {
+    const page = await tab('one');
+    const ask = (headers: Record<string, string>, path = '/mcp') => send(server, 'POST', path, headers, { jsonrpc: '2.0', id: 1, method: 'ping' });
+    const good = { authorization: `Bearer ${token}` };
+    assert.equal((await ask(good)).status, 200);
+    assert.equal((await ask({ cookie: page.cookie, origin: server.origin, 'sec-fetch-site': 'same-origin' })).status, 403);
+    assert.equal((await ask({ cookie: page.cookie })).status, 401);
+    for (const origin of [server.origin, 'https://evil.example', 'null']) assert.equal((await ask({ ...good, origin })).status, 403, origin);
+    // A picture or script of another site sends no Origin.
+    assert.equal((await send(server, 'GET', '/api/health', { 'sec-fetch-site': 'cross-site' })).status, 403);
+    assert.equal((await ask({ ...good, host: 'evil.example:80' })).status, 403);
+    // And its token opens nothing of the page: not a key, nor the answer to a question.
+    for (const path of ['/api/v1/providers/status', '/api/v1/consent/answer', '/api/v1/studioConnect/status']) assert.equal((await ask(good, path)).status, 403, path);
+    if (process.platform !== 'win32') assert.equal(statSync(discovery).mode & 0o777, 0o600);
+  });
+
+  test('without an open tab an agent is told so, and nothing waits', async (t) => {
+    const agent = await joinAsAgent(server, token);
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const asking = agent.list();
+    for (let time = 0; time < 40; time += 1) { await new Promise((resolve) => { setImmediate(resolve); }); t.mock.timers.tick(1000); }
+    assert.match((await asking).error.message, /no open page/);
+  });
+
+  test('one tab has the edits: a second one takes them, and the agent is told before anything is changed there', async () => {
+    const one = await tab('one');
+    const agent = await joinAsAgent(server, token);
+    assert.ok((await agent.list()).result.tools.some(({ name }: { name: string }) => name === 'studio_screenshot'));
+    assert.equal((await agent.call('project_update_story')).text, 'one: project_update_story');
+    const two = await tab('two');
+    const told = await agent.call('project_update_story');
+    assert.deepEqual([told.isError, one.calls.length, two.calls.length], [true, 1, 0]);
+    assert.match(told.text, /Nothing was done.*another tab/);
+    await readIt();
+    assert.equal((await agent.call('project_update_story')).text, 'two: project_update_story');
+    // Its tools changed: that does not take the edits. The user does.
+    await one.client.studioTools!.register(TOOLS);
+    assert.equal((await one.client.studioConnect!.status()).server.worksIn, 'elsewhere');
+    assert.equal((await agent.call('project_get_overview')).text, 'two: project_get_overview');
+    await one.client.studioTools!.workHere();
+    assert.equal((await one.client.studioConnect!.status()).server.worksIn, 'here');
+    assert.equal((await agent.call('project_get_overview')).isError, true);
+    await readIt();
+    assert.equal((await agent.call('project_get_overview')).text, 'one: project_get_overview');
+    // Another agent has its own first call.
+    assert.equal((await (await joinAsAgent(server, token)).call('project_get_overview')).text, 'one: project_get_overview');
+  });
+
+  test('a tab that is closed while a tool runs ends it, and the other tab goes on', async () => {
+    await tab('one');
+    const two = await tab('two');
+    const agent = await joinAsAgent(server, token);
+    const running = agent.call('slow');
+    await until(() => two.calls.length, 'it never ran');
+    two.close();
+    const { isError, text } = await running;
+    assert.ok(isError);
+    assert.match(text, /closed or loaded again.*read the project again/s);
+    assert.match((await agent.call('project_get_overview')).text, /Nothing was done/);
+    await readIt();
+    assert.equal((await agent.call('project_get_overview')).text, 'one: project_get_overview');
+  });
+
+  test('a file that an agent names is asked about in the tab, and only that one is given to it', async () => {
+    const page = await tab('one');
+    const agent = await joinAsAgent(server, token);
+    writeFileSync(join(films, 'still.png'), 'the picture');
+    writeFileSync(join(films, 'other.png'), 'another');
+    writeFileSync(join(home, 'letter.png'), 'private');
+    assert.equal((await agent.call('project_update_story', { imagePath: join(films, 'still.png') })).isError, false);
+    assert.deepEqual(page.asked, ['Let the agent use this file?']);
+    const [{ args, folders }] = page.calls;
+    assert.equal(args.imagePath, pathToFileURL(join(films, 'still.png')).href);
+    const read = async (name: string) => { const { status, json } = await send(server, 'GET', `/api/v1/projects/${folders![0].projectId}/files/${name}`, { cookie: page.cookie, 'sec-fetch-site': 'same-origin' }); return status === 200 ? json : status; };
+    assert.deepEqual([await read('still.png'), await read('other.png')], ['the picture', 403]);
+    // Outside the folders of the server there is not even a question.
+    for (const args of [{ imagePath: join(home, 'letter.png') }]) assert.match((await agent.call('project_update_story', args)).text, /outside the folders this server may use/);
+    assert.equal(page.asked.length, 1);
+    assert.equal(page.calls.length, 1);
+  });
+
+  test('a text turn has no tools, no files, no project folder and no key', async () => {
+    const page = await tab('one', { isOffering: false });
+    const writers = await page.client.localAgents!.listWriters();
+    assert.deepEqual(writers.map(({ id, installed, version }) => [id, installed, version]), [['claude-code', true, 'fake-agent 1.2.3'], ['codex', true, 'fake-agent 1.2.3'], ['antigravity', true, 'fake-agent 1.2.3']]);
+    const activity: unknown[] = [];
+    page.client.localAgents!.onWriteActivity((entry) => activity.push(entry));
+    assert.equal((await page.client.localAgents!.writeText({ agent: 'antigravity', text: 'A scene', requestId: 'r1' })).text, 'Written by the fake agent.');
+    const [start, { session }, { modeId }] = agy.read();
+    assert.deepEqual([session.mcpServers, modeId, start.argv], [[], 'read-only', ['acp', '--sandbox']]);
+    assert.ok(start.cwd.startsWith(realpathSync(tmpdir())) && start.cwd === session.cwd && !existsSync(start.cwd), 'an empty folder, deleted afterwards');
+    assert.deepEqual(start.env.filter((name: string) => /KEY|GITHUB|STUDIO|ELECTRON/.test(name)), []);
+    await until(() => activity.length, 'the page shows what it writes');
+  });
+
+  test('the agent of the chat gets the tools of the editor, works in the tab that asked, and stops with it', async () => {
+    const one = await tab('one');
+    const two = await tab('two');
+    const heard: string[][] = [[], []];
+    [one, two].forEach((page, index) => page.client.localAgents!.onEvent((event) => { heard[index].push(event.type); }));
+    assert.equal((await one.client.localAgents!.prompt({ agent: 'codex', text: 'Hello' })).stopReason, 'end_turn');
+    const { session } = codex.read().find((entry) => entry.session);
+    assert.ok(session.cwd.startsWith(join(dataFolder, `agents/${process.pid}/chat-`)), 'an empty folder of its own, not the home');
+    assert.equal(session.mcpServers[0]?.url, `${server.origin}/mcp`);
+    assert.deepEqual(session.mcpServers[0].headers.slice(0, 1), [{ name: 'Authorization', value: `Bearer ${token}` }]);
+    assert.equal((await one.client.studioConnect!.status()).server.worksIn, 'here');
+    await until(() => heard[0].includes('update'), 'the answer was not shown');
+    assert.deepEqual(heard[1], [], 'the other tab has another conversation');
+    const waiting = one.client.localAgents!.prompt({ agent: 'codex', text: 'WAIT' }).catch(() => undefined);
+    await until(() => codex.read().some((entry) => entry.prompt === 'WAIT'), 'it never began');
+    await assert.rejects(two.client.localAgents!.prompt({ agent: 'codex', text: 'Me too' }), /working for another tab/);
+    const { pid } = codex.read().filter((entry) => entry.pid).at(-1);
+    one.close();
+    await until(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, 'it goes on without its tab');
+    await waiting;
+    await wait(80);
+    assert.deepEqual(heard[1], [], 'nor what it says when it ends');
+    await assert.rejects(two.client.localAgents!.prompt({ agent: 'codex', text: 'x', cwd: home }), /outside|folders/i);
+  });
+
+  test('a chat works in its own tab only, and another tab starts one of its own', async () => {
+    const one = await tab('one');
+    const started = () => codex.read().filter(({ session }) => session);
+    const turn = one.client.localAgents!.prompt({ agent: 'codex', text: 'WAIT 600' });
+    await until(() => codex.read().some(({ prompt }) => prompt === 'WAIT 600'), 'it never began');
+    // As the agent would (its process may call nothing in a unit test): the headers are those it was given.
+    const headers = Object.fromEntries(started().at(-1).session.mcpServers[0].headers.map(({ name, value }: any) => [name, value]));
+    const change = async () => (await send(server, 'POST', '/mcp', headers, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'project_update_story' } })).json.result.content[0].text;
+    const two = await tab('two'); // before the first thing that the agent does
+    assert.match(await change(), /Nothing was done: this conversation belongs to a tab/);
+    assert.match(await change(), /Nothing was done/, 'not once only');
+    await assert.rejects(one.client.localAgents!.prompt({ agent: 'codex', text: 'Twice' }), /still answering/);
+    // Another tab neither sees it running nor stops it.
+    assert.equal((await two.client.localAgents!.list()).find(({ id }) => id === 'codex')!.running, false);
+    await two.client.localAgents!.stop({ agent: 'codex' });
+    await two.client.localAgents!.cancel({ agent: 'codex' });
+    await one.client.studioTools!.workHere();
+    assert.equal(await change(), 'one: project_update_story');
+    assert.equal((await turn).stopReason, 'end_turn');
+    const before = started().length;
+    await two.client.localAgents!.prompt({ agent: 'codex', text: 'Hello' });
+    assert.equal(started().length, before + 1, 'it does not know what was said in the other');
+    assert.notEqual(started().at(-1).session.cwd, started().at(-2).session.cwd);
+    await one.client.localAgents!.prompt({ agent: 'codex', text: 'And then' });
+    assert.equal(started().length, before + 1, 'the first conversation goes on');
+    one.close();
+    await until(() => !existsSync(started().at(-2).session.cwd), 'it ends with its tab, and its folder too');
+    assert.equal(two.calls.length, 0);
+    // One that is stopped does nothing more, also while it has not noticed.
+    const stubborn = two.client.localAgents!.prompt({ agent: 'codex', text: 'STUBBORN too' });
+    await until(() => codex.read().some(({ prompt }) => prompt === 'STUBBORN too'), 'it never began');
+    Object.assign(headers, Object.fromEntries(started().at(-1).session.mcpServers[0].headers.map(({ name, value }: any) => [name, value])));
+    assert.equal(await change(), 'two: project_update_story');
+    await two.client.localAgents!.cancel({ agent: 'codex' });
+    assert.match(await change(), /the user stopped this turn/);
+    await two.client.localAgents!.stop({ agent: 'codex' });
+    assert.equal((await stubborn).stopReason, 'cancelled');
+    assert.equal(two.calls.length, 1);
+  });
+
+  test('a turn that is cancelled while its agent starts is never sent', async () => {
+    writeFileSync(join(home, 'slow-start'), '');
+    const one = await tab('one');
+    const sessions = codex.read().filter(({ session }) => session).length;
+    const turn = one.client.localAgents!.prompt({ agent: 'codex', text: 'Too late' });
+    await until(() => codex.read().filter(({ session }) => session).length > sessions, 'it never started');
+    await one.client.localAgents!.cancel({ agent: 'codex' });
+    assert.equal((await turn).stopReason, 'cancelled');
+    rmSync(join(home, 'slow-start'));
+    await wait(700);
+    assert.ok(!codex.read().some(({ prompt }) => prompt === 'Too late'));
+  });
+
+  test('an agent whose session is not known any more is told before anything is changed, and pictures stay in one tab', async () => {
+    const one = await tab('one');
+    const ask = async (name: string, args = {}) => (await send(server, 'POST', '/mcp', { authorization: `Bearer ${token}`, 'mcp-session-id': 'from-before-a-restart' }, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } })).json.result.content[0].text;
+    assert.match(await ask('project_update_story'), /Nothing was done/);
+    await readIt();
+    assert.equal(await ask('project_update_story'), 'one: project_update_story');
+    // All that it had sent is refused, not the first of them only.
+    const next = await tab('next');
+    assert.deepEqual((await Promise.all([1, 2, 3].map(() => ask('project_update_story')))).map((text) => /Nothing was done/.test(text)), [true, true, true]);
+    assert.equal(next.calls.length, 0);
+    await readIt();
+    assert.equal(await ask('project_update_story'), 'next: project_update_story');
+    await one.client.studioTools!.workHere();
+    const list = await send(server, 'POST', '/mcp', { authorization: `Bearer ${token}`, 'mcp-session-id': 'from-before-a-restart' }, [1, 2].map((id) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'project_update_story' } })));
+    assert.deepEqual(list.json.map(({ result }: any) => result.isError), [true, true]);
+    await readIt();
+    const pictures = ask('studio_screenshot', { workspaces: ['EDIT', 'EXPORT'], settleMs: 300 });
+    await until(() => one.calls.some(({ name }) => name === 'workspace_open'), 'it never began');
+    const two = await tab('two');
+    assert.match(await pictures, /open in another tab/);
+    assert.deepEqual(two.calls, []);
+  });
+
+  test('Connect gives Claude Code the bridge, run by this same Node and without the token', async () => {
+    const page = await tab('one');
+    await page.client.studioConnect!.connect({ client: 'claude-code' });
+    const { argv } = claude.read().find((entry) => entry.argv?.[1] === 'add-json');
+    const { command, args, env } = JSON.parse(argv[3]);
+    assert.deepEqual([command, env], [process.execPath, {}]);
+    assert.match(readFileSync(args[0], 'utf8'), /stdio/);
+    assert.ok(!argv.join().includes(token));
+    const { token: renewed } = await page.client.studioConnect!.regenerateToken();
+    assert.equal((await send(server, 'POST', '/mcp', { authorization: `Bearer ${token}` }, {})).status, 401);
+    assert.equal(JSON.parse(readFileSync(discovery, 'utf8')).token, renewed);
+    token = renewed;
+  });
+
+  test('a server that stops ends its agents, also one that does not listen', { skip: process.platform === 'win32' }, async () => {
+    const page = await tab('one');
+    const turn = page.client.localAgents!.prompt({ agent: 'codex', text: 'STUBBORN' }).catch(() => undefined);
+    await until(() => codex.read().some(({ prompt }) => prompt === 'STUBBORN'), 'it never began');
+    const { pid } = codex.read().filter((entry) => entry.pid).at(-1);
+    await page.client.localAgents!.stop({ agent: 'codex' }); // just before
+    page.close();
+    await wait(50);
+    await server.close();
+    await turn;
+    assert.throws(() => process.kill(pid, 0), /ESRCH/);
+  });
+});
+
+test('a server without agents offers none, starts none and has no other door', async (t) => {
+  const server = await startStudioServer({ dataFolder: join(tmpdir(), `studio-agents-off-${process.pid}`), dist: join(tmpdir(), 'studio-none'), roots: [tmpdir()], port: 0, env: {} });
+  const page = await openTab(server);
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(join(tmpdir(), `studio-agents-off-${process.pid}`), { recursive: true, force: true }); });
+  assert.deepEqual([page.client.localAgents, page.client.studioConnect], [undefined, undefined]);
+  const { headers } = await send(server, 'GET', server.startAddress().slice(server.origin.length));
+  const good = { cookie: headers['set-cookie'][0].split(';')[0], 'x-studio-key': headers.location.split('=')[1], origin: server.origin, 'sec-fetch-site': 'same-origin', 'x-studio-request': '1', 'x-studio-page': 'a-page-that-asks-anyway', 'content-type': 'application/json' };
+  for (const id of ['localAgents/list', 'localAgents/writeText', 'localAgents/prompt', 'studioConnect/status', 'studioConnect/connect']) {
+    const { status, json } = await send(server, 'POST', `/api/v1/${id}`, good, {});
+    assert.deepEqual([status, json.error.message], [400, 'Local agents are off in this server.'], id);
+  }
+  for (const [method, path] of [['POST', '/mcp'], ['GET', '/api/health'], ['GET', '/api/tools']]) assert.equal((await send(server, method, path)).status, 404, path);
+  assert.ok(!existsSync(discovery));
+});

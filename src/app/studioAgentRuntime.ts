@@ -12,6 +12,7 @@ import {
   summarizeStudioAgentSnapshot,
 } from '../services/studioAutomationService';
 import { createStore, derived } from '../state/store.ts';
+import { nextPaint } from '../utils/nextPaint.ts';
 
 export type StudioAgentRuntimeState = {
   status:
@@ -92,15 +93,6 @@ type StudioAgentRuntimeOptions = {
 const nowIso = () => new Date().toISOString();
 const buildId = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-
-const nextPaint = () =>
-  new Promise<void>((resolve) => {
-    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
-      setTimeout(resolve, 0);
-      return;
-    }
-    window.requestAnimationFrame(() => resolve());
-  });
 
 const waitForVerification = async (
   predicate: (snapshot: StudioAgentSnapshot) => boolean,
