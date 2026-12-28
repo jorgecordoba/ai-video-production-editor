@@ -29,7 +29,9 @@ export const createPdfPrinter = (options: { assertReadable: (path: string) => vo
 const print = async (html: string, { assertReadable, browserPath = findBrowser }: Parameters<typeof createPdfPrinter>[0]): Promise<Buffer> => {
   const executablePath = browserPath();
   if (!executablePath) throw new Error('The PDF is printed by Chrome, Edge or Chromium, and none was found on this computer. Install one, or set STUDIO_BROWSER to its program.');
-  const browser = await chromium.launch({ executablePath, chromiumSandbox: true, args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'] })
+  // Chrome is started by a script on Linux, which needs the programs of the system also when this server was given no PATH.
+  const env = process.platform === 'win32' ? undefined : { ...process.env, PATH: [process.env.PATH, '/usr/bin', '/bin'].filter(Boolean).join(':') } as Record<string, string>;
+  const browser = await chromium.launch({ executablePath, chromiumSandbox: true, ...(env ? { env } : {}), args: ['--disable-background-networking', '--host-resolver-rules=MAP * ~NOTFOUND'] })
     .catch((error) => { throw new Error(`The PDF could not be made: ${executablePath} did not start with its sandbox. ${String(error.message).split('\n')[0]}`); });
   try {
     const context = await browser.newContext({ javaScriptEnabled: false, serviceWorkers: 'block', offline: false });

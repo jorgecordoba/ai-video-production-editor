@@ -116,8 +116,10 @@ const checks = {
       if (await question.getByTestId('folder-picker.path').innerText() === 'Approved folders') await question.getByTestId('folder-picker.entry').first().click();
       await name.fill('Boards ñ.pdf');
       const where = await question.getByTestId('folder-picker.path').innerText();
+      const said = [];
+      page.on('dialog', (dialog) => { said.push(dialog.message()); void dialog.dismiss().catch(() => undefined); });
       await question.getByTestId('backend-question.accept').click();
-      await until('the PDF', () => existsSync(join(where, 'Boards ñ.pdf')));
+      await until('the PDF', () => { assert.deepEqual(said, []); return existsSync(join(where, 'Boards ñ.pdf')); });
       const pdf = readFileSync(join(where, 'Boards ñ.pdf'));
       assert.equal(pdf.subarray(0, 5).toString(), '%PDF-');
       assert.ok(pdf.includes('/Subtype /Image'), 'its pictures are in it');
