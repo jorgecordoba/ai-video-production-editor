@@ -1,554 +1,132 @@
 /**
- * Export page (EXPORT workspace, bottom bar "Deliver"). Two switchable layouts over one model
- * and one render queue (src/workspaces/export-pro):
- *   - "Premiere": Destinations | Settings | Preview, bottom bar with Export / Queue
- *   - "DaVinci":  Render settings | Viewer | Render queue, timeline bar with range
- * This file owns the side effects: preview playback, the queue runner (FFmpeg via IPC,
- * browser canvas recording, interchange downloads) and the MCP live commands.
+ * Deliver (#108): the whole timeline as one MP4, or as a file that opens it in DaVinci Resolve with every clip on its own.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { startTask, type TaskHandle } from '../services/taskCenter';
-import { MediaItem, TimelineClip, TimelineTrack } from '../types';
-import { removedEffectsOf } from '../utils/removedEffects';
-import type { PreviewPlayerHandle } from '../components/PreviewPlayer';
-import { getQuickExportFormat, type ExportColorProfile, type ExportContainer, type ExportVideoCodec } from '../utils/exportSettings';
+import React, { useMemo, useState } from 'react';
+import type { MediaItem, TimelineClip, TimelineTrack } from '../types';
+import { useFilmState } from '../hooks/useFilmState';
+import { removedFromClips, removedNotice } from '../playback/basicClip';
+import { writeProjectMetaFile } from '../services/projectService';
+import { cancelFilm, canExportFilm, exportFilm, setFilmSettings, withSavedFiles } from '../services/filmExport';
+import { endOfTimeline } from '../utils/basicTimeline';
 import { downloadTextFile } from '../utils/fcpxmlExport';
-import { buildInterchangeFile } from './export-pro/interchangeBuild';
-import type { SequenceMarker } from './edit-pro/markers';
-import { buildOpenColorIOManifest, type OpenColorIOConfigId } from '../utils/openColorIO';
-import { buildVfxHandoffManifest } from '../utils/vfxHandoffManifest';
-import { buildNatronPythonScriptFromVfxHandoffManifest, buildNukeScriptFromVfxHandoffManifest } from '../utils/vfxScriptExport';
-import { registerLiveCommands } from '../mcp/liveCommands';
-import {
-    DESTINATION_KINDS,
-    buildRenderPayload,
-    constrainVideo,
-    outputFileName,
-    resolveRange,
-    sanitizeStem,
-    type DeliverySettings,
-    type DestinationKind,
-    type SourceInfo,
-} from './export-pro/deliveryModel';
-import { ffmpegPreflight } from './export-pro/preflight';
+import { FILM_QUALITIES, FILM_RATES, FILM_SIZES, filmName, hostFolderFor, jobOf, type FilmQuality } from '../utils/filmSettings';
+import type { SequenceMarker } from '../utils/markers';
 import { useMockNotes } from '../utils/mockMedia';
-import { finishRun, nextRunnableJob, queueSummary, updateJob, type ExportJob } from './export-pro/exportState';
-import { dispatchExportCommand, getExportState, setExportState, subscribeExportState } from './export-pro/exportStore';
-import type { ExportDispatch } from './export-pro/ExportFields';
-import type { ExportViewModel } from './export-pro/ExportViewShared';
-import ExportViewer from './export-pro/ExportViewer';
-import PremiereExportView from './export-pro/PremiereExportView';
-import DavinciDeliverView from './export-pro/DavinciDeliverView';
-import './export-pro/exportPro.css';
-import { enabledClips } from './edit-pro/clipEnable';
-import { isExrMedia } from '../components/MediaImage';
+import { buildResolveFile, type ResolveFormat } from '../utils/resolveFiles';
+import { formatTimecode } from '../utils/timecode';
+import './edit.css';
 
-interface ExportWorkspaceProps {
-    mediaItems: MediaItem[];
-    timelineClips: TimelineClip[];
-    timelineTracks: TimelineTrack[];
-    projectPath?: string | null;
-    /** The project keeps a mix of the Sound page, which was removed (#107): the export no longer uses it. */
-    hasSavedMix?: boolean;
-    /** Named points of the sequence, exported for other editors. */
-    sequenceMarkers?: SequenceMarker[];
-}
-
-const CANCELLED = 'Export cancelled.';
-type ElectronProject = {
-    exportVideo?: (payload: { folderPath: string; project: unknown; settings: unknown }) => Promise<{ ok: boolean; outputPath?: string; error?: string }>;
-    onExportProgress?: (callback: (progress: Record<string, unknown>) => void) => void;
-    removeExportProgressListener?: () => void;
-    writeProjectFile?: (payload: { folderPath: string; relativePath: string; data: string }) => Promise<unknown>;
-    selectFolder?: (options?: { isOutput?: boolean }) => Promise<string | null>;
-    selectFile?: () => Promise<string | null>;
-    openFolder?: (payload: { folderPath: string }) => Promise<unknown>;
-};
-const electronProject = (): ElectronProject | null => {
-    if (typeof window === 'undefined') return null;
-    return ((window as unknown as { electron?: { project?: ElectronProject } }).electron?.project) ?? null;
+type ExportWorkspaceProps = {
+  mediaItems: MediaItem[];
+  timelineClips: TimelineClip[];
+  timelineTracks: TimelineTrack[];
+  markers: SequenceMarker[];
+  projectPath: string | null;
+  projectName: string | null;
+  /** The project keeps a mix of the Sound page, which was removed (#107). */
+  hasSavedMix: boolean;
 };
 
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const dirname = (target: string) => target.replace(/[/\\][^/\\]*$/, '') || target;
+const folderOf = (path: string) => path.replace(/[/\\][^/\\]*$/, '');
 
-/** Natural size of the first picture clip's media (for "Match source" and the summary). */
-const useSourceInfo = (mediaItems: MediaItem[], timelineClips: TimelineClip[]): SourceInfo => {
-    const media = useMemo(() => {
-        const byId = new Map(mediaItems.map((item) => [item.id, item]));
-        const sorted = [...timelineClips].sort((a, b) => a.start - b.start);
-        for (const clip of sorted) {
-            const item = byId.get(clip.mediaId);
-            if (item && (item.type === 'video' || item.type === 'image') && item.url) return item;
-        }
-        return null;
-    }, [mediaItems, timelineClips]);
-    const [info, setInfo] = useState<SourceInfo>(null);
-    useEffect(() => {
-        setInfo(null);
-        if (!media || typeof document === 'undefined') return undefined;
-        let alive = true;
-        if (media.type === 'video') {
-            const el = document.createElement('video');
-            el.preload = 'metadata';
-            el.muted = true;
-            el.onloadedmetadata = () => { if (alive && el.videoWidth) setInfo({ width: el.videoWidth, height: el.videoHeight }); };
-            el.src = media.url;
-            return () => { alive = false; el.removeAttribute('src'); el.load(); };
-        }
-        const img = new Image();
-        img.onload = () => { if (alive && img.naturalWidth) setInfo({ width: img.naturalWidth, height: img.naturalHeight }); };
-        img.src = media.url;
-        return () => { alive = false; };
-    }, [media]);
-    return info;
-};
+const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips, timelineTracks, markers, projectPath, projectName, hasSavedMix }) => {
+  const { settings, job: lastJob } = useFilmState();
+  const job = jobOf(lastJob, projectPath);
+  const [handoff, setHandoff] = useState<{ format: ResolveFormat | null; text: string; isError: boolean }>({ format: null, text: '', isError: false });
+  const { notes: mockNotes, isChecking } = useMockNotes(timelineClips, mediaItems, timelineTracks, projectPath);
+  const oldLooks = useMemo(() => removedNotice(removedFromClips(timelineClips, mediaItems)), [timelineClips, mediaItems]);
+  const project = { mediaItems, timelineClips, timelineTracks, markers, projectPath, projectName };
+  const name = filmName(settings.filename, projectName, projectPath);
+  const size = FILM_SIZES.find(({ width, height }) => width === settings.width && height === settings.height);
+  const isRunning = job.status === 'running';
+  const blocked = !timelineClips.length ? 'The timeline is empty.' : isChecking ? 'Checking the media of the film…' : null;
+  const filmBlocked = blocked ?? (!canExportFilm() ? 'The MP4 export needs the desktop app.' : !projectPath ? 'Save the project first: the film goes to its exports folder.' : null);
 
-const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, hasSavedMix, sequenceMarkers }) => {
-    // Disabled clips (Edit page "D") are not exported; the sequence length still counts them.
-    const timelineClips = useMemo(() => enabledClips(allTimelineClips), [allTimelineClips]);
-    const oldEffectClips = useMemo(() => timelineClips.filter((clip) => removedEffectsOf(clip) > 0).length, [timelineClips]);
-    const state = useSyncExternalStore(subscribeExportState, getExportState, getExportState);
-    const { settings } = state;
-    const [previewTime, setPreviewTime] = useState(0);
-    const [previewPlaying, setPreviewPlaying] = useState(false);
-    const [recordingSize, setRecordingSize] = useState<{ width: number; height: number } | null>(null);
-    const [message, setMessage] = useState<ExportViewModel['message']>(null);
-    const [runTick, setRunTick] = useState(0);
-    const playerRef = useRef<PreviewPlayerHandle | null>(null);
-    const sourceInfo = useSourceInfo(mediaItems, timelineClips);
-    const project = electronProject();
-    const hasElectron = Boolean(project?.exportVideo);
+  const saveFor = async (format: ResolveFormat) => {
+    setHandoff({ format, text: 'Measuring the files…', isError: false });
+    try {
+      const file = await buildResolveFile(format, settings, { ...project, mediaItems: withSavedFiles(mediaItems, projectPath) });
+      if (!projectPath) {
+        downloadTextFile(file.fileName, file.text, file.mimeType);
+        setHandoff({ format: null, text: `${file.fileName} saved. ${file.note}`, isError: false });
+        return;
+      }
+      const { ok } = await writeProjectMetaFile(projectPath, `exports/${file.fileName}`, file.text);
+      if (!ok) throw new Error(`${file.fileName} could not be written.`);
+      setHandoff({ format: null, text: `Saved in the exports folder: ${file.fileName}. ${file.note}`, isError: false });
+    } catch (error) {
+      setHandoff({ format: null, text: error instanceof Error ? error.message : String(error), isError: true });
+    }
+  };
 
-    const timelineDuration = useMemo(
-        () => (allTimelineClips.length === 0 ? 0 : Math.max(...allTimelineClips.map((clip) => clip.end || 0))),
-        [allTimelineClips],
-    );
-    const timelineName = useMemo(() => {
-        const base = projectPath ? projectPath.replace(/[/\\]+$/, '').split(/[/\\]/).pop() : '';
-        return base || 'Sequence 01';
-    }, [projectPath]);
-    const range = resolveRange(settings.range, timelineDuration);
-    const fps = settings.video.fps;
+  return (
+    <div className="film" data-automation-id="export.page">
+      <header>
+        <h2>Deliver</h2>
+        <p>{timelineClips.length ? `${timelineClips.length} clip${timelineClips.length === 1 ? '' : 's'} · ${formatTimecode(endOfTimeline(timelineClips))}` : 'The timeline is empty: add clips in Edit, or send takes from Filming.'}</p>
+      </header>
 
-    // Latest props/context for callbacks that outlive a render (runner, live commands).
-    const live = useRef({ mediaItems, timelineClips, timelineTracks, projectPath, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo });
-    live.current = { mediaItems, timelineClips, timelineTracks, projectPath, markers: sequenceMarkers, timelineDuration, timelineName, previewTime, sourceInfo };
+      {oldLooks && <p className="film__notice" data-testid="removed-notice">From an older version: {oldLooks}. They stay in the project file.</p>}
+      {hasSavedMix && <p className="film__notice" data-testid="mix-notice">This project has a mix of the Sound page, which left the app. The film uses the volumes of the clips and the tracks instead.</p>}
+      {mockNotes.map((note) => <p key={note} className="film__notice" data-testid="mock-notice">{note}</p>)}
 
-    const dispatch: ExportDispatch = useCallback((id, args) => {
-        const ctx = live.current;
-        dispatchExportCommand(id, args, {
-            timelineDuration: ctx.timelineDuration,
-            stillTime: ctx.previewTime,
-            timelineName: ctx.timelineName,
-            source: ctx.sourceInfo,
-        });
-    }, []);
-
-    useEffect(() => {
-        if (previewTime > timelineDuration) setPreviewTime(timelineDuration);
-    }, [timelineDuration, previewTime]);
-
-    // ─── Preview playback ────────────────────────────────────────────────
-    useEffect(() => {
-        if (!previewPlaying) return undefined;
-        let last = performance.now();
-        let frame = 0;
-        const end = settings.range.mode === 'full' ? timelineDuration : range.end;
-        const step = (now: number) => {
-            const dt = (now - last) / 1000;
-            last = now;
-            let stop = false;
-            setPreviewTime((time) => {
-                const next = time + dt;
-                if (next >= end) { stop = true; return end; }
-                return next;
-            });
-            if (stop) setPreviewPlaying(false);
-            else frame = requestAnimationFrame(step);
-        };
-        frame = requestAnimationFrame(step);
-        return () => cancelAnimationFrame(frame);
-    }, [previewPlaying, timelineDuration, range.end, settings.range.mode]);
-
-    const seek = useCallback((seconds: number) => {
-        setPreviewTime(Math.max(0, Math.min(live.current.timelineDuration, seconds)));
-    }, []);
-    const togglePlay = useCallback(() => {
-        setPreviewPlaying((playing) => {
-            if (!playing && live.current.previewTime >= live.current.timelineDuration - 0.01) setPreviewTime(0);
-            return !playing;
-        });
-    }, []);
-    const markIn = useCallback(() => {
-        const s = getExportState().settings.range;
-        const t = live.current.previewTime;
-        dispatch('export.range.set', { mode: 'inout', inPoint: t, outPoint: s.outPoint !== null && s.outPoint <= t ? null : s.outPoint });
-    }, [dispatch]);
-    const markOut = useCallback(() => {
-        const s = getExportState().settings.range;
-        const t = live.current.previewTime;
-        dispatch('export.range.set', { mode: 'inout', outPoint: t, inPoint: s.inPoint !== null && s.inPoint >= t ? null : s.inPoint });
-    }, [dispatch]);
-    const clearMarks = useCallback(() => dispatch('export.range.set', { mode: 'full', inPoint: null, outPoint: null }), [dispatch]);
-
-    // ─── Queue runner ───────────────────────────────────────────────────
-    const runningRef = useRef(false);
-    const cancelRef = useRef(false);
-    const currentJobRef = useRef<ExportJob | null>(null);
-
-    const patchJob = useCallback((jobId: string, patch: Partial<ExportJob>) => setExportState((s) => updateJob(s, jobId, patch)), []);
-
-    const runInterchange = async (job: ExportJob) => {
-        const { mediaItems: media, timelineClips: clips, timelineTracks: tracks, projectPath: folder, markers } = live.current;
-        const file = await buildInterchangeFile(job.interchangeFormat ?? 'fcpxml', job.settings, { mediaItems: media, timelineClips: clips, timelineTracks: tracks, projectPath: folder, markers, cancelled: () => cancelRef.current });
-        if (cancelRef.current) throw new Error(CANCELLED);
-        downloadTextFile(job.fileName, file.text, file.mimeType);
-        return file.note;
-    };
-
-    /** What the browser records is what the player shows, and it cannot show OpenEXR. */
-    const assertShowable = (start: number, end: number) => {
-        const { timelineClips: clips, mediaItems: media } = live.current;
-        const hidden = clips.map((clip) => (clip.start <= end && clip.end > start ? media.find((item) => item.id === clip.mediaId) : undefined)).find((item) => isExrMedia(item));
-        if (hidden) throw new Error(`"${hidden.name}" is an OpenEXR image, which the browser cannot show. Use the FFmpeg export in the desktop app.`);
-    };
-
-    /** "Quick (browser)": real-time MediaRecorder capture of the preview canvas (WebM, no audio). */
-    const recordInBrowser = async (job: ExportJob, onProgress: (percent: number, detail: string) => void) => {
-        const quickFormat = getQuickExportFormat();
-        if (!quickFormat) throw new Error('This browser cannot record WebM. Please use the FFmpeg export in the desktop app.');
-        assertShowable(job.range.start, job.range.start + job.range.duration);
-        const video = constrainVideo(job.settings.video);
-        setPreviewPlaying(false);
-        setRecordingSize({ width: video.width, height: video.height });
-        setPreviewTime(job.range.start);
-        try {
-            await wait(500);
-            const canvas = playerRef.current?.getCanvas();
-            if (!canvas) throw new Error('Render canvas is not available.');
-            const stream = canvas.captureStream(Math.max(1, video.fps));
-            const recorder = new MediaRecorder(new MediaStream([...stream.getTracks()]), {
-                mimeType: quickFormat.mimeType,
-                videoBitsPerSecond: Math.max(500, video.bitrateKbps) * 1000,
-            });
-            const chunks: Blob[] = [];
-            recorder.ondataavailable = (event) => { if (event.data.size > 0) chunks.push(event.data); };
-            const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
-            recorder.start();
-            setPreviewPlaying(true);
-            const startedAt = performance.now();
-            const total = Math.max(0.05, job.range.duration);
-            await new Promise<void>((resolve) => {
-                const tick = () => {
-                    const elapsed = (performance.now() - startedAt) / 1000;
-                    if (cancelRef.current || elapsed >= total) { resolve(); return; }
-                    setPreviewTime(job.range.start + elapsed);
-                    onProgress((elapsed / total) * 100, `Recording ${Math.round(elapsed)} / ${Math.round(total)} s`);
-                    requestAnimationFrame(tick);
-                };
-                requestAnimationFrame(tick);
-            });
-            recorder.stop();
-            await stopped;
-            setPreviewPlaying(false);
-            if (cancelRef.current) throw new Error(CANCELLED);
-            const blob = new Blob(chunks, { type: quickFormat.mimeType });
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = job.fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
-            return job.fileName;
-        } finally {
-            setPreviewPlaying(false);
-            setRecordingSize(null);
-        }
-    };
-
-    /** Browser fallback for still frames: PNG straight from the preview canvas. */
-    const snapshotInBrowser = async (job: ExportJob) => {
-        if (job.settings.still.format !== 'png') throw new Error('EXR, TIFF and DPX are only available in the desktop app (FFmpeg).');
-        assertShowable(job.stillTime, job.stillTime);
-        const video = constrainVideo(job.settings.video);
-        setPreviewPlaying(false);
-        setRecordingSize({ width: video.width, height: video.height });
-        setPreviewTime(job.stillTime);
-        try {
-            await wait(600);
-            const canvas = playerRef.current?.getCanvas();
-            if (!canvas) throw new Error('Render canvas is not available.');
-            const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
-            if (!blob) throw new Error('Could not create the PNG.');
-            const url = URL.createObjectURL(blob);
-            const link = document.createElement('a');
-            link.href = url;
-            link.download = job.fileName;
-            document.body.appendChild(link);
-            link.click();
-            document.body.removeChild(link);
-            setTimeout(() => URL.revokeObjectURL(url), 30000);
-            return job.fileName;
-        } finally {
-            setRecordingSize(null);
-        }
-    };
-
-    /** FFmpeg render through project:exportVideo (renderTimeline with a `delivery` block). */
-    const renderWithFfmpeg = async (job: ExportJob, onProgress: (percent: number, detail: string) => void) => {
-        const ipc = electronProject();
-        if (!ipc?.exportVideo) throw new Error('The FFmpeg export needs the desktop app.');
-        const { projectPath: folder, timelineClips: clips, timelineTracks: tracks, mediaItems: media } = live.current;
-        if (!folder) throw new Error('Save the project to a folder first, then export.');
-        if (job.kind === 'interchange') throw new Error('Interchange jobs are not rendered.');
-        const normalizedSettings = buildRenderPayload(job.kind, job.settings, job.range, job.id, job.stillTime);
-        const setProgress = (percent: number) => onProgress(percent, '');
-        const setRenderDetail = (detail: string) => onProgress(-1, detail);
-
-        if (cancelRef.current) throw new Error(CANCELLED);
-
-        ipc.removeExportProgressListener?.();
-        ipc.onExportProgress?.((p) => {
-            if (p.jobId && p.jobId !== job.id) return;
-            const stage = typeof p.stage === 'string' ? p.stage : 'render';
-            const detail = [stage, typeof p.encoder === 'string' ? p.encoder : '', typeof p.note === 'string' ? p.note : ''].filter(Boolean).join(' · ');
-            onProgress(typeof p.percent === 'number' ? p.percent : -1, detail);
-        });
-        try {
-            const result = await ipc.exportVideo({
-                folderPath: folder,
-                project: { timelineClips: clips, timelineTracks: tracks, mediaItems: media },
-                settings: normalizedSettings,
-            });
-            if (!result.ok || !result.outputPath) throw new Error(result.error || 'Unknown error.');
-            return result.outputPath;
-        } finally {
-            ipc.removeExportProgressListener?.();
-        }
-    };
-
-    const executeJob = async (job: ExportJob) => {
-        let lastPercent = 0;
-        let lastDetail = '';
-        const task: TaskHandle = startTask({ label: `Export · ${job.fileName}`, kind: 'export', provider: job.kind === 'interchange' ? 'text' : job.settings.engine, message: 'Starting …', progress: 0 });
-        const onProgress = (percent: number, detail: string) => {
-            if (percent >= 0) lastPercent = Math.max(0, Math.min(100, percent));
-            if (detail) lastDetail = detail;
-            patchJob(job.id, { progress: lastPercent, detail: lastDetail });
-            task.update({ progress: lastPercent / 100, message: lastDetail || `${Math.round(lastPercent)} %` });
-        };
-        try {
-            let outputPath: string;
-            let detail = '';
-            if (job.kind === 'interchange') {
-                detail = await runInterchange(job);
-                outputPath = job.fileName;
-            } else if (job.kind === 'media' && job.settings.engine === 'browser') {
-                outputPath = await recordInBrowser(job, onProgress);
-                detail = 'WebM downloaded.';
-            } else if (job.kind === 'still' && !electronProject()?.exportVideo) {
-                outputPath = await snapshotInBrowser(job);
-                detail = 'PNG downloaded from the preview.';
-            } else {
-                outputPath = await renderWithFfmpeg(job, onProgress);
-                detail = 'Saved.';
-            }
-            patchJob(job.id, { status: 'done', progress: 100, detail, outputPath });
-            task.complete(`Saved: ${outputPath}`);
-            setMessage({ text: `Done: ${outputPath}`, tone: 'info' });
-        } catch (error) {
-            const text = error instanceof Error ? error.message : String(error);
-            const cancelled = cancelRef.current || text === CANCELLED;
-            patchJob(job.id, { status: cancelled ? 'cancelled' : 'error', detail: cancelled ? CANCELLED : text });
-            if (cancelled) task.cancel(); else task.fail(text);
-            setMessage({ text: cancelled ? CANCELLED : text, tone: cancelled ? 'info' : 'error' });
-        }
-    };
-
-    useEffect(() => {
-        if (runningRef.current) return;
-        const job = nextRunnableJob(state);
-        if (!job) {
-            if ((state.runner.active || state.runner.cancelRequested) && !state.queue.some((entry) => entry.status === 'running')) {
-                setExportState(finishRun);
-            }
-            return;
-        }
-        runningRef.current = true;
-        cancelRef.current = false;
-        currentJobRef.current = job;
-        patchJob(job.id, { status: 'running', progress: 0, detail: 'Starting …' });
-        void executeJob(job).finally(() => {
-            runningRef.current = false;
-            currentJobRef.current = null;
-            setRunTick((tick) => tick + 1);
-        });
-        // executeJob reads live refs; re-run only on queue/runner changes.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [state.queue, state.runner, runTick]);
-
-    // Cancel: stop the browser recording loop or drop the sentinel file the FFmpeg renderer polls.
-    useEffect(() => {
-        const job = currentJobRef.current;
-        if (!state.runner.cancelRequested || !job || cancelRef.current) return;
-        cancelRef.current = true;
-        const folder = live.current.projectPath;
-        const ipc = electronProject();
-        if (folder && ipc?.writeProjectFile && job.kind !== 'interchange' && job.settings.engine !== 'browser') {
-            void ipc.writeProjectFile({ folderPath: folder, relativePath: `exports/.cancel-${job.id}`, data: '1' }).catch(() => undefined);
-        }
-    }, [state.runner.cancelRequested]);
-
-    // ─── MCP live commands (rendering needs this page) ──────────────────
-    useEffect(() => registerLiveCommands({
-        'export.queue.renderAll': () => { dispatch('export.queue.renderAll', {}); return queueSummary(getExportState().queue); },
-        'export.queue.renderJob': (args) => { dispatch('export.queue.renderJob', { jobId: String(args.jobId) }); return queueSummary(getExportState().queue); },
-        'export.queue.cancel': () => { dispatch('export.queue.cancel', {}); return queueSummary(getExportState().queue); },
-        'export.preview.seek': (args) => { seek(Number(args.seconds) || 0); return { seconds: live.current.previewTime }; },
-    }), [dispatch, seek]);
-
-    // ─── Pickers ────────────────────────────────────────────────────────
-    const pickFolder = useCallback(async () => {
-        const folder = await electronProject()?.selectFolder?.({ isOutput: true });
-        if (folder) dispatch('export.settings.patch', { section: 'root', patch: { outputDirectory: folder } });
-    }, [dispatch]);
-    const pickFile = useCallback(async (target: 'overlay' | 'lut') => {
-        const file = await electronProject()?.selectFile?.();
-        if (!file) return;
-        const fx = getExportState().settings.effects;
-        if (target === 'overlay') dispatch('export.settings.patch', { section: 'effects', patch: { imageOverlay: { ...fx.imageOverlay, path: file, enabled: true } } });
-        else dispatch('export.settings.patch', { section: 'effects', patch: { outputLut: { ...fx.outputLut, path: file, enabled: true } } });
-    }, [dispatch]);
-    const openOutput = useCallback((job: ExportJob) => {
-        if (!job.outputPath) return;
-        void electronProject()?.openFolder?.({ folderPath: job.kind === 'sequence' ? job.outputPath : dirname(job.outputPath) });
-    }, []);
-
-    // ─── Keyboard: Space, I/O, ←/→, Home/End ───────────────────────
-    const onKeyDown = (event: React.KeyboardEvent) => {
-        const target = event.target as HTMLElement;
-        if (target.closest('input, textarea, select')) return;
-        const frame = 1 / Math.max(1, fps);
-        if (event.key === ' ') { event.preventDefault(); togglePlay(); }
-        else if (event.key === 'i' || event.key === 'I') markIn();
-        else if (event.key === 'o' || event.key === 'O') markOut();
-        else if (event.key === 'ArrowLeft') seek(previewTime - frame);
-        else if (event.key === 'ArrowRight') seek(previewTime + frame);
-        else if (event.key === 'Home') seek(0);
-        else if (event.key === 'End') seek(timelineDuration);
-    };
-
-    // ─── View model ─────────────────────────────────────────────────────
-    const needsDesktop = (kind: DestinationKind, s: DeliverySettings) => {
-        if (kind === 'interchange') return false;
-        if (kind === 'media') return s.engine !== 'browser';
-        if (kind === 'still') return hasElectron || s.still.format !== 'png';
-        return true;
-    };
-    const relevantKinds = state.view === 'davinci' ? [state.davinciKind] : DESTINATION_KINDS.filter((kind) => state.enabledDestinations[kind]);
-    const { notes: mockWarnings, isChecking: isCheckingMedia } = useMockNotes(timelineClips, mediaItems, timelineTracks, projectPath);
-    const exportBlockReason = (() => {
-        if (timelineClips.length === 0) return 'The timeline is empty.';
-        const desktopKinds = relevantKinds.filter((kind) => needsDesktop(kind, settings));
-        if (desktopKinds.length > 0 && !hasElectron) return 'FFmpeg export only in the desktop app – in the browser: the quick (browser) preset, PNG still or interchange files.';
-        if (desktopKinds.length > 0 && !projectPath) return 'Save the project to a folder first.';
-        if (isCheckingMedia) return 'Checking the media of the cut…';
-        return null;
-    })();
-
-    const rendererWarnings = useMemo(
-        () => (relevantKinds.some((kind) => kind !== 'interchange' && kind !== 'audio' && needsDesktop(kind, settings))
-            ? ffmpegPreflight(timelineClips, mediaItems, timelineTracks).map((issue) => issue.message)
-            : []),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [timelineClips, mediaItems, timelineTracks, relevantKinds.join(','), settings.engine, settings.still.format, hasElectron],
-    );
-
-    const preflight = [...mockWarnings, ...rendererWarnings];
-
-    const previewCanvas = recordingSize ?? (() => {
-        const video = constrainVideo(settings.video);
-        const scale = Math.min(1, 1920 / Math.max(video.width, video.height));
-        return { width: Math.round(video.width * scale), height: Math.round(video.height * scale) };
-    })();
-    const recording = recordingSize !== null;
-    const showRange = settings.range.mode !== 'full';
-
-    const viewer = (
-        <ExportViewer
-            playerRef={playerRef}
-            timelineClips={timelineClips}
-            timelineTracks={timelineTracks}
-            mediaItems={mediaItems}
-            time={previewTime}
-            duration={timelineDuration}
-            fps={fps}
-            playing={previewPlaying}
-            recording={recording}
-            canvasWidth={previewCanvas.width}
-            canvasHeight={previewCanvas.height}
-            rangeStart={range.start}
-            rangeEnd={range.end}
-            showRange={showRange}
-            inPoint={showRange ? range.start : null}
-            outPoint={showRange ? range.end : null}
-            effects={settings.engine === 'browser' ? undefined : settings.effects}
-            filename={sanitizeStem(settings.filename)}
-            onSeek={seek}
-            onTogglePlay={togglePlay}
-            onMarkIn={markIn}
-            onMarkOut={markOut}
-            onClearMarks={clearMarks}
-            automationPrefix={`export.viewer.${state.view}`}
-        />
-    );
-
-    const vm: ExportViewModel = {
-        state,
-        dispatch,
-        hasElectron,
-        projectPath,
-        pickFolder: hasElectron ? () => { void pickFolder(); } : undefined,
-        pickFile: hasElectron ? (target) => { void pickFile(target); } : undefined,
-        viewer,
-        duration: timelineDuration,
-        range,
-        previewTime,
-        sourceInfo,
-        timelineName,
-        message,
-        exportBlockReason,
-        preflight,
-        timelineClips,
-        timelineTracks,
-        mediaItems,
-        onSeek: seek,
-        onOpenOutput: openOutput,
-    };
-    const summary = queueSummary(state.queue);
-
-    return (
-        <div className="xp-root" data-automation-id="export.page" data-view={state.view} tabIndex={-1} onKeyDown={onKeyDown}>
-            <div className="xp-topbar">
-                <span className="xp-topbar__title">Export</span>
-                <span className="xp-topbar__meta">
-                    {timelineName} · {timelineClips.length} Clips · {outputFileName(state.view === 'davinci' ? state.davinciKind : state.selectedDestination, settings, settings.interchange.formats[0])}
-                    {summary.running > 0 ? ` · rendering (${summary.overallProgress} %)` : summary.pending > 0 ? ` · ${summary.pending} waiting` : ''}
-                </span>
-                <span className="xp-topbar__spacer" />
-                <div className="xp-seg" role="group" aria-label="View">
-                    <button type="button" className="xp-seg__btn" aria-pressed={state.view === 'premiere'} data-automation-id="export.view.premiere" onClick={() => dispatch('export.view.set', { view: 'premiere' })}>Premiere</button>
-                    <button type="button" className="xp-seg__btn" aria-pressed={state.view === 'davinci'} data-automation-id="export.view.davinci" onClick={() => dispatch('export.view.set', { view: 'davinci' })}>DaVinci</button>
-                </div>
-            </div>
-            {hasSavedMix && <p className="xp-notice" role="note">This project has a mix from the Sound page, which left the app. The export uses the clip volumes and the mute and solo of the tracks. The mix stays in the project file.</p>}
-            {oldEffectClips > 0 && <p className="xp-notice" role="note">{oldEffectClips === 1 ? '1 clip has' : `${oldEffectClips} clips have`} GPU effects, which left the app. They no longer show in the preview or the export. They stay in the project file.</p>}
-            {state.view === 'davinci' ? <DavinciDeliverView vm={vm} /> : <PremiereExportView vm={vm} />}
+      <section aria-labelledby="film-format">
+        <h3 id="film-format">Format</h3>
+        <div className="film__fields">
+          <label>Name<input className="app-input" value={settings.filename} placeholder={filmName('', projectName, projectPath)} maxLength={120} onChange={(event) => setFilmSettings({ filename: event.target.value })} data-automation-id="export.filename" /></label>
+          <label>Size
+            <select className="app-select" value={`${settings.width}x${settings.height}`} data-automation-id="export.size" onChange={(event) => { const [width, height] = event.target.value.split('x').map(Number); setFilmSettings({ width, height }); }}>
+              {!size && <option value={`${settings.width}x${settings.height}`}>{settings.width} × {settings.height}</option>}
+              {FILM_SIZES.map((entry) => <option key={entry.label} value={`${entry.width}x${entry.height}`}>{entry.label}</option>)}
+            </select>
+          </label>
+          <label>Frames per second
+            <select className="app-select" value={settings.fps} data-automation-id="export.fps" onChange={(event) => setFilmSettings({ fps: Number(event.target.value) })}>
+              {FILM_RATES.map((rate) => <option key={rate} value={rate}>{rate}</option>)}
+            </select>
+          </label>
         </div>
-    );
+      </section>
+
+      <section aria-labelledby="film-mp4">
+        <h3 id="film-mp4">One video</h3>
+        <p>The whole timeline in one MP4 (H.264 and AAC), made on this computer. It goes to the exports folder of the project.</p>
+        <div className="film__fields">
+          <label>Quality
+            <select className="app-select" value={settings.quality} data-automation-id="export.quality" onChange={(event) => setFilmSettings({ quality: event.target.value as FilmQuality })}>
+              {FILM_QUALITIES.map((quality) => <option key={quality.id} value={quality.id}>{quality.label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="film__actions">
+          {isRunning
+            ? <button type="button" className="app-button" onClick={() => { void cancelFilm(); }} data-automation-id="export.cancel">Cancel</button>
+            : <button type="button" className="app-button app-primary" disabled={Boolean(filmBlocked)} onClick={() => { void exportFilm(project); }} data-automation-id="export.start">Export {name}.mp4</button>}
+          {isRunning && <progress max={100} value={job.percent} aria-label="Progress of the export" />}
+          {isRunning && <span>{Math.round(job.percent)} %</span>}
+          {!isRunning && job.status === 'done' && job.outputPath && <button type="button" className="app-button" onClick={() => { void window.electron?.project?.openFolder?.({ folderPath: folderOf(job.outputPath!) }); }} data-automation-id="export.openFolder">Open its folder</button>}
+        </div>
+        <p className={job.status === 'error' ? 'film__error' : 'film__status'} role="status" data-automation-id="export.status">
+          {isRunning ? 'You can go on working: it keeps going on other pages.' : job.status === 'done' ? `Saved: ${job.outputPath}` : job.status === 'cancelled' ? 'Export cancelled.' : job.status === 'error' ? job.error : filmBlocked}
+        </p>
+      </section>
+
+      <section aria-labelledby="film-resolve">
+        <h3 id="film-resolve">DaVinci Resolve</h3>
+        <p>The timeline as a file that opens there with each clip, cut, volume and marker. The clips stay where they are; nothing is copied. It goes to the exports folder too, in place of an earlier one of the same name.</p>
+        <div className="film__fields">
+          <label className="film__wide">Project folder there
+            <input className="app-input" value={hostFolderFor(settings, projectPath)} placeholder="Only if Resolve runs on another computer: D:\Films\My Film" onChange={(event) => setFilmSettings({ hostFolder: event.target.value, hostFolderOf: projectPath ?? '' })} data-automation-id="export.hostFolder" />
+          </label>
+        </div>
+        <div className="film__actions">
+          <button type="button" className="app-button app-primary" disabled={Boolean(blocked) || handoff.format !== null} onClick={() => { void saveFor('fcpxml'); }} data-automation-id="export.fcpxml">Save .fcpxml</button>
+          <button type="button" className="app-button" disabled={Boolean(blocked) || handoff.format !== null} onClick={() => { void saveFor('otio'); }} data-automation-id="export.otio">Save .otio</button>
+        </div>
+        <p className={handoff.isError ? 'film__error' : 'film__status'} role="status" data-automation-id="export.handoff.status">{handoff.text || blocked}</p>
+      </section>
+    </div>
+  );
 };
 
 export default ExportWorkspace;

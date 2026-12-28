@@ -18,12 +18,11 @@ export const navigation = createServiceLoader<{ groups: NavGroup[] }>(async () =
 /** Tool prefixes per page, so agents find the tools for what they see. */
 export const WORKSPACE_TOOL_PREFIXES: Partial<Record<Workspace, string[]>> = {
   PROJECT: ['project_'],
-  IMPORT: ['media_'],
+  ASSET_LIBRARY: ['media_'],
   IMAGE_GEN: ['image_gen_'],
   VIDEO_GEN: ['video_gen_', 'burst_frame_'],
-  EDIT: ['timeline_', 'effect_controls_', 'keyframe_'],
+  EDIT: ['timeline_'],
   UPSCALE: ['upscale_'],
-  TRIM: ['cut_'],
   REVIEW: ['review_'],
   REQUESTS: ['requests_'],
   EXPORT: ['export_'],

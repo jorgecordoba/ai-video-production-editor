@@ -17,11 +17,10 @@ const getWorkspacePriority = (workspace: Workspace): AppHistoryDomain[] => {
   if (workspace === 'PROJECT' || workspace === 'OUTFIT') {
     return PROJECT_WORKSPACE_PRIORITY;
   }
-  if (workspace === 'EDIT' || workspace === 'TRIM') {
+  if (workspace === 'EDIT') {
     return EDIT_WORKSPACE_PRIORITY;
   }
   if (
-    workspace === 'IMPORT' ||
     workspace === 'ASSET_LIBRARY' ||
     workspace === 'IMAGE_GEN' ||
     workspace === 'VIDEO_GEN' ||

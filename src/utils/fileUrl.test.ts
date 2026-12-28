@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pathToFileURL } from 'node:url';
-import { filePathToUrl, sameFileUrl, trimFolderPath } from './fileUrl.ts';
+import { filePathToUrl, mediaOfUrl, sameFileUrl, trimFolderPath } from './fileUrl.ts';
 
 const node = (path: string) => pathToFileURL(path, { windows: true }).href;
 
@@ -54,4 +54,11 @@ test('sameFileUrl gives one address to a file, however another program wrote it'
     ['file:///D:/x/%23 1.mp4', 'file:///D:/x/%23%201.mp4'], ['file://NAS/films/a.mp4', 'file://nas/films/a.mp4'],
     ['file:///x/100%.mp4', 'file:///x/100%.mp4'], ['file:///x/a#1.mp4', 'file:///x/a#1.mp4'], ['https://x.example/a%26b', 'https://x.example/a%26b'],
   ]) assert.equal(sameFileUrl(written), ours);
+});
+
+test('an address says its name and what it holds', () => {
+  for (const [url, name, kind] of [
+    ['file:///x/d%C3%ADa%20%231.MOV', 'día #1.MOV', 'video'], ['https://x.example/a/still.webp?size=2#top', 'still.webp', 'image'], ['file:///x/100%.wav', '100%.wav', 'audio'],
+    ['file:///x/notes.txt', 'notes.txt', null], ['https://x.example/', 'Imported file', null], ['data:audio/mpeg;base64,AA', 'Imported file', 'audio'], ['data:text/html,x', 'Imported file', null],
+  ] as const) assert.deepEqual(mediaOfUrl(url), { name, kind }, url);
 });

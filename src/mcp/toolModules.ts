@@ -32,6 +32,7 @@ export type StudioState = {
   playheadPosition: number;
   selectedClipId: string | null;
   projectPath: string | null;
+  projectName?: string | null;
   /** Optional project extensions (markers …). */
   extras: Record<string, unknown>;
 };
@@ -42,6 +43,8 @@ export type StudioActions = {
   setTimelineClips: (clips: TimelineClip[]) => void;
   setTimelineTracks: (tracks: TimelineTrack[]) => void;
   addMediaItem: (item: MediaItem) => void;
+  /** A file of this computer or an address, as an item of the project. It throws when it cannot be read. */
+  importMedia: (url: string) => Promise<MediaItem>;
   setPlayhead: (seconds: number) => void;
   selectClip: (clipId: string | null) => void;
   setExtra: (key: string, value: unknown) => void;
@@ -132,12 +135,4 @@ export const numArg = (args: Record<string, unknown>, key: string, fallback?: nu
   if (typeof value === 'number' && Number.isFinite(value)) return value;
   if (fallback !== undefined) return fallback;
   throw new Error(`Parameter "${key}" must be a number.`);
-};
-
-export const findClip = (ctx: StudioToolContext, clipId?: unknown): TimelineClip => {
-  const state = ctx.getState();
-  const id = typeof clipId === 'string' && clipId ? clipId : state.selectedClipId;
-  const clip = state.timelineClips.find((entry) => entry.id === id);
-  if (!clip) throw new Error(id ? `Clip ${id} not found.` : 'No clip selected; pass clipId.');
-  return clip;
 };

@@ -53,7 +53,6 @@ type StudioToolsBridge = {
   onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource }) => void) => () => void;
   reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
   allowFiles?: (args: Record<string, unknown>) => Promise<string[]>;
-  allowFolder?: (folder: string) => Promise<void>;
 };
 
 // Window.electron is typed twice in this codebase; read through any like the sibling services.
@@ -93,20 +92,6 @@ const allowOutsidePart = async (outside: string[]): Promise<void> => {
   outside.forEach((url) => { if (!missing.has(url)) agreedOutside.add(url); });
 };
 
-/** What the Media page shows of this computer: a folder, also when nobody asked for it (the last one, or Movies), and the files selected in others. */
-type Shown = { folder: string | null; files: string[] };
-let shown: Shown = { folder: null, files: [] };
-export const setShownInMedia = (next: Shown | null) => { shown = next || { folder: null, files: [] }; };
-/** Before an agent sees the screen. The page may change while the user answers. */
-export const allowShownInMedia = async () => {
-  for (let asked: Shown | null = null; asked !== shown;) {
-    asked = shown;
-    if (asked.folder) await allowAgentFolder(asked.folder);
-    if (asked.files.length) await allowAssistantFiles({ files: asked.files });
-  }
-};
-/** The same before an agent sees what is in a folder. */
-export const allowAgentFolder = async (folder: string) => { await toolsApi()?.allowFolder?.(folder).catch(refused); };
 
 export const isLocalAgentsAvailable = () => Boolean(agentsApi());
 

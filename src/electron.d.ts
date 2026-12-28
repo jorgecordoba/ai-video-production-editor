@@ -13,14 +13,6 @@ declare global {
                 choose: (mode: 'mock' | 'live') => Promise<import('./utils/providerMode').ProviderModeState>;
             };
             prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
-            playback?: {
-                cacheBegin: (payload: { key: string; fps: number }) => Promise<{ ok: boolean; sessionId?: string; encoder?: string; error?: string }>;
-                cacheFrame: (payload: { sessionId: string; jpeg: Uint8Array | ArrayBuffer }) => Promise<{ ok: boolean; error?: string }>;
-                cacheEnd: (payload: { sessionId: string; cancel?: boolean }) => Promise<{ ok: boolean; key?: string; path?: string; url?: string; canceled?: boolean; error?: string }>;
-                cacheList: () => Promise<{ ok: boolean; dir?: string; entries: Array<{ key: string; path: string; url: string; bytes: number; mtimeMs: number }>; totalBytes?: number; error?: string }>;
-                cacheClear: (payload?: { keys?: string[] }) => Promise<{ ok: boolean; removed?: number; error?: string }>;
-                prepareMedia: (payload: { filePath: string; fileName?: string; variant: 'proxy' | 'optimized' }) => Promise<{ ok: boolean; variant?: 'proxy' | 'optimized'; sourcePath?: string; path?: string; url?: string; durationSeconds?: number | null; error?: string }>;
-            };
             project: {
                 selectFolder: (options?: { isOutput?: boolean }) => Promise<string | null>;
                 selectFile: () => Promise<string | null>;
@@ -40,11 +32,10 @@ declare global {
                     durationSeconds?: number | null;
                 }>;
                 openFolder: (payload: { folderPath: string }) => Promise<{ ok: boolean; error: string | null }>;
-                listSystemFonts: () => Promise<{ fonts: string[]; error?: string }>;
-                exportVideo: (payload: { folderPath: string; project: any; settings: any }) => Promise<{ ok: boolean; outputPath?: string; error?: string }>;
+                exportFilm?: (payload: { folderPath: string; project: { mediaItems: import('./types').MediaItem[]; timelineClips: import('./types').TimelineClip[]; timelineTracks: import('./types').TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
+                cancelExport?: (payload: { jobId: string }) => Promise<{ ok: boolean }>;
                 exportStoryboardPdf: (payload: { folderPath?: string | null; defaultFileName?: string; html: string }) => Promise<{ ok: boolean; canceled?: boolean; outputPath?: string; error?: string }>;
-                onExportProgress: (callback: (progress: any) => void) => void;
-                removeExportProgressListener: () => void;
+                onExportProgress?: (callback: (progress: { jobId: string; percent: number }) => void) => () => void;
             };
             comfyui?: {
                 start: (options: { command: string; args?: string[]; cwd?: string }) => Promise<any>;

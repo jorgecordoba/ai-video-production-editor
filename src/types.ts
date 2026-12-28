@@ -4,47 +4,18 @@ export type Workspace =
   | 'PROJECT'
   | 'OUTFIT'
   | 'ASSET_LIBRARY'
-  | 'IMPORT'
   | 'EDIT'
   | 'IMAGE_GEN'
   | 'VIDEO_GEN'
   | 'SCENE_WALL'
   | 'UPSCALE'
   | 'VOICE'
-  | 'TRIM'
   | 'EXPORT'
   | 'REVIEW'
   | 'REQUESTS'
   | 'MOODBOARD'
   | 'LOCAL_AI'
   | 'CLOUD_SYNC';
-
-export interface NeurocinematicsAnalysisResult {
-  analysisProcess: string;
-  overallFeedback: {
-    neurocinematics: string;
-    kuleshovEffect: string;
-    cognitivePsychology: string;
-    soundDesign: string;
-    deliberatePractice: string;
-  };
-  scenes: Array<{
-    id: string;
-    timestamp: string; // e.g. "00:15 - 00:45"
-    description: string;
-    visualFeedback: string;
-    soundFeedback: string;
-    scientificPrinciple: string; // Primary principle focus
-    mirrorNeurons: string;
-    eventSegmentation: string;
-    kuleshovEffect: string;
-    cognitivePsychology: string;
-    psychoacoustics: string;
-    deliberatePractice: string;
-    improvementSuggestion: string;
-    thumbnailUrl?: string; // Captured from video or generated
-  }>;
-}
 
 export type TimelineTrack = {
   id: string;
@@ -54,6 +25,8 @@ export type TimelineTrack = {
   isMuted: boolean;
   isTargeted?: boolean;
   isSolo?: boolean;
+  /** How loud it is, from 0 to 1. Missing = 1. */
+  volume?: number;
 };
 
 export type FilmLutId =
@@ -167,7 +140,7 @@ export type Keyframe = {
   /** 'rotation' is in degrees (clockwise), like `transform.rotation`. */
   property: 'scale' | 'x' | 'y' | 'rotation' | 'opacity' | 'volume' | 'effectIntensity' | 'textBlur';
   targetEffectId?: string;
-  /** Curve of the segment arriving at this keyframe; 'hold' keeps this keyframe's value until the next one (see src/playback/keyframes.ts). */
+  /** Curve of the segment arriving at this keyframe; 'hold' keeps this keyframe's value until the next one. */
   easing: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold';
 };
 
@@ -193,8 +166,8 @@ export type TimelineClip = {
   end: number;
   duration: number;
   speed: number;
-  /** Variable speed (time remapping) over source time; when set it overrides `speed` (which then holds the average). See src/playback/speedRamp.ts. */
-  speedRamp?: import('./playback/speedRamp').SpeedRamp;
+  /** Of the removed speed ramps (#108): kept in the project. The clip plays at `speed`, which holds the average. */
+  speedRamp?: { points: Array<{ time: number; speed: number }>; audio?: 'mute' | 'pitch' };
   sourceIn?: number;
   sourceOut?: number;
   volume?: number;
@@ -287,32 +260,11 @@ export enum EffectType {
   KLING_26 = 'Generate Video (Kling 2.6)',
 }
 
-export type Effect = {
-  id: EffectType;
-  name: string;
-  type: 'css' | 'ai' | 'native';
-  description: string;
-};
-
 export type ClipEffectLayer = {
   id: string;
   effect: EffectType;
   intensity: number;
   enabled?: boolean;
-};
-
-export type EffectStackPreset = {
-  id: string;
-  name: string;
-  description: string;
-  category: 'look' | 'stylize' | 'vfx';
-  baseEffect: EffectType;
-  effects?: Array<{
-    effect: EffectType;
-    intensity?: number;
-    enabled?: boolean;
-  }>;
-  filterOverrides?: Partial<ClipFilters>;
 };
 
 export enum TransitionType {
@@ -327,140 +279,6 @@ export enum TransitionType {
   LIGHTNING_FLASH = 'Lightning Flash',
   FILM_BURN = 'Film Burn',
 }
-
-export type Transition = {
-  id: TransitionType;
-  name: string;
-  duration: number;
-};
-
-export type EditPlanFindingSeverity = 'info' | 'warning' | 'opportunity';
-
-export type EditPlanTextPosition =
-  | 'center'
-  | 'top-left'
-  | 'top-center'
-  | 'top-right'
-  | 'bottom-left'
-  | 'bottom-center'
-  | 'bottom-right';
-
-export type EditPlanFinding = {
-  id: string;
-  severity: EditPlanFindingSeverity;
-  title: string;
-  detail: string;
-  clipIds?: string[];
-};
-
-export type EditPlanOperation =
-  | {
-      id: string;
-      type: 'trim_clip';
-      clipId: string;
-      reason: string;
-      confidence: number;
-      start?: number;
-      end?: number;
-    }
-  | {
-      id: string;
-      type: 'move_clip';
-      clipId: string;
-      reason: string;
-      confidence: number;
-      start: number;
-      trackId?: string;
-    }
-  | {
-      id: string;
-      type: 'delete_clip';
-      clipId: string;
-      reason: string;
-      confidence: number;
-      ripple?: boolean;
-    }
-  | {
-      id: string;
-      type: 'set_transition';
-      clipId: string;
-      reason: string;
-      confidence: number;
-      transitionType: TransitionType;
-      transitionDuration?: number;
-    }
-  | {
-      id: string;
-      type: 'set_text_overlay';
-      clipId: string;
-      reason: string;
-      confidence: number;
-      textContent: string;
-      textColor?: string;
-      textSize?: number;
-      textPosition?: EditPlanTextPosition;
-    };
-
-export type EditPlan = {
-  id: string;
-  createdAt: string;
-  objective: string;
-  summary: string;
-  findings: EditPlanFinding[];
-  operations: EditPlanOperation[];
-  risks?: string[];
-  source: 'ai' | 'heuristic';
-};
-
-export type EditPlanApplyResult = {
-  appliedOperationIds: string[];
-  rejected: Array<{
-    operationId: string;
-    message: string;
-  }>;
-};
-
-export type EditPlanOperationPreviewStatus = 'ready' | 'rejected';
-
-export type EditPlanClipSnapshot = {
-  clipId: string;
-  trackId: string;
-  trackLabel: string;
-  start: number;
-  end: number;
-  duration: number;
-  label: string;
-  transitionType?: TransitionType | null;
-  textOverlay?: string | null;
-};
-
-export type EditPlanOperationPreview = {
-  operationId: string;
-  status: EditPlanOperationPreviewStatus;
-  title: string;
-  message: string;
-  before?: EditPlanClipSnapshot | null;
-  after?: EditPlanClipSnapshot | null;
-};
-
-export type EditPlanPreview = {
-  operationPreviews: EditPlanOperationPreview[];
-  readyOperationIds: string[];
-  rejectedOperationIds: string[];
-  totalDurationDelta: number;
-  touchedClipIds: string[];
-};
-
-export type AgentApplyBatchSummary = {
-  id: string;
-  label: string;
-  operationCount: number;
-  createdAt: string;
-  beforeSignature: string;
-  afterSignature: string;
-  previousSelectedClipId?: string | null;
-  nextSelectedClipId?: string | null;
-};
 
 export type ScriptAnalysisResult = {
   characters: Array<{ name: string; description: string }>;
@@ -1471,16 +1289,6 @@ export type ReviewFeedback = {
   shotSpecificFeedback: { shot: number; feedback: string }[];
 };
 
-export type AgentReviewPassResult = {
-  plan: EditPlan;
-  reviewFeedback?: ReviewFeedback | null;
-  analysisResult?: NeurocinematicsAnalysisResult | null;
-  usedRenderedDraft: boolean;
-  draftOutputPath?: string | null;
-  draftPreviewUrl?: string | null;
-  note?: string | null;
-};
-
 export type CinematographyCritique = {
   lightingScore: number;
   compositionScore: number;
@@ -1754,11 +1562,10 @@ export interface ElectronProjectApi {
     durationSeconds?: number | null;
   }>;
   openFolder?: (payload: { folderPath: string }) => Promise<{ ok: boolean; error: string | null }>;
-  listSystemFonts?: () => Promise<{ fonts: string[]; error?: string }>;
-  exportVideo: (payload: { folderPath: string; project: any; settings: any }) => Promise<{ ok: boolean; outputPath?: string; error?: string }>;
+  exportFilm?: (payload: { folderPath: string; project: { mediaItems: MediaItem[]; timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[] }; settings: { filename: string; width: number; height: number; fps: number; quality: string }; jobId: string }) => Promise<{ ok: boolean; outputPath?: string; seconds?: number; frames?: number; cancelled?: boolean; error?: string }>;
+  cancelExport?: (payload: { jobId: string }) => Promise<{ ok: boolean }>;
   exportStoryboardPdf?: (payload: { folderPath?: string | null; defaultFileName?: string; html: string }) => Promise<{ ok: boolean; canceled?: boolean; outputPath?: string; error?: string }>;
-  onExportProgress: (callback: (progress: any) => void) => void;
-  removeExportProgressListener: () => void;
+  onExportProgress?: (callback: (progress: { jobId: string; percent: number }) => void) => () => void;
 }
 
 export interface DirectorShot {

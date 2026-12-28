@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { assertNotRemoved, removedModel, removedReason, stillOffered } from './removedModels.ts';
+import { assertNotRemoved, removedReason, stillOffered } from './removedModels.ts';
 import { groupModels } from './modelHosts.ts';
 import { resolveImageModelHost, type ImageHostEnv } from './imageModelHosts.ts';
-import { AI_EFFECT_TOOLS } from '../mcp/modules/editPanelsTools.ts';
 
 const env: ImageHostEnv = {
   hasKey: () => true, googleProvider: 'gemini', catalogHost: () => 'fal', byteDanceOnBytePlus: () => false,
@@ -37,10 +36,6 @@ test('the services refuse a removed model and let the others through (#76)', () 
 });
 
 test('nothing chooses a removed model on its own (#76)', () => {
-  for (const { args } of Object.values(AI_EFFECT_TOOLS)) {
-    const id = (args.settings as { modelId?: string } | undefined)?.modelId;
-    assert.equal(removedModel(id), undefined, id);
-  }
   // The smart router of Image Gen.
   assert.doesNotMatch(source('../App.tsx'), /generateImageWithImagen/);
   assert.doesNotMatch(source('./modelAutoSelect.ts'), /'(imagen|qwen-multiangle-fal|gpt-image-1[.-]5)'/);

@@ -7,12 +7,10 @@ import type { CostRate, CostSettings, ProjectCollaboration, ProjectSyncConfig, S
 import type { loadProjectFromFolder } from '../services/projectService.ts';
 import { openReviewData } from '../services/reviewLogic.ts';
 import { normalizeSceneWallState } from '../data/sceneWallTypes.ts';
-import { normalizeSpeedRamp } from '../playback/speedRamp.ts';
-import { normalizeMarkers } from '../workspaces/edit-pro/markers.ts';
-import { getClipEffectLayers } from './clipEffectLayers.ts';
 import { ownCloudLink } from './cloudLink.ts';
 import { readShotTexts } from './directorScenes.ts';
 import { mergeSavedCostRates } from './generationPricing.ts';
+import { normalizeMarkers } from './markers.ts';
 import { highestReferencedShotNumber } from './referencedShotNumbers.ts';
 import { loadedTaskList } from './runwayTaskJournal.ts';
 import { isRecord, listOf, recordOr } from './savedLists.ts';
@@ -75,15 +73,11 @@ const openTracks = (saved: TimelineTrack[] | undefined, initial: TimelineTrack[]
 const openClips = (saved: LoadedProject['timelineClips']) => listOf(saved).map((clip) => {
   const speed = Math.max(0.05, clip.speed || 1);
   const sourceIn = clip.sourceIn ?? 0;
-  const effects = getClipEffectLayers({ ...clip, effects: listOf(clip.effects) });
   return {
     ...clip,
     speed,
     sourceIn,
     sourceOut: clip.sourceOut ?? (sourceIn + Math.max(0.05, clip.duration || (clip.end - clip.start) * speed)),
-    speedRamp: normalizeSpeedRamp(clip.speedRamp) ?? undefined,
-    effect: effects[0]?.effect || null,
-    effects,
   };
 });
 

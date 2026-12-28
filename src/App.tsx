@@ -3,16 +3,15 @@ import { readIncomingUpdate } from './utils/incomingUpdate';
 import { FAL_VIDEO_CATALOG } from './services/falVideoCatalog';
 import { runwayCreditCostRates, runwayVideoCostRates } from './services/runwayVideoPricing';
 import { GEMINI_OMNI_RESOLUTIONS, geminiOmniDefaultUsdPerSecond, geminiOmniRateModel } from './services/geminiOmniVideo';
-import { clipLocalSourceTime, normalizeSpeedRamp, type SpeedRamp } from './playback/speedRamp';
-import { applySpeedRampToTimeline } from './playback/speedRampTimeline';
+import { carryMarkers, type TimelineState } from './utils/timelineHistory';
+import { isPublicHttpsUrl } from './utils/publicUrl';
+import { addClip, canAddTrack, clipToSplit, duplicateClip, editPoints, endOfTimeline, itemsById, kindOfTrack, removeClip, splitClip, tidyClip, trackFor, MOST_TRACKS } from './utils/basicTimeline';
 import React, { useState, useEffect, useCallback, useRef, useMemo, useSyncExternalStore } from 'react';
 import {
     Workspace,
     MediaItem,
     TimelineClip,
     TimelineTrack,
-    EffectType,
-    Effect,
     ReferenceItem,
     StoryBible,
     ProjectCollaboration,
@@ -28,22 +27,9 @@ import {
     StudioAgentSnapshot,
     StudioAgentTask,
     WaveformCache,
-    TransitionType,
-    EditPlan,
-    EditPlanApplyResult,
-    EditPlanOperation,
-    EditPlanPreview,
-    EditPlanTextPosition,
-    EditPlanClipSnapshot,
-    AgentApplyBatchSummary,
-    AgentReviewPassResult,
-    Keyframe,
-    ClipEffectLayer,
     RecentProject,
-    NeurocinematicsAnalysisResult,
     UserProfile,
     ReviewData,
-    ReviewFeedback,
     NamingTemplate,
     UsageEntry,
     UsageLedger,
@@ -54,18 +40,16 @@ import {
     ShortcutMap,
     ShortcutAction,
     SceneWallState,
-    SubtitleWordTiming,
-    TitleMotionPreset,
 } from './types';
 import { useHistoryState } from './hooks/useHistoryState';
 import { carryLiveShotState } from './utils/shotActivityFlags';
 import { runwayTasksInFlight, trackProviderJobs, withoutPendingTask, withPendingTask } from './utils/runwayPendingTasks';
 import { providerJobs } from './services/providerTasks';
-import { buildRunwayTaskJournal, loadedTaskList, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
+import { buildRunwayTaskJournal, unsavedDeliveries, type RunwayTaskJournal } from './utils/runwayTaskJournal';
 import { jobEventTarget, lateShotUpdate, lateVideoTaskUpdate, replacedProject, type ReplacedProject } from './utils/projectSessionGuard';
-import { readShotTexts, splitScriptIntoScenes } from './utils/directorScenes';
+import { splitScriptIntoScenes } from './utils/directorScenes';
 import { assignSceneIds, recordsMatchScript, syncScenesWithScript } from './utils/sceneIdentity';
-import { isShotWorking, reissueRetiredShotNumbers, uniqueShotNumbers } from './utils/shotEditing';
+import { isShotWorking, reissueRetiredShotNumbers } from './utils/shotEditing';
 import { otherProjectInFolderMessage, sameProjectFolder } from './utils/projectFolder';
 import { setTimelineGestureListener } from './hooks/timelineGesture';
 import { restoreAsNewShot, restoreToShot } from './utils/libraryItems';
@@ -84,19 +68,18 @@ import ApiKeyModal from './components/ApiKeyModal';
 import OnboardingModal from './components/OnboardingModal';
 import FloatingActionButton from './components/FloatingActionButton';
 import AIAssistant from './components/AIAssistant';
-import { allowAssistantFiles, allowOutsideFiles, allowShownInMedia, registerStudioTools } from './services/localAgentsService';
+import { allowAssistantFiles, allowOutsideFiles, registerStudioTools } from './services/localAgentsService';
 import { createProjectAgentExecutor, describeAgentTool, loadImageAsJpeg, PROJECT_AGENT_TOOL_DECLARATIONS, type ProjectAgentState } from './services/projectAgentTools';
 import { onStudioConnectActivity } from './services/studioConnectService';
 import LiveConversation from './components/LiveConversation';
 import DesignSystemSheet from './components/DesignSystemSheet';
 import ProjectHubWorkspace, { type ProjectHubStudioAutomationBindings } from './workspaces/ProjectHubWorkspace';
 import OutfitWorkspace from './workspaces/OutfitWorkspace';
-import ImportWorkspace from './workspaces/ImportWorkspace';
 import EditWorkspace from './workspaces/EditWorkspace';
-import { normalizeMarkers, type SequenceMarker } from './workspaces/edit-pro/markers';
+import { normalizeMarkers, type SequenceMarker } from './utils/markers';
 import { mediaAddressesIn } from './mcp/storedFiles';
 import { NO_KEPT_FIELDS, type KeptProjectFields } from './utils/unknownFields';
-import { createOpenRequests, normalizeCostSettings, prepareOpenedProject } from './utils/openedProject';
+import { createOpenRequests, prepareOpenedProject } from './utils/openedProject';
 import { collectStudioTools, subscribeStudioToolModules, type StudioState, type StudioToolContext } from './mcp/toolModules';
 
 // MCP tool modules (src/mcp/modules/*Tools.ts) register themselves on import and are
@@ -106,20 +89,15 @@ import AssetLibraryWorkspace from './workspaces/AssetLibraryWorkspace';
 import ImageGenerationWorkspace from './workspaces/ImageGenerationWorkspace';
 import VideoGenerationWorkspace from './workspaces/VideoGenerationWorkspace';
 import UpscaleWorkspace from './workspaces/UpscaleWorkspace';
-import TrimWorkspace from './workspaces/TrimWorkspace';
 import ExportWorkspace from './workspaces/ExportWorkspace';
 import VoiceWorkspace from './workspaces/VoiceWorkspace';
 import ReviewWorkspace from './workspaces/ReviewWorkspace';
 import RequestsWorkspace from './workspaces/RequestsWorkspace';
-
-/** Pages that edit the shared sequence and therefore share the editor shortcuts. */
-const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM'];
 import MoodboardWorkspace from './workspaces/MoodboardWorkspace';
 import LocalAiWorkspace from './workspaces/LocalAiWorkspace';
 import PostPageBar, { isPostPage, postPageForKey } from './components/PostPageBar';
 import CloudSyncWorkspace from './workspaces/CloudSyncWorkspace';
 import PricingScreen from './components/PricingScreen';
-import OptionsModal, { EstimateResult, OptionsModalConfig, PricingResult } from './components/OptionsModal';
 import AboutModal from './components/AboutModal';
 import ProjectGate from './components/ProjectGate';
 import { joinProjectFolder, newProjectFolderProblem, parseRecentProjects, projectFolderName, startupProjectPath, syncForSaveAsCopy } from './utils/projectGate';
@@ -132,20 +110,11 @@ import {
     summarizeStudioAgentTask,
 } from './services/studioAgentTaskService';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS, matchesShortcut } from './utils/shortcuts';
-import { estimateGenerationCost, formatUnitSummary, mergeSavedCostRates, rateTitle, withProviderPrices } from './utils/generationPricing';
+import { withProviderPrices } from './utils/generationPricing';
 import { usePricesVersion } from './hooks/usePricesVersion';
 import { loadSavedPrices } from './services/priceUpdateService';
 import { PriceUpdateStatusBar } from './components/PriceUpdateStatusBar';
 import { repointReviewShots } from './utils/mergedShotReferences';
-import {
-    generateVideoWithVeo,
-    generateSpeechWithTTS,
-    generateImageWithGemini3Pro,
-    analyzeProjectDraft,
-    analyzeVideoWithNeurocinematics,
-    transcribeAudioWithWordTimings,
-} from './services/geminiService';
-import { generateSpeechWithElevenLabs } from './services/elevenLabsService';
 import {
     selectProjectFolder,
     selectProjectFile,
@@ -181,28 +150,19 @@ import { showable } from './utils/showable';
 import { changeCloudLink, describeCloudLink, isKnownCloudLink, ownCloudLink, rememberCloudLink, withCloudResult } from './utils/cloudLink';
 import { TakeSaveFailuresDialog } from './components/TakeSaveFailuresDialog';
 import { changedSinceSnapshot, createCloudQueue, createSerialRunner } from './utils/saveCoordinator';
-import {
-    generateImageWithFlux,
-    editImageWithFlux,
-    editImageWithQwen,
-    upscaleImage,
-    generateImageWithSeedream,
-    generateVideoWithKling26,
-} from './services/replicateService';
 import { registerMediaFile } from './services/mediaSourceService';
 import { inferImportedMediaType, prepareDesktopVideoForEditing, prepareLocalVideoUrlForEditing, shouldCreateDesktopVideoProxy } from './services/videoIngestService';
-import { getVideoDuration, generateWaveformData, fileToBase64, getBase64FromUrl } from './utils/helpers';
-import { normalizeFilters } from './utils/colorGrading';
-import { getClipEffectLayers, normalizeEffectLayer, syncClipEffectsLegacyField } from './utils/effects';
+import { getVideoDuration, generateWaveformData } from './utils/helpers';
 import {
     applyOpenTimelineIOImportToProject,
     parseOpenTimelineIOToTimeline,
     type OpenTimelineIOImportMode,
 } from './utils/openTimelineIOImport';
 import { subscribeUsage } from './utils/usageTracker';
+import { mediaOfUrl } from './utils/fileUrl';
+import { DEFAULT_TIMELINE_FPS } from './utils/timecode';
 import { priceUsage } from './utils/usagePrice';
 import { FunctionDeclaration, Type } from '@google/genai';
-import { EFFECT_STACK_PRESETS, TRANSITIONS } from './constants';
 import { handleCloudOAuthCallback } from './services/cloudAuthService';
 import { downloadProjectJsonFromCloud, fetchCloudProjectMeta, findSameNameCopy, isCloudLinked, openCloudCopy, uploadProjectJsonToCloud, assertCloudNotNewer } from './services/cloudSyncService';
 import { describeBytes, pullFiles, pushFiles, StoppedError } from './services/cloudCopyFiles';
@@ -227,12 +187,10 @@ import {
     resolveImageFromWebUrl,
     searchWikimediaCommonsImages
 } from './services/moodboardResearchService';
-import { buildReviewDrivenObjective, buildTimelineDraftShotList, generateEditPlan } from './services/editorAgentService';
 import { searchBrave } from './services/braveSearchService';
 import { analyzeImageAsset, resolveLookAgentSource, runLookAgentTool } from './services/lookAgentService';
 import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from './services/creativeDnaService';
 import type { LibraryAsset } from './hooks/useLibraryAssets';
-import { isGeminiImageOutcomeError } from './utils/geminiImageResponse';
 
 type ProjectSyncStatus = {
     state: 'idle' | 'checking' | 'up-to-date' | 'incoming' | 'error';
@@ -285,39 +243,12 @@ type StudioAgentTaskRunResult = {
 type LibraryImportOptions = {
     addToTimeline?: boolean;
     collectToProject?: boolean;
+    /** Asked for by an agent: nobody is there to read a message. */
+    isAgent?: boolean;
     trackId?: string;
     startTime?: number;
     sourceIn?: number;
     sourceOut?: number;
-    timelineIn?: number;
-    timelineOut?: number;
-    mode?: 'insert' | 'overwrite';
-};
-
-type StandaloneTextClipOptions = {
-    content?: string;
-    font?: string;
-    size?: number;
-    color?: string;
-    position?: NonNullable<TimelineClip['textConfig']>['position'];
-    autoContrast?: boolean;
-    motionPreset?: Exclude<TitleMotionPreset, 'clear'> | null;
-    background?: NonNullable<TimelineClip['textConfig']>['background'];
-    duration?: number;
-    startTime?: number;
-    trackId?: string;
-    transform?: TimelineClip['transform'];
-    keyframes?: Keyframe[];
-};
-
-const DEFAULT_SUBTITLE_BACKGROUND: NonNullable<NonNullable<TimelineClip['textConfig']>['background']> = {
-    enabled: true,
-    color: '#020617',
-    opacity: 0.72,
-    paddingX: 20,
-    paddingY: 10,
-    radius: 18,
-    style: 'plate',
 };
 
 const INITIAL_TRACKS: TimelineTrack[] = [
@@ -373,86 +304,9 @@ const INITIAL_REVIEW_DATA: ReviewData = {
     shotAnnotations: [],
 };
 
-type SmartFillStyle = 'bridge' | 'cutaway' | 'montage' | 'atmosphere';
-
-type SmartFillGap = {
-    id: string;
-    trackId: string;
-    trackLabel: string;
-    start: number;
-    end: number;
-    duration: number;
-    prevLabel: string;
-    nextLabel: string;
-};
-
-const SMART_FILL_MIN_GAP_SECONDS = 0.5;
 /** Suffix that keeps timeline track ids unique within one millisecond. */
 let timelineTrackSeq = 0;
-
-const SMART_FILL_STYLE_OPTIONS: Array<{ value: SmartFillStyle; label: string; guidance: string }> = [
-    {
-        value: 'bridge',
-        label: 'Bridge Scene',
-        guidance: 'Show a connective shot that naturally carries the viewer from the previous setup into the next one.',
-    },
-    {
-        value: 'cutaway',
-        label: 'Cutaway Insert',
-        guidance: 'Use a motivated insert, reaction, or detail shot that supports the surrounding action without breaking continuity.',
-    },
-    {
-        value: 'montage',
-        label: 'Montage Insert',
-        guidance: 'Create a punchy editorial insert with clear motion and visual rhythm that still matches the sequence tone.',
-    },
-    {
-        value: 'atmosphere',
-        label: 'Atmosphere / B-roll',
-        guidance: 'Focus on environmental mood, texture, and scene-setting details while preserving the story world.',
-    },
-];
-
-const formatSmartFillTimecode = (seconds: number) => {
-    const totalTenths = Math.max(0, Math.round(seconds * 10));
-    const mins = Math.floor(totalTenths / 600);
-    const secs = Math.floor((totalTenths % 600) / 10);
-    const tenths = totalTenths % 10;
-    return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}.${tenths}`;
-};
-
-const summarizeSmartFillText = (value: string | null | undefined, fallback: string, maxLength = 96) => {
-    const compact = (value || '').replace(/\s+/g, ' ').trim();
-    if (!compact) return fallback;
-    if (compact.length <= maxLength) return compact;
-    return `${compact.slice(0, maxLength - 3).trimEnd()}...`;
-};
-
-const buildSmartFillGapLabel = (gap: SmartFillGap) =>
-    `${gap.trackLabel} | ${formatSmartFillTimecode(gap.start)}-${formatSmartFillTimecode(gap.end)} | ${gap.duration.toFixed(1)}s | ${gap.prevLabel} -> ${gap.nextLabel}`;
-
-const buildSmartFillPrompt = (opts: {
-    gap: SmartFillGap;
-    fillStyle: SmartFillStyle;
-    projectTitle?: string;
-    projectLogline?: string;
-    styleNotes?: string;
-}) => {
-    const style = SMART_FILL_STYLE_OPTIONS.find((option) => option.value === opts.fillStyle) || SMART_FILL_STYLE_OPTIONS[0];
-    const promptParts = [
-        `Create a cinematic ${style.label.toLowerCase()} that fills an editorial gap in a timeline.`,
-        `Target duration: about ${opts.gap.duration.toFixed(1)} seconds.`,
-        `Previous shot context: ${opts.gap.prevLabel}.`,
-        `Next shot context: ${opts.gap.nextLabel}.`,
-        opts.projectTitle ? `Project title: ${summarizeSmartFillText(opts.projectTitle, '', 80)}.` : '',
-        opts.projectLogline ? `Story context: ${summarizeSmartFillText(opts.projectLogline, '', 180)}.` : '',
-        opts.styleNotes ? `Visual direction: ${summarizeSmartFillText(opts.styleNotes, '', 220)}.` : '',
-        style.guidance,
-        'Maintain continuity in subject, lighting, geography, and screen direction.',
-        'Make it editorially useful and production-ready. No captions, subtitles, logos, or on-screen text.',
-    ];
-    return promptParts.filter(Boolean).join(' ');
-};
+let timelineIdSeq = 0;
 
 /**
  * Default cost rates are the providers' own prices, with nothing added (review 6, L10).
@@ -697,25 +551,6 @@ const DEFAULT_STARTUP_PREFERENCES: StartupPreferences = {
     studioAgentMode: 'agent',
     studioAgentApprovalMode: 'important_only',
 };
-const TOKEN_BUDGETS = {
-    video: 500,
-    image: 1000,
-};
-
-const estimatePromptTokens = (prompt: string) => {
-    const trimmed = prompt.trim();
-    if (!trimmed) return 0;
-    return Math.ceil(trimmed.length / 4);
-};
-
-const buildCostEstimate = (prompt: string, budget: number, multiplier = 1): EstimateResult => {
-    const tokens = estimatePromptTokens(prompt);
-    const adjusted = Math.ceil(tokens * multiplier);
-    const severity: EstimateResult['severity'] = adjusted >= budget ? 'high' : adjusted >= budget * 0.6 ? 'medium' : 'low';
-    const detail = multiplier !== 1 ? `Quality multiplier ${multiplier.toFixed(1)}x → ${adjusted} tokens` : undefined;
-    return { tokens, budget, severity, detail, adjustedTokens: adjusted };
-};
-
 const getInitialTheme = (): Theme => {
     if (typeof window === 'undefined') return 'dark';
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -828,11 +663,6 @@ const isTypingTarget = (target: EventTarget | null) => {
     return tag === 'input' || tag === 'textarea' || tag === 'select';
 };
 
-const fileToPayload = async (file: File) => {
-    const base64 = await fileToBase64(file);
-    return { base64, mimeType: file.type || 'application/octet-stream' };
-};
-
 const nextPaint = () =>
     new Promise<void>((resolve) => {
         if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
@@ -881,26 +711,26 @@ function App() {
         setMediaItemsInWholeHistory,
     ] = useHistoryState<MediaItem[]>([]);
     const [
-        timelineClips,
-        setTimelineClipsWithHistory,
+        timeline,
+        setTimelineWithHistory,
         undoTimelineClips,
         redoTimelineClips,
         canUndoTimelineClips,
         canRedoTimelineClips,
-        resetTimelineClips,
+        resetTimeline,
         batchTimelineClips,
-    ] = useHistoryState<TimelineClip[]>([]);
+        setTimelineWithoutHistory,
+        setTimelineInWholeHistory,
+    ] = useHistoryState<TimelineState>({ clips: [], tracks: INITIAL_TRACKS, markers: [], montage: 0 }, { carry: carryMarkers });
+    const { clips: timelineClips, tracks: timelineTracks, markers: sequenceMarkers } = timeline;
     // A drag/trim in the timeline is one undo step (see hooks/timelineGesture).
     useEffect(() => setTimelineGestureListener(batchTimelineClips), [batchTimelineClips]);
-    const [timelineTracks, setTimelineTracks] = useState<TimelineTrack[]>(INITIAL_TRACKS);
-    const [sequenceMarkers, setSequenceMarkers] = useState<SequenceMarker[]>([]);
     /** Module data published to MCP and saved with the project (also the saved data of removed pages). */
     const [mcpExtras, setMcpExtras] = useState<Record<string, unknown>>({});
     const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
     const [activeTrackId, setActiveTrackId] = useState<string | null>(INITIAL_TRACKS[0]?.id || null);
     const [playheadPosition, setPlayheadPosition] = useState(0);
     const [isSnappingEnabled, setIsSnappingEnabled] = useState(true);
-    const [editTrimMode, setEditTrimMode] = useState<'normal' | 'ripple' | 'roll' | 'slip' | 'slide'>('normal');
     const [storyBible, setStoryBible] = useState<StoryBible>(INITIAL_BIBLE);
     const [projectCollaboration, setProjectCollaboration] = useState<ProjectCollaboration>(DEFAULT_PROJECT_COLLABORATION);
     const [projectSync, setProjectSync] = useState<ProjectSyncConfig>(DEFAULT_PROJECT_SYNC);
@@ -1016,12 +846,9 @@ function App() {
     const [sceneWallState, setSceneWallState] = useState<SceneWallState | null>(null);
     /** What the open project has that this version does not know; every save writes it back (#95). */
     const [keptFields, setKeptFields] = useState<KeptProjectFields>(NO_KEPT_FIELDS);
-    const [analysisResult, setAnalysisResult] = useState<NeurocinematicsAnalysisResult | null>(null);
     const [videoGenSeed, setVideoGenSeed] = useState<MediaItem | null>(null);
     const [apiKeyReady, setApiKeyReady] = useState(false);
     const [isLiveVisible, setIsLiveVisible] = useState(false);
-    const [modalConfig, setModalConfig] = useState<OptionsModalConfig | null>(null);
-    const [modalSubmitHandler, setModalSubmitHandler] = useState<((values: any, pricing?: PricingResult | null) => void | Promise<void>) | null>(null);
     const [isPlaying, setIsPlaying] = useState(false);
     const [isAssistantVisible, setIsAssistantVisible] = useState(false);
     const [assistantPrefill, setAssistantPrefill] = useState<{ text: string; nonce: number } | null>(null);
@@ -1031,7 +858,6 @@ function App() {
     }, []);
     const [projectPath, setProjectPath] = useState<string | null>(null);
     const [projectName, setProjectName] = useState<string | null>(null);
-    const [lastAgentApplyBatch, setLastAgentApplyBatch] = useState<AgentApplyBatchSummary | null>(null);
     const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
     const [lastAutoSavedAt, setLastAutoSavedAt] = useState<string | null>(null);
     const [isProjectSaving, setIsProjectSaving] = useState(false);
@@ -1108,8 +934,21 @@ function App() {
     const projectHubAutomationRef = useRef<ProjectHubStudioAutomationBindings | null>(null);
     const setTimelineClips = useCallback<React.Dispatch<React.SetStateAction<TimelineClip[]>>>((nextTimelineClips) => {
         lastHistoryDomainRef.current = 'timeline';
-        setTimelineClipsWithHistory(nextTimelineClips);
-    }, [setTimelineClipsWithHistory]);
+        setTimelineWithHistory((prev) => {
+            const clips = typeof nextTimelineClips === 'function' ? nextTimelineClips(prev.clips) : nextTimelineClips;
+            return clips === prev.clips ? prev : { ...prev, clips };
+        });
+    }, [setTimelineWithHistory]);
+    /** Tracks that are added or removed: a step to undo. */
+    const setTimelineTracks = useCallback((tracks: TimelineTrack[]) => {
+        lastHistoryDomainRef.current = 'timeline';
+        setTimelineWithHistory((prev) => ({ ...prev, tracks }));
+    }, [setTimelineWithHistory]);
+    const setSequenceMarkers = useCallback((markers: SequenceMarker[]) => setTimelineWithoutHistory((prev) => ({ ...prev, markers })), [setTimelineWithoutHistory]);
+    /** The switches and the volume of tracks: undo does not change them. */
+    const changeTracks = useCallback((change: (track: TimelineTrack) => TimelineTrack) => {
+        setTimelineInWholeHistory((value) => ({ ...value, tracks: value.tracks.map(change) }));
+    }, [setTimelineInWholeHistory]);
     const setMediaItems = useCallback<React.Dispatch<React.SetStateAction<MediaItem[]>>>((nextMediaItems) => {
         lastHistoryDomainRef.current = 'media';
         setMediaItemsWithHistory(nextMediaItems);
@@ -2619,16 +2458,13 @@ function App() {
             setCostSettings(opened.costSettings);
             setVideoRunwayPendingTasks(opened.videoRunwayPendingTasks);
             resetMediaItems(opened.mediaItems);
-            resetTimelineClips(opened.timelineClips);
-            setTimelineTracks(opened.timelineTracks);
-            setSequenceMarkers(opened.sequenceMarkers);
+            resetTimeline({ clips: opened.timelineClips, tracks: opened.timelineTracks, markers: opened.sequenceMarkers, montage: 0 });
             setMcpExtras(opened.moduleExtras);
             setActiveTrackId(opened.timelineTracks[0]?.id || null);
             setWaveformCache(opened.waveformCache);
             setSceneWallState(opened.sceneWall);
             setKeptFields(opened.keptFields);
             setVideoGenSeed(null);
-            setLastAgentApplyBatch(null);
             setSelectedClipId(null);
             setPlayheadPosition(0);
             setIsPlaying(false);
@@ -2691,7 +2527,6 @@ function App() {
             startProjectSession(folderPath);
             setProjectPath(folderPath);
             setProjectName(storyBible.title || 'Untitled Project');
-            setLastAgentApplyBatch(null);
             setProjectCollaboration(DEFAULT_PROJECT_COLLABORATION);
             setProjectSync(DEFAULT_PROJECT_SYNC);
             // Its shots and references stay, and so does what they keep outside.
@@ -3423,7 +3258,6 @@ function App() {
         }
         setProjectPath(null);
         setProjectName(null);
-        setLastAgentApplyBatch(null);
         setLastSavedAt(null);
         setLastAutoSavedAt(null);
         setProjectCollaboration(DEFAULT_PROJECT_COLLABORATION);
@@ -3439,10 +3273,8 @@ function App() {
         setStoryBible(INITIAL_BIBLE);
         resetReferences([]);
         resetMediaItems([]);
-        resetTimelineClips([]);
-        setTimelineTracks(INITIAL_TRACKS);
+        resetTimeline({ clips: [], tracks: INITIAL_TRACKS, markers: [], montage: 0 });
         setActiveTrackId(INITIAL_TRACKS[0]?.id || null);
-        setSequenceMarkers([]);
         setMcpExtras({});
         setWaveformCache({});
         setReviewData(INITIAL_REVIEW_DATA);
@@ -3853,127 +3685,9 @@ function App() {
         };
     }, [projectPath, activeProfile?.name]);
 
-    // Centralized Error Handler for AI API calls
-    const handleAIError = (error: unknown) => {
-        const errorMessage = error instanceof Error ? error.message : String(error);
-        console.error("AI Operation Failed:", errorMessage);
-
-        if (!isGeminiImageOutcomeError(error) && (errorMessage.includes('403') || errorMessage.includes('PERMISSION_DENIED') || errorMessage.includes('permission'))) {
-            // Check if it is a Replicate error specifically
-            if (errorMessage.includes("Replicate")) {
-                alert("Replicate API Error: Please check your Replicate API Token in settings.");
-                setShowSettings(true);
-            } else {
-                setApiKeyReady(false);
-                alert("Google API Permission Denied. The key may be invalid, expired, or lack access to the selected model.");
-            }
-        } else {
-            alert(`AI Error: ${errorMessage}`);
-        }
-    };
-
-    // --- Media & Timeline Helpers ---
+        // --- Media & Timeline Helpers ---
 
     const MIN_TIMELINE_CLIP_DURATION = 0.05;
-
-    const clampNumber = (value: number, min: number, max: number) =>
-        Math.min(max, Math.max(min, value));
-
-    const createEffectLayerId = (effect: EffectType) => {
-        const slug = effect.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
-        const nonce = Math.random().toString(36).slice(2, 7);
-        return `fx-${slug || 'effect'}-${Date.now()}-${nonce}`;
-    };
-
-    const createEffectLayer = (effect: EffectType, intensity = 100): ClipEffectLayer =>
-        normalizeEffectLayer(
-            {
-                id: createEffectLayerId(effect),
-                effect,
-                intensity,
-                enabled: true,
-            },
-            0,
-        );
-
-    const getMediaDurationById = (mediaId: string, fallback = 5) => {
-        const media = mediaItems.find((item) => item.id === mediaId);
-        return Math.max(MIN_TIMELINE_CLIP_DURATION, media?.duration || fallback);
-    };
-
-    const normalizeClipTiming = (clip: TimelineClip): TimelineClip => {
-        const mediaDuration = getMediaDurationById(clip.mediaId, clip.duration || 5);
-        const sourceIn = clampNumber(clip.sourceIn ?? 0, 0, mediaDuration);
-        const unclampedSourceOut = clip.sourceOut ?? sourceIn + Math.max(MIN_TIMELINE_CLIP_DURATION, clip.duration || (clip.end - clip.start));
-        const sourceOut = clampNumber(unclampedSourceOut, sourceIn + MIN_TIMELINE_CLIP_DURATION, mediaDuration);
-        const speed = Math.max(0.05, clip.speed || 1);
-        const duration = Math.max(MIN_TIMELINE_CLIP_DURATION, sourceOut - sourceIn);
-        const start = Math.max(0, clip.start);
-        const end = Math.max(start + MIN_TIMELINE_CLIP_DURATION, clip.end);
-        const effects = getClipEffectLayers(clip);
-        return {
-            ...clip,
-            start,
-            end,
-            speed,
-            sourceIn,
-            sourceOut,
-            duration,
-            effect: effects[0]?.effect || null,
-            effects,
-        };
-    };
-
-    const getTrackTypeForMedia = (media: MediaItem): 'video' | 'audio' =>
-        media.type === 'audio' ? 'audio' : 'video';
-
-    const buildTimelineSignature = (clips: TimelineClip[]) =>
-        JSON.stringify(
-            clips
-                .slice()
-                .sort((a, b) => {
-                    if (a.trackId !== b.trackId) return a.trackId.localeCompare(b.trackId);
-                    if (a.start !== b.start) return a.start - b.start;
-                    return a.id.localeCompare(b.id);
-                })
-                .map((clip) => ({
-                    id: clip.id,
-                    trackId: clip.trackId,
-                    start: Number(clip.start.toFixed(3)),
-                    end: Number(clip.end.toFixed(3)),
-                    sourceIn: Number((clip.sourceIn ?? 0).toFixed(3)),
-                    sourceOut: Number((clip.sourceOut ?? 0).toFixed(3)),
-                    transitionOut: clip.transitionOut?.type || null,
-                    transitionDuration: clip.transitionOut ? Number(clip.transitionOut.duration.toFixed(3)) : null,
-                    text: clip.textConfig?.content || null,
-                })),
-        );
-
-    const currentTimelineSignature = useMemo(
-        () => buildTimelineSignature(timelineClips),
-        [timelineClips],
-    );
-
-    const createEditPlanClipSnapshot = (clip: TimelineClip): EditPlanClipSnapshot => {
-        const media = mediaItems.find((item) => item.id === clip.mediaId);
-        const currentTrack = timelineTracks.find((track) => track.id === clip.trackId);
-        const sameTypeTracks = timelineTracks.filter((track) => track.type === (currentTrack?.type || 'video'));
-        const trackIndex = sameTypeTracks.findIndex((track) => track.id === clip.trackId);
-        const trackType = currentTrack?.type === 'audio' ? 'A' : 'V';
-        const trackLabel = `${trackType}${trackIndex >= 0 ? trackIndex + 1 : 1}`;
-        const clipLabel = (media?.prompt || media?.name || clip.id).replace(/\s+/g, ' ').trim();
-        return {
-            clipId: clip.id,
-            trackId: clip.trackId,
-            trackLabel,
-            start: clip.start,
-            end: clip.end,
-            duration: Math.max(MIN_TIMELINE_CLIP_DURATION, clip.end - clip.start),
-            label: clipLabel.length > 120 ? `${clipLabel.slice(0, 117).trimEnd()}...` : clipLabel,
-            transitionType: clip.transitionOut?.type || null,
-            textOverlay: clip.textConfig?.content || null,
-        };
-    };
 
     const createTimelineTrack = (type: 'video' | 'audio', existingTracks: TimelineTrack[]): TimelineTrack => {
         const hasTargetedTrack = existingTracks.some(
@@ -3990,19 +3704,18 @@ function App() {
         };
     };
 
-    const pickTimelineTrack = (trackType: 'video' | 'audio') => {
-        const candidates = timelineTracks.filter((track) => track.type === trackType && !track.isLocked);
-        if (candidates.length === 0) return null;
-        const targeted = candidates.find((track) => track.isTargeted);
-        return targeted || candidates[0];
-    };
-
     const getLibraryAssetMediaType = (asset: LibraryAsset): MediaItem['type'] =>
         asset.kind === 'audio'
             ? 'audio'
             : asset.kind === 'video'
                 ? 'video'
                 : 'image';
+
+    /** How long a video or a sound is. The browser cannot read some files (ProRes), which FFmpeg can. */
+    const lengthOfMedia = async (url: string, kind: 'video' | 'audio'): Promise<number | undefined> => {
+        const seconds = await getVideoDuration(url).catch(async () => (await window.electron?.project?.mediaFacts?.({ folderPath: projectPath || '', path: null, url, kind }).catch(() => null))?.duration);
+        return seconds && Number.isFinite(seconds) ? seconds : undefined;
+    };
 
     const buildMediaItemFromLibraryAsset = (asset: LibraryAsset, url: string): MediaItem => {
         const mappedType = getLibraryAssetMediaType(asset);
@@ -4014,36 +3727,15 @@ function App() {
             source: asset.source === 'upload' ? 'upload' : 'generated',
             generatedBy: asset.generatedBy || `${asset.projectName} Library`,
             prompt: asset.prompt,
-            duration: mappedType === 'video' || mappedType === 'audio'
-                ? Math.max(MIN_TIMELINE_CLIP_DURATION, asset.duration || 5)
-                : undefined,
+            // Unknown is not five seconds: it would be taken for the end of the file.
+            duration: mappedType !== 'image' && asset.duration ? Math.max(MIN_TIMELINE_CLIP_DURATION, asset.duration) : undefined,
             originUrl: asset.url || undefined,
             originProjectPath: asset.projectPath || null,
         };
     };
 
-    const resolveTimelineTrackForMedia = (media: MediaItem, preferredTrackId?: string) => {
-        const trackType = getTrackTypeForMedia(media);
-        if (preferredTrackId) {
-            const preferredTrack = timelineTracks.find((track) => track.id === preferredTrackId);
-            if (!preferredTrack) {
-                alert('The target track no longer exists.');
-                return null;
-            }
-            if (preferredTrack.isLocked) {
-                alert('Unlock the target track before dropping footage on it.');
-                return null;
-            }
-            if (preferredTrack.type !== trackType) {
-                alert(trackType === 'audio' ? 'Drop audio onto an audio track.' : 'Drop visuals onto a video track.');
-                return null;
-            }
-            return preferredTrack;
-        }
-        return pickTimelineTrack(trackType);
-    };
-
     const handleAddMedia = async (files: FileList) => {
+        const session = projectSessionRef.current;
         const newItems: MediaItem[] = [];
         for (let i = 0; i < files.length; i++) {
             const file = files[i];
@@ -4103,12 +3795,16 @@ function App() {
             });
             registerMediaFile(mediaId, file);
         }
+        if (session !== projectSessionRef.current) { alert('Another project was opened meanwhile: the files were not imported.'); return; }
         setMediaItems(prev => [...prev, ...newItems]);
     };
 
     const handleImportTimelineOtio = async (file: File, mode: OpenTimelineIOImportMode = 'replace') => {
         if (file.size > 50 * 1024 * 1024) throw new Error('This file is too large to be a timeline.');
+        const session = projectSessionRef.current;
         const imported = parseOpenTimelineIOToTimeline(await file.text());
+        if (session !== projectSessionRef.current) throw new Error('Another project was opened meanwhile: the timeline was not imported.');
+        const { mediaItems, timelineClips, timelineTracks } = latestEditStateRef.current;
         if (mode === 'replace' && timelineClips.length > 0) {
             const shouldReplace = window.confirm(`Replace the current timeline with "${imported.projectName}" from ${file.name}? Media already in the bin will be reused by URL.`);
             if (!shouldReplace) {
@@ -4128,9 +3824,13 @@ function App() {
         keepOutsideFiles(applied.mediaItems, mediaItems);
         askAboutOutsideFiles(filesLeftOutside().filter((url) => applied.mediaItems.some((item) => item.url === url)));
         setMediaItems(applied.mediaItems);
-        setTimelineTracks(applied.timelineTracks.length > 0 ? applied.timelineTracks : INITIAL_TRACKS);
-        setTimelineClips(applied.timelineClips);
-        if (mode === 'replace' || applied.markers.length) setSequenceMarkers((prev) => normalizeMarkers([...(mode === 'replace' ? [] : prev), ...applied.markers]));
+        lastHistoryDomainRef.current = 'timeline';
+        setTimelineWithHistory((prev) => ({
+            clips: applied.timelineClips,
+            tracks: applied.timelineTracks.length > 0 ? applied.timelineTracks : INITIAL_TRACKS,
+            markers: normalizeMarkers([...(mode === 'replace' ? [] : prev.markers), ...applied.markers]),
+            montage: prev.montage + 1,
+        }));
         setSelectedClipId(null);
         setActiveTrackId(applied.activeTrackId || INITIAL_TRACKS[0]?.id || null);
         setPlayheadPosition(0);
@@ -4141,596 +3841,78 @@ function App() {
         return `${applied.summary}${warningText}`;
     };
 
-    const appendMediaToTimeline = (media: MediaItem, placement?: { trackId?: string; startTime?: number; sourceIn?: number; sourceOut?: number }) => {
-        const track = resolveTimelineTrackForMedia(media, placement?.trackId);
-        if (!track) {
-            if (!placement?.trackId) {
-                const trackType = getTrackTypeForMedia(media);
-                alert(`No unlocked ${trackType} track available.`);
-            }
-            return;
+                                                                    // --- Edit operations of the basic timeline: each one is an undo step ---
+
+    const mediaById = useMemo(() => itemsById(mediaItems), [mediaItems]);
+    const newClipId = () => `clip-${Date.now()}-${(timelineIdSeq += 1).toString(36)}`;
+    const isLockedTrack = (trackId?: string) => timelineTracks.some((track) => track.id === trackId && track.isLocked);
+
+    /** Puts a clip of a media item on the timeline: on the track in use, at its end, unless a place is given. */
+    const placeOnTimeline = (media: MediaItem, at: { trackId?: string; startTime?: number; sourceIn?: number; sourceOut?: number } = {}): string | null => {
+        // An import is awaited first: the timeline of now, not that of the click.
+        const { timelineTracks: tracks } = latestEditStateRef.current;
+        const kind = kindOfTrack(media);
+        const track = at.trackId ? tracks.find((entry) => entry.id === at.trackId) : trackFor(tracks, kind, activeTrackId);
+        const problem = !track ? (at.trackId ? 'The track no longer exists.' : `No unlocked ${kind} track: unlock or add one first.`)
+            : track.isLocked ? 'Unlock the track first.'
+                : track.type !== kind ? (kind === 'audio' ? 'Sounds go on an audio track.' : 'Videos and images go on a video track.') : null;
+        if (!track || problem) {
+            alert(problem);
+            return null;
         }
-
-        const lastClipEnd = timelineClips
-            .filter(c => c.trackId === track.id)
-            .reduce((max, c) => Math.max(max, c.end), 0);
-        const start = typeof placement?.startTime === 'number'
-            ? Math.max(0, placement.startTime)
-            : lastClipEnd;
-        const mediaDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, media.duration || 5);
-        const sourceIn = Number.isFinite(placement?.sourceIn) ? Math.max(0, Number(placement?.sourceIn)) : 0;
-        const requestedSourceOut = Number.isFinite(placement?.sourceOut) ? Number(placement?.sourceOut) : mediaDuration;
-        const sourceOut = Math.max(sourceIn + MIN_TIMELINE_CLIP_DURATION, Math.min(mediaDuration, requestedSourceOut));
-        const sourceDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, sourceOut - sourceIn);
-
-        const newClip = normalizeClipTiming({
-            id: `clip-${Date.now()}`,
-            mediaId: media.id,
-            trackId: track.id,
-            start,
-            end: start + sourceDuration,
-            duration: sourceDuration,
-            speed: 1,
-            sourceIn,
-            sourceOut,
-            effect: null,
-        });
-
+        const id = newClipId();
+        setTimelineClips((prev) => addClip(prev, media, track.id, id, { start: at.startTime, sourceIn: at.sourceIn, sourceOut: at.sourceOut }));
         setActiveTrackId(track.id);
-        setTimelineClips([...timelineClips, newClip]);
+        setSelectedClipId(id);
+        return id;
     };
 
-    const createTransparentTitleMedia = (name: string, duration: number): MediaItem => {
-        const canvas = document.createElement('canvas');
-        canvas.width = 1920;
-        canvas.height = 1080;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-            throw new Error('Could not initialize title canvas.');
-        }
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-        return {
-            id: `text-overlay-${Date.now()}`,
-            name,
-            type: 'image',
-            url: canvas.toDataURL('image/png'),
-            source: 'generated',
-            duration,
-            generatedBy: 'Edit Title Tool',
-        };
+    const splitAtPlayhead = (clipId: string | null | undefined): boolean => {
+        const clip = timelineClips.find((entry) => entry.id === clipId);
+        const next = clip && !isLockedTrack(clip.trackId) ? splitClip(timelineClips, clip.id, playheadPosition, newClipId(), mediaById) : null;
+        if (next) setTimelineClips(next);
+        return Boolean(next);
+    };
+    /** The selected clip, or else the one under the playhead, first on the track in use. */
+    const splitHere = () => {
+        splitAtPlayhead(clipToSplit(timelineClips, timelineTracks, playheadPosition, selectedClipId, activeTrackId)?.id);
+    };
+    const deleteClip = (clipId: string | null, close = false): boolean => {
+        const clip = timelineClips.find((entry) => entry.id === clipId);
+        if (!clip || isLockedTrack(clip.trackId)) return false;
+        setTimelineClips(removeClip(timelineClips, clip.id, close));
+        if (selectedClipId === clip.id) setSelectedClipId(null);
+        return true;
+    };
+    const duplicateSelectedClip = () => {
+        const clip = timelineClips.find((entry) => entry.id === selectedClipId);
+        if (!clip || isLockedTrack(clip.trackId)) return;
+        const id = newClipId();
+        setTimelineClips(duplicateClip(timelineClips, clip.id, id));
+        setSelectedClipId(id);
+    };
+    const toggleSelectedClip = () => {
+        const clip = timelineClips.find((entry) => entry.id === selectedClipId);
+        if (clip && !isLockedTrack(clip.trackId)) setTimelineClips(timelineClips.map((entry) => (entry.id === clip.id ? { ...entry, disabled: !entry.disabled } : entry)));
     };
 
-    const ensureTitleOverlayTrack = (rangeStart: number, rangeEnd: number) => {
-        const overlapsRange = (trackId: string) =>
-            timelineClips.some((clip) => clip.trackId === trackId && clip.end > rangeStart + 0.001 && clip.start < rangeEnd - 0.001);
-
-        const videoTracks = timelineTracks.filter((track) => track.type === 'video');
-        const reusableTitleTrack = [...videoTracks].reverse().find((track) => {
-            if (track.isLocked) return false;
-            const trackClips = timelineClips.filter((clip) => clip.trackId === track.id);
-            const titleOnly = trackClips.every((clip) => Boolean(clip.textConfig));
-            return titleOnly && !overlapsRange(track.id);
-        });
-        if (reusableTitleTrack) return reusableTitleTrack;
-
-        const emptyTrack = [...videoTracks].reverse().find((track) => !track.isLocked && timelineClips.every((clip) => clip.trackId !== track.id));
-        if (emptyTrack) return emptyTrack;
-
-        const newTrack = createTimelineTrack('video', timelineTracks);
-        setTimelineTracks((prev) => [...prev, newTrack]);
-        return newTrack;
-    };
-
-    const buildTextOverlayClip = (
-        mediaId: string,
-        trackId: string,
-        start: number,
-        options: StandaloneTextClipOptions = {},
-    ) => {
-        const clipDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, options.duration || 5);
-        return normalizeClipTiming({
-            id: `clip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-            mediaId,
-            trackId,
-            start,
-            end: start + clipDuration,
-            duration: clipDuration,
-            speed: 1,
-            sourceIn: 0,
-            sourceOut: clipDuration,
-            effect: null,
-            textConfig: {
-                content: options.content?.trim() || 'Text Overlay',
-                font: options.font || 'Arial',
-                size: options.size || 72,
-                color: options.color || '#FFFFFF',
-                position: options.position || 'center',
-                autoContrast: options.autoContrast,
-                motionPreset: options.motionPreset,
-                background: options.background,
-            },
-            transform: options.transform,
-            keyframes: options.keyframes,
-        });
-    };
-
-    const createStandaloneTextClip = (options: StandaloneTextClipOptions = {}) => {
-        const clipStart = Math.max(0, options.startTime ?? playheadPosition ?? 0);
-        const clipDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, options.duration || 5);
-        const track = options.trackId
-            ? resolveTimelineTrackForMedia({ id: 'title-probe', name: 'Title Probe', type: 'image', url: '', source: 'generated', duration: clipDuration } as MediaItem, options.trackId)
-            : ensureTitleOverlayTrack(clipStart, clipStart + clipDuration);
-        if (!track) {
-            alert('No unlocked video track available.');
-            return;
-        }
-
-        const textMedia = createTransparentTitleMedia(
-            options.content?.trim() ? `${options.content.trim().slice(0, 24)} Title` : 'Text Overlay Clip',
-            clipDuration,
-        );
-        const newClip = buildTextOverlayClip(textMedia.id, track.id, clipStart, options);
-
-        setMediaItems((prev) => [...prev, textMedia]);
+    /** At most three of each kind; null when there are already that many. */
+    const addTimelineTrack = (type: 'video' | 'audio'): string | null => {
+        if (!canAddTrack(timelineTracks, type)) return null;
+        const track = createTimelineTrack(type, timelineTracks);
+        setTimelineTracks([...timelineTracks, track]);
         setActiveTrackId(track.id);
-        setSelectedClipId(newClip.id);
-        setTimelineClips([...timelineClips, newClip]);
+        return track.id;
     };
-
-    const formatSubtitleText = (value: string) => {
-        const cleanValue = value
-            .replace(/\s+/g, ' ')
-            .replace(/\s+([,.!?;:])/g, '$1')
-            .trim();
-        if (!cleanValue) return '';
-        if (cleanValue.length <= 42) return cleanValue;
-
-        const tokens = cleanValue.split(' ').filter(Boolean);
-        if (tokens.length <= 4) return cleanValue;
-
-        let bestSplit = Math.ceil(tokens.length / 2);
-        let bestScore = Number.POSITIVE_INFINITY;
-        for (let index = 2; index <= tokens.length - 2; index += 1) {
-            const left = tokens.slice(0, index).join(' ');
-            const right = tokens.slice(index).join(' ');
-            const imbalance = Math.abs(left.length - right.length);
-            const overflowPenalty = Math.max(0, left.length - 42) + Math.max(0, right.length - 42);
-            const punctuationBonus = /[,.!?;:]$/.test(tokens[index - 1]) ? -6 : 0;
-            const score = imbalance + overflowPenalty * 3 + punctuationBonus;
-            if (score < bestScore) {
-                bestScore = score;
-                bestSplit = index;
-            }
-        }
-
-        return `${tokens.slice(0, bestSplit).join(' ')}\n${tokens.slice(bestSplit).join(' ')}`.trim();
+    const removeTimelineTrack = (trackId: string) => {
+        const track = timelineTracks.find((entry) => entry.id === trackId);
+        // Only an empty track goes, and never the last of its kind.
+        if (!track || timelineClips.some((clip) => clip.trackId === trackId) || timelineTracks.filter((entry) => entry.type === track.type).length < 2) return;
+        const next = timelineTracks.filter((entry) => entry.id !== trackId);
+        setTimelineTracks(next);
+        if (activeTrackId === trackId) setActiveTrackId(next[0].id);
     };
-
-    const createSyntheticWordTimings = (transcript: string, duration: number): SubtitleWordTiming[] => {
-        const words = transcript
-            .replace(/\s+/g, ' ')
-            .trim()
-            .split(' ')
-            .filter(Boolean);
-        if (words.length === 0) return [];
-
-        const unit = Math.max(MIN_TIMELINE_CLIP_DURATION / 2, duration / words.length);
-        return words.map((word, index) => ({
-            text: word,
-            start: Math.min(duration, index * unit),
-            end: Math.min(duration, (index + 1) * unit),
-        }));
-    };
-
-    const splitWordsIntoSubtitleSegments = (words: SubtitleWordTiming[], duration: number) => {
-        const cleanWords = words
-            .map((word) => ({
-                text: String(word.text || '').trim(),
-                start: clampNumber(word.start, 0, duration),
-                end: clampNumber(word.end, 0, duration),
-            }))
-            .filter((word) => word.text)
-            .map((word) => ({
-                ...word,
-                end: Math.max(word.start + MIN_TIMELINE_CLIP_DURATION, word.end),
-            }))
-            .sort((a, b) => a.start - b.start);
-
-        if (cleanWords.length === 0) return [] as Array<{ text: string; words: SubtitleWordTiming[]; startOffset: number; endOffset: number }>;
-
-        const rawSegments: SubtitleWordTiming[][] = [];
-        let current: SubtitleWordTiming[] = [];
-
-        cleanWords.forEach((word, index) => {
-            const nextWord = cleanWords[index + 1];
-            const candidate = [...current, word];
-            const candidateText = candidate.map((entry) => entry.text).join(' ');
-            const candidateDuration = candidate[candidate.length - 1].end - candidate[0].start;
-
-            if (
-                current.length > 0 &&
-                (candidateText.length > 58 || candidateDuration > 4.8 || candidate.length > 11)
-            ) {
-                rawSegments.push(current);
-                current = [word];
-            } else {
-                current = candidate;
-            }
-
-            const punctuationStop = /[.!?]$/.test(word.text) && current.length >= 4;
-            const clauseStop = /[,;:]$/.test(word.text) && current.length >= 6;
-            const hasPause = Boolean(nextWord && nextWord.start - word.end > 0.28 && current.length >= 3);
-            if (punctuationStop || clauseStop || hasPause) {
-                rawSegments.push(current);
-                current = [];
-            }
-        });
-
-        if (current.length > 0) {
-            rawSegments.push(current);
-        }
-
-        const mergedSegments: SubtitleWordTiming[][] = [];
-        rawSegments.forEach((segment) => {
-            const segmentDuration = segment[segment.length - 1].end - segment[0].start;
-            if (mergedSegments.length > 0 && (segment.length < 3 || segmentDuration < 0.7)) {
-                mergedSegments[mergedSegments.length - 1] = [...mergedSegments[mergedSegments.length - 1], ...segment];
-                return;
-            }
-            mergedSegments.push(segment);
-        });
-
-        return mergedSegments.map((segment) => ({
-            text: formatSubtitleText(segment.map((entry) => entry.text).join(' ')),
-            words: segment,
-            startOffset: segment[0].start,
-            endOffset: segment[segment.length - 1].end,
-        }));
-    };
-
-    const buildSubtitleClipFromWords = (
-        mediaId: string,
-        trackId: string,
-        groupBaseStart: number,
-        sourceClipId: string,
-        groupId: string,
-        segmentIndex: number,
-        words: SubtitleWordTiming[],
-        existingClip?: TimelineClip,
-    ) => {
-        const normalizedWords = words
-            .map((word) => ({
-                text: String(word.text || '').trim(),
-                start: Math.max(0, word.start),
-                end: Math.max(0, word.end),
-            }))
-            .filter((word) => word.text)
-            .sort((a, b) => a.start - b.start);
-        const textConfig = existingClip?.textConfig;
-        const startOffset = normalizedWords[0]?.start ?? 0;
-        const endOffset = Math.max(startOffset + MIN_TIMELINE_CLIP_DURATION, normalizedWords[normalizedWords.length - 1]?.end ?? (startOffset + 2));
-        const duration = Math.max(MIN_TIMELINE_CLIP_DURATION, endOffset - startOffset);
-        const start = groupBaseStart + startOffset;
-        const content = formatSubtitleText(existingClip?.textConfig?.content || normalizedWords.map((word) => word.text).join(' '));
-
-        return normalizeClipTiming({
-            id: existingClip?.id || `clip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-            mediaId,
-            trackId,
-            start,
-            end: start + duration,
-            duration,
-            speed: 1,
-            sourceIn: 0,
-            sourceOut: duration,
-            effect: null,
-            textConfig: {
-                content,
-                font: textConfig?.font || 'Arial',
-                size: textConfig?.size || 40,
-                color: textConfig?.color || '#F8FAFC',
-                position: textConfig?.position || 'bottom-center',
-                autoContrast: textConfig?.autoContrast ?? true,
-                motionPreset: textConfig?.motionPreset ?? null,
-                background: textConfig?.background || DEFAULT_SUBTITLE_BACKGROUND,
-            },
-            subtitleSegment: {
-                groupId,
-                sourceClipId,
-                segmentIndex,
-                startOffset,
-                endOffset,
-                words: normalizedWords,
-            },
-            transform: existingClip?.transform,
-            keyframes: existingClip?.keyframes,
-        });
-    };
-
-    const reindexSubtitleGroup = (clips: TimelineClip[], groupId: string) => {
-        const orderedGroup = clips
-            .filter((entry) => entry.subtitleSegment?.groupId === groupId)
-            .sort((a, b) => a.start - b.start);
-        const indexById = new Map(orderedGroup.map((entry, index) => [entry.id, index]));
-        return clips.map((entry) => (
-            entry.subtitleSegment?.groupId === groupId
-                ? {
-                    ...entry,
-                    subtitleSegment: {
-                        ...entry.subtitleSegment,
-                        segmentIndex: indexById.get(entry.id) ?? entry.subtitleSegment.segmentIndex,
-                    },
-                }
-                : entry
-        ));
-    };
-
-    const generateSubtitleClipsFromClip = useCallback(async (clipId: string) => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        if (!clip) throw new Error('Select a timeline clip first.');
-        const media = mediaItems.find((entry) => entry.id === clip.mediaId);
-        if (!media || (media.type !== 'video' && media.type !== 'audio')) {
-            throw new Error('Subtitle generation needs a video or audio clip.');
-        }
-
-        const audio = await getBase64FromUrl(media.url);
-        const timedTranscript = await transcribeAudioWithWordTimings(audio);
-        const mediaDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, media.duration || clip.sourceOut || clip.duration || 5);
-        const sourceIn = Math.max(0, clip.sourceIn ?? 0);
-        const sourceOut = Math.max(sourceIn + MIN_TIMELINE_CLIP_DURATION, Math.min(mediaDuration, clip.sourceOut ?? mediaDuration));
-        const clipTimelineDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, clip.end - clip.start);
-        const playbackSpeed = Math.max(0.05, clip.speed || 1);
-
-        let scopedWords = timedTranscript.words
-            .filter((word) => word.end > sourceIn && word.start < sourceOut)
-            .map((word) => ({
-                text: word.text,
-                start: clampNumber((Math.max(word.start, sourceIn) - sourceIn) / playbackSpeed, 0, clipTimelineDuration),
-                end: clampNumber((Math.min(word.end, sourceOut) - sourceIn) / playbackSpeed, 0, clipTimelineDuration),
-            }))
-            .filter((word) => word.end > word.start);
-
-        const scopedTranscript = scopedWords.length > 0
-            ? scopedWords.map((word) => word.text).join(' ')
-            : timedTranscript.transcript
-                .replace(/\s+/g, ' ')
-                .trim();
-
-        if (scopedWords.length === 0) {
-            scopedWords = createSyntheticWordTimings(scopedTranscript, clipTimelineDuration);
-        }
-
-        const segments = splitWordsIntoSubtitleSegments(scopedWords, clipTimelineDuration);
-        if (segments.length === 0) {
-            throw new Error('Transcript came back empty.');
-        }
-
-        const track = ensureTitleOverlayTrack(clip.start, clip.end);
-        const sharedMedia = createTransparentTitleMedia(`${media.name.slice(0, 24)} Subtitles`, clip.end - clip.start);
-        const groupId = `subtitle-group-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`;
-        const subtitleClips = segments.map((segment, index) => buildSubtitleClipFromWords(
-            sharedMedia.id,
-            track.id,
-            clip.start,
-            clip.id,
-            groupId,
-            index,
-            segment.words,
-            {
-                ...clip,
-                mediaId: sharedMedia.id,
-                trackId: track.id,
-                textConfig: {
-                    content: segment.text,
-                    font: 'Arial',
-                    size: 40,
-                    color: '#F8FAFC',
-                    position: 'bottom-center',
-                    autoContrast: true,
-                    motionPreset: null,
-                    background: DEFAULT_SUBTITLE_BACKGROUND,
-                },
-            },
-        ));
-
-        setMediaItems((prev) => [...prev, sharedMedia]);
-        setTimelineClips([...timelineClips, ...subtitleClips]);
-        setActiveTrackId(track.id);
-        setSelectedClipId(subtitleClips[0]?.id || null);
-        setPlayheadPosition(clip.start);
-
-        return {
-            count: subtitleClips.length,
-            transcript: scopedTranscript,
-        };
-    }, [mediaItems, timelineClips]);
-
-    const applyTitleMotionPresetToClip = useCallback((clipId: string, preset: TitleMotionPreset) => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        if (!clip?.textConfig) return;
-
-        const baseTransform = clip.transform || { scale: 1, opacity: 1, position: { x: 50, y: 50 } };
-        const preservedKeyframes = (clip.keyframes || []).filter((frame) => !['scale', 'x', 'y', 'opacity', 'textBlur'].includes(frame.property));
-        const position = clip.textConfig.position;
-        const horizontalIn = position.includes('right') ? 55 : position.includes('left') ? 45 : 50;
-        const verticalIn = position.includes('bottom') ? 53 : position.includes('top') ? 47 : 51.5;
-        let presetKeyframes: Keyframe[] = [];
-        let nextTransform = { ...baseTransform, scale: 1, opacity: 1, position: { x: 50, y: 50 } };
-
-        if (preset === 'slide-in') {
-            presetKeyframes = [
-                { id: `kf-${Date.now()}-slide-x-0`, time: 0, property: 'x', value: horizontalIn, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-slide-x-1`, time: 0.34, property: 'x', value: 50, easing: 'ease-in-out' },
-                { id: `kf-${Date.now()}-slide-y-0`, time: 0, property: 'y', value: verticalIn, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-slide-y-1`, time: 0.34, property: 'y', value: 50, easing: 'ease-in-out' },
-                { id: `kf-${Date.now()}-slide-o-0`, time: 0, property: 'opacity', value: 0, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-slide-o-1`, time: 0.22, property: 'opacity', value: 1, easing: 'ease-out' },
-            ];
-        } else if (preset === 'soft-fade') {
-            presetKeyframes = [
-                { id: `kf-${Date.now()}-fade-o-0`, time: 0, property: 'opacity', value: 0, easing: 'ease-in' },
-                { id: `kf-${Date.now()}-fade-o-1`, time: 0.42, property: 'opacity', value: 1, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-fade-y-0`, time: 0, property: 'y', value: 51.5, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-fade-y-1`, time: 0.42, property: 'y', value: 50, easing: 'ease-in-out' },
-            ];
-        } else if (preset === 'blur-settle') {
-            presetKeyframes = [
-                { id: `kf-${Date.now()}-blur-o-0`, time: 0, property: 'opacity', value: 0.25, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-blur-o-1`, time: 0.36, property: 'opacity', value: 1, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-blur-s-0`, time: 0, property: 'scale', value: 0.985, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-blur-s-1`, time: 0.36, property: 'scale', value: 1, easing: 'ease-in-out' },
-                { id: `kf-${Date.now()}-blur-b-0`, time: 0, property: 'textBlur', value: 18, easing: 'ease-out' },
-                { id: `kf-${Date.now()}-blur-b-1`, time: 0.36, property: 'textBlur', value: 0, easing: 'ease-in-out' },
-            ];
-        }
-
-        setTimelineClips(timelineClips.map((entry) => entry.id === clip.id ? {
-            ...clip,
-            transform: nextTransform,
-            keyframes: preset === 'clear' ? preservedKeyframes : [...preservedKeyframes, ...presetKeyframes],
-            textConfig: {
-                ...clip.textConfig,
-                motionPreset: preset === 'clear' ? null : preset,
-            },
-        } : entry));
-    }, [timelineClips]);
-
-    const toggleTitleAutoContrast = useCallback((clipId: string, enabled: boolean) => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        if (!clip?.textConfig) return;
-        setTimelineClips(timelineClips.map((entry) => entry.id === clip.id ? {
-            ...clip,
-            textConfig: {
-                ...clip.textConfig,
-                autoContrast: enabled,
-            },
-        } : entry));
-    }, [timelineClips]);
-
-    const updateSubtitleClipContent = useCallback((clipId: string, content: string) => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        if (!clip?.textConfig) return;
-        setTimelineClips(timelineClips.map((entry) => entry.id === clip.id ? {
-            ...clip,
-            textConfig: {
-                ...clip.textConfig,
-                content: formatSubtitleText(content),
-            },
-        } : entry));
-    }, [timelineClips]);
-
-    const splitSubtitleClip = useCallback((clipId: string) => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        const segment = clip?.subtitleSegment;
-        if (!clip || !segment || segment.words.length < 2) return;
-
-        let splitIndex = Math.max(1, Math.floor(segment.words.length / 2));
-        for (let index = splitIndex; index < segment.words.length - 1; index += 1) {
-            if (/[,.!?;:]$/.test(segment.words[index].text)) {
-                splitIndex = index + 1;
-                break;
-            }
-        }
-
-        const leftWords = segment.words.slice(0, splitIndex);
-        const rightWords = segment.words.slice(splitIndex);
-        if (leftWords.length === 0 || rightWords.length === 0) return;
-
-        const groupBaseStart = clip.start - segment.startOffset;
-        const leftClip = buildSubtitleClipFromWords(
-            clip.mediaId,
-            clip.trackId,
-            groupBaseStart,
-            segment.sourceClipId,
-            segment.groupId,
-            segment.segmentIndex,
-            leftWords,
-            {
-                ...clip,
-                textConfig: {
-                    ...clip.textConfig!,
-                    content: formatSubtitleText(leftWords.map((word) => word.text).join(' ')),
-                },
-            },
-        );
-        const rightClip = buildSubtitleClipFromWords(
-            clip.mediaId,
-            clip.trackId,
-            groupBaseStart,
-            segment.sourceClipId,
-            segment.groupId,
-            segment.segmentIndex + 1,
-            rightWords,
-            {
-                ...clip,
-                id: `clip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-                textConfig: {
-                    ...clip.textConfig!,
-                    content: formatSubtitleText(rightWords.map((word) => word.text).join(' ')),
-                },
-            },
-        );
-
-        const nextClips = reindexSubtitleGroup(
-            timelineClips
-                .filter((entry) => entry.id !== clipId)
-                .concat(leftClip, rightClip),
-            segment.groupId,
-        );
-        setTimelineClips(nextClips);
-        setSelectedClipId(leftClip.id);
-    }, [timelineClips]);
-
-    const mergeSubtitleClip = useCallback((clipId: string, direction: 'previous' | 'next') => {
-        const clip = timelineClips.find((entry) => entry.id === clipId);
-        const segment = clip?.subtitleSegment;
-        if (!clip || !segment) return;
-
-        const groupClips = timelineClips
-            .filter((entry) => entry.subtitleSegment?.groupId === segment.groupId)
-            .sort((a, b) => a.start - b.start);
-        const currentIndex = groupClips.findIndex((entry) => entry.id === clipId);
-        const neighbor = direction === 'previous' ? groupClips[currentIndex - 1] : groupClips[currentIndex + 1];
-        if (!neighbor?.subtitleSegment) return;
-
-        const first = direction === 'previous' ? neighbor : clip;
-        const second = direction === 'previous' ? clip : neighbor;
-        const groupBaseStart = first.start - (first.subtitleSegment?.startOffset || 0);
-        const mergedWords = [...(first.subtitleSegment?.words || []), ...(second.subtitleSegment?.words || [])]
-            .sort((a, b) => a.start - b.start);
-
-        const mergedClip = buildSubtitleClipFromWords(
-            first.mediaId,
-            first.trackId,
-            groupBaseStart,
-            first.subtitleSegment?.sourceClipId || segment.sourceClipId,
-            segment.groupId,
-            first.subtitleSegment?.segmentIndex || 0,
-            mergedWords,
-            {
-                ...first,
-                textConfig: {
-                    ...first.textConfig!,
-                    content: formatSubtitleText(
-                        [first.textConfig?.content, second.textConfig?.content]
-                            .filter(Boolean)
-                            .join(' ')
-                            .replace(/\n/g, ' '),
-                    ),
-                },
-            },
-        );
-
-        const nextClips = reindexSubtitleGroup(
-            timelineClips
-                .filter((entry) => entry.id !== first.id && entry.id !== second.id)
-                .concat(mergedClip),
-            segment.groupId,
-        );
-        setTimelineClips(nextClips);
-        setSelectedClipId(mergedClip.id);
-    }, [timelineClips]);
+    const updateTimelineTrack = (trackId: string, updates: Partial<Omit<TimelineTrack, 'id' | 'type'>>) => changeTracks((track) => (track.id === trackId ? { ...track, ...updates } : track));
 
     // The Edit state as of the last render, for Filming's send that awaits durations first (#29 review).
     const latestEditStateRef = useRef({ mediaItems, timelineClips, timelineTracks });
@@ -4793,20 +3975,29 @@ function App() {
         return describeTimelineReplace(take.label, result.replaced.map((entry) => entry.start), result.lockedSkipped);
     };
 
-    const handleAddToTimeline = (mediaId: string) => {
-        const media = mediaItems.find(m => m.id === mediaId);
-        if (!media) return;
-        appendMediaToTimeline(media);
-    };
-
-    const handleImportLibraryAsset = async (asset: LibraryAsset, options: LibraryImportOptions = {}) => {
+        const handleImportLibraryAsset = async (given: LibraryAsset, options: LibraryImportOptions = {}): Promise<MediaItem | null> => {
+        let asset = given;
         if (!asset.url) {
             alert('This library asset has no source URL.');
-            return;
+            return null;
         }
-        if (!confirmOutsideFile(asset.url)) return;
+        if (!confirmOutsideFile(asset.url)) return null;
+        const session = projectSessionRef.current;
+        const isOtherProject = () => {
+            if (session === projectSessionRef.current) return false;
+            if (!options.isAgent) alert('Another project was opened meanwhile: the file was not imported.');
+            return true;
+        };
+        const addItem = (item: MediaItem) => {
+            latestEditStateRef.current = { ...latestEditStateRef.current, mediaItems: [...latestEditStateRef.current.mediaItems, item] };
+            setMediaItems((prev) => [...prev, item]);
+        };
 
         const mappedType = getLibraryAssetMediaType(asset);
+        if (mappedType !== 'image' && !asset.duration) {
+            asset = { ...asset, duration: await lengthOfMedia(asset.url, mappedType) };
+            if (isOtherProject()) return null;
+        }
         const shouldCollect = options.collectToProject ?? Boolean(projectPath && window.electron?.project);
         const canCollect = Boolean(shouldCollect && projectPath && window.electron?.project);
 
@@ -4814,7 +4005,7 @@ function App() {
             alert('Save the project locally in the desktop app first to collect footage into the project folder. Importing by reference instead.');
         }
 
-        let importedItem = mediaItems.find((item) =>
+        let importedItem = latestEditStateRef.current.mediaItems.find((item) =>
             item.type === mappedType && (
                 item.originUrl === asset.url ||
                 item.url === asset.url
@@ -4835,44 +4026,43 @@ function App() {
                             source: asset.source === 'upload' ? 'upload' : 'generated',
                             generatedBy: asset.generatedBy || `${asset.projectName} Library`,
                             prompt: asset.prompt,
-                            duration: mappedType === 'video' || mappedType === 'audio'
-                                ? Math.max(MIN_TIMELINE_CLIP_DURATION, asset.duration || 5)
-                                : undefined,
+                            duration: asset.duration,
                         },
                     });
 
+                    if (isOtherProject()) return null;
                     if (importedItem) {
                         importedItem = {
                             ...importedItem,
                             url: collected.url,
                             generatedBy: importedItem.generatedBy || asset.generatedBy || `${asset.projectName} Library`,
                             prompt: importedItem.prompt || asset.prompt,
-                            duration: importedItem.duration || (mappedType === 'video' || mappedType === 'audio'
-                                ? Math.max(MIN_TIMELINE_CLIP_DURATION, asset.duration || 5)
-                                : undefined),
+                            duration: asset.duration || importedItem.duration,
                             originUrl: asset.url,
                             originProjectPath: asset.projectPath || null,
                         };
                         setMediaItems(prev => prev.map((item) => item.id === importedItem!.id ? importedItem! : item));
                     } else {
                         importedItem = buildMediaItemFromLibraryAsset(asset, collected.url);
-                        setMediaItems(prev => [...prev, importedItem!]);
+                        addItem(importedItem);
                     }
                 } catch (error) {
                     alert(error instanceof Error ? `Could not collect asset into project: ${error.message}` : 'Could not collect asset into project.');
-                    if (!importedItem) return;
+                    if (!importedItem) return null;
                 }
             }
         }
 
+        if (isOtherProject()) return null;
         if (!importedItem) {
             importedItem = buildMediaItemFromLibraryAsset(asset, asset.url);
-            setMediaItems(prev => [...prev, importedItem!]);
+            addItem(importedItem);
         }
 
         if (importedItem.type === 'video' && !importedItem.sourceUrl) {
             try {
                 const prepared = await prepareLocalVideoUrlForEditing(importedItem.url, importedItem.name);
+                if (isOtherProject()) return null;
                 if (prepared && prepared.previewUrl !== importedItem.url) {
                     importedItem = {
                         ...importedItem,
@@ -4887,1089 +4077,37 @@ function App() {
             }
         }
 
-        const wantsThreePointEdit = options.timelineIn !== undefined || options.timelineOut !== undefined || options.mode !== undefined;
-
-        if (wantsThreePointEdit) {
-            const editResult = performThreePointEditWithMedia(importedItem, {
-                sourceIn: options.sourceIn,
-                sourceOut: options.sourceOut,
-                timelineIn: options.timelineIn,
-                timelineOut: options.timelineOut,
-                mode: options.mode,
-                trackId: options.trackId,
-            });
-            if (!editResult.ok) {
-                alert(editResult.message);
-            }
-            return;
-        }
-
         if (options.addToTimeline) {
-            appendMediaToTimeline(importedItem, {
+            placeOnTimeline(importedItem, {
                 trackId: options.trackId,
                 startTime: options.startTime,
                 sourceIn: options.sourceIn,
                 sourceOut: options.sourceOut,
             });
         }
+        return importedItem;
     };
+
+    /** A file or an address that an agent names. It throws when there is nothing to show or hear in it. */
+    const importMediaByUrl = async (url: string): Promise<MediaItem> => {
+        if (!/^(file|data):/i.test(url) && !isPublicHttpsUrl(url)) throw new Error('Pass a full path, or a public https address.');
+        const session = projectSessionRef.current;
+        const { name, kind } = mediaOfUrl(url);
+        if (!kind) throw new Error('Only video, image and audio files can be imported.');
+        const duration = kind === 'image' ? undefined : await lengthOfMedia(url, kind);
+        if (kind !== 'image' && !duration) throw new Error('The file could not be read.');
+        if (session !== projectSessionRef.current) throw new Error('Another project was opened meanwhile.');
+        const item = await handleImportLibraryAsset({ id: url, name, kind, url, duration, projectName: 'Agent', origin: 'current', source: 'upload', generatedBy: undefined }, { collectToProject: false, isAgent: true });
+        if (!item) throw new Error('The file was not imported.');
+        return item;
+    };
+    const importMediaRef = useRef(importMediaByUrl);
+    importMediaRef.current = importMediaByUrl;
 
     const handleAnimateImage = useCallback((item: MediaItem) => {
         setVideoGenSeed(item);
         setActiveWorkspace('VIDEO_GEN');
     }, []);
-
-    const handleDropMedia = (mediaId: string, trackId: string, time: number) => {
-        const media = mediaItems.find(m => m.id === mediaId);
-        const track = timelineTracks.find(t => t.id === trackId);
-
-        if (!media || !track || track.isLocked) return;
-        if (media.type === 'audio' && track.type !== 'audio') return;
-        if (media.type !== 'audio' && track.type === 'audio') return;
-
-        const sourceDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, media.duration || 5);
-        const newClip = normalizeClipTiming({
-            id: `clip-${Date.now()}`,
-            mediaId: media.id,
-            trackId: track.id,
-            start: time,
-            end: time + sourceDuration,
-            duration: sourceDuration,
-            speed: 1,
-            sourceIn: 0,
-            sourceOut: sourceDuration,
-            effect: null,
-        });
-        setActiveTrackId(track.id);
-        setTimelineClips([...timelineClips, newClip]);
-    };
-
-    const handleDropLibraryAsset = async (asset: LibraryAsset, trackId: string, time: number) => {
-        await handleImportLibraryAsset(asset, {
-            addToTimeline: true,
-            collectToProject: true,
-            trackId,
-            startTime: time,
-            sourceIn: asset.trimInSeconds,
-            sourceOut: asset.trimOutSeconds,
-        });
-    };
-
-    const handleSmartFill = () => {
-        const describeGapClip = (clip: TimelineClip | null, fallback: string) => {
-            if (!clip) return fallback;
-            const media = mediaItems.find((item) => item.id === clip.mediaId);
-            if (!media) return fallback;
-            return summarizeSmartFillText(media.prompt || media.name, fallback);
-        };
-
-        const videoTrackIds = timelineTracks
-            .filter((track) => track.type === 'video')
-            .map((track) => track.id);
-        const unlockedVideoTracks = timelineTracks.filter((track) => track.type === 'video' && !track.isLocked);
-
-        if (unlockedVideoTracks.length === 0) {
-            alert('No unlocked video tracks found.');
-            return;
-        }
-
-        const smartFillGaps: SmartFillGap[] = [];
-
-        unlockedVideoTracks.forEach((track) => {
-            const clips = timelineClips
-                .filter((clip) => clip.trackId === track.id)
-                .sort((a, b) => a.start - b.start);
-
-            if (clips.length === 0) return;
-
-            let cursor = 0;
-            let prevClip: TimelineClip | null = null;
-            const trackIndex = videoTrackIds.indexOf(track.id);
-            const trackLabel = `V${trackIndex >= 0 ? trackIndex + 1 : 1}`;
-
-            clips.forEach((clip) => {
-                if (clip.start > cursor + SMART_FILL_MIN_GAP_SECONDS) {
-                    const gapStart = cursor;
-                    const gapEnd = clip.start;
-                    smartFillGaps.push({
-                        id: `${track.id}:${gapStart.toFixed(3)}:${gapEnd.toFixed(3)}`,
-                        trackId: track.id,
-                        trackLabel,
-                        start: gapStart,
-                        end: gapEnd,
-                        duration: gapEnd - gapStart,
-                        prevLabel: describeGapClip(prevClip, 'Fade in from black'),
-                        nextLabel: describeGapClip(clip, 'Cut to black'),
-                    });
-                }
-                cursor = Math.max(cursor, clip.end);
-                prevClip = clip;
-            });
-        });
-
-        if (smartFillGaps.length === 0) {
-            alert(`No gaps longer than ${SMART_FILL_MIN_GAP_SECONDS.toFixed(1)}s found on unlocked video tracks.`);
-            return;
-        }
-
-        smartFillGaps.sort((a, b) => {
-            const trackA = timelineTracks.find((track) => track.id === a.trackId);
-            const trackB = timelineTracks.find((track) => track.id === b.trackId);
-            const priorityA = a.trackId === activeTrackId ? 0 : trackA?.isTargeted ? 1 : 2;
-            const priorityB = b.trackId === activeTrackId ? 0 : trackB?.isTargeted ? 1 : 2;
-            if (priorityA !== priorityB) return priorityA - priorityB;
-            if (a.trackId !== b.trackId) {
-                return videoTrackIds.indexOf(a.trackId) - videoTrackIds.indexOf(b.trackId);
-            }
-            return a.start - b.start;
-        });
-
-        const defaultGap = smartFillGaps[0];
-        const defaultStyle: SmartFillStyle = 'bridge';
-        const styleNotes = [
-            storyBible.selectedStyle,
-            storyBible.directorPersonaPrompt,
-            storyBible.productionGuidelines,
-        ]
-            .filter(Boolean)
-            .join(' ');
-
-        setModalConfig({
-            title: 'Gap Fill Assistant',
-            description: smartFillGaps.length === 1
-                ? `Found 1 fillable gap on ${defaultGap.trackLabel}. Choose a fill type or let the assistant auto-compose the prompt from story context.`
-                : `Found ${smartFillGaps.length} fillable gaps across unlocked video tracks. Pick the gap, choose the fill type, then auto-compose or override the prompt.`,
-            submitText: 'Generate Fill Shot',
-            fields: [
-                {
-                    name: 'gapId',
-                    label: 'Gap',
-                    type: 'select',
-                    options: smartFillGaps.map((gap) => ({ value: gap.id, label: buildSmartFillGapLabel(gap) })),
-                    defaultValue: defaultGap.id,
-                    required: true,
-                },
-                {
-                    name: 'fillStyle',
-                    label: 'Fill Type',
-                    type: 'select',
-                    options: SMART_FILL_STYLE_OPTIONS.map((option) => ({ value: option.value, label: option.label })),
-                    defaultValue: defaultStyle,
-                    required: true,
-                },
-                {
-                    name: 'model',
-                    label: 'Model',
-                    type: 'select',
-                    options: [
-                        { value: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast' },
-                        { value: 'veo-3.1-generate-preview', label: 'Veo 3.1 HQ' },
-                    ],
-                    defaultValue: 'veo-3.1-fast-generate-preview',
-                    required: true,
-                },
-                {
-                    name: 'aspectRatio',
-                    label: 'Aspect Ratio',
-                    type: 'select',
-                    options: [
-                        { value: '16:9', label: '16:9 Landscape' },
-                        { value: '9:16', label: '9:16 Vertical' },
-                    ],
-                    defaultValue: '16:9',
-                    required: true,
-                },
-                {
-                    name: 'promptMode',
-                    label: 'Prompt Mode',
-                    type: 'select',
-                    options: [
-                        { value: 'auto', label: 'Auto-compose from gap context' },
-                        { value: 'manual', label: 'Use custom override below' },
-                    ],
-                    defaultValue: 'auto',
-                    required: true,
-                },
-                {
-                    name: 'prompt',
-                    label: 'Custom Prompt Override',
-                    type: 'textarea',
-                    defaultValue: buildSmartFillPrompt({
-                        gap: defaultGap,
-                        fillStyle: defaultStyle,
-                        projectTitle: storyBible.title,
-                        projectLogline: storyBible.logline,
-                        styleNotes,
-                    }),
-                },
-            ],
-            pricing: {
-                label: 'Generation Cost',
-                compute: (values) => {
-                    const selectedGap = smartFillGaps.find((gap) => gap.id === values.gapId) || defaultGap;
-                    const selectedModel = values.model || 'veo-3.1-fast-generate-preview';
-                    return buildModalPricing({
-                        provider: 'gemini',
-                        kind: 'video',
-                        model: selectedModel,
-                        units: Math.max(3, Math.min(10, selectedGap.duration)),
-                        detail: `Estimated from ${selectedGap.trackLabel} gap length (${selectedGap.duration.toFixed(1)}s).`,
-                    });
-                },
-            },
-        });
-
-        setModalSubmitHandler(() => async (values: any) => {
-            setModalConfig(null);
-            try {
-                const selectedGap = smartFillGaps.find((gap) => gap.id === values.gapId) || defaultGap;
-                const fillStyle = SMART_FILL_STYLE_OPTIONS.some((option) => option.value === values.fillStyle)
-                    ? values.fillStyle as SmartFillStyle
-                    : defaultStyle;
-                const model = values.model || 'veo-3.1-fast-generate-preview';
-                const aspectRatio = values.aspectRatio === '9:16' ? '9:16' : '16:9';
-                const useManualPrompt = values.promptMode === 'manual' && typeof values.prompt === 'string' && values.prompt.trim().length > 0;
-                const prompt = useManualPrompt
-                    ? values.prompt.trim()
-                    : buildSmartFillPrompt({
-                        gap: selectedGap,
-                        fillStyle,
-                        projectTitle: storyBible.title,
-                        projectLogline: storyBible.logline,
-                        styleNotes,
-                    });
-
-                const newItem = await generateVideoWithVeo(prompt, (msg) => console.log(msg), aspectRatio, undefined, model);
-                setMediaItems((prev) => [...prev, newItem]);
-
-                const placedDuration = Math.max(
-                    MIN_TIMELINE_CLIP_DURATION,
-                    Math.min(selectedGap.duration, newItem.duration || selectedGap.duration),
-                );
-                const newClip = normalizeClipTiming({
-                    id: `fill-${Date.now()}`,
-                    mediaId: newItem.id,
-                    trackId: selectedGap.trackId,
-                    start: selectedGap.start,
-                    end: selectedGap.start + placedDuration,
-                    duration: placedDuration,
-                    speed: 1,
-                    sourceIn: 0,
-                    sourceOut: placedDuration,
-                    effect: null,
-                });
-
-                setActiveTrackId(selectedGap.trackId);
-                setTimelineClips([...timelineClips, newClip]);
-            } catch (e) {
-                handleAIError(e);
-            }
-        });
-    };
-
-    const handleAutoDuck = () => {
-        const videoTracks = timelineTracks.filter(t => t.type === 'video');
-        const videoClips = timelineClips.filter(c => videoTracks.some(t => t.id === c.trackId));
-        const audioClips = timelineClips.filter(c => !videoTracks.some(t => t.id === c.trackId));
-
-        if (videoClips.length === 0) return;
-
-        const newAudioClips = audioClips.map(ac => {
-            const baseKeyframes = (ac.keyframes || []).filter(k => k.property !== 'volume');
-            const volumeKeyframes: Keyframe[] = [];
-
-            const overlapping = videoClips.filter(vc => vc.start < ac.end && vc.end > ac.start);
-
-            if (overlapping.length === 0) return { ...ac, keyframes: baseKeyframes };
-
-            overlapping.sort((a, b) => a.start - b.start);
-
-            const FADE_DURATION = 1.0;
-            const DUCK_VOLUME = 0.2;
-
-            if (overlapping[0].start > ac.start + FADE_DURATION) {
-                volumeKeyframes.push({ id: `kf-start-${ac.id}`, time: 0, value: 1, property: 'volume', easing: 'linear' });
-            }
-
-            overlapping.forEach((vc, index) => {
-                const relStart = Math.max(0, vc.start - ac.start);
-                const relEnd = Math.min(ac.duration, vc.end - ac.start);
-
-                const fadeOutStart = Math.max(0, relStart - FADE_DURATION);
-                volumeKeyframes.push({ id: `kf-out-start-${index}-${ac.id}`, time: fadeOutStart, value: 1, property: 'volume', easing: 'linear' });
-                volumeKeyframes.push({ id: `kf-out-end-${index}-${ac.id}`, time: relStart, value: DUCK_VOLUME, property: 'volume', easing: 'linear' });
-
-                const fadeInEnd = Math.min(ac.duration, relEnd + FADE_DURATION);
-                volumeKeyframes.push({ id: `kf-in-start-${index}-${ac.id}`, time: relEnd, value: DUCK_VOLUME, property: 'volume', easing: 'linear' });
-                volumeKeyframes.push({ id: `kf-in-end-${index}-${ac.id}`, time: fadeInEnd, value: 1, property: 'volume', easing: 'linear' });
-            });
-
-            return { ...ac, keyframes: [...baseKeyframes, ...volumeKeyframes] };
-        });
-
-        setTimelineClips([...videoClips, ...newAudioClips]);
-    };
-
-    const updateClip = (updatedClip: TimelineClip) => {
-        const normalized = normalizeClipTiming(updatedClip);
-        setTimelineClips(timelineClips.map(c => c.id === updatedClip.id ? normalized : c));
-    };
-
-    const updateBatchClips = (updatedClips: TimelineClip[]) => {
-        setTimelineClips(updatedClips.map(normalizeClipTiming));
-    };
-
-    const deleteClipFromTimeline = useCallback((clipId: string, options?: { ripple?: boolean }) => {
-        const targetClip = timelineClips.find(c => c.id === clipId);
-        if (!targetClip) return;
-
-        if (options?.ripple) {
-            const cutDuration = targetClip.end - targetClip.start;
-            const nextClips = timelineClips
-                .filter(c => c.id !== clipId)
-                .map((clip) => {
-                    if (clip.trackId !== targetClip.trackId || clip.start < targetClip.end) {
-                        return clip;
-                    }
-                    const shiftedStart = Math.max(0, clip.start - cutDuration);
-                    const shiftedEnd = Math.max(shiftedStart + 0.01, clip.end - cutDuration);
-                    return normalizeClipTiming({
-                        ...clip,
-                        start: shiftedStart,
-                        end: shiftedEnd,
-                    });
-                });
-            setTimelineClips(nextClips);
-        } else {
-            setTimelineClips(timelineClips.filter(c => c.id !== clipId));
-        }
-
-        if (selectedClipId === clipId) {
-            setSelectedClipId(null);
-        }
-    }, [timelineClips, selectedClipId]);
-
-    const addTimelineClips = (clips: TimelineClip[]) => {
-        if (clips.length === 0) return;
-        setTimelineClips([...timelineClips, ...clips.map(normalizeClipTiming)]);
-    };
-
-    const addMediaItems = (items: MediaItem[]) => {
-        if (items.length === 0) return;
-        setMediaItems(prev => [...prev, ...items]);
-    };
-
-    const updateClipFilters = (clipId: string, filters: TimelineClip['filters']) => {
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, filters } : c));
-    };
-
-    const applyCssEffectToClip = (clipId: string, effect: EffectType) => {
-        setTimelineClips(
-            timelineClips.map((clip) => (
-                clip.id !== clipId
-                    ? clip
-                    : (() => {
-                        const activeEffects = getClipEffectLayers(clip);
-                        const existing = activeEffects.findIndex((entry) => entry.effect === effect);
-                        const nextEffects = existing >= 0
-                            ? activeEffects.filter((_, index) => index !== existing)
-                            : [...activeEffects, createEffectLayer(effect)];
-                        return syncClipEffectsLegacyField(clip, nextEffects);
-                    })()
-            )),
-        );
-    };
-
-    const applyEffectStackToClip = (clipId: string, stackId: string) => {
-        const stack = EFFECT_STACK_PRESETS.find((entry) => entry.id === stackId);
-        if (!stack) return;
-        const stackEffects = Array.isArray(stack.effects) && stack.effects.length > 0
-            ? stack.effects
-            : [{ effect: stack.baseEffect, intensity: 100 }];
-        setTimelineClips(
-            timelineClips.map((clip) => {
-                if (clip.id !== clipId) return clip;
-                const activeEffects = getClipEffectLayers(clip);
-                const nextEffects = [...activeEffects];
-                stackEffects.forEach((entry) => {
-                    const normalized = normalizeEffectLayer({
-                        id: createEffectLayerId(entry.effect),
-                        effect: entry.effect,
-                        intensity: entry.intensity ?? 100,
-                        enabled: entry.enabled !== false,
-                    });
-                    const existingIndex = nextEffects.findIndex((candidate) => candidate.effect === normalized.effect);
-                    if (existingIndex >= 0) {
-                        nextEffects[existingIndex] = {
-                            ...nextEffects[existingIndex],
-                            intensity: normalized.intensity,
-                            enabled: normalized.enabled,
-                        };
-                    } else {
-                        nextEffects.push(normalized);
-                    }
-                });
-                const mergedFilters = stack.filterOverrides
-                    ? { ...normalizeFilters(clip.filters), ...stack.filterOverrides }
-                    : clip.filters;
-                return {
-                    ...syncClipEffectsLegacyField(clip, nextEffects),
-                    filters: mergedFilters,
-                };
-            }),
-        );
-    };
-
-    const updateClipTransition = (clipId: string, transition: { type: TransitionType; duration: number } | null) => {
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, transitionOut: transition || undefined } : c));
-    };
-
-    const updateTextConfig = (clipId: string, textConfig: TimelineClip['textConfig']) => {
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, textConfig } : c));
-    };
-
-    const updateClipTransform = (clipId: string, transform: TimelineClip['transform']) => {
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, transform } : c));
-    };
-
-    const updateChromaKeyConfig = (clipId: string, chromaKey: TimelineClip['chromaKey']) => {
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, chromaKey } : c));
-    };
-
-    const handleSplitClip = (clipId: string, splitAt: number) => {
-        const clip = timelineClips.find(c => c.id === clipId);
-        if (!clip) return;
-        if (splitAt <= clip.start || splitAt >= clip.end) return;
-
-        const sourceIn = clip.sourceIn ?? 0;
-        const sourceOut = clip.sourceOut ?? (sourceIn + clip.duration);
-        const splitSourceAt = sourceIn + clipLocalSourceTime(clip, splitAt);
-        const firstDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, splitSourceAt - sourceIn);
-        const secondDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, sourceOut - splitSourceAt);
-
-        const firstClip = normalizeClipTiming({
-            ...clip,
-            end: splitAt,
-            duration: firstDuration,
-            sourceIn,
-            sourceOut: splitSourceAt,
-        });
-
-        const secondClip = normalizeClipTiming({
-            ...clip,
-            id: `clip-${Date.now()}`,
-            start: splitAt,
-            duration: secondDuration,
-            sourceIn: splitSourceAt,
-            sourceOut,
-        });
-
-        setTimelineClips(timelineClips.map(c => c.id === clipId ? firstClip : c).concat(secondClip));
-    };
-
-    const simulateEditPlan = useCallback((plan: EditPlan, selectedOperationIds?: string[]): EditPlanApplyResult & {
-        preview: EditPlanPreview;
-        nextClips: TimelineClip[];
-        nextSelectedClipId: string | null;
-    } => {
-        const operationsToApply = new Set(
-            Array.isArray(selectedOperationIds) && selectedOperationIds.length > 0
-                ? selectedOperationIds
-                : plan.operations.map((operation) => operation.id),
-        );
-        const validTextPositions = new Set<EditPlanTextPosition>([
-            'center',
-            'top-left',
-            'top-center',
-            'top-right',
-            'bottom-left',
-            'bottom-center',
-            'bottom-right',
-        ]);
-        const appliedOperationIds: string[] = [];
-        const rejected: EditPlanApplyResult['rejected'] = [];
-        const operationPreviews: EditPlanPreview['operationPreviews'] = [];
-        let nextClips = [...timelineClips];
-        let nextSelectedClipId = selectedClipId;
-
-        const getClipIndex = (clipId: string) => nextClips.findIndex((clip) => clip.id === clipId);
-        const getTrackById = (trackId: string) => timelineTracks.find((track) => track.id === trackId) || null;
-        const overlapsAnyClip = (candidate: TimelineClip, ignoreClipId: string) =>
-            nextClips.some((clip) =>
-                clip.id !== ignoreClipId &&
-                clip.trackId === candidate.trackId &&
-                candidate.start < clip.end - 0.001 &&
-                candidate.end > clip.start + 0.001,
-            );
-        const buildOperationTitle = (
-            operation: EditPlanOperation,
-            before?: EditPlanClipSnapshot | null,
-            after?: EditPlanClipSnapshot | null,
-        ) => {
-            const reference = after || before;
-            const clipLabel = reference ? `${reference.trackLabel} ${reference.label}` : operation.clipId;
-            switch (operation.type) {
-                case 'trim_clip':
-                    return `Trim ${clipLabel}`;
-                case 'move_clip':
-                    return `Move ${clipLabel}`;
-                case 'delete_clip':
-                    return `${operation.ripple ? 'Ripple delete' : 'Delete'} ${clipLabel}`;
-                case 'set_transition':
-                    return `Transition ${clipLabel}`;
-                case 'set_text_overlay':
-                    return `Text overlay ${clipLabel}`;
-                default:
-                    return clipLabel;
-            }
-        };
-        const pushPreview = (
-            operation: EditPlanOperation,
-            status: 'ready' | 'rejected',
-            message: string,
-            before?: EditPlanClipSnapshot | null,
-            after?: EditPlanClipSnapshot | null,
-        ) => {
-            operationPreviews.push({
-                operationId: operation.id,
-                status,
-                title: buildOperationTitle(operation, before, after),
-                message,
-                before,
-                after,
-            });
-        };
-        const rejectOperation = (operation: EditPlanOperation, message: string, before?: EditPlanClipSnapshot | null, after?: EditPlanClipSnapshot | null) => {
-            rejected.push({ operationId: operation.id, message });
-            pushPreview(operation, 'rejected', message, before, after);
-        };
-        const acceptOperation = (operation: EditPlanOperation, before?: EditPlanClipSnapshot | null, after?: EditPlanClipSnapshot | null) => {
-            appliedOperationIds.push(operation.id);
-            pushPreview(operation, 'ready', operation.reason, before, after);
-        };
-
-        for (const operation of plan.operations) {
-            if (!operationsToApply.has(operation.id)) continue;
-
-            const clipIndex = getClipIndex(operation.clipId);
-            if (clipIndex < 0) {
-                rejectOperation(operation, `Clip ${operation.clipId} no longer exists.`);
-                continue;
-            }
-
-            const clip = nextClips[clipIndex];
-            const beforeSnapshot = createEditPlanClipSnapshot(clip);
-            const currentTrack = getTrackById(clip.trackId);
-            if (!currentTrack || currentTrack.isLocked) {
-                rejectOperation(operation, `Track ${clip.trackId} is locked or unavailable.`, beforeSnapshot);
-                continue;
-            }
-
-            if (operation.type === 'trim_clip') {
-                const requestedStart = typeof operation.start === 'number' ? operation.start : clip.start;
-                const requestedEnd = typeof operation.end === 'number' ? operation.end : clip.end;
-                if (requestedStart < clip.start - 0.001 || requestedEnd > clip.end + 0.001) {
-                    rejectOperation(operation, 'Phase 1 trim operations may only shorten clips.', beforeSnapshot);
-                    continue;
-                }
-                if (requestedEnd - requestedStart < MIN_TIMELINE_CLIP_DURATION) {
-                    rejectOperation(operation, 'Trim would create an invalid clip duration.', beforeSnapshot);
-                    continue;
-                }
-
-                const speed = Math.max(0.05, clip.speed || 1);
-                const currentSourceIn = clip.sourceIn ?? 0;
-                const currentSourceOut = clip.sourceOut ?? (currentSourceIn + Math.max(MIN_TIMELINE_CLIP_DURATION, clip.duration || (clip.end - clip.start)));
-                const newSourceIn = currentSourceIn + Math.max(0, requestedStart - clip.start) * speed;
-                const newSourceOut = currentSourceOut - Math.max(0, clip.end - requestedEnd) * speed;
-                const candidate = normalizeClipTiming({
-                    ...clip,
-                    start: requestedStart,
-                    end: requestedEnd,
-                    duration: requestedEnd - requestedStart,
-                    sourceIn: newSourceIn,
-                    sourceOut: newSourceOut,
-                });
-
-                if (overlapsAnyClip(candidate, clip.id)) {
-                    rejectOperation(operation, 'Trim would create an overlap on the same track.', beforeSnapshot);
-                    continue;
-                }
-
-                nextClips[clipIndex] = candidate;
-                nextSelectedClipId = candidate.id;
-                acceptOperation(operation, beforeSnapshot, createEditPlanClipSnapshot(candidate));
-                continue;
-            }
-
-            if (operation.type === 'move_clip') {
-                const media = mediaItems.find((item) => item.id === clip.mediaId) || null;
-                const targetTrackId = operation.trackId || clip.trackId;
-                const targetTrack = getTrackById(targetTrackId);
-                if (!targetTrack || targetTrack.isLocked) {
-                    rejectOperation(operation, `Target track ${targetTrackId} is locked or unavailable.`, beforeSnapshot);
-                    continue;
-                }
-                if (media && getTrackTypeForMedia(media) !== targetTrack.type) {
-                    rejectOperation(operation, `Target track ${targetTrackId} is incompatible with ${media.type} media.`, beforeSnapshot);
-                    continue;
-                }
-
-                const sequenceDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, clip.end - clip.start);
-                const start = Math.max(0, operation.start);
-                const candidate = normalizeClipTiming({
-                    ...clip,
-                    trackId: targetTrackId,
-                    start,
-                    end: start + sequenceDuration,
-                    duration: sequenceDuration,
-                });
-
-                if (overlapsAnyClip(candidate, clip.id)) {
-                    rejectOperation(operation, 'Move would overlap another clip on the target track.', beforeSnapshot);
-                    continue;
-                }
-
-                nextClips[clipIndex] = candidate;
-                nextSelectedClipId = candidate.id;
-                acceptOperation(operation, beforeSnapshot, createEditPlanClipSnapshot(candidate));
-                continue;
-            }
-
-            if (operation.type === 'delete_clip') {
-                const cutDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, clip.end - clip.start);
-                if (operation.ripple) {
-                    nextClips = nextClips
-                        .filter((entry) => entry.id !== clip.id)
-                        .map((entry) => {
-                            if (entry.trackId !== clip.trackId || entry.start < clip.end) {
-                                return entry;
-                            }
-                            return normalizeClipTiming({
-                                ...entry,
-                                start: Math.max(0, entry.start - cutDuration),
-                                end: Math.max(MIN_TIMELINE_CLIP_DURATION, entry.end - cutDuration),
-                            });
-                        });
-                } else {
-                    nextClips = nextClips.filter((entry) => entry.id !== clip.id);
-                }
-                if (nextSelectedClipId === clip.id) {
-                    nextSelectedClipId = null;
-                }
-                acceptOperation(operation, beforeSnapshot, null);
-                continue;
-            }
-
-            if (operation.type === 'set_transition') {
-                const maxTransition = Math.max(0.1, Math.min(2.5, (clip.end - clip.start) - 0.05));
-                const duration = clampNumber(
-                    typeof operation.transitionDuration === 'number' ? operation.transitionDuration : (clip.transitionOut?.duration || 0.35),
-                    0.1,
-                    maxTransition,
-                );
-                const candidate = {
-                    ...clip,
-                    transitionOut: { type: operation.transitionType, duration },
-                };
-                nextClips[clipIndex] = candidate;
-                nextSelectedClipId = clip.id;
-                acceptOperation(operation, beforeSnapshot, createEditPlanClipSnapshot(candidate));
-                continue;
-            }
-
-            if (operation.type === 'set_text_overlay') {
-                const content = (operation.textContent || '').trim();
-                if (!content) {
-                    rejectOperation(operation, 'Text overlay content is empty.', beforeSnapshot);
-                    continue;
-                }
-                const color = typeof operation.textColor === 'string' && /^#(?:[0-9a-f]{3}){1,2}$/i.test(operation.textColor.trim())
-                    ? operation.textColor.trim()
-                    : '#FFFFFF';
-                const position = typeof operation.textPosition === 'string' && validTextPositions.has(operation.textPosition)
-                    ? operation.textPosition
-                    : 'center';
-                const size = clampNumber(typeof operation.textSize === 'number' ? operation.textSize : (clip.textConfig?.size || 48), 18, 160);
-
-                const candidate = {
-                    ...clip,
-                    textConfig: {
-                        content,
-                        font: clip.textConfig?.font || 'Arial',
-                        size,
-                        color,
-                        position,
-                    },
-                };
-                nextClips[clipIndex] = candidate;
-                nextSelectedClipId = clip.id;
-                acceptOperation(operation, beforeSnapshot, createEditPlanClipSnapshot(candidate));
-            }
-        }
-
-        const normalizedNextClips = nextClips.map(normalizeClipTiming);
-        const readyOperationIds = operationPreviews
-            .filter((entry) => entry.status === 'ready')
-            .map((entry) => entry.operationId);
-        const rejectedOperationIds = operationPreviews
-            .filter((entry) => entry.status === 'rejected')
-            .map((entry) => entry.operationId);
-        const touchedClipIds = Array.from(
-            new Set(
-                operationPreviews.flatMap((entry) => [
-                    entry.before?.clipId,
-                    entry.after?.clipId,
-                ].filter((value): value is string => Boolean(value))),
-            ),
-        );
-        const totalDurationDelta = operationPreviews.reduce((sum, entry) => {
-            if (entry.status !== 'ready') return sum;
-            return sum + ((entry.after?.duration || 0) - (entry.before?.duration || 0));
-        }, 0);
-
-        return {
-            appliedOperationIds,
-            rejected,
-            preview: {
-                operationPreviews,
-                readyOperationIds,
-                rejectedOperationIds,
-                totalDurationDelta,
-                touchedClipIds,
-            },
-            nextClips: normalizedNextClips,
-            nextSelectedClipId,
-        };
-    }, [createEditPlanClipSnapshot, mediaItems, normalizeClipTiming, selectedClipId, timelineClips, timelineTracks]);
-
-    const previewEditPlan = useCallback((plan: EditPlan, selectedOperationIds?: string[]): EditPlanPreview => {
-        return simulateEditPlan(plan, selectedOperationIds).preview;
-    }, [simulateEditPlan]);
-
-    const applyEditPlan = useCallback((plan: EditPlan, selectedOperationIds?: string[]): EditPlanApplyResult => {
-        const simulation = simulateEditPlan(plan, selectedOperationIds);
-        if (simulation.appliedOperationIds.length > 0) {
-            setTimelineClips(simulation.nextClips);
-            setSelectedClipId(simulation.nextSelectedClipId);
-            setLastAgentApplyBatch({
-                id: `agent-batch-${Date.now()}`,
-                label: `${simulation.appliedOperationIds.length} agent edit${simulation.appliedOperationIds.length === 1 ? '' : 's'}`,
-                operationCount: simulation.appliedOperationIds.length,
-                createdAt: new Date().toISOString(),
-                beforeSignature: currentTimelineSignature,
-                afterSignature: buildTimelineSignature(simulation.nextClips),
-                previousSelectedClipId: selectedClipId,
-                nextSelectedClipId: simulation.nextSelectedClipId,
-            });
-        }
-        return {
-            appliedOperationIds: simulation.appliedOperationIds,
-            rejected: simulation.rejected,
-        };
-    }, [buildTimelineSignature, currentTimelineSignature, selectedClipId, setTimelineClips, simulateEditPlan]);
-
-    const canUndoLastAgentApply = Boolean(
-        lastAgentApplyBatch &&
-        canUndoTimelineClips &&
-        lastAgentApplyBatch.afterSignature === currentTimelineSignature,
-    );
-
-    const undoLastAgentApply = useCallback(() => {
-        if (!canUndoLastAgentApply || !lastAgentApplyBatch) return;
-        lastHistoryDomainRef.current = 'timeline';
-        undoTimelineClips();
-        setSelectedClipId(lastAgentApplyBatch.previousSelectedClipId || null);
-        setLastAgentApplyBatch(null);
-    }, [canUndoLastAgentApply, lastAgentApplyBatch, undoTimelineClips]);
-
-    const runAgentReviewPass = useCallback(async (objective: string): Promise<AgentReviewPassResult> => {
-        if (timelineClips.length === 0) {
-            throw new Error('Add clips to the timeline before running a review pass.');
-        }
-        if (!(localStorage.getItem('gemini_api_key') || process.env.API_KEY)) {
-            throw new Error('Add a Gemini API key in Settings to run the review pass.');
-        }
-
-        const draftShots = buildTimelineDraftShotList({ mediaItems, timelineClips, timelineTracks });
-        let reviewFeedback: ReviewFeedback | null = null;
-        let renderedAnalysis: NeurocinematicsAnalysisResult | null = null;
-        let usedRenderedDraft = false;
-        let draftOutputPath: string | null = null;
-        let draftPreviewUrl: string | null = null;
-        let note: string | null = null;
-
-        reviewFeedback = await analyzeProjectDraft(
-            storyBible.script || storyBible.logline || '',
-            storyBible.productionGuidelines || '',
-            draftShots,
-        );
-
-        const canRenderDraft = typeof window !== 'undefined'
-            && Boolean(window.electron?.project?.exportVideo)
-            && Boolean(window.electron?.project?.readFile)
-            && Boolean(projectPath);
-
-        if (canRenderDraft && projectPath) {
-            try {
-                const filename = `agent-review-${Date.now()}.mp4`;
-                const renderResult = await window.electron.project.exportVideo({
-                    folderPath: projectPath,
-                    project: {
-                        timelineClips,
-                        timelineTracks,
-                        mediaItems,
-                    },
-                    settings: {
-                        filename,
-                        width: 1280,
-                        height: 720,
-                        fps: 24,
-                        bitrateKbps: 8000,
-                        gpuAcceleration: 'auto',
-                    },
-                });
-
-                if (!renderResult.ok || !renderResult.outputPath) {
-                    throw new Error(renderResult.error || 'Draft render failed.');
-                }
-
-                draftOutputPath = renderResult.outputPath;
-                const bytes = await window.electron.project.readFile!({ filePath: draftOutputPath });
-                const safeBytes = new Uint8Array(bytes.byteLength);
-                safeBytes.set(bytes);
-                const blob = new Blob([safeBytes.buffer], { type: 'video/mp4' });
-                draftPreviewUrl = URL.createObjectURL(blob);
-                const draftFile = new File([blob], filename, { type: 'video/mp4' });
-                renderedAnalysis = await analyzeVideoWithNeurocinematics(
-                    draftFile,
-                    storyBible.script || storyBible.logline || '',
-                    undefined,
-                    'gemini-3.1-flash-preview',
-                );
-                setAnalysisResult(renderedAnalysis);
-                usedRenderedDraft = true;
-            } catch (error) {
-                const reason = error instanceof Error ? error.message : String(error);
-                note = `Rendered draft review fell back to timeline-only mode: ${reason}`;
-            }
-        } else {
-            note = 'Rendered draft review requires the desktop app with a saved project. Used timeline-only review context instead.';
-        }
-
-        const plan = await generateEditPlan({
-            objective: buildReviewDrivenObjective(objective, reviewFeedback, renderedAnalysis || analysisResult),
-            mediaItems,
-            timelineClips,
-            timelineTracks,
-            selectedClipId,
-            projectName: projectName || storyBible.title || null,
-            storyContext: [
-                storyBible.logline,
-                storyBible.plotBeats,
-                storyBible.productionGuidelines,
-                reviewFeedback?.summary ? `Draft review: ${reviewFeedback.summary}` : '',
-            ].filter(Boolean).join('\n\n') || null,
-            analysisResult: renderedAnalysis || analysisResult,
-            playheadPosition,
-        });
-
-        return {
-            plan,
-            reviewFeedback,
-            analysisResult: renderedAnalysis,
-            usedRenderedDraft,
-            draftOutputPath,
-            draftPreviewUrl,
-            note,
-        };
-    }, [analysisResult, mediaItems, playheadPosition, projectPath, projectName, selectedClipId, storyBible.logline, storyBible.plotBeats, storyBible.productionGuidelines, storyBible.script, storyBible.title, timelineClips, timelineTracks]);
-
-    const performThreePointEditWithMedia = useCallback((media: MediaItem, params: {
-        sourceIn?: number | null;
-        sourceOut?: number | null;
-        timelineIn?: number | null;
-        timelineOut?: number | null;
-        mode?: 'insert' | 'overwrite';
-        trackId?: string | null;
-    }) => {
-        const trackType = getTrackTypeForMedia(media);
-        const targetTrack = params.trackId
-            ? timelineTracks.find((track) => track.id === params.trackId && !track.isLocked && track.type === trackType) || null
-            : pickTimelineTrack(trackType);
-        if (!targetTrack) {
-            return { ok: false as const, message: `No unlocked ${trackType} track available.` };
-        }
-
-        const hasSourceIn = params.sourceIn !== null && params.sourceIn !== undefined;
-        const hasSourceOut = params.sourceOut !== null && params.sourceOut !== undefined;
-        const hasTimelineIn = params.timelineIn !== null && params.timelineIn !== undefined;
-        const hasTimelineOut = params.timelineOut !== null && params.timelineOut !== undefined;
-        const definedPoints = [hasSourceIn, hasSourceOut, hasTimelineIn, hasTimelineOut].filter(Boolean).length;
-        if (definedPoints < 3) {
-            return { ok: false as const, message: '3-point edit requires at least three points (Source In/Out + Program In/Out).' };
-        }
-
-        const mediaDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, media.duration || 5);
-        let sourceIn = clampNumber(Number(params.sourceIn ?? 0), 0, mediaDuration - MIN_TIMELINE_CLIP_DURATION);
-        let sourceOut = clampNumber(Number(params.sourceOut ?? mediaDuration), sourceIn + MIN_TIMELINE_CLIP_DURATION, mediaDuration);
-        let sourceRange = Math.max(MIN_TIMELINE_CLIP_DURATION, sourceOut - sourceIn);
-
-        let timelineIn = Math.max(0, Number(params.timelineIn ?? playheadPosition));
-        let timelineOut = Math.max(timelineIn + MIN_TIMELINE_CLIP_DURATION, Number(params.timelineOut ?? (timelineIn + sourceRange)));
-
-        if (hasTimelineIn && hasTimelineOut) {
-            const sequenceRange = Math.max(MIN_TIMELINE_CLIP_DURATION, timelineOut - timelineIn);
-            if (hasSourceIn && hasSourceOut) {
-                sourceOut = clampNumber(sourceIn + sequenceRange, sourceIn + MIN_TIMELINE_CLIP_DURATION, mediaDuration);
-            } else if (hasSourceIn) {
-                sourceOut = clampNumber(sourceIn + sequenceRange, sourceIn + MIN_TIMELINE_CLIP_DURATION, mediaDuration);
-            } else if (hasSourceOut) {
-                sourceIn = clampNumber(sourceOut - sequenceRange, 0, sourceOut - MIN_TIMELINE_CLIP_DURATION);
-            } else {
-                sourceOut = clampNumber(sourceIn + sequenceRange, sourceIn + MIN_TIMELINE_CLIP_DURATION, mediaDuration);
-            }
-        } else if (hasTimelineOut && !hasTimelineIn) {
-            timelineIn = Math.max(0, timelineOut - sourceRange);
-        } else {
-            timelineOut = timelineIn + sourceRange;
-        }
-
-        sourceRange = Math.max(MIN_TIMELINE_CLIP_DURATION, sourceOut - sourceIn);
-        const insertDuration = Math.max(MIN_TIMELINE_CLIP_DURATION, timelineOut - timelineIn);
-        const mode = params.mode === 'overwrite' ? 'overwrite' : 'insert';
-
-        const makeSourceTimeAt = (clip: TimelineClip, timelineTime: number) => {
-            const clipSourceIn = clip.sourceIn ?? 0;
-            const clipSourceOut = clip.sourceOut ?? (clipSourceIn + clip.duration);
-            const clipSpeed = Math.max(0.05, clip.speed || 1);
-            const sourceTime = clipSourceIn + (timelineTime - clip.start) * clipSpeed;
-            return clampNumber(sourceTime, clipSourceIn, clipSourceOut);
-        };
-
-        const insertedClip = normalizeClipTiming({
-            id: `clip-${Date.now()}`,
-            mediaId: media.id,
-            trackId: targetTrack.id,
-            start: timelineIn,
-            end: timelineIn + insertDuration,
-            duration: sourceRange,
-            speed: sourceRange / insertDuration,
-            sourceIn,
-            sourceOut,
-            effect: null,
-        });
-
-        let nextClips: TimelineClip[] = [];
-
-        if (mode === 'insert') {
-            for (const clip of timelineClips) {
-                if (clip.trackId !== targetTrack.id) {
-                    nextClips.push(clip);
-                    continue;
-                }
-
-                if (clip.start < timelineIn && clip.end > timelineIn) {
-                    const splitSource = makeSourceTimeAt(clip, timelineIn);
-                    const leftClip = normalizeClipTiming({
-                        ...clip,
-                        end: timelineIn,
-                        sourceOut: splitSource,
-                    });
-                    const rightClip = normalizeClipTiming({
-                        ...clip,
-                        id: `clip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-                        start: timelineIn + insertDuration,
-                        end: clip.end + insertDuration,
-                        sourceIn: splitSource,
-                    });
-                    nextClips.push(leftClip, rightClip);
-                    continue;
-                }
-
-                if (clip.start >= timelineIn) {
-                    nextClips.push(normalizeClipTiming({
-                        ...clip,
-                        start: clip.start + insertDuration,
-                        end: clip.end + insertDuration,
-                    }));
-                    continue;
-                }
-
-                nextClips.push(clip);
-            }
-        } else {
-            for (const clip of timelineClips) {
-                if (clip.trackId !== targetTrack.id) {
-                    nextClips.push(clip);
-                    continue;
-                }
-                const overlaps = clip.start < timelineOut && clip.end > timelineIn;
-                if (!overlaps) {
-                    nextClips.push(clip);
-                    continue;
-                }
-
-                const leftOverlap = clip.start < timelineIn;
-                const rightOverlap = clip.end > timelineOut;
-                if (leftOverlap && rightOverlap) {
-                    const splitInSource = makeSourceTimeAt(clip, timelineIn);
-                    const splitOutSource = makeSourceTimeAt(clip, timelineOut);
-                    const leftClip = normalizeClipTiming({
-                        ...clip,
-                        end: timelineIn,
-                        sourceOut: splitInSource,
-                    });
-                    const rightClip = normalizeClipTiming({
-                        ...clip,
-                        id: `clip-${Date.now()}-${Math.random().toString(16).slice(2, 6)}`,
-                        start: timelineOut,
-                        sourceIn: splitOutSource,
-                    });
-                    nextClips.push(leftClip, rightClip);
-                    continue;
-                }
-                if (leftOverlap) {
-                    const splitSource = makeSourceTimeAt(clip, timelineIn);
-                    nextClips.push(normalizeClipTiming({
-                        ...clip,
-                        end: timelineIn,
-                        sourceOut: splitSource,
-                    }));
-                    continue;
-                }
-                if (rightOverlap) {
-                    const splitSource = makeSourceTimeAt(clip, timelineOut);
-                    nextClips.push(normalizeClipTiming({
-                        ...clip,
-                        start: timelineOut,
-                        sourceIn: splitSource,
-                    }));
-                }
-            }
-        }
-
-        nextClips.push(insertedClip);
-        setActiveTrackId(targetTrack.id);
-        setTimelineClips(nextClips);
-        setSelectedClipId(insertedClip.id);
-        setPlayheadPosition(insertedClip.start);
-        return { ok: true as const, message: `${mode === 'insert' ? 'Insert' : 'Overwrite'} edit placed on ${trackType} track.` };
-    }, [playheadPosition, timelineClips, timelineTracks]);
-
-    const handleThreePointEdit = useCallback((params: {
-        mediaId: string;
-        sourceIn?: number | null;
-        sourceOut?: number | null;
-        timelineIn?: number | null;
-        timelineOut?: number | null;
-        mode?: 'insert' | 'overwrite';
-        trackId?: string;
-    }) => {
-        const media = mediaItems.find((item) => item.id === params.mediaId);
-        if (!media) return { ok: false as const, message: 'Source media not found.' };
-        return performThreePointEditWithMedia(media, params);
-    }, [mediaItems, performThreePointEditWithMedia]);
 
     const togglePlayback = useCallback(() => {
         const totalDuration = timelineClips.length > 0 ? Math.max(...timelineClips.map(c => c.end), 0) : 0;
@@ -5998,29 +4136,16 @@ function App() {
             parameters: { type: Type.OBJECT, properties: {}, },
         },
         {
-            name: 'zoomIn',
-            description: 'Apply a Ken Burns zoom effect to the selected clip.',
-            parameters: { type: Type.OBJECT, properties: {}, },
-        },
-        {
             name: 'muteMusic',
             description: 'Mute all audio tracks.',
-            parameters: { type: Type.OBJECT, properties: {}, },
-        },
-        {
-            name: 'autoMix',
-            description: 'Automatically lower music volume when video/speech is playing (audio ducking).',
             parameters: { type: Type.OBJECT, properties: {}, },
         }
     ];
 
     const directorToolExecutor = {
         splitClip: () => {
-            if (selectedClipId) {
-                handleSplitClip(selectedClipId, playheadPosition);
-                return { success: true, message: "Clip split." };
-            }
-            return { success: false, message: "No clip selected." };
+            if (!selectedClipId) return { success: false, message: "No clip selected." };
+            return splitAtPlayhead(selectedClipId) ? { success: true, message: "Clip split." } : { success: false, message: "The playhead is not inside the clip, or its track is locked." };
         },
         togglePlayback: () => {
             const willPlay = !isPlaying;
@@ -6028,30 +4153,12 @@ function App() {
             return { success: true, message: willPlay ? "Playing." : "Paused." };
         },
         deleteSelectedClip: () => {
-            if (selectedClipId) {
-                deleteClipFromTimeline(selectedClipId);
-                return { success: true, message: "Clip deleted." };
-            }
-            return { success: false, message: "No clip selected." };
-        },
-        zoomIn: () => {
-            if (selectedClipId) {
-                setTimelineClips(timelineClips.map(c => c.id === selectedClipId ? {
-                    ...c,
-                    kenBurns: { enabled: true, start: { scale: 1, x: 0, y: 0 }, end: { scale: 1.5, x: 0, y: 0 } }
-                } : c));
-                return { success: true, message: "Zoom effect applied." };
-            }
-            return { success: false, message: "No clip selected." };
+            if (!selectedClipId) return { success: false, message: "No clip selected." };
+            return deleteClip(selectedClipId) ? { success: true, message: "Clip deleted." } : { success: false, message: "The track of the clip is locked." };
         },
         muteMusic: () => {
-            const newTracks = timelineTracks.map(t => t.type === 'audio' ? { ...t, isMuted: true } : t);
-            setTimelineTracks(newTracks);
+            changeTracks((track) => (track.type === 'audio' ? { ...track, isMuted: true } : track));
             return { success: true, message: "Music tracks muted." };
-        },
-        autoMix: () => {
-            handleAutoDuck();
-            return { success: true, message: "Auto-ducking applied to audio tracks." };
         }
     };
 
@@ -6105,13 +4212,13 @@ function App() {
     }, []);
 
     useEffect(() => {
-        if (!EDITOR_PAGE_WORKSPACES.includes(activeWorkspace)) return;
+        if (activeWorkspace !== 'EDIT') return;
 
         const handleKeyDown = (event: KeyboardEvent) => {
             if (event.defaultPrevented || event.metaKey || event.ctrlKey) return;
             if (isTypingTarget(event.target)) return;
             const key = event.key.toLowerCase();
-            const totalDuration = timelineClips.length > 0 ? Math.max(...timelineClips.map(c => c.end), 0) : 0;
+            const totalDuration = endOfTimeline(timelineClips);
             const activeTrack = activeTrackId
                 ? timelineTracks.find((track) => track.id === activeTrackId) || null
                 : null;
@@ -6119,9 +4226,8 @@ function App() {
             if (event.altKey) {
                 const toggleTrackFlag = (trackId: string | null, field: 'isLocked' | 'isMuted' | 'isSolo') => {
                     if (!trackId) return;
-                    setTimelineTracks((prev) => prev.map((track) => (
-                        track.id === trackId ? { ...track, [field]: !track[field] } : track
-                    )));
+                    const isOn = !timelineTracks.find((track) => track.id === trackId)?.[field];
+                    changeTracks((track) => (track.id === trackId ? { ...track, [field]: isOn } : track));
                 };
 
                 if (key === 'arrowup' || key === 'arrowdown') {
@@ -6156,11 +4262,7 @@ function App() {
                     const targetType = key === 'v' ? 'video' : 'audio';
                     const firstTrack = timelineTracks.find((track) => track.type === targetType);
                     if (!firstTrack) return;
-                    setTimelineTracks((prev) => prev.map((track) => (
-                        track.id === firstTrack.id
-                            ? { ...track, isTargeted: !(track.isTargeted ?? false) }
-                            : track
-                    )));
+                    changeTracks((track) => (track.id === firstTrack.id ? { ...track, isTargeted: !firstTrack.isTargeted } : track));
                     setActiveTrackId(firstTrack.id);
                     return;
                 }
@@ -6202,56 +4304,43 @@ function App() {
 
             if (key === 'c') {
                 event.preventDefault();
-                const clipId = selectedClipId || timelineClips.find(c => playheadPosition >= c.start && playheadPosition <= c.end)?.id;
-                if (clipId) {
-                    handleSplitClip(clipId, playheadPosition);
-                }
+                splitHere();
                 return;
             }
 
-            if (key === 'v') {
+            if (key === 'd') {
                 event.preventDefault();
-                setEditTrimMode('normal');
+                toggleSelectedClip();
                 return;
             }
 
-            if (key === 'r') {
+            if (key === 'arrowleft' || key === 'arrowright') {
                 event.preventDefault();
-                setEditTrimMode('ripple');
+                const step = (event.shiftKey ? 1 : 1 / DEFAULT_TIMELINE_FPS) * (key === 'arrowleft' ? -1 : 1);
+                setIsPlaying(false);
+                setPlayheadPosition((prev) => Math.min(totalDuration, Math.max(0, prev + step)));
                 return;
             }
 
-            if (key === 'o') {
+            if (key === 'arrowup' || key === 'arrowdown') {
                 event.preventDefault();
-                setEditTrimMode('roll');
+                const points = editPoints(timelineClips);
+                const next = key === 'arrowdown' ? points.find((point) => point > playheadPosition + 0.001) : points.filter((point) => point < playheadPosition - 0.001).pop();
+                setIsPlaying(false);
+                if (next !== undefined) setPlayheadPosition(next);
                 return;
             }
 
-            if (key === 'y') {
+            if (key === 'home' || key === 'end') {
                 event.preventDefault();
-                setEditTrimMode('slip');
-                return;
-            }
-
-            if (key === 'u') {
-                event.preventDefault();
-                setEditTrimMode('slide');
-                return;
-            }
-
-            if (key === 't') {
-                event.preventDefault();
-                if (selectedClipId) {
-                    setActiveWorkspace('TRIM');
-                }
+                setIsPlaying(false);
+                setPlayheadPosition(key === 'home' ? 0 : totalDuration);
                 return;
             }
 
             if (key === 'backspace' || key === 'delete') {
                 event.preventDefault();
-                if (selectedClipId) {
-                    deleteClipFromTimeline(selectedClipId, { ripple: event.shiftKey });
-                }
+                deleteClip(selectedClipId, event.shiftKey);
             }
         };
 
@@ -6259,7 +4348,7 @@ function App() {
         return () => {
             window.removeEventListener('keydown', handleKeyDown);
         };
-    }, [activeWorkspace, selectedClipId, playheadPosition, timelineClips, timelineTracks, activeTrackId, togglePlayback, deleteClipFromTimeline, canAccessWorkspace]);
+    }, [activeWorkspace, selectedClipId, playheadPosition, timelineClips, timelineTracks, activeTrackId, togglePlayback, mediaById, canAccessWorkspace]);
 
     useEffect(() => {
         const handleGlobalKeyDown = (event: KeyboardEvent) => {
@@ -6570,28 +4659,13 @@ function App() {
         },
         {
             name: 'addTrack',
-            description: 'Add a new track to the timeline.',
+            description: 'Add a new track to the timeline, up to three of each kind.',
             parameters: {
                 type: Type.OBJECT,
                 properties: {
                     type: { type: Type.STRING, enum: ['video', 'audio'] },
                 },
                 required: ['type'],
-            },
-        },
-        {
-            name: 'addTextOverlayToClip',
-            description: 'Add or update a text overlay on the selected clip.',
-            parameters: {
-                type: Type.OBJECT,
-                properties: {
-                    clipIndex: { type: Type.NUMBER },
-                    text: { type: Type.STRING },
-                    fontSize: { type: Type.NUMBER },
-                    fontColor: { type: Type.STRING },
-                    position: { type: Type.STRING },
-                },
-                required: ['text'],
             },
         },
         {
@@ -7282,52 +5356,16 @@ function App() {
             if (!selectedClipId) {
                 return { success: false, message: 'No clip selected.' };
             }
-            handleSplitClip(selectedClipId, playheadPosition);
-            return { success: true, message: 'Clip split at playhead.' };
+            return splitAtPlayhead(selectedClipId)
+                ? { success: true, message: 'Clip split at playhead.' }
+                : { success: false, message: 'The playhead is not inside the clip, or its track is locked.' };
         },
         addTrack: ({ type }: { type?: 'video' | 'audio' }) => {
             if (type !== 'video' && type !== 'audio') {
                 return { success: false, message: 'Invalid track type.' };
             }
-            setTimelineTracks((prev) => {
-                const newTrack = createTimelineTrack(type, prev);
-                setActiveTrackId(newTrack.id);
-                return [...prev, newTrack];
-            });
+            if (!addTimelineTrack(type)) return { success: false, message: `The timeline has ${MOST_TRACKS} ${type} tracks already.` };
             return { success: true, message: `${type === 'video' ? 'Video' : 'Audio'} track added.` };
-        },
-        addTextOverlayToClip: ({ clipIndex, text, fontSize, fontColor, position }: { clipIndex?: number; text: string; fontSize?: number; fontColor?: string; position?: string }) => {
-            let targetClipId = selectedClipId;
-            if (clipIndex) {
-                const videoClips = timelineClips.filter(c => timelineTracks.find(t => t.id === c.trackId)?.type === 'video').sort((a, b) => a.start - b.start);
-                const targetClip = videoClips[clipIndex - 1];
-                if (!targetClip) return { success: false, reason: `Clip at index ${clipIndex} not found.` };
-                targetClipId = targetClip.id;
-            }
-            if (!targetClipId) return { success: false, reason: 'No clip is selected.' };
-
-            let success = false;
-            const newClips = timelineClips.map(clip => {
-                if (clip.id === targetClipId) {
-                    success = true;
-                    const currentConfig = clip.textConfig || { content: '', font: 'Arial', size: 48, color: '#FFFFFF', position: 'center' };
-                    const newConfig: any = {
-                        content: text,
-                        font: currentConfig.font,
-                        size: fontSize !== undefined ? fontSize : currentConfig.size,
-                        color: fontColor !== undefined ? fontColor : currentConfig.color,
-                        position: position ? position : currentConfig.position,
-                    };
-                    return { ...clip, textConfig: newConfig };
-                }
-                return clip;
-            });
-
-            if (success) {
-                setTimelineClips(newClips);
-                return { success: true, message: `Applied text overlay.` };
-            }
-            return { success: false, reason: 'Clip not found.' };
         },
         researchMoodboardFrames: async ({
             query,
@@ -7621,8 +5659,8 @@ function App() {
     }, []);
     // ---- MCP tool context: latest project state + write actions for src/mcp tool modules.
     const mcpStateRef = useRef<StudioState | null>(null);
-    const mcpNormalizeRef = useRef(normalizeClipTiming);
-    mcpNormalizeRef.current = normalizeClipTiming;
+    const mcpNormalizeRef = useRef((clip: TimelineClip) => clip);
+    mcpNormalizeRef.current = (clip) => tidyClip(clip, mediaById);
     mcpStateRef.current = {
         activeWorkspace,
         timelineClips,
@@ -7631,6 +5669,7 @@ function App() {
         playheadPosition,
         selectedClipId,
         projectPath,
+        projectName: projectName || storyBible.title || null,
         // Keys: src/mcp/projectExtras.ts (project fields) + module data in mcpExtras.
         extras: {
             ...mcpExtras,
@@ -7653,8 +5692,17 @@ function App() {
         actions: {
             setActiveWorkspace: (workspace) => setActiveWorkspace(workspace),
             updateClip: (clip) => setTimelineClips((prev) => prev.map((entry) => (entry.id === clip.id ? mcpNormalizeRef.current(clip) : entry))),
-            setTimelineClips: (clips) => setTimelineClips(clips.map((clip) => mcpNormalizeRef.current(clip))),
-            setTimelineTracks: (tracks) => setTimelineTracks(tracks),
+            // Only what the tool changed: a clip of an old project stays as it was saved.
+            setTimelineClips: (clips) => {
+                const before = new Set(mcpStateRef.current!.timelineClips);
+                setTimelineClips(clips.map((clip) => (before.has(clip) ? clip : mcpNormalizeRef.current(clip))));
+            },
+            setTimelineTracks: (tracks) => {
+                const now = mcpStateRef.current!.timelineTracks;
+                if (tracks.length !== now.length || tracks.some((track, index) => track.id !== now[index].id)) setTimelineTracks(tracks);
+                else changeTracks((track) => tracks.find((entry) => entry.id === track.id) ?? track);
+            },
+            importMedia: (url) => importMediaRef.current(url),
             addMediaItem: (item) => setMediaItems((prev) => (prev.some((entry) => entry.id === item.id) ? prev : [...prev, item])),
             setPlayhead: (seconds) => setPlayheadPosition(Math.max(0, seconds)),
             selectClip: (clipId) => setSelectedClipId(clipId),
@@ -7693,7 +5741,7 @@ function App() {
             executor[name] = async (args: Record<string, unknown>) => { await nextPaint(); return run(args); };
         }
         // Not a tool of the page: the MCP server calls it right before it reads the screen, for the questions below.
-        executor.studio_screenshot = async () => { await allowShownInMedia(); return { ok: true }; };
+        executor.studio_screenshot = async () => ({ ok: true });
         for (const [name, run] of Object.entries(executor)) {
             executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
                 // Again after an answer: another project may have been opened while the user decided.
@@ -7742,39 +5790,7 @@ function App() {
         DEFAULT_COST_SETTINGS.rates,
     ), [costSettings.rates, currentPrices]);
     effectiveCostRatesRef.current = effectiveCostRates;
-    const estimateTtsMinutes = (text: string): number => {
-        const chars = (text || '').trim().length;
-        if (chars <= 0) return 0.2;
-        return Math.max(0.2, Math.min(8, chars / 900));
-    };
-    const buildModalPricing = (opts: {
-        provider: CostRate['provider'];
-        kind: CostRate['kind'];
-        model?: string;
-        units?: number;
-        detail?: string;
-    }): PricingResult | null => {
-        const estimate = estimateGenerationCost({
-            rates: effectiveCostRates,
-            provider: opts.provider,
-            kind: opts.kind,
-            model: opts.model,
-            units: opts.units,
-        });
-        if (!estimate) return null;
-        return {
-            usd: estimate.providerUsd,
-            units: estimate.units,
-            unitLabel: estimate.unitLabel,
-            detail: opts.detail || `Estimated for ${formatUnitSummary(estimate.units, estimate.unitLabel)}.`,
-            provider: opts.provider,
-            kind: opts.kind,
-            model: opts.model,
-            title: rateTitle(estimate.rate),
-        };
-    };
-
-    useEffect(() => {
+        useEffect(() => {
         try {
             window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? 'true' : 'false');
         } catch {
@@ -7803,7 +5819,7 @@ function App() {
                 setSidebarCollapsed((value) => !value);
             } else if (event.shiftKey && !isTyping && postPageForKey(event.code)) {
                 const page = postPageForKey(event.code);
-                if (page) {
+                if (page && canAccessWorkspace(page)) {
                     event.preventDefault();
                     setActiveWorkspace(page);
                 }
@@ -7819,557 +5835,6 @@ function App() {
     // --- Render ---
 
     const renderWorkspace = () => {
-        const commonProps = {
-            mediaItems,
-            timelineClips,
-            timelineTracks,
-            activeTrackId,
-            selectedClipId,
-            selectedClip: timelineClips.find(c => c.id === selectedClipId) || null,
-            selectedMedia: selectedClipId ? mediaItems.find(m => m.id === timelineClips.find(c => c.id === selectedClipId)?.mediaId) || null : null,
-            playheadPosition,
-            isSnappingEnabled,
-            waveformCache,
-            trimMode: editTrimMode,
-            onAddMedia: handleAddMedia,
-            onAddToTimeline: handleAddToTimeline,
-            onImportLibraryAsset: handleImportLibraryAsset,
-            onDropLibraryAsset: handleDropLibraryAsset,
-            onCreateTextClip: createStandaloneTextClip,
-            onSelectClip: setSelectedClipId,
-            onUpdateClip: updateClip,
-            onBatchUpdateClips: updateBatchClips,
-            onTrimModeChange: setEditTrimMode,
-            onThreePointEdit: handleThreePointEdit,
-            onSwitchWorkspace: setActiveWorkspace,
-            canAccessWorkspace,
-            projectName: projectName || storyBible.title || null,
-            currentProjectPath: projectPath,
-            scriptText: storyBible.script || null,
-            storyContext: [storyBible.logline, storyBible.plotBeats, storyBible.productionGuidelines].filter(Boolean).join('\n\n') || null,
-            analysisResult,
-            shotPrompts,
-            recentProjects,
-            lastAgentApplyBatch,
-            canUndoLastAgentApply,
-            onPreviewEditPlan: previewEditPlan,
-            onApplyEditPlan: applyEditPlan,
-            onUndoLastAgentApply: undoLastAgentApply,
-            onRunAgentReviewPass: runAgentReviewPass,
-            onGenerateSubtitlesFromClip: generateSubtitleClipsFromClip,
-            onApplyTitleMotionPreset: applyTitleMotionPresetToClip,
-            onToggleTitleAutoContrast: toggleTitleAutoContrast,
-            onUpdateSubtitleClipContent: updateSubtitleClipContent,
-            onSplitSubtitleClip: splitSubtitleClip,
-            onMergeSubtitleClip: mergeSubtitleClip,
-            onUpdateClipFilters: updateClipFilters,
-            onApplyCSSEffect: (effect: EffectType) => {
-                if (!selectedClipId) return;
-                applyCssEffectToClip(selectedClipId, effect);
-            },
-            onApplyEffectStack: (stackId: string) => {
-                if (!selectedClipId) {
-                    alert('Select a clip first.');
-                    return;
-                }
-                applyEffectStackToClip(selectedClipId, stackId);
-            },
-            onApplyTransition: (clipId: string, transitionType: TransitionType) => {
-                const transitionDef = TRANSITIONS.find(t => t.id === transitionType);
-                const duration = transitionDef ? transitionDef.duration : 1.0;
-                const transitionObj = { type: transitionType, duration };
-                setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, transitionOut: transitionObj } : c));
-            },
-            onApplyAIEffect: async (effect: Effect) => {
-                if (
-                    !selectedClipId &&
-                    effect.id !== EffectType.VEOGEN &&
-                    effect.id !== EffectType.TTSGEN &&
-                    effect.id !== EffectType.GEMINI_3_PRO_IMAGE &&
-                    effect.id !== EffectType.REPLICATE_FLUX &&
-                    effect.id !== EffectType.REPLICATE_SEEDREAM &&
-                    effect.id !== EffectType.KLING_26
-                ) {
-                    alert("Please select a clip first.");
-                    return;
-                }
-                if (effect.id === EffectType.VEOGEN) {
-                    setModalConfig({
-                        title: 'Generate Video (Veo)',
-                        description: 'Create 720p videos from text prompts.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: 'Landscape (16:9)' },
-                                    { value: '9:16', label: 'Portrait (9:16)' }
-                                ], defaultValue: '16:9'
-                            },
-                            {
-                                name: 'model', label: 'Model', type: 'select', options: [
-                                    { value: 'veo-3.1-fast-generate-preview', label: 'Veo 3.1 Fast' },
-                                    { value: 'veo-3.1-generate-preview', label: 'Veo 3.1 (High Quality)' }
-                                ], defaultValue: 'veo-3.1-fast-generate-preview'
-                            }
-                        ],
-                        estimate: {
-                            label: 'Token Budget (Veo)',
-                            compute: (values) => {
-                                const multiplier = values.model === 'veo-3.1-generate-preview' ? 1.4 : 1;
-                                return buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.video, multiplier);
-                            }
-                        },
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) =>
-                                buildModalPricing({
-                                    provider: 'gemini',
-                                    kind: 'video',
-                                    model:
-                                        values.model === 'veo-3.1-generate-preview'
-                                            ? 'veo-3.1-generate-preview'
-                                            : 'veo-3.1-fast-generate-preview',
-                                    units: 5,
-                                    detail: 'Assumes a 5 second clip.',
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        const multiplier = values.model === 'veo-3.1-generate-preview' ? 1.4 : 1;
-                        const estimate = buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.video, multiplier);
-                        if (estimate.severity === 'high') {
-                            const proceed = window.confirm(
-                                `High cost warning: ${estimate.adjustedTokens || estimate.tokens} tokens vs budget ${estimate.budget}. Continue?`
-                            );
-                            if (!proceed) return;
-                        }
-                        try {
-                            const item = await generateVideoWithVeo(values.prompt, (msg) => console.log(msg), values.aspectRatio || '16:9', undefined, values.model);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.REPLICATE_FLUX) {
-                    setModalConfig({
-                        title: 'Generate Image (Flux)',
-                        description: 'Generate high-quality images using Flux on Replicate.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: 'Landscape (16:9)' },
-                                    { value: '1:1', label: 'Square (1:1)' },
-                                    { value: '9:16', label: 'Portrait (9:16)' }
-                                ], defaultValue: '16:9'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'image',
-                                    model: 'black-forest-labs/flux-1.1-pro',
-                                    units: 1,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const item = await generateImageWithFlux(values.prompt, values.aspectRatio);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.REPLICATE_SEEDREAM) {
-                    setModalConfig({
-                        title: 'Generate Image (Seedream 4.5)',
-                        description: 'Generate images using Seedream 4.5 on Replicate.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: 'Landscape (16:9)' },
-                                    { value: '1:1', label: 'Square (1:1)' },
-                                    { value: '9:16', label: 'Portrait (9:16)' },
-                                    { value: '4:3', label: 'Standard (4:3)' },
-                                    { value: '3:4', label: 'Portrait (3:4)' }
-                                ], defaultValue: '16:9'
-                            },
-                            {
-                                name: 'size', label: 'Size', type: 'select', options: [
-                                    { value: '2K', label: '2K' },
-                                    { value: '4K', label: '4K' }
-                                ], defaultValue: '2K'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'image',
-                                    model: 'bytedance/seedream-4.5',
-                                    units: values.size === '4K' ? 1.5 : 1,
-                                    detail: values.size === '4K' ? '4K output usually costs more than 2K.' : undefined,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const item = await generateImageWithSeedream(values.prompt, values.aspectRatio, values.size);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.REPLICATE_FLUX_EDIT) {
-                    const currentMedia = selectedClipId ? mediaItems.find(m => m.id === timelineClips.find(c => c.id === selectedClipId)?.mediaId) : null;
-                    if (!currentMedia || currentMedia.type !== 'image') {
-                        alert("Please select an image clip first to use Flux Edit.");
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Edit Image (Flux)',
-                        description: 'Edit this image using text instructions.',
-                        fields: [
-                            { name: 'prompt', label: 'Instruction', type: 'textarea', required: true, defaultValue: 'Make it cyberpunk style' },
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'edit',
-                                    model: 'black-forest-labs/flux-fill-dev',
-                                    units: 1,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const response = await fetch(currentMedia.url);
-                            const blob = await response.blob();
-                            const base64 = await fileToBase64(new File([blob], "src", { type: blob.type }));
-                            const item = await editImageWithFlux(values.prompt, { base64, mimeType: blob.type });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.REPLICATE_QWEN_EDIT) {
-                    const currentMedia = selectedClipId ? mediaItems.find(m => m.id === timelineClips.find(c => c.id === selectedClipId)?.mediaId) : null;
-                    if (!currentMedia || currentMedia.type !== 'image') {
-                        alert("Please select an image clip first to use Qwen Edit.");
-                        return;
-                    }
-                    setModalConfig({
-                        title: 'Edit Image (Qwen)',
-                        description: 'Edit this image using Qwen Image Edit.',
-                        fields: [
-                            { name: 'prompt', label: 'Instruction', type: 'textarea', required: true, defaultValue: 'Replace the background with a modern studio' },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: 'match_input_image', label: 'Match Input' },
-                                    { value: '16:9', label: '16:9' },
-                                    { value: '9:16', label: '9:16' },
-                                    { value: '4:3', label: '4:3' },
-                                    { value: '3:4', label: '3:4' },
-                                    { value: '1:1', label: '1:1' }
-                                ], defaultValue: 'match_input_image'
-                            }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: () =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'edit',
-                                    model: 'qwen/qwen-image-edit-2511',
-                                    units: 1,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const response = await fetch(currentMedia.url);
-                            const blob = await response.blob();
-                            const base64 = await fileToBase64(new File([blob], "src", { type: blob.type }));
-                            const item = await editImageWithQwen(values.prompt, { base64, mimeType: blob.type }, { aspectRatio: values.aspectRatio });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.REPLICATE_UPSCALER) {
-                    const currentMedia = selectedClipId ? mediaItems.find(m => m.id === timelineClips.find(c => c.id === selectedClipId)?.mediaId) : null;
-                    if (!currentMedia || currentMedia.type !== 'image') {
-                        alert("Please select an image clip first to upscale.");
-                        return;
-                    }
-                    if (!confirm("Upscale this image (4x) using Clarity/Real-ESRGAN?")) return;
-
-                    try {
-                        const response = await fetch(currentMedia.url);
-                        const blob = await response.blob();
-                        const base64 = await fileToBase64(new File([blob], "src", { type: blob.type }));
-                        const item = await upscaleImage({ base64, mimeType: blob.type });
-                        setMediaItems(p => [...p, item]);
-                    } catch (e) { handleAIError(e); }
-
-                } else if (effect.id === EffectType.GEMINI_3_PRO_IMAGE) {
-                    setModalConfig({
-                        title: 'Generate Image (Gemini 3 Pro)',
-                        description: 'Create high-quality images with size control.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: 'Landscape (16:9)' },
-                                    { value: '9:16', label: 'Portrait (9:16)' },
-                                    { value: '4:3', label: 'Standard (4:3)' },
-                                    { value: '3:4', label: 'Portrait (3:4)' },
-                                    { value: '1:1', label: 'Square (1:1)' }
-                                ], defaultValue: '16:9'
-                            },
-                            {
-                                name: 'imageSize', label: 'Image Size', type: 'select', options: [
-                                    { value: '1K', label: '1K' },
-                                    { value: '2K', label: '2K' },
-                                    { value: '4K', label: '4K' }
-                                ], defaultValue: '1K'
-                            }
-                        ],
-                        estimate: {
-                            label: 'Token Budget (Gemini)',
-                            compute: (values) => {
-                                const sizeMultiplier = values.imageSize === '4K' ? 1.6 : values.imageSize === '2K' ? 1.3 : 1;
-                                return buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.image, sizeMultiplier);
-                            },
-                        },
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) => {
-                                const sizeMultiplier = values.imageSize === '4K' ? 1.6 : values.imageSize === '2K' ? 1.3 : 1;
-                                return buildModalPricing({
-                                    provider: 'gemini',
-                                    kind: 'image',
-                                    model: 'gemini-3-pro-image',
-                                    units: sizeMultiplier,
-                                    detail: values.imageSize === '1K' ? undefined : `${values.imageSize} render has higher compute cost.`,
-                                });
-                            },
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        const sizeMultiplier = values.imageSize === '4K' ? 1.6 : values.imageSize === '2K' ? 1.3 : 1;
-                        const estimate = buildCostEstimate(values.prompt || '', TOKEN_BUDGETS.image, sizeMultiplier);
-                        if (estimate.severity === 'high') {
-                            const proceed = window.confirm(
-                                `High cost warning: ${estimate.adjustedTokens || estimate.tokens} tokens vs budget ${estimate.budget}. Continue?`
-                            );
-                            if (!proceed) return;
-                        }
-                        try {
-                            const item = await generateImageWithGemini3Pro(values.prompt, values.aspectRatio, values.imageSize);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) {
-                            handleAIError(e);
-                        }
-                    });
-                } else if (effect.id === EffectType.TTSGEN) {
-                    setModalConfig({
-                        title: 'TTS',
-                        description: 'Generate speech with Gemini or ElevenLabs.',
-                        fields: [
-                            { name: 'prompt', label: 'Text', type: 'textarea', required: true },
-                            {
-                                name: 'provider', label: 'Provider', type: 'select', options: [
-                                    { value: 'gemini', label: 'Gemini (Flash TTS)' },
-                                    { value: 'elevenlabs', label: 'ElevenLabs' }
-                                ], defaultValue: 'gemini'
-                            },
-                            { name: 'voiceId', label: 'ElevenLabs Voice ID', type: 'text', defaultValue: 'JBFqnCBsd6RMkjVDRZzb' },
-                            { name: 'modelId', label: 'ElevenLabs Model ID', type: 'text', defaultValue: 'eleven_v4' },
-                            { name: 'outputFormat', label: 'ElevenLabs Output Format', type: 'text', defaultValue: 'mp3_44100_128' }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) => {
-                                const provider = values.provider === 'elevenlabs' ? 'elevenlabs' : 'gemini';
-                                const model =
-                                    provider === 'elevenlabs'
-                                        ? (values.modelId || 'eleven_v4')
-                                        : 'gemini-2.5-flash-preview-tts';
-                                return buildModalPricing({
-                                    provider,
-                                    kind: 'audio',
-                                    model,
-                                    units: estimateTtsMinutes(values.prompt || ''),
-                                    detail: 'Speech duration is estimated from text length.',
-                                });
-                            },
-                        }
-                    });
-                    setModalSubmitHandler(() => async (v: any) => {
-                        setModalConfig(null);
-                        try {
-                            const item = v.provider === 'elevenlabs'
-                                ? await generateSpeechWithElevenLabs(v.prompt, {
-                                    voiceId: v.voiceId,
-                                    modelId: v.modelId,
-                                    outputFormat: v.outputFormat
-                                })
-                                : await generateSpeechWithTTS(v.prompt);
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                } else if (effect.id === EffectType.KLING_26) {
-                    setModalConfig({
-                        title: 'Generate Video (Kling 2.6)',
-                        description: 'Text-to-video or image-to-video with cinematic output.',
-                        fields: [
-                            { name: 'prompt', label: 'Prompt', type: 'textarea', required: true },
-                            { name: 'negativePrompt', label: 'Negative Prompt', type: 'text', defaultValue: '' },
-                            {
-                                name: 'aspectRatio', label: 'Aspect Ratio', type: 'select', options: [
-                                    { value: '16:9', label: '16:9' },
-                                    { value: '9:16', label: '9:16' },
-                                    { value: '1:1', label: '1:1' }
-                                ], defaultValue: '16:9'
-                            },
-                            {
-                                name: 'duration', label: 'Duration (s)', type: 'select', options: [
-                                    { value: '5', label: '5' },
-                                    { value: '10', label: '10' }
-                                ], defaultValue: '5'
-                            },
-                            {
-                                name: 'generateAudio', label: 'Generate Audio', type: 'select', options: [
-                                    { value: 'true', label: 'Yes' },
-                                    { value: 'false', label: 'No' }
-                                ], defaultValue: 'true'
-                            },
-                            { name: 'startImage', label: 'Start Image (optional)', type: 'file', required: false, accept: 'image/*' }
-                        ],
-                        pricing: {
-                            label: 'Generation Cost',
-                            compute: (values) =>
-                                buildModalPricing({
-                                    provider: 'replicate',
-                                    kind: 'video',
-                                    model: 'kwaivgi/kling-v2.6',
-                                    units: values.duration === '10' ? 10 : 5,
-                                }),
-                        }
-                    });
-                    setModalSubmitHandler(() => async (values: any) => {
-                        setModalConfig(null);
-                        try {
-                            const startImageFile = values.startImage as File | undefined;
-                            const startImagePayload = startImageFile ? await fileToPayload(startImageFile) : undefined;
-                            const item = await generateVideoWithKling26(values.prompt, {
-                                negativePrompt: values.negativePrompt || '',
-                                aspectRatio: values.aspectRatio || '16:9',
-                                duration: values.duration === '10' ? 10 : 5,
-                                generateAudio: values.generateAudio !== 'false',
-                                startImage: startImagePayload,
-                            });
-                            setMediaItems(p => [...p, item]);
-                        } catch (e) { handleAIError(e); }
-                    });
-                }
-            },
-            onApplyNativeEffect: (effect: Effect, value: string) => {
-                if (effect.id === EffectType.NATIVE_SOLID_COLOR) {
-                    const canvas = document.createElement('canvas'); canvas.width = 1280; canvas.height = 720;
-                    const ctx = canvas.getContext('2d'); if (ctx) {
-                        ctx.fillStyle = value; ctx.fillRect(0, 0, 1280, 720);
-                        const newItem = { id: `solid-${Date.now()}`, name: `Solid ${value}`, type: 'image' as const, url: canvas.toDataURL(), source: 'generated' as const, duration: 5 };
-                        setMediaItems(p => [...p, newItem]);
-                    }
-                    return;
-                }
-
-                if (!selectedClipId) return;
-
-                if (effect.id === EffectType.TEXT) {
-                    if (!selectedClipId) {
-                        createStandaloneTextClip();
-                        return;
-                    }
-                    setTimelineClips(timelineClips.map((clip) => (
-                        clip.id !== selectedClipId
-                            ? clip
-                            : {
-                                ...clip,
-                                textConfig: clip.textConfig
-                                    ? undefined
-                                    : {
-                                        content: 'Text Overlay',
-                                        font: 'Arial',
-                                        size: 56,
-                                        color: '#FFFFFF',
-                                        position: 'center',
-                                    },
-                            }
-                    )));
-                    return;
-                }
-
-                if (effect.id === EffectType.CHROMA_KEY) {
-                    setTimelineClips(timelineClips.map((clip) => (
-                        clip.id !== selectedClipId
-                            ? clip
-                            : {
-                                ...clip,
-                                chromaKey: clip.chromaKey
-                                    ? undefined
-                                    : { color: '#00ff00', tolerance: 0.35 },
-                            }
-                    )));
-                }
-            },
-            onPlayheadUpdate: setPlayheadPosition,
-            onSnappingToggle: () => setIsSnappingEnabled(!isSnappingEnabled),
-            onSplitClip: handleSplitClip,
-            onUpdateClipTransition: updateClipTransition,
-            onUpdateTextConfig: updateTextConfig,
-            onUpdateClipTransform: updateClipTransform,
-            onUpdateClipSpeed: (clipId: string, speed: number) => setTimelineClips(timelineClips.map(c => c.id === clipId ? { ...c, speed, duration: c.duration } : c)),
-            onUpdateClipSpeedRamp: (clipId: string, ramp: SpeedRamp | null) => {
-                const next = applySpeedRampToTimeline(timelineClips, clipId, ramp, (mediaId) => mediaItems.find((item) => item.id === mediaId));
-                if (next) setTimelineClips(next);
-            },
-            onUpdateChromaKeyConfig: updateChromaKeyConfig,
-            apiKeyReady,
-            onAddTrack: (type: 'video' | 'audio') => {
-                // Created outside the updater so the caller gets the id (e.g. to move a clip onto the new track).
-                const newTrack = createTimelineTrack(type, timelineTracks);
-                setTimelineTracks((prev) => [...prev, { ...createTimelineTrack(type, prev), id: newTrack.id }]);
-                setActiveTrackId(newTrack.id);
-                return newTrack.id;
-            },
-            onRemoveTrack: (trackId: string) => {
-                setTimelineTracks((prev) => {
-                    const next = prev.filter((track) => track.id !== trackId);
-                    if (activeTrackId === trackId) {
-                        setActiveTrackId(next[0]?.id || null);
-                    }
-                    return next;
-                });
-            },
-            onUpdateTrack: (trackId: string, updates: Partial<Omit<TimelineTrack, 'id' | 'type'>>) =>
-                setTimelineTracks((prev) => prev.map((t) => t.id === trackId ? { ...t, ...updates } : t)),
-            onSetActiveTrack: setActiveTrackId,
-            isPlaying,
-            onTogglePlayback: togglePlayback,
-            onDeleteClip: () => { if (selectedClipId) { deleteClipFromTimeline(selectedClipId); } },
-            onRippleDeleteClip: () => { if (selectedClipId) { deleteClipFromTimeline(selectedClipId, { ripple: true }); } },
-            onDropMedia: handleDropMedia,
-            onDropEffectOnClip: (clipId: string, effect: EffectType) => applyCssEffectToClip(clipId, effect),
-            onDropEffectStackOnClip: (clipId: string, stackId: string) => applyEffectStackToClip(clipId, stackId),
-            onSmartFill: handleSmartFill,
-        };
-
         const renderProjectHub = () => (
             <ProjectHubWorkspace
                         onShotsMerged={handleShotsMerged}
@@ -8471,44 +5936,48 @@ function App() {
                     onAddStockImage={(item) => setMediaItems((prev) => [...prev, item])}
                     onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
                     onImportFiles={handleAddMedia}
+                    onAddToTimeline={(mediaId) => { const media = mediaById.get(mediaId); return Boolean(media && placeOnTimeline(media)); }}
+                    onAddFromProject={async (asset) => Boolean(await handleImportLibraryAsset(asset))}
                     onUpdateMedia={sessionWriters.setMediaItemsInWholeHistory}
                     onRestoreToShot={restoreLibraryItem}
                     folders={storyBible.libraryFolders}
                     onChangeFolders={(libraryFolders) => setStoryBible((prev) => ({ ...prev, libraryFolders }))}
                 />
             );
-            case 'IMPORT': return (
-                <ImportWorkspace
-                    mediaItems={mediaItems}
-                    timelineClips={timelineClips}
-                    onAddMedia={handleAddMedia}
-                    onAddToTimeline={handleAddToTimeline}
-                    onImportTimelineOtio={handleImportTimelineOtio}
-                    projectName={projectName || storyBible.title}
-                    currentProjectPath={projectPath}
-                    references={references}
-                    shotPrompts={shotPrompts}
-                    recentProjects={recentProjects}
-                    onImportLibraryAsset={handleImportLibraryAsset}
-                />
-            );
             case 'EDIT': return (
                 <EditWorkspace
-                    {...commonProps}
-                    references={references}
-                    setReferences={setReferences}
-                    aiTools={assistantTools}
-                    aiToolExecutor={aiToolExecutor}
-                    isAssistantVisible={isAssistantVisible}
-                    setIsAssistantVisible={setIsAssistantVisible}
-                    onGenerateVideoFromReference={() => { }}
-                    onEditReferenceImage={() => { }}
+                    mediaItems={mediaItems}
+                    mediaById={mediaById}
+                    timelineClips={timelineClips}
+                    timelineTracks={timelineTracks}
+                    waveforms={waveformCache}
+                    markers={sequenceMarkers}
+                    selectedClipId={selectedClipId}
+                    activeTrackId={activeTrackId}
+                    playhead={playheadPosition}
+                    isPlaying={isPlaying}
+                    isSnapping={isSnappingEnabled}
+                    projectPath={projectPath}
+                    onClipsChange={setTimelineClips}
+                    onSelectClip={setSelectedClipId}
+                    onSelectTrack={setActiveTrackId}
+                    onAddTrack={addTimelineTrack}
+                    onUpdateTrack={updateTimelineTrack}
+                    onRemoveTrack={removeTimelineTrack}
+                    onMarkersChange={setSequenceMarkers}
+                    onSeek={setPlayheadPosition}
+                    onTogglePlayback={togglePlayback}
+                    onToggleSnapping={() => setIsSnappingEnabled((value) => !value)}
+                    onPlaceMedia={placeOnTimeline}
+                    onSplit={splitHere}
+                    onDelete={(close) => deleteClip(selectedClipId, close)}
+                    onDuplicate={duplicateSelectedClip}
+                    onToggleClip={toggleSelectedClip}
                     onAddGeneratedMedia={sessionWriters.addGeneratedMedia}
-                    onUpdateMediaItem={(item) => setMediaItems((prev) => prev.map((entry) => entry.id === item.id ? { ...entry, ...item } : entry))}
-                    onAddMediaItems={addMediaItems}
-                    onAddClips={addTimelineClips}
-                    sequenceMarkers={sequenceMarkers}
-                    onSequenceMarkersChange={setSequenceMarkers}
+                    onImportFiles={handleAddMedia}
+                    onImportOtio={handleImportTimelineOtio}
+                    onOpenLibrary={() => setActiveWorkspace('ASSET_LIBRARY')}
+                    onOpenExport={() => setActiveWorkspace('EXPORT')}
                 />
             );
             case 'IMAGE_GEN': return (
@@ -8562,7 +6031,6 @@ function App() {
                 />
             );
             case 'VOICE': return <VoiceWorkspace references={references} setReferences={setReferences} storyBible={storyBible} setStoryBible={setStoryBible} mediaItems={mediaItems} />;
-            case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'REVIEW': return (
                 <ReviewWorkspace
                     reviewData={reviewData}
@@ -8593,7 +6061,7 @@ function App() {
                 />
             );
             case 'LOCAL_AI': return <LocalAiWorkspace />;
-            case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} projectPath={projectPath} hasSavedMix={Boolean(mcpExtras.soundMix)} sequenceMarkers={sequenceMarkers} />;
+            case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} markers={sequenceMarkers} projectPath={projectPath} projectName={projectName || storyBible.title || null} hasSavedMix={Boolean(mcpExtras.soundMix)} />;
             default: return renderProjectHub();
         }
     };
@@ -8823,7 +6291,7 @@ function App() {
             Current Playhead: ${playheadPosition.toFixed(2)}s.
             Selected Clip ID: ${selectedClipId || 'None'}.
             Tracks: ${timelineTracks.map(t => t.type).join(', ')}.
-            Available actions: Split clips, toggle playback, delete clips, zoom effects, mute music, auto-mix audio.
+            Available actions: Split clips, toggle playback, delete clips, mute music.
                     Listen to the user's voice command and execute the tool.`}
                 />
             )}
@@ -8951,16 +6419,6 @@ function App() {
                     activeRole={activeRole}
                 />
             )}
-            <OptionsModal
-                isOpen={!!modalConfig}
-                config={modalConfig}
-                onClose={() => setModalConfig(null)}
-                onSubmit={async (values, pricing) => {
-                    if (modalSubmitHandler) {
-                        await modalSubmitHandler(values, pricing);
-                    }
-                }}
-            />
             <DesignSystemSheet
                 isOpen={showDesignSystem}
                 onClose={() => setShowDesignSystem(false)}

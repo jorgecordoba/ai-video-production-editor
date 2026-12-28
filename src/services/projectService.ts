@@ -1002,6 +1002,13 @@ export const forgetOutsideFiles = () => {
 };
 
 /** Windows folders ignore letter case: one registry per folder however it was typed (review 6, L4). */
+/** Where the last save of a project put what an address shows (a blob: of an import, a link of a provider), or null. */
+export const savedFileUrl = (folderPath: string, url: string): string | null => {
+  const folder = resolveProjectFolderPath(folderPath);
+  const path = savedTakeFiles.get(takeRegistryKey(folder))?.get(url);
+  return path ? toFileUrl(folder, path) : null;
+};
+
 const takeRegistryKey = (folder: string) => (/^[A-Za-z]:|^[\\/]{2}[^\\/]/.test(folder) ? folder.replace(/\\/g, '/').toLowerCase() : folder);
 
 const isOnline = () => (typeof navigator === 'undefined' || typeof navigator.onLine !== 'boolean' ? true : navigator.onLine);

@@ -1,65 +1,51 @@
 /**
- * MCP tools: sequence markers, timeline editing (ripple delete, lift,
- * extract, edit points), program In/Out, playback resolution, J/K/L shuttle,
- * track heights / zoom, editor workspaces and the Import/Edit/Export mode bar.
- *
- * Project data (clips, playhead, markers in `extras.markers`) goes through
- * `ctx`; UI-local editor state (In/Out, playback resolution, workspace,
- * shuttle, track heights, zoom) through live commands that EditWorkspace and
- * Timeline register while mounted.
+ * MCP tools: the timeline of the Edit page. Markers, playhead, and the same edits a person makes: add, move, trim, split,
+ * delete, enable, volume and tracks. Times are seconds of the timeline.
  */
+import { hasRemovedLook, hasRemovedRamp, isRemovedTitle, volumeOfTrack } from '../../playback/basicClip.ts';
 import {
-    addMarker,
-    nextMarker,
-    normalizeMarkers,
-    previousMarker,
-    removeMarker,
-    rippleMarkers,
-    updateMarker,
-    MARKER_COLORS,
-    type MarkerColorId,
-    type SequenceMarker,
-} from '../../workspaces/edit-pro/markers.ts';
-import { adjacentEditPoint, editPoints, extractRange, liftRange, rangeEditTracks, rippleDeleteClip } from '../../workspaces/edit-pro/editOps.ts';
-import { parseTimecodeInput } from '../../workspaces/edit-pro/timecodeInput.ts';
-import { clipIdsForEnableToggle, isClipEnabled, setClipsEnabled, toggleClipsEnabled } from '../../workspaces/edit-pro/clipEnable.ts';
-import { invokeLiveCommand } from '../liveCommands.ts';
-import { findClip, numArg, registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
-import type { Workspace } from '../../types.ts';
-import { removedEffectsOf } from '../../utils/removedEffects.ts';
+    addClip, canAddTrack, editPoints, itemsById, kindOfTrack, MOST_TRACKS, moveClip, removeClip, setClipVolume, splitClip, trackFor, trackLabel, trimClip,
+} from '../../utils/basicTimeline.ts';
+import {
+    addMarker, MARKER_COLORS, nextMarker, normalizeMarkers, previousMarker, removeMarker, updateMarker, type MarkerColorId, type SequenceMarker,
+} from '../../utils/markers.ts';
+import { parseTimecodeInput } from '../../utils/timecodeInput.ts';
+import { numArg, registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
+import type { TimelineClip, TimelineTrack } from '../../types.ts';
 
-export const TIMELINE_FPS = 24;
+const TIMELINE_FPS = 24;
 const COLOR_IDS = MARKER_COLORS.map((entry) => entry.id);
-
-/** Live command names (registered by EditWorkspace / Timeline). */
-export const EDIT_LIVE = {
-    state: 'edit.state',
-    inOut: 'edit.inOut.set',
-    resolution: 'edit.playbackResolution.set',
-    workspace: 'edit.workspace.set',
-    shuttle: 'edit.shuttle',
-    linked: 'edit.linkedSelection.set',
-    sourceEdit: 'edit.source.edit',
-    zoom: 'timeline.view.zoom',
-    trackHeight: 'timeline.view.trackHeight',
-} as const;
 
 const markersOf = (ctx: StudioToolContext): SequenceMarker[] => normalizeMarkers(ctx.getState().extras.markers);
 const saveMarkers = (ctx: StudioToolContext, markers: SequenceMarker[]) => ctx.actions.setExtra('markers', markers);
 const sequenceEnd = (ctx: StudioToolContext) => ctx.getState().timelineClips.reduce((max, clip) => Math.max(max, clip.end), 0);
+const LONGEST = 24 * 3600;
+const inDay = (seconds: number) => {
+    if (!(seconds <= LONGEST)) throw new Error('Times go up to 24 hours.');
+    return Math.max(0, seconds);
+};
+/** The later clips make room for a new one: none may end after the limit. */
+const saveClips = (ctx: StudioToolContext, clips: TimelineClip[]) => {
+    const before = new Set(ctx.getState().timelineClips);
+    for (const clip of clips) if (!before.has(clip)) inDay(clip.end);
+    ctx.actions.setTimelineClips(clips);
+};
+/** A damaged project may hold a text where a number goes: agents do not read it. */
+const numberOr = <T,>(value: unknown, other: T) => (typeof value === 'number' && Number.isFinite(value) ? value : other);
+const makeId = () => `clip-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
 
 /** Seconds from a number, a plain number string ("16", "5.5" = seconds) or a timecode ("00:00:05:12", "+12" frames …). */
 const timeArg = (args: Record<string, unknown>, key: string, ctx: StudioToolContext, fallback?: number): number => {
     const value = args[key];
-    if (typeof value === 'number' && Number.isFinite(value)) return Math.max(0, value);
+    if (typeof value === 'number' && Number.isFinite(value)) return inDay(value);
     if (typeof value === 'string' && value.trim()) {
         // Agents send "16" or "5.5" meaning seconds. The timecode field would read bare digits as
         // typed frames ("16" = 16 frames, "5.5" = 5 s 5 frames), so plain numbers are seconds here.
         const plain = /^\s*(\d+(?:[.,]\d+)?)\s*$/.exec(value);
-        if (plain) return Math.max(0, Math.round(Number(plain[1].replace(',', '.')) * TIMELINE_FPS) / TIMELINE_FPS);
+        if (plain) return inDay(Math.round(Number(plain[1].replace(',', '.')) * TIMELINE_FPS) / TIMELINE_FPS);
         const parsed = parseTimecodeInput(value, TIMELINE_FPS, ctx.getState().playheadPosition);
         if (parsed === null) throw new Error(`Cannot read time "${value}" (use seconds or hh:mm:ss:ff).`);
-        return parsed;
+        return inDay(parsed);
     }
     if (fallback !== undefined) return fallback;
     throw new Error(`Parameter "${key}" is required (seconds or timecode).`);
@@ -71,50 +57,33 @@ const colorArg = (args: Record<string, unknown>): MarkerColorId | undefined => {
     return args.color as MarkerColorId;
 };
 
-const openEdit = (ctx: StudioToolContext) => ({ openWorkspace: () => ctx.actions.setActiveWorkspace('EDIT'), workspace: 'EDIT' as Workspace });
-
-/** Program In/Out: explicit args win, otherwise the marks set in the editor. */
-async function resolveRange(args: Record<string, unknown>, ctx: StudioToolContext): Promise<{ start: number; end: number }> {
-    let inPoint: number | null = args.in !== undefined ? timeArg(args, 'in', ctx) : null;
-    let outPoint: number | null = args.out !== undefined ? timeArg(args, 'out', ctx) : null;
-    if (inPoint === null && outPoint === null) {
-        const live = await invokeLiveCommand(EDIT_LIVE.state, {}, { ...openEdit(ctx), timeoutMs: 1500 }).catch(() => null) as { programIn?: number | null; programOut?: number | null } | null;
-        inPoint = live?.programIn ?? null;
-        outPoint = live?.programOut ?? null;
-    }
-    if (inPoint === null && outPoint === null) throw new Error('No range: pass in/out or set program In/Out first (timeline_set_in_out).');
-    const start = inPoint ?? 0;
-    const end = outPoint ?? sequenceEnd(ctx);
-    if (!(end > start)) throw new Error('Out must be after In.');
-    return { start, end };
-}
-
-const makeId = () => `clip-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
-
-async function rangeEdit(mode: 'lift' | 'extract', args: Record<string, unknown>, ctx: StudioToolContext) {
-    const { start, end } = await resolveRange(args, ctx);
+/** The track, if it can be changed. */
+const openTrack = (ctx: StudioToolContext, trackId: string): TimelineTrack => {
+    const { timelineTracks } = ctx.getState();
+    const track = timelineTracks.find((entry) => entry.id === trackId || trackLabel(timelineTracks, entry.id) === trackId.toUpperCase());
+    if (!track) throw new Error(`Track ${trackId} not found (see timeline_list_clips).`);
+    if (track.isLocked) throw new Error(`Track ${trackLabel(timelineTracks, track.id)} is locked.`);
+    return track;
+};
+/** The clip named, or the selected one, if its track can be changed. */
+const openClip = (ctx: StudioToolContext, clipId: unknown): TimelineClip => {
     const state = ctx.getState();
-    const trackIds = Array.isArray(args.trackIds) && args.trackIds.length > 0
-        ? (args.trackIds as unknown[]).filter((id): id is string => typeof id === 'string')
-        : rangeEditTracks(state.timelineTracks);
-    const op = mode === 'lift' ? liftRange : extractRange;
-    const result = op(state.timelineClips, trackIds, start, end, { makeId, minLength: 1 / TIMELINE_FPS });
-    if (result.changed) {
-        ctx.actions.setTimelineClips(result.clips);
-        if (mode === 'extract') saveMarkers(ctx, rippleMarkers(markersOf(ctx), start, end));
-        if (state.selectedClipId && result.removedIds.includes(state.selectedClipId)) ctx.actions.selectClip(null);
-        ctx.actions.setPlayhead(start);
-        await invokeLiveCommand(EDIT_LIVE.inOut, { in: null, out: null }, { timeoutMs: 300 }).catch(() => null);
-    }
-    return { changed: result.changed, in: start, out: end, trackIds, removedClipIds: result.removedIds, addedClipIds: result.addedIds, clipCount: result.clips.length };
-}
-
-const live = (name: string, args: Record<string, unknown>, ctx: StudioToolContext) =>
-    invokeLiveCommand(name, args, openEdit(ctx)).then((value) => (value && typeof value === 'object' ? value as Record<string, unknown> : { value }));
+    const id = typeof clipId === 'string' && clipId ? clipId : state.selectedClipId;
+    const clip = state.timelineClips.find((entry) => entry.id === id);
+    if (!clip) throw new Error(id ? `Clip ${id} not found (see timeline_list_clips).` : 'Pass clipId: no clip is selected.');
+    openTrack(ctx, clip.trackId);
+    return clip;
+};
+const placeOf = (clips: TimelineClip[], id: string) => {
+    const { trackId, start, end, sourceIn, sourceOut } = clips.find((clip) => clip.id === id)!;
+    return { clipId: id, trackId, start, end, sourceIn, sourceOut };
+};
+const CLIP_ID = { type: 'string', description: 'Default: the selected clip.' } as const;
+const TIME = { type: 'string', description: 'Seconds ("5.5") or timecode "00:00:05:12".' } as const;
 
 export const TIMELINE_TOOL_MODULE: StudioToolModule = {
     id: 'timeline',
-    label: 'Timeline & monitors (Edit)',
+    label: 'Timeline (Edit)',
     tools: [
         /* ── Markers ── */
         {
@@ -199,7 +168,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
         },
         {
             name: 'timeline_marker_goto',
-            description: 'Move the playhead to the next / previous marker (Shift+M / Cmd+Shift+M) or to a marker id.',
+            description: 'Move the playhead to the next / previous marker or to a marker id.',
             parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['next', 'previous'] }, markerId: { type: 'string' } } },
             handler: (args, ctx) => {
                 const markers = markersOf(ctx);
@@ -213,10 +182,10 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
             },
         },
 
-        /* ── Clips ── */
+        /* ── Reading and moving about ── */
         {
             name: 'timeline_list_clips',
-            description: 'List the tracks and the clips on the timeline (id, media name and type, track, start/end/duration in seconds, source in/out, speed, selected, enabled; removedEffects counts old GPU effects, which are kept in the project but no longer drawn). Disabled clips (enabled: false) stay on the timeline but are not played or exported. Optional trackId, or time (seconds) to list only the clips under that time. Use the ids with timeline_select_clip and other clip tools.',
+            description: 'List the tracks and the clips on the timeline (id, media name and type, track, start/end/duration in seconds, source in/out, speed, volume, selected, enabled). removedLook marks clips of older projects with effects, colour, text, keyframes or transitions: they stay in the project, but only the plain picture is shown and exported. Disabled clips (enabled: false) keep their place but are not played or exported. Optional: trackId, or a time in seconds to get only the clips under it.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -237,32 +206,32 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                         const media = mediaById.get(clip.mediaId);
                         return {
                             id: clip.id,
-                            name: clip.textConfig?.content ? `Text: ${clip.textConfig.content}` : media?.name ?? clip.mediaId,
-                            mediaType: clip.textConfig ? 'text' : media?.type ?? null,
+                            name: media?.name ?? clip.mediaId,
+                            mediaType: isRemovedTitle(clip, media) ? 'title' : media?.type ?? null,
                             trackId: clip.trackId,
-                            start: clip.start,
-                            end: clip.end,
-                            duration: clip.end - clip.start,
-                            sourceIn: clip.sourceIn ?? 0,
-                            sourceOut: clip.sourceOut ?? null,
-                            speed: clip.speed,
-                            ...(clip.speedRamp ? { speedRamp: clip.speedRamp } : {}),
+                            start: numberOr(clip.start, null),
+                            end: numberOr(clip.end, null),
+                            duration: numberOr(Number(clip.end) - Number(clip.start), null),
+                            sourceIn: numberOr(clip.sourceIn, 0),
+                            sourceOut: numberOr(clip.sourceOut, null),
+                            speed: numberOr(clip.speed, 1),
+                            volume: numberOr(clip.volume, 1),
                             selected: clip.id === state.selectedClipId,
-                            enabled: isClipEnabled(clip),
-                            ...(removedEffectsOf(clip) ? { removedEffects: removedEffectsOf(clip) } : {}),
+                            enabled: clip.disabled !== true,
+                            ...(hasRemovedLook(clip) || hasRemovedRamp(clip) ? { removedLook: true } : {}),
                         };
                     });
                 return {
                     playhead: state.playheadPosition,
                     selectedClipId: state.selectedClipId,
-                    tracks: state.timelineTracks.map((track) => ({ id: track.id, name: track.name, type: track.type, locked: track.isLocked, muted: track.isMuted })),
+                    tracks: state.timelineTracks.map((track) => ({ id: track.id, label: trackLabel(state.timelineTracks, track.id), type: track.type === 'audio' ? 'audio' : 'video', locked: Boolean(track.isLocked), muted: Boolean(track.isMuted), solo: track.isSolo === true, volume: volumeOfTrack(track) })),
                     clips,
                 };
             },
         },
         {
             name: 'timeline_select_clip',
-            description: 'Select a timeline clip (like clicking it): by clipId, or by time (seconds) for the topmost video clip under that time (optional trackId). Effect Controls then act on it. moveTo = "start" also moves the playhead to the clip start.',
+            description: 'Select a timeline clip (like clicking it): by clipId, or by time (seconds) for the topmost video clip under that time (optional trackId). moveTo = "start" also moves the playhead to the clip start.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -291,8 +260,6 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                 return { selectedClipId: clip.id, trackId: clip.trackId, start: clip.start, end: clip.end };
             },
         },
-
-        /* ── Playhead / edit points ── */
         {
             name: 'timeline_set_playhead',
             description: 'Set the playhead: seconds (16 or "16", "2.5"), timecode "00:00:05:12", relative "+12" / "-12" frames or "-1:00", or "2.5s".',
@@ -310,157 +277,145 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
             handler: (args, ctx) => {
                 const state = ctx.getState();
                 const ids = Array.isArray(args.trackIds) ? (args.trackIds as unknown[]).filter((id): id is string => typeof id === 'string') : undefined;
-                const target = adjacentEditPoint(editPoints(state.timelineClips, ids), state.playheadPosition, args.direction === 'previous' ? -1 : 1);
-                if (target === null) return { moved: false, playhead: state.playheadPosition };
+                const cuts = editPoints(ids?.length ? state.timelineClips.filter((clip) => ids.includes(clip.trackId)) : state.timelineClips);
+                const target = args.direction === 'previous' ? cuts.filter((cut) => cut < state.playheadPosition - 0.001).at(-1) : cuts.find((cut) => cut > state.playheadPosition + 0.001);
+                if (target === undefined) return { moved: false, playhead: state.playheadPosition };
                 ctx.actions.setPlayhead(target);
                 return { moved: true, playhead: target };
             },
         },
 
-        /* ── Editing ── */
+        /* ── Edits ── */
         {
-            name: 'timeline_ripple_delete',
-            description: 'Delete a clip and close the gap on its track (Shift+Delete). Selected clip if clipId is omitted.',
-            writes: true,
-            parameters: { type: 'object', properties: { clipId: { type: 'string' } } },
-            handler: (args, ctx) => {
-                const clip = findClip(ctx, args.clipId);
-                const track = ctx.getState().timelineTracks.find((entry) => entry.id === clip.trackId);
-                if (track?.isLocked) throw new Error(`Track ${track.name || track.id} is locked.`);
-                ctx.actions.setTimelineClips(rippleDeleteClip(ctx.getState().timelineClips, clip.id));
-                if (ctx.getState().selectedClipId === clip.id) ctx.actions.selectClip(null);
-                return { removed: clip.id, closedGap: clip.end - clip.start };
-            },
-        },
-        {
-            name: 'timeline_clip_enable',
-            description: 'Enable or disable timeline clips (DaVinci Resolve "D"). A disabled clip keeps its place but is not played, rendered or exported (audio is silent), so the track below shows through. clipIds (or clipId; default: the selected clip). enabled true / false, or omit to toggle like D (any enabled → all disabled, else all enabled). includeLinked also switches the linked video/audio partner of the same media. Undoable.',
+            name: 'timeline_add_clip',
+            description: 'Add a media item of the project to the timeline (ids: media_list_project). start defaults to the end of its track; clips that are in the way move on. sourceIn / sourceOut choose a part of the file.',
             writes: true,
             parameters: {
                 type: 'object',
                 properties: {
-                    clipIds: { type: 'array', items: { type: 'string' } },
-                    clipId: { type: 'string' },
-                    enabled: { type: 'boolean', description: 'true = enable, false = disable, omitted = toggle.' },
-                    includeLinked: { type: 'boolean', description: 'Also the linked partner clips (same media, same in/out on another track).' },
+                    mediaId: { type: 'string' }, trackId: { type: 'string', description: 'Track id or label (V1, A2). Default: the first open track of its kind.' },
+                    start: TIME, sourceIn: { type: 'number', minimum: 0 }, sourceOut: { type: 'number', minimum: 0 },
                 },
+                required: ['mediaId'],
             },
             handler: (args, ctx) => {
-                const state = ctx.getState();
-                const requested = Array.isArray(args.clipIds)
-                    ? (args.clipIds as unknown[]).filter((id): id is string => typeof id === 'string' && id.length > 0)
-                    : [];
-                if (requested.length === 0) requested.push(findClip(ctx, args.clipId).id);
-                const missing = requested.filter((id) => !state.timelineClips.some((clip) => clip.id === id));
-                if (missing.length > 0) throw new Error(`Clip ${missing.join(', ')} not found (see timeline_list_clips).`);
-                const ids = clipIdsForEnableToggle(state.timelineClips, requested, args.includeLinked === true);
-                let next = state.timelineClips;
-                let enabled: boolean;
-                if (typeof args.enabled === 'boolean') {
-                    enabled = args.enabled;
-                    next = setClipsEnabled(state.timelineClips, ids, enabled);
-                } else {
-                    ({ clips: next, enabled } = toggleClipsEnabled(state.timelineClips, ids));
+                const { mediaItems, timelineTracks, timelineClips } = ctx.getState();
+                const mediaId = str(args, 'mediaId');
+                const item = mediaItems.find((entry) => entry.id === mediaId);
+                if (!item) throw new Error(`No project media with id "${mediaId}".`);
+                const kind = kindOfTrack(item);
+                const track = typeof args.trackId === 'string' && args.trackId ? openTrack(ctx, args.trackId) : trackFor(timelineTracks, kind);
+                if (!track) throw new Error(`There is no unlocked ${kind} track.`);
+                if (track.type !== kind) throw new Error(`"${item.name}" goes on ${kind === 'audio' ? 'an audio' : 'a video'} track.`);
+                const id = makeId();
+                const clips = addClip(timelineClips, item, track.id, id, {
+                    start: args.start !== undefined ? timeArg(args, 'start', ctx) : undefined,
+                    sourceIn: args.sourceIn !== undefined ? inDay(numArg(args, 'sourceIn')) : undefined,
+                    sourceOut: args.sourceOut !== undefined ? inDay(numArg(args, 'sourceOut')) : undefined,
+                });
+                saveClips(ctx, clips);
+                return placeOf(clips, id);
+            },
+        },
+        {
+            name: 'timeline_move_clip',
+            description: 'Move a clip to another time and, optionally, another track of its kind. Clips that are in the way move on.',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, start: TIME, trackId: { type: 'string' } }, required: ['start'] },
+            handler: (args, ctx) => {
+                const clip = openClip(ctx, args.clipId);
+                const { timelineTracks, timelineClips } = ctx.getState();
+                const track = typeof args.trackId === 'string' && args.trackId ? openTrack(ctx, args.trackId) : timelineTracks.find((entry) => entry.id === clip.trackId)!;
+                if (track.type !== timelineTracks.find((entry) => entry.id === clip.trackId)?.type) throw new Error('A clip only moves to a track of the same kind.');
+                const clips = moveClip(timelineClips, clip.id, timeArg(args, 'start', ctx), track.id);
+                saveClips(ctx, clips);
+                return placeOf(clips, clip.id);
+            },
+        },
+        {
+            name: 'timeline_trim_clip',
+            description: 'Move the start (in) or the end (out) of a clip to a time of the timeline, as far as its file and its neighbour allow. Returns where it ended up.',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, edge: { type: 'string', enum: ['start', 'end'] }, time: TIME }, required: ['edge', 'time'] },
+            handler: (args, ctx) => {
+                const clip = openClip(ctx, args.clipId);
+                if (args.edge !== 'start' && args.edge !== 'end') throw new Error('edge must be start or end.');
+                const { timelineClips, mediaItems } = ctx.getState();
+                const clips = trimClip(timelineClips, clip.id, args.edge, timeArg(args, 'time', ctx), itemsById(mediaItems));
+                saveClips(ctx, clips);
+                return placeOf(clips, clip.id);
+            },
+        },
+        {
+            name: 'timeline_split_clip',
+            description: 'Cut a clip in two at a time (default: the playhead).',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, time: TIME } },
+            handler: (args, ctx) => {
+                const clip = openClip(ctx, args.clipId);
+                const { timelineClips, mediaItems, playheadPosition } = ctx.getState();
+                const id = makeId();
+                const clips = splitClip(timelineClips, clip.id, timeArg(args, 'time', ctx, playheadPosition), id, itemsById(mediaItems));
+                if (!clips) throw new Error('That time is not inside the clip.');
+                saveClips(ctx, clips);
+                return { first: placeOf(clips, clip.id), second: placeOf(clips, id) };
+            },
+        },
+        {
+            name: 'timeline_delete_clip',
+            description: 'Remove a clip from the timeline (its media stays in the project). closeGap: what comes after it on its track takes its place.',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, closeGap: { type: 'boolean' } } },
+            handler: (args, ctx) => {
+                const clip = openClip(ctx, args.clipId);
+                saveClips(ctx, removeClip(ctx.getState().timelineClips, clip.id, args.closeGap === true));
+                if (ctx.getState().selectedClipId === clip.id) ctx.actions.selectClip(null);
+                return { removed: clip.id, closedGap: args.closeGap === true ? clip.end - clip.start : 0 };
+            },
+        },
+        {
+            name: 'timeline_clip_enable',
+            description: 'Enable or disable a clip. A disabled clip keeps its place but is not played or exported, so the track below shows through. Omit enabled to toggle.',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, enabled: { type: 'boolean' } } },
+            handler: (args, ctx) => {
+                const clip = openClip(ctx, args.clipId);
+                const enabled = typeof args.enabled === 'boolean' ? args.enabled : clip.disabled === true;
+                ctx.actions.updateClip({ ...clip, disabled: enabled ? undefined : true });
+                return { clipId: clip.id, enabled };
+            },
+        },
+        {
+            name: 'timeline_set_volume',
+            description: 'Set how loud a clip or a whole track is, from 0 (silent) to 1 (as recorded). A clip is heard at its volume times that of its track.',
+            writes: true,
+            parameters: { type: 'object', properties: { clipId: CLIP_ID, trackId: { type: 'string', description: 'Track id or label: sets the track instead of a clip.' }, volume: { type: 'number', minimum: 0, maximum: 1 } }, required: ['volume'] },
+            handler: (args, ctx) => {
+                const volume = numArg(args, 'volume');
+                if (volume < 0 || volume > 1) throw new Error('volume goes from 0 to 1.');
+                if (typeof args.trackId === 'string' && args.trackId) {
+                    const track = openTrack(ctx, args.trackId);
+                    ctx.actions.setTimelineTracks(ctx.getState().timelineTracks.map((entry) => (entry.id === track.id ? { ...entry, volume } : entry)));
+                    return { trackId: track.id, volume };
                 }
-                const changed = next !== state.timelineClips;
-                if (changed) ctx.actions.setTimelineClips(next);
-                return { clipIds: ids, enabled, changed };
+                const clip = openClip(ctx, args.clipId);
+                ctx.actions.updateClip(setClipVolume(clip, volume));
+                return { clipId: clip.id, volume };
             },
         },
         {
-            name: 'timeline_lift',
-            description: 'Lift (;): remove the In/Out range from the targeted tracks (or trackIds), leaving a gap. Uses in/out args or the program In/Out.',
+            name: 'timeline_add_track',
+            description: `Add a video or audio track, up to ${MOST_TRACKS} of each kind.`,
             writes: true,
-            parameters: { type: 'object', properties: { in: { type: 'string', description: 'Seconds or timecode.' }, out: { type: 'string' }, trackIds: { type: 'array', items: { type: 'string' } } } },
-            handler: (args, ctx) => rangeEdit('lift', args, ctx),
-        },
-        {
-            name: 'timeline_extract',
-            description: "Extract ('): remove the In/Out range and close the gap (later clips and markers move left).",
-            writes: true,
-            parameters: { type: 'object', properties: { in: { type: 'string' }, out: { type: 'string' }, trackIds: { type: 'array', items: { type: 'string' } } } },
-            handler: (args, ctx) => rangeEdit('extract', args, ctx),
-        },
-        {
-            name: 'timeline_source_edit',
-            description: 'Insert (,) or overwrite (.) the source monitor range at the playhead / program In (pro editor).',
-            writes: true,
-            parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['insert', 'overwrite'] }, mediaId: { type: 'string', description: 'Optional: load this project media into the source monitor first.' } }, required: ['mode'] },
-            handler: (args, ctx) => live(EDIT_LIVE.sourceEdit, { mode: args.mode === 'overwrite' ? 'overwrite' : 'insert', mediaId: args.mediaId }, ctx),
-        },
-
-        /* ── Editor state (UI-local, live commands) ── */
-        {
-            name: 'timeline_editor_state',
-            description: 'Read the editor UI state: pro workspace, tool, program/source In/Out, playback resolution, linked selection, shuttle rate.',
-            parameters: { type: 'object', properties: {} },
-            handler: (_args, ctx) => live(EDIT_LIVE.state, {}, ctx),
-        },
-        {
-            name: 'timeline_set_in_out',
-            description: 'Set or clear the program In/Out marks (I / O). Pass null-like "" to clear one side; clear=true clears both.',
-            parameters: { type: 'object', properties: { in: { type: 'string' }, out: { type: 'string' }, clear: { type: 'boolean' } } },
-            handler: async (args, ctx) => {
-                if (args.clear === true) return live(EDIT_LIVE.inOut, { in: null, out: null }, ctx);
-                const payload: Record<string, unknown> = {};
-                if (args.in !== undefined) payload.in = args.in === '' ? null : timeArg(args, 'in', ctx);
-                if (args.out !== undefined) payload.out = args.out === '' ? null : timeArg(args, 'out', ctx);
-                return live(EDIT_LIVE.inOut, payload, ctx);
-            },
-        },
-        {
-            name: 'timeline_set_playback_resolution',
-            description: 'Playback resolution of the program / source monitor: full, half, quarter, eighth. While playing, the program monitor draws at this fraction of the sequence size (unless High Quality Playback is on, see playback_settings_set); export stays full.',
-            parameters: { type: 'object', properties: { program: { type: 'string', enum: ['full', 'half', 'quarter', 'eighth'] }, source: { type: 'string', enum: ['full', 'half', 'quarter', 'eighth'] } } },
-            handler: (args, ctx) => live(EDIT_LIVE.resolution, { program: args.program, source: args.source }, ctx),
-        },
-        {
-            name: 'timeline_shuttle',
-            description: 'J/K/L shuttle: rate -4, -2, -1, 0, 1, 2, 4 (0 stops), or key "j" | "k" | "l" to step like the keyboard.',
-            parameters: { type: 'object', properties: { rate: { type: 'number', minimum: -4, maximum: 4 }, key: { type: 'string', enum: ['j', 'k', 'l'] } } },
-            handler: (args, ctx) => live(EDIT_LIVE.shuttle, { rate: args.rate, key: args.key }, ctx),
-        },
-        {
-            name: 'timeline_linked_selection',
-            description: 'Turn linked selection (move video and audio of the same media together) on or off.',
-            parameters: { type: 'object', properties: { enabled: { type: 'boolean' } }, required: ['enabled'] },
-            handler: (args, ctx) => live(EDIT_LIVE.linked, { enabled: args.enabled === true }, ctx),
-        },
-        {
-            name: 'timeline_track_height',
-            description: 'Track heights in px (28–220): set height for trackId (or all tracks), or step=1 / -1 for all (Shift+= / Shift+-), reset=true for defaults.',
-            parameters: { type: 'object', properties: { trackId: { type: 'string' }, height: { type: 'number', minimum: 28, maximum: 220 }, step: { type: 'integer', enum: [-1, 1] }, reset: { type: 'boolean' } } },
-            handler: (args, ctx) => live(EDIT_LIVE.trackHeight, { trackId: args.trackId, height: args.height, step: args.step, reset: args.reset }, ctx),
-        },
-        {
-            name: 'timeline_zoom',
-            description: 'Timeline zoom: direction in / out / fit (= / - / \\) or pixelsPerSecond (3–400).',
-            parameters: { type: 'object', properties: { direction: { type: 'string', enum: ['in', 'out', 'fit'] }, pixelsPerSecond: { type: 'number', minimum: 3, maximum: 400 } } },
-            handler: (args, ctx) => live(EDIT_LIVE.zoom, { direction: args.direction, pixelsPerSecond: args.pixelsPerSecond }, ctx),
-        },
-        {
-            name: 'timeline_layout_set',
-            description: 'Switch the editor layout (Edit page workspaces): editing, color, effects, audio, classic (the German names schnitt, farbe, effekte and klassisch are still accepted). reset=true restores the default panel arrangement.',
-            parameters: { type: 'object', properties: { layout: { type: 'string', enum: ['editing', 'color', 'effects', 'audio', 'classic', 'schnitt', 'farbe', 'effekte', 'klassisch'] }, reset: { type: 'boolean' } }, required: ['layout'] },
+            parameters: { type: 'object', properties: { type: { type: 'string', enum: ['video', 'audio'] } }, required: ['type'] },
             handler: (args, ctx) => {
-                const map: Record<string, string> = { schnitt: 'editing', farbe: 'color', effekte: 'effects', audio: 'audio', klassisch: 'classic', editing: 'editing', color: 'color', effects: 'effects', classic: 'classic' };
-                const key = str(args, 'layout').toLowerCase();
-                const workspace = Object.hasOwn(map, key) ? map[key] : undefined;
-                if (!workspace) throw new Error('layout must be editing, color, effects, audio or classic.');
-                return live(EDIT_LIVE.workspace, { workspace, reset: args.reset === true }, ctx).then((result) => ({ ...result, layout: str(args, 'layout').toLowerCase() }));
-            },
-        },
-        {
-            name: 'timeline_mode_switch',
-            description: 'Header mode bar: import (IMPORT page), edit (EDIT), export (EXPORT). The German values importieren, bearbeiten and exportieren are still accepted.',
-            parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['import', 'edit', 'export', 'importieren', 'bearbeiten', 'exportieren'] } }, required: ['mode'] },
-            handler: (args, ctx) => {
-                const map: Record<string, Workspace> = { importieren: 'IMPORT', bearbeiten: 'EDIT', exportieren: 'EXPORT', import: 'IMPORT', edit: 'EDIT', export: 'EXPORT' };
-                const key = str(args, 'mode').toLowerCase();
-                const workspace = Object.hasOwn(map, key) ? map[key] : undefined;
-                if (!workspace) throw new Error('mode must be import, edit or export.');
-                ctx.actions.setActiveWorkspace(workspace);
-                return { activeWorkspace: workspace };
+                if (args.type !== 'video' && args.type !== 'audio') throw new Error('type must be video or audio.');
+                const { timelineTracks } = ctx.getState();
+                if (!canAddTrack(timelineTracks, args.type)) throw new Error(`There are already ${MOST_TRACKS} ${args.type} tracks.`);
+                const track: TimelineTrack = { id: makeId().replace('clip', args.type), type: args.type, isLocked: false, isMuted: false };
+                const tracks = [...timelineTracks, track];
+                ctx.actions.setTimelineTracks(tracks);
+                return { trackId: track.id, label: trackLabel(tracks, track.id) };
             },
         },
     ],

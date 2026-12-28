@@ -43,15 +43,15 @@ first, then come back here when you want code pointers.
 
 | Workspace | Purpose |
 | --- | --- |
-| Import | Bring source media and documents into the project. |
+| Library | Import, find and reuse media of this project and others. |
 | Script | Draft, inspect, and prepare story material. |
 | Project Hub | Run the main production pipeline from story to rendered shots. |
 | Moodboard, Outfit | Build visual references and production looks. |
 | Image Generation, Video Generation | Generate stills and video clips with provider adapters. |
 | Scene Wall | Plan scenes and reels. |
-| Edit, Trim | Assemble and polish the production. |
+| Edit | Cut the film on three video and three audio tracks. |
 | Review, Requests | Run QA, collect feedback, and track director requests. |
-| Export | Package timelines, handoff manifests, and final outputs. |
+| Export | One MP4 of the timeline, or its files for DaVinci Resolve. |
 
 ## Export and Handoff
 
@@ -59,9 +59,7 @@ first, then come back here when you want code pointers.
 | --- | --- | --- |
 | OpenTimelineIO-style export/import | Timeline interchange helpers. | `src/utils/openTimelineIOExport.ts`, `src/utils/openTimelineIOImport.ts` |
 | FCPXML export | Export helper for Final Cut Pro-style workflows. | `src/utils/fcpxmlExport.ts` |
-| VFX handoff manifest | Structured manifest for shot handoff, warnings, and downstream comp. | `src/utils/vfxHandoffManifest.ts` |
-| Nuke/Natron script export | Generates application scripts from VFX handoff data. | `src/utils/vfxScriptExport.ts` |
-| OCIO/color utilities | Clip looks and handoff support for export. | `src/utils/openColorIO.ts`, `src/utils/colorGrading.ts`, `src/utils/lut.ts` |
+| MP4 export | The whole timeline in one file, by whole frames. | `electron/film-export.js`, `src/playback/basicClip.ts` |
 
 ## Contributor Entry Points
 
@@ -70,8 +68,7 @@ first, then come back here when you want code pointers.
 | A provider/model adapter | `src/services`, then open or create a `provider-api` issue. |
 | The script-to-filming flow | `src/workspaces/ProjectHubWorkspace.tsx` and `src/services/studioAgentTaskService.ts`. |
 | Continuity and review | `src/services/geminiEmbeddingService.ts`, `src/workspaces/ReviewWorkspace.tsx`. |
-| Node workflows | `src/workspaces/NodeWorkspace.tsx`. |
-| Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `src/utils/vfx*`. |
+| Export and post-production | `src/workspaces/ExportWorkspace.tsx`, `src/utils/*Export.ts`, `electron/film-export.js`. |
 | Docs and onboarding | `README.md`, `docs/ui-production-workflow-guide.md`, `examples/demo-project`. |
 
 ## How to Verify Locally

@@ -63,19 +63,29 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Burst Frame: Analyse **$** / Übernehmen | ✗ | ✅ | `video_gen_burst_analyze`, `video_gen_burst_apply` (Prompt ohne Seite: `burst_frame_build_prompt`) |
 | Readiness-Checkliste, Kosten-Schätzung | ✗ | ✅ | in `video_gen_get_state` |
 
-### Weitere Create-Seiten (andere Sessions)
+## Library (ASSET_LIBRARY): `media_`
 
-| Seite | Modul / Präfix | Session | Stand |
-|---|---|---|---|
-| Import (IMPORT) | `media_` (12 Tools) | Editor, Paket M | ✅ Modul vorhanden |
+| Funktion | Tool |
+|---|---|
+| Medien des Projekts auflisten | `media_list_project` |
+| Dateien und Adressen importieren | `media_import` |
+| Einzelbild eines Videos speichern | `media_save_frame` |
 
-## Edit (andere Sessions)
+## Edit
 
-| Seite | Modul / Präfix | Session | Stand |
-|---|---|---|---|
-| Timeline (EDIT) | `timeline_` (20), `effect_controls_`/`keyframe_` (8) | Editor, Pakete E1/E2 | ✅ für Timeline, Effekteinstellungen. ✗ für alte App-Panels, siehe Lückenliste A |
-| Upscale (UPSCALE) | `upscale_` (10) | Editor, Paket U | ◐ siehe D |
-| Trim (TRIM) | `cut_` (13) | Editor, Paket T | ✅ Modul vorhanden |
+### Timeline (EDIT): `timeline_`
+
+| Funktion | Tool |
+|---|---|
+| Spuren und Clips lesen, Clip auswählen | `timeline_list_clips`, `timeline_select_clip` |
+| Abspielposition, nächster / voriger Schnitt | `timeline_set_playhead`, `timeline_goto_edit_point` |
+| Clip hinzufügen, verschieben, trimmen, teilen, löschen (auch mit Lücke schließen) | `timeline_add_clip`, `_move_clip`, `_trim_clip`, `_split_clip`, `_delete_clip` |
+| Clip ein- / ausschalten, Lautstärke von Clip oder Spur, Spur hinzufügen (höchstens 3 + 3) | `timeline_clip_enable`, `timeline_set_volume`, `timeline_add_track` |
+| Marker | `timeline_marker_list/_add/_update/_remove/_goto` |
+
+### Upscale (UPSCALE): `upscale_`, `upscale_ai_`
+
+Siehe D unten.
 
 ## Review
 
@@ -99,40 +109,27 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 | Task-Status | ✗ | ✅ | `requests_set_task_status` |
 | Export JSON / PDF (druckbares HTML) | ✗ | ✅ | `requests_export` (gibt den Inhalt zurück, kein Download) |
 
-## Deliver (andere Session)
+## Deliver (EXPORT): `export_`
 
-| Seite | Modul / Präfix | Session | Stand |
-|---|---|---|---|
-| Export (EXPORT) | `export_` (10) | Editor, Paket X | ◐ siehe F |
+| Funktion | Tool |
+|---|---|
+| Einstellungen und Stand des Exports lesen, Einstellungen ändern | `export_get`, `export_settings_set` |
+| Ganze Timeline als eine MP4, abbrechen | `export_film`, `export_cancel` |
+| Datei für DaVinci Resolve (`.fcpxml`, `.otio`) in `exports/` | `export_resolve_file` |
 
-## Restlücken A–F: geschlossen (27.10., Branch `feat/mcp-coverage-ai`, Basis Editor-HEAD `8463055`)
+Den Projektordner auf dem anderen Rechner trägt nur der Mensch ein.
 
-Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands liegen in eigenen Hook-Dateien, in der Seite steht nur ein Hook-Aufruf. Kostenpflichtige Tools tragen `cost: 'paid'` und verlangen den Parameter `confirm: true`.
+## Upscale: Ergänzungen (D)
 
 | Bereich | Funktion | Vorher | Nachher | Tool(s) |
 |---|---|---|---|---|
-| A Edit | CSS-Effekte, Effekt-Stacks, Native Effekte (Volltonfarbe, Text-Overlay, Chroma Key) | ✗ | ✅ | `edit_apply_css_effect`, `edit_apply_effect_stack`, `edit_apply_native_effect` |
-| A Edit | Übergänge (alle 10) | ◐ (`cut_transition_add`: nur Blende) | ✅ | `edit_apply_transition` |
-| A Edit | Titel: hinzufügen, Preset, Treatment, Motion, Auto-Kontrast | ◐ (`addTextOverlayToClip`) | ✅ | `edit_title_add/_apply_preset/_treatment/_motion/_auto_contrast` |
-| A Edit | Untertitel: generieren **$**, Text, Teilen, Zusammenführen ⌫ | ✗ | ✅ | `edit_subtitles_generate`, `edit_subtitle_set_text/_split/_merge` |
-| A Edit | Gespeicherte Panel-Layouts | ✗ | ✅ | `edit_layout_apply/_save/_delete` ⌫ |
-| A Edit | Lücke füllen („Match gap“), Lückenliste | ✗ | ✅ | `edit_gap_match`, Lücken in `edit_get_state` |
-| A Edit | Editor-Agent: Plan **$**, Vorschau, Anwenden, Undo, Review **$** | ✗ | ✅ | `edit_agent_plan/_preview/_apply/_undo/_review` |
-| A Edit | KI-Effekte (17 Panel-Einträge) | ✗ | ✅ | Bild-Edit am Clip, Clarity und TTS über `edit_ai_edit_clip_image`, `edit_ai_upscale_clip_image`, `edit_ai_tts` **$**. Die übrigen Modelle laufen über `image_gen_`/`video_gen_`/`avatar_` mit identischen Services; die Zuordnung liefert `edit_ai_effects`. Drei Einträge (Nano Banana 2 gen/edit, Video aus Bild) haben in der App keine Funktion |
-| A Edit | Music Assistant: Brief, Musik, Stimme **$** | ✗ | ✅ | `edit_music_brief/_generate/_voice` |
-| A Edit | AutoCut: Analyse **$**, lokale Erkennung, Auswahl, Anwenden | ✗ | ✅ | `edit_autocut_*` (8), Panel öffnen mit `edit_open_panel` (nur Pro-Layouts) |
-| A Edit | Lookbook | ◐ | ◐ | nur lesend über `project_list_references`; die Panel-Aktionen sind in der App leer |
-| A Edit | Smart Fill (Veo) | – | – | in der Edit-Seite nicht erreichbar (Button wird nicht übergeben) |
 | D Upscale | Color Science (LTX ACES, Runway Ruby inkl. EXR/ProRes HDR) | ◐ (Engine ja, Format nein) | ✅ | `upscale_ai_set_color_science` (Lauf: `upscale_queue_add`) |
 | D Upscale | Ausgabeordner, Eingabe per URL/Pfad/Library, FPS | ✗ | ✅ | `upscale_ai_set_output_folder`, `_add_input_url`, `_add_library_asset`, `_set_input_fps` |
 | D Upscale | Eingabe/Job entfernen ⌫, Erledigte leeren ⌫, Job anzeigen, in den Bin, Ordner | ✗ | ✅ | `upscale_ai_remove_input`, `_job_remove`, `_clear_finished_jobs`, `_job_show`, `_job_add_to_bin`, `_job_open_folder` |
-| F Export | Gültige Werte (Stil-Transfer, OCIO, Farbprofil, GPU, Formate) | ✗ | ✅ | `export_ai_options` |
-| F Export | Austauschdateien als Text bzw. in `exports/` | ◐ (nur Browser-Download) | ✅ | `export_ai_interchange` |
-| F Export | Ordner öffnen, Job zurücksetzen, „Exportieren“, DaVinci-Ansicht, Preflight, Vorschau-Position | ✗ | ✅ | `export_ai_open_folder/_queue_retry/_export_now/_davinci_view/_preflight/_preview_seek` |
 
 ## Zählung
 
-Stand vor dem Ausbau der Seiten Design, Nodes, Avatar, Analysis, Photo und Sound (#107); die Zahlen unten zählen sie noch mit.
+Stand vor dem Ausbau der Seiten Design, Nodes, Avatar, Analysis, Photo und Sound (#107) und der Edit-Panels (#108); die Zahlen unten zählen sie noch mit.
 
 Gezählt sind die Zeilen der Tabellen oben (Navigation, Images, Video, Design, Nodes, Avatar, Analysis, Director, Requests). Eine Zeile fasst zusammengehörige Bedienelemente zusammen, zum Beispiel alle ComfyUI-Presets.
 

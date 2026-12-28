@@ -117,7 +117,7 @@ This project uses a standard **Electron + Vite + React** architecture:
 *   **Main Process (`electron/main.js`):** The entry point of the Electron app. It creates the browser window, handles system integration (like file system access via `ipcMain`), and manages the application lifecycle. In production, it loads the `index.html` from the `dist/` folder.
 *   **Renderer Process (React):** The UI of the application. Vite is used as the build tool to bundle the React code.
 *   **Preload Script (`electron/preload.js`):** Acts as a secure bridge between the Main and Renderer processes. It exposes a specific API (`window.electron`) to the React frontend using `contextBridge`, allowing the UI to trigger backend actions (like `selectFolder` or `saveProject`) via IPC channels.
-*   **Video Rendering (`electron/ffmpeg-handler.js`):** A dedicated module referenced in `main.js` that handles video rendering tasks using `fluent-ffmpeg`.
+*   **Video export (`electron/film-export.js`):** makes one MP4 of the timeline with the bundled FFmpeg. `electron/ffmpeg-handler.js` reads and converts single files.
 
 ---
 

@@ -92,7 +92,7 @@ const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: 'import',
     title: 'Import footage and audio',
     description: 'Bring assets into the project and keep them organized.',
-    action: { id: 'open-import', label: 'Open Import', tool: 'navigateWorkspace', args: { workspace: 'IMPORT' } },
+    action: { id: 'open-library', label: 'Open Library', tool: 'navigateWorkspace', args: { workspace: 'ASSET_LIBRARY' } },
   },
   {
     id: 'image-gen',

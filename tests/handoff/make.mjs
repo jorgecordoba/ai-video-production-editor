@@ -6,13 +6,12 @@ import { buildFcpxml } from '../../src/utils/fcpxmlExport.ts';
 import { buildOpenTimelineIO } from '../../src/utils/openTimelineIOExport.ts';
 import { sequenceFromShots, sequenceFromTimeline } from '../../src/utils/sequence.ts';
 import { clipFileUrl, desktopSequenceSources } from '../../src/utils/sequenceSources.ts';
-import { enabledClips } from '../../src/workspaces/edit-pro/clipEnable.ts';
 import { HEIGHT, WIDTH, expectedPictures, makeSameFilm } from '../fixtures/same-film.mjs';
 
 const require = createRequire(import.meta.url);
 const ffmpeg = require('ffmpeg-static');
 const { readMediaFacts } = require('../../electron/media-facts.js');
-const { renderTimeline } = require('../../electron/ffmpeg-handler.js');
+const { exportFilm } = require('../../electron/film-export.js');
 
 /** The same project folder as Resolve sees it: here, on Windows, on a network share and outside a container. */
 const HOSTS = { here: '', windows: 'D:\\Films\\Same Film ñ', share: '\\\\nas\\films\\Same Film', container: '/srv/films/Same Film' };
@@ -30,8 +29,7 @@ const sources = {
     return looked.get(path);
   },
 };
-const clips = enabledClips(project.timelineClips);
-const timeline = await sequenceFromTimeline({ projectName: 'Same <film> & "co"', fps: film.fps, width: WIDTH, height: HEIGHT, mediaItems: project.mediaItems, timelineClips: clips, timelineTracks: project.timelineTracks, markers: project.markers }, sources);
+const timeline = await sequenceFromTimeline({ projectName: 'Same <film> & "co"', fps: film.fps, width: WIDTH, height: HEIGHT, mediaItems: project.mediaItems, timelineClips: project.timelineClips, timelineTracks: project.timelineTracks, markers: project.markers }, sources);
 const shots = ['c', 'a', 'b'].map((id, index) => ({ shot: index + 1, sceneNumber: index < 2 ? 1 : 2, description: id, videoUrl: project.mediaItems.find((item) => item.id === id).url }));
 const rough = await sequenceFromShots({ projectName: 'Rough cut', shots }, sources);
 
@@ -47,8 +45,5 @@ for (const [cut, sequence] of Object.entries({ timeline, rough })) {
     }
   }
 }
-const mp4 = await renderTimeline(folder, { ...project, timelineClips: clips }, {
-  width: WIDTH, height: HEIGHT, fps: film.fps, bitrateKbps: 8000, gpuAcceleration: 'off', videoCodec: 'h264', container: 'mp4', bitDepth: 8, colorProfile: 'rec709', filename: 'film.mp4',
-  delivery: { outputKind: 'video', audio: { enabled: true, codec: 'aac', sampleRate: 48000, channels: 2, bitrateKbps: 320 } },
-}, () => {});
+const { outputPath: mp4 } = await exportFilm(folder, project, { width: WIDTH, height: HEIGHT, fps: film.fps, filename: 'film', quality: 'high' });
 writeFileSync(join(work, `film-${rate}.json`), JSON.stringify({ folder, rate: Number(rate), frames: film.frames, pictures: expectedPictures(film), files: film.files, hosts: HOSTS, sequences: { timeline, rough }, exports, mp4 }));

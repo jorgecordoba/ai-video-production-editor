@@ -80,7 +80,7 @@ const checks = {
       await openProject(second, folder);
       assert.equal(await second.page.getByTestId('provider-mode').count(), 0);
       await goToWorkspace(second.page, 'export');
-      await second.page.locator('[data-automation-id="export.preflight"]').getByText('1 file of this cut is mock media').first().waitFor();
+      await second.page.getByTestId('mock-notice').getByText('1 file of this cut is mock media').first().waitFor();
       await second.page.screenshot({ path: join(ROOT, 'test-results/mock-export.png') });
     } finally { await second.close(); }
   },

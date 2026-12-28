@@ -61,7 +61,7 @@ Use the rem-based scale tokens in `index.css` (`--fs-2xs` … `--fs-2xl`, ratio 
 
 - App Title: `--fs-2xl` / semibold / tight tracking
 - Section Title: `--fs-xl` / semibold
-- Card / panel title: `--fs-md` (0.9rem) / semibold — the browser panels (Effects, Transitions, Titles…) all use this one size
+- Card / panel title: `--fs-md` (0.9rem) / semibold
 - Body: `--fs-sm` / regular / line-height `--lh-body` (1.45)
 - Meta / helper copy: `--fs-xs` / medium
 - Micro labels: `--fs-2xs` (≈10.5px) / semibold / 0.08em tracking — **this is the floor; never go smaller**
@@ -114,36 +114,14 @@ Use the rem-based scale tokens in `index.css` (`--fs-2xs` … `--fs-2xl`, ratio 
 
 ### Page anatomy (post pages)
 
-Every post page (Media, Cut, Edit, Deliver) follows the same left-to-right reading order, so users only learn it once:
+Edit reads from left to right:
 
-1. **Browser / sources on the left** — what you can bring in (media, effects, tools, generators)
-2. **Viewer in the centre, top** — the one fixed point on the page; it always shows the shared program
-3. **Work area under the viewer** — the page's own surface (media pool, tool forms)
-4. **Inspector on the right** — properties of what is selected
-5. **Clip strip + shared timeline at the bottom** — the same timeline, playhead and selection on every page
+1. **Media on the left**: what you can bring in
+2. **Monitor in the centre**: the picture under the playhead
+3. **Selection on the right**: properties of the clip or marker that is selected
+4. **Tools and timeline below**, over the whole width
 
-Selection lives in exactly one place per page (the viewer / the timeline), and every panel reads from it. Never keep a second, private selection.
-
-### Browsers (Effects, Transitions, Titles…)
-
-### Panel kit (`pk-*` classes in `index.css`)
-
-Every browser panel is assembled from the same few parts, so new panels look finished on day one:
-
-- `fx-browser` shell: header (`fx-browser__title` + one `edit-seg`), `fx-search`, `fx-filters`, `fx-browser__scroll`, `fx-browser__footer` (or `--bar` when it carries the primary action)
-- `pk-steps` / `pk-step` for guided flows (Music: read → refine → generate)
-- `pk-card`, `pk-row`, `pk-list` for content; `pk-seg` for mutually exclusive choices; `pk-switch` for on/off
-- `pk-details` for progressive disclosure — expert settings live behind a summary that states the current value
-- `pk-chip`, `pk-score`, `pk-alert`, `pk-progress`, `pk-empty` for status. Empty states say what to do next, never just "nothing here"
-- Tiles: `fx-tile` (button) or `fx-tile fx-tile--div` when the tile carries its own `fx-tile__actions`
-
-
-- Header row: title on the left, one segmented control on the right
-- One rounded search field directly beneath
-- One row of pill filters; "All" groups results into sections with quiet uppercase headers
-- Content as a thumbnail grid (16:9 tiles, name below, tooltip carries the description). Show the effect *on the actual frame* rather than describing it in prose
-- Footer line with the single hint that matters right now (e.g. "Select a clip to apply effects")
-- Disabled state = dimmed, never hidden; the user should see what exists before they can use it
+Selection lives in exactly one place (the timeline), and every panel reads from it. Never keep a second, private selection.
 
 - Prioritize whitespace and grouping over dense panel stacking
 - Top-level screens should answer:

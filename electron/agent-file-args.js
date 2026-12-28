@@ -136,21 +136,9 @@ const filesNamedIn = async (args, guard, { pageFolder = path.join(__dirname, '..
   return [...files.values()];
 };
 
-/** The folder the page is about to list for an agent, taken like media-browse.js does. */
-const folderToList = async (folder, guard) => {
-  if (typeof folder !== 'string' || !folder) throw new Error('A folder path is required.');
-  const full = resolved(folder);
-  // Of a computer the user has not allowed, nothing is touched before they answer.
-  try { guard.assertKnownComputer(full); } catch { return { path: full, real: full, isFolder: true }; }
-  const real = await realPathOf(full).catch(() => full);
-  for (const name of [full, real]) guard.assertReadable(path.join(name, 'any.txt')); // a folder with keys is not even asked about
-  return { path: full, real, isFolder: true };
-};
-
 /** The argument with which a tool chooses where files are written. A new tool that writes where an agent says goes here (#81). */
 const OUTPUT_ARGS = {
   upscale_ai_set_output_folder: { key: 'path' },
-  export_settings_set: { key: 'outputDirectory' },
   // A project's folder counts as opened by the user from then on, so files are saved there too (#85).
   ...Object.fromEntries(['project_new', 'project_save', 'project_save_as', 'project_open'].map((tool) => [tool, { key: 'folderPath', isProject: true }])),
 };
@@ -199,4 +187,4 @@ const assertProjectFolder = (tool, folder) => {
   if (names.some((name) => !FOLDER_NOTES.has(name))) throw new Error(`${folder} is not empty. Pick a new folder.`);
 };
 
-module.exports = { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertProjectFolder };
+module.exports = { resolveFileArgs, filesNamedIn, outputOf, assertProjectFolder };

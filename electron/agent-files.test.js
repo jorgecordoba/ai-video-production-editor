@@ -5,7 +5,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { pathToFileURL } = require('url');
-const { filesNamedIn, folderToList, outputOf, resolveFileArgs, assertProjectFolder } = require('./agent-file-args');
+const { filesNamedIn, outputOf, resolveFileArgs, assertProjectFolder } = require('./agent-file-args');
 const { createFileConsent } = require('./consent');
 const { createFileAccess } = require('./file-access');
 
@@ -63,17 +63,13 @@ test('a file is found however an agent writes it', async (t) => {
   assert.deepEqual((await filesNamedIn({ path: `${parent}/link/../up.png` }, access)).map((entry) => entry.real), [path.join(dir, 'other/deep/up.png')]);
   const itself = { path: target }; itself.again = itself;
   assert.deepEqual(await found(itself), [target]);
-  fs.symlinkSync(path.join(dir, 'home/.ssh'), path.join(dir, 'home/notes'));
-  for (const name of ['home/.ssh', 'home/notes']) await assert.rejects(folderToList(path.join(dir, name), access), /keys/);
-  // The folder a page lists, also a relative one.
-  assert.deepEqual(await folderToList('electron', access), { path: path.resolve('electron'), real: fs.realpathSync('electron'), isFolder: true });
 });
 
 test('long texts do not hold the app', async (t) => {
   const { access } = setup(t);
   const startedAt = performance.now();
   await filesNamedIn({ prompt: `a${' '.repeat(1_000_000)}b`, script: `// ${'word '.repeat(300_000)}`, first: `first ${'. '.repeat(500_000)}`, many: Array.from({ length: 20_000 }, (_, i) => `Shot ${i}`), dots: `/${'../a/'.repeat(120_000)}`, inside: `/${'b/../'.repeat(60_000)}home/x.png` }, access);
-  for (const call of [() => folderToList(`/${'b/../'.repeat(60_000)}`, access), async () => resolveFileArgs({ folderPath: `/${'b/../'.repeat(60_000)}` }, access), () => filesNamedIn({ many: Array.from({ length: 300_000 }, (_, i) => `/a/${i}`) }, access)]) await assert.rejects(call(), /too (long|many)/);
+  for (const call of [async () => resolveFileArgs({ folderPath: `/${'b/../'.repeat(60_000)}` }, access), () => filesNamedIn({ many: Array.from({ length: 300_000 }, (_, i) => `/a/${i}`) }, access)]) await assert.rejects(call(), /too (long|many)/);
   const allow = createFileConsent({ isOpened: () => true, ask: () => assert.fail('asked') });
   await allow(Array.from({ length: 20_000 }, (_, i) => at(`/clips/${i}.png`)));
   assert.ok(performance.now() - startedAt < 3000);
@@ -172,24 +168,24 @@ test('a folder an agent chooses to write in is found, with its full path, for ev
   const home = path.join(dir, 'home');
   const folderOf = async (tool, args) => (await outputOf(tool, args, access)).folder?.path ?? null;
   assert.equal(await folderOf('upscale_ai_set_output_folder', { path: ` ${home}/x/.. ` }), home);
-  assert.equal(await folderOf('export_settings_set', { outputDirectory: home }), home);
-  assert.deepEqual((await outputOf('export_settings_set', { outputDirectory: `${home}/x/..`, filename: 'a' }, access)).args, { outputDirectory: home, filename: 'a' }, 'the page gets the path that was asked about');
-  for (const args of [{}, { outputDirectory: '' }, { outputDirectory: null }]) assert.equal(await folderOf('export_settings_set', args), null, 'back to the project');
+  assert.equal(await folderOf('upscale_ai_set_output_folder', { path: home }), home);
+  assert.deepEqual((await outputOf('upscale_ai_set_output_folder', { path: `${home}/x/..`, filename: 'a' }, access)).args, { path: home, filename: 'a' }, 'the page gets the path that was asked about');
+  for (const args of [{}, { path: '' }, { path: null }]) assert.equal(await folderOf('upscale_ai_set_output_folder', args), null, 'back to the project');
   assert.equal(await folderOf('export_queue_list', { path: home }), null);
-  for (const name of ['exports', '../x', './x']) await assert.rejects(outputOf('export_settings_set', { outputDirectory: name }, access), /full path/);
-  await assert.rejects(outputOf('export_settings_set', { outputDirectory: `${home} /` }, access), /space/);
-  await assert.rejects(outputOf('export_settings_set', { outputDirectory: path.join(home, '.ssh') }, access), /private/);
+  for (const name of ['exports', '../x', './x']) await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: name }, access), /full path/);
+  await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: `${home} /` }, access), /space/);
+  await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: path.join(home, '.ssh') }, access), /private/);
   // An argument of a tool does not turn the question off.
-  for (const [tool, key] of [['export_settings_set', 'outputDirectory'], ['upscale_ai_set_output_folder', 'path']]) assert.equal(await folderOf(tool, { [key]: home, inspectOnly: true }), home);
-  if (path.sep === '/') for (const name of ['..\\c.mp4', 'a\\..\\../c.mp4']) await assert.rejects(outputOf('export_settings_set', { outputDirectory: `${home}/${name}` }, access), /cannot have/);
-  await assert.rejects(outputOf('export_settings_set', { outputDirectory: home + '/a'.repeat(3000) }, access), /too long/);
+  assert.equal(await folderOf('upscale_ai_set_output_folder', { path: home, inspectOnly: true }), home);
+  if (path.sep === '/') for (const name of ['..\\c.mp4', 'a\\..\\../c.mp4']) await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: `${home}/${name}` }, access), /cannot have/);
+  await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: home + '/a'.repeat(3000) }, access), /too long/);
   // A new folder below a link is where the link leads.
   file('project/project.json'); access.allowFolder(path.join(dir, 'project'));
   fs.symlinkSync(home, path.join(dir, 'project/out'));
-  const { folder } = await outputOf('export_settings_set', { outputDirectory: path.join(dir, 'project/out/new') }, access);
+  const { folder } = await outputOf('upscale_ai_set_output_folder', { path: path.join(dir, 'project/out/new') }, access);
   assert.equal(folder.real, path.join(home, 'new'));
   fs.symlinkSync(path.join(dir, 'gone'), path.join(dir, 'project/lost'));
-  await assert.rejects(outputOf('export_settings_set', { outputDirectory: path.join(dir, 'project/lost') }, access), /cannot be found/);
+  await assert.rejects(outputOf('upscale_ai_set_output_folder', { path: path.join(dir, 'project/lost') }, access), /cannot be found/);
   assert.equal(access.isOpened(folder.real, { isFolder: true }), false);
 });
 

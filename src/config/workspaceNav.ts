@@ -6,7 +6,6 @@ import {
   BoxIcon,
   UploadIcon,
   EditIcon,
-  TrimIcon,
   ExportIcon,
   VideoIcon,
   SparklesIcon,
@@ -40,11 +39,11 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
   {
     id: 'PROJECTS',
     name: 'Project',
-    description: 'Brief, assets, research',
+    description: 'Story, media, references',
     icon: ScriptIcon,
     items: [
       { id: 'PROJECT', name: 'Project', description: 'Story, shots, production plan', icon: ClapperboardIcon },
-      { id: 'ASSET_LIBRARY', name: 'Library', description: 'Reusable media and packs', icon: BoxIcon },
+      { id: 'ASSET_LIBRARY', name: 'Library', description: 'Import, find and reuse media', icon: BoxIcon },
       { id: 'MOODBOARD', name: 'Moodboard', description: 'Visual direction and references', icon: PaletteIcon },
       { id: 'CLOUD_SYNC', name: 'Cloud Sync', description: 'A copy of the project in Dropbox or Google Drive', icon: UploadIcon },
       { id: 'LOCAL_AI', name: 'Local AI', description: 'Run open-weights models and LLMs on your computer', icon: BrainCircuitIcon },
@@ -53,10 +52,9 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
   {
     id: 'CREATE',
     name: 'Create',
-    description: 'Generate and import media',
+    description: 'Generate images, video and voices',
     icon: SparklesIcon,
     items: [
-      { id: 'IMPORT', name: 'Import', description: 'Bring footage and audio in', icon: UploadIcon },
       { id: 'IMAGE_GEN', name: 'Images', description: 'Create stills and references', icon: WandSparklesIcon },
       { id: 'VIDEO_GEN', name: 'Video', description: 'Generate motion clips', icon: VideoIcon },
       { id: 'VOICE', name: 'Voices', description: 'Design and clone voices for characters', icon: AudioIcon },
@@ -65,12 +63,11 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
   {
     id: 'EDITING',
     name: 'Edit',
-    description: 'Cut, enhance, finish',
+    description: 'Cut and enhance',
     icon: EditIcon,
     items: [
       { id: 'EDIT', name: 'Timeline', description: 'Assemble the main timeline', icon: EditIcon },
       { id: 'UPSCALE', name: 'Upscale', description: 'Improve resolution and detail', icon: SparklesIcon },
-      { id: 'TRIM', name: 'Trim', description: 'Tighten selected clips', icon: TrimIcon },
     ],
   },
   {
@@ -86,9 +83,9 @@ export const WORKSPACE_NAV_GROUPS: WorkspaceNavGroup[] = [
   {
     id: 'DELIVERY',
     name: 'Deliver',
-    description: 'Render and deliver',
+    description: 'The finished film',
     icon: ExportIcon,
-    items: [{ id: 'EXPORT', name: 'Export', description: 'Choose format and render', icon: ExportIcon }],
+    items: [{ id: 'EXPORT', name: 'Export', description: 'One MP4, or files for DaVinci Resolve', icon: ExportIcon }],
   },
 ];
 

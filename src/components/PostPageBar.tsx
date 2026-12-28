@@ -1,18 +1,17 @@
 import React from 'react';
 import type { Workspace } from '../types';
-import { UploadIcon, TrimIcon, EditIcon, ExportIcon } from './icons';
+import { UploadIcon, EditIcon, ExportIcon } from './icons';
 
 /**
- * DaVinci-style page bar: the post pages share one project, one timeline and
+ * Page bar: the post pages share one project, one timeline and
  * one selection, so switching between them is a single click at the bottom of
  * the window rather than a trip through the sidebar.
  */
 
 export const POST_PAGES: Array<{ id: Workspace; label: string; hint: string; icon: React.FC<{ className?: string }> }> = [
-  { id: 'IMPORT', label: 'Media', hint: 'Import and organise footage', icon: UploadIcon },
-  { id: 'TRIM', label: 'Cut', hint: 'Fast trims and rough assembly', icon: TrimIcon },
-  { id: 'EDIT', label: 'Edit', hint: 'Timeline, effects, titles, agent', icon: EditIcon },
-  { id: 'EXPORT', label: 'Deliver', hint: 'Render and hand off', icon: ExportIcon },
+  { id: 'ASSET_LIBRARY', label: 'Media', hint: 'Import and organise footage', icon: UploadIcon },
+  { id: 'EDIT', label: 'Edit', hint: 'Cut the film on the timeline', icon: EditIcon },
+  { id: 'EXPORT', label: 'Deliver', hint: 'One MP4, or files for DaVinci Resolve', icon: ExportIcon },
 ];
 
 /** The page of a number key: 1 is the first of the bar. `code` is the same on every keyboard, with Shift too. */

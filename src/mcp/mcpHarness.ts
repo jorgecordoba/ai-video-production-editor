@@ -28,6 +28,7 @@ export function createTestContext(partial: Partial<StudioState> = {}) {
     updateClip: (clip) => { state.timelineClips = state.timelineClips.map((entry) => (entry.id === clip.id ? clip : entry)); },
     setTimelineClips: (clips) => { state.timelineClips = clips; },
     setTimelineTracks: (tracks) => { state.timelineTracks = tracks; },
+    importMedia: async () => { throw new Error('This test has no files.'); },
     addMediaItem: (item) => { state.mediaItems = [...state.mediaItems, item]; },
     setPlayhead: (seconds) => { state.playheadPosition = seconds; },
     selectClip: (clipId) => { state.selectedClipId = clipId; },

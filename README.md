@@ -33,8 +33,8 @@
 
 Most AI video tools are a prompt box behind a paywall. This is a **production
 workstation**: a macOS-style desktop app (Electron + React) where the script,
-the director treatment, the storyboard, the generated shots, the timeline, the
-grade and the export live in one project folder you own. Bring your own keys
+the director treatment, the storyboard, the generated shots, the timeline and
+the export live in one project folder you own. Bring your own keys
 for fal.ai, Replicate, Gemini, xAI, ElevenLabs and Runway; route every shot to
 the model that is actually best for it; keep everything local.
 
@@ -47,9 +47,9 @@ filmmakers and developers find it.
 | --- | --- |
 | **One production loop** | Script → Director pass → Concept & casting → Storyboard → Filming → Review → Edit → Deliver, with a Studio Agent that can run phases for you. |
 | **Best model per shot** | Pick a model, or choose **Auto** and let the studio route people to Nano Banana / GPT Image 2, creatures to Krea 2, environments to Seedream 5 Pro, typography to Ideogram, dialogue to Veo 3.1, performance to Kling v3, action and long takes to Seedance 2.5. |
-| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Deliver), speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
+| **A cut, then Resolve** | A basic timeline of three video and three audio tracks: cut, trim, volume, save a frame. It goes out as one MP4, or as FCPXML / OpenTimelineIO to finish colour, titles and effects in DaVinci Resolve. |
 | **Boards and research** | PureRef/Miro-style infinite moodboard with sticky notes and connectors, an Apple Photos-style library across projects. |
-| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects and export, with screenshots of any page so the agent can check its own work. |
+| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline and export, with screenshots of any page so the agent can check its own work. |
 | **Local and open** | GPL-3.0 core, projects are plain folders, keys stay on your machine. |
 
 ## Tour
@@ -94,13 +94,13 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 
 ## What is new (November – December 2026)
 
-**Edit, effects and export**
-- Speed ramps (time remapping) on timeline clips; enable / disable clips with
-  `D` like in Resolve.
-- Render cache, proxy toggle (path-imported ProRes keeps its alpha), playback
-  resolution, a dropped-frame meter, song waveforms, 2.39:1 and `P` for
-  fullscreen.
-- Export keeps overlay alpha.
+**Edit and export**
+- A basic timeline (three video and three audio tracks) in place of the old Edit, Trim and Import
+  pages: cuts, trims, clip and track volume, markers, save frame, enable / disable clips with `D`.
+  Effects, titles, transitions, keyframes and speed ramps left the app; projects that have them open
+  and keep them in their file.
+- One export: the whole timeline as one MP4, frame by frame the same as the preview, or as FCPXML /
+  OpenTimelineIO for DaVinci Resolve.
 
 **Generation**
 - Images page as a single-screen flow (model → prompt → references → format →
@@ -117,7 +117,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
   pages, single UI elements or regions, and list UI elements.
 - Tool calls and screenshots go to the window that registered the tools, not
   whichever window is in front.
-- New tool areas include playback, timeline clip listing and selection.
+- The timeline tools cut, trim, move and mix like a person does.
 
 ## Earlier (October 2026)
 
@@ -163,7 +163,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 | Video | Seedance 2.5 / 2.0, Veo 3.1, Kling v3 Pro / O3 / 2.6, MiniMax H3 / H3 Turbo, FLUX.3 Video, Vidu Q3 Turbo, WAN 2.7 / 2.2, LTX 2.3, PixVerse C1, Happy Horse, Creatify Aurora, Grok Imagine |
 | Local (your GPU) | FLUX.3 Klein, Qwen Image 2.1 / Turbo, Z-Image Turbo, FLUX.2 Klein 4B, Wan 2.2 5B, LTX-2.3, LTX-2.5 via ComfyUI; any model in Draw Things; LLMs via Ollama / LM Studio |
 | Audio | ElevenLabs (v4), Gemini TTS, Lyria music |
-| Post | Runway Ruby (SDR→HDR), LTX ACES HDR upscale, Auto Cut |
+| Post | Runway Ruby (SDR→HDR), LTX ACES HDR upscale |
 | Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, Brave Search, Unsplash; local: ComfyUI, Draw Things, Ollama, LM Studio |
 
 Bring your own keys; the app stores them locally. Model APIs move quickly, so
@@ -237,7 +237,7 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 | `src/workspaces` | Studio workspaces (Project hub, Moodboard, Edit, Library, …) |
 | `src/components` | Shared UI: shell, sidebar, toolbar, activity center |
 | `src/services` | Provider adapters (fal, Replicate, Gemini, Runway, LTX, …), project storage, task center |
-| `src/utils` | Model auto-selection, prompt guides per model, offline auto-cut |
+| `src/utils` | Model auto-selection, prompt guides per model, timeline edits, FCPXML / OTIO |
 | `src/data` | Production formats, moodboard categories, camera/lens/style presets, asset packs |
 | `src/mcp` | MCP tool modules, one per area ([README](src/mcp/README.md)) |
 | `electron` | Desktop shell, preload bridge, local runtime handlers |

@@ -119,7 +119,7 @@ capabilities to code areas, including:
 - `src/services/studioAgentTaskService.ts`
 - `src/services/studioAutomationService.ts`
 - `src/services/geminiEmbeddingService.ts`
-- `src/utils/vfxHandoffManifest.ts`
+- `src/utils/sequence.ts`
 
 This is the fastest way to see that the app is a production system, not only a
 single prompt form.

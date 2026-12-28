@@ -11,7 +11,7 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
 const { pathToFileURL } = require('url');
 const { spawn } = require('child_process');
 const { readMediaFacts } = require('./media-facts');
-const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
+const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { createProviderMode } = require('./mock/mock-gate');
 const { isMockFile } = require('./mock/mock-media');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
@@ -23,10 +23,8 @@ const { findLinks, computersOf, holdsProject, someLeaves } = require('./project-
 const { createRedirectGuard } = require('./redirect-guard');
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
-const { registerMediaBrowseIpc } = require('./media-browse');
-const { registerPlaybackCacheIpc } = require('./playback-cache');
+const { registerFilmExportIpc } = require('./film-export');
 const { registerPricePagesIpc } = require('./price-pages');
-const fontList = require('font-list');
 const localAgents = require('./local-agents');
 const { untilRendererResets } = require('./renderer-lifecycle');
 const studioMcp = require('./studio-mcp-server');
@@ -700,39 +698,8 @@ ipcMain.handle('project:openFolder', async (_event, { folderPath }) => {
   return openFolder(folderPath);
 });
 
-ipcMain.handle('project:listSystemFonts', async () => {
-  try {
-    const fonts = await fontList.getFonts({ disableQuoting: true });
-    return { fonts: Array.isArray(fonts) ? fonts : [] };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return { fonts: [], error: reason };
-  }
-});
-
-// Read-only folder browsing for the Media (import) page.
-registerMediaBrowseIpc(ipcMain, { getPath: (name) => app.getPath(name), beforeList: (event, dir) => allowComputers(event, fileAccess.unknownComputerOf(dir), { ask: true, what: 'folder' }) });
-// Playback performance: render cache files and Optimized Media (src/playback/).
-registerPlaybackCacheIpc(ipcMain, {
-  getFfmpegPath: () => ffmpegBinaryPath,
-  getCacheRoot: () => path.join(app.getPath('userData'), 'media-cache'),
-  prepareVideoProxy,
-  assertReadable: fileAccess.assertReadable,
-});
+const filmExports = registerFilmExportIpc(ipcMain);
 registerPricePagesIpc(ipcMain);
-
-ipcMain.handle('project:exportVideo', async (event, { folderPath, project, settings }) => {
-  try {
-    const outputPath = await renderTimeline(folderPath, project, settings, (progress) => {
-      const percent = typeof progress?.percent === 'number' ? progress.percent : 0;
-      event.sender.send('export:progress', { ...progress, percent });
-    });
-    return { ok: true, outputPath };
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    return { ok: false, error: reason };
-  }
-});
 
 ipcMain.handle('project:exportStoryboardPdf', async (_event, { folderPath, defaultFileName, html }) => {
   let tempFolder = null;
@@ -963,6 +930,7 @@ app.on('window-all-closed', () => {
 
 app.on('before-quit', () => {
   app.isQuittingForReal = true;
+  filmExports.stopAll();
   localAgents.dispose();
   localAi.dispose();
 });

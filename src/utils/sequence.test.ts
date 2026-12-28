@@ -163,7 +163,7 @@ test('ten shots of 5 s last 50 s at 29.97, and no clip asks for a frame its file
 test('a speed ramp is exported at its average speed', async () => {
   const { sources } = disk({ 'media/a.mp4': 3 });
   const ramp = { points: [{ source: 0, speed: 0.5 }, { source: 2, speed: 0.5 }], ease: 'linear', audio: 'mute' };
-  const { video: [{ clips: [made] }], notes } = await sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 4, { sourceIn: 0, sourceOut: 2, speedRamp: ramp })]), sources);
+  const { video: [{ clips: [made] }], notes } = await sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 4, { sourceIn: 0, sourceOut: 2, speed: 0.5, speedRamp: ramp })]), sources);
   assert.ok(Math.abs(made.speed - 0.5) < 0.01, String(made.speed));
   assert.equal(made.sourceDuration, 48);
   assert.deepEqual(notes, ['1 clip with a speed ramp: exported at its average speed.']);
@@ -207,7 +207,7 @@ test('numbers and texts of a hostile project cannot break an export', async () =
   const picture = (start: number, end: number, more = {}) => only([clip('c', 'v1', 'i', start, end, more)], { mediaItems: [item('i', 'image', 'media/i.png')] });
   for (const [start, end] of [[0, 1e308], [0, Infinity], [NaN, 2], [-1e308, 2]]) assert.match((await problemsOf(sequenceFromTimeline(picture(start, end), sources)))[0], /makes no sense/);
   const made = await sequenceFromTimeline({ ...picture(0, 2, { volume: 1e308, speed: Infinity }), width: Infinity, height: 1e300, projectName: 'a\u0000b\u202e\ud800c', markers: [{ time: 1e308 }] }, sources);
-  assert.deepEqual([made.width, made.height, made.name, made.markers, made.video[0].clips[0].volume, made.video[0].clips[0].speed], [1920, 1080, 'abc', [], 10, 1]);
+  assert.deepEqual([made.width, made.height, made.name, made.markers, made.video[0].clips[0].volume, made.video[0].clips[0].speed], [1920, 1080, 'abc', [], 1, 1]);
   assert.match((await problemsOf(sequenceFromTimeline(only([clip('c', 'v1', 'a', 0, 1e4, { speed: 1e-300 })]), sources)))[0], /more than its file has/);
   // The same track many times, and names that are not text.
   looked.length = 0;

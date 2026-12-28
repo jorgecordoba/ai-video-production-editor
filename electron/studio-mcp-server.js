@@ -15,7 +15,7 @@ const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { app, ipcMain, BrowserWindow } = require('electron');
-const { resolveFileArgs, filesNamedIn, folderToList, outputOf, assertProjectFolder } = require('./agent-file-args');
+const { resolveFileArgs, filesNamedIn, outputOf, assertProjectFolder } = require('./agent-file-args');
 
 const DEFAULT_PORT = 47820;
 const CALL_TIMEOUT_MS = 15 * 60 * 1000;
@@ -121,11 +121,6 @@ ipcMain.handle('studioTools:allowFiles', async (event, args) => {
   return missing;
 });
 
-/** Before the Media page lists a folder for an agent: the page knows which one it is when none is named. */
-ipcMain.handle('studioTools:allowFolder', async (event, folder) => {
-  await allowFiles([await folderToList(folder, fileGuard)], { sender: event.sender, by: 'an agent (media_browse_list)' });
-});
-
 const sendCall = (target, name, resolvedArgs, source, client) => new Promise((resolve, reject) => {
   const callId = `call-${++callSeq}`;
   const clientLabel = source === 'api' ? 'Script' : labelForClient(client);
@@ -170,7 +165,7 @@ const INSTRUCTIONS = [
 /** Tools the main process answers itself (they need Electron APIs the renderer lacks). */
 const SCREENSHOT_PROPS = {
   maxWidth: { type: 'integer', minimum: 200, maximum: 4096, description: 'Largest image width in px (default 1600; element/region shots default to their own size up to 1600).' },
-  workspace: { type: 'string', description: 'Open this page first (id from workspace_list, e.g. EDIT, TRIM, EXPORT, IMPORT, PROJECT).' },
+  workspace: { type: 'string', description: 'Open this page first (id from workspace_list, e.g. EDIT, EXPORT, ASSET_LIBRARY, PROJECT).' },
   workspaces: { type: 'array', items: { type: 'string' }, description: 'Capture several pages in one call (one image each). The page that was open before is restored afterwards.' },
   target: { type: 'string', description: 'Only this UI element: a data-automation-id (e.g. "pp.program.canvas", "cut-viewer-source") or a CSS selector. studio_ui_elements lists the ids that are on screen.' },
   text: { type: 'string', description: 'Only the smallest visible element whose text contains this (case-insensitive), e.g. a panel title or button label.' },

@@ -33,8 +33,8 @@ The switcher is split into workflow groups and workspace tabs.
 | Group | Primary purpose | Typical workspaces |
 | --- | --- | --- |
 | Project | Planning, story, source context, references | Project, Library, Moodboard |
-| Create | Import and generate media | Import, Image Gen, Video Gen |
-| Edit | Assemble and improve shots | Edit, Upscale, Trim, Post |
+| Create | Generate media | Images, Video, Voices |
+| Edit | Assemble and improve shots | Timeline, Upscale |
 | Review | Quality control and change requests | Director Review, Requests |
 | Export | Delivery setup and render | Export |
 
@@ -150,38 +150,31 @@ Avoid: [continuity breaks, extra limbs, text, logo changes, wrong wardrobe].
 
 ### Edit Workspace
 
-![Editing Workspace](assets/ui-guide/05-editing-workspace.png)
-
-Edit is the assembly surface. It combines media browser, preview/program monitor, assistant panel, effects, trim tools, and the timeline.
+Edit is the assembly surface: the media of the project on the left, the monitor in the middle, what is selected on the right and the timeline below.
 
 | Component | Purpose |
 | --- | --- |
-| Browser panel | Switches between lookbook, media, effects, titles, transitions, music, and auto-cut tools. |
-| Program monitor | Displays the active timeline frame and lets you judge composition before export. |
-| Post-flow buttons | Keep a familiar editing mental model: Media, Trim, Edit, Deliver. |
-| Trim mode row | Switches between normal, ripple, roll, slip, and slide trim behaviors. |
-| Timeline | The source of truth for final ordering, audio/video layers, and clip timing. |
-| AI Assistant | Good for "what next?" and guided edit operations, but verify the timeline visually. |
+| Media | The files of the project. Drag one to a track, or double-click it to add it at the end. |
+| Monitor | Shows the frame under the playhead. **Save frame** (`F`) keeps it as an image of the project. |
+| Selection | In and out points and volume of the clip, or the name of the marker. |
+| Timeline | Up to three video and three audio tracks. Drag a clip to move it, or its edges to trim it. |
+| Page bar | Media (the Library), Edit, Deliver. |
 
 Start rough, then refine:
 
-1. Add generated clips or imported footage to the media bin.
+1. Send takes from Filming, or import footage in the Library.
 2. Place the best shots in order on the timeline.
-3. Trim pauses and overlaps.
-4. Add titles, transitions, music, and sound effects.
+3. Cut with `C`; `Shift`+`Del` removes a piece and closes its gap.
+4. Set the volume of clips and tracks.
+
+Colour, titles, transitions and effects are made in DaVinci Resolve. A project of an older version that has them keeps them in its file, and Edit says how many clips they were on.
 
 ### Export Workspace
 
-![Export Workspace](assets/ui-guide/06-export-workspace.png)
+Export has two ways out, with the same name, size and frames per second:
 
-Export turns the timeline into a deliverable file. Choose the target platform first, then adjust technical settings.
-
-| Preset | Best for |
-| --- | --- |
-| YouTube | Standard 16:9 delivery and longer uploads. |
-| TikTok | Vertical 9:16 delivery. |
-| Instagram | Reels-style vertical delivery. |
-| Custom | Client specs, tests, or unusual aspect ratios. |
+- **One video:** the whole timeline in one MP4, in the `exports` folder of the project.
+- **DaVinci Resolve:** an `.fcpxml` or `.otio` file that opens there with each clip, cut, volume and marker. If Resolve runs on another computer, type where it has the project folder.
 
 Before rendering, check:
 
@@ -274,8 +267,7 @@ In Edit:
 1. Add approved clips to the timeline in story order.
 2. Trim for pacing.
 3. Add voice, music, and sound effects.
-4. Use transitions only where they support the cut.
-5. Run review/analysis after a complete rough cut exists.
+4. Run review/analysis after a complete rough cut exists.
 
 ### 7. Review And Fix
 
@@ -291,11 +283,9 @@ In Review and Requests:
 
 In Export:
 
-1. Choose the platform preset.
-2. Confirm resolution, fps, codec, bitrate, and filename.
-3. Render a short test if the project is long.
-4. Render the final file.
-5. Create marketing derivatives only after the final look is approved.
+1. Choose the size, the frames per second and the name.
+2. Export the MP4, or save the file for DaVinci Resolve.
+3. Create marketing derivatives only after the final look is approved.
 
 ## Contributor Notes For Future Docs Screenshots
 

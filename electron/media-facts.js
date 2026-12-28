@@ -10,6 +10,8 @@ const TIMEOUT_MS = 20_000;
 /** Formats of one file. A playlist or a list of files could lead to any file or computer. */
 const FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts,mpeg,mpegvideo,m4v,h264,hevc,mxf,flv,asf,ogg,wav,w64,aiff,caf,mp3,aac,flac,ac3,eac3,'
   + 'png_pipe,jpeg_pipe,webp_pipe,bmp_pipe,tiff_pipe,exr_pipe,dpx_pipe,gif,apng,image2,svg_pipe,jpegxl_pipe';
+/** Before `-i` and the file: only that file is read, and only when it is one of those formats. */
+const onlyFile = (file) => ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-i', `file:${file}`];
 /** Longer files are not read whole to find where their picture ends. */
 const MOST_COUNTED_S = 600;
 
@@ -82,7 +84,7 @@ const pictureLength = (listed, fps) => {
 
 /** Reads a file, and only that file. */
 const readMediaFacts = async (ffmpegPath, file) => {
-  const input = ['-protocol_whitelist', 'file', '-format_whitelist', FORMATS, '-i', `file:${file}`];
+  const input = onlyFile(file);
   const facts = parseMediaFacts((await run(ffmpegPath, input)).text);
   // The length is that of the longest stream. A sound that outlasts the picture would end a shot in black.
   if (facts.hasAudio && facts.fps && facts.duration <= MOST_COUNTED_S) {
@@ -94,4 +96,4 @@ const readMediaFacts = async (ffmpegPath, file) => {
   return facts;
 };
 
-module.exports = { parseMediaFacts, pictureLength, readMediaFacts };
+module.exports = { onlyFile, parseMediaFacts, pictureLength, readMediaFacts };

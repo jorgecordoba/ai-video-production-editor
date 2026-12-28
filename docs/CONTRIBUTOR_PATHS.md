@@ -118,8 +118,8 @@ Start here:
 - `src/utils/openTimelineIOExport.ts`
 - `src/utils/openTimelineIOImport.ts`
 - `src/utils/fcpxmlExport.ts`
-- `src/utils/vfxHandoffManifest.ts`
-- `src/utils/vfxScriptExport.ts`
+- `src/utils/basicTimeline.ts`
+- `electron/film-export.js`
 
 Useful contributions:
 

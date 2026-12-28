@@ -7,7 +7,8 @@ const path = require('path');
 const { createFileAccess } = require('./file-access');
 const { createOutputFolders, assertSameFolder, realFolderOf } = require('./output-folders');
 const { holdsProject, findLinks, computersOf, someLeaves } = require('./project-links');
-const { setFileGuard, renderTimeline } = require('./ffmpeg-handler');
+const { setFileGuard } = require('./ffmpeg-handler');
+const { exportFilm } = require('./film-export');
 
 const setup = (t, answer = () => true) => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'avs-output-')));
@@ -59,13 +60,13 @@ test('a linked folder of the project is asked about, with the place it leads to'
   assert.equal(asked.length, 1);
 });
 
-test('an export asks about the folder kept in its settings, and about links below it', async (t) => {
-  const { folder, project } = setup(t);
+test('an export asks about links on the way to its folder', async (t) => {
+  const { project } = setup(t);
   const calls = [];
   const stop = (name) => async (...args) => { calls.push([name, ...args]); if (name === 'inside') throw new Error('stop'); };
   const allowAll = { assertReadable: () => undefined, assertKnownComputer: () => undefined, assertWritable: () => undefined };
   t.after(() => setFileGuard(allowAll));
-  setFileGuard({ ...allowAll, allowOutput: stop('output'), allowInside: stop('inside') });
+  setFileGuard({ ...allowAll, allowInside: stop('inside') });
   const png = path.join(project, 'media/a.png');
   fs.writeFileSync(png, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
   const timeline = {
@@ -74,10 +75,8 @@ test('an export asks about the folder kept in its settings, and about links belo
     timelineClips: [{ id: 'c', mediaId: 'm', trackId: 'v1', start: 0, end: 1, duration: 1, speed: 1 }],
   };
   const settings = { width: 320, height: 180, fps: 24, filename: 'a' };
-  const out = folder('out');
-  await assert.rejects(renderTimeline(project, timeline, { ...settings, delivery: { outputDirectory: out, outputKind: 'sequence' } }), /stop/);
-  await assert.rejects(renderTimeline(project, timeline, settings), /stop/);
-  assert.deepEqual(calls, [['output', out], ['inside', out, path.join(out, 'a')], ['inside', project, path.join(project, 'exports')]]);
+  await assert.rejects(exportFilm(project, timeline, settings), /stop/);
+  assert.deepEqual(calls, [['inside', project, path.join(project, 'exports'), undefined]]);
 });
 
 test('the links of a project are found without following them', async (t) => {

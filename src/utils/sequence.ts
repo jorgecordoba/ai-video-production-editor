@@ -4,8 +4,7 @@
  */
 import { mockNotes } from './mockNotes.ts';
 import type { MediaItem, ShotPrompt, TimelineClip, TimelineTrack } from '../types';
-import { removedEffectsOf } from './removedEffects.ts';
-import { clipSourceTimeAt, hasSpeedRamp } from '../playback/speedRamp.ts';
+import { hasPlainFraming, hasRemovedLook, hasRemovedRamp, isRemovedTitle, volumeOfTrack } from '../playback/basicClip.ts';
 import { asFileUrl } from './fileUrl.ts';
 
 /** Frames per second as a fraction: 24000/1001 is 23.976. */
@@ -242,14 +241,6 @@ const finish = (frame: Frame, rate: SequenceRate, video: SequenceTrack[], audio:
   };
 };
 
-/** As it comes: 0, 1, 100 %, "none", "normal", or nothing but these. A size or an opacity of 0 is not. */
-const isNeutral = (value: unknown, depth = 0): boolean => !value || value === 1 || value === 100 || value === 'none' || value === 'normal'
-  || (typeof value === 'object' && depth < 5 && Object.entries(value).every(([key, entry]) => isNeutral(entry, depth + 1) && !(entry === 0 && /^(scale|opacity|brightness|contrast|saturat)/i.test(key))));
-const hasLook = (clip: TimelineClip) => Boolean(clip.textConfig || clip.transitionOut || clip.chromaKey || removedEffectsOf(clip) || clip.kenBurns?.enabled)
-  || ![clip.effect, clip.effects, clip.filters, clip.keyframes, clip.transform, clip.blendMode].every((entry) => isNeutral(entry));
-/** A title is a clip of an empty picture that holds its text. */
-const isTitle = (clip: TimelineClip, item?: MediaItem) => Boolean(clip.textConfig) && (!item || (item.type === 'image' && (/^text-overlay-/.test(item.id) || item.generatedBy === 'Edit Title Tool')));
-
 /** `whole`: the clip before it was cut, not rounded, so that parts of parts do not add up their rounding. */
 type Placed = Draft & { duration: number; whole: { start: number; sourceIn: number; sourceEnd: number } };
 /** A part of a clip, from one frame of the sequence to another. */
@@ -313,7 +304,7 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
     const place = tracks.get(clip.trackId);
     if (!place) { count.nowhere += 1; continue; }
     if (place.track.isMuted || (solo[item?.type === 'audio' || (!item && place.track.type === 'audio') ? 'audio' : 'video'] && !place.track.isSolo)) continue;
-    if (isTitle(clip, item)) { count.text += 1; continue; }
+    if (isRemovedTitle(clip, item)) { count.text += 1; continue; }
     const from = Number(clip.start);
     const to = Number(clip.end);
     if (!item) { problems.add(`A clip at ${from.toFixed(2)} s has lost its media.`); continue; }
@@ -323,25 +314,22 @@ export const sequenceFromTimeline = async (input: TimelineSequenceInput, sources
     const start = Math.max(0, framesOf(from, rate));
     const duration = framesOf(to, rate) - start;
     if (duration <= 0) continue; // shorter than a frame
-    if (hasLook(clip)) count.look += 1;
+    if (hasRemovedLook(clip) || !hasPlainFraming(clip)) count.look += 1;
     let speed = Math.min(100, Math.max(0.05, Number(clip.speed) || 1));
     if (item.type === 'image') speed = 1;
-    else if (hasSpeedRamp(clip)) {
-      count.ramp += 1;
-      const used = clipSourceTimeAt({ ...clip, sourceIn }, to) - sourceIn;
-      if (used > 0 && to > from) speed = Math.min(100, Math.max(0.05, used / (to - from)));
-    } else if (clip.sourceOut !== undefined && sourceIn + (to - from) * speed > Number(clip.sourceOut) + secondsOf(1, rate)) count.held += 1;
+    else if (hasRemovedRamp(clip)) count.ramp += 1; // `speed` holds its average
+    else if (clip.sourceOut !== undefined && sourceIn + (to - from) * speed > Number(clip.sourceOut) + secondsOf(1, rate)) count.held += 1;
     // What is before the start of the sequence is not shown.
     const skipped = from < 0 ? -from * speed : 0;
     const firstFrame = item.type === 'image' ? 0 : inFrames(sourceIn + skipped);
     const sourceEnd = inFrames(sourceIn + (to - from) * speed);
-    const muted = hasSpeedRamp(clip) && clip.speedRamp.audio !== 'pitch';
+    const muted = hasRemovedRamp(clip) && clip.speedRamp?.audio !== 'pitch';
     const placed: Placed = {
       id: label(clip.id) || `clip-${place.clips.length + 1}`, name, mediaId: label(item.id), kind: item.type,
       // Outside the project, the original comes before the copy made to play it.
       urls: [item.url, item.sourceUrl, item.originUrl].some((url) => typeof url === 'string' && sources.projectPath(asFileUrl(url)) !== null) ? [item.url, item.sourceUrl, item.originUrl] : [item.sourceUrl, item.originUrl, item.url],
       start, duration, sourceIn: Math.round(firstFrame), sourceEnd, whole: { start, sourceIn: firstFrame, sourceEnd },
-      volume: muted ? 0 : Number.isFinite(clip.volume) ? Math.min(10, Math.max(0, clip.volume!)) : 1, speed,
+      volume: muted ? 0 : (Number.isFinite(clip.volume) ? Math.min(1, Math.max(0, clip.volume!)) : 1) * volumeOfTrack(place.track), speed,
       ...(Number.isFinite(item.fromShot) ? { shot: item.fromShot } : {}),
     };
     starts.set(placed, from);

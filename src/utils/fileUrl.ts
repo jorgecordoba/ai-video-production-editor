@@ -57,3 +57,14 @@ export const sameFileUrl = (url: string) => {
     return filePathToUrl(parts[1] ? `//${parts[1]}${path}` : path.replace(/^\/(?=[a-z]:)/i, ''));
   } catch { return url; }
 };
+
+/** The name and the kind of media of an address, by its extension or, in a data URL, its type. */
+export const mediaOfUrl = (url: string): { name: string; kind: 'video' | 'image' | 'audio' | null } => {
+  const type = /^data:(video|image|audio)\//i.exec(url)?.[1].toLowerCase();
+  if (type || /^data:/i.test(url)) return { name: 'Imported file', kind: (type as 'video' | 'image' | 'audio') ?? null };
+  const last = url.split(/[?#]/)[0].split('/').pop() ?? '';
+  let name = last;
+  try { name = decodeURIComponent(last); } catch { /* as it is */ }
+  const kind = /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(name) ? 'video' : /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(name) ? 'image' : /\.(mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(name) ? 'audio' : null;
+  return { name: name || 'Imported file', kind };
+};

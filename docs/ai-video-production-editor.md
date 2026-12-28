@@ -74,12 +74,12 @@ For annotated screenshots of the current studio UI, see
 3. Generate variations.
 4. Pick a final take and push to timeline.
 
-### Auto Cut
+### Edit and Deliver
 
-1. Import a long clip into the timeline.
-2. Run **Auto Cut** to detect best segments.
-3. Review and accept or refine the cut.
-4. Export the final edit.
+1. In **Edit**, drag media to a track, or send takes from Filming.
+2. Cut with `C`, drag the edges of a clip to trim it, and set volumes.
+3. In **Deliver**, export one MP4, or save an `.fcpxml` or `.otio` file for
+   DaVinci Resolve, where colour, titles and effects are made.
 
 ### Marketing Assets
 
@@ -91,7 +91,6 @@ For annotated screenshots of the current studio UI, see
 
 - Keep prompts short and visual.
 - Use consistent character references for continuity.
-- For long clips, let Auto Cut do a first pass, then refine.
 - Use multiple providers for different tasks, such as Gemini for analysis and a
   dedicated media provider for visuals.
 - Keep provider credentials local and never commit `.env.local`.

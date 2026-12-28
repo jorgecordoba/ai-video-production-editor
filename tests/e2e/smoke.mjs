@@ -61,7 +61,15 @@ const checks = {
     original.collaboration.storageLinks = [{ id: 's1', label: 'Rushes', url: 'https://example.com/rushes' }];
     original.moduleExtras.compositions = { version: 1, comps: [{ id: 'c1', name: 'Title', nodes: [{ id: 'n1', type: 'text3d', params: { text: 'Hi' } }] }] };
     original.moduleExtras.soundMix = { version: 1, tracks: { a1: { gainDb: -6 } }, master: { normalizeOnExport: true } };
+    // What the Edit page did before #108: titles, transitions, keyframes, speed ramps, and more tracks than can be added now.
+    original.mediaItems.push({ ...original.mediaItems.find(({ type }) => type === 'image'), id: 'text-overlay-1', name: 'Title', generatedBy: 'Edit Title Tool' });
+    const old = (id, more) => ({ ...original.timelineClips[0], id, start: 6, end: 8, ...more });
+    original.timelineClips.push(
+      old('title', { trackId: 'v2', mediaId: 'text-overlay-1', textConfig: { content: 'The end' }, keyframes: { opacity: [{ time: 0, value: 0 }, { time: 1, value: 1 }] } }),
+      old('ramp', { speedRamp: { points: [{ source: 0, speed: 1 }, { source: 2, speed: 3 }], ease: 'linear', audio: 'mute' }, transitionOut: { type: 'fade', duration: 0.5 } }),
+    );
     writeFileSync(join(folder, 'project.json'), JSON.stringify(original));
+    const oldClips = (project) => project.timelineClips.map(({ id, trackId, effect, effects, filters, fxStack, textConfig, keyframes, speedRamp, transitionOut }) => ({ id, trackId, effect, effects, filters, fxStack, textConfig, keyframes, speedRamp, transitionOut }));
     const keptBackup = () => readFileSync(join(folder, 'project.pre-v3.backup.json'), 'utf8');
     const before = mediaHashes(folder);
     const picture = png(4242);
@@ -95,7 +103,8 @@ const checks = {
     for (const field of ['setDesign', 'sceneMap', 'previs', 'worldGen']) assert.deepEqual(saved[field], original[field], `${field} of the 3D pages removed in #106`);
     for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
     assert.equal(saved.projectHub.shotPrompts.length, 6);
-    assert.equal(saved.mediaItems.length, 3, 'the new image is in the Library');
+    assert.deepEqual(oldClips(saved), oldClips(original), 'looks, titles, ramps and tracks removed in #108');
+    assert.equal(saved.mediaItems.length, 4, 'the new image is in the Library');
     const added = createHash('sha256').update(picture).digest('hex');
     assert.deepEqual(mediaHashes(folder), [...before, added].sort(), 'one new file, and no other copied or changed');
 
@@ -106,8 +115,10 @@ const checks = {
       assert.equal(await second.page.getByPlaceholder(LOGLINE).inputValue(), 'The storm passes at dawn.');
       // Looking at a workspace writes its part again: nothing of it may be lost (compared below).
       await goToWorkspace(second.page, 'edit');
-      await second.page.locator('.tl-clip').first().waitFor();
-      assert.equal((await second.page.locator('.tl-clip__gpu').allInnerTexts()).join(), 'GPU 1 off', 'the clip says its old effects no longer show (#104)');
+      await second.page.locator('.nle-clip').first().waitFor();
+      assert.ok(await second.page.getByTestId('removed-look').count(), 'the clips say their old effects no longer show');
+      await second.page.getByTestId('removed-notice').getByText('1 title is left out').waitFor();
+      await second.page.screenshot({ path: join(ROOT, 'test-results/smoke-old-timeline.png') });
       await second.page.waitForTimeout(500);
       const bar = second.page.locator('.post-pagebar__page');
       for (let index = 0, pages = await bar.count(); index < pages; index += 1) {
@@ -116,9 +127,9 @@ const checks = {
         assert.match(await bar.nth(index).getAttribute('title'), new RegExp(`Shift \\+ ${index + 1}\\)$`));
       }
       await goToWorkspace(second.page, 'export');
-      const mixNotice = second.page.getByText('This project has a mix from the Sound page');
+      const mixNotice = second.page.getByTestId('mix-notice');
       await mixNotice.waitFor();
-      const effectsNotice = second.page.getByText('1 clip has GPU effects, which left the app.');
+      const effectsNotice = second.page.getByTestId('removed-notice');
       await effectsNotice.waitFor();
       for (const notice of [mixNotice, effectsNotice]) assert.ok(await notice.evaluate((note) => note.scrollWidth <= note.clientWidth && getComputedStyle(note).whiteSpace !== 'nowrap'), 'the notice shows all of its text');
       await save(second.page, folder);
@@ -131,6 +142,7 @@ const checks = {
     assert.equal(readProject(folder).version, 3);
     assert.equal(keptBackup(), JSON.stringify(original), 'the project from before format 3, after three saves (#96)');
     assert.deepEqual(lostFields(original, readProject(folder)), []);
+    assert.deepEqual(oldClips(readProject(folder)), oldClips(original), 'also after the Edit page was open');
   },
 
   'moved folder and waiting tasks': async () => {

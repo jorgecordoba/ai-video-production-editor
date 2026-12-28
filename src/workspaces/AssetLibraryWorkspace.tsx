@@ -85,6 +85,10 @@ interface AssetLibraryWorkspaceProps {
   onAddGeneratedMedia?: (item: MediaItem) => void;
   /** Imports files into the project media (same path as the Edit media bin). */
   onImportFiles?: (files: FileList) => void | Promise<void>;
+  /** At the end of its track, on the Edit page. False when no track takes it. */
+  onAddToTimeline?: (mediaId: string) => boolean;
+  /** A file of another project, copied into this one. False when it was left out. */
+  onAddFromProject?: (asset: { id: string; name: string; kind: LibraryAssetKind; url?: string | null; duration?: number; projectName: string; projectPath?: string | null; origin: 'current' | 'recent'; source?: string; generatedBy?: string }) => Promise<boolean>;
   /** Tags and folders of the current project's media; not an undo step. */
   onUpdateMedia?: (update: (items: MediaItem[]) => MediaItem[]) => void;
   /** Puts an item in a shot or in a new one; returns what to tell the user. */
@@ -197,6 +201,8 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
   onAddStockImage,
   onAddGeneratedMedia,
   onImportFiles,
+  onAddToTimeline,
+  onAddFromProject,
   onUpdateMedia,
   onRestoreToShot,
   folders = [],
@@ -307,6 +313,15 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
     setIsImporting(true);
     try {
       await onImportFiles(files);
+    } finally {
+      setIsImporting(false);
+    }
+  };
+  const addFromProject = async (asset: LibraryAsset) => {
+    if (!onAddFromProject) return;
+    setIsImporting(true);
+    try {
+      if (await onAddFromProject({ ...asset, duration: asset.media?.duration })) setNotice(`"${asset.name}" is now in this project.`);
     } finally {
       setIsImporting(false);
     }
@@ -874,6 +889,8 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
             {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={selectedItem.id} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
+              {selectedItem && onAddToTimeline && <button type="button" className="app-button app-secondary text-xs" onClick={() => { if (onAddToTimeline(selectedItem.id)) setNotice(`"${selected.name}" is on the timeline.`); }} data-automation-id="library.addToTimeline">Add to timeline</button>}
+              {selected.origin === 'recent' && selected.url && onAddFromProject && <button type="button" className="app-button app-secondary text-xs" disabled={isImporting} onClick={() => { void addFromProject(selected); }} data-automation-id="library.addToProject">Add to this project</button>}
               {selected.url && isLinkableUrl(selected.url) && <a href={selected.url} download className="app-button app-tertiary text-xs">Download</a>}
             </div>
           </div>

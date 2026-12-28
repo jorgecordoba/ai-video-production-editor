@@ -1,138 +1,98 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import './exportTools.ts';
+import { exportLib } from './exportTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
-import { registerLiveCommands } from '../liveCommands.ts';
-import { dispatchExportCommand, getExportState, resetExportStoreForTests } from '../../workspaces/export-pro/exportStore.ts';
-import type { TimelineClip } from '../../types.ts';
+import { overrideProjectFileWriter } from '../projectFiles.ts';
+import { DEFAULT_FILM_SETTINGS, normalizeFilmSettings } from '../../utils/filmSettings.ts';
+import type { FilmState } from '../../services/filmExport.ts';
+import type { MediaItem, TimelineClip } from '../../types.ts';
 
-const clip = (id: string, end: number): TimelineClip => ({ id, mediaId: 'm1', trackId: 'v1', start: 0, end, duration: end, speed: 1, effect: null });
+const clip = { id: 'c1', mediaId: 'm1', trackId: 'v1', start: 0, end: 4, duration: 4, speed: 1, effect: null } as unknown as TimelineClip;
+const item: MediaItem = { id: 'm1', name: 'a.mp4', type: 'video', url: 'file:///proj/media/a.mp4', source: 'upload', duration: 4 };
 
-const TOOLS = [
-    'export_presets_list', 'export_settings_get', 'export_settings_set', 'export_estimate',
-    'export_queue_add', 'export_queue_list', 'export_queue_remove', 'export_queue_render_all',
-    'export_queue_cancel', 'export_view_set',
-];
+/** The real settings, with an export that ends when the test says so. */
+const mount = async (partial: Parameters<typeof createTestContext>[0] = {}) => {
+  const film: FilmState = { settings: DEFAULT_FILM_SETTINGS, job: { status: 'idle', percent: 0 } };
+  const exported: unknown[] = [];
+  const written: Array<[string, string, string]> = [];
+  const test = createTestContext({ timelineClips: [clip], mediaItems: [item], projectPath: '/proj', projectName: 'My film', ...partial });
+  exportLib.override({
+    getFilmState: () => film,
+    setFilmSettings: (patch) => { film.settings = normalizeFilmSettings({ ...film.settings, ...patch }); },
+    canExportFilm: () => true,
+    exportFilm: async (project) => { exported.push(project); film.job = { status: 'running', percent: 0, projectPath: '/proj' }; return film.job; },
+    cancelFilm: async () => { const running = film.job.status === 'running'; film.job = { status: 'cancelled', percent: 0, projectPath: '/proj' }; return running; },
+    withSavedFiles: (items) => items,
+    buildResolveFile: async (format, _settings, project) => ({ fileName: `${project.projectName}.${format}`, mimeType: 'application/xml', text: `<${format}/>`, note: 'n' }),
+  });
+  overrideProjectFileWriter(async (folder, path, data) => { written.push([folder, path, data]); return true; });
+  const mcp = await createMcpHarness(test.ctx);
+  return { ...test, mcp, film, exported, written, done: () => { exportLib.override(null); overrideProjectFileWriter(null); mcp.dispose(); } };
+};
 
-test('export tools are published with schemas', async () => {
-    resetExportStoreForTests();
-    const { ctx } = createTestContext();
-    const mcp = await createMcpHarness(ctx);
-    try {
-        const names = mcp.list().map((tool) => tool.name);
-        for (const name of TOOLS) assert.ok(names.includes(name), `${name} missing`);
-        assert.match(mcp.list().find((tool) => tool.name === 'export_queue_add')!.description, /changes the project/);
-    } finally {
-        mcp.dispose();
-    }
+test('settings are read and changed, and a wrong one changes nothing', async () => {
+  const { mcp, film, done } = await mount();
+  try {
+    const set = await mcp.call('export_settings_set', { width: 1280, height: 720, fps: 25, quality: 'small', filename: 'Draft' });
+    assert.deepEqual(set.settings, { filename: 'Draft', width: 1280, height: 720, fps: 25, quality: 'small' });
+    for (const wrong of [{ width: 5 }, { height: 721 }, { fps: 26 }, { quality: 'best' }, { filename: 3 }, {}]) assert.equal((await mcp.call('export_settings_set', wrong)).ok, false, JSON.stringify(wrong));
+    // Where the other computer has the project is for the user to say.
+    assert.equal((await mcp.call('export_settings_set', { hostFolder: '/etc' })).ok, false);
+    assert.equal(film.settings.hostFolder, '');
+    assert.deepEqual((await mcp.call('export_get')).settings, set.settings);
+  } finally { done(); }
 });
 
-test('presets, settings, estimate and view over MCP', async () => {
-    resetExportStoreForTests();
-    const { ctx, state } = createTestContext({ timelineClips: [clip('c1', 60)] });
-    const mcp = await createMcpHarness(ctx);
-    try {
-        const presets = await mcp.call('export_presets_list');
-        assert.ok((presets.presets as Array<{ id: string }>).some((preset) => preset.id === 'prores-4444'));
-
-        const set = await mcp.call('export_settings_set', {
-            presetId: 'youtube-1080',
-            filename: 'opener-final',
-            destinations: { audio: true },
-            range: { mode: 'inout', inPoint: 10, outPoint: 40 },
-            effects: { timecode: { enabled: true } },
-        });
-        assert.equal(set.ok, true);
-        const got = await mcp.call('export_settings_get');
-        const settings = got.settings as { presetId: string; filename: string; range: { mode: string }; effects: { timecode: { enabled: boolean; position: string } } };
-        assert.equal(settings.presetId, 'youtube-1080');
-        assert.equal(settings.filename, 'opener-final');
-        assert.equal(settings.range.mode, 'inout');
-        assert.equal(settings.effects.timecode.enabled, true);
-        assert.equal(settings.effects.timecode.position, 'bottom-center', 'nested patch keeps other fields');
-        assert.equal((got.enabledDestinations as Record<string, boolean>).audio, true);
-
-        const estimate = await mcp.call('export_estimate', { kind: 'media' });
-        // 16 Mbit/s + 320 kbit/s for 30 s
-        assert.equal(estimate.bytes, Math.round(((16_000_000 + 320_000) * 30 / 8) * 1.01));
-        assert.equal((estimate.range as { duration: number }).duration, 30);
-
-        await mcp.call('export_settings_set', { video: { bitrateKbps: 8000 } });
-        assert.equal(getExportState().settings.presetId, 'custom');
-
-        const view = await mcp.call('export_view_set', { view: 'davinci', open: true });
-        assert.equal(view.view, 'davinci');
-        assert.equal(state.activeWorkspace, 'EXPORT');
-
-        const bad = await mcp.call('export_settings_set', { presetId: 'nope' });
-        assert.equal(bad.ok, false);
-        // Where an export leads the editor on another computer is the user's to say (#99).
-        const lead = await mcp.call('export_settings_set', { interchange: { vfxHandleFrames: 5, hostProjectFolder: '\\\\server\\share' } });
-        assert.equal(lead.ok, false);
-        assert.deepEqual([getExportState().settings.interchange.hostProjectFolder, getExportState().settings.interchange.vfxHandleFrames], ['', 8]);
-    } finally {
-        mcp.dispose();
-    }
+test('an agent sees nothing of another project: neither its folder nor how its export ended', async () => {
+  const { mcp, film, done } = await mount();
+  try {
+    film.settings = normalizeFilmSettings({ hostFolder: 'D:\\Client A', hostFolderOf: '/other' });
+    film.job = { status: 'done', percent: 100, outputPath: '/other/exports/a.mp4', projectPath: '/other' };
+    const text = JSON.stringify(await mcp.call('export_get'));
+    assert.doesNotMatch(text, /other|Client/);
+    film.settings = normalizeFilmSettings({ hostFolder: 'D:\\Mine', hostFolderOf: '/proj' });
+    assert.equal(((await mcp.call('export_get')).settings as { hostFolder: string }).hostFolder, 'D:\\Mine');
+  } finally { done(); }
 });
 
-test('an agent is told which clips lose their old GPU effects in an export (#104)', async () => {
-    resetExportStoreForTests();
-    const old = { ...clip('old', 4), fxStack: [{ id: 'x' }] };
-    const { ctx, state } = createTestContext({ timelineClips: [old, { ...clip('new', 8), start: 4 }], playheadPosition: 0 });
-    const mcp = await createMcpHarness(ctx);
-    const dispose = registerLiveCommands({ 'export.queue.renderAll': () => dispatchExportCommand('export.queue.renderAll', {}) });
-    try {
-        const told = async (tool: string, args = {}) => ((await mcp.call(tool, args)).removedEffects as { clipIds: string[] } | undefined)?.clipIds;
-        assert.deepEqual(await told('export_estimate', { kind: 'media' }), ['old']);
-        assert.equal(await told('export_estimate', { kind: 'audio' }), undefined);
-        await mcp.call('export_queue_add', { kinds: ['still'] });
-        assert.deepEqual(await told('export_queue_render_all'), ['old']);
-        await mcp.call('export_settings_set', { range: { mode: 'inout', inPoint: 4, outPoint: 8 } });
-        assert.equal(await told('export_estimate', { kind: 'media' }), undefined);
-        await mcp.call('export_settings_set', { range: { mode: 'full' } });
-        state.timelineClips[0] = { ...old, disabled: true };
-        assert.equal(await told('export_estimate', { kind: 'media' }), undefined);
-    } finally {
-        dispose();
-        mcp.dispose();
-    }
+test('one film at a time, of a saved project with clips', async () => {
+  const { mcp, state, exported, done } = await mount();
+  try {
+    const started = await mcp.call('export_film');
+    assert.equal((started.job as { status: string }).status, 'running');
+    assert.equal((exported[0] as { projectPath: string }).projectPath, '/proj');
+    assert.match(String((await mcp.call('export_film')).message), /already being exported/);
+    assert.equal((await mcp.call('export_cancel')).cancelled, true);
+    assert.equal((await mcp.call('export_cancel')).cancelled, false);
+    state.projectPath = null;
+    assert.match(String((await mcp.call('export_film')).message), /Save the project first/);
+    state.timelineClips = [];
+    assert.match(String((await mcp.call('export_film')).message), /empty/);
+    assert.equal(exported.length, 1);
+  } finally { done(); }
 });
 
-test('queue add / list / render / cancel / remove over MCP', async () => {
-    resetExportStoreForTests();
-    const { ctx } = createTestContext({ timelineClips: [clip('c1', 12)], playheadPosition: 3 });
-    const mcp = await createMcpHarness(ctx);
-    // Simulates the mounted Export page (ExportWorkspace registers these live commands).
-    const dispose = registerLiveCommands({
-        'export.queue.renderAll': () => dispatchExportCommand('export.queue.renderAll', {}),
-        'export.queue.renderJob': (args) => dispatchExportCommand('export.queue.renderJob', { jobId: String(args.jobId) }),
-        'export.queue.cancel': () => dispatchExportCommand('export.queue.cancel', {}),
-    });
-    try {
-        const added = await mcp.call('export_queue_add', { kinds: ['media', 'still'] });
-        const jobIds = added.jobIds as string[];
-        assert.equal(jobIds.length, 2);
-        const listed = await mcp.call('export_queue_list');
-        const jobs = listed.jobs as Array<{ id: string; kind: string; status: string; range: { start: number } }>;
-        assert.deepEqual(jobs.map((job) => job.kind), ['media', 'still']);
-        assert.equal(jobs[1].range.start, 3, 'still uses the playhead');
+test('an agent is told what an export leaves out of an older project (#104, #108)', async () => {
+  const { mcp, state, done } = await mount();
+  try {
+    assert.equal((await mcp.call('export_get')).notice, undefined);
+    state.timelineClips = [{ ...clip, transitionOut: { type: 'fade' } } as never, { ...clip, id: 'off', disabled: true, effect: 'blur' } as never];
+    assert.match(String((await mcp.call('export_get')).notice), /^1 clip has effects, .* no longer shown\.$/);
+  } finally { done(); }
+});
 
-        const render = await mcp.call('export_queue_render_all', { jobId: jobIds[0] });
-        assert.deepEqual(render.scope, [jobIds[0]]);
-        assert.equal(getExportState().runner.active, true);
-
-        await mcp.call('export_queue_cancel');
-        assert.equal(getExportState().runner.active, false);
-
-        const removed = await mcp.call('export_queue_remove', { jobId: jobIds[1] });
-        assert.equal(removed.remaining, 1);
-        const missing = await mcp.call('export_queue_remove', { jobId: 'nope' });
-        assert.equal(missing.ok, false);
-        await mcp.call('export_queue_render_all');
-        assert.equal(getExportState().runner.jobIds, null);
-    } finally {
-        dispose();
-        mcp.dispose();
-    }
+test('a file for Resolve goes to the exports folder of the project it was made from (#99)', async () => {
+  const { mcp, state, written, done } = await mount();
+  try {
+    const made = await mcp.call('export_resolve_file', { format: 'fcpxml' });
+    assert.equal(made.path, '/proj/exports/My film.fcpxml');
+    assert.equal(made.text, undefined);
+    assert.equal((await mcp.call('export_resolve_file', { format: 'otio', includeText: true })).text, '<otio/>');
+    assert.equal((await mcp.call('export_resolve_file', { format: 'nuke' })).ok, false);
+    assert.deepEqual(written, [['/proj', 'exports/My film.fcpxml', '<fcpxml/>'], ['/proj', 'exports/My film.otio', '<otio/>']]);
+    exportLib.override({ ...(await exportLib.get()), buildResolveFile: async () => { state.projectPath = '/other'; return { fileName: 'a.fcpxml', mimeType: '', text: '<a/>', note: '' }; } });
+    assert.match(String((await mcp.call('export_resolve_file', { format: 'fcpxml' })).message), /Another project/);
+    assert.equal(written.length, 2);
+  } finally { done(); }
 });

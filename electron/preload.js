@@ -31,29 +31,20 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     readFile: (payload) => ipcRenderer.invoke('project:readFile', payload),
     prepareVideoForEditing: (payload) => ipcRenderer.invoke('project:prepareVideoForEditing', payload),
     openFolder: (payload) => ipcRenderer.invoke('project:openFolder', payload),
-    listSystemFonts: () => ipcRenderer.invoke('project:listSystemFonts'),
-    exportVideo: (payload) => ipcRenderer.invoke('project:exportVideo', payload),
+    exportFilm: (payload) => ipcRenderer.invoke('project:exportFilm', payload),
+    cancelExport: (payload) => ipcRenderer.invoke('project:cancelExport', payload),
     exportStoryboardPdf: (payload) => ipcRenderer.invoke('project:exportStoryboardPdf', payload),
-    onExportProgress: (callback) => ipcRenderer.on('export:progress', (_event, value) => callback(value)),
-    removeExportProgressListener: () => ipcRenderer.removeAllListeners('export:progress'),
-  },
-  playback: {
-    cacheBegin: (payload) => ipcRenderer.invoke('playback:cacheBegin', payload),
-    cacheFrame: (payload) => ipcRenderer.invoke('playback:cacheFrame', payload),
-    cacheEnd: (payload) => ipcRenderer.invoke('playback:cacheEnd', payload),
-    cacheList: () => ipcRenderer.invoke('playback:cacheList'),
-    cacheClear: (payload) => ipcRenderer.invoke('playback:cacheClear', payload || {}),
-    prepareMedia: (payload) => ipcRenderer.invoke('playback:prepareMedia', payload),
+    onExportProgress: (callback) => {
+      const handler = (_event, value) => callback(value);
+      ipcRenderer.on('export:progress', handler);
+      return () => ipcRenderer.removeListener('export:progress', handler);
+    },
   },
   voice: {
     sampleCacheDir: () => ipcRenderer.invoke('voice:sampleCacheDir'),
   },
   prices: {
     fetchPages: () => ipcRenderer.invoke('prices:fetchPages'),
-  },
-  mediaBrowse: {
-    listDir: (dirPath) => ipcRenderer.invoke('media:listDir', dirPath),
-    places: () => ipcRenderer.invoke('media:places'),
   },
   comfyui: {
     start: (options) => ipcRenderer.invoke('comfyui:start', options),
@@ -115,7 +106,6 @@ if (isAppPage(window.location.href, appPagesFromArgv(process.argv))) contextBrid
     },
     reply: (payload) => ipcRenderer.send('studioTools:result', payload),
     allowFiles: (args) => ipcRenderer.invoke('studioTools:allowFiles', args),
-    allowFolder: (folder) => ipcRenderer.invoke('studioTools:allowFolder', folder),
   },
   studioConnect: {
     status: () => ipcRenderer.invoke('studioConnect:status'),

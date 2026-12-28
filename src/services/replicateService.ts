@@ -63,53 +63,6 @@ const getReplicateKeyOptional = () => {
     return localStorage.getItem('replicate_api_key');
 };
 
-const inferReplicateKind = (model: string): 'image' | 'edit' | 'video' | 'audio' | 'analysis' | 'other' => {
-    const normalized = (model || '').toLowerCase();
-    if (normalized.includes('wan-2.7-image')) {
-        return 'image';
-    }
-    if (
-        normalized.includes('video') ||
-        normalized.includes('kling') ||
-        normalized.includes('wan-') ||
-        normalized.includes('seedance') ||
-        normalized.includes('omni-human') ||
-        normalized.includes('ltx') ||
-        normalized.includes('rife')
-    ) {
-        return 'video';
-    }
-    if (
-        normalized.includes('speech') ||
-        normalized.includes('lyria') ||
-        normalized.includes('demucs') ||
-        normalized.includes('audio')
-    ) {
-        return 'audio';
-    }
-    if (
-        normalized.includes('edit') ||
-        normalized.includes('inpaint') ||
-        normalized.includes('fill') ||
-        normalized.includes('upscale') ||
-        normalized.includes('restore') ||
-        normalized.includes('rembg')
-    ) {
-        return 'edit';
-    }
-    if (
-        normalized.includes('gpt-5') ||
-        normalized.includes('gemini-3-pro') ||
-        normalized.includes('gemini-3.1-pro')
-    ) {
-        return 'analysis';
-    }
-    if (normalized.includes('flux') || normalized.includes('image') || normalized.includes('seedream') || normalized.includes('depth-anything')) {
-        return 'image';
-    }
-    return 'other';
-};
-
 const normalizeReplicateModelForUsage = (model: string) => {
     if (model.startsWith('prunaai/z-image-turbo-lora')) return 'prunaai/z-image-turbo';
     return model.split(':')[0]; // without the version
@@ -193,16 +146,6 @@ const collectOutputUrls = (output: any, urls: string[] = []): string[] => {
         Object.values(output).forEach((value) => collectOutputUrls(value, urls));
     }
     return urls;
-};
-
-const pickBestUrlByExtension = (output: any, extensions: string[]): string => {
-    const urls = collectOutputUrls(output, []);
-    const match = urls.find((url) => extensions.some((ext) => url.toLowerCase().includes(ext)));
-    return match || '';
-};
-
-const pickBestAudioUrl = (output: any): string => {
-    return pickBestUrlByExtension(output, ['.mp3', '.wav', '.flac', '.ogg', '.m4a', '.aac']);
 };
 
 const isProtectedReplicateFileUrl = (url: string) => {
@@ -516,48 +459,6 @@ export const generateTextWithGemini3ProReplicate = async (
     const text = coerceTextOutput(output);
     if (!text) throw new Error('The AI gave an empty answer. Try again.');
     return text;
-};
-
-export const generateMusicWithLyria2 = async (
-    prompt: string,
-    opts?: { duration?: number }
-): Promise<MediaItem> => {
-    const payloads: Array<Record<string, any>> = [];
-    const duration = opts?.duration;
-    payloads.push({ prompt, duration });
-    payloads.push({ text: prompt, duration });
-    payloads.push({ input: prompt, duration });
-    payloads.push({ prompt });
-    payloads.push({ text: prompt });
-
-    let lastError: any;
-    for (const payload of payloads) {
-        try {
-            const output = await runReplicate(MODELS.LYRIA_2, payload);
-            const rawUrl = pickBestAudioUrl(output) || pickBestImageUrl(output);
-            const audioUrl = await ensureDisplayableFileUrl(rawUrl, { forceDownload: true });
-            const item: MediaItem = {
-                id: `lyria-${Date.now()}`,
-                name: `lyria_${prompt.slice(0, 15)}.mp3`,
-                type: 'audio',
-                url: audioUrl,
-                source: 'generated',
-            };
-            recordUsage({
-                provider: 'replicate',
-                model: MODELS.LYRIA_2,
-                kind: 'audio',
-                units: 1,
-                unitLabel: 'clip',
-                note: 'Lyria 2',
-            });
-            return item;
-        } catch (error) {
-            lastError = error;
-        }
-    }
-
-    throw lastError || new Error('Lyria 2 generation failed.');
 };
 
 export const generateImageWithRunwayGen4Turbo = async (
