@@ -8,6 +8,7 @@ import {
   groupImageModels,
   matchesImageModelQuery,
   resolveSupportedAspectRatio,
+  runningJobCount,
 } from './imageGenModelUtils.ts';
 
 const limits: Record<string, number> = {
@@ -75,4 +76,9 @@ test('model search and grouping', () => {
   const groups = groupImageModels(options);
   assert.deepEqual(groups.map((group) => group.id), ['auto', 'local', 'google', 'seedream', 'flux', 'gpt']);
   assert.deepEqual(groupImageModels(options, 'flux').map((g) => g.models.map((m) => m.id)), [['flux-3-klein-local'], ['flux-3-fal']]);
+});
+
+test('a job that ended does not count as running (QA of #117)', () => {
+  assert.equal(runningJobCount([{ status: 'error' }, { status: 'done' }]), 0);
+  assert.equal(runningJobCount([{ status: 'queued' }, { status: 'error' }, { status: 'running' }]), 2);
 });

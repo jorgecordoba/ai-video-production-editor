@@ -122,3 +122,6 @@ export const resolveSupportedAspectRatio = <R extends string>(requested: string,
   }
   return best;
 };
+
+/** What the button counts: the jobs that ended, well or badly, stay listed until the user clears them. */
+export const runningJobCount = (jobs: ReadonlyArray<{ status: 'queued' | 'running' | 'done' | 'error' }>) => jobs.filter((job) => job.status === 'queued' || job.status === 'running').length;

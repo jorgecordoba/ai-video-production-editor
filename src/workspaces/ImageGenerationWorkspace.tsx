@@ -19,7 +19,7 @@ import { useLivePage } from '../mcp/livePage';
 import { ImageModelPicker } from './imageGen/ImageModelPicker';
 import { PresetMiniTiles } from './imageGen/PresetMiniTiles';
 import { ReferenceTray, type ReferencePickSource } from './imageGen/ReferenceTray';
-import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio } from './imageGen/imageGenModelUtils';
+import { findImageEditVariant, formatAspectRatio, resolveSupportedAspectRatio, runningJobCount } from './imageGen/imageGenModelUtils';
 import { CAMERA_PRESETS, LENS_PRESETS } from '../data/cameraData';
 import { estimateGenerationCost, formatUnitSummary, formatUsd, rateTitle, resolveCostRate } from '../utils/generationPricing';
 import { BYTEPLUS_MODELS } from '../services/byteplusService';
@@ -3141,7 +3141,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                           className="app-button app-primary px-6 disabled:opacity-50 disabled:cursor-not-allowed"
                           data-automation-id="image-gen.generate"
                         >
-                          {activeJobs.length > 0 ? `Create Image (${activeJobs.length} running)` : 'Create Image'}
+                          {runningJobCount(activeJobs) > 0 ? `Create Image (${runningJobCount(activeJobs)} running)` : 'Create Image'}
                         </button>
                         <div className="flex items-center gap-2 text-sm text-gray-200" title={[generationCostDetail, isLocalModel(modelId) ? undefined : generationPriceNote].filter(Boolean).join('\n')} data-automation-id="image-gen.cost">
                           <span className="font-medium">{generationCostLabel}</span>
