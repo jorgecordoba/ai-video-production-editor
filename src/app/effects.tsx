@@ -64,6 +64,7 @@ import {
     setStoryBible,
     setVideoRunwayPendingTasks,
 } from '../project/session.ts';
+import { losesWorkIfClosed } from '../project/lifecycle/save.ts';
 import { keepLateMedia, replacedProjectsRef, writersFor } from '../project/lifecycle/sessionWriters.ts';
 
 export const ProjectWatch = observer(function ProjectWatch() {
@@ -399,12 +400,20 @@ export const StartUp = observer(function StartUp() {
         }
 
         localStorage.setItem(SESSION_ACTIVE_KEY, 'true');
-        const handleBeforeUnload = () => {
+        // The browser asks in its own words. Closing is only sure at "pagehide": the user may stay.
+        const askBeforeLosingWork = (event: BeforeUnloadEvent) => {
+            if (!losesWorkIfClosed()) return;
+            event.preventDefault();
+            event.returnValue = true; // Chrome and Edge before 119
+        };
+        const handlePageHide = () => {
             localStorage.setItem(SESSION_ACTIVE_KEY, 'false');
         };
-        window.addEventListener('beforeunload', handleBeforeUnload);
+        window.addEventListener('beforeunload', askBeforeLosingWork);
+        window.addEventListener('pagehide', handlePageHide);
         return () => {
-            window.removeEventListener('beforeunload', handleBeforeUnload);
+            window.removeEventListener('beforeunload', askBeforeLosingWork);
+            window.removeEventListener('pagehide', handlePageHide);
             localStorage.setItem(SESSION_ACTIVE_KEY, 'false');
         };
     }, []);

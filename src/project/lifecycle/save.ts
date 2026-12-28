@@ -23,6 +23,7 @@ import {
     getTimelineTracks,
     projectStore,
     setShotPromptsWithHistory,
+    INITIAL_BIBLE,
 } from '../session.ts';
 import {
     app,
@@ -97,6 +98,23 @@ export const currentSaveState = () => {
 };
 
 export const changedSinceSave = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).length > 0;
+
+/** Waveforms do not count: they are only calculated again. */
+const isWorkChanged = () => !lastSavedStateRef.current || changedSinceSnapshot(lastSavedStateRef.current, currentSaveState()).some((key) => key !== 'waveformCache');
+
+/** Something of the open project waits for a save. A read-only project cannot have one. */
+export const hasUnsavedWork = () => Boolean(app.now().projectPath) && app.now().readOnlyVersion === null && isWorkChanged();
+
+/** Whether the browser asks before the page goes: also for what no save can keep, and for a paid result with no task to collect. */
+export const losesWorkIfClosed = () => {
+    if (paidMedia.runningCount()) return true;
+    if (app.now().projectPath) return isWorkChanged();
+    const { shotPrompts, mediaItems, references, storyBible } = projectStore.now();
+    return shotPrompts.length + mediaItems.length + references.length > 0 || storyBible !== INITIAL_BIBLE; // an agent's project without a folder
+};
+
+/** Since when a change waits for an autosave. */
+export const waitingSinceRef: { current: number | null } = { current: null };
 
 /** A save was asked for even without changes: takes to try again, files to copy. */
 export const resaveWantedRef = { current: false };
@@ -191,6 +209,7 @@ export const saveProjectNow = async (folderPath: string, isNewFolder: boolean, o
             return null;
         }
         setIsProjectSaving(true);
+        waitingSinceRef.current = null; // what changes from here on waits for a pause of its own
         const collaborationForSave = buildCollaborationForSave();
         const savedName = opts?.name || projectName || storyBible.title || 'Untitled Project';
         // The latest state, not this render's: the save may have waited for another one.
@@ -286,7 +305,12 @@ export const runAutoSave = async () => {
     if (!autosaveSettings.enabled || app.now().readOnlyVersion !== null) return;
     if (!projectPath || isProjectSaving || isProjectLoading || isAutoSaving) return;
     // Another save is running or queued: it re-requests an autosave if state changed meanwhile.
-    if (saveRunnerRef.current.isBusy()) return;
+    if (saveRunnerRef.current.isBusy()) {
+        // Not every one of them does (the link of an upload): look again later.
+        if (autosaveTimerRef.current) window.clearTimeout(autosaveTimerRef.current);
+        autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, autosaveSettings.debounceMs);
+        return;
+    }
     if (projectSyncStatus.state === 'incoming') return;
     // Saved by hand since this was scheduled: another save would only upload the same again.
     if (!resaveWantedRef.current && !changedSinceSave()) return;
@@ -304,6 +328,7 @@ export const runAutoSave = async () => {
         if (session !== getProjectSession()) return; // the project was closed or replaced
         setIsAutoSaving(true);
         resaveWantedRef.current = false;
+        waitingSinceRef.current = null; // also when it fails: the next try waits again
         try {
             const collaborationForSave = buildCollaborationForSave();
             const stateAtStart = getSaveState();
@@ -357,6 +382,7 @@ export const runAutoSave = async () => {
             // Not only in the console: everything since the last good save is at risk.
             if (session === getProjectSession()) {
                 lastSavedStateRef.current = null; // tried again
+                lastAutoSaveRef.current = Date.now(); // but no sooner than after one that went well
                 setSaveIssue({ label: 'Auto-save failed', detail: `Auto-save failed: ${e instanceof Error ? e.message : String(e)}. Save manually (Ctrl+S) to see the error.` });
             }
         } finally {
@@ -370,6 +396,7 @@ export const getCloudHasChanges = derived(() => app.get().projectSyncStatus.stat
 export const scheduleAutoSave = () => {
     const { autosaveSettings, projectPath, isProjectSaving, isProjectLoading, isAutoSaving } = app.get();
     if (!autosaveSettings.enabled) {
+        waitingSinceRef.current = null;
         if (autosaveTimerRef.current) {
             window.clearTimeout(autosaveTimerRef.current);
             autosaveTimerRef.current = null;
@@ -380,8 +407,17 @@ export const scheduleAutoSave = () => {
     if (autosaveTimerRef.current) {
         window.clearTimeout(autosaveTimerRef.current);
     }
+    if (getCloudHasChanges()) {
+        // Another computer's version is on disk. When the user has decided, the wait starts again: a failed pull says so for a moment.
+        waitingSinceRef.current = null;
+        return;
+    }
+    // Each change waits for a pause, but not for ever: images that arrive one after another would never be saved.
+    const { debounceMs, minIntervalMs } = autosaveSettings;
+    waitingSinceRef.current ??= Date.now();
+    const left = waitingSinceRef.current + Math.max(debounceMs, minIntervalMs) - Date.now();
     // The settings when it runs, not when it was scheduled: auto-sync may have been turned off meanwhile.
-    autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, autosaveSettings.debounceMs);
+    autosaveTimerRef.current = window.setTimeout(() => { void runAutoSave(); }, Math.max(0, Math.min(debounceMs, left)));
 };
 
 /** After any change of the project or of what can hold a save: the first look at an opened project is what was saved. */
@@ -394,6 +430,8 @@ export const saveSoonIfChanged = () => {
     // This also runs when a save or an upload ends and when the cloud status changes. Without a
     // change since the last save, saving again would upload the project every few seconds.
     if (changedSinceSave()) scheduleAutoSave();
+    else waitingSinceRef.current = null;
+    setChangesAfterSave(hasUnsavedWork());
 };
 
 // Takes a save could not copy yet (its limits, a slow host): tried again without waiting for an

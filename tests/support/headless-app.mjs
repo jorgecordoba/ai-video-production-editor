@@ -51,7 +51,7 @@ export const startHeadlessApp = async (modules, edits = {}) => {
   const requests = [];
   /** `fetch`: what the network answers (a Response, or JSON). Unset: the request is written down and fails.
    *  `load`: waits before a project is read. `write`: the same for a file written into one. `allowFiles`: the main process's question about files an agent reaches. */
-  const answers = { confirm: true, fetch: null, load: null, write: null, allowFiles: null };
+  const answers = { confirm: true, fetch: null, load: null, save: null, write: null, allowFiles: null };
   const realFetch = globalThis.fetch;
   const queued = new Map();
   const notOffered = new Proxy({}, { get: () => async () => ({}) });
@@ -65,7 +65,7 @@ export const startHeadlessApp = async (modules, edits = {}) => {
   }));
   const project = {
     loadProject: async ({ folderPath }) => { await answers.load?.(folderPath); if (!disk.has(folderPath)) throw new Error('There is no project here.'); return { project: structuredClone(disk.get(folderPath)) }; },
-    saveProject: async ({ folderPath, project: saved }) => { disk.set(folderPath, JSON.parse(JSON.stringify(saved))); saves.push(folderPath); return { ok: true }; },
+    saveProject: async ({ folderPath, project: saved }) => { await answers.save?.(folderPath); disk.set(folderPath, JSON.parse(JSON.stringify(saved))); saves.push(folderPath); return { ok: true }; },
     statProject: async ({ folderPath }) => ({ exists: disk.has(folderPath), mtimeMs: 1, size: 1 }),
     statProjectPath: async ({ folderPath, relativePath }) => ({ exists: !relativePath?.startsWith('media/') || files.has(`${folderPath}/${relativePath}`) }),
     writeProjectFile: async ({ folderPath, relativePath, data, encoding }) => { await answers.write?.(relativePath); files.set(`${folderPath}/${relativePath}`, new Uint8Array(Buffer.from(data, encoding))); return { ok: true }; },

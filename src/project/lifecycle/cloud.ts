@@ -17,7 +17,7 @@ import React from 'react';
 import { getProjectSession } from '../session.ts';
 import { getProjectPath } from '../../app/access.ts';
 import { app, setCloudIssue, setProjectSync, setProjectSyncStatus, setSameNameQuestion } from '../../app/appState.ts';
-import { getSaveState, saveRunnerRef } from './save.ts';
+import { getSaveState, hasUnsavedWork, saveRunnerRef } from './save.ts';
 import { getProjectDisplayName, handleLoadProject, mayLeaveReadOnly, mergeProjectSyncIntoRaw, openRequestsRef, refreshProjectFileMtime } from './open.ts';
 import { cloudCopyIssue } from './questions.ts';
 import { confirmLeavingRunningWork } from './sessionWriters.ts';
@@ -262,5 +262,6 @@ export const handleReloadProject = async () => {
     const { projectPath } = app.get();
     if (!projectPath) return;
     if (app.now().readOnlyVersion !== null && !mayLeaveReadOnly()) return;
+    if (hasUnsavedWork() && !window.confirm('This project has changes that are not saved. Read it from disk again and lose them?')) return;
     await handleLoadProject(projectPath);
 };

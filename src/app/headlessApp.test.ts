@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -102,6 +102,89 @@ test('autosave runs once for a change, and never for a project nobody touched', 
   await wait(30);
   assert.deepEqual(app.saves, ['/p/one'], 'saved again without a change');
   app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+});
+
+test('what is not on disk yet is said, and a page that closes would ask', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  const says = () => { app.save.saveSoonIfChanged(); return [state.now().changesAfterSave, app.access.getSidebarProjectStatus().label, app.save.hasUnsavedWork()]; };
+  assert.deepEqual(says(), [false, 'Saved', false]);
+  app.state.setWaveformCache({ sound: [1] });
+  assert.deepEqual(says(), [false, 'Saved', false], 'a waveform is not work of the user');
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'The harbour at dawn' }] });
+  assert.deepEqual(says(), [true, 'Changes not saved', true]);
+  await agent.project_save({});
+  assert.deepEqual(says(), [false, 'Saved', false]);
+  app.state.setReadOnlyVersion('9.0');
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'Kept nowhere' }] }).catch(() => undefined);
+  assert.deepEqual([app.save.hasUnsavedWork(), app.save.losesWorkIfClosed()], [false, true], 'a read-only project cannot be saved, but the page asks');
+  app.state.setReadOnlyVersion(null);
+  await agent.project_open({ folderPath: '/p/one' });
+});
+
+test('a project with no folder is asked about as soon as it holds something', async () => {
+  await agent.project_new({});
+  assert.equal(app.save.losesWorkIfClosed(), false);
+  await agent.project_update_story({ logline: 'Two friends race a storm.' });
+  assert.deepEqual([app.save.losesWorkIfClosed(), app.save.hasUnsavedWork()], [true, false]);
+});
+
+test('changes that never pause are saved all the same', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  app.state.setAutosaveSettings({ enabled: true, debounceMs: 2000, minIntervalMs: 100, recoverOnCrash: true });
+  app.saves.length = 0;
+  // Longer than the interval and the pause together would need, with a change every 50 ms.
+  for (let change = 0; change < 60 && !app.saves.length; change += 1) {
+    await agent.project_upsert_shots({ shots: [{ shot: 1, description: `Take ${change}` }] });
+    app.save.saveSoonIfChanged();
+    await wait(50);
+  }
+  assert.equal(app.saves.length, 1, 'every change put the save off');
+  await until(() => !state.now().isAutoSaving, 'the save did not end');
+  app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+  await agent.project_save({});
+});
+
+test('a save that fails is not tried again before the time between autosaves, nor hurried by the project before', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  app.state.setAutosaveSettings({ enabled: true, debounceMs: 1, minIntervalMs: 60000, recoverOnCrash: true });
+  app.save.lastAutoSaveRef.current = 0;
+  let tries = 0;
+  app.answers.save = () => { tries += 1; throw new Error('The disk is full'); };
+  app.save.saveSoonIfChanged(); // the first look: what was opened is what was saved
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'No room for it' }] });
+  app.save.saveSoonIfChanged();
+  await until(() => tries && !state.now().isAutoSaving, 'nothing was tried');
+  app.save.saveSoonIfChanged(); // what the page does when a save ends
+  await wait(60);
+  assert.deepEqual([tries, state.now().saveIssue?.label], [1, 'Auto-save failed']);
+  app.answers.save = null;
+  app.save.waitingSinceRef.current = 1;
+  app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+  await agent.project_open({ folderPath: '/p/two' });
+  assert.equal(app.save.waitingSinceRef.current, null);
+});
+
+test('a version of another computer is not written over the moment its question fails', async () => {
+  await agent.project_open({ folderPath: '/p/one' });
+  app.save.saveSoonIfChanged();
+  app.state.setAutosaveSettings({ enabled: true, debounceMs: 400, minIntervalMs: 0, recoverOnCrash: true });
+  app.saves.length = 0;
+  const status = (value: string) => { app.state.setProjectSyncStatus({ state: value }); app.save.saveSoonIfChanged(); };
+  await agent.project_upsert_shots({ shots: [{ shot: 1, description: 'Mine' }] });
+  status('incoming');
+  await wait(450); // longer than any change may wait
+  status('error'); // the pull failed
+  await wait(50);
+  status('incoming');
+  await wait(450);
+  assert.deepEqual(app.saves, []);
+  app.answers.confirm = false;
+  await app.cloud.handleReloadProject();
+  assert.equal(shotTexts()[0], 'Mine', 'read again without asking');
+  app.answers.confirm = true;
+  app.state.setProjectSyncStatus({ state: 'idle' });
+  app.state.setAutosaveSettings({ enabled: false, debounceMs: 1, minIntervalMs: 0, recoverOnCrash: true });
+  await agent.project_save({});
 });
 
 test('a save does not wait for the upload it starts (#79)', async () => {

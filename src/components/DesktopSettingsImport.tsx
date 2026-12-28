@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { backend, type DesktopSettings } from '../backend/client.ts';
 import { KEPT_KEY, PROVIDER_KEYS, type KeyOwner } from '../backend/providerKeys.ts';
+import { losesWorkIfClosed } from '../project/lifecycle/save.ts';
 
 const KEY_NAMES: Record<KeyOwner, string> = {
     gemini: 'Google Gemini', fal: 'fal.ai', replicate: 'Replicate', runway: 'Runway', elevenlabs: 'ElevenLabs', xai: 'xAI Grok', byteplus: 'BytePlus ModelArk', higgsfield: 'Higgsfield', machgen: 'MachGen',
@@ -42,6 +43,7 @@ const DesktopSettingsImport: React.FC = () => {
     });
     /** Written as the page goes: until then the app would write its own over them, as with each save of a project. */
     const reopen = () => during(async () => {
+        if (losesWorkIfClosed()) throw new Error('Something in this project is not saved yet, or is still being made. Save it or wait, and press this again. A read-only project cannot be saved: close it, and bring these settings again.');
         const before = Object.keys(brought).map((name) => [name, localStorage.getItem(name)] as const);
         try { for (const [name, value] of Object.entries(brought)) localStorage.setItem(name, value); } catch {
             for (const [name] of before) localStorage.removeItem(name);

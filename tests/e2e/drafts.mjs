@@ -78,6 +78,28 @@ try {
   await page.keyboard.type('two ', { delay: 20 });
   assert.match(await logline.inputValue(), /one two /);
   console.log('ok - a pause does not move the cursor');
+
+  // The header says it, and the page asks before it goes with what is not on disk, also a letter just typed.
+  const status = page.locator('.toolbar-project__status-text');
+  assert.equal(await status.innerText(), 'Changes not saved');
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => document.querySelector('.toolbar-project__status-text').textContent === 'Saved');
+  const asked = [];
+  let isLeaving = false;
+  page.on('dialog', (dialog) => { asked.push(dialog.type()); void (isLeaving ? dialog.accept() : dialog.dismiss()); });
+  const reloads = { click: '#reload-of-the-test' };
+  await page.evaluate(() => { const button = document.createElement('button'); button.id = 'reload-of-the-test'; button.onclick = () => window.location.reload(); document.body.append(button); });
+  await typeThen(logline, ' NOT SAVED', reloads);
+  await until(() => asked.length, 'the page went without asking');
+  assert.ok((await logline.inputValue()).endsWith(' NOT SAVED'), 'staying keeps the text');
+  isLeaving = true;
+  await Promise.all([page.waitForEvent('load'), page.evaluate(() => document.querySelector('#reload-of-the-test').click())]);
+  assert.deepEqual(asked, ['beforeunload', 'beforeunload']);
+  await page.getByTestId('project-gate').waitFor({ state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.toolbar-project__status-text')?.textContent === 'Saved');
+  await page.reload();
+  assert.equal(asked.length, 2, 'asked with everything saved');
+  console.log('ok - the page asks before it goes with changes that are not saved');
   assert.deepEqual(studio.errors, []);
 } finally {
   await studio?.close();

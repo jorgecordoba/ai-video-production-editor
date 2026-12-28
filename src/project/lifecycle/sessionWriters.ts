@@ -22,7 +22,7 @@ import {
     tellProjectChange,
 } from '../session.ts';
 import { app, setProjectNotice, setTakeFailurePrompt } from '../../app/appState.ts';
-import { lastSavedStateRef, openedAsSavedRef, resaveWantedRef } from './save.ts';
+import { lastSavedStateRef, openedAsSavedRef, resaveWantedRef, waitingSinceRef } from './save.ts';
 import { derived, latest } from '../../state/store.ts';
 
 export const scriptScenesNow = () => {
@@ -49,6 +49,7 @@ export const startProjectSession = (folderPath: string | null = null) => {
     lastSavedStateRef.current = null;
     openedAsSavedRef.current = false;
     resaveWantedRef.current = false;
+    waitingSinceRef.current = null;
     app.now().sameNameQuestion?.resolve(null); // the cloud queue waits for it
     // And every later save waits for this one; the takes stay pending, as when the app saves alone.
     app.now().takeFailurePrompt?.resolve('keep');

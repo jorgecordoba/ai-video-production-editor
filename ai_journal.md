@@ -3605,3 +3605,12 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **Lost for now:** sync with cloud storage (postponed by the plan) and the app's own window and installers.
 - **For who used the desktop app:** bring its settings (Settings → Startup) before deleting its data folder; press **Connect again** for Claude Code, Codex and Claude Desktop.
 - **Left as history:** the tutorials, marketing texts and `conductor/` still speak of Electron; the recording scripts of `tutorials/` need the tagged commit.
+
+## 2026-12-28: #123, from the final QA of Epic 6: "Saved" when it was not
+
+- **"Saved" with work only in memory:** before the first autosave (20 s to a minute) the header said "Saved", and a reload lost the script, the shots and paid images without a word. The header and the sidebar say "Changes not saved" now, and the browser asks before the page goes. Waveforms do not count (they are calculated again), nor do read-only projects, which cannot be saved.
+- **An autosave that never came:** each change put it off for 20 s more, so a batch of images that arrive one after another was not saved until the last one. It waits at most the minimum interval between autosaves now (60 s unless changed).
+- **Not a bug:** an extra shot "before" the one it was asked after. The menu said "After shot 1.1"; afterwards it points at the new shot.
+- **From the reviews:** an autosave that failed was tried again every 20 s, and is now after the minimum interval (Security Alt). An overdue one could write over another computer's version at the moment a pull failed (Security Claude): it waits again from there. The browser also asks for paid results on their way, read-only projects and projects with no folder; reading the project from disk again asks before losing changes; and bringing the desktop's settings stops while something is not saved.
+- **Tests:** 1750 unit tests, five of them new, and an E2E case for the question of the browser. The smaller findings are in #151.
+- **QA checked it again:** the label, the question, the autosave while changes go on (the file was written after 60 s) and the reload. A video that was being made when the page went waits in the Video page ("Runway task not collected", **Collect**); it is said only there, not at the top of the window (#151).
