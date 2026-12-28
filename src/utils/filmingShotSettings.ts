@@ -7,6 +7,8 @@
 import { isGeminiVeoModel } from './geminiVeo.ts';
 import type { VideoSettingsGroup } from '../services/videoModelSpecs.ts';
 import { modelTable } from './modelTable.ts';
+import { LTX_CAMERA_MOTIONS, ltxCameraLabel, type LtxCameraMotion } from './ltxCamera.ts';
+import { KLING_SHOT_TYPE_LABELS, KLING_SHOT_TYPES, type KlingShotType } from '../services/klingRequest.ts';
 import { VIDEO_MODELS, videoModelSpec } from '../services/videoModels.ts';
 import { RUNWAY_API_MODEL, RUNWAY_ASPECT_RATIOS, RUNWAY_VIDEO_MODEL_IDS, runwayHasAudioToggle, runwayHasDraft } from '../services/runwayVideoOptions.ts';
 import { runwayImageModes, RUNWAY_VIDEO_SPECS } from '../services/runwayVideoRequest.ts';
@@ -18,9 +20,8 @@ export type FilmingModelSettings = {
   ltxAspectRatio: '16:9' | '9:16';
   ltxResolution: '1080p' | '2k' | '4k';
   ltxFps: 24 | 25 | 48 | 50;
-  ltxCameraMotion: 'none' | 'low' | 'medium' | 'high';
+  ltxCameraMotion: LtxCameraMotion;
   ltxGenerateAudio: boolean;
-  ltxAudioResolution: '720p' | '1080p' | '1440p' | '2160p';
   pVideoAspectRatio: '16:9' | '9:16' | '4:3' | '3:4' | '3:2' | '2:3' | '1:1';
   pVideoResolution: '720p' | '1080p';
   pVideoFps: 24 | 48;
@@ -28,10 +29,9 @@ export type FilmingModelSettings = {
   pVideoPromptUpsampling: boolean;
   klingAspectRatio: '16:9' | '9:16' | '1:1';
   klingGenerateAudio: boolean;
-  klingShotType: 'static' | 'dynamic' | 'customize' | 'intelligent';
+  klingShotType: KlingShotType;
   klingNegativePrompt: string;
   klingCfgScale: number;
-  klingVoiceIdsText: string;
   klingMultiPromptText: string;
   klingBindConceptElements: boolean;
   klingUseReferenceVideoForO3: boolean;
@@ -62,6 +62,9 @@ export const mergeFilmingSettings = (base: FilmingModelSettings, override?: Shot
     // A stale or hand-edited Omni value never overrides (it would show one size and send another).
     if (key === 'geminiOmniResolution' && !(GEMINI_OMNI_RESOLUTIONS as readonly unknown[]).includes(value)) continue;
     if (key === 'geminiOmniAspectRatio' && !(GEMINI_OMNI_ASPECT_RATIOS as readonly unknown[]).includes(value)) continue;
+    // Words that the providers never took, saved before #150.
+    if (key === 'ltxCameraMotion' && !(LTX_CAMERA_MOTIONS as readonly unknown[]).includes(value)) continue;
+    if (key === 'klingShotType' && !(KLING_SHOT_TYPES as readonly unknown[]).includes(value)) continue;
     merged[key] = value;
   }
   return merged as FilmingModelSettings;
@@ -166,17 +169,19 @@ export type FilmingSettingControl =
 
 const opts = (values: Array<string | number>, label = (value: string | number) => String(value)) => values.map((value) => ({ value, label: label(value) }));
 
+/** Whether the ratio that the user chooses for Kling can reach it. */
+export const sendsKlingAspectRatio = (model: string) => videoModelSpec(model)?.settings === 'kling-o3' || (videoModelSpec(model)?.settings === 'kling-v3' && !videoModelSpec(model)!.modes.includes('i2v'));
+export const KLING_O3_RATIO_LABEL = 'Aspect ratio (only with elements or a reference video; else as the start frame)';
 const KLING_FAL_CONTROLS: FilmingSettingControl[] = [
   { key: 'klingAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16', '1:1']) },
   { key: 'klingGenerateAudio', label: 'Generate audio', type: 'toggle' },
-  { key: 'klingShotType', label: 'Shot type', type: 'select', options: opts(['dynamic', 'static', 'customize', 'intelligent']) },
-  { key: 'klingMultiPromptText', label: 'Multi-shot (one line per segment, e.g. 2|Close-up tracking left)', type: 'text', multiline: true },
+  { key: 'klingShotType', label: 'Shot type', type: 'select', options: opts([...KLING_SHOT_TYPES], (value) => KLING_SHOT_TYPE_LABELS[value as KlingShotType]) },
+  { key: 'klingMultiPromptText', label: 'Multi-shot, filmed instead of the text (one line per segment, e.g. 2|Close-up tracking left)', type: 'text', multiline: true },
   { key: 'klingBindConceptElements', label: 'Bind Concept images (cast, props, location)', type: 'toggle' },
 ];
 const KLING_V3_EXTRA: FilmingSettingControl[] = [
   { key: 'klingNegativePrompt', label: 'Negative prompt', type: 'text' },
   { key: 'klingCfgScale', label: 'CFG scale', type: 'number', min: 0, max: 1, step: 0.05 },
-  { key: 'klingVoiceIdsText', label: 'Voice IDs (comma-separated)', type: 'text' },
 ];
 const LTX_CONTROLS: FilmingSettingControl[] = [
   { key: 'ltxAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16']) },
@@ -189,9 +194,8 @@ const SETTING_CONTROLS: Partial<Record<VideoSettingsGroup, FilmingSettingControl
   'kling-v3': [...KLING_FAL_CONTROLS, ...KLING_V3_EXTRA],
   'ltx-2.3-fast': LTX_CONTROLS,
   'ltx-2.3-pro': [...LTX_CONTROLS,
-    { key: 'ltxCameraMotion', label: 'Camera motion', type: 'select', options: opts(['none', 'low', 'medium', 'high']) },
+    { key: 'ltxCameraMotion', label: 'Camera motion', type: 'select', options: opts([...LTX_CAMERA_MOTIONS], (value) => ltxCameraLabel(String(value))) },
     { key: 'ltxGenerateAudio', label: 'Generate audio', type: 'toggle' }],
-  'ltx-audio': [{ key: 'ltxAudioResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p', '1440p', '2160p']) }],
   'p-video': [
     { key: 'pVideoAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(['16:9', '9:16', '4:3', '3:4', '3:2', '2:3', '1:1']) },
     { key: 'pVideoResolution', label: 'Resolution', type: 'select', options: opts(['720p', '1080p']) },
@@ -212,7 +216,9 @@ const SETTING_CONTROLS: Partial<Record<VideoSettingsGroup, FilmingSettingControl
 /** The options shown for a model; duration is handled separately. */
 export const filmingSettingControls = (model: string, runwayResolutions: string[] = []): FilmingSettingControl[] => {
   const group = videoModelSpec(model)?.settings;
-  if (group && Object.hasOwn(SETTING_CONTROLS, group)) return SETTING_CONTROLS[group]!;
+  // Kling films an image in the shape of that image, unless it goes with elements or a clip (O3). A text has no elements.
+  const isShown = ({ key }: FilmingSettingControl) => (key === 'klingAspectRatio' ? sendsKlingAspectRatio(model) : key !== 'klingBindConceptElements' || videoModelSpec(model)!.modes.includes('i2v'));
+  if (group && Object.hasOwn(SETTING_CONTROLS, group)) return SETTING_CONTROLS[group]!.filter(isShown).map((control) => (group === 'kling-o3' && control.key === 'klingAspectRatio' ? { ...control, label: KLING_O3_RATIO_LABEL } : control));
   if (isRunwayFilmingModel(model)) {
     const controls: FilmingSettingControl[] = [{ key: 'runwayAspectRatio', label: 'Aspect ratio', type: 'select', options: opts(RUNWAY_ASPECT_RATIOS[model]) }];
     if (runwayResolutions.length > 1) controls.push({ key: 'runwayResolution', label: 'Resolution', type: 'select', options: opts(runwayResolutions, (value) => String(value).replace(/k$/, 'K')) });

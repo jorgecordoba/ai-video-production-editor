@@ -1,5 +1,7 @@
 # AI Video Production Editor Open Source SEO Copy
 
+> Historical: written for the desktop app of the original project. This fork runs in the browser, from a server on your computer ([README](../README.md)).
+
 Core links:
 
 - GitHub release: https://github.com/LudwigKienle/ai-video-production-editor/releases/latest

@@ -1,0 +1,168 @@
+import { getStudioAgentCapability } from '../services/studioAutomationService';
+import { askToPay } from '../services/paidConsent.ts';
+import { describeAgentTool, PROJECT_AGENT_TOOL_DECLARATIONS } from '../services/projectAgentTools';
+import { filmingBatchSummary } from '../utils/filmingReview';
+import { filmingLine, shotFilmingBlocker } from '../hub/filmBatch.ts';
+import { getModelsTool, getStoryboardOptionsTool } from '../hub/automation.ts';
+import { projectImagePrice } from '../hub/referenceModels.ts';
+import { hub } from '../hub/state.ts';
+import { getProjectSession, projectStore } from '../project/session.ts';
+import { askWithQuote, checkedArgs } from '../mcp/paidGuard.ts';
+import { getAssistantTools } from './assistantTools.ts';
+import { findIncompleteStudioAgentTask, studioAgent } from './studioAgent.ts';
+import { app } from './appState.ts';
+import type { ShotPrompt, StudioAgentCapabilityId } from '../types';
+import type { AskBeforePaid, PaidQuote, ToolCaller } from '../mcp/toolModules';
+import { aiToolExecutor } from './assistantActions.ts';
+
+/**
+ * What an agent may do without the user being asked about money (#153): these send nothing to a provider that bills. Any
+ * other tool of the assistant and of the project asks, also a new one that nobody put here. Those of src/mcp say it
+ * themselves (`cost: 'paid'`).
+ */
+export const FREE_TOOLS: ReadonlySet<string> = new Set([
+    'navigateWorkspace', 'openSettings', 'openProjectPicker', 'toggleSnapping', 'splitClipAtPlayhead', 'addTrack',
+    'getStudioAgentStatus', 'studioAgentNavigateWorkspace', 'studioAgentSetProjectPhase', 'studioAgentApplyDirectorTreatment', 'studioAgentSelectTimelineClip', 'rejectStudioAgentAction',
+    'getApiSetupStatus', 'openApiProviderWebsite', 'runSetupCheck',
+    'project_get_overview', 'project_get_story', 'project_update_story', 'project_update_world', 'project_list_references', 'project_upsert_reference', 'project_delete_reference',
+    'project_list_shots', 'project_upsert_shots', 'project_delete_shots', 'project_view_image', 'project_open_phase', 'project_save', 'project_save_as', 'project_open', 'project_new',
+    'project_list_outfit_models', 'project_set_outfit_model', 'project_upsert_outfits', 'project_director_guide', 'project_director_scenes', 'project_director_write_scene', 'project_director_review',
+    'project_list_models', 'project_set_models', 'project_video_prompt_guide', 'project_set_video_prompts', 'project_cancel_job', 'project_job_status', 'project_renumber_shots',
+]);
+
+export const isPaidTool = (name: string, args: Record<string, unknown> = {}) => !FREE_TOOLS.has(name) && !(name === 'project_generate' && args.task === 'apply_director_treatment');
+
+const MOST_LINES = 12;
+const MOST_LETTERS = 300;
+const short = (text: string) => (text.length > MOST_LETTERS ? `${text.slice(0, MOST_LETTERS)}…` : text);
+/** What the agent sent, a line each, but not what only says that it wants to. */
+const argumentLines = (args: Record<string, unknown>) => Object.entries(args)
+    .filter(([name, value]) => !['confirm', 'wait', 'background'].includes(name) && value !== undefined && value !== '')
+    .map(([name, value]) => `${name}: ${short((typeof value === 'string' ? value : JSON.stringify(value)).replace(/\s+/g, ' '))}`);
+const firstLines = (lines: string[]) => (lines.length > MOST_LINES ? [...lines.slice(0, MOST_LINES), `…and ${lines.length - MOST_LINES} more`] : lines);
+
+type Declared = { name?: string; parameters?: Parameters<typeof checkedArgs>[1] };
+const declared = new Map<string, Declared>();
+const parametersOf = (name: string) => {
+    if (!declared.size) for (const tool of [...getAssistantTools(), ...PROJECT_AGENT_TOOL_DECLARATIONS] as Declared[]) declared.set(tool.name!, tool);
+    return declared.get(name)?.parameters;
+};
+
+/** Which shots a tool films or draws. A batch takes the ones that its own button would. */
+const shotsOf = (args: Record<string, unknown>, isReady: (shot: ShotPrompt) => boolean) => {
+    const { shotPrompts } = projectStore.now();
+    const numbers = args.shots as number[] | undefined;
+    if (numbers) return [...new Set(numbers)].flatMap((number) => shotPrompts.find((shot) => shot.shot === number) ?? []);
+    return shotPrompts.filter(isReady).slice(0, args.limit as number | undefined);
+};
+const shotsToFilm = (args: Record<string, unknown>) => {
+    const shots = shotsOf(args, (shot) => (args.limit === undefined || Boolean(shot.imageUrl || shot.startFrameUrl)) && !shot.videoUrl);
+    return args.shots ? shots : shots.filter((shot) => !shotFilmingBlocker(shot));
+};
+const shotsToDraw = (args: Record<string, unknown>) => shotsOf(args, (shot) => !shot.imageUrl && !shot.isGenerating);
+const imageSettings = (args: Record<string, unknown>) => {
+    const { image, aspectRatio } = getModelsTool();
+    return { id: (args.model as string | undefined) || image.current, aspect: aspectRatio?.current ?? '16:9', isRefined: (args.autoRefine as boolean | undefined) ?? getStoryboardOptionsTool().autoRefine };
+};
+const isFilming = (name: string, args: Record<string, unknown>) => name === 'project_generate_shot_videos' || name === 'studioAgentGenerateStoryboardVideos' || args.task === 'storyboard_videos';
+const isDrawing = (name: string, args: Record<string, unknown>) => name === 'project_generate_shot_images' || name === 'studioAgentGenerateStoryboardImages' || args.task === 'storyboard_images';
+
+/** A step of the assistant's runs, as the tool that does the same. */
+const TOOL_OF_STEP: Partial<Record<StudioAgentCapabilityId, string>> = { generate_storyboard_images: 'studioAgentGenerateStoryboardImages', generate_storyboard_videos: 'studioAgentGenerateStoryboardVideos', generate_project_concepts: 'studioAgentGenerateProjectConcepts' };
+const stepQuote = (id: StudioAgentCapabilityId, input: Record<string, unknown> = {}): PaidQuote => {
+    const { details = [], price } = projectQuote(TOOL_OF_STEP[id] ?? id, input);
+    return { details: [getStudioAgentCapability(id)?.title ?? id, ...details], price };
+};
+const stepsLeft = (taskId: string, except?: string) => (app.now().studioAgentTasks.find(({ id }) => id === taskId)?.steps ?? [])
+    .filter(({ status, capabilityId }) => status !== 'completed' && capabilityId !== except)
+    .map(({ title, input }) => `- ${[title, ...argumentLines(input ?? {})].join(', ')}`);
+
+/** The shots, the model and the price, for the tools that say which ones they are. */
+const projectQuote = (name: string, args: Record<string, unknown>): PaidQuote => {
+    if (isFilming(name, args)) {
+        const summary = filmingBatchSummary(shotsToFilm(args).map((shot) => filmingLine(shot, args.model as string | undefined)), 0);
+        return { details: [summary.headline, ...firstLines(summary.lines), ...(hub.now().useFilmingContinuityAutoRefine ? ['Continuity auto-refine is on: it can film each shot again, and each take is paid.'] : [])], price: summary.cost };
+    }
+    const label = (id: string) => getModelsTool().image.options.find((option) => option.id === id)?.label ?? id;
+    if (isDrawing(name, args)) {
+        const { id, aspect, isRefined } = imageSettings(args);
+        const shots = shotsToDraw(args);
+        const each = projectImagePrice(id, aspect as never, 0)?.usd;
+        return {
+            details: [`${shots.length} frame${shots.length === 1 ? '' : 's'}${shots.length ? `: shot ${firstLines(shots.map(({ shot }) => String(shot))).join(', ')}` : ''}`, `Model: ${label(id)}`],
+            price: each ? `from US$ ${(each * shots.length).toFixed(2)} (US$ ${each.toFixed(3)} each; reference images can add to it)${isRefined ? '. Continuity auto-refine is on: up to 3 times that' : ''}` : null,
+        };
+    }
+    if (name === 'approveStudioAgentAction') {
+        const pending = studioAgent.getState().pendingApproval;
+        if (!pending) return { details: ['Nothing waits for a yes now.'] };
+        const next = stepQuote(pending.capabilityId, pending.input);
+        // The yes to one step is also for the rest of its run (approveStudioAgentAction).
+        const rest = pending.taskId ? stepsLeft(pending.taskId, pending.capabilityId) : [];
+        return { details: [...next.details!, ...(rest.length ? ['This yes is also for the rest of the run:', ...rest] : [])], price: rest.length ? [next.price, 'and what the other steps cost'].filter(Boolean).join(' ') : next.price };
+    }
+    if (name === 'studioAgentResumeTaskQueue') {
+        const task = findIncompleteStudioAgentTask();
+        return { details: task ? [`The run "${short(task.title)}" goes on:`, ...stepsLeft(task.id)] : ['No run waits.'] };
+    }
+    return { details: [...firstLines(argumentLines(args)), ...(!args.model && /image|angle|sheet|outfit|creature|concept|Generate/.test(`${name} ${args.task ?? ''}`) ? [`Image model in the app: ${label(getModelsTool().image.current)}`] : [])] };
+};
+
+/**
+ * For work of several shots after the yes: false when a shot would now be made with another model or settings than those
+ * the user read, or in another project, because something changed them meanwhile.
+ */
+const approvedShots = (name: string, args: Record<string, unknown>) => {
+    const project = getProjectSession();
+    const isHere = () => getProjectSession() === project;
+    if (isFilming(name, args)) {
+        const line = (shot: ShotPrompt | undefined, model?: string) => (shot ? JSON.stringify(filmingLine(shot, model)) : '');
+        const lines = new Map(shotsOf(args, () => true).map((shot) => [shot.shot, line(shot, args.model as string | undefined)]));
+        return (number: number) => isHere() && lines.get(number) === line(projectStore.now().shotPrompts.find((shot) => shot.shot === number));
+    }
+    if (isDrawing(name, args)) {
+        const settings = JSON.stringify(imageSettings(args));
+        return () => isHere() && JSON.stringify(imageSettings({})) === settings;
+    }
+    return undefined;
+};
+
+/** What the app does by itself while a question is open: an image that arrives, a save that gives a file another address. */
+const CHANGES_ALONE = /^is[A-Z]|[Ss]tatus|[Pp]rogress|[Ee]rror|[Vv]ersion|[Hh]istory|[Tt]akes?|At$|^last|^selectedV|[Rr]eview|Records$|^runway(?:Drafts|PendingTasks)|IsGenerating$|^retouching/;
+const isAddress = (value: unknown) => typeof value === 'string' && /^(?:blob|data|file|https?):|^\/api\//.test(value);
+const byHand = (value: unknown) => JSON.stringify(value, (key, entry) => (CHANGES_ALONE.test(key) || isAddress(entry) ? undefined : entry));
+/** All that decides what a tool of the project sends and how much of it: another call may change it while the user reads the question. */
+const whatRuns = (name: string, args: Record<string, unknown>) => {
+    const { shotPrompts: all, references, storyBible } = projectStore.now();
+    // Others may be on their way, and change when they arrive.
+    const shotPrompts = isFilming(name, args) ? shotsToFilm(args) : isDrawing(name, args) ? shotsToDraw(args) : all;
+    const settings = Object.entries(hub.now()).filter(([key]) => /model|ratio|resolution|duration|refine|fps|size|filming|kling|veo|ltx|pVideo|lora|style|persona|presetId|useGemini|scriptLength|scriptWritingMode/i.test(key) && !/^is|^personaImport|ShotId|Running|FocusShot|Picker|Status|Suggestions/.test(key));
+    return byHand([shotPrompts, references, storyBible, settings]);
+};
+
+/** For any paid tool: waits for the yes of the user, and throws without one. */
+export const askToPayFor: AskBeforePaid = (name, args, meta, { details, price = null }) => askToPay({
+    agent: meta?.client || 'An agent',
+    caller: meta?.caller,
+    action: describeAgentTool(name),
+    details: (details?.length ? details : firstLines(argumentLines(args))).map(short),
+    price,
+    scope: String(getProjectSession()),
+});
+
+/** For a tool of the assistant or of the project: asks when it is paid. Gives back what to run it with. */
+export const askBeforePaidTool = async (name: string, given: Record<string, unknown> = {}, meta?: ToolCaller): Promise<Record<string, unknown>> => {
+    if (!isPaidTool(name, given)) return given;
+    const args = checkedArgs(name, parametersOf(name), given);
+    if (args.limit !== undefined && !(Number.isInteger(args.limit) && (args.limit as number) > 0)) throw new Error(`${name}: "limit" must be a whole number from 1. Nothing was paid.`);
+    await askWithQuote(() => ({ ...projectQuote(name, args), basis: whatRuns(name, args) }), (quote) => askToPayFor(name, args, meta, quote));
+    const isApproved = approvedShots(name, args);
+    return isApproved ? { ...args, __isApproved: isApproved } : args;
+};
+
+/** The tools of the assistant in the app. It chooses them by itself, so it asks too. */
+export const assistantToolExecutor: Record<string, Function> = Object.fromEntries(Object.entries(aiToolExecutor).map(([name, run]) => [name, async (given: Record<string, unknown> = {}) => {
+    let args: Record<string, unknown>;
+    try { args = await askBeforePaidTool(name, given, { client: 'The assistant', caller: 'assistant' }); } catch (error) { return { success: false, message: (error as Error).message }; }
+    return (run as Function)(args);
+}]));

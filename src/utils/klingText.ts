@@ -1,4 +1,4 @@
-/** Kling's advanced boxes: one shot per line ("3| A close-up", with its seconds or without), and ids between commas. */
+/** Kling's multi-shot box: one segment per line ("3| A close-up", with its seconds or without). */
 export const parseKlingMultiPrompt = (value: string): Array<{ prompt: string; duration?: number }> => {
   const lines = (value || '')
     .split('\n')
@@ -18,11 +18,4 @@ export const parseKlingMultiPrompt = (value: string): Array<{ prompt: string; du
       return { prompt: line };
     })
     .filter((entry) => !!entry.prompt);
-};
-
-export const parseCsvList = (value: string): string[] => {
-  return (value || '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
 };

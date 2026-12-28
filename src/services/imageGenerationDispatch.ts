@@ -64,7 +64,7 @@ const only = (items: MediaItem[], model: string): MediaItem => {
 
 /** The models with a camera parameter: several views of the same image in one request. */
 export const generateAngles = (model: 'qwen-multiangle' | 'qwen-multiangle-fal', prompt: string, references: ImagePayload[], numOutputs?: number): Promise<MediaItem[]> => (
-  model === 'qwen-multiangle' ? editImageWithQwenMultiAngle(prompt, references[0], { numOutputs }) : editImageWithFalQwenMultiAngle(prompt, references, { numOutputs })
+  model === 'qwen-multiangle' ? editImageWithQwenMultiAngle(prompt, references[0]) : editImageWithFalQwenMultiAngle(prompt, references, { numOutputs })
 );
 
 export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
@@ -133,7 +133,7 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
       return generateImageWithFalKrea2(prompt, { variant: model === 'krea-2-large-fal' ? 'large' : 'turbo', aspectRatio: job.aspectRatio === '3:4' ? '4:5' : aspectRatio, styleReferences: model === 'krea-2-large-fal' ? some : undefined });
     case 'krea-3-fal':
     case 'krea-3-edit-fal': {
-      const options = { aspectRatio, variant: size === '1K' ? 'jam' as const : 'berry' as const };
+      const options = { aspectRatio };
       return some && model === 'krea-3-edit-fal' ? only(await editImageWithFalKrea3(prompt, some, options), model) : generateImageWithFalKrea3(prompt, { ...options, negativePrompt });
     }
     case 'ideogram-v4-fal': return generateImageWithFalIdeogramV4(prompt, { aspectRatio, renderingSpeed: size === '1K' ? 'TURBO' : 'QUALITY' });
@@ -142,9 +142,9 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
       return some && model === 'flux-3-edit-fal' ? only(await editImageWithFalFlux3(prompt, some, toFlux3Options(frame, size)), model) : generateImageWithFalFlux3(prompt, toFlux3Options(frame, size));
     case 'flux-3-klein-fal': return generateImageWithFalFlux3Klein(prompt, { aspectRatio });
     case 'flux-3-klein-edit-fal': return only(await editImageWithFalFlux3Klein(prompt, references, { aspectRatio }), model);
-    case 'flux': return generateImageWithFlux(prompt, aspectRatio, lora);
-    case 'flux-klein': return generateImageWithFluxKlein(prompt, aspectRatio, references[0], lora);
-    case 'flux-2-turbo': return generateImageWithFlux2Turbo(prompt, aspectRatio, references[0], lora);
+    case 'flux': return generateImageWithFlux(prompt, aspectRatio);
+    case 'flux-klein': return generateImageWithFluxKlein(prompt, aspectRatio, references[0]);
+    case 'flux-2-turbo': return generateImageWithFlux2Turbo(prompt, aspectRatio, references[0]);
 
     // Qwen, Z-Image and FireRed
     case 'qwen': return editImageWithQwen(prompt, references[0], { aspectRatio, extraImages: references.slice(1) });
@@ -158,7 +158,7 @@ export const generateImage = async (job: ImageJob): Promise<MediaItem> => {
     }
     case 'z-image': return generateImageWithZImage(prompt, aspectRatio, lora);
     case 'z-turbo': return generateImageWithZTurbo(prompt, aspectRatio, lora);
-    case 'z-turbo-img2img': return generateImageWithZTurboImg2Img(prompt, aspectRatio, references[0], lora);
+    case 'z-turbo-img2img': return generateImageWithZTurboImg2Img(prompt, references[0], lora);
     case 'firered': return editImageWithFireRed(prompt, references, { aspectRatio });
 
     // Other hosts

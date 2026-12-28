@@ -1,11 +1,11 @@
 # Technology Stack
 
 ## Core Technologies
-- **Language**: [TypeScript](https://www.typescriptlang.org/) - Ensuring type safety and maintainable code for a complex desktop application.
+- **Language**: [TypeScript](https://www.typescriptlang.org/) - Ensuring type safety and maintainable code for a complex application.
 - **Frontend Framework**: [React (v18)](https://react.dev/) - Utilizing a component-based architecture for a highly interactive and stateful UI.
-- **Desktop Runtime**: [Electron (v30)](https://www.electronjs.org/) - Providing a cross-platform desktop experience with access to local system resources.
+- **Runtime**: [Node.js 22](https://nodejs.org/) with [Hono](https://hono.dev/) - A server on the user's computer (`server/`) for files, export, providers and agents; the page runs in the browser.
 - **Build & Development Tooling**: [Vite](https://vitejs.dev/) - High-performance build tool for fast development and optimized production bundles.
-- **Testing**: [Vitest](https://vitest.dev/) - Blazing fast unit test framework powered by Vite.
+- **Testing**: the test runner of Node.js, and [Playwright](https://playwright.dev/) for the built app.
 
 ## AI & Media Services
 - **LLM & Vision**: [Google Generative AI (@google/genai)](https://ai.google.dev/) - Powering the AI Scriptwriter, Director Review, and contextual understanding features.

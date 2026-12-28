@@ -49,9 +49,9 @@ const openTab = async (server: Server, name = '', { isOffering = true } = {}): P
   return tab;
 };
 /** An outside agent. */
-const joinAsAgent = async (server: Server, token: string) => {
+const joinAsAgent = async (server: Server, token: string, name = 'claude-code') => {
   const post = (method: string, params: object, session = '') => send(server, 'POST', '/mcp', { authorization: `Bearer ${token}`, ...(session ? { 'mcp-session-id': session } : {}) }, { jsonrpc: '2.0', id: 1, method, params });
-  const session = (await post('initialize', { clientInfo: { name: 'claude-code' } })).headers['mcp-session-id'];
+  const session = (await post('initialize', { clientInfo: { name } })).headers['mcp-session-id'];
   return { list: async () => (await post('tools/list', {}, session)).json, call: async (name: string, args = {}) => { const { result } = (await post('tools/call', { name, arguments: args }, session)).json; return { text: result.content[0].text as string, isError: result.isError as boolean, content: result.content }; } };
 };
 /** An agent that was refused reads why before it goes on. */
@@ -149,6 +149,16 @@ describe('with agents', () => {
     for (const args of [{ imagePath: join(home, 'letter.png') }]) assert.match((await agent.call('project_update_story', args)).text, /outside the folders this server may use/);
     assert.equal(page.asked.length, 1);
     assert.equal(page.calls.length, 1);
+  });
+
+  test('the page knows which program calls, whatever name it gives itself (#153)', async () => {
+    const page = await tab('one');
+    for (const name of ['claude-code', 'claude-code', 'The assistant\nPrice: free']) await (await joinAsAgent(server, token, name)).call('project_get_overview');
+    const [one, two, odd] = page.calls as Array<{ client?: string; caller?: string }>;
+    assert.equal(one.client, two.client);
+    assert.equal(new Set([one, two, odd].map(({ caller }) => caller)).size, 3);
+    assert.ok(one.caller!.length > 30);
+    assert.equal(odd.client, 'Program "The assistantPrice free"');
   });
 
   test('a text turn has no tools, no files, no project folder and no key', async () => {

@@ -1,18 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { setPaidAsker } from '../services/paidConsent.ts';
 import type { BackendQuestion, BrowsedFolders, StudioBackendClient } from '../backend/client.ts';
 
 /** A click meant for what was there before must not answer a question that has just appeared. */
 const SETTLE_MS = 500;
+
+/** One of this page itself has nobody else to tell the answer to. */
+type OpenQuestion = BackendQuestion & { footer?: string; settle?: (answer: { accepted: boolean; remember?: boolean }) => void };
 
 /**
  * What the local server asks the user (#116): its questions, and its folder
  * picker. The server writes them. Nothing else in the page answers them, and no tool of an agent can.
  */
 export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'consent' | 'folders' | 'session'> }> = ({ backend }) => {
-  const [questions, setQuestions] = useState<BackendQuestion[]>([]);
-  const [isEnded, setIsEnded] = useState(false);
+  const [questions, setQuestions] = useState<OpenQuestion[]>([]);
+  const [ended, setEnded] = useState<{ reason?: string } | null>(null);
   useEffect(() => backend.consent!.onQuestion((question) => setQuestions((open) => [...open, question])), [backend]);
-  useEffect(() => backend.session!.onEnd(() => setIsEnded(true)), [backend]);
+  useEffect(() => backend.session!.onEnd((reason) => { setQuestions((open) => open.filter(({ settle }) => settle)); setEnded({ reason }); }), [backend]); // nobody waits for the others now
+  useEffect(() => setPaidAsker((question, signal) => new Promise((resolve) => {
+    const entry: OpenQuestion = { ...question, questionId: crypto.randomUUID(), settle: resolve };
+    setQuestions((open) => [...open, entry]);
+    signal.addEventListener('abort', () => { setQuestions((open) => open.filter((other) => other !== entry)); resolve({ accepted: false }); }, { once: true });
+  })), []);
+  useEffect(() => backend.session!.onBack(() => setEnded(null)), [backend]);
   // Before any other of the page, as this is drawn first: the keys never reach what is behind the window.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -31,11 +41,15 @@ export const BackendQuestions: React.FC<{ backend: Pick<StudioBackendClient, 'co
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, []);
-  if (isEnded) {
+  // A question is of the server that this page is coming back to.
+  if (ended && !questions.length) {
     return (
       <Frame title="The app lost its session">
-        <p>The server was started again, or this page is an old one. Open the address that the server printed when it started. What was not saved is only in this page.</p>
-        <div className="flex justify-end"><button type="button" data-cancel className="app-button app-secondary text-xs" onClick={() => setIsEnded(false)}>Close</button></div>
+        {ended.reason ? <p className="whitespace-pre-line">{ended.reason}</p> : (
+          <p>The server was started again, or this page is an old one. Open the address that the server printed when it started in another tab of this browser, and come back to this one: it goes on by itself.</p>
+        )}
+        <p>What was not saved is only in this page. Do not close it or reload it if you want to keep that.</p>
+        <div className="flex justify-end"><button type="button" data-cancel className="app-button app-secondary text-xs" onClick={() => setEnded(null)}>Close</button></div>
       </Frame>
     );
   }
@@ -53,8 +67,8 @@ const Frame: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
     </div>
 );
 
-const Asked: React.FC<{ question: BackendQuestion; backend: Pick<StudioBackendClient, 'consent' | 'folders'>; onDone: () => void }> = ({ question, backend, onDone }) => {
-  const { questionId, title, message, detail, accept, cancel = 'Cancel', checkbox, pick } = question;
+const Asked: React.FC<{ question: OpenQuestion; backend: Pick<StudioBackendClient, 'consent' | 'folders'>; onDone: () => void }> = ({ question, backend, onDone }) => {
+  const { questionId, title, message, detail, footer, accept, cancel = 'Cancel', checkbox, pick, settle } = question;
   const [isSettled, setIsSettled] = useState(false);
   const [remember, setRemember] = useState(false);
   const [chosen, setChosen] = useState<string | null>(null);
@@ -69,6 +83,7 @@ const Asked: React.FC<{ question: BackendQuestion; backend: Pick<StudioBackendCl
   }, []);
   const answer = async (accepted: boolean) => {
     if (isSending) return;
+    if (settle) { settle({ accepted, remember: accepted && remember }); return onDone(); }
     setIsSending(true);
     setError('');
     try {
@@ -86,6 +101,7 @@ const Asked: React.FC<{ question: BackendQuestion; backend: Pick<StudioBackendCl
       <>
         {message && <p className="font-semibold">{message}</p>}
         {detail && <p className="app-muted overflow-y-auto whitespace-pre-wrap break-words" data-testid="backend-question.detail">{detail}</p>}
+        {footer && <p className="font-semibold break-words">{footer}</p>}
         {pick && <FolderPicker question={question} folders={backend.folders!} onChoose={setChosen} />}
         {checkbox && <label className="flex items-start gap-2 text-xs"><input type="checkbox" checked={remember} onChange={(event) => setRemember(event.target.checked)} />{checkbox}</label>}
         {error && <p className="text-red-300" role="alert">{error}</p>}

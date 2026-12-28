@@ -1,3 +1,4 @@
+import { offered } from '../../config/offered.ts';
 import type { ProjectSyncConfig } from '../../types';
 import { changedSinceSnapshot, createCloudQueue } from '../../utils/saveCoordinator';
 import { fingerprintProjectAsset, projectPull, readProjectBinaryFile, readProjectMetaFile, writeProjectMetaFile } from '../../services/projectService';
@@ -137,7 +138,7 @@ export const pushNow = async (folderPath: string, session: number, sync: Project
 /** Runs in the background. Of several requests while another one runs, only the last is done. */
 export const pushProjectToCloud = (folderPath: string, { byHand = false } = {}) => {
     const { projectSync } = app.get();
-    if (!projectSync.provider) return;
+    if (!offered.cloudSync || !projectSync.provider) return;
     if (app.now().readOnlyVersion !== null) {
         if (byHand) alert(readOnlyMessage(app.now().readOnlyVersion));
         return;

@@ -24,10 +24,15 @@ permissions:
   contents: read
 
 jobs:
+  # The checks of every push, on this commit: types, tests, the built app in Chrome, the files for Resolve and the Docker image.
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   checks:
-    name: Checks
+    name: Version and repository
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v5
         with:
@@ -39,6 +44,11 @@ jobs:
         run: |
           if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error::The version is not a semantic version such as 3.4.1 or 3.5.0-beta.1"
+            exit 1
+          fi
+          PACKAGE="$(node -p "require('./package.json').version")"
+          if [ "$PACKAGE" != "$VERSION" ]; then
+            echo "::error::package.json says $PACKAGE: the app would show that version, not $VERSION"
             exit 1
           fi
           if git rev-parse -q --verify "refs/tags/v$VERSION" >/dev/null; then
@@ -53,18 +63,12 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
-          cache: npm
 
-      - run: npm ci
-      # Before the build: it refuses build folders.
       - run: npm run check:public-release:strict
-      - run: npm test -- --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./.github/scripts/gh-annotations.mjs --test-reporter-destination=stdout
-      - run: npm run build
-      - run: npm run test:e2e
 
   publish:
     name: Publish release
-    needs: checks
+    needs: [checks, ci]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

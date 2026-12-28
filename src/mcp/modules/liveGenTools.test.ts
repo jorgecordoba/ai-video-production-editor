@@ -104,3 +104,26 @@ test('tools open the page when it is not mounted', async () => {
     mcp.dispose();
   }
 });
+
+test('a paid button is pressed only after the yes of the user, who sees the model and the text that will run (#153)', async () => {
+  const { ctx } = createTestContext();
+  const pressed: string[] = [];
+  const page = fakePage('video_gen', (action) => { pressed.push(action); });
+  let answer = (): void | Promise<void> => { throw new Error('The user said no, so nothing was paid.'); };
+  const mcp = await createMcpHarness(ctx, () => answer());
+  const generate = () => mcp.call('video_gen_generate', { confirm: true, settings: { prompt: 'A storm', modelId: 'flux-pro' } });
+  try {
+    assert.deepEqual(await generate(), { ok: false, message: 'The user said no, so nothing was paid.' });
+    assert.deepEqual(pressed, []);
+    assert.deepEqual(mcp.asked.map(({ tool, quote: { basis: _basis, ...quote } }) => ({ tool, quote })), [{ tool: 'video_gen_generate', quote: { details: ['Model: flux-pro', 'Prompt: A storm'], price: null } }]);
+    // Another call changes the page while the user decides: the yes was for something else, so they are asked again.
+    let answers = 0;
+    answer = async () => { answers += 1; if (answers === 1) await mcp.call('video_gen_set', { settings: { imageSize: '4K' } }); };
+    await generate();
+    assert.deepEqual([answers, pressed.length], [2, 1], 'also what the question does not show');
+    answer = async () => { answers += 1; page.values.prompt = `Changed ${answers}`; };
+    await mcp.call('video_gen_generate', { confirm: true });
+    assert.equal(answers, 5);
+    assert.equal(pressed.length, 1, 'it kept changing');
+  } finally { page.dispose(); mcp.dispose(); }
+});

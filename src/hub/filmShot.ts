@@ -36,12 +36,13 @@ import { getBase64FromUrl } from '../utils/helpers';
 import { isOfferableLibraryAudioUrl, isSendableReferenceImageUrl } from '../utils/libraryImages';
 import { audioReferencePayloads, filmingModelTakesAudio, formatClipLength, isPublicHttpsUrl, planShotAudioReferences } from '../utils/audioReferences';
 import { pickVideoModel } from '../utils/modelAutoSelect';
-import { pickVideoAspect, videoModelSpec } from '../services/videoModels';
+import { pickVideoAspect, pickVideoDuration, videoModelSpec } from '../services/videoModels';
 import { runwayInputImageCount } from '../services/runwayVideoRequest';
 import { filmingTakeRecord, withoutExcluded, withTakeRecords } from '../utils/filmingReview';
 import { generateVideo } from '../services/videoGenerationDispatch';
 import { paidTaskEnder } from '../services/paidSubmit';
-import { parseCsvList, parseKlingMultiPrompt } from '../utils/klingText';
+import { parseKlingMultiPrompt } from '../utils/klingText';
+import { KLING_ELEMENTS, klingElementsText, klingSegmentsProblem } from '../services/klingRequest.ts';
 import { runFilmingAttempts } from '../utils/filmingAttempts';
 import { filmingResultHolder } from '../utils/shotActivityFlags';
 import { unsavedDeliveries } from '../utils/runwayTaskJournal';
@@ -120,9 +121,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
     assertVideoModelRuns(videoModel);
     const {
         durationSeconds: videoDurationSeconds,
-        ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
+        ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio,
         pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
-        klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingUseReferenceVideoForO3,
+        klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingMultiPromptText, klingUseReferenceVideoForO3,
     } = filming;
     const { isKlingFalVideoModel, startFrameOptional, requiresShotAudio, filmsFromReferencesAlone } = filmingModelFlags(videoModel, filming);
     if (requiresShotAudio && !shot.voiceoverUrl) {
@@ -179,11 +180,12 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             setShotPrompts((prev) => prev.map((s) => s.shot === shotNumber && !s.motionPrompt?.trim() ? { ...s, motionPrompt: autoMotionPrompt } : s));
         }
 
-        const klingMultiPrompt = parseKlingMultiPrompt(klingMultiPromptText);
-        const klingVoiceIds = parseCsvList(klingVoiceIdsText);
-        const klingBindings = isKlingFalVideoModel
-            ? await asStarted(() => buildKlingBindingsForShot(shot, filming))
-            : { referenceImages: undefined, elements: undefined };
+        // They take the place of the text: not in a Burst Frame, nor when Auto picks Kling, whose boxes are not on screen.
+        const klingMultiPrompt = isKlingFalVideoModel && !burstPrompt ? parseKlingMultiPrompt(klingMultiPromptText) : [];
+        // From a start frame only, and never in a Burst Frame, whose text is sent as it is.
+        const takesKlingElements = isKlingFalVideoModel && !burstPrompt && videoModelSpec(videoModel)?.modes.includes('i2v') === true;
+        const klingFollowsVideo = videoModel === 'kling-o3-pro-fal' && klingUseReferenceVideoForO3;
+        const klingBindings = takesKlingElements ? await asStarted(() => buildKlingBindingsForShot(shot, filming)) : [];
         const normalizedDurationSeconds = asStarted(() => shotFilmingDurationSeconds(shot, filming, burstPrompt ? 5 : Number(videoDurationSeconds) || 5));
         const klingNegative = klingNegativePrompt.trim();
         const normalizedKlingCfg = Number.isFinite(klingCfgScale) ? klingCfgScale : 0.5;
@@ -231,32 +233,17 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             ).values()
         );
         // Kling element bindings, each with its image URL (the review can untick them): Concept
-        // bindings first, then up to two film-time context references; four at most.
-        type KlingBound = { name: string; url: string; payload: Awaited<ReturnType<typeof getBase64FromUrl>>; prompt: string };
-        let klingBound: KlingBound[] = ('sources' in klingBindings && klingBindings.sources ? klingBindings.sources : []).map((source, index) => ({
-            name: source.name,
-            url: source.url,
-            payload: klingBindings.referenceImages![index],
-            prompt: klingBindings.elements![index].prompt,
-        }));
-        if (isKlingFalVideoModel && runtimeContextReferences.length > 0) {
+        // bindings first, then up to two film-time context references; four at most, the clip to follow included.
+        let klingBound = klingBindings;
+        if (takesKlingElements && runtimeContextReferences.length > 0) {
             const runtimeKlingRefs = runtimeContextReferences.slice(0, 2);
             const runtimeKlingPayloads = await Promise.all(
                 runtimeKlingRefs.map((ref) => getBase64FromUrl(ref.imageUrl!))
             );
-            klingBound = [...klingBound, ...runtimeKlingRefs.map((ref, index) => ({
-                name: ref.name || 'reference',
-                url: ref.imageUrl!,
-                payload: runtimeKlingPayloads[index],
-                prompt: `Maintain continuity with ${ref.name || 'reference'}`,
-            }))];
+            klingBound = [...klingBound, ...runtimeKlingRefs.map((ref, index) => ({ name: ref.name || 'a reference', url: ref.imageUrl!, image: runtimeKlingPayloads[index] }))];
         }
         // One binding per image (a Concept image can also be a context pick).
-        klingBound = klingBound.filter((item, index) => klingBound.findIndex((other) => other.url === item.url) === index).slice(0, 4);
-        const klingBindingsOf = (items: KlingBound[]) => (items.length
-            ? { referenceImages: items.map((item) => item.payload), elements: items.map((item) => ({ type: 'image' as const, prompt: item.prompt, image: item.payload })) }
-            : { referenceImages: undefined, elements: undefined });
-        let resolvedKlingBindings = klingBindingsOf(klingBound);
+        klingBound = klingBound.filter((item, index) => klingBound.findIndex((other) => other.url === item.url) === index).slice(0, klingFollowsVideo ? KLING_ELEMENTS - 1 : KLING_ELEMENTS);
         const resolvedMotionReferenceUrl = shot.motionReferenceUrl || filmingContextVideoSuggestions[0]?.videoUrl;
         const resolvedMotionReferenceCandidates = Array.from(
             new Map(
@@ -272,9 +259,13 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
         const referencePayload = referenceImageUrl ? await getBase64FromUrl(referenceImageUrl) : undefined;
         const endFramePayload = shot.endFrameUrl ? await getBase64FromUrl(shot.endFrameUrl) : undefined;
         // The length the chosen model really makes (Auto may pick Gemini Omni Flash: at most 10 s between two frames, #22).
-        const secondsFor = (model: string) => (model === GEMINI_OMNI_FLASH_MODEL
-            ? geminiOmniDuration(normalizedDurationSeconds, Boolean(referencePayload) && asStarted(() => shotSendsEndFrame(shot, { ...filming, videoModel: model })))
-            : normalizedDurationSeconds);
+        const secondsFor = (model: string) => {
+            if (model === GEMINI_OMNI_FLASH_MODEL) return geminiOmniDuration(normalizedDurationSeconds, Boolean(referencePayload) && asStarted(() => shotSendsEndFrame(shot, { ...filming, videoModel: model })));
+            const spec = videoModelSpec(model);
+            return spec ? pickVideoDuration(spec, normalizedDurationSeconds) : normalizedDurationSeconds;
+        };
+        const segmentsProblem = isKlingFalVideoModel ? klingSegmentsProblem(klingMultiPrompt, secondsFor(videoModel), Boolean(endFramePayload) && asStarted(() => shotSendsEndFrame(shot, filming))) : null;
+        if (segmentsProblem) throw new Error(segmentsProblem);
         // Only the project's own files, data/blob audio or a public https link: never any other file on this computer.
         const voiceoverPayload = !burstPrompt && shot.voiceoverUrl
             && (isOfferableLibraryAudioUrl(shot.voiceoverUrl, 'recent', projectPath) || isPublicHttpsUrl(shot.voiceoverUrl))
@@ -351,9 +342,10 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             }, autoPool.pool, autoPool.fallback).model as FilmingVideoModel;
         };
         // The text a model reads: Veo and Grok get the element hint, the others the REFERENCE IMAGES map.
-        const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages, audio: AudioReference[] = sentAudioFor(activeModel as FilmingVideoModel).sent) => (activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
+        const finalTextFor = (activeModel: string, modelPrompt: string, images: LabelledFilmingImage[] = labelledImages, audio: AudioReference[] = sentAudioFor(activeModel as FilmingVideoModel).sent, elements = klingBound) => [activeModel === 'grok-imagine-video' || activeModel.startsWith('veo-')
             ? decorateShotPromptForModel(activeModel, modelPrompt, { veoElementsHint, images: [] })
-            : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: asStarted(() => onScreenIn(shot)), endFrame: asStarted(() => shotSendsEndFrame(shot, filming)) }));
+            : decorateShotPromptForModel(videoModel, bodyFor(modelPrompt, images), { images, audio, onScreen: asStarted(() => onScreenIn(shot)), endFrame: asStarted(() => shotSendsEndFrame(shot, filming)) }),
+            burstPrompt ? '' : klingElementsText(elements.map(({ name }) => name), klingFollowsVideo && Boolean(resolvedMotionReferenceUrl))].filter(Boolean).join('\n\n');
         // What the model is sent besides the text: the review and the take
         // record both read this, so neither can list an image that is not sent (or miss one).
         const sentImagesFor = (model: FilmingVideoModel): FilmingReviewImage[] => {
@@ -372,9 +364,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 ...(sendsStart ? [{ url: referenceImageUrl!, label: 'start frame', purpose: 'composition, pose and the opening moment', kind: 'start' as const }] : []),
                 ...labelledImages.map((image) => ({ url: image.url, label: image.label, purpose: image.purpose, kind: image.isStartFrame ? 'start' as const : 'reference' as const })),
                 // Kling element bindings travel apart from the labelled images (fal Kling branches only).
-                ...(isKlingFalVideoModel && flags.isKlingFalVideoModel
+                ...(takesKlingElements && flags.isKlingFalVideoModel
                     ? klingBound.filter((item) => !labelledImages.some((image) => image.url === item.url))
-                        .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element binding', kind: 'reference' as const }))
+                        .map((item) => ({ url: item.url, label: item.name, purpose: 'Kling element, named in the text', kind: 'reference' as const }))
                     : []),
                 ...(sendsEnd ? [{ url: shot.endFrameUrl!, label: 'end frame', purpose: 'the final frame', kind: 'end' as const }] : []),
             ];
@@ -431,7 +423,7 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     // Only clips shown as sent can go: unticking one never promotes a "Not sent" clip.
                     const shown = sentAudioFor(activeForReview).sent.map((clip) => clip.url);
                     const audio = planAudio(activeForReview, excludedUrls, images.length, shown).sent;
-                    return finalTextFor(activeForReview, firstPassPrompt, images, audio);
+                    return finalTextFor(activeForReview, firstPassPrompt, images, audio, klingBound.filter((item) => !excludedUrls.includes(item.url)));
                 },
                 images: reviewImages,
                 // Unticking images can leave a clip without the reference image its model needs (Grok).
@@ -455,8 +447,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                 notes: [
                     ...(filmingContextImageSuggestions.length ? [`Context memory added ${filmingContextImageSuggestions.length} image${filmingContextImageSuggestions.length === 1 ? '' : 's'} for this take (marked "context memory").`] : []),
                     ...(filmingContinuityAnchors.length ? [`Continuity anchors added to the text: ${filmingContinuityAnchors.join(', ')}.`] : []),
-                    ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling multi-shot segments from the Advanced settings are sent as well; editing this text does not change them.'] : []),
+                    ...(isKlingFalVideoModel && klingMultiPrompt?.length ? ['Kling films the multi-shot segments of the Advanced settings instead of this text: editing it changes nothing. In them, the images are @Element1, @Element2 … in the order shown.'] : []),
                     ...(activeForReview === GEMINI_OMNI_FLASH_MODEL && hasReferences && referencePayload ? [`${GEMINI_OMNI_MIX_NOTE} Untick the references to send only the frames.`] : []),
+                    ...(videoModelSpec(activeForReview)?.audio === 'required' ? [`The video lasts as long as the voice, and is paid by the second: the price is for ${secondsFor(activeForReview)} s.`] : []),
                     ...(omniLeftOut.length ? [`Not sent, over the ${GEMINI_OMNI_MAX_IMAGES} images this model takes (frames included): ${omniLeftOut.join(', ')}.`] : []),
                     ...(hasReferences ? ['Unticking a reference also updates the reference images named in the text (unless you edited the text).'] : []),
                 ],
@@ -477,7 +470,6 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
             labelledImages = kept.items;
             labelledPayloads = kept.payloads;
             klingBound = klingBound.filter((item) => !excluded.includes(item.url));
-            resolvedKlingBindings = klingBindingsOf(klingBound);
         }
         const seedanceOmniVideoPayloads = isSeedanceOmni(videoModel)
             ? await Promise.all(
@@ -598,7 +590,6 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     : '16:9',
                 resolution: isOmniFlash ? geminiOmniResolutionOrDefault(filming.geminiOmniResolution)
                     : group?.startsWith('ltx-2.3-') ? ltxResolution
-                    : group === 'ltx-audio' ? ltxAudioResolution
                     : group === 'p-video' ? pVideoResolution
                     : undefined,
                 fps: group === 'p-video' ? pVideoFps : ltxFps,
@@ -620,10 +611,9 @@ export const handleGenerateShotVideo = async (shotNumber: number, opts: { confir
                     negativePrompt: klingNegative,
                     ...(isKling ? {
                         cfgScale: normalizedKlingCfg,
-                        voiceIds: klingVoiceIds,
                         multiPrompt: klingMultiPrompt,
-                        shotType: klingShotType,
-                        ...resolvedKlingBindings,
+                        shotType: isKlingFalVideoModel ? klingShotType : undefined,
+                        elements: klingBound,
                         useReferenceVideo: klingUseReferenceVideoForO3,
                         motion: { mode: shot.motionControlMode || 'std', characterOrientation: shot.motionControlOrientation || 'image', keepOriginalSound: shot.motionControlKeepSound ?? false },
                     } : {}),

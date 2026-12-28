@@ -189,15 +189,15 @@ export const recordRequests = async (app, { images, videos }) => {
 
   // Video: with nothing, a start frame, and all there is.
   const usual = {
-    ltxResolution: '1080p', ltxFps: 24, ltxCameraMotion: 'medium', ltxGenerateAudio: true, ltxAudioResolution: '1080p', pVideoResolution: '720p', omniResolution: '720p', pVideoFps: 24, pVideoDraftMode: false, pVideoPromptUpsampling: true,
+    ltxResolution: '1080p', ltxFps: 24, ltxCameraMotion: 'none', ltxGenerateAudio: true, pVideoResolution: '720p', omniResolution: '720p', pVideoFps: 24, pVideoDraftMode: false, pVideoPromptUpsampling: true,
     seedanceGenerateAudio: true, seedanceResolution: '720p', seedanceOmniGenerateAudio: true, pixverseGenerateAudio: false, klingGenerateAudio: true,
   };
   const chosen = {
-    ltxResolution: '4k', ltxFps: 50, ltxCameraMotion: 'high', ltxGenerateAudio: false, ltxAudioResolution: '720p', pVideoResolution: '1080p', omniResolution: '1080p', pVideoFps: 48, pVideoDraftMode: true, pVideoPromptUpsampling: false,
+    ltxResolution: '4k', ltxFps: 50, ltxCameraMotion: 'dolly_in', ltxGenerateAudio: false, pVideoResolution: '1080p', omniResolution: '1080p', pVideoFps: 48, pVideoDraftMode: true, pVideoPromptUpsampling: false,
     seedanceGenerateAudio: false, seedanceResolution: '1080p', seedanceOmniGenerateAudio: false, pixverseGenerateAudio: true, klingGenerateAudio: false,
   };
-  const noKling = { negativePrompt: '', cfgScale: 0.5, voiceIds: [], multiPrompt: [], shotType: 'dynamic', elements: undefined, useReferenceVideo: false };
-  const allKling = { negativePrompt: 'blur', cfgScale: 0.8, voiceIds: ['v1'], multiPrompt: [{ prompt: 'First', duration: 3 }], shotType: 'static', elements: [{ type: 'text', prompt: 'A red coat' }], useReferenceVideo: true };
+  const noKling = { negativePrompt: '', cfgScale: 0.5, multiPrompt: [], shotType: 'customize', useReferenceVideo: false };
+  const allKling = { negativePrompt: 'blur', cfgScale: 0.8, multiPrompt: [], shotType: 'intelligent', useReferenceVideo: true };
   const none = { prompt: PROMPT, availableAspectRatios: ['16:9', '9:16', '1:1'], startImageSource: '', supportsEndFrame: true, references: [], kling: noKling, settings: usual };
   const first = { url: asUrl(start), name: 'Start frame', payload: start };
   const withStart = { startImage: start, startImageSource: first.url, references: [first] };
@@ -207,6 +207,7 @@ export const recordRequests = async (app, { images, videos }) => {
       ['text', { duration: 5, aspectRatio: '16:9' }],
       ['start frame', { ...withStart, startImageUrl: 'https://files.example.com/start.png', duration: 8, aspectRatio: '9:16' }],
       ['everything', { ...everything, kling: allKling, settings: chosen, duration: 10, aspectRatio: '1:1' }],
+      ['multi-shot', { ...withStart, kling: { ...allKling, multiPrompt: [{ prompt: 'First', duration: 3 }, { prompt: 'Second' }] }, motionVideo: video, duration: 10, aspectRatio: '16:9' }],
       ['everything, no end frame, burst', { ...everything, supportsEndFrame: false, burstMode: true, duration: 5, aspectRatio: '16:9' }],
     ]) await note(`video page | ${modelId} | ${what}`, () => videos.request({ ...none, modelId, ...values }));
   }
@@ -216,8 +217,8 @@ export const recordRequests = async (app, { images, videos }) => {
   const still = { imageUrl: asUrl(start), characters: ['Marta'], environment: 'Harbour' };
   const clip = { id: 'a1', url: asUrl(file('clip', 'audio/mpeg')), label: 'Voice', durationSecs: 5, source: 'upload' };
   const own = {
-    ltxAspectRatio: '9:16', ltxResolution: '4k', ltxFps: 50, ltxCameraMotion: 'high', ltxGenerateAudio: false, ltxAudioResolution: '720p', pVideoAspectRatio: '2:3', pVideoResolution: '1080p', pVideoFps: 48, pVideoDraftMode: true, pVideoPromptUpsampling: false,
-    klingAspectRatio: '1:1', klingGenerateAudio: false, klingShotType: 'static', klingNegativePrompt: 'blur', klingCfgScale: 0.8, klingVoiceIdsText: 'v1, v2', klingMultiPromptText: '3| First\nSecond', klingBindConceptElements: true, klingUseReferenceVideoForO3: true,
+    ltxAspectRatio: '9:16', ltxResolution: '4k', ltxFps: 50, ltxCameraMotion: 'dolly_in', ltxGenerateAudio: false, pVideoAspectRatio: '2:3', pVideoResolution: '1080p', pVideoFps: 48, pVideoDraftMode: true, pVideoPromptUpsampling: false,
+    klingAspectRatio: '1:1', klingGenerateAudio: false, klingShotType: 'intelligent', klingNegativePrompt: 'blur', klingCfgScale: 0.8, klingMultiPromptText: '', klingBindConceptElements: true, klingUseReferenceVideoForO3: true,
     veoElementsText: 'lamp', veoBindConceptElements: true, runwayImageMode: 'references', runwayAudio: false, runwayAspectRatio: '9:16', runwayDraft: true, geminiOmniResolution: '1080p', geminiOmniAspectRatio: '9:16',
   };
   for (const { id: model } of app.models.FILMING_VIDEO_MODEL_OPTIONS) {
@@ -229,6 +230,7 @@ export const recordRequests = async (app, { images, videos }) => {
       ['a shot of ten seconds with its video and no voice', { ...still, motionReferenceUrl: asUrl(video), durationSeconds: 10 }],
       ['its own settings', { ...still, endFrameUrl: asUrl(end), motionReferenceUrl: asUrl(video), voiceoverUrl: asUrl(sound), filmingAudioReferences: [clip], motionControlMode: 'pro', motionControlOrientation: 'video', motionControlKeepSound: true, filmingOverride: own }],
       ['its own settings, no video', { ...still, filmingOverride: { ...own, klingUseReferenceVideoForO3: false } }],
+      ['multi-shot, no end frame', { ...still, motionReferenceUrl: asUrl(video), filmingOverride: { ...own, klingMultiPromptText: '3| First\nSecond' } }],
       ['burst', { ...still, burstFrame: { prompt: 'Shot 1: a gull. Shot 2: a mast.', aspectRatio: '9:16' } }],
     ]) {
       open([shot(more)], cast);

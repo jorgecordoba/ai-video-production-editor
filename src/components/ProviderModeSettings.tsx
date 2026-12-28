@@ -24,7 +24,7 @@ const ProviderModeSettings: React.FC = () => {
                 <input type="checkbox" checked={state.chosen === 'mock'} disabled={isFixed} onChange={(event) => choose(event.target.checked)} />
             </label>
             {isFixed && <p className="pk-hint">Set by PROVIDER_MODE where the app is started.</p>}
-            {state.chosen !== state.mode && <p className="pk-hint" role="status">Close and open the app again to change to the {state.chosen} mode.</p>}
+            {state.chosen !== state.mode && <p className="pk-hint" role="status">Stop the server and start it again (npm start, or docker compose restart) to change to the {state.chosen} mode. Opening the page again is not enough.</p>}
             {error && <p className="pk-hint" role="alert" style={{ color: 'var(--app-danger)' }}>{error}</p>}
         </div>
     );

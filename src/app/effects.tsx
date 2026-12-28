@@ -1,3 +1,4 @@
+import { offered } from '../config/offered.ts';
 import type { RecentProject, RunwayPendingTask, UserProfile, Workspace } from '../types';
 import { useEffect } from 'react';
 import { UI_MODE_STORAGE_KEY } from '../config/uiModes';
@@ -324,6 +325,7 @@ export const StoredPreferences = observer(function StoredPreferences() {
 export const StartUp = observer(function StartUp() {
     const { startupPreferences, showOnboarding } = app.get();
     useEffect(() => {
+        if (!offered.cloudSync) return;
         handleCloudOAuthCallback()
             .then((handled) => {
                 if (handled) {

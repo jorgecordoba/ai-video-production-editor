@@ -111,7 +111,7 @@ const MODEL_OPTIONS: Array<{ id: ImageModelId; label: string; provider: string; 
   { id: 'ideogram-v4-fal', label: 'Ideogram 4 (FAL)', provider: 'FAL', goodFor: 'Typography, posters, and design-heavy frames with clean text rendering' },
   { id: 'machgen-flux2-dev', label: 'FLUX.2 dev (MachGen)', provider: 'MachGen', goodFor: 'Fast open-weights FLUX.2 on MachGen; up to 4 reference images for edits' },
   { id: 'machgen-hidream-o1', label: 'HiDream O1 (MachGen)', provider: 'MachGen', goodFor: 'Open-weights HiDream O1 on MachGen: detailed text-to-image with strong prompt following' },
-  { id: 'krea-3-fal', label: 'Krea 3 (FAL)', provider: 'FAL', goodFor: 'Krea\'s newest model: polished, art-directed stills with a quality (berry) look' },
+  { id: 'krea-3-fal', label: 'Krea 3 (FAL)', provider: 'FAL', goodFor: 'Krea\'s newest model: polished, art-directed stills' },
   { id: 'krea-3-fal-edit', label: 'Krea 3 Edit (FAL)', provider: 'FAL', goodFor: 'Reference-driven edits: restage products, swap materials, keep characters consistent (up to 8 refs)' },
   { id: 'flux-3-fal', label: 'FLUX.3 (FAL)', provider: 'FAL', goodFor: 'Black Forest Labs\' flagship: photoreal detail and strong prompt adherence, up to 4K' },
   { id: 'flux-3-fal-edit', label: 'FLUX.3 Edit (FAL)', provider: 'FAL', goodFor: 'Precise local edits and multi-reference composition (up to 10 refs), rest of the frame untouched' },
@@ -427,7 +427,7 @@ const SMART_ROUTER_MODEL_CANDIDATES: SmartModelCandidate<ImageModelId>[] = [
     recommendedImageSize: '1K',
   },
 ];
-const LORA_SUPPORTED_MODELS = new Set<ImageModelId>(['flux-pro', 'flux-2-klein', 'flux-2-turbo', 'z-image', 'z-turbo', 'z-turbo-img2img']);
+const LORA_SUPPORTED_MODELS = new Set<ImageModelId>(['z-image', 'z-turbo', 'z-turbo-img2img']);
 const PHOTOREALISM_PROMPT = `You are a VFX supervisor. Evaluate the photorealism of the image.
 Return a concise Markdown report with:
 - Photorealism score (0-100) and label (photoreal / mixed / stylized)
@@ -3262,7 +3262,7 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
 
                         {supportsLora && (
                           <div className="app-panel p-4 space-y-3">
-                            <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Custom LoRA (Flux / Z-Image)</div>
+                            <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Custom LoRA (Z-Image)</div>
                             <input
                               value={loraUrl}
                               onChange={(event) => setLoraUrl(event.target.value)}
@@ -3283,10 +3283,11 @@ const ImageGenerationWorkspace: React.FC<ImageGenerationWorkspaceProps> = ({
                               <span className="text-gray-300">{loraScale.toFixed(2)}</span>
                             </div>
                             <div className="text-[11px] text-gray-500">
-                              LoRA support depends on the model inputs on Replicate.
+                              Only LoRAs made for Z-Image work here.
                             </div>
                             <div className="rounded-lg border border-gray-700 bg-gray-900/40 p-3 space-y-2">
                               <div className="text-[11px] uppercase tracking-[0.2em] text-gray-500">LoRA Trainer (Replicate Fast Flux)</div>
+                              <div className="text-[11px] text-amber-300">It trains LoRAs for FLUX. No model of this app takes them now: use the result outside the app.</div>
                               <input
                                 value={trainerDestination}
                                 onChange={(event) => setTrainerDestination(event.target.value)}

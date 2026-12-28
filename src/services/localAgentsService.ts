@@ -1,3 +1,4 @@
+import { closePaidQuestion } from './paidConsent.ts';
 import type { FunctionDeclaration } from '@google/genai';
 import { backend } from '../backend/client.ts';
 import { fileAddress, filePathToUrl, isServedAddress, mapAddresses, playbackAddress, serveFolder } from '../utils/fileUrl.ts';
@@ -104,8 +105,8 @@ export const promptLocalAgent = (payload: { agent: LocalAgentId; text: string; c
   return api.prompt(payload);
 };
 
-export const cancelLocalAgent = (agent: LocalAgentId) => agentsApi()?.cancel({ agent });
-export const stopLocalAgent = (agent: LocalAgentId) => agentsApi()?.stop({ agent });
+export const cancelLocalAgent = (agent: LocalAgentId) => { closePaidQuestion(); return agentsApi()?.cancel({ agent }); };
+export const stopLocalAgent = (agent: LocalAgentId) => { closePaidQuestion(); return agentsApi()?.stop({ agent }); };
 export const answerLocalAgentPermission = (agent: LocalAgentId, requestId: string, optionId: string) => agentsApi()?.answerPermission({ agent, requestId, optionId });
 export const openLocalAgentLogin = (agent: LocalAgentId | 'antigravity') => agentsApi()?.openLogin({ agent });
 export const onLocalAgentEvent = (callback: (event: LocalAgentEvent) => void): (() => void) => agentsApi()?.onEvent(callback) || (() => undefined);
@@ -141,7 +142,9 @@ export const registerStudioTools = (
     inputSchema: toJsonSchema(tool.parameters) || { type: 'object', properties: {} },
   }));
   void api.register(list);
-  return api.onCall(async ({ callId, name, args: given, source, folders }) => {
+  // A server that was started again knows no tools (#152).
+  const stopComingBack = backend().session?.onBack(() => { void api.register(list); });
+  const stopCalls = api.onCall(async ({ callId, name, args: given, source, client, caller, folders }) => {
     // A page of the local server plays the files that the agent named, and the user allowed, from there.
     const { mediaRoot } = backend();
     if (mediaRoot) for (const { folderPath, projectId } of folders ?? []) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
@@ -149,10 +152,11 @@ export const registerStudioTools = (
     const fn = executor[name];
     if (!fn) { api.reply({ callId, error: `Unknown tool: ${name}` }); return; }
     try {
-      const result = await fn(args || {}, { source: source || 'agent' });
+      const result = await fn(args || {}, { source: source || 'agent', client, caller });
       api.reply({ callId, result: result ?? { ok: true } });
     } catch (error) {
       api.reply({ callId, error: error instanceof Error ? error.message : String(error) });
     }
   });
+  return () => { stopCalls(); stopComingBack?.(); };
 };

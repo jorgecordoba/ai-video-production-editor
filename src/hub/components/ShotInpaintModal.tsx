@@ -132,6 +132,25 @@ export const ShotInpaintModal: React.FC<{
         return offscreen.toDataURL('image/png');
     };
 
+    /** The painted area in white on black, for a model that takes the mask apart. */
+    const buildMaskDataUrl = () => {
+        const maskCanvas = maskCanvasRef.current;
+        const offscreen = document.createElement('canvas');
+        const ctx = offscreen.getContext('2d');
+        if (!maskCanvas || !ctx) return null;
+        offscreen.width = maskCanvas.width;
+        offscreen.height = maskCanvas.height;
+        // The brush is translucent: drawn a few times, its strokes are solid.
+        for (let pass = 0; pass < 6; pass += 1) ctx.drawImage(maskCanvas, 0, 0);
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, offscreen.width, offscreen.height);
+        return offscreen.toDataURL('image/png');
+    };
+
     const handleInpaint = async () => {
         if (!maskHasPaint) {
             setStatus('Paint a mask before inpainting.');
@@ -166,7 +185,7 @@ export const ShotInpaintModal: React.FC<{
                         ? await inpaintWithFlux2Pro(prompt, maskedDataUrl, resolution as 'match_input_image' | '0.5 MP' | '1 MP' | '2 MP' | '4 MP')
                         : inpaintModel === 'grok-imagine-edit-fal'
                             ? await editImageWithFalGrokImagine(prompt, toInlineImage(maskedDataUrl))
-                            : await inpaintWithZTurboInpaint(prompt, maskedDataUrl);
+                            : await inpaintWithZTurboInpaint(prompt, baseCanvasRef.current!.toDataURL('image/png'), buildMaskDataUrl()!);
             onApply(item.url, shot.shot);
             loadImageToCanvas(item.url);
             setStatus('Inpaint applied to shot.');

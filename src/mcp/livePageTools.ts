@@ -5,6 +5,7 @@
  */
 import type { MediaItem, Workspace } from '../types';
 import { invokeLiveCommand } from './liveCommands.ts';
+import { formatUsd } from '../utils/generationPricing.ts';
 import { CONFIRM_PROP, requireConfirm } from './paidGuard.ts';
 import type { JsonSchema, StudioTool, StudioToolContext, StudioToolModule } from './toolModules.ts';
 
@@ -79,6 +80,21 @@ export function createLivePageModule(doc: LivePageModuleDoc): StudioToolModule {
       writes: action.writes ?? true,
       cost: action.cost,
       destructive: action.destructive,
+      // The settings are put on the page first: the price and the model are those of what would run.
+      ...(action.cost === 'paid' ? { quote: async (args, ctx) => {
+        if (args.settings) await invokeLiveCommand(`${doc.ns}.set`, { settings: args.settings }, open(ctx));
+        const { settings, info } = (await invokeLiveCommand(`${doc.ns}.get`, {}, open(ctx))) as LiveState & { settings?: Record<string, unknown> };
+        const cost = action.name === 'generate' ? (info?.costEstimate as { providerUsd?: number } | null | undefined)?.providerUsd : undefined;
+        const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value.trim() : null);
+        return {
+          details: action.name === 'generate' ? [text(settings?.modelId) && `Model: ${settings!.modelId}`, text(settings?.prompt) && `Prompt: ${settings!.prompt}`].filter((line): line is string => Boolean(line))
+            // An action that uses other parts of the page: what is set there, as another call may have set it.
+            : [...Object.entries(args).filter(([name]) => name !== 'confirm' && name !== 'settings'), ...Object.entries(settings ?? {})]
+              .filter(([, value]) => value !== '' && value !== null && typeof value !== 'object' && value !== undefined).slice(0, 20).map(([name, value]) => `${name}: ${value}`),
+          price: cost === undefined ? null : `about ${formatUsd(cost)}`,
+          basis: JSON.stringify(settings ?? {}),
+        };
+      } } satisfies Pick<StudioTool, 'quote'> : {}),
       parameters: {
         type: 'object',
         properties: { ...(action.parameters ?? {}), settings: settingsSchema, ...(action.cost === 'paid' ? CONFIRM_PROP : {}) },

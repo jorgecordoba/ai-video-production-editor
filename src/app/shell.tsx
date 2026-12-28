@@ -51,7 +51,7 @@ import {
 } from './studioAgent.ts';
 import { observer } from '../state/observer.ts';
 import { getTimelineTracks, projectStore } from '../project/session.ts';
-import { aiToolExecutor } from './assistantActions.ts';
+import { assistantToolExecutor } from './agentPayments.ts';
 import { getAssistantContext, handleAssistantTurnStart } from './assistantContext.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { directorToolExecutor, directorTools } from './shortcuts.tsx';
@@ -255,7 +255,7 @@ export const AssistantPanel = observer(function AssistantPanel() {
                 <AIAssistant
                     apiKeyReady={apiKeyReady}
                     tools={assistantTools}
-                    toolExecutor={aiToolExecutor}
+                    toolExecutor={assistantToolExecutor}
                     context={assistantContext}
                     onUserTurnStart={handleAssistantTurnStart}
                     prefill={assistantPrefill}

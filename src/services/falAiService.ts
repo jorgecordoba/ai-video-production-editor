@@ -10,6 +10,7 @@ import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
 import { listedFalSeedream2K, listedImages } from '../utils/usagePrice.ts';
 import { buildSchemaVideoInput, schemaVideoPath, videoModelSpec } from './videoModels';
+import { klingElementInputs, klingStory, type KlingElement, type KlingSegment, type KlingShotType } from './klingRequest.ts';
 import { startTask, type TaskKind } from './taskCenter';
 import { errorStatus, isTransientProviderError, MAX_STATUS_CHECK_FAILURES, providerJobs, statusCheckFailed, TaskStillRunningError, waitRanOut } from './providerTasks';
 import type { RunwayPendingTask } from '../types';
@@ -88,60 +89,6 @@ export const toDataUri = (image: { base64: string; mimeType: string }) => {
     return image.base64.startsWith('data:')
         ? image.base64
         : `data:${image.mimeType};base64,${image.base64}`;
-};
-
-type FalKlingMultiPrompt = {
-    prompt: string;
-    duration?: number;
-};
-
-type FalKlingElement = {
-    type?: 'image' | 'video' | 'text';
-    prompt?: string;
-    image?: { base64: string; mimeType: string };
-    video?: { base64: string; mimeType: string };
-    imageUrls?: Array<{ base64: string; mimeType: string }>;
-    weight?: number;
-};
-
-const toFalMultiPrompt = (multiPrompt?: FalKlingMultiPrompt[]) => {
-    if (!Array.isArray(multiPrompt) || multiPrompt.length === 0) return undefined;
-    const mapped = multiPrompt
-        .map((entry) => ({
-            prompt: String(entry?.prompt || '').trim(),
-            duration: Number(entry?.duration) > 0 ? Number(entry.duration) : undefined,
-        }))
-        .filter((entry) => !!entry.prompt);
-    return mapped.length > 0 ? mapped : undefined;
-};
-
-const toFalElements = (elements?: FalKlingElement[]) => {
-    if (!Array.isArray(elements) || elements.length === 0) return undefined;
-    const mapped = elements
-        .map((element) => {
-            const prompt = typeof element?.prompt === 'string' ? element.prompt.trim() : '';
-            const type = element?.type || (element?.video ? 'video' : element?.image ? 'image' : prompt ? 'text' : undefined);
-            const payload: Record<string, any> = {};
-            if (type) payload.type = type;
-            if (prompt) payload.prompt = prompt;
-            if (element?.image) payload.image_url = toDataUri(element.image);
-            if (element?.video) payload.video_url = toDataUri(element.video);
-            if (Array.isArray(element?.imageUrls) && element.imageUrls.length > 0) {
-                payload.image_urls = element.imageUrls.map((img) => toDataUri(img));
-            }
-            if (typeof element?.weight === 'number' && Number.isFinite(element.weight)) {
-                payload.weight = element.weight;
-            }
-            return payload;
-        })
-        .filter((payload) => Object.keys(payload).length > 0);
-    return mapped.length > 0 ? mapped : undefined;
-};
-
-const normalizeVoiceIds = (voiceIds?: string[]) => {
-    if (!Array.isArray(voiceIds)) return undefined;
-    const ids = voiceIds.map((id) => String(id || '').trim()).filter(Boolean);
-    return ids.length > 0 ? ids : undefined;
 };
 
 const clampDurationSeconds = (value: number | undefined, fallback = 5) => {
@@ -1239,7 +1186,7 @@ export const editImageWithFalGrokImagine = async (
 ): Promise<MediaItem> => {
     const input: Record<string, any> = {
         prompt,
-        image_url: toDataUri(image),
+        image_urls: [toDataUri(image)],
     };
 
     const output = await runFal(MODELS.GROK_IMAGINE_IMAGE_EDIT, input);
@@ -1348,6 +1295,7 @@ export const generateVideoWithFalLumaRay2Reframe = async (
     };
 };
 
+/** With elements or a clip to follow it is another endpoint, the only one that takes them. */
 export const generateVideoWithFalKlingO3 = async (
     prompt: string,
     image: { base64: string; mimeType: string },
@@ -1356,74 +1304,29 @@ export const generateVideoWithFalKlingO3 = async (
         duration?: number;
         generateAudio?: boolean;
         aspectRatio?: '16:9' | '9:16' | '1:1';
-        multiPrompt?: FalKlingMultiPrompt[];
-        shotType?: 'static' | 'dynamic';
-        referenceImages?: Array<{ base64: string; mimeType: string }>;
-        elements?: FalKlingElement[];
+        multiPrompt?: KlingSegment[];
+        shotType?: KlingShotType;
+        elements?: KlingElement[];
         referenceVideo?: { base64: string; mimeType: string };
     }
 ): Promise<MediaItem> => {
     const duration = clampDurationSeconds(opts?.duration, 5);
-    const multiPrompt = toFalMultiPrompt(opts?.multiPrompt);
-    const elements = toFalElements(opts?.elements);
-    const referenceImageUrls = Array.isArray(opts?.referenceImages) && opts.referenceImages.length > 0
-        ? opts.referenceImages.map((img) => toDataUri(img))
-        : undefined;
-
+    const elements = klingElementInputs(opts?.elements, toDataUri, opts?.referenceVideo);
+    const model = elements ? MODELS.KLING_O3_PRO_REFERENCE_V2V : MODELS.KLING_O3_PRO_I2V;
     const input: Record<string, any> = {
-        prompt,
-        image_url: toDataUri(image),
-        duration,
+        ...klingStory(prompt, opts?.multiPrompt, duration, opts?.shotType),
+        [elements ? 'start_image_url' : 'image_url']: toDataUri(image),
+        duration: String(duration),
         generate_audio: opts?.generateAudio ?? true,
     };
     if (opts?.endImage) {
         input.end_image_url = toDataUri(opts.endImage);
     }
-    if (multiPrompt) {
-        input.multi_prompt = multiPrompt;
-    }
-    if (opts?.shotType) {
-        input.shot_type = opts.shotType;
-    }
-    if (referenceImageUrls) {
-        input.image_urls = referenceImageUrls;
-    }
     if (elements) {
+        input.aspect_ratio = opts?.aspectRatio || '16:9';
         input.elements = elements;
     }
-
-    let model = MODELS.KLING_O3_PRO_I2V;
-    let output: any;
-    if (opts?.referenceVideo) {
-        model = MODELS.KLING_O3_PRO_REFERENCE_V2V;
-        const referenceInput: Record<string, any> = {
-            prompt,
-            start_image_url: toDataUri(image),
-            duration,
-            generate_audio: opts?.generateAudio ?? true,
-            aspect_ratio: opts?.aspectRatio || '16:9',
-        };
-        if (opts?.endImage) {
-            referenceInput.end_image_url = toDataUri(opts.endImage);
-        }
-        if (multiPrompt) {
-            referenceInput.multi_prompt = multiPrompt;
-        }
-        if (opts?.shotType) {
-            referenceInput.shot_type = opts.shotType;
-        }
-        if (referenceImageUrls) {
-            referenceInput.image_urls = referenceImageUrls;
-        }
-        const referenceElements = [
-            ...(elements || []),
-            { type: 'video', video_url: toDataUri(opts.referenceVideo) },
-        ];
-        referenceInput.elements = referenceElements;
-        output = await runFalQueue(model, referenceInput);
-    } else {
-        output = await runFal(model, input);
-    }
+    const output: any = await runFalQueue(model, input);
     const urls = Array.from(new Set(collectFalVideoUrls(output)));
 
     if (urls.length === 0) {
@@ -1463,23 +1366,19 @@ export const generateVideoWithFalKlingV3Image = async (
     opts?: {
         endImage?: { base64: string; mimeType: string };
         duration?: number;
-        aspectRatio?: '16:9' | '9:16' | '1:1';
         generateAudio?: boolean;
         negativePrompt?: string;
         cfgScale?: number;
-        voiceIds?: string[];
-        multiPrompt?: FalKlingMultiPrompt[];
-        shotType?: 'static' | 'dynamic' | 'customize' | 'intelligent';
-        elements?: FalKlingElement[];
-        referenceImages?: Array<{ base64: string; mimeType: string }>;
+        multiPrompt?: KlingSegment[];
+        shotType?: KlingShotType;
+        elements?: KlingElement[];
     }
 ): Promise<MediaItem> => {
     const duration = clampDurationSeconds(opts?.duration, 5);
     const input: Record<string, any> = {
-        prompt,
+        ...klingStory(prompt, opts?.multiPrompt, duration, opts?.shotType),
         start_image_url: toDataUri(image),
         duration: String(duration),
-        aspect_ratio: opts?.aspectRatio || '16:9',
         generate_audio: opts?.generateAudio ?? true,
     };
     if (opts?.endImage) {
@@ -1491,23 +1390,9 @@ export const generateVideoWithFalKlingV3Image = async (
     if (typeof opts?.cfgScale === 'number' && Number.isFinite(opts.cfgScale)) {
         input.cfg_scale = opts.cfgScale;
     }
-    const voiceIds = normalizeVoiceIds(opts?.voiceIds);
-    if (voiceIds) {
-        input.voice_ids = voiceIds;
-    }
-    const multiPrompt = toFalMultiPrompt(opts?.multiPrompt);
-    if (multiPrompt) {
-        input.multi_prompt = multiPrompt;
-    }
-    if (opts?.shotType) {
-        input.shot_type = opts.shotType;
-    }
-    const elements = toFalElements(opts?.elements);
+    const elements = klingElementInputs(opts?.elements, toDataUri);
     if (elements) {
         input.elements = elements;
-    }
-    if (Array.isArray(opts?.referenceImages) && opts.referenceImages.length > 0) {
-        input.image_urls = opts.referenceImages.map((img) => toDataUri(img));
     }
 
     const output = await runFalQueue(MODELS.KLING_V3_PRO_I2V, input);
@@ -1552,16 +1437,13 @@ export const generateVideoWithFalKlingV3Text = async (
         generateAudio?: boolean;
         negativePrompt?: string;
         cfgScale?: number;
-        voiceIds?: string[];
-        multiPrompt?: FalKlingMultiPrompt[];
-        shotType?: 'static' | 'dynamic' | 'customize' | 'intelligent';
-        elements?: FalKlingElement[];
-        referenceImages?: Array<{ base64: string; mimeType: string }>;
+        multiPrompt?: KlingSegment[];
+        shotType?: KlingShotType;
     }
 ): Promise<MediaItem> => {
     const duration = clampDurationSeconds(opts?.duration, 5);
     const input: Record<string, any> = {
-        prompt,
+        ...klingStory(prompt, opts?.multiPrompt, duration, opts?.shotType),
         duration: String(duration),
         aspect_ratio: opts?.aspectRatio || '16:9',
         generate_audio: opts?.generateAudio ?? true,
@@ -1571,24 +1453,6 @@ export const generateVideoWithFalKlingV3Text = async (
     }
     if (typeof opts?.cfgScale === 'number' && Number.isFinite(opts.cfgScale)) {
         input.cfg_scale = opts.cfgScale;
-    }
-    const voiceIds = normalizeVoiceIds(opts?.voiceIds);
-    if (voiceIds) {
-        input.voice_ids = voiceIds;
-    }
-    const multiPrompt = toFalMultiPrompt(opts?.multiPrompt);
-    if (multiPrompt) {
-        input.multi_prompt = multiPrompt;
-    }
-    if (opts?.shotType) {
-        input.shot_type = opts.shotType;
-    }
-    const elements = toFalElements(opts?.elements);
-    if (elements) {
-        input.elements = elements;
-    }
-    if (Array.isArray(opts?.referenceImages) && opts.referenceImages.length > 0) {
-        input.image_urls = opts.referenceImages.map((img) => toDataUri(img));
     }
 
     const output = await runFalQueue(MODELS.KLING_V3_PRO_T2V, input);
@@ -2015,7 +1879,6 @@ export const generateVideoWithFalWanV27Image = async (
     opts?: {
         endImage?: { base64: string; mimeType: string };
         duration?: number;
-        aspectRatio?: FalWanVideoAspectRatio;
         resolution?: FalWanVideoResolution;
         audio?: { base64: string; mimeType: string };
         negativePrompt?: string;
@@ -2027,7 +1890,6 @@ export const generateVideoWithFalWanV27Image = async (
     const input: Record<string, any> = {
         prompt,
         image_url: toDataUri(image),
-        aspect_ratio: opts?.aspectRatio || '16:9',
         resolution: opts?.resolution || '1080p',
         duration,
     };
@@ -2542,7 +2404,7 @@ export const generateImageWithFalKrea2 = async (
     if (typeof opts?.seed === 'number') input.seed = opts.seed;
     if (Array.isArray(opts?.styleReferences) && opts.styleReferences.length > 0) {
         input.image_style_references = opts.styleReferences.slice(0, 10).map((image) => ({
-            url: toDataUri(image),
+            image_url: toDataUri(image),
             strength: 1,
         }));
     }
@@ -2579,16 +2441,13 @@ export const generateImageWithFalIdeogramV4 = async (
 // Image models: Krea 3, FLUX.3 (Black Forest Labs)
 // ---------------------------------------------------------------------------
 
-export type FalKrea3Variant = 'berry' | 'jam';
-
-/** Krea 3 bills per megapixel of output plus every reference, so the size is explicit. */
+/** Without `reasoning_level` it is "medium", the one in the price the app shows: "high" and "ultra" cost more. */
 export const generateImageWithFalKrea3 = async (
     prompt: string,
-    opts?: { aspectRatio?: FalStandardImageAspectRatio; variant?: FalKrea3Variant; negativePrompt?: string; seed?: number }
+    opts?: { aspectRatio?: FalStandardImageAspectRatio; negativePrompt?: string; seed?: number }
 ): Promise<MediaItem> => {
     const input: Record<string, any> = {
         prompt,
-        model: opts?.variant || 'berry',
         image_size: opts?.aspectRatio ? mapStandardImageSizePreset(opts.aspectRatio) : 'auto',
         output_format: 'png',
     };
@@ -2602,7 +2461,7 @@ export const generateImageWithFalKrea3 = async (
 export const editImageWithFalKrea3 = async (
     prompt: string,
     images: Array<{ base64: string; mimeType: string }>,
-    opts?: { aspectRatio?: FalStandardImageAspectRatio; variant?: FalKrea3Variant; reasoning?: 'low' | 'medium' | 'high'; seed?: number }
+    opts?: { aspectRatio?: FalStandardImageAspectRatio; seed?: number }
 ): Promise<MediaItem[]> => {
     const refs = images.slice(0, 8);
     if (refs.length === 0) {
@@ -2611,9 +2470,8 @@ export const editImageWithFalKrea3 = async (
     const input: Record<string, any> = {
         prompt,
         image_urls: refs.map((image) => toDataUri(image)),
-        model: opts?.variant || 'berry',
         image_size: opts?.aspectRatio ? mapStandardImageSizePreset(opts.aspectRatio) : 'auto',
-        reasoning_level: opts?.reasoning || 'medium',
+        reasoning_level: 'medium',
         output_format: 'png',
     };
     if (typeof opts?.seed === 'number') input.seed = opts.seed;

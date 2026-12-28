@@ -11,6 +11,7 @@
  * (e.g. an export queue that lives in a page component) is reached through
  * live commands (see liveCommands.ts).
  */
+import { askWithQuote, checkedArgs, requireConfirm } from './paidGuard.ts';
 import type { MediaItem, TimelineClip, TimelineTrack, Workspace } from '../types';
 
 export type JsonSchema = {
@@ -57,6 +58,18 @@ export type StudioToolContext = {
 
 export type StudioToolResult = Record<string, unknown> & { ok?: boolean; message?: string };
 
+/** `price` null: the app does not know it. */
+export type PaidQuote = {
+  details?: string[];
+  price?: string | null;
+  /** Not shown: when it changes while the user decides, the question comes again. */
+  basis?: string;
+};
+/** Who calls a tool. `client` is only what it says of itself; `caller` is given by the server, or by the app for its own assistant. */
+export type ToolCaller = { source?: string; client?: string; caller?: string };
+/** Waits for the yes of the user, and throws without one. */
+export type AskBeforePaid = (tool: string, args: Record<string, unknown>, meta: ToolCaller | undefined, quote: PaidQuote) => Promise<void | (() => void)>;
+
 export type StudioTool = {
   /** snake_case, prefixed by area: timeline_, export_, media_, … */
   name: string;
@@ -68,6 +81,8 @@ export type StudioTool = {
   cost?: 'paid';
   /** Deletes or irreversibly overwrites data (prefixed "[DELETES]"). */
   destructive?: boolean;
+  /** Of a paid tool: what the user is told before they say yes. */
+  quote?: (args: Record<string, unknown>, ctx: StudioToolContext) => Promise<PaidQuote>;
   handler: (args: Record<string, unknown>, ctx: StudioToolContext) => Promise<StudioToolResult> | StudioToolResult;
 };
 
@@ -97,10 +112,10 @@ export function subscribeStudioToolModules(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Declarations + executor in the shape `registerStudioTools` expects. */
-export function collectStudioTools(getContext: () => StudioToolContext) {
+/** Declarations + executor in the shape `registerStudioTools` expects. A paid tool runs only after `askBeforePaid`. */
+export function collectStudioTools(getContext: () => StudioToolContext, askBeforePaid: AskBeforePaid) {
   const declarations: Array<{ name: string; description: string; parameters: JsonSchema }> = [];
-  const executor: Record<string, (args: Record<string, unknown>) => Promise<StudioToolResult>> = {};
+  const executor: Record<string, (args: Record<string, unknown>, meta?: ToolCaller) => Promise<StudioToolResult>> = {};
   const seen = new Set<string>();
   for (const module of modules.values()) {
     for (const tool of module.tools) {
@@ -108,8 +123,13 @@ export function collectStudioTools(getContext: () => StudioToolContext) {
       seen.add(tool.name);
       const prefix = `${tool.cost === 'paid' ? '[COSTS CREDITS] ' : ''}${tool.destructive ? '[DELETES] ' : ''}`;
       declarations.push({ name: tool.name, description: `${prefix}${tool.description}${tool.writes ? ' (changes the project)' : ''}`, parameters: tool.parameters });
-      executor[tool.name] = async (args) => {
+      executor[tool.name] = async (given, meta) => {
         try {
+          const args = tool.cost === 'paid' ? checkedArgs(tool.name, tool.parameters, given) : given;
+          if (tool.cost === 'paid') {
+            requireConfirm(args ?? {}, tool.name);
+            await askWithQuote(async () => await tool.quote?.(args ?? {}, getContext()) ?? {}, (quote) => askBeforePaid(tool.name, args ?? {}, meta, quote));
+          }
           const result = await tool.handler(args ?? {}, getContext());
           return { ok: true, ...result };
         } catch (error) {

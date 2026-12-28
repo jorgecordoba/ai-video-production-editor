@@ -1,19 +1,22 @@
 import { isRunwayVideoModel, runwayResolutionOptions } from '../../../services/runwayVideoModels';
-import { filmingSettingControls } from '../../../utils/filmingShotSettings';
+import { filmingSettingControls, KLING_O3_RATIO_LABEL } from '../../../utils/filmingShotSettings';
 import { shownRunwayAspectRatio, shownRunwayResolution } from '../../../services/runwayVideoOptions';
 import { videoModelSpec } from '../../../services/videoModels';
-import { hub, setGeminiOmniFilming, setKlingAspectRatio, setKlingBindConceptElements, setKlingCfgScale, setKlingGenerateAudio, setKlingMultiPromptText, setKlingNegativePrompt, setKlingShotType, setKlingUseReferenceVideoForO3, setKlingVoiceIdsText, setLtxAspectRatio, setLtxAudioResolution, setLtxCameraMotion, setLtxFps, setLtxGenerateAudio, setLtxResolution, setPVideoAspectRatio, setPVideoDraftMode, setPVideoFps, setPVideoPromptUpsampling, setPVideoResolution, setRunwayFilming, setShotPersonaFilter, setVeoBindConceptElements, setVeoElementsText } from '../../state.ts';
+import { hub, setGeminiOmniFilming, setKlingAspectRatio, setKlingBindConceptElements, setKlingCfgScale, setKlingGenerateAudio, setKlingMultiPromptText, setKlingNegativePrompt, setKlingShotType, setKlingUseReferenceVideoForO3, setLtxAspectRatio, setLtxCameraMotion, setLtxFps, setLtxGenerateAudio, setLtxResolution, setPVideoAspectRatio, setPVideoDraftMode, setPVideoFps, setPVideoPromptUpsampling, setPVideoResolution, setRunwayFilming, setShotPersonaFilter, setVeoBindConceptElements, setVeoElementsText } from '../../state.ts';
 import { FILMING_VIDEO_MODEL_OPTIONS } from '../../models.ts';
 import { getDirectorPersonas } from '../../personas.ts';
 import { getFilmingModelFlags } from '../../filmingSettings.ts';
 import { DraftTextarea, DraftInput } from '../../components/DraftField.tsx';
+import { KLING_SHOT_TYPES, KLING_SHOT_TYPE_LABELS, type KlingShotType } from '../../../services/klingRequest.ts';
+import { LTX_CAMERA_MOTIONS, ltxCameraLabel, type LtxCameraMotion } from '../../../utils/ltxCamera.ts';
 import { observer } from '../../../state/observer.ts';
 
 /** The options of the chosen video model. */
 export const FilmingModelOptions = observer(function FilmingModelOptions() {
-    const { videoModel, shotPersonaFilter, klingAspectRatio, klingShotType, klingGenerateAudio, klingBindConceptElements, klingUseReferenceVideoForO3, klingMultiPromptText, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution, runwayFilming, geminiOmniFilming, pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, veoBindConceptElements, veoElementsText } = hub.get();
+    const { videoModel, shotPersonaFilter, klingAspectRatio, klingShotType, klingGenerateAudio, klingBindConceptElements, klingUseReferenceVideoForO3, klingMultiPromptText, klingNegativePrompt, klingCfgScale, ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, runwayFilming, geminiOmniFilming, pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, veoBindConceptElements, veoElementsText } = hub.get();
     const { isKlingFalVideoModel, isKlingFalV3Model } = getFilmingModelFlags();
     const group = videoModelSpec(videoModel)?.settings;
+    const shows = (key: string) => filmingSettingControls(videoModel).some((control) => control.key === key);
     const directorPersonas = getDirectorPersonas();
     return (
         <details className="phase-settings">
@@ -35,24 +38,24 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                 {isKlingFalVideoModel && (
                     <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
                         <span className="text-[10px] uppercase tracking-wider text-gray-400">Kling</span>
-                        <select
-                            value={klingAspectRatio}
-                            onChange={(e) => setKlingAspectRatio(e.target.value as '16:9' | '9:16' | '1:1')}
-                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                        >
-                            <option value="16:9">16:9</option>
-                            <option value="9:16">9:16</option>
-                            <option value="1:1">1:1</option>
-                        </select>
+                        {shows('klingAspectRatio') && (
+                            <select
+                                title={group === 'kling-o3' ? KLING_O3_RATIO_LABEL : 'Aspect ratio'}
+                                value={klingAspectRatio}
+                                onChange={(e) => setKlingAspectRatio(e.target.value as '16:9' | '9:16' | '1:1')}
+                                className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
+                            >
+                                <option value="16:9">16:9</option>
+                                <option value="9:16">9:16</option>
+                                <option value="1:1">1:1</option>
+                            </select>
+                        )}
                         <select
                             value={klingShotType}
-                            onChange={(e) => setKlingShotType(e.target.value as 'static' | 'dynamic' | 'customize' | 'intelligent')}
+                            onChange={(e) => setKlingShotType(e.target.value as KlingShotType)}
                             className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                         >
-                            <option value="dynamic">dynamic</option>
-                            <option value="static">static</option>
-                            <option value="customize">customize</option>
-                            <option value="intelligent">intelligent</option>
+                            {KLING_SHOT_TYPES.map((type) => <option key={type} value={type}>{KLING_SHOT_TYPE_LABELS[type]}</option>)}
                         </select>
                         <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
                             <input
@@ -62,14 +65,16 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                             />
                             Audio
                         </label>
-                        <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
-                            <input
-                                type="checkbox"
-                                checked={klingBindConceptElements}
-                                onChange={(e) => setKlingBindConceptElements(e.target.checked)}
-                            />
-                            Bind Elements
-                        </label>
+                        {shows('klingBindConceptElements') && (
+                            <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
+                                <input
+                                    type="checkbox"
+                                    checked={klingBindConceptElements}
+                                    onChange={(e) => setKlingBindConceptElements(e.target.checked)}
+                                />
+                                Bind Elements
+                            </label>
+                        )}
                         {group === 'kling-o3' && (
                             <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
                                 <input
@@ -83,7 +88,7 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                         <DraftTextarea
                             value={klingMultiPromptText}
                             onCommit={(text) => setKlingMultiPromptText(text)}
-                            placeholder="Multi-shot: one line per segment (optional), e.g. 2|Close-up tracking left"
+                            placeholder="Multi-shot, filmed instead of the text: one line per segment (optional), e.g. 2|Close-up tracking left"
                             className="w-full bg-gray-900 text-gray-200 text-[10px] p-2 rounded border border-gray-700 focus:outline-none focus:border-indigo-500"
                             rows={2}
                         />
@@ -104,12 +109,6 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                                     onChange={(e) => setKlingCfgScale(Number(e.target.value))}
                                     className="bg-gray-900 text-gray-200 text-[10px] p-2 rounded border border-gray-700 focus:outline-none focus:border-indigo-500 w-24"
                                     title="CFG scale (V3)"
-                                />
-                                <DraftInput
-                                    value={klingVoiceIdsText}
-                                    onCommit={(text) => setKlingVoiceIdsText(text)}
-                                    placeholder="Voice IDs (comma-separated, V3 optional)"
-                                    className="bg-gray-900 text-gray-200 text-[10px] p-2 rounded border border-gray-700 focus:outline-none focus:border-indigo-500 min-w-[220px]"
                                 />
                             </>
                         )}
@@ -149,13 +148,10 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                             <>
                                 <select
                                     value={ltxCameraMotion}
-                                    onChange={(e) => setLtxCameraMotion(e.target.value as 'none' | 'low' | 'medium' | 'high')}
+                                    onChange={(e) => setLtxCameraMotion(e.target.value as LtxCameraMotion)}
                                     className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
                                 >
-                                    <option value="none">No camera motion</option>
-                                    <option value="low">Low motion</option>
-                                    <option value="medium">Medium motion</option>
-                                    <option value="high">High motion</option>
+                                    {LTX_CAMERA_MOTIONS.map((motion) => <option key={motion} value={motion}>Camera: {ltxCameraLabel(motion).toLowerCase()}</option>)}
                                 </select>
                                 <label className="text-[10px] text-gray-300 flex items-center gap-1 px-1">
                                     <input
@@ -167,21 +163,6 @@ export const FilmingModelOptions = observer(function FilmingModelOptions() {
                                 </label>
                             </>
                         )}
-                    </div>
-                )}
-                {group === 'ltx-audio' && (
-                    <div className="flex flex-wrap items-center gap-2 bg-gray-800 p-2 rounded-lg border border-gray-700 mr-2">
-                        <span className="text-[10px] uppercase tracking-wider text-gray-400">LTX Audio</span>
-                        <select
-                            value={ltxAudioResolution}
-                            onChange={(e) => setLtxAudioResolution(e.target.value as '720p' | '1080p' | '1440p' | '2160p')}
-                            className="bg-gray-700 text-white text-xs font-bold py-1 px-2 rounded focus:outline-none"
-                        >
-                            <option value="720p">720p</option>
-                            <option value="1080p">1080p</option>
-                            <option value="1440p">1440p</option>
-                            <option value="2160p">2160p</option>
-                        </select>
                     </div>
                 )}
                 {isRunwayVideoModel(videoModel) && (

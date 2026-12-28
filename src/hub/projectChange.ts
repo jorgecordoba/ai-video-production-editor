@@ -35,7 +35,7 @@ const OF_ONE_PROJECT = [
     'relightStatus', 'relightIsRunning', 'relightNotes', 'relightEnvironment', 'extraShotIdea', 'extraShotPosition', 'extraShotSuggestions', 'isGeneratingExtraShot',
     'geminiContextShotId', 'geminiFilmingContextShotId', 'geminiContinuityReviewRunning', 'videoReviewRunningShots', 'buildingKlingPanelShotIds',
     'filmingFocusShot', 'storyboardFocusShot', 'collectingRunwayTaskIds', 'timelineNotice',
-    'klingNegativePrompt', 'klingVoiceIdsText', 'klingMultiPromptText', 'veoElementsText', 'referenceLoraUrl', 'referenceLoraScale',
+    'klingNegativePrompt', 'klingMultiPromptText', 'veoElementsText', 'referenceLoraUrl', 'referenceLoraScale',
 ] as const;
 const atStart = hub.now();
 const empty = Object.fromEntries(OF_ONE_PROJECT.map((key) => [key, atStart[key]])) as Partial<typeof atStart>;

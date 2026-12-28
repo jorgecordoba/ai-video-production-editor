@@ -4,7 +4,7 @@ import { alone, forItsProject } from './paidMedia.ts';
 import { MediaItem } from '../types';
 import { getVideoDuration } from '../utils/helpers';
 import { recordUsage } from '../utils/usageTracker';
-import { buildElevenLabsSpeechBody, type SpeechContext, type VoiceSettings } from '../utils/characterVoice';
+import { buildElevenLabsSpeechBody, elevenLabsOutputFormat, type SpeechContext, type VoiceSettings } from '../utils/characterVoice';
 
 const ELEVENLABS_API_BASE = 'https://api.elevenlabs.io/v1';
 const DEFAULT_VOICE_ID = 'JBFqnCBsd6RMkjVDRZzb';
@@ -54,14 +54,14 @@ export const generateSpeechWithElevenLabs = async (
   const voiceId = opts?.voiceId || DEFAULT_VOICE_ID;
   const modelId = opts?.modelId || DEFAULT_MODEL_ID;
   const outputFormat = opts?.outputFormat || DEFAULT_OUTPUT_FORMAT;
-  const requestBody = buildElevenLabsSpeechBody(text, { modelId, outputFormat, settings: opts?.settings, context: opts?.context });
+  const requestBody = buildElevenLabsSpeechBody(text, { modelId, settings: opts?.settings, context: opts?.context });
 
   if (!key) {
     throw new Error('ElevenLabs API Key is missing. Please add it in settings.');
   }
 
   const audioBlob = await submitPaid({ provider: 'elevenlabs', kind: 'audio', model: modelId, label: 'ElevenLabs speech', atEnd }, async (sent) => {
-    const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}`, {
+    const response = await fetch(`${ELEVENLABS_API_BASE}/text-to-speech/${encodeURIComponent(voiceId)}?output_format=${elevenLabsOutputFormat(outputFormat)}`, {
       method: 'POST',
       headers: {
         'xi-api-key': key,

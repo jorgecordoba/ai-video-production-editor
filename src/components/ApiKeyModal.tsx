@@ -10,6 +10,7 @@ import { storedKey } from '../utils/providerMode';
 import { LockIcon, CheckCircleIcon, KeyboardIcon, SettingsIcon, FolderIcon, SparklesIcon, InfoIcon } from './icons';
 import { ShortcutAction, ShortcutMap, StudioAgentApprovalMode, StudioAgentControlMode, Workspace } from '../types';
 import { DEFAULT_SHORTCUTS, SHORTCUT_DEFINITIONS } from '../utils/shortcuts';
+import { offered } from '../config/offered.ts';
 import { buildRedirectUri, clearCloudAuth, getCloudAuth, getCloudClientId, setCloudClientId, startCloudOAuth } from '../services/cloudAuthService';
 import { getGoogleModelProvider, setGoogleModelProvider, GoogleModelProvider } from '../services/googleModelProvider';
 import { UNSPLASH_ACCESS_KEY_STORAGE_KEY } from '../services/unsplashService';
@@ -452,7 +453,7 @@ const ApiKeyModal: React.FC<ApiKeyModalProps> = ({
         { id: 'models', label: 'Models', hint: modelTogglesHint(), icon: SettingsIcon },
         { id: 'agents', label: 'Local agents', hint: localAgents.some((a) => a.installed) ? localAgents.filter((a) => a.installed).map((a) => a.label).join(', ') : 'Claude Code, Codex', icon: KeyboardIcon },
         { id: 'connect', label: 'Claude & Codex', hint: 'control this project from outside', icon: SparklesIcon },
-        { id: 'cloud', label: 'Cloud', hint: dropboxConnected || googleDriveConnected ? 'connected' : 'Dropbox, Google Drive', icon: FolderIcon },
+        ...(offered.cloudSync ? [{ id: 'cloud' as const, label: 'Cloud', hint: dropboxConnected || googleDriveConnected ? 'connected' : 'Dropbox, Google Drive', icon: FolderIcon }] : []),
         { id: 'shortcuts', label: 'Shortcuts', hint: 'keyboard', icon: KeyboardIcon },
         { id: 'startup', label: 'Startup', hint: 'workspace, assistant', icon: SettingsIcon },
         { id: 'autosave', label: 'Autosave', hint: autosaveValues.enabled ? 'on' : 'off', icon: InfoIcon },

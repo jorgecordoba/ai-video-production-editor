@@ -458,6 +458,8 @@ export type StudioAgentApprovalRequest = {
   createdAt: string;
   requestedBy: StudioAgentActor;
   taskId?: string;
+  /** What it would run with. */
+  input?: Record<string, unknown>;
 };
 
 export type StudioAgentApprovalBundle = {

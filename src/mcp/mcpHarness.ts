@@ -4,7 +4,7 @@
  * calls tools exactly like the MCP server's `tools/call` does.
  */
 import { registerStudioTools } from '../services/localAgentsService.ts';
-import { collectStudioTools, type StudioActions, type StudioState, type StudioToolContext } from './toolModules.ts';
+import { collectStudioTools, type PaidQuote, type StudioActions, type StudioState, type StudioToolContext } from './toolModules.ts';
 
 type Listed = { name: string; description: string; inputSchema: Record<string, unknown> };
 
@@ -38,7 +38,9 @@ export function createTestContext(partial: Partial<StudioState> = {}) {
   return { state, ctx };
 }
 
-export async function createMcpHarness(ctx: StudioToolContext) {
+/** `answer` stands for the user who is asked before a paid tool: it throws for a no. */
+export async function createMcpHarness(ctx: StudioToolContext, answer?: (tool: string) => void | Promise<void>) {
+  const asked: Array<{ tool: string; quote: PaidQuote }> = [];
   let listed: Listed[] = [];
   let onCall: ((call: { callId: string; name: string; args: Record<string, unknown>; source?: string }) => void) | null = null;
   const replies = new Map<string, (reply: { result?: unknown; error?: string }) => void>();
@@ -54,10 +56,11 @@ export async function createMcpHarness(ctx: StudioToolContext) {
       },
     },
   };
-  const { declarations, executor } = collectStudioTools(() => ctx);
+  const { declarations, executor } = collectStudioTools(() => ctx, async (tool, args, meta, quote) => { asked.push({ tool, quote }); await answer?.(tool); });
   const dispose = registerStudioTools(declarations as never, executor);
   let counter = 0;
   return {
+    asked,
     list: () => listed,
     async call(name: string, args: Record<string, unknown> = {}) {
       if (!onCall) throw new Error('Bridge not registered');

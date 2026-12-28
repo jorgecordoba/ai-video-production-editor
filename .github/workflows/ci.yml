@@ -6,9 +6,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # The release workflow runs these same checks.
+  workflow_call:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Apart from a push: a call has the name of the workflow that calls.
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:

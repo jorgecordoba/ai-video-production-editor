@@ -7,6 +7,7 @@
 import { modelTable } from '../utils/modelTable.ts';
 import { isPublicHttpsUrl } from '../utils/publicUrl.ts';
 import type { MediaItem } from '../types';
+import { klingSegmentsProblem } from './klingRequest.ts';
 import {
   generateVideoWithKling, generateVideoWithKling26, generateVideoWithKlingMotionControl, generateVideoWithLtx, generateVideoWithLtx23Fast, generateVideoWithLtx23Pro,
   generateVideoWithLtxAudioToVideo, generateVideoWithPVideo, generateVideoWithSeedance, generateVideoWithWanI2V,
@@ -21,7 +22,7 @@ import { generateVideoWithGeminiOmni, generateVideoWithVeo } from './geminiServi
 import type { GeminiOmniResolution } from './geminiOmniVideo';
 import { generateVideoWithGrok } from './xaiService';
 import { generateCatalogVideo } from './videoCatalogRouter';
-import { needsStartFrame, videoModelSpec, type MachgenVideoModelId, type OwnRequestModelId } from './videoModels';
+import { needsStartFrame, pickVideoAspect, pickVideoDuration, videoModelSpec, type MachgenVideoModelId, type OwnRequestModelId } from './videoModels';
 import { generateVideoWithMagi2 } from './magi2Editor';
 import { generateVideoWithMachgen } from './machgenService';
 import { runLocalModel } from './localModelService';
@@ -55,7 +56,7 @@ export type VideoJob = {
   generateAudio?: boolean;
   /** A Burst Frame list: the model must read it unchanged. */
   exactPrompt?: boolean;
-  kling?: Pick<KlingImageOptions, 'negativePrompt' | 'cfgScale' | 'voiceIds' | 'multiPrompt' | 'shotType' | 'elements' | 'referenceImages'> & {
+  kling?: Pick<KlingImageOptions, 'negativePrompt' | 'cfgScale' | 'multiPrompt' | 'shotType' | 'elements'> & {
     motion?: NonNullable<Parameters<typeof generateVideoWithKlingMotionControl>[3]>;
     /** Kling O3 follows the reference video. */
     useReferenceVideo?: boolean;
@@ -78,7 +79,8 @@ export const videoJobProblem = (job: VideoJob): string | null => {
     : spec.audio === 'required' && !job.audios?.length ? 'an audio track'
     : (spec.video === 'required' || spec.video === 'when chosen' && job.kling?.useReferenceVideo) && !job.videos?.length ? 'a reference video'
     : null;
-  return missing && `${spec.label.replace(/ \(FAL\)$/, '')} requires ${missing}. Nothing was sent.`;
+  if (missing) return `${spec.label.replace(/ \(FAL\)$/, '')} requires ${missing}. Nothing was sent.`;
+  return spec.settings === 'kling-o3' || spec.settings === 'kling-v3' ? klingSegmentsProblem(job.kling?.multiPrompt, pickVideoDuration(spec, job.duration), Boolean(spec.end && job.endImage)) : null;
 };
 
 type Ready = VideoJob & {
@@ -92,9 +94,9 @@ type Ready = VideoJob & {
   options: NonNullable<VideoJob['kling']>;
 };
 
-const klingV3 = ({ duration, ratio, generateAudio, options }: Ready) => ({
-  duration, aspectRatio: ratio, generateAudio, negativePrompt: options.negativePrompt || undefined, cfgScale: Number.isFinite(options.cfgScale) ? options.cfgScale : 0.5,
-  voiceIds: listed(options.voiceIds), multiPrompt: listed(options.multiPrompt), shotType: options.shotType, elements: options.elements, referenceImages: options.referenceImages,
+const klingV3 = ({ duration, generateAudio, options }: Ready) => ({
+  duration, generateAudio, negativePrompt: options.negativePrompt || undefined, cfgScale: Number.isFinite(options.cfgScale) ? options.cfgScale : 0.5,
+  multiPrompt: listed(options.multiPrompt), shotType: options.shotType,
 });
 const seedanceReferences = ({ references, videos, audios, duration, ratio, generateAudio }: Ready) =>
   ({ images: listed(references), videos: listed(videos), audios: listed(audios), duration, aspectRatio: ratio, generateAudio });
@@ -128,9 +130,9 @@ const SENDERS: Record<OwnRequestModelId, (job: Ready) => Promise<MediaItem>> = m
     generateVideoWithFalPixverseC1Reference(prompt, (references ?? []).map((image, index) => (index === 0 ? { refName: 'subject', type: 'subject' as const, image } : { refName: `background_${index}`, type: 'background' as const, image })), { duration, aspectRatio: ratio, resolution: '720p', generateAudio }),
 
   // Wan, FLUX and Happy Horse
-  'wan-2.2-i2v-fast': ({ prompt, start, duration }) => generateVideoWithWanI2V(prompt, start, { fps: 16, numFrames: Math.max(33, Math.round(duration * 16) + 1) }),
+  'wan-2.2-i2v-fast': ({ prompt, start, duration }) => generateVideoWithWanI2V(prompt, start, { fps: 16, numFrames: duration * 16 + 1 }),
   'wan-2.7-t2v-fal': ({ prompt, duration, ratio, audio }) => generateVideoWithFalWanV27Text(prompt, { duration, aspectRatio: ratio, resolution: '1080p', audio }),
-  'wan-2.7-i2v-fal': ({ prompt, start, endImage, duration, ratio, audio }) => generateVideoWithFalWanV27Image(prompt, start, { endImage, duration, aspectRatio: ratio, resolution: '1080p', audio }),
+  'wan-2.7-i2v-fal': ({ prompt, start, endImage, duration, audio }) => generateVideoWithFalWanV27Image(prompt, start, { endImage, duration, resolution: '1080p', audio }),
   'wan-3.0-t2v-fal': ({ prompt, duration, ratio }) => generateVideoWithFalWan30Text(prompt, { duration, aspectRatio: ratio, resolution: '1080p', audio: true }),
   'wan-3.0-i2v-fal': ({ prompt, start, endImage, duration, ratio }) => generateVideoWithFalWan30Image(prompt, start, { endImage, duration, aspectRatio: ratio, resolution: '1080p', audio: true }),
   'flux-3-t2v-fal': ({ prompt, duration, ratio }) => generateVideoWithFalFlux3Text(prompt, { duration, aspectRatio: ratio, resolution: '1080p', audio: true }),
@@ -145,9 +147,9 @@ const SENDERS: Record<OwnRequestModelId, (job: Ready) => Promise<MediaItem>> = m
     image: startImage, lastFrameImage: endImage, audio, task: audio ? 'audio_to_video' : startImage ? 'image_to_video' : 'text_to_video',
     aspectRatio: ratio, duration: seconds, resolution: resolution as '1080p', fps: fps as 24, cameraMotion, generateAudio,
   }),
-  'ltx-audio-to-video': ({ prompt, audio, startImage, seconds, resolution }) => generateVideoWithLtxAudioToVideo(audio, { prompt, image: startImage, duration: seconds, resolution: resolution as '1080p' }),
+  'ltx-audio-to-video': ({ prompt, audio, startImage }) => generateVideoWithLtxAudioToVideo(audio, { prompt, image: startImage }),
   'p-video': ({ prompt, startImage, audio, duration, ratio, resolution, fps, draft, promptUpsampling }) =>
-    generateVideoWithPVideo(prompt, { image: startImage, audio, duration, aspectRatio: ratio, resolution: resolution as '720p', fps: fps as 24, draftMode: draft, promptUpsampling }),
+    generateVideoWithPVideo(prompt, { image: startImage, audio, duration, aspectRatio: ratio, resolution: resolution as '720p', fps: fps as 24, draft, promptUpsampling }),
   'aurora-fal': ({ prompt, start, audio }) => generateVideoWithFalCreatifyAurora(start, audio, { prompt, resolution: '720p' }),
 
   // Kling
@@ -155,11 +157,11 @@ const SENDERS: Record<OwnRequestModelId, (job: Ready) => Promise<MediaItem>> = m
   'kling-v2.6': ({ prompt, startImage, ratio, duration }) => generateVideoWithKling26(prompt, { startImage, aspectRatio: ratio, duration: duration >= 8 ? 10 : 5, generateAudio: true }),
   'kling-v2.6-motion-control': ({ prompt, start, video, options }) => generateVideoWithKlingMotionControl(prompt, start, video, options.motion ?? { mode: 'std', characterOrientation: 'image', keepOriginalSound: false }),
   'kling-o3-pro-fal': ({ prompt, start, endImage, video, duration, ratio, generateAudio, options }) => generateVideoWithFalKlingO3(prompt, start, {
-    endImage, duration, generateAudio, aspectRatio: ratio, multiPrompt: listed(options.multiPrompt), shotType: options.shotType === 'static' ? 'static' : 'dynamic',
-    referenceImages: options.referenceImages, elements: options.elements, referenceVideo: options.useReferenceVideo ? video : undefined,
+    endImage, duration, generateAudio, aspectRatio: ratio, multiPrompt: listed(options.multiPrompt), shotType: options.shotType,
+    elements: options.elements, referenceVideo: options.useReferenceVideo ? video : undefined,
   }),
-  'kling-v3-pro-i2v-fal': (job) => generateVideoWithFalKlingV3Image(job.prompt, job.start, { ...klingV3(job), endImage: job.endImage }),
-  'kling-v3-pro-t2v-fal': (job) => generateVideoWithFalKlingV3Text(job.prompt, klingV3(job)),
+  'kling-v3-pro-i2v-fal': (job) => generateVideoWithFalKlingV3Image(job.prompt, job.start, { ...klingV3(job), endImage: job.endImage, elements: job.options.elements }),
+  'kling-v3-pro-t2v-fal': (job) => generateVideoWithFalKlingV3Text(job.prompt, { ...klingV3(job), aspectRatio: job.ratio }),
 
   // A start frame (and its end frame), or a clay or previs render to follow.
   'magi-2': ({ prompt, startImage, endImage, video, duration, ratio, generateAudio, onStatus }) =>
@@ -186,8 +188,10 @@ export const generateVideo = async (job: VideoJob): Promise<MediaItem> => {
     const [width, height] = videoSizeForAspect(aspectRatio);
     return runLocalModel(model, startImage ? 'i2v' : 't2v', { prompt, width, height, durationSeconds: duration, fps: 24, images: startImage && [startImage] }, onStatus);
   }
+  // Auto or an agent may give what this model does not make. The words of a service ("auto", "adaptive") stay.
+  const seconds = pickVideoDuration(spec, duration);
   return SENDERS[model as OwnRequestModelId]({
-    ...job, start: startImage as Payload, audio: job.audios?.[0] as Payload, video: job.videos?.[0] as Payload,
-    ratio: aspectRatio as '16:9', seconds: duration as 6, options: job.kling ?? {},
+    ...job, duration: seconds, start: startImage as Payload, audio: job.audios?.[0] as Payload, video: job.videos?.[0] as Payload,
+    ratio: (/^\d/.test(aspectRatio) ? pickVideoAspect(spec, aspectRatio) : aspectRatio) as '16:9', seconds: seconds as 6, options: job.kling ?? {},
   });
 };

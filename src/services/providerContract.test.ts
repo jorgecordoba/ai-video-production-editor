@@ -83,7 +83,7 @@ const calls: Array<() => Promise<unknown>> = [
   () => replicate.editImageWithFireRed('A lamp', [picture, picture], { aspectRatio: '16:9', outputFormat: 'png', seed: 7 }),
   ...(['1K', '2K', '4K'] as const).map((size) => () => replicate.inpaintWithNanoBanana('A lamp', asUrl, size)),
   ...(['match_input_image', '0.5 MP', '1 MP', '2 MP', '4 MP'] as const).map((size) => () => replicate.inpaintWithFlux2Pro('A lamp', asUrl, size)),
-  () => replicate.inpaintWithZTurboInpaint('A lamp', asUrl),
+  () => replicate.inpaintWithZTurboInpaint('A lamp', asUrl, asUrl),
   () => replicate.editImageWithFlux('A lamp', picture),
   () => replicate.editImageWithFlux('A lamp', picture, picture),
   () => replicate.relightImageWithReplicate('Night', picture),

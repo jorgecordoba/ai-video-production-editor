@@ -25,6 +25,9 @@ Before a tool runs, `server/services/studio-mcp-server.js` looks for files named
 outside the project and the folders the user opened asks them first (`createFileConsent` in
 `server/services/consent.js`), so a tool does not need its own question. One that takes a Library item calls `allowLibraryItem` once it has found it. The call waits for the answer.
 
+A tool that costs credits is asked about before it runs (`paidGuard.ts`, #153): the user sees who asks, what it makes and the price that its
+`quote` gives, in "Spend money on this?". Nothing is sent when the answer is no, or when there is nobody to answer. The user can allow one agent for 30 minutes.
+
 A tool that writes where the agent says must be in `OUTPUT_ARGS` (`server/services/agent-file-args.js`): the user is
 asked about that folder, apart from the files the agent may read. A project folder (`project_open`, `project_new`)
 has a question of its own: a yes to one is not a yes to the other.

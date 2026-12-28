@@ -208,6 +208,7 @@ export const createStudioAgentRuntime = ({
           reason: `${capability.title} changes project state or may incur cost. Approval is required before execution.`,
           createdAt: nowIso(),
           taskId: options?.taskId,
+          input,
           requestedBy:
             getActor(),
         };

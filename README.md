@@ -15,15 +15,14 @@
 <p align="center">
   <a href="https://youtu.be/p99IG1m5ybU"><img src="https://img.shields.io/badge/Watch-Getting%20started%20%284%20min%29-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the getting-started tutorial" /></a>
   <a href="https://youtu.be/-6jo636vRSw?si=v5XSwSIz4WfLtE9z"><img src="https://img.shields.io/badge/Watch-Launch%20trailer-FF0000?style=for-the-badge&logo=youtube&logoColor=white" alt="Watch the launch trailer" /></a>
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/stargazers"><img src="https://img.shields.io/badge/%E2%AD%90-Star%20the%20repo-0969DA?style=for-the-badge" alt="Star the repository" /></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/stargazers"><img src="https://img.shields.io/github/stars/LudwigKienle/ai-video-production-editor?style=social" alt="GitHub stars" /></a>
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/fork"><img src="https://img.shields.io/github/forks/LudwigKienle/ai-video-production-editor?style=social" alt="GitHub forks" /></a>
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/releases/latest"><img src="https://img.shields.io/github/v/release/LudwigKienle/ai-video-production-editor" alt="Latest release" /></a>
-  <a href="https://github.com/LudwigKienle/ai-video-production-editor/issues"><img src="https://img.shields.io/github/issues/LudwigKienle/ai-video-production-editor" alt="GitHub issues" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/LudwigKienle/ai-video-production-editor" alt="License" /></a>
+  <a href="https://github.com/jorgecordoba/ai-video-production-editor/stargazers"><img src="https://img.shields.io/github/stars/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub stars" /></a>
+  <a href="https://github.com/jorgecordoba/ai-video-production-editor/fork"><img src="https://img.shields.io/github/forks/jorgecordoba/ai-video-production-editor?style=social" alt="GitHub forks" /></a>
+  <a href="https://github.com/jorgecordoba/ai-video-production-editor/releases/latest"><img src="https://img.shields.io/github/v/release/jorgecordoba/ai-video-production-editor" alt="Latest release" /></a>
+  <a href="https://github.com/jorgecordoba/ai-video-production-editor/issues"><img src="https://img.shields.io/github/issues/jorgecordoba/ai-video-production-editor" alt="GitHub issues" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/jorgecordoba/ai-video-production-editor" alt="License" /></a>
 </p>
 
 <p align="center">
@@ -246,7 +245,7 @@ end-to-end workflow, focused tests around utilities,
 translations.
 
 - [Contributor guide](CONTRIBUTING.md) · [Contributor paths](docs/CONTRIBUTOR_PATHS.md) · [Starter tasks](docs/CONTRIBUTOR_STARTER_TASKS.md)
-- [Roadmap](ROADMAP.md) · [Open issues](https://github.com/LudwigKienle/ai-video-production-editor/issues) · [`good first issue`](https://github.com/LudwigKienle/ai-video-production-editor/labels/good%20first%20issue) · [`help wanted`](https://github.com/LudwigKienle/ai-video-production-editor/labels/help%20wanted)
+- [Roadmap](ROADMAP.md) · [Open issues](https://github.com/jorgecordoba/ai-video-production-editor/issues)
 - Security: follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 When asking for help, include the workspace, the selected model, the inputs the

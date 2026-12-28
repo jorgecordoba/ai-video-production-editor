@@ -27,6 +27,8 @@ import { RELIGHT_DIRECTIONS, RELIGHT_PRESETS } from '../utils/relight';
 import { isReferenceImageModel } from './uiPrefs.ts';
 import { ANGLE_MODEL_OPTIONS, ANGLE_MODEL_STORAGE_KEY, OUTFIT_MODEL_OPTIONS, OUTFIT_MODEL_STORAGE_KEY } from './models.ts';
 import { createStore } from '../state/store.ts';
+import type { KlingShotType } from '../services/klingRequest.ts';
+import type { LtxCameraMotion } from '../utils/ltxCamera.ts';
 
 /** What the Project Hub shows and is doing: the phase, its choices, its windows. The project itself is in project/session.ts. */
 export const hub = createStore({
@@ -73,9 +75,8 @@ export const hub = createStore({
     ltxAspectRatio: '16:9' as '16:9' | '9:16',
     ltxResolution: '1080p' as '1080p' | '2k' | '4k',
     ltxFps: 24 as 24 | 25 | 48 | 50,
-    ltxCameraMotion: 'medium' as 'none' | 'low' | 'medium' | 'high',
+    ltxCameraMotion: 'none' as LtxCameraMotion,
     ltxGenerateAudio: true as boolean,
-    ltxAudioResolution: '1080p' as '720p' | '1080p' | '1440p' | '2160p',
     pVideoAspectRatio: '16:9' as '16:9' | '9:16' | '4:3' | '3:4' | '3:2' | '2:3' | '1:1',
     pVideoResolution: '720p' as '720p' | '1080p',
     pVideoFps: 24 as 24 | 48,
@@ -83,10 +84,9 @@ export const hub = createStore({
     pVideoPromptUpsampling: true as boolean,
     klingAspectRatio: '16:9' as '16:9' | '9:16' | '1:1',
     klingGenerateAudio: true as boolean,
-    klingShotType: 'dynamic' as 'static' | 'dynamic' | 'customize' | 'intelligent',
+    klingShotType: 'customize' as KlingShotType,
     klingNegativePrompt: '' as string,
     klingCfgScale: 0.5 as number,
-    klingVoiceIdsText: '' as string,
     klingMultiPromptText: '' as string,
     klingBindConceptElements: true as boolean,
     klingUseReferenceVideoForO3: false as boolean,
@@ -267,7 +267,6 @@ export const setLtxResolution = hub.setter('ltxResolution');
 export const setLtxFps = hub.setter('ltxFps');
 export const setLtxCameraMotion = hub.setter('ltxCameraMotion');
 export const setLtxGenerateAudio = hub.setter('ltxGenerateAudio');
-export const setLtxAudioResolution = hub.setter('ltxAudioResolution');
 export const setPVideoAspectRatio = hub.setter('pVideoAspectRatio');
 export const setPVideoResolution = hub.setter('pVideoResolution');
 export const setPVideoFps = hub.setter('pVideoFps');
@@ -278,7 +277,6 @@ export const setKlingGenerateAudio = hub.setter('klingGenerateAudio');
 export const setKlingShotType = hub.setter('klingShotType');
 export const setKlingNegativePrompt = hub.setter('klingNegativePrompt');
 export const setKlingCfgScale = hub.setter('klingCfgScale');
-export const setKlingVoiceIdsText = hub.setter('klingVoiceIdsText');
 export const setKlingMultiPromptText = hub.setter('klingMultiPromptText');
 export const setKlingBindConceptElements = hub.setter('klingBindConceptElements');
 export const setKlingUseReferenceVideoForO3 = hub.setter('klingUseReferenceVideoForO3');

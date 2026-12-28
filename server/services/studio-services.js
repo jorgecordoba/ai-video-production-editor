@@ -524,9 +524,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await replaceLink(targetPath);
         if (typeof asset.data === 'string') {
-          await fs.writeFile(targetPath, asset.data, asset.encoding || 'utf8');
+          await fs.writeFile(targetPath, asset.data, { encoding: asset.encoding || 'utf8', flush: true }); // before the project.json that names it
         } else {
-          await fs.writeFile(targetPath, Buffer.from(asset.data));
+          await fs.writeFile(targetPath, asset.data instanceof Uint8Array ? asset.data : Buffer.from(asset.data), { flush: true });
         }
       }
     }

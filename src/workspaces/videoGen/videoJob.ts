@@ -1,6 +1,7 @@
 /** The models of the Video page as jobs for `generateVideo` (#113). Runway's go through `useRunwayVideo`. */
 import { videoModelSpec, type VideoModelSpec } from '../../services/videoModels.ts';
 import type { VideoJob } from '../../services/videoGenerationDispatch.ts';
+import { klingElementsText } from '../../services/klingRequest.ts';
 import { geminiOmniAspectOrDefault, geminiOmniDuration, geminiOmniImagesText } from '../../services/geminiOmniVideo.ts';
 
 type Payload = { base64: string; mimeType: string };
@@ -22,9 +23,9 @@ export type VideoPageRequest = {
   motionVideo?: Payload;
   audio?: Payload;
   burstMode?: boolean;
-  kling: Pick<NonNullable<VideoJob['kling']>, 'negativePrompt' | 'cfgScale' | 'voiceIds' | 'multiPrompt' | 'shotType' | 'elements' | 'useReferenceVideo'>;
+  kling: Pick<NonNullable<VideoJob['kling']>, 'negativePrompt' | 'cfgScale' | 'multiPrompt' | 'shotType' | 'useReferenceVideo'>;
   settings: {
-    ltxResolution: string; ltxFps: number; ltxCameraMotion: VideoJob['cameraMotion']; ltxGenerateAudio: boolean; ltxAudioResolution: string;
+    ltxResolution: string; ltxFps: number; ltxCameraMotion: VideoJob['cameraMotion']; ltxGenerateAudio: boolean;
     pVideoResolution: string; pVideoFps: number; pVideoDraftMode: boolean; pVideoPromptUpsampling: boolean; omniResolution: string;
     seedanceResolution: string; seedanceGenerateAudio: boolean; seedanceOmniGenerateAudio: boolean; pixverseGenerateAudio: boolean; klingGenerateAudio: boolean;
   };
@@ -42,7 +43,6 @@ const settingsFor = (group: VideoModelSpec['settings'], { settings, burstMode }:
     case 'kling-v3': return { generateAudio: settings.klingGenerateAudio };
     case 'ltx-2.3-fast':
     case 'ltx-2.3-pro': return { resolution: settings.ltxResolution, fps: settings.ltxFps, cameraMotion: settings.ltxCameraMotion, generateAudio: settings.ltxGenerateAudio };
-    case 'ltx-audio': return { resolution: settings.ltxAudioResolution };
     case 'p-video': return { resolution: settings.pVideoResolution, fps: settings.pVideoFps, draft: settings.pVideoDraftMode, promptUpsampling: settings.pVideoPromptUpsampling };
     case 'magi': return { generateAudio: !burstMode };
     default: return {};
@@ -71,6 +71,8 @@ export const videoPageJob = (request: VideoPageRequest): VideoJob => {
     onStatus: request.onStatus,
     ...settingsFor(spec?.settings, request),
   };
+  // Kling O3 finds the clip to follow by its name in the text.
+  if (spec?.settings === 'kling-o3' && request.kling.useReferenceVideo && request.motionVideo && !request.burstMode) return { ...job, prompt: `${request.prompt}\n\n${klingElementsText([], true)}` };
   if (spec?.settings !== 'gemini-omni') return job;
   // Gemini Omni Flash: references beside the frames (#71); the added text says which image is which.
   const beside = references.filter(({ url }) => url !== request.startImageSource);

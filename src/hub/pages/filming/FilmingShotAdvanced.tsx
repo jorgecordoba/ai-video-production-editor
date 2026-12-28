@@ -1,7 +1,7 @@
 import type { FilmingVideoModel } from '../../models.ts';
 import { liveVideoHostEnv } from '../../../services/modelAvailability';
 import { isRunwayVideoModel, runwayResolutionOptions } from '../../../services/runwayVideoModels';
-import { filmingModelFlags } from '../../../utils/filmingShotSettings';
+import { filmingModelFlags, filmingSettingControls } from '../../../utils/filmingShotSettings';
 import { hasShotDialogue, spokenTexts } from '../../../utils/scriptPassages';
 import { ShotAdvancedWindow } from '../../../components/filming/ShotAdvancedWindow';
 import { describeVoice } from '../../../utils/characterVoice';
@@ -44,7 +44,7 @@ export const FilmingShotAdvanced = observer(function FilmingShotAdvanced() {
             const notes = [
                 'Filming may add continuity anchors and Gemini-matched references at film time.',
                 ...(advancedSettings.videoModel === 'auto' ? ['Auto picks the model at film time; the preview uses the Auto prompt shaping.'] : []),
-                ...(advancedFlags.isKlingFalVideoModel && advancedSettings.klingBindConceptElements ? ['Kling binds matching Concept images as elements (up to 4).'] : []),
+                ...(filmingSettingControls(advancedSettings.videoModel).some(({ key }) => key === 'klingBindConceptElements') && advancedSettings.klingBindConceptElements ? ['Kling binds matching Concept images as elements (up to 4).'] : []),
             ];
             const startFrame = resolveShotStartFrameUrl(advancedShot);
             const canFilmAdvanced = (advancedFlags.startFrameOptional || Boolean(startFrame) || shotFilmsFromEndFrameOnly(advancedShot, advancedSettings) || Boolean(advancedShot.burstFrame?.prompt?.trim()))

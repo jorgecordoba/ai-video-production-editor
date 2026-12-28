@@ -7,9 +7,9 @@ const strictArtifacts = process.argv.includes('--strict-artifacts');
 const ignoredDirs = new Set([
   '.git',
   '.playwright-cli',
+  '.venv-handoff',
   'build',
   'dist',
-  'dist-electron',
   'dist-server',
   'node_modules',
   'release',
@@ -23,7 +23,6 @@ const blockedArtifactNames = new Set([
   '.gemini',
   '.venv',
   'certificate.txt',
-  'dist-electron',
   'dist-server',
   'studio-connect.json',
 ]);

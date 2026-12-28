@@ -5,10 +5,10 @@ import { buildAutoShotReferences, buildReferenceImagesLine, enabledExtraReferenc
 
 const BASE: FilmingModelSettings = {
   videoModel: 'veo-3.1-fast-generate-preview', durationSeconds: 5,
-  ltxAspectRatio: '16:9', ltxResolution: '1080p', ltxFps: 24, ltxCameraMotion: 'medium', ltxGenerateAudio: true, ltxAudioResolution: '1080p',
+  ltxAspectRatio: '16:9', ltxResolution: '1080p', ltxFps: 24, ltxCameraMotion: 'static', ltxGenerateAudio: true,
   pVideoAspectRatio: '16:9', pVideoResolution: '720p', pVideoFps: 24, pVideoDraftMode: false, pVideoPromptUpsampling: true,
-  klingAspectRatio: '16:9', klingGenerateAudio: true, klingShotType: 'dynamic', klingNegativePrompt: '', klingCfgScale: 0.5,
-  klingVoiceIdsText: '', klingMultiPromptText: '', klingBindConceptElements: true, klingUseReferenceVideoForO3: false,
+  klingAspectRatio: '16:9', klingGenerateAudio: true, klingShotType: 'customize', klingNegativePrompt: '', klingCfgScale: 0.5,
+  klingMultiPromptText: '', klingBindConceptElements: true, klingUseReferenceVideoForO3: false,
   veoElementsText: '', veoBindConceptElements: true,
   runwayResolution: '720p', runwayImageMode: 'keyframes', runwayAudio: true, runwayAspectRatio: '16:9', runwayDraft: false,
 };
@@ -17,9 +17,12 @@ test('a shot override wins over the project default; empty values do not', () =>
   const merged = mergeFilmingSettings(BASE, { videoModel: 'runway-kling4', durationSeconds: 10, klingShotType: undefined });
   assert.equal(merged.videoModel, 'runway-kling4');
   assert.equal(merged.durationSeconds, 10);
-  assert.equal(merged.klingShotType, 'dynamic');
+  assert.equal(merged.klingShotType, 'customize');
   assert.equal(mergeFilmingSettings(BASE, { videoModel: '' }).videoModel, BASE.videoModel);
   assert.equal(mergeFilmingSettings(BASE, undefined), BASE);
+  // Words of older projects that no provider takes (#150).
+  const old = mergeFilmingSettings(BASE, { ltxCameraMotion: 'medium', klingShotType: 'dynamic' } as never);
+  assert.deepEqual([old.ltxCameraMotion, old.klingShotType], ['static', 'customize']);
 });
 
 test('pruning keeps only real changes', () => {
@@ -44,6 +47,9 @@ test('model flags: references, end frame and Runway image mode', () => {
 test('setting controls per model', () => {
   assert.ok(filmingSettingControls('kling-v3-pro-i2v-fal').some((control) => control.key === 'klingCfgScale'));
   assert.ok(!filmingSettingControls('kling-o3-pro-fal').some((control) => control.key === 'klingCfgScale'));
+  // Only what reaches the model (#150): an image decides the shape, and a text has no elements.
+  const [ratio, elements] = ['klingAspectRatio', 'klingBindConceptElements'].map((key) => ['kling-v3-pro-i2v-fal', 'kling-v3-pro-t2v-fal', 'kling-o3-pro-fal'].map((model) => filmingSettingControls(model).some((control) => control.key === key)));
+  assert.deepEqual([ratio, elements], [[false, true, true], [true, false, true]]);
   assert.deepEqual(filmingSettingControls('runway-wan3', ['480p', '720p', '1080p']).map((control) => control.key), ['runwayAspectRatio', 'runwayResolution', 'runwayImageMode', 'runwayAudio']);
   assert.deepEqual(filmingSettingControls('runway-kling4', ['720p', '1080p']).map((control) => control.key), ['runwayAspectRatio', 'runwayResolution']);
   assert.deepEqual(filmingSettingControls('seedance-2.5-omni-fal'), []);

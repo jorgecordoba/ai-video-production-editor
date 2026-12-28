@@ -19,7 +19,7 @@ import { createGuards } from './guards.ts';
 import { rangeOf, readWhole } from './media.ts';
 import { eventOf } from './operations.ts';
 import { createRoots } from './roots.ts';
-import { startStudioServer } from './studioServer.ts';
+import { formParts, startStudioServer } from './studioServer.ts';
 
 // Not the one of the user, which their agents read.
 process.env.STUDIO_CONNECT_FILE = join(tmpdir(), `studio-connect-${process.pid}.json`);
@@ -114,6 +114,105 @@ test('in a container, the files for Resolve name the media as the computer aroun
   assert.doesNotMatch(JSON.stringify([seen, taken]), /made-up/);
   const saved = JSON.parse(readFileSync(join(dataFolder, 'provider-keys.json'), 'utf8'));
   assert.deepEqual(saved, { gemini: 'made-up-new-key' }, 'only the one that was chosen');
+});
+
+test('the files of a save are where they came, not copied, with every byte (#155)', async () => {
+  const form = new FormData();
+  const bytes = new Uint8Array(100_000).map((_, index) => index % 251);
+  bytes.set(Buffer.from('\r\n--not the end\r\n\r\n--'), 500);
+  form.set('request', JSON.stringify({ name: 'ñ "quoted"' }));
+  form.set('asset-0', new Blob([bytes]));
+  form.set('asset-1', new Blob([]));
+  const sent = new Response(form);
+  const type = sent.headers.get('content-type')!;
+  const body = Buffer.from(await sent.arrayBuffer());
+  const parts = formParts(body, type)!;
+  assert.deepEqual([...parts.keys()], ['request', 'asset-0', 'asset-1']);
+  assert.equal(JSON.parse(parts.get('request')!.toString()).name, 'ñ "quoted"');
+  assert.ok(parts.get('asset-0')!.equals(bytes));
+  assert.equal(parts.get('asset-0')!.buffer, body.buffer);
+  assert.equal(parts.get('asset-1')!.length, 0);
+  for (const cut of [0, 10, 80, body.length / 2, body.length - 5]) assert.equal(formParts(body.subarray(0, cut), type), null, `cut at ${cut}`);
+  assert.equal(formParts(body, 'multipart/form-data'), null);
+  assert.equal(formParts(Buffer.from('--b\r\nx: y\r\n\r\nz\r\n--b--'), 'multipart/form-data; boundary=b'), null, 'a part without a name');
+  assert.equal(formParts(Buffer.from(`--b${'\r\nContent-Disposition: form-data; name="a"\r\n\r\n\r\n--b'.repeat(20_001)}--`), 'multipart/form-data; boundary=b'), null, 'too many parts');
+});
+
+test('a page that was open when the server was started again goes on with it, once its new address is opened in the browser (#152)', async (t) => {
+  const { root, films, dataFolder, dist } = makeFolders();
+  const folderPath = join(films, 'Kept');
+  mkdirSync(join(folderPath, 'media'), { recursive: true });
+  writeFileSync(join(folderPath, 'project.json'), '{"version":3,"name":"before"}');
+  writeFileSync(join(folderPath, 'media/a.png'), PNG);
+  const start = (port = 0, env = {}) => startStudioServer({ dataFolder, dist, roots: [films], port, env, agents: false });
+  let server = await start();
+  const port = Number(new URL(server.origin).port);
+  let session = await signIn(server); // the cookie and the key that this browser has
+  const page = await connectHttpBackend(`${server.origin}/api/v1`, session.key, (input, init) => asPage(server, session.cookie)(input, init), () => session.key);
+  t.after(async () => { page.close(); await wait(50); await server.close(); rmSync(root, { recursive: true, force: true }); });
+  const { project: api, session: life } = page.client;
+  const said: string[] = [];
+  life!.onEnd((reason) => said.push(reason ?? 'ended'));
+  life!.onBack(() => said.push('back'));
+  const { projectId } = await api!.loadProject({ folderPath, ask: true });
+  const media = () => asPage(server, session.cookie)(`${server.origin}/api/v1/projects/${projectId}/files/media/a.png`, {}).then(({ status }) => status);
+  assert.equal(await media(), 200);
+  // Something in it asks the user each time that a server opens it: the answer cannot wait for the page to be back.
+  let questions = 0;
+  page.client.consent!.onQuestion(({ questionId }) => { questions += 1; void page.client.consent!.answer({ questionId, accepted: false }); });
+  mkdirSync(join(films, 'elsewhere'));
+  symlinkSync(join(films, 'elsewhere'), join(folderPath, 'media/linked'));
+  const save = (name: string) => api!.saveProject({ folderPath, project: { version: 3, name } });
+  const nameNow = () => JSON.parse(readFileSync(join(folderPath, 'project.json'), 'utf8')).name;
+  const again = async (env = {}) => { await server.close(); server = await start(port, env); };
+
+  await again();
+  await assert.rejects(save('no session'), /no session/);
+  assert.deepEqual(said, ['ended']);
+
+  // What waits is sent after the page has shown its project, and only once.
+  let [shown, isRefused] = [0, false];
+  life!.beforeGoingOn(async ({ project }) => {
+    await wait(50);
+    if (!shown) assert.equal(nameNow(), 'before');
+    if (isRefused) throw new Error('The user said no.');
+    const { saveCount } = await project!.loadProject({ folderPath, ask: true });
+    await project!.adoptProject!({ folderPath, saveCount: saveCount! });
+    shown += 1;
+  });
+  session = await signIn(server);
+  await Promise.all([save('after'), api!.statProject({ folderPath }), page.comeBack()]);
+  assert.equal(nameNow(), 'after');
+  assert.equal(shown, 1);
+  assert.equal(questions, 1);
+  assert.deepEqual(said, ['ended', 'back']);
+  assert.equal(await media(), 200, 'the addresses that the page has are still good');
+  const heard: unknown[] = [];
+  page.client.localAi?.onStreamEvent?.((event) => heard.push(event));
+  await wait(100);
+  server.broadcast('localAi:streamEvent', { id: 'one' });
+  await until(() => heard.length, 'the events of the new server');
+  await wait(50);
+  assert.equal(heard.length, 1, 'by one stream');
+
+  // In another mode, what this page shows as a test would be paid.
+  await again({ PROVIDER_MODE: 'mock' });
+  session = await signIn(server);
+  await assert.rejects(save('other mode'));
+  await assert.rejects(save('other mode'));
+  assert.equal(nameNow(), 'after');
+  assert.equal(said.length, 3, 'said once');
+  assert.match(said[2], /in the mock mode, and this page was opened in the live mode/);
+
+  // Nothing is sent when the server does not know what is open here.
+  await again();
+  session = await signIn(server);
+  isRefused = true;
+  await assert.rejects(save('not shown'));
+  assert.equal(said[3], 'The user said no.');
+  isRefused = false;
+  await save('the same mode');
+  assert.equal(nameNow(), 'the same mode');
 });
 
 test('work that was sent before its page went away is lost, not refused: it may be paid', async (t) => {

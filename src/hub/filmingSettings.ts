@@ -28,7 +28,6 @@ export const getGlobalFilmingSettings = derived<FilmingModelSettings>(() => {
         ltxFps,
         ltxCameraMotion,
         ltxGenerateAudio,
-        ltxAudioResolution,
         pVideoAspectRatio,
         pVideoResolution,
         pVideoFps,
@@ -39,7 +38,6 @@ export const getGlobalFilmingSettings = derived<FilmingModelSettings>(() => {
         klingShotType,
         klingNegativePrompt,
         klingCfgScale,
-        klingVoiceIdsText,
         klingMultiPromptText,
         klingBindConceptElements,
         klingUseReferenceVideoForO3,
@@ -50,9 +48,9 @@ export const getGlobalFilmingSettings = derived<FilmingModelSettings>(() => {
     } = hub.get();
     return {
         videoModel, durationSeconds: videoDurationSeconds,
-        ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution,
+        ltxAspectRatio, ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio,
         pVideoAspectRatio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling,
-        klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingVoiceIdsText, klingMultiPromptText, klingBindConceptElements, klingUseReferenceVideoForO3,
+        klingAspectRatio, klingGenerateAudio, klingShotType, klingNegativePrompt, klingCfgScale, klingMultiPromptText, klingBindConceptElements, klingUseReferenceVideoForO3,
         veoElementsText, veoBindConceptElements,
         ...runwayFilming,
         ...geminiOmniFilming,

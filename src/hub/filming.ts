@@ -45,9 +45,9 @@ export const shotFilmsFromEndFrameOnly = (shot: ShotPrompt, settings: FilmingMod
     && filmingModelFlags(settings.videoModel, settings).filmsFromEndFrameAlone,
 );
 
-export const resolveShotStartFrameUrl = (shot: ShotPrompt) => {
+export const resolveShotStartFrameUrl = (shot: ShotPrompt, settings?: FilmingModelSettings) => {
     const burstReferences = shot.burstFrame?.prompt?.trim() ? (shot.burstFrame.references || []).filter((ref) => ref.imageUrl) : [];
-    if (shotFilmsFromEndFrameOnly(shot)) return undefined;
+    if (shotFilmsFromEndFrameOnly(shot, settings)) return undefined;
     return shot.burstFrame?.source === 'references' && burstReferences.length ? undefined : (shot.startFrameUrl || shot.imageUrl);
 };
 

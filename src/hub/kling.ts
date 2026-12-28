@@ -4,6 +4,7 @@ import { screenOrder } from '../utils/shotOrder';
 import { referenceForImageUrl } from '../utils/shotContextComposer';
 import { castNamesMatch, isOffCastCharacter, leadingName } from '../utils/shotCast';
 import { getBase64FromUrl } from '../utils/helpers';
+import type { KlingElement } from '../services/klingRequest.ts';
 import { derived, rememberStart } from '../state/store.ts';
 import { projectStore } from '../project/session.ts';
 import { getSessionWriters } from '../project/lifecycle/sessionWriters.ts';
@@ -280,10 +281,10 @@ export const parseElementList = (value: string): string[] => {
         .filter(Boolean);
 };
 
-export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: FilmingModelSettings = getGlobalFilmingSettings()) => {
+export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: FilmingModelSettings = getGlobalFilmingSettings()): Promise<Array<KlingElement & { url: string }>> => {
     const { references } = projectStore.get();
     if (!settings.klingBindConceptElements) {
-        return { referenceImages: undefined, elements: undefined };
+        return [];
     }
     const alignedShot = alignShotToConcept(shot, references);
     const targetNames = new Set(
@@ -310,19 +311,11 @@ export const buildKlingBindingsForShot = async (shot: ShotPrompt, settings: Film
             .map((ref) => ({ name: ref.name, url: ref.imageUrl! })))
         .slice(0, 4);
     if (matched.length === 0) {
-        return { referenceImages: undefined, elements: undefined };
+        return [];
     }
     const payloads = await Promise.all(matched.map((ref) => getBase64FromUrl(ref.url)));
-    return {
-        // Which image each binding is (the review before filming lists and can untick them).
-        sources: matched,
-        referenceImages: payloads,
-        elements: payloads.map((payload, index) => ({
-            type: 'image' as const,
-            prompt: `Bind ${matched[index]?.name || `Reference ${index + 1}`}`,
-            image: payload,
-        })),
-    };
+    // The review before filming lists them and can untick each one.
+    return matched.map((ref, index) => ({ ...ref, image: payloads[index] }));
 };
 
 export const buildVeoElementsHintForShot = (shot: ShotPrompt, settings: FilmingModelSettings = getGlobalFilmingSettings()) => {

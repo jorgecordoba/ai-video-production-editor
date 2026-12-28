@@ -1,6 +1,6 @@
 # Security Policy
 
-AI Video Production Editor handles local media and provider credentials. Please
+AI Video Studio handles local media and provider credentials. Please
 report security issues responsibly.
 
 ## Supported versions
@@ -15,9 +15,11 @@ access, local file exposure, billing abuse, or hosted API bypasses.
 
 Preferred reporting path:
 
-1. Use GitHub private vulnerability reporting if it is enabled for the repo.
-2. If private reporting is not enabled, contact the repository owner through
-   their GitHub profile and request a private disclosure channel.
+1. Use [private vulnerability reporting of this fork](https://github.com/jorgecordoba/ai-video-production-editor/security/advisories/new), if it is on.
+2. If that page is not available, contact the owner of the fork through
+   [their GitHub profile](https://github.com/jorgecordoba) and ask for a private channel.
+
+Do not report problems of this fork to the original project.
 
 Include:
 

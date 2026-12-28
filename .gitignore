@@ -10,7 +10,6 @@ lerna-debug.log*
 node_modules
 dist
 dist-ssr
-dist-electron
 dist-server
 release
 *.local
@@ -31,7 +30,6 @@ studio-connect.json
 build/*
 !build/
 !build/icon.png
-!build/icon.icns
 
 design-os
 *.tgz

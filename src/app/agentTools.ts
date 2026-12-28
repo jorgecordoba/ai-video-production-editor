@@ -1,6 +1,6 @@
 import './connections.ts';
 import type { ProjectAgentState } from '../services/projectAgentTools';
-import type { StudioState, StudioToolContext } from '../mcp/toolModules';
+import type { StudioState, StudioToolContext, ToolCaller } from '../mcp/toolModules';
 import type { NamingTemplate, ReviewData, ShotPrompt, StoryBible } from '../types';
 import type { UIMode } from '../config/uiModes';
 import type { FunctionDeclaration } from '@google/genai';
@@ -59,6 +59,7 @@ import { derived, latest } from '../state/store.ts';
 import { getAssistantTools } from './assistantTools.ts';
 import { assistantExplicitAgentIntentRef } from './studioAgent.ts';
 import { aiToolExecutor } from './assistantActions.ts';
+import { askBeforePaidTool, askToPayFor } from './agentPayments.ts';
 import { observer } from '../state/observer.ts';
 
 // MCP tool modules (src/mcp/modules/*Tools.ts) register themselves on import and are
@@ -141,23 +142,26 @@ export const buildStudioTools = () => {
     const executor: Record<string, Function> = {};
     for (const tool of assistantTools) {
         const name = tool.name || '';
-        executor[name] = (args: Record<string, unknown>, meta?: { source?: string }) => {
+        executor[name] = async (given: Record<string, unknown>, meta?: ToolCaller) => {
+            const args = await askBeforePaidTool(name, given, meta);
             // Asking Claude or Codex to drive the studio is the explicit request the Studio Agent waits for.
             if (meta?.source && name.startsWith('studioAgent')) assistantExplicitAgentIntentRef.current = true;
             return (aiToolExecutor as Record<string, Function>)[name]?.(args);
         };
     }
-    Object.assign(executor, projectAgentExecutor);
-    const moduleTools = collectStudioTools(() => mcpContextRef.current);
+    for (const [name, run] of Object.entries(projectAgentExecutor)) {
+        executor[name] = async (args: Record<string, unknown>, meta?: ToolCaller) => (run as Function)(await askBeforePaidTool(name, args, meta));
+    }
+    const moduleTools = collectStudioTools(() => mcpContextRef.current, askToPayFor);
     for (const [name, run] of Object.entries(moduleTools.executor)) {
         // Let state written by the previous tool call commit before the next one reads it.
-        executor[name] = async (args: Record<string, unknown>) => { await nextPaint(); return run(args); };
+        executor[name] = async (args: Record<string, unknown>, meta?: ToolCaller) => { await nextPaint(); return run(args, meta); };
     }
     // The MCP server calls it for its own tools about the screen, and right before it takes a picture, for the questions below.
     executor.studio_screenshot = async ({ find, list, draw }: { find?: Parameters<typeof findOnScreen>[0]; list?: Parameters<typeof listOnScreen>[0]; draw?: Parameters<typeof drawScreen>[0] } = {}) => (
         find ? { found: findOnScreen(find) } : list ? listOnScreen(list) : draw ? drawScreen(draw) : { ok: true });
     for (const [name, run] of Object.entries(executor)) {
-        executor[name] = async (args: Record<string, unknown>, meta?: { source?: string }) => {
+        executor[name] = async (args: Record<string, unknown>, meta?: ToolCaller) => {
             await allowServedFiles(args);
             // Again after an answer: another project may have been opened while the user decided.
             for (let asked = ''; ;) {

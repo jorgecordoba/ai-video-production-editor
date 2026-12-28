@@ -277,3 +277,30 @@ test('the page and the local server read the same project format', async () => {
   assert.equal(page.SUPPORTED_PROJECT_VERSION, SUPPORTED_PROJECT_VERSION);
   assert.deepEqual([{ version: 2 }, {}, null, { version: 3 }, { version: 4 }, { version: '5.0.1' }, { version: 'x' }, { version: Infinity }].map(page.newerProjectVersion), [null, null, null, null, 4, 5, null, Infinity]);
 });
+
+test('a save waits until its bytes are on the disk, and a copy cut short never replaces the last one (#155)', async (t) => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'project-durable-'));
+  t.after(() => fs.rmSync(folder, { recursive: true, force: true }));
+  await writeProjectJsonAtomic(folder, { version: 3, name: 'one' });
+  await writeProjectJsonAtomic(folder, { version: 3, name: 'two' });
+  const done = [];
+  let cutAt = Infinity;
+  const watched = {
+    ...fs.promises,
+    writeFile: async (target, data, options) => {
+      done.push(`write ${path.basename(target)}${options?.flush ? ' to the disk' : ''}`);
+      if (done.length === cutAt) { fs.writeFileSync(target, String(data).slice(0, 5)); throw new Error('the power went'); }
+      return fs.promises.writeFile(target, data, options);
+    },
+    rename: async (from, to) => { done.push(`to ${path.basename(to)}`); return fs.promises.rename(from, to); },
+  };
+  const nameIn = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).name;
+  cutAt = 1;
+  await assert.rejects(writeProjectJsonAtomic(folder, { version: 3, name: 'three' }, watched), /the power went/);
+  assert.deepEqual([nameIn(projectFilePath(folder)), nameIn(projectBackupFilePath(folder))], ['two', 'one']);
+  done.length = 0;
+  cutAt = Infinity;
+  await writeProjectJsonAtomic(folder, { version: 3, name: 'three' }, watched);
+  assert.deepEqual(done, ['write project.json.tmp to the disk', 'to project.backup.json', 'write project.json.tmp to the disk', 'to project.json']);
+  assert.deepEqual([nameIn(projectFilePath(folder)), nameIn(projectBackupFilePath(folder))], ['three', 'two']);
+});

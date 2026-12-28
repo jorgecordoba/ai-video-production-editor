@@ -1535,7 +1535,7 @@ x-events:
       - { type: object, required: [type, agent, code], properties: { type: { const: exit }, agent: { $ref: '#/components/schemas/AgentId' }, code: { type: [integer, 'null'] } } }
       - { type: object, required: [type, agent, text], properties: { type: { const: log }, agent: { $ref: '#/components/schemas/AgentId' }, text: { type: string } } }
   localAgents.onWriteActivity: { type: object, required: [requestId, items], properties: { requestId: { type: string }, items: { type: array, items: { type: object } } } }
-  studioTools.onCall: { type: object, required: [callId, name, args], properties: { callId: { type: string }, name: { type: string }, args: { type: object }, source: { enum: [mcp, api, agent] }, folders: { type: array, description: Where the files that the agent named are played from, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
+  studioTools.onCall: { type: object, required: [callId, name, args], properties: { callId: { type: string }, name: { type: string }, args: { type: object }, source: { enum: [mcp, api, agent] }, client: { type: string, description: 'Who calls, for the user: "Claude Code"' }, caller: { type: string, description: 'One session of one agent, named by the server. None for a script' }, folders: { type: array, description: Where the files that the agent named are played from, items: { type: object, required: [folderPath, projectId], properties: { folderPath: { type: string }, projectId: { type: string } } } } } }
   studioConnect.onActivity: { $ref: '#/components/schemas/ToolActivity' }
 components:
   securitySchemes:

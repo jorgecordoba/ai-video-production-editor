@@ -5,7 +5,7 @@ import type { ShotVideoPromptRequest } from '../../utils/shotVideoPrompt';
 import type { AspectRatioOption } from '../types.ts';
 import type { FilmingVideoModel } from '../models.ts';
 import type { PosePreset } from './presets.ts';
-import { filmingModelFlags } from '../../utils/filmingShotSettings';
+import { filmingModelFlags, sendsKlingAspectRatio } from '../../utils/filmingShotSettings';
 import { isRunwayVideoModel } from '../../services/runwayVideoModels';
 import { shownRunwayAspectRatio } from '../../services/runwayVideoOptions';
 import { GEMINI_OMNI_FLASH_MODEL, geminiOmniAspectOrDefault } from '../../services/geminiOmniVideo';
@@ -63,7 +63,7 @@ export const resolveShotEffectiveAspectRatio = (shot: ShotPrompt): AspectRatioOp
 
 export const resolveFilmingDeliveryAspectRatio = (settings: FilmingModelSettings = getGlobalFilmingSettings()) => {
     const model = settings.videoModel;
-    if (filmingModelFlags(model).isKlingFalVideoModel) return settings.klingAspectRatio;
+    if (filmingModelFlags(model).isKlingFalVideoModel) return sendsKlingAspectRatio(model) ? settings.klingAspectRatio : undefined;
     const group = videoModelSpec(model)?.settings;
     if (group === 'ltx-2.3-fast' || group === 'ltx-2.3-pro') return settings.ltxAspectRatio;
     if (group === 'p-video') return settings.pVideoAspectRatio;

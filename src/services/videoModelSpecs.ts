@@ -22,7 +22,7 @@ export type VideoMode = 't2v' | 'i2v' | 'reference';
 export type VideoModelHost = 'fal' | 'fal or byteplus' | 'higgsfield' | 'replicate' | 'veo' | 'gemini' | 'xai' | 'machgen' | 'sandai or wavespeed' | 'local';
 
 /** A family of options in the forms (`filmingSettingControls`, the Video page) and in the request. */
-export type VideoSettingsGroup = 'veo' | 'gemini-omni' | 'seedance' | 'seedance-omni' | 'pixverse' | 'kling-o3' | 'kling-v3' | 'ltx-2.3-fast' | 'ltx-2.3-pro' | 'ltx-audio' | 'p-video' | 'magi';
+export type VideoSettingsGroup = 'veo' | 'gemini-omni' | 'seedance' | 'seedance-omni' | 'pixverse' | 'kling-o3' | 'kling-v3' | 'ltx-2.3-fast' | 'ltx-2.3-pro' | 'p-video' | 'magi';
 
 /** A body described by its field names. */
 export type VideoRequestSchema = {
@@ -34,6 +34,8 @@ export type VideoRequestSchema = {
   endField?: string;
   /** `aspect_ratio` only without a start frame (with one, the model takes the frame's). */
   aspectOnlyForText?: boolean;
+  /** It has no `aspect_ratio` at all. */
+  noAspect?: true;
   resolutions?: readonly string[];
   defaultResolution?: string;
   /** "6" instead of 6. */
@@ -196,7 +198,8 @@ export const VIDEO_MODEL_SPECS = [
     id: 'wan-2.2-i2v-fast', pageId: 'wan-i2v', label: 'Wan 2.2 I2V Fast', logo: 'bytedance', badge: '💰 Cheapest',
     goodFor: 'Fast image-to-video at low cost',
     host: 'replicate', modes: ['i2v'],
-    durations: [3, 5, 8, 10, 12], defaultDuration: 5, aspectRatios: ['16:9', '9:16'],
+    // 81 to 121 frames, at 16 a second.
+    durations: [5, 6, 7], defaultDuration: 5, aspectRatios: ['16:9', '9:16'],
     price: { rateId: 'replicate-wan-i2v', model: 'wan-video/wan-2.2-i2v-fast', usdPerSecond: 0.05, label: 'Wan I2V' },
   },
   {
@@ -355,8 +358,9 @@ export const VIDEO_MODEL_SPECS = [
   {
     id: 'ltx-audio-to-video', pageId: 'ltx-audio', label: 'LTX Audio-to-Video',
     goodFor: 'Drive shots from audio and optional key art',
-    host: 'replicate', modes: ['t2v', 'i2v'], audio: 'required', filmingStart: 'optional', settings: 'ltx-audio',
-    durations: [6, 8, 10], defaultDuration: 6, aspectRatios: ['16:9'],
+    host: 'replicate', modes: ['t2v', 'i2v'], audio: 'required', filmingStart: 'optional',
+    // As long as its audio.
+    durations: [8], defaultDuration: 8, fixedLength: true, aspectRatios: ['16:9'],
     price: { rateId: 'replicate-ltx-audio', model: 'lightricks/audio-to-video', usdPerSecond: 0.08, label: 'LTX Audio-to-Video (estimated)' },
   },
   {
@@ -411,9 +415,9 @@ export const VIDEO_MODEL_SPECS = [
   {
     id: 'minimax-h3-fal', label: 'MiniMax H3 (FAL)',
     goodFor: 'Hailuo 3: 2K/4K frontier model with start + end frame; understands [Push in]-style camera commands',
-    guidance: 'MiniMax H3 (Hailuo 3) on fal.ai: 4–10 s up to 4K, start + optional end frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].',
+    guidance: 'MiniMax H3 (Hailuo 3) on fal.ai: 5–10 s up to 4K, start + optional end frame. Prompts up to 2000 characters; camera commands go in square brackets, e.g. [Static shot].',
     host: 'fal', modes: ['t2v', 'i2v'], end: true,
-    durations: [4, 5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
+    durations: [5, 6, 8, 10], defaultDuration: 5, aspectRatios: ['16:9', '9:16', '1:1'],
     request: {
       paths: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
       higgsfield: { text: 'minimax/h3/text-to-video', image: 'minimax/h3/image-to-video' },
@@ -431,7 +435,7 @@ export const VIDEO_MODEL_SPECS = [
     request: {
       paths: { text: 'fal-ai/minimax/hailuo-2.3/standard/text-to-video', image: 'fal-ai/minimax/hailuo-2.3/standard/image-to-video' },
       higgsfield: { text: 'minimax/hailuo-2.3/standard/text-to-video', image: 'minimax/hailuo-2.3/standard/image-to-video' },
-      imageField: 'image_url', aspectOnlyForText: true, durationAsString: true, extra: { prompt_optimizer: false },
+      imageField: 'image_url', noAspect: true, durationAsString: true, extra: { prompt_optimizer: false },
     },
     price: { usdPerSecond: 0.045 },
     burst: { ...MINIMAX_BURST, aliases: ['hailuo-23-fal'], rateId: 'fal-catalog-hailuo-2.3-fal-image-to-video', note: 'Hailuo 2.3 renders 6 or 10 s: the burst runs 6 s (0.3 s per shot).' },
@@ -458,7 +462,7 @@ export const VIDEO_MODEL_SPECS = [
     request: {
       paths: { text: 'lightricks/ltx-2.5/text-to-video/pro', image: 'lightricks/ltx-2.5/image-to-video/pro' },
       higgsfield: { text: 'lightricks/ltx-2.5/text-to-video/pro', image: 'lightricks/ltx-2.5/image-to-video/pro' },
-      imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['720p', '1080p'], defaultResolution: '1080p', durationAsString: true, audioField: { name: 'generate_audio', kind: 'boolean' },
+      imageField: 'image_url', endField: 'end_image_url', aspectOnlyForText: true, resolutions: ['720p', '1080p'], defaultResolution: '1080p', audioField: { name: 'generate_audio', kind: 'boolean' },
     },
     price: { usdPerSecond: 0.06 },
   },

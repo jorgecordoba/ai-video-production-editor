@@ -1,5 +1,7 @@
 # Launch Kit
 
+> Historical: written for the desktop app of the original project. This fork runs in the browser, from a server on your computer ([README](../../README.md)).
+
 This launch kit contains copy, positioning, and visual asset guidance for opening the AI Video Production Editor repository on GitHub and posting the launch on LinkedIn, X, Discord, Reddit, Product Hunt, Hacker News, and creator communities.
 
 Visual assets:

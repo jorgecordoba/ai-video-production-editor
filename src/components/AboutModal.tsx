@@ -1,5 +1,6 @@
 import React from 'react';
 import { InfoIcon, DownloadIcon } from './icons';
+import { version } from '../../package.json';
 
 interface AboutModalProps {
   onClose: () => void;
@@ -16,7 +17,7 @@ const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
             </div>
             <div>
               <h2 className="text-xl font-bold">About Software</h2>
-              <p className="text-xs app-muted">AI Video Studio</p>
+              <p className="text-xs app-muted" data-testid="about.version">AI Video Studio {version}</p>
             </div>
           </div>
           <button onClick={onClose} className="app-muted hover:text-white">
@@ -44,7 +45,7 @@ const AboutModal: React.FC<AboutModalProps> = ({ onClose }) => {
               New versions of AI Video Studio are published on the fork's releases page.
             </p>
             <a
-              href="https://github.com/jorgecordoba/ai-video-production-editor/releases/latest"
+              href="https://github.com/jorgecordoba/ai-video-production-editor/releases"
               target="_blank"
               rel="noopener noreferrer"
               className="block w-full app-button app-primary text-center text-xs"

@@ -1,4 +1,5 @@
 /** The local server (#116): the page, the services of the app over HTTP, their events, and the media of the projects. README.md says what each file does. */
+import packageInfo from '../package.json' with { type: 'json' };
 import { randomBytes } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
@@ -21,7 +22,7 @@ import { hostFolderOf } from '../src/utils/hostFolder.ts';
 import { API, createGuards, Refused } from './guards.ts';
 import { createDesktopSettings, desktopFolders } from './desktopSettings.ts';
 import { createKeys } from './keys.ts';
-import { createMedia, readWhole } from './media.ts';
+import { createMedia, mediaSecret, readWhole } from './media.ts';
 import { channelOf, isForAgents, placesOf } from './operations.ts';
 import type { SendOnce } from './outside.ts';
 import { createPages, createQuestions, type Page } from './pages.ts';
@@ -35,6 +36,7 @@ const MOST_FILES = 2048 * MB;
 /** After this the page gets a number instead of the answer, and is told when it is there: the browser has only six connections. */
 const SLOW_MS = 1500;
 const MOST_CALLS = 500;
+const MOST_PARTS = 20_000;
 /** For what is only a few words. */
 const SMALL = MB;
 
@@ -77,14 +79,36 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const readBody = async (request: Request, most: number): Promise<Buffer> => {
   const tooLong = () => new Refused(413, `This is too large to send: ${Math.round(most / MB)} MB at most.`);
   if (Number(request.headers.get('content-length') ?? 0) > most) throw tooLong();
+  const length = Number(request.headers.get('content-length') ?? NaN);
+  // Once in memory, not in parts and then whole: a save can bring hundreds of MB (#155).
+  const whole = Number.isInteger(length) && length > 0 ? Buffer.allocUnsafeSlow(length) : null;
   const parts: Uint8Array[] = [];
   let size = 0;
   if (request.body) for await (const part of request.body as unknown as AsyncIterable<Uint8Array>) {
     size += part.length;
-    if (size > most) throw tooLong();
-    parts.push(part);
+    if (size > (whole ? length : most)) throw tooLong();
+    if (whole) whole.set(part, size - part.length); else parts.push(part);
   }
-  return Buffer.concat(parts);
+  if (whole && size < length) throw new Refused(400, 'The request ended before its end.');
+  return whole ?? Buffer.concat(parts);
+};
+
+/** The parts of a form by name, where they are in `body` and not copied. Null: it is not a form as browsers write them. */
+export const formParts = (body: Buffer, type: string): Map<string, Buffer> | null => {
+  const [, quoted, plain] = /;\s*boundary=(?:"([^"]+)"|([^;\s]+))/i.exec(type) ?? [];
+  const line = Buffer.from(`\r\n--${quoted ?? plain}`);
+  if (line.length < 5 || !body.subarray(0, line.length - 2).equals(line.subarray(2))) return null;
+  const parts = new Map<string, Buffer>();
+  for (let at = line.length - 2; ;) {
+    if (body.toString('latin1', at, at + 2) === '--') return parts;
+    const head = body.indexOf('\r\n\r\n', at);
+    const end = head < 0 ? -1 : body.indexOf(line, head + 2);
+    if (end < 0 || head - at > 4096) return null;
+    const [, name] = /^content-disposition:[^\r\n]*;\s*name="([^"\r\n]*)"/im.exec(body.toString('utf8', at, head)) ?? [];
+    if (name === undefined || parts.has(name) || parts.size >= MOST_PARTS) return null;
+    parts.set(name, body.subarray(Math.min(head + 4, end), end));
+    at = end + line.length;
+  }
 };
 
 /** What the page sent: JSON, or a form with the JSON in `request` and the bytes in parts of their own. */
@@ -97,16 +121,15 @@ const payloadOf = async (request: Request, mostJson = MOST_JSON) => {
   }
   if (/^multipart\/form-data\b/i.test(type)) {
     if (mostJson < MOST_JSON) throw new Refused(415, 'This request is JSON.');
-    const body = await readBody(request, MOST_FILES);
-    const form = await new Response(body as Uint8Array<ArrayBuffer>, { headers: { 'content-type': type } }).formData().catch(() => { throw new Refused(400, 'The form cannot be read.'); });
+    const form = formParts(await readBody(request, MOST_FILES), type);
+    if (!form) throw new Refused(400, 'The form cannot be read.');
     let payload: any;
-    try { payload = JSON.parse(String(form.get('request'))); } catch { throw new Refused(400, 'The form has no request.'); }
-    const bytes = async (name: string) => { const part = form.get(name); return part && typeof part !== 'string' ? new Uint8Array(await (part as Blob).arrayBuffer()) : undefined; };
-    const data = await bytes('data');
+    try { payload = JSON.parse(form.get('request')!.toString('utf8')); } catch { throw new Refused(400, 'The form has no request.'); }
+    const data = form.get('data');
     if (data) payload.data = data;
     if (Array.isArray(payload?.assets)) for (const [index, asset] of payload.assets.entries()) {
       if (typeof asset?.data === 'string') continue;
-      asset.data = await bytes(`asset-${index}`);
+      asset.data = form.get(`asset-${index}`);
       if (!asset.data) throw new Refused(400, 'A file came without its content.');
     }
     return payload;
@@ -185,14 +208,14 @@ export const startStudioServer = async ({ dataFolder, roots: rootFolders, port =
     pick,
     openPath: openPath ?? (async () => 'This server cannot open folders.'),
     printPdf: (html: string) => printPdf(html),
-    version: undefined,
+    version: packageInfo.version,
     windowOf: (page: Page | null) => { const open = page && pages.living(page.id); return open ? { webContents: open } : null; },
     foldersOf: (paths: string[]) => [...new Set(paths.map((path) => dirname(path)))].map((folderPath) => ({ folderPath, projectId: media.serve(folderPath) })),
     around,
     isInRoots: (real: string) => roots.holds(real),
   });
   const printPdf = createPdfPrinter({ assertReadable: services.assertReadable });
-  const media = createMedia({ assertReadable: services.assertReadable });
+  const media = createMedia({ assertReadable: services.assertReadable, secret: await mediaSecret(dataFolder) });
   const roots = await createRoots({ roots: rootFolders, own: ownFolders, isPrivate: (path) => { try { services.fileAccess.assertWritable(path); return false; } catch { return true; } } });
 
   let guards = createGuards('');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   fallbackDirectedLine, lineContext, lineSpeechVoice, scriptLineClipsInDialogueOrder, shotDialogueTurns, stripDeliveryTags, validDirectedLine,
 } from './scriptLineDelivery.ts';
-import { buildElevenLabsSpeechBody, buildRunwaySpeechBody } from './characterVoice.ts';
+import { buildElevenLabsSpeechBody, elevenLabsOutputFormat, buildRunwaySpeechBody } from './characterVoice.ts';
 import { buildReferenceAudioLine, sanitizeAudioReferences } from './audioReferences.ts';
 import { lineKeyPart, outdatedLineClipsUnticked } from './shotCast.ts';
 
@@ -53,11 +53,11 @@ test('#64: a line is spoken with an expressive model and settings; context only 
   assert.deepEqual([v4.model, v4.promptText, v4.stability, v4.style, v4.previousText, v4.nextText], ['eleven_v4', '[urgent] Hola.', 0.35, 0.45, 'Antes.', 'Después.']);
   const v3 = buildRunwaySpeechBody('[urgent] Hola.', { ...flat, modelId: 'eleven_v3' }, { previousText: 'Antes.' });
   assert.equal('previousText' in v3, false, 'Eleven v3 takes no previousText (Runway spec)');
-  const eleven = buildElevenLabsSpeechBody('[urgent] Hola.', { modelId: 'eleven_v4', outputFormat: 'mp3_44100_128', settings: flat.settings, context: { nextText: 'Después.' } });
-  assert.deepEqual(eleven, { text: '[urgent] Hola.', model_id: 'eleven_v4', output_format: 'mp3_44100_128', voice_settings: { stability: 0.35, style: 0.45, speed: 1.1 }, next_text: 'Después.' });
-  assert.deepEqual(buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_multilingual_v2', outputFormat: 'mp3_44100_128' }), { text: 'Hola.', model_id: 'eleven_multilingual_v2', output_format: 'mp3_44100_128' }, 'plain speech unchanged');
-  assert.equal(buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_v4', outputFormat: 'mp3_44100_128', settings: { languageCode: 'es' } }).language_code, 'es');
-  assert.equal('language_code' in buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_v4', outputFormat: 'mp3_44100_128', settings: { languageCode: 'en; x' } }), false, 'a malformed language code is not sent');
+  const eleven = buildElevenLabsSpeechBody('[urgent] Hola.', { modelId: 'eleven_v4', settings: flat.settings, context: { nextText: 'Después.' } });
+  assert.deepEqual(eleven, { text: '[urgent] Hola.', model_id: 'eleven_v4', voice_settings: { stability: 0.35, style: 0.45, speed: 1.1 }, next_text: 'Después.' });
+  assert.deepEqual(buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_multilingual_v2' }), { text: 'Hola.', model_id: 'eleven_multilingual_v2' }, 'plain speech unchanged');
+  assert.equal(buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_v4', settings: { languageCode: 'es' } }).language_code, 'es');
+  assert.equal('language_code' in buildElevenLabsSpeechBody('Hola.', { modelId: 'eleven_v4', settings: { languageCode: 'en; x' } }), false, 'a malformed language code is not sent');
   assert.equal('languageCode' in buildRunwaySpeechBody('Hola.', { id: 'Mark', modelId: 'eleven_v4', settings: { languageCode: 'en; x' } }), false);
 });
 
@@ -133,8 +133,8 @@ test('#64 security review: only the first voiceKey element names the words; inpu
   assert.equal((body.previousText as string).length <= 1000, true);
   assert.equal('nextText' in body, false);
   assert.doesNotMatch(body.previousText as string, /‮/);
-  const eleven = buildElevenLabsSpeechBody('Hola.', { modelId: 'bad model/../x', outputFormat: 'x;y' });
-  assert.deepEqual([eleven.model_id, eleven.output_format], ['eleven_v4', 'mp3_44100_128']);
+  const eleven = buildElevenLabsSpeechBody('Hola.', { modelId: 'bad model/../x' });
+  assert.deepEqual([eleven.model_id, elevenLabsOutputFormat('x;y'), elevenLabsOutputFormat('pcm_16000')], ['eleven_v4', 'mp3_44100_128', 'pcm_16000']);
   assert.equal(lineSpeechVoice({ provider: 'runway', id: 'Mark', modelId: 'eleven_v4', settings: { stability: Number.NaN, evil: 1 } as never }).settings?.stability, 0.35);
   assert.equal('evil' in (lineSpeechVoice({ provider: 'runway', id: 'Mark', settings: { evil: 1 } as never }).settings || {}), false);
   assert.equal(validDirectedLine('[urgent] Hola.\n\n\n​​', 'Hola.'), '[urgent] Hola.', 'no hidden padding is spoken');

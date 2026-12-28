@@ -30,7 +30,8 @@ let callSeq = 0;
 const pendingCalls = new Map();
 const toolWaiters = new Set();
 const activity = [];
-/** MCP session id → `client`, its own name from initialize (claude-code, codex-mcp-client, claude-ai …), and `page`, where its last tool ran. */
+/** MCP session id → `caller` (made here, so that no other program can say it is this one),
+ * `client`, its own name from initialize (claude-code, codex-mcp-client, claude-ai …), and `page`, where its last tool ran. */
 const sessions = new Map();
 
 const CLIENT_LABELS = [
@@ -42,7 +43,8 @@ const CLIENT_LABELS = [
 const labelForClient = (name) => {
   if (!name) return 'Agent';
   const match = CLIENT_LABELS.find(([pattern]) => pattern.test(name));
-  return match ? match[1] : name;
+  // It is what the program says of itself: letters that cannot pose as a part of a question, and never one of the app's own names.
+  return match ? match[1] : `Program "${String(name).replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 40)}"`;
 };
 
 /**
@@ -138,7 +140,7 @@ const STOPPED = 'Nothing was done: the user stopped this turn.';
 
 const NO_PAGE = 'AI Video Studio has no open page to work in, so nothing was done. Ask the user to open the app, and try again.';
 /** `only`: the opening of the page where it has to run, when it is a part of something that began there. `chat`: the conversation it is of. */
-const callTool = async (name, args, source = 'agent', client = null, only = null, chat = null) => {
+const callTool = async (name, args, source = 'agent', client = null, only = null, chat = null, caller = null) => {
   const page = activePage();
   if (!page) throw new Error(NO_PAGE);
   if (only !== null && page.opening !== only) throw new Error(MOVED);
@@ -146,7 +148,7 @@ const callTool = async (name, args, source = 'agent', client = null, only = null
   const stopsBefore = stops.get(chat);
   const { args: resolvedArgs, reads, folder: outputFolder, isProject } = await outputOf(name, resolveFileArgs(args || {}, fileGuard), fileGuard);
   // The open project is always saved in its own folder: naming it is no reason to refuse.
-  if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client, page.opening, chat);
+  if (name === 'project_save' && outputFolder && isOpenProject(asking.webContents, outputFolder.real)) return callTool(name, { ...args, folderPath: undefined }, source, client, page.opening, chat, caller);
   const context = { sender: asking.webContents, by: `"${(source === 'api' ? 'Script' : labelForClient(client)).replace(/[^\p{L}\p{N} ._-]/gu, '').slice(0, 40)}" (${String(name).slice(0, 60)})` };
   const named = await filesNamedIn(reads, fileGuard);
   await allowFiles(named, context);
@@ -157,7 +159,7 @@ const callTool = async (name, args, source = 'agent', client = null, only = null
   // They said yes in that page, with its project on the screen.
   if (now.opening !== page.opening) throw new Error(MOVED);
   if (stops.get(chat) !== stopsBefore) throw new Error(STOPPED);
-  return sendCall(now.window, name, resolvedArgs, source, client, foldersOf(named.map((entry) => entry.path)));
+  return sendCall(now.window, name, resolvedArgs, source, client, foldersOf(named.map((entry) => entry.path)), caller);
 };
 
 /** For the page: before a tool of the assistant inside the app, and for files that a project keeps outside its folder. */
@@ -174,7 +176,7 @@ const allowFilesOfPage = async (event, args) => {
   return missing;
 };
 
-const sendCall = (target, name, resolvedArgs, source, client, folders = []) => new Promise((resolve, reject) => {
+const sendCall = (target, name, resolvedArgs, source, client, folders = [], caller = null) => new Promise((resolve, reject) => {
   const callId = `call-${++callSeq}`;
   const clientLabel = source === 'api' ? 'Script' : labelForClient(client);
   broadcast({ phase: 'start', callId, tool: name, source, client: clientLabel, at: new Date().toISOString() });
@@ -190,7 +192,7 @@ const sendCall = (target, name, resolvedArgs, source, client, folders = []) => n
     timer,
     sender: target.webContents,
   });
-  target.webContents.send('studioTools:call', { callId, name, args: resolvedArgs, source, ...(folders.length ? { folders } : {}) });
+  target.webContents.send('studioTools:call', { callId, name, args: resolvedArgs, source, client: clientLabel, ...(caller ? { caller } : {}), ...(folders.length ? { folders } : {}) });
 });
 
 const readBody = (req) => new Promise((resolve, reject) => {
@@ -214,7 +216,7 @@ const INSTRUCTIONS = [
   'Start with project_get_overview. Project Space tools (project_*) read and write the script, story bible, world, cast/locations/props (references) and storyboard shots; project_open_phase shows a phase to the user.',
   'The open project belongs to the user: if it already has content and they did not ask you to change it, start your own with project_new (it saves and closes theirs first).',
   'To attach media you made elsewhere, pass an https URL, a data URL or a local file path (imagePath / videoPath). For a file outside the project and the folders the user opened, the app asks the user first, and the call waits for the answer. The same for an output folder, and for the folder of a project.',
-  'Generation tools spend the user\'s provider credits; say what you are about to generate before large batches.',
+  'Generation tools spend the user\'s provider credits. The app asks the user in its page before each one, with the model and the price, and the call waits for the answer (up to 10 minutes). After a no, do not call it again unless the user asks for it.',
   'Prefer these tools over editing project files on disk.',
 ].join(' ');
 
@@ -363,7 +365,7 @@ const handleRpc = async (message, context = {}) => {
   const { id, method, params } = message;
   switch (method) {
     case 'initialize':
-      if (context.sessionId) sessions.set(context.sessionId, { client: (params && params.clientInfo && params.clientInfo.name) || null, page: null, own: context.own });
+      if (context.sessionId) sessions.set(context.sessionId, { caller: crypto.randomUUID(), client: (params && params.clientInfo && params.clientInfo.name) || null, page: null, own: context.own });
       return rpcResult(id, {
         protocolVersion: (params && params.protocolVersion) || '2025-06-18',
         capabilities: { tools: { listChanged: false } },
@@ -406,7 +408,7 @@ const handleRpc = async (message, context = {}) => {
       const known = toolsNow().find((tool) => tool.name === name);
       if (!known) return rpcError(id, -32602, `Unknown tool: ${name}`);
       try {
-        const result = await callTool(name, params.arguments, 'mcp', client, null, context.chat);
+        const result = await callTool(name, params.arguments, 'mcp', client, null, context.chat, session?.caller);
         // Tools may return MCP content blocks directly (e.g. project_view_image returns an image).
         const content = result && Array.isArray(result.__mcpContent) ? result.__mcpContent : [{ type: 'text', text: textResult(result) }];
         return rpcResult(id, { content, isError: false });
@@ -476,7 +478,7 @@ const handleMcp = async (req, res) => {
   let sessionId = String(req.headers['mcp-session-id'] || '');
   if (isInitialize || !sessionId) sessionId = crypto.randomBytes(12).toString('hex');
   // One that is not known, as after a restart: what it had read may not be what is open.
-  else if (!sessions.has(sessionId)) sessions.set(sessionId, { client: null, page: 'gone', own: null });
+  else if (!sessions.has(sessionId)) sessions.set(sessionId, { caller: crypto.randomUUID(), client: null, page: 'gone', own: null });
   if (sessions.size > 200) sessions.delete(sessions.keys().next().value);
   const responses = [];
   for (const message of messages) {

@@ -1,5 +1,7 @@
 # Tutorial video: Your first 10 minutes
 
+> Historical: written for the desktop app of the original project. This fork runs in the browser, from a server on your computer ([README](../../README.md)).
+
 **Published:** https://youtu.be/p99IG1m5ybU
 
 YouTube tutorial (English, about 4 minutes) for new users: install, welcome guide,

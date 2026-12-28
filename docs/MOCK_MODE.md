@@ -2,7 +2,7 @@
 
 The app can answer the AI providers itself. Reviewing, generating, takes, failures and recovery work as always, without keys, without money and without sending anything.
 
-**Turn it on** in Settings → Startup & assistant → Mock mode, and open the app again. Or set it where the app is started:
+**Turn it on** in Settings → Startup & assistant → Mock mode, and start the server again (`Ctrl+C` and `npm start`, or `docker compose restart`): opening the page again is not enough. Or set it where the app is started:
 
 | Variable | Value | What leaves the computer |
 | --- | --- | --- |

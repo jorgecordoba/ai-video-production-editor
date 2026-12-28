@@ -54,7 +54,7 @@ Please open an issue if you can provide:
 - A tutorial request for a task that is hard to understand.
 
 Issues:
-<https://github.com/LudwigKienle/ai-video-production-editor/issues>
+<https://github.com/jorgecordoba/ai-video-production-editor/issues>
 
 ## Contributor-Friendly Milestones
 

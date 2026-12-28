@@ -74,6 +74,8 @@ export type ImageModelId =
 export const ASPECT_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '2:1', '21:9', '235:100', '239:100'] as const;
 export type AspectRatioOption = (typeof ASPECT_RATIOS)[number];
 const STANDARD: AspectRatioOption[] = ['16:9', '9:16', '1:1', '4:3', '3:4'];
+/** 2.35 and 2.39 are asked as 21:9, almost the same. */
+const WITHOUT_2_1: AspectRatioOption[] = ASPECT_RATIOS.filter((ratio) => ratio !== '2:1');
 export const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = modelTable({
   // Runway sends the closest of its ratios for the size (runwayImageRatio).
   ...(Object.fromEntries(RUNWAY_IMAGE_MODEL_IDS.map((id) => [id, [...ASPECT_RATIOS]])) as Record<RunwayImageModelId, AspectRatioOption[]>),
@@ -84,12 +86,12 @@ export const MODEL_ASPECT_RATIOS: Record<ImageModelId, AspectRatioOption[]> = mo
   'gemini-pro': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   imagen: STANDARD,
   'grok-image': ['4:3'],
-  'gen4-turbo': [...ASPECT_RATIOS],
+  'gen4-turbo': WITHOUT_2_1,
   'flux-pro': [...ASPECT_RATIOS],
-  'flux-2-klein': [...ASPECT_RATIOS],
+  'flux-2-klein': WITHOUT_2_1,
   'flux-2-turbo': [...ASPECT_RATIOS],
-  seedream: [...ASPECT_RATIOS],
-  'wan-v27-image-pro-replicate': [...ASPECT_RATIOS],
+  seedream: WITHOUT_2_1,
+  'wan-v27-image-pro-replicate': STANDARD,
   'seedream-v5-lite-fal': STANDARD,
   'soul-2-hf': STANDARD,
   'soul-standard-hf': STANDARD,

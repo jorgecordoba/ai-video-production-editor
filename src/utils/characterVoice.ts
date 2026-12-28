@@ -147,18 +147,20 @@ export const buildRunwaySpeechBody = (text: string, voice: Pick<CharacterVoice, 
   return body;
 };
 
+/** Goes in the address (`?output_format=`): in the body, ElevenLabs does not read it. */
+export const elevenLabsOutputFormat = (value: unknown): string => (typeof value === 'string' && /^[a-z0-9_]{3,40}$/.test(value) ? value : 'mp3_44100_128');
+
 /**
  * Body for ElevenLabs' POST /v1/text-to-speech/{voice_id}. Voice settings only when given (a directed
  * script line, #64); the surrounding lines only for the models that take them.
  */
 export const buildElevenLabsSpeechBody = (
   text: string,
-  opts: { modelId: string; outputFormat: string; settings?: VoiceSettings; context?: SpeechContext },
+  opts: { modelId: string; settings?: VoiceSettings; context?: SpeechContext },
 ): Record<string, unknown> => {
-  // Model and format ids from a project file: only id-shaped values, else the service defaults.
+  // A model id from a project file: only an id-shaped value, else the service default.
   const modelId = typeof opts.modelId === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(opts.modelId) ? opts.modelId : 'eleven_v4';
-  const outputFormat = typeof opts.outputFormat === 'string' && /^[a-z0-9_]{3,40}$/.test(opts.outputFormat) ? opts.outputFormat : 'mp3_44100_128';
-  const body: Record<string, unknown> = { text, model_id: modelId, output_format: outputFormat };
+  const body: Record<string, unknown> = { text, model_id: modelId };
   if (opts.settings) {
     const { stability, similarityBoost, style, speed, languageCode } = opts.settings;
     const voiceSettings: Record<string, unknown> = {

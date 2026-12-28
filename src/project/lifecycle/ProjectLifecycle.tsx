@@ -1,9 +1,11 @@
+import { offered } from '../../config/offered.ts';
 import { useEffect } from 'react';
 import { rememberCloudLink, withCloudResult } from '../../utils/cloudLink';
 import {
     deleteProjectMetaFile,
     loadProjectFromFolder,
     readProjectMetaFile,
+    showProjectAgain,
     statProjectFile,
     writeProjectMetaFile,
     writeRunwayTaskJournal,
@@ -66,10 +68,16 @@ export const ProjectLifecycle = observer(function ProjectLifecycle() {
     const timelineClips = getTimelineClips();
     const timelineTracks = getTimelineTracks();
     const sequenceMarkers = getSequenceMarkers();
+    useEffect(() => backend().session?.beforeGoingOn(async ({ project }) => {
+        const { projectPath: open } = app.now();
+        if (open && project) await showProjectAgain(project as Parameters<typeof showProjectAgain>[0], open, projectFileMtimeRef.current);
+    }), []);
+    useEffect(() => backend().session?.onBack(() => saveSoonIfChanged()), []); // what could not be saved meanwhile
+
     // Auto-sync is only on for a link the user has accepted here: handleLoadProject turns it off for
     // others, and changeProjectSync asks before it is turned on.
     useEffect(() => {
-        if (projectPath && projectSync.provider && projectSync.autoSync !== false) rememberCloudLink(projectSync, getProjectDisplayName(), projectPath);
+        if (offered.cloudSync && projectPath && projectSync.provider && projectSync.autoSync !== false) rememberCloudLink(projectSync, getProjectDisplayName(), projectPath);
     }, [projectPath, projectSync, projectName, storyBible.title]);
 
     useEffect(() => {
@@ -148,7 +156,7 @@ export const CloudWatch = observer(function CloudWatch() {
     const { storyBible } = projectStore.get();
     const activeProfile = getActiveProfile();
     useEffect(() => {
-        if (!projectPath || !projectSync.provider) {
+        if (!offered.cloudSync || !projectPath || !projectSync.provider) {
             setProjectSyncStatus(prev => ({ ...prev, state: 'idle', message: projectPath ? 'Sync not configured.' : undefined, incoming: undefined }));
             return;
         }

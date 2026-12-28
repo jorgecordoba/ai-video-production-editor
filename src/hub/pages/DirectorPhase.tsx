@@ -1,3 +1,4 @@
+import { offered } from '../../config/offered.ts';
 import { AudioIcon, CameraIcon, ClapperboardIcon, GridIcon, MagicWandIcon, ScriptIcon, SparklesIcon, UploadIcon } from '../../components/icons';
 import {
     hub,
@@ -83,15 +84,17 @@ export const DirectorPhase = observer(function DirectorPhase() {
                                 ))}
                             </select>
                         </div>
-                        <button
-                            type="button"
-                            onClick={() => setIsDirectorVoiceOpen(true)}
-                            disabled={!apiKeyReady}
-                            className="bg-gray-800 hover:bg-gray-700 disabled:bg-gray-900 disabled:text-gray-500 disabled:cursor-not-allowed border border-gray-700 text-white font-bold py-2 px-4 rounded-lg shadow-lg flex items-center gap-2"
-                        >
-                            <AudioIcon className="w-4 h-4" />
-                            Talk to Director
-                        </button>
+                        {offered.liveVoice && (
+                            <button
+                                type="button"
+                                onClick={() => setIsDirectorVoiceOpen(true)}
+                                disabled={!apiKeyReady}
+                                className="bg-gray-800 hover:bg-gray-700 disabled:bg-gray-900 disabled:text-gray-500 disabled:cursor-not-allowed border border-gray-700 text-white font-bold py-2 px-4 rounded-lg shadow-lg flex items-center gap-2"
+                            >
+                                <AudioIcon className="w-4 h-4" />
+                                Talk to Director
+                            </button>
+                        )}
                         {!directorTreatment ? (
                             <button
                                 onClick={() => { void handleRunDirector(); }}
@@ -295,14 +298,16 @@ export const DirectorPhase = observer(function DirectorPhase() {
                                 className="hidden"
                                 accept="audio/*,video/*,.mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.m4v,.webm,.avi,.mkv"
                             />
-                            <button
-                                type="button"
-                                onClick={() => setIsDirectorVoiceOpen(true)}
-                                disabled={!apiKeyReady}
-                                className="text-xs px-3 py-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-900/20 text-fuchsia-200 hover:bg-fuchsia-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed"
-                            >
-                                Live Talk
-                            </button>
+                            {offered.liveVoice && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsDirectorVoiceOpen(true)}
+                                    disabled={!apiKeyReady}
+                                    className="text-xs px-3 py-2 rounded-lg border border-fuchsia-500/40 bg-fuchsia-900/20 text-fuchsia-200 hover:bg-fuchsia-800/30 disabled:bg-gray-900 disabled:text-gray-500 disabled:border-gray-700 disabled:cursor-not-allowed"
+                                >
+                                    Live Talk
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 onClick={() => directorAudioInputRef.current?.click()}

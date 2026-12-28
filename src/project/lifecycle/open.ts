@@ -1,3 +1,4 @@
+import { offered } from '../../config/offered.ts';
 import type { ProjectSyncConfig, RecentProject } from '../../types';
 import { createOpenRequests, prepareOpenedProject } from '../../utils/openedProject';
 import {
@@ -197,7 +198,7 @@ export const readAndOpenProject = async (folderPath: string, request: number, on
             costSettings: DEFAULT_COST_SETTINGS,
         });
         // The cloud link comes from project.json: one this computer does not know waits for an answer.
-        const askCloud = opened.sync.autoSync !== false && !isKnownCloudLink(opened.sync, opened.name, folderPath);
+        const askCloud = offered.cloudSync && opened.sync.autoSync !== false && !isKnownCloudLink(opened.sync, opened.name, folderPath);
         startProjectSession(folderPath);
         // A dialog that waits for an older one that does not answer (a disk that is gone) would cover this one.
         gateOwnerRef.current = null;

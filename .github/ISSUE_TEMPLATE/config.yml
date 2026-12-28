@@ -1,5 +1,5 @@
 blank_issues_enabled: true
 contact_links:
   - name: Security issue
-    url: https://github.com/LudwigKienle/ai-video-production-editor/security/advisories/new
+    url: https://github.com/jorgecordoba/ai-video-production-editor/blob/main/SECURITY.md
     about: Please report vulnerabilities privately when private reporting is enabled.

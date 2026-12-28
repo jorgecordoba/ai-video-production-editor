@@ -11,7 +11,7 @@ import { MOCK_HOST } from '../utils/providerMode.ts';
 import { filePathToUrl, serveFolder } from '../utils/fileUrl.ts';
 
 type Listener = (value: any) => void;
-export type HttpConnection = { client: StudioBackendClient; keys: KeyState; ask: AskRelay; close: () => void };
+export type HttpConnection = { client: StudioBackendClient; keys: KeyState; ask: AskRelay; comeBack: () => Promise<boolean>; close: () => void };
 const isBytes = (value: unknown): value is Uint8Array | ArrayBuffer => value instanceof Uint8Array || value instanceof ArrayBuffer;
 const wait = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
@@ -34,31 +34,54 @@ const formOf = (payload: any) => {
 };
 const hasBytes = (payload: any) => isBytes(payload?.data) || (Array.isArray(payload?.assets) && payload.assets.some((asset: any) => isBytes(asset?.data)));
 
-/** `base` is the address of the API, as in "http://127.0.0.1:4310/api/v1", and `key` the page's half of the session. `request` is replaced only in tests. */
-export const connectHttpBackend = async (base: string, key: string, request: typeof fetch = (input, init) => fetch(input, init)): Promise<HttpConnection> => {
+type Start = { mode: any; live: string[]; agents: boolean; hostFolder?: StudioBackendClient['hostFolder']; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
+
+/**
+ * `base` is the address of the API, as in "http://127.0.0.1:4310/api/v1", and `key` the page's half of the session.
+ * `latestKey`: the key that this browser has now, which another tab may have got from a server started again (#152).
+ * `request` is replaced only in tests.
+ */
+export const connectHttpBackend = async (base: string, key: string, request: typeof fetch = (input, init) => fetch(input, init), latestKey: () => string = () => key): Promise<HttpConnection> => {
   const own = { 'X-Studio-Page': crypto.randomUUID(), 'X-Studio-Key': key };
   const listeners = new Map<string, Set<Listener>>();
   const waiting = new Map<string, () => void>();
   const ready = new Set<string>(); // told before anybody waited for them
   const closing = new AbortController();
+  let streaming = new AbortController();
   let isEnded = false;
+  let endReason: string | undefined;
+  let start: Start;
+  let coming: Promise<boolean> | null = null;
+  const beforeGoingOn: Array<(now: Partial<StudioBackendClient>) => Promise<void>> = [];
   const emit = (event: string, value: unknown) => {
     for (const listener of [...(listeners.get(event) ?? [])]) try { listener(value); } catch (error) { console.error(error); }
   };
-  const end = () => { if (!isEnded) { isEnded = true; emit('session.onEnd', undefined); } };
+  /** Said once for each reason: what the page does by itself now and then ends here too. */
+  const end = (reason?: string) => {
+    if (isEnded && (!reason || reason === endReason)) return;
+    isEnded = true;
+    endReason = reason;
+    streaming.abort();
+    emit('session.onEnd', reason);
+  };
 
-  const send = async (path: string, init: RequestInit = {}): Promise<Response> => {
+  /** `isFirst`: a step of coming back itself, which waits for nothing. */
+  const send = async (path: string, init: RequestInit = {}, isFirst = false): Promise<Response> => {
+    if (coming && !isFirst) await coming;
+    const sentKey = own['X-Studio-Key'];
     const response = await request(`${base}${path}`, { ...init, headers: { ...init.headers, 'X-Studio-Request': '1', ...own } })
       .catch(() => { throw new Error('The app\'s server does not answer. Check that it is running, and try again.'); });
     if (response.ok) return response;
-    if (response.status === 401) end();
+    // Refused before anything was done with it, so it can be sent again, also when it is paid.
+    if (response.status === 401 && !isFirst && (sentKey !== own['X-Studio-Key'] || await comeBack())) return send(path, init);
+    if (response.status === 401 && !isFirst) end();
     const answer = await response.json().catch(() => null);
     throw Object.assign(new Error(answer?.error?.message ?? 'The app\'s server gave no reason for refusing this.'), { isRefusal: response.status < 500 && response.status !== 408 }); // otherwise it may have gone on
   };
-  const postJson = (path: string, payload?: unknown) => send(path, { method: 'POST', ...(payload === undefined ? {} : hasBytes(payload) ? { body: formOf(payload) } : { body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }) });
+  const postJson = (path: string, payload?: unknown, isFirst = false) => send(path, { method: 'POST', ...(payload === undefined ? {} : hasBytes(payload) ? { body: formOf(payload) } : { body: JSON.stringify(payload), headers: { 'Content-Type': 'application/json' } }) }, isFirst);
 
   /** An answer that was not ready: fetched when the server says so, and asked about now and then in case that was missed. */
-  const later = async (callId: string, signal?: AbortSignal): Promise<Response> => {
+  const later = async (callId: string, signal?: AbortSignal, isFirst = false): Promise<Response> => {
     for (;;) {
       if (!closing.signal.aborted && !ready.delete(callId)) await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, 15_000);
@@ -69,13 +92,13 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
       waiting.delete(callId);
       if (closing.signal.aborted) throw new Error('The connection was closed.');
       if (signal?.aborted) throw new Error('The request was stopped.');
-      const response = await send(`/calls/${callId}`);
+      const response = await send(`/calls/${callId}`, {}, isFirst);
       if (response.status !== 202) return response;
     }
   };
-  const call = async (id: string, payload?: unknown) => {
-    let response = await postJson(`/${id.replace('.', '/')}`, payload);
-    if (response.status === 202) response = await later((await response.json()).callId);
+  const call = async (id: string, payload?: unknown, isFirst = false) => {
+    let response = await postJson(`/${id.replace('.', '/')}`, payload, isFirst);
+    if (response.status === 202) response = await later((await response.json()).callId, undefined, isFirst);
     if (response.status === 204) return id === 'project.readProjectFile' ? null : undefined;
     if (/^application\/json\b/.test(response.headers.get('content-type') ?? '')) return response.json();
     return new Uint8Array(await response.arrayBuffer());
@@ -99,11 +122,15 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   };
 
   const listen = async () => {
+    streaming.abort();
+    const { signal } = streaming = new AbortController();
     let lastId = '';
-    for (let failures = 0; !closing.signal.aborted && !isEnded;) {
+    for (let failures = 0; !signal.aborted;) {
       try {
-        const response = await request(`${base}/events`, { headers: { ...own, ...(lastId ? { 'Last-Event-ID': lastId } : {}) }, signal: closing.signal, cache: 'no-store' });
-        if (response.status === 401) return end();
+        const sentKey = own['X-Studio-Key'];
+        const response = await request(`${base}/events`, { headers: { ...own, ...(lastId ? { 'Last-Event-ID': lastId } : {}) }, signal, cache: 'no-store' });
+        // With the new key comes another stream; until there is one, there is nothing to hear.
+        if (response.status === 401) { if (sentKey === own['X-Studio-Key'] && !await comeBack()) end(); return; }
         if (!response.ok || !response.body) throw new Error('No events.');
         for (const wake of [...waiting.values()]) wake(); // some may have ended while there was no stream
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -124,30 +151,65 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
         }
       } catch { /* opened again below */ }
       failures += 1;
-      if (!closing.signal.aborted) await wait(Math.min(5000, 250 * failures));
+      if (!signal.aborted) await wait(Math.min(5000, 250 * failures));
     }
   };
 
-  const start = await (await postJson('/session')).json() as { mode: any; live: string[]; agents: boolean; hostFolder?: StudioBackendClient['hostFolder']; keys: KeyState; folders: Array<{ folderPath: string; projectId: string }> };
   const mediaRoot = `${base}/projects`;
-  // The app's own folders: voice samples and the copies it plays.
-  for (const { folderPath, projectId } of start.folders) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
+  const begin = async (isFirst: boolean) => {
+    const began = await (await postJson('/session', undefined, isFirst)).json() as Start;
+    // The app's own folders: voice samples and the copies it plays.
+    for (const { folderPath, projectId } of began.folders) serveFolder(filePathToUrl(folderPath), mediaRoot, projectId);
+    return began;
+  };
+  /** The operations of the server, by group. */
+  const operations = (ask: typeof call) => {
+    const groups: any = {};
+    for (const id of HTTP_OPERATIONS) { const [group, method] = id.split('.'); (groups[group] ??= {})[method] = (payload?: unknown) => ask(id, payload); }
+    return groups;
+  };
+
+  /**
+   * The server was started again, and the user opened its new address in this browser: this page goes on with it, with what
+   * it had not saved. Everything else waits until the open project is known there too. False: there is no new address yet.
+   */
+  const comeBack = (): Promise<boolean> => (coming ??= (async () => {
+    const [before, next] = [own['X-Studio-Key'], latestKey()];
+    if (!next || next === before || closing.signal.aborted) return false;
+    own['X-Studio-Key'] = next;
+    try {
+      const began = await begin(true);
+      // The page shows one mode: in another one, a try could be paid.
+      if (began.mode !== start.mode || String(began.live) !== String(start.live)) throw new Error(`The server was started again in the ${began.mode} mode, and this page was opened in the ${start.mode} mode. Start it in the ${start.mode} mode to save what is here, or reload this page to go on without it.`);
+      void listen(); // its questions come this way
+      for (const goOn of beforeGoingOn) await goOn(operations((id, payload) => call(id, payload, true)));
+      if (closing.signal.aborted) return false;
+      isEnded = false;
+      emit('providers.onKeys', began.keys);
+      emit('session.onBack', undefined);
+      return true;
+    } catch (error) {
+      own['X-Studio-Key'] = before;
+      end((error as Error).message);
+      return false;
+    }
+  })().finally(() => { coming = null; }));
+
+  start = await begin(false);
   // The mock mode's own media (server/relay.ts): it is saved and compared by the address that its provider gave.
   if (start.mode !== 'live') serveFolder(`https://${MOCK_HOST}`, mediaRoot, 'mock-media');
   void listen();
 
-  const client: any = { mediaRoot, session: {}, ...(start.hostFolder ? { hostFolder: start.hostFolder } : {}) };
-  for (const id of HTTP_OPERATIONS) {
-    const [group, method] = id.split('.');
-    (client[group] ??= {})[method] = (payload?: unknown) => call(id, payload);
-  }
-  for (const id of [...HTTP_EVENTS, 'session.onEnd']) {
+  // Coming back can ask the user about the project that it opens: the answer must not wait for the coming back, which waits for it.
+  const answers = new Set(['consent.answer', 'folders.browse', 'folders.create']);
+  const client: any = { ...operations((id, payload) => call(id, payload, Boolean(coming) && answers.has(id))), mediaRoot, session: { beforeGoingOn: (goOn: typeof beforeGoingOn[number]) => { beforeGoingOn.push(goOn); return () => { beforeGoingOn.splice(beforeGoingOn.indexOf(goOn), 1); }; } }, ...(start.hostFolder ? { hostFolder: start.hostFolder } : {}) };
+  for (const id of [...HTTP_EVENTS, 'session.onEnd', 'session.onBack']) {
     const [group, method] = id.split('.');
     client[group][method] = (listener: Listener) => {
       if (!listeners.has(id)) listeners.set(id, new Set());
       const own: Listener = (value) => listener(value);
       listeners.get(id)!.add(own);
-      if (id === 'session.onEnd' && isEnded) queueMicrotask(() => own(undefined)); // it ended before anybody listened
+      if (id === 'session.onEnd' && isEnded) queueMicrotask(() => own(endReason)); // it ended before anybody listened
       return () => { listeners.get(id)!.delete(own); };
     };
   }
@@ -158,7 +220,7 @@ export const connectHttpBackend = async (base: string, key: string, request: typ
   if (!start.agents) { delete client.localAgents; delete client.studioConnect; }
   const { reply } = client.studioTools;
   client.studioTools.reply = (payload: unknown) => { void reply(payload).catch((error: Error) => console.error('An answer for an agent was lost:', error.message)); };
-  return { client, keys: start.keys, ask, close: () => { closing.abort(); for (const wake of [...waiting.values()]) wake(); } };
+  return { client, keys: start.keys, ask, comeBack, close: () => { closing.abort(); streaming.abort(); for (const wake of [...waiting.values()]) wake(); } };
 };
 
 const KEY = 'studio-server-key';
@@ -174,7 +236,9 @@ export const startHttpBackend = async () => {
   }
   const own = window.fetch.bind(window);
   try {
-    const { client, keys, ask } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own);
+    const { client, keys, ask, comeBack } = await connectHttpBackend(new URL(path, window.location.origin).href, localStorage.getItem(KEY) ?? '', own, () => localStorage.getItem(KEY) ?? '');
+    // The address of a server that was started again, opened in another tab.
+    window.addEventListener('storage', (event) => { if (event.key === KEY) void comeBack(); });
     installKeptKeys(Storage.prototype, await moveKeysToServer(localStorage, client.providers!, keys), client.providers!.onKeys);
     window.fetch = relayedFetch(ask, window.location.origin, own);
     sendThroughServer(true);

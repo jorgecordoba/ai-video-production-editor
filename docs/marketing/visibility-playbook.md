@@ -1,5 +1,7 @@
 # Visibility Playbook
 
+> Historical: written for the desktop app of the original project. This fork runs in the browser, from a server on your computer ([README](../../README.md)).
+
 This playbook is for growing visibility around AI Video Production Editor after
 the source-code release.
 

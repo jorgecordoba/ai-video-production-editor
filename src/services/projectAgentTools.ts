@@ -50,6 +50,9 @@ const asString = (value: unknown) => (typeof value === 'string' ? value : undefi
 const asStringArray = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined);
 const asNumber = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
 
+/** The user said yes to a model and its settings (#153, src/app/agentPayments.ts). */
+const CHANGED_SINCE_YES = 'Not made, and not paid: the project, the model or its settings changed after the user said yes. Call again to ask with the new ones.';
+
 /** A media URL from either `<kind>Url` or `<kind>Path` (the server turns paths into file:// URLs). */
 const mediaFrom = (input: Record<string, unknown>, kind: 'image' | 'video') => {
   const url = asString(input[`${kind}Url`]) || asString(input[`${kind}Path`]) || undefined;
@@ -402,7 +405,7 @@ const AGENT_TOOL_LABELS: Record<string, string> = {
   project_generate_reference_image: 'Rendering a reference image',
   project_generate: 'Running a generation step',
 };
-export const describeAgentTool = (tool?: string) => (tool && AGENT_TOOL_LABELS[tool]) || (tool || 'Working').replace(/^studioAgent/, '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ');
+export const describeAgentTool = (tool?: string) => (tool && AGENT_TOOL_LABELS[tool]) || (tool || 'Working').replace(/^studioAgent/, '').replace(/^(image|video)_gen_/, '$1 page: ').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').replace(/^[a-z]/, (letter) => letter.toUpperCase());
 
 // ---------------------------------------------------------------------------
 // Tool declarations (JSON Schema; registerStudioTools passes them through)
@@ -1345,6 +1348,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         if (typeof args.__isCancelled === 'function' && args.__isCancelled()) break;
         const before = state().shotPrompts.find((entry) => entry.shot === shot);
         if (!before) { results.push({ shot, ok: false, error: `No shot ${shot}.` }); continue; }
+        if (typeof args.__isApproved === 'function' && !args.__isApproved(shot)) { results.push({ shot, ok: false, error: CHANGED_SINCE_YES }); continue; }
         try {
           const bindings = await ctx.automation('storyboard');
           const { detail } = await bindings.generateShotImage({ shot });
@@ -1587,6 +1591,7 @@ export const createProjectAgentExecutor = (ctx: ProjectAgentContext): Record<str
         if (typeof args.__isCancelled === 'function' && args.__isCancelled()) break;
         const before = state().shotPrompts.find((entry) => entry.shot === shot);
         if (!before) { results.push({ shot, ok: false, error: `No shot ${shot}.` }); continue; }
+        if (typeof args.__isApproved === 'function' && !args.__isApproved(shot)) { results.push({ shot, ok: false, error: CHANGED_SINCE_YES }); continue; }
         try {
           const bindings = await ctx.automation('filming');
           const { detail } = await bindings.generateShotVideo({ shot });

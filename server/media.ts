@@ -1,6 +1,6 @@
 /** Files of the open projects for the player (#116): by parts, so that a long take can be scrubbed, and never as a page of the app. */
-import { randomBytes } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { createHmac, randomBytes } from 'node:crypto';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { extname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { openPlainFile } from './services/project-paths.js';
@@ -38,16 +38,26 @@ export const readWhole = async (path: string, assertReadable: (path: string) => 
   try { if (stats.size > MOST_WHOLE) throw new Error('This file is too large.'); return await file.readFile(); } finally { await file.close(); }
 };
 
+/** What the ids of the folders are made from, the same at each start: a page that was open goes on playing (#152). */
+export const mediaSecret = async (dataFolder: string): Promise<Buffer> => {
+  const file = join(dataFolder, 'media-ids');
+  const known = await readFile(file).catch(() => null);
+  if (known?.length === 32) return known;
+  const made = randomBytes(32);
+  await writeFile(file, made, { mode: 0o600 }).catch((error) => console.warn('[media] the addresses of this start are not kept', error));
+  return made;
+};
+
 /** `assertReadable` throws for a file that may not be read, also by where its links lead. */
-export const createMedia = ({ assertReadable }: { assertReadable: (path: string) => void }) => {
+export const createMedia = ({ assertReadable, secret = randomBytes(32) }: { assertReadable: (path: string) => void; secret?: Buffer }) => {
   const idOf = new Map<string, string>();
   const folderOf = new Map<string, string>();
   return {
-    /** The id of a folder in the addresses of its files: the same until the server stops. */
+    /** The id of a folder in the addresses of its files. They are served from when the project is opened. */
     serve: (folder: string) => {
       const full = resolve(folder);
       let id = idOf.get(full);
-      if (!id) { id = randomBytes(16).toString('base64url'); idOf.set(full, id); folderOf.set(id, full); }
+      if (!id) { id = createHmac('sha256', secret).update(full).digest('base64url').slice(0, 22); idOf.set(full, id); folderOf.set(id, full); }
       return id;
     },
     folderOf: (id: string) => folderOf.get(id),

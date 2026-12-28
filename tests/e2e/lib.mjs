@@ -44,13 +44,24 @@ export const startApp = async ({ home, localStorage = {}, env = {}, fakes = [], 
   const blockedLog = at('blocked.log');
   writeFileSync(blockedLog, '');
   const program = browserProgram();
-  const child = spawn(process.execPath, ['-r', join(ROOT, 'tests/e2e/block-network.cjs'), join(ROOT, 'dist-server/main.js'), ...roots.flatMap((folder) => ['--root', folder]), '--port', '0', '--data', at('server-data'), '--no-open'], {
-    env: { PATH: at('bin'), LANG: 'en_US.UTF-8', TMPDIR: at('tmp'), HOME: ownHome, STUDIO_BROWSER: program, E2E_BLOCKED_LOG: blockedLog, ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
   const errors = [];
-  const ended = new Promise((done) => { child.once('close', done); });
-  child.stderr.on('data', (text) => { if (!/ExperimentalWarning|--trace-warnings/.test(text)) errors.push(`server: ${text}`); });
+  let child;
+  let ended;
+  /** Starts the server, and says its address when it answers. */
+  const startServer = async (port = 0, more = {}) => {
+    const started = spawn(process.execPath, ['-r', join(ROOT, 'tests/e2e/block-network.cjs'), join(ROOT, 'dist-server/main.js'), ...roots.flatMap((folder) => ['--root', folder]), '--port', String(port), '--data', at('server-data'), '--no-open'], {
+      env: { PATH: at('bin'), LANG: 'en_US.UTF-8', TMPDIR: at('tmp'), HOME: ownHome, STUDIO_BROWSER: program, E2E_BLOCKED_LOG: blockedLog, ...env, ...more },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    child = started;
+    ended = new Promise((done) => { started.once('close', done); });
+    started.stderr.on('data', (text) => { if (!/ExperimentalWarning|--trace-warnings/.test(text)) errors.push(`server: ${text}`); });
+    return new Promise((done, fail) => {
+      let said = '';
+      started.stdout.on('data', (text) => { said += text; const [found] = /http:\S+start=\S+/.exec(said) ?? []; if (found) done(found); });
+      started.once('close', () => fail(new Error(`The server stopped:\n${said}${errors.join('')}`)));
+    });
+  };
   let browser;
   const stop = async () => {
     await browser?.close();
@@ -61,11 +72,7 @@ export const startApp = async ({ home, localStorage = {}, env = {}, fakes = [], 
     return tried;
   };
   try {
-    const address = await new Promise((done, fail) => {
-      let said = '';
-      child.stdout.on('data', (text) => { said += text; const [found] = /http:\S+start=\S+/.exec(said) ?? []; if (found) done(found); });
-      child.once('close', () => fail(new Error(`The server stopped:\n${said}${errors.join('')}`)));
-    });
+    const address = await startServer();
     const { origin } = new URL(address);
     browser = await chromium.launch({ executablePath: program, headless: !process.env.E2E_WINDOW, args: ['--no-proxy-server', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', '--autoplay-policy=no-user-gesture-required'] });
     const context = await browser.newContext({ viewport: size });
@@ -83,7 +90,10 @@ export const startApp = async ({ home, localStorage = {}, env = {}, fakes = [], 
       await page.getByTestId('project-gate').waitFor();
     }
     return {
-      page, home: ownHome, errors, address, origin, context, server: child, dataFolder: at('server-data'),
+      page, home: ownHome, errors, address, origin, context, dataFolder: at('server-data'),
+      get server() { return child; },
+      /** The same server started again, at the same place. Gives its new start address. `more`: another environment. */
+      restart: async (more = {}) => { child.kill('SIGTERM'); await ended; return startServer(Number(new URL(origin).port), more); },
       /** A file of the page whose name has `name` cannot be read; '' ends it. */
       missing: (name) => (name ? page.route((url) => url.pathname.includes(name), (route) => route.abort()) : page.unrouteAll()),
       newPage: async () => { const other = watched(await context.newPage()); await other.goto(origin); return other; },

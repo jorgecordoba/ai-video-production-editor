@@ -15,6 +15,7 @@ import { recordUsage } from '../utils/usageTracker';
 import { startTask, type TaskKind } from './taskCenter';
 import { topazVideoFps, upscaleInput, type UpscaleOptions } from '../utils/upscaleRequest.ts';
 import { listedImages, listedUpscale } from '../utils/usagePrice.ts';
+import { ltxCameraMotionOrNone, type LtxCameraMotion } from '../utils/ltxCamera.ts';
 import { measureMedia } from '../utils/measureMedia.ts';
 
 // Models
@@ -251,17 +252,39 @@ const toReplicateDataUri = (image: { base64: string; mimeType: string }) =>
         ? image.base64
         : `data:${image.mimeType};base64,${image.base64}`;
 
+/** The ratios each model lists. */
+const WIDE_RATIOS = ['1:1', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '21:9', '9:21'];
+const FLUX_PRO_RATIOS = ['1:1', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3'];
+const QWEN_RATIOS = ['1:1', '16:9', '9:16', '4:3', '3:4', '3:2', '2:3'];
+const GEN4_TURBO_RATIOS = ['16:9', '9:16', '4:3', '3:4', '1:1', '21:9'];
+
+/** The listed ratio closest in shape: 2.35:1 is 21:9 where there is one. */
+const nearestRatio = (aspectRatio: string, listed: readonly string[]): string => {
+    if (listed.includes(aspectRatio)) return aspectRatio;
+    const wanted = Math.log(parseAspectRatio(aspectRatio) ?? 16 / 9);
+    const far = (ratio: string) => Math.abs(Math.log(parseAspectRatio(ratio)!) - wanted);
+    return listed.reduce((best, ratio) => (far(ratio) < far(best) ? ratio : best));
+};
+
+/** For the models that also take a size of their own: a wider format than they list is asked in pixels. */
+const ratioOrSize = (aspectRatio: string, listed: readonly string[]) => {
+    if (listed.includes(aspectRatio) || !parseAspectRatio(aspectRatio)) return { aspect_ratio: nearestRatio(aspectRatio, listed) };
+    const { width, height } = aspectRatioToSize(aspectRatio, 1440);
+    return { aspect_ratio: 'custom', width: clampToStep(width, 32, 256), height: clampToStep(height, 32, 256) };
+};
+
+const WAN_27_SIZES = {
+    '1K': ['1024*1024', '1280*720', '720*1280', '1024*768', '768*1024'],
+    '2K': ['2048*2048', '2048*1152', '1152*2048', '2048*1536', '1536*2048'],
+    '4K': ['4096*4096', '4096*2304', '2304*4096', '4096*3072', '3072*4096'],
+};
 const mapWan27ImageSize = (
     aspectRatio: string,
     size: '1K' | '2K' | '4K',
     opts?: { hasReferences?: boolean }
 ) => {
-    const effectiveSize = size === '4K' && opts?.hasReferences ? '2K' : size;
-    const longSide = effectiveSize === '4K' ? 4096 : effectiveSize === '2K' ? 2048 : 1024;
-    const { width, height } = aspectRatioToSize(normalizeAspectRatio(aspectRatio), longSide);
-    const roundedWidth = Math.min(longSide, clampToStep(width, 32));
-    const roundedHeight = Math.min(longSide, clampToStep(height, 32));
-    return `${roundedWidth}*${roundedHeight}`;
+    const sizes = WAN_27_SIZES[size === '4K' && opts?.hasReferences ? '2K' : size];
+    return nearestRatio(aspectRatio, sizes.map((entry) => entry.replace('*', ':'))).replace(':', '*');
 };
 
 const REPLICATE_HOSTS = ['api.replicate.com'];
@@ -502,16 +525,7 @@ export const generateImageWithRunwayGen4Turbo = async (
     prompt: string,
     aspectRatio: string = '16:9'
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const payloads = [
-        { prompt, aspect_ratio: normalizedRatio },
-        { prompt, aspectRatio: normalizedRatio },
-        { text: prompt, aspect_ratio: normalizedRatio },
-        { input: prompt, aspect_ratio: normalizedRatio },
-        { prompt },
-    ];
-
-    const imageUrl = await runFirstAccepted(MODELS.RUNWAY_GEN4_TURBO, payloads, fileOf({ forceDownload: true }));
+    const imageUrl = await runReplicate(MODELS.RUNWAY_GEN4_TURBO, { prompt, aspect_ratio: nearestRatio(aspectRatio, GEN4_TURBO_RATIOS) }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
         id: `gen4-turbo-${Date.now()}`,
         name: `gen4_turbo_${prompt.slice(0, 15)}.png`,
@@ -546,25 +560,14 @@ export const interpolateVideoWithRife = async (video: { base64: string; mimeType
 
 export const generateImageWithFlux = async (
     prompt: string,
-    aspectRatio: string = "16:9",
-    opts?: { loraUrl?: string; loraScale?: number }
+    aspectRatio: string = "16:9"
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-
-    // Flux Pro inputs
-    const payload: Record<string, any> = {
+    const imageUrl = await runReplicate(MODELS.FLUX_PRO, {
         prompt,
-        aspect_ratio: normalizedRatio,
+        ...ratioOrSize(aspectRatio, FLUX_PRO_RATIOS),
         safety_tolerance: 5,
         output_format: "jpg",
-    };
-    if (opts?.loraUrl) {
-        payload.lora = opts.loraUrl;
-    }
-    if (typeof opts?.loraScale === 'number') {
-        payload.lora_scale = opts.loraScale;
-    }
-    const imageUrl = await runReplicate(MODELS.FLUX_PRO, payload, fileOf());
+    }, fileOf());
 
     const item: MediaItem = {
         id: `flux-${Date.now()}`,
@@ -587,44 +590,14 @@ export const generateImageWithFlux = async (
 export const generateImageWithFluxKlein = async (
     prompt: string,
     aspectRatio: string = "16:9",
-    image?: { base64: string; mimeType: string },
-    opts?: { loraUrl?: string; loraScale?: number }
+    image?: { base64: string; mimeType: string }
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const dataUri = image
-        ? (image.base64.startsWith('data:')
-            ? image.base64
-            : `data:${image.mimeType};base64,${image.base64}`)
-        : undefined;
-
-    const basePayload: Record<string, any> = {
+    const imageUrl = await runReplicate(MODELS.FLUX_2_KLEIN_9B_BASE, {
         prompt,
-        aspect_ratio: normalizedRatio,
+        aspect_ratio: nearestRatio(aspectRatio, WIDE_RATIOS),
         output_format: "jpg",
-    };
-    if (opts?.loraUrl) {
-        basePayload.lora = opts.loraUrl;
-    }
-    if (typeof opts?.loraScale === 'number') {
-        basePayload.lora_scale = opts.loraScale;
-    }
-    const initialPayload = dataUri ? { ...basePayload, image: dataUri } : basePayload;
-
-    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-    const fallbackPayload: Record<string, any> = {
-        prompt,
-        width,
-        height,
-        output_format: "jpg",
-    };
-    if (opts?.loraUrl) {
-        fallbackPayload.lora = opts.loraUrl;
-    }
-    if (typeof opts?.loraScale === 'number') {
-        fallbackPayload.lora_scale = opts.loraScale;
-    }
-    if (dataUri) fallbackPayload.image = dataUri;
-    const imageUrl = await runFirstAccepted(MODELS.FLUX_2_KLEIN_9B_BASE, [initialPayload, fallbackPayload], fileOf());
+        ...(image ? { images: [toReplicateDataUri(image)] } : {}),
+    }, fileOf());
 
     const item: MediaItem = {
         id: `flux-klein-${Date.now()}`,
@@ -648,44 +621,14 @@ export const generateImageWithFluxKlein = async (
 export const generateImageWithFlux2Turbo = async (
     prompt: string,
     aspectRatio: string = "16:9",
-    image?: { base64: string; mimeType: string },
-    opts?: { loraUrl?: string; loraScale?: number }
+    image?: { base64: string; mimeType: string }
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
-    const dataUri = image
-        ? (image.base64.startsWith('data:')
-            ? image.base64
-            : `data:${image.mimeType};base64,${image.base64}`)
-        : undefined;
-
-    const basePayload: Record<string, any> = {
+    const imageUrl = await runReplicate(MODELS.FLUX_2_TURBO, {
         prompt,
-        aspect_ratio: normalizedRatio,
+        ...ratioOrSize(aspectRatio, FLUX_PRO_RATIOS),
         output_format: "jpg",
-    };
-    if (opts?.loraUrl) {
-        basePayload.lora = opts.loraUrl;
-    }
-    if (typeof opts?.loraScale === 'number') {
-        basePayload.lora_scale = opts.loraScale;
-    }
-    const initialPayload = dataUri ? { ...basePayload, image: dataUri } : basePayload;
-
-    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
-    const fallbackPayload: Record<string, any> = {
-        prompt,
-        width,
-        height,
-        output_format: "jpg",
-    };
-    if (opts?.loraUrl) {
-        fallbackPayload.lora = opts.loraUrl;
-    }
-    if (typeof opts?.loraScale === 'number') {
-        fallbackPayload.lora_scale = opts.loraScale;
-    }
-    if (dataUri) fallbackPayload.image = dataUri;
-    const imageUrl = await runFirstAccepted(MODELS.FLUX_2_TURBO, [initialPayload, fallbackPayload], fileOf());
+        ...(image ? { input_images: [toReplicateDataUri(image)] } : {}),
+    }, fileOf());
 
     const item: MediaItem = {
         id: `flux-2-turbo-${Date.now()}`,
@@ -797,7 +740,6 @@ export const generateImageWithZImage = async (
 
 export const generateImageWithZTurboImg2Img = async (
     prompt: string,
-    aspectRatio: string = "16:9",
     image?: { base64: string; mimeType: string },
     opts?: { loraUrl?: string; loraScale?: number }
 ): Promise<MediaItem> => {
@@ -807,7 +749,6 @@ export const generateImageWithZTurboImg2Img = async (
     const dataUri = image.base64.startsWith('data:')
         ? image.base64
         : `data:${image.mimeType};base64,${image.base64}`;
-    const { width, height } = aspectRatioToSize(aspectRatio, 1024);
     const loraValues = parseLoraValues(opts);
     const basePayload: Record<string, any> = {
         prompt,
@@ -822,7 +763,7 @@ export const generateImageWithZTurboImg2Img = async (
         basePayload.lora_scales = loraValues.loraScales;
     }
 
-    const imageUrl = await runFirstAccepted(MODELS.Z_IMAGE_TURBO_IMG2IMG, [{ ...basePayload, width, height }, basePayload], fileOf({ forceDownload: true }));
+    const imageUrl = await runReplicate(MODELS.Z_IMAGE_TURBO_IMG2IMG, basePayload, fileOf({ forceDownload: true }));
 
     const item: MediaItem = {
         id: `z-turbo-img2img-${Date.now()}`,
@@ -916,7 +857,6 @@ export const generateImageWithQwenImage = async (
     aspectRatio: string = "16:9",
     image?: { base64: string; mimeType: string }
 ): Promise<MediaItem> => {
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
     const dataUri = image
         ? (image.base64.startsWith('data:')
             ? image.base64
@@ -925,7 +865,7 @@ export const generateImageWithQwenImage = async (
 
     const inputPayload: Record<string, any> = {
         prompt,
-        aspect_ratio: normalizedRatio,
+        ...ratioOrSize(aspectRatio, QWEN_RATIOS),
         go_fast: true,
         output_format: "webp",
         output_quality: 95,
@@ -961,11 +901,10 @@ export const generateImageWithSeedream = async (
     size: '2K' | '4K' = '2K'
 ): Promise<MediaItem> => {
     const normalizedSize = size === '4K' ? '4K' : '2K';
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
     const imageUrl = await runReplicate(MODELS.SEEDREAM_45, {
         prompt,
         size: normalizedSize,
-        aspect_ratio: normalizedRatio,
+        aspect_ratio: nearestRatio(aspectRatio, WIDE_RATIOS),
         max_images: 1,
         sequential_image_generation: "disabled"
     }, fileOf());
@@ -995,12 +934,11 @@ export const generateImageWithSeedreamReferences = async (
     size: '2K' | '4K' = '2K'
 ): Promise<MediaItem> => {
     const normalizedSize = size === '4K' ? '4K' : '2K';
-    const normalizedRatio = normalizeAspectRatio(aspectRatio);
     const imageInput = referenceImages.map((img) => `data:${img.mimeType};base64,${img.base64}`);
     const imageUrl = await runReplicate(MODELS.SEEDREAM_45, {
         prompt,
         size: normalizedSize,
-        aspect_ratio: normalizedRatio,
+        aspect_ratio: nearestRatio(aspectRatio, WIDE_RATIOS),
         max_images: 1,
         sequential_image_generation: "disabled",
         image_input: imageInput
@@ -1146,11 +1084,14 @@ export const inpaintWithFlux2Pro = async (
 
 export const inpaintWithZTurboInpaint = async (
     prompt: string,
-    maskedImageDataUrl: string
+    imageDataUrl: string,
+    /** White where it paints again, black where the image stays. */
+    maskDataUrl: string
 ): Promise<MediaItem> => {
     const imageUrl = await runReplicate(MODELS.Z_IMAGE_TURBO_INPAINT, {
         prompt,
-        image: maskedImageDataUrl,
+        image: imageDataUrl,
+        mask_image: maskDataUrl,
         output_format: 'png',
     }, fileOf({ forceDownload: true }));
     const item: MediaItem = {
@@ -1495,8 +1436,7 @@ export const relightImageWithReplicate = async (
 
 export const editImageWithQwenMultiAngle = async (
     prompt: string,
-    image: { base64: string; mimeType: string },
-    opts?: { numOutputs?: number }
+    image: { base64: string; mimeType: string }
 ): Promise<MediaItem[]> => {
     const dataUri = image.base64.startsWith('data:')
         ? image.base64
@@ -1505,9 +1445,6 @@ export const editImageWithQwenMultiAngle = async (
         prompt,
         image: dataUri,
     };
-    if (opts?.numOutputs) {
-        input.num_outputs = opts.numOutputs;
-    }
 
     const displayUrls = await runReplicate(MODELS.QWEN_EDIT_MULTIANGLE, input, (output) => {
         const urls = normalizeImageUrls(output);
@@ -1890,7 +1827,6 @@ export const generateVideoWithLtx23Fast = async (
         duration?: 6 | 8 | 10 | 12 | 14 | 16 | 18 | 20;
         resolution?: '1080p' | '2k' | '4k';
         fps?: 24 | 25 | 48 | 50;
-        loop?: boolean;
         seed?: number;
     }
 ): Promise<MediaItem> => {
@@ -1904,7 +1840,6 @@ export const generateVideoWithLtx23Fast = async (
         duration: opts?.duration || 6,
         resolution: opts?.resolution || '1080p',
         fps: opts?.fps || 24,
-        loop: opts?.loop ?? false,
         seed: opts?.seed,
     }, fileOf({ forceDownload: true }));
 
@@ -1945,7 +1880,7 @@ export const generateVideoWithLtx23Pro = async (
         duration?: 6 | 8 | 10;
         resolution?: '1080p' | '2k' | '4k';
         fps?: 24 | 25 | 48 | 50;
-        cameraMotion?: 'none' | 'low' | 'medium' | 'high';
+        cameraMotion?: LtxCameraMotion;
         generateAudio?: boolean;
         seed?: number;
     }
@@ -1971,7 +1906,7 @@ export const generateVideoWithLtx23Pro = async (
         duration: opts?.duration || 6,
         resolution: opts?.resolution || '1080p',
         fps: opts?.fps || 24,
-        camera_motion: opts?.cameraMotion || 'medium',
+        camera_motion: ltxCameraMotionOrNone(opts?.cameraMotion),
         generate_audio: opts?.generateAudio ?? true,
         seed: opts?.seed,
     };
@@ -2009,9 +1944,6 @@ export const generateVideoWithLtxAudioToVideo = async (
     opts?: {
         prompt?: string;
         image?: { base64: string; mimeType: string };
-        duration?: 6 | 8 | 10;
-        resolution?: '720p' | '1080p' | '1440p' | '2160p';
-        seed?: number;
     }
 ): Promise<MediaItem> => {
     const imageUri = opts?.image ? `data:${opts.image.mimeType};base64,${opts.image.base64}` : undefined;
@@ -2020,9 +1952,6 @@ export const generateVideoWithLtxAudioToVideo = async (
         audio: audioUri,
         image: imageUri,
         prompt: opts?.prompt?.trim() || undefined,
-        duration: opts?.duration || 6,
-        resolution: opts?.resolution || '1080p',
-        seed: opts?.seed,
     };
     const videoUrl = await runReplicate(MODELS.LTX_AUDIO_TO_VIDEO, input, fileOf({ forceDownload: true }));
 
@@ -2030,14 +1959,14 @@ export const generateVideoWithLtxAudioToVideo = async (
     try {
         duration = await getVideoDuration(videoUrl);
     } catch {
-        duration = opts?.duration || 6;
+        duration = undefined;
     }
 
     recordUsage({
         provider: 'replicate',
         model: MODELS.LTX_AUDIO_TO_VIDEO,
         kind: 'video',
-        units: duration || opts?.duration || 6,
+        units: duration || 8,
         unitLabel: 'second',
         note: 'LTX audio-to-video',
     });
@@ -2061,7 +1990,7 @@ export const generateVideoWithPVideo = async (
         aspectRatio?: '16:9' | '9:16' | '4:3' | '3:4' | '3:2' | '2:3' | '1:1';
         resolution?: '720p' | '1080p';
         fps?: 24 | 48;
-        draftMode?: boolean;
+        draft?: boolean;
         promptUpsampling?: boolean;
         seed?: number;
     }
@@ -2077,7 +2006,7 @@ export const generateVideoWithPVideo = async (
         aspect_ratio: opts?.aspectRatio || '16:9',
         resolution: opts?.resolution || '720p',
         fps: opts?.fps || 24,
-        draft_mode: opts?.draftMode ?? false,
+        draft: opts?.draft ?? false,
         prompt_upsampling: opts?.promptUpsampling ?? true,
         seed: opts?.seed,
     };
@@ -2096,7 +2025,7 @@ export const generateVideoWithPVideo = async (
         kind: 'video',
         units: duration || safeDuration,
         unitLabel: 'second',
-        note: opts?.draftMode ? 'P-Video draft' : 'P-Video',
+        note: opts?.draft ? 'P-Video draft' : 'P-Video',
     });
 
     return {

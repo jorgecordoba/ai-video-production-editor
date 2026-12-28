@@ -27,12 +27,9 @@ const fakeRunway = (opts: { submit?: Response; states?: TaskState[] }) => {
     const headers = Object.fromEntries(Object.entries((init.headers || {}) as Record<string, string>));
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     calls.push({ url, method: init.method || 'GET', headers, body });
-    // The browser build wraps every call in POST /api/runway/proxy { path, method, body }.
-    const proxied = url === '/api/runway/proxy';
-    const method = proxied ? body.method : init.method || 'GET';
-    const path = proxied ? `/v1${body.path}` : url;
+    const method = init.method || 'GET';
     if (method === 'POST') return opts.submit ?? json(200, { id: 'task-0001', estimatedCost: 42 });
-    const match = path.match(/\/v1\/tasks\/([^/?]+)$/);
+    const match = url.match(/\/v1\/tasks\/([^/?]+)$/);
     if (match) {
       const states = opts.states || [{ status: 'SUCCEEDED', output: ['https://cdn.example.com/out.mp4'] }];
       const state = states[Math.min(poll, states.length - 1)];
@@ -367,23 +364,6 @@ test('a speech task the app does not keep does not send the user to Collect (rev
     assert.doesNotMatch(error.message, /Collect/);
     return true;
   });
-});
-
-test('the browser proxy lets through every Runway generation endpoint the app posts to (#34)', async () => {
-  const { createRequire } = await import('node:module');
-  const handler = createRequire(import.meta.url)('../../scripts/runway-dev-proxy-handler.cjs') as (req: unknown, res: unknown) => Promise<unknown>;
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = (async () => new Response('{"id":"t"}', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
-  try {
-    for (const path of ['/text_to_image', '/text_to_video', '/image_to_video', '/video_to_hdr', '/text_to_speech']) {
-      let status = 0;
-      const res = { status: (code: number) => { status = code; return res; }, setHeader: () => res, send: () => res, json: () => res };
-      await handler({ method: 'POST', headers: { 'x-runway-api-key': 'FAKE' }, body: { path, method: 'POST', body: {} } }, res);
-      assert.equal(status, 200, `${path} refused by the proxy`);
-    }
-  } finally {
-    globalThis.fetch = realFetch;
-  }
 });
 
 test('a Runway image task is kept in the task list until it delivers, and kept to collect when the wait ends (#35)', async () => {

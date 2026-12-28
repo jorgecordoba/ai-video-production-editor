@@ -1,3 +1,4 @@
+import { offered } from '../config/offered.ts';
 import type { MediaItem, ScriptLength, StudioAgentActor, StudioAgentSnapshot, StudioAgentTask, Workspace } from '../types';
 import { findCreativeDNASceneOverride, resolveCreativeDNAProfile } from '../services/creativeDnaService';
 import { createStudioAgentRuntime } from './studioAgentRuntime';
@@ -109,7 +110,7 @@ export const getStudioSnapshot = derived<StudioAgentSnapshot>(() => {
         (reviewData.directorFeedback?.length || 0) +
         (reviewData.changeRequests?.length || 0),
     cloudSync: {
-        provider: projectSync.provider || null,
+        provider: (offered.cloudSync && projectSync.provider) || null,
         autoSync: projectSync.autoSync !== false,
     },
 });

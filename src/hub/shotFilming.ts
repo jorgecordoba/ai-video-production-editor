@@ -19,7 +19,7 @@ export const getShotFilming = (shot: ShotPrompt) => {
         followsVideo === 'required'
         || (followsVideo === 'when chosen' && klingUseReferenceVideoForO3)
     ) && !shot.motionReferenceUrl && !hasImplicitMotionRef;
-    const supportsFrameGuides = !(isTextOnlyVideoModel || videoModelSpec(videoModel)?.settings === 'ltx-audio');
+    const supportsFrameGuides = !(isTextOnlyVideoModel || videoModel === 'ltx-audio-to-video');
     // A model that takes no frame, or that films from references alone, needs none.
     const baseFrameReady = !startFrameOptional
         ? Boolean(storyboardReference) || shotFilmsFromEndFrameOnly(shot, settings)

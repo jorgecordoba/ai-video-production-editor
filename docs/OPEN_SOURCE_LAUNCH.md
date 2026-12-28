@@ -6,7 +6,7 @@
 Goal: launch AI Video Production Editor as a credible local-first open-source AI
 video studio, not as a paywalled SaaS clone.
 
-Release scope: the public launch is the local Electron desktop editor. Hosted
+Release scope (as it was then): the public launch is the local Electron desktop editor. Hosted
 APIs, portal billing, managed credits, team sync, and cloud rendering are
 optional layers and must not be required for someone to run the desktop core.
 

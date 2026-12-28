@@ -43,6 +43,22 @@ const safeUnlink = async (targetPath, fs = fsPromises) => {
   }
 };
 
+/**
+ * Whole or not at all, also when the power goes (#155): written aside, waited for until its bytes are on the disk, and
+ * only then put in the place of the other. `temp` is in the same folder.
+ */
+const replaceFile = async (target, temp, data, fs = fsPromises) => {
+  await safeUnlink(temp, fs); // left by a crash
+  try {
+    await fs.writeFile(temp, data, { flag: 'wx', flush: true });
+    await fs.rename(temp, target);
+  } catch (error) { await safeUnlink(temp, fs).catch(() => undefined); throw error; }
+  // The new name too. Windows does not open folders, and writes the names down by itself.
+  const folder = await fsPromises.open(path.dirname(target)).catch(() => null);
+  await folder?.sync().catch(() => undefined);
+  await folder?.close();
+};
+
 /** By the text of the links, before following any: on Windows following one can contact another computer (#82). */
 const assertLinksStay = async (rootPath, filePath) => {
   let current = filePath;
@@ -191,13 +207,7 @@ const keepPreV3Backup = async (rootPath, known, fs = fsPromises) => {
     if (kept && Object.keys(kept).length && projectVersionOf(kept) < 3) return;
   }
   // Missing, damaged, or no such copy: written aside first, so that a half-written copy never counts as the backup.
-  const temp = `${target}.tmp`;
-  try {
-    await safeUnlink(temp, fs); // left by a crash
-    await fs.writeFile(temp, known.raw, { flag: 'wx' });
-    await fs.rename(temp, target);
-  } catch (error) {
-    await safeUnlink(temp, fs).catch(() => undefined);
+  try { await replaceFile(target, `${target}.tmp`, known.raw, fs); } catch (error) {
     throw new Error(`The copy of the project before the new format (${PRE_V3_BACKUP_NAME}) could not be written, so nothing was saved: ${error instanceof Error ? error.message : String(error)}`);
   }
 };
@@ -232,17 +242,11 @@ const writeProjectJsonNow = async (rootPath, project, fs = fsPromises) => {
   const previous = current ? current.raw.toString('utf8') : null;
   await keepPreV3Backup(rootPath, known, fs);
   await replaceLink(backupPath, fs);
-  await safeUnlink(tempPath, fs); // left by a crash
   const hadBackup = await fs.access(backupPath).then(() => true, () => false);
-  if (previous !== null) await fs.writeFile(backupPath, previous, 'utf8');
-  try {
-    await fs.writeFile(tempPath, payload, { encoding: 'utf8', flag: 'wx' });
-    await fs.rename(tempPath, primaryPath);
-  } finally {
-    await safeUnlink(tempPath, fs).catch(() => undefined);
-  }
+  if (previous !== null) await replaceFile(backupPath, tempPath, previous, fs);
+  await replaceFile(primaryPath, tempPath, payload, fs);
   // The project is already saved: without this copy the next save writes it.
-  if (previous === null && !hadBackup) await fs.writeFile(backupPath, payload, 'utf8').catch(() => undefined);
+  if (previous === null && !hadBackup) await replaceFile(backupPath, tempPath, payload, fs).catch(() => undefined);
   return payload;
 };
 /** For whoever has no turn yet. */
@@ -276,7 +280,7 @@ const repairProjectFile = (folderPath, { project, recovered }) => inTurn(folderP
     const target = path.join(folderPath, UNREADABLE_NAME);
     try {
       await replaceLink(target);
-      await fsPromises.writeFile(target, recovered.damaged);
+      await replaceFile(target, `${target}.tmp`, recovered.damaged);
     } catch {
       return false; // without its copy, the damaged file stays where it is
     }

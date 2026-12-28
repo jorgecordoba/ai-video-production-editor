@@ -54,6 +54,32 @@ export const shotFilmingBlocker = (shot: ShotPrompt) => {
     });
 };
 
+/** A shot in the summary of a batch, with its price. `videoModel`: as if the toolbar had this model. */
+export const filmingLine = (shot: ShotPrompt, videoModel?: string) => {
+    const filming = videoModel ? { ...resolveShotFilmingSettings(shot), videoModel: shot.filmingOverride?.videoModel ?? videoModel } : resolveShotFilmingSettings(shot);
+    const model = filming.videoModel as FilmingVideoModel;
+    // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
+    const burst = Boolean(shot.burstFrame?.prompt?.trim());
+    const seconds = shotFilmingDurationSeconds(shot, filming, burst ? 5 : Number(filming.durationSeconds) || 5);
+    // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
+    const imageCount = isRunwayVideoModel(model)
+        ? runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
+            hasStart: Boolean(resolveShotStartFrameUrl(shot, filming)),
+            hasEnd: shotSendsEndFrame(shot, filming),
+            referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
+        })
+        : 0;
+    return {
+        shotLabel: `Shot ${formatShotLabel(shot)}`,
+        modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
+        durationSeconds: seconds,
+        credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
+        priceTitle: filmingPriceTitle(model, filming, burst),
+        usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
+        references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
+    };
+};
+
 /**
  * Film shots one after another, each with its own model. Shots that cannot be filmed are left
  * out with their reason, a shot that fails does not stop the others, and the outcome is shown
@@ -101,30 +127,7 @@ export const filmShotsInTurnNow = async (candidates: ShotPrompt[], loadingMessag
     const omniWarnings = geminiOmniBatchAudioWarnings(omniShots.map((shot) => ({ label: formatShotLabel(shot), shot })));
     const omniWarningsSeen = new Set<number>();
     if (opts.review && (!skipFilmingReview || omniWarnings.length > 0)) {
-        const lines = readyShots.map((shot) => {
-            const filming = resolveShotFilmingSettings(shot);
-            const model = filming.videoModel as FilmingVideoModel;
-            // Burst Frame takes are 5 s without audio, as in handleGenerateShotVideo.
-            const burst = Boolean(shot.burstFrame?.prompt?.trim());
-            const seconds = shotFilmingDurationSeconds(shot, filming, burst ? 5 : Number(filming.durationSeconds) || 5);
-            // Billed images (Runway models that charge per image): the frames and the shot's ticked references.
-            const imageCount = isRunwayVideoModel(model)
-                ? runwayInputImageCount(RUNWAY_API_MODEL[model as RunwayVideoModelId], filming.runwayImageMode as RunwayImageMode, {
-                    hasStart: Boolean(resolveShotStartFrameUrl(shot)),
-                    hasEnd: shotSendsEndFrame(shot, filming),
-                    referenceCount: selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).length,
-                })
-                : 0;
-            return {
-                shotLabel: `Shot ${formatShotLabel(shot)}`,
-                modelLabel: model === 'auto' ? 'Auto (picked per shot when filmed; no price until then, the provider bills it)' : FILMING_VIDEO_MODEL_OPTIONS.find((option) => option.id === model)?.label || model,
-                durationSeconds: seconds,
-                credits: filmingTakeCredits(model, filming, seconds, imageCount, burst),
-                priceTitle: filmingPriceTitle(model, filming, burst),
-                usd: model === GEMINI_OMNI_FLASH_MODEL ? geminiOmniUsdPerSecond(geminiOmniResolutionOrDefault(filming.geminiOmniResolution)) * seconds : null,
-                references: model === GEMINI_OMNI_FLASH_MODEL ? selectShotFilmingImages(shot, filming).filter((image) => !image.isStartFrame).map((image) => image.label) : undefined,
-            };
-        });
+        const lines = readyShots.map((shot) => filmingLine(shot));
         const extraPasses = useGeminiContextMemory && isGeminiEmbedding2Configured() && useFilmingContinuityAutoRefine ? FILMING_CONTINUITY_AUTO_REFINE_MAX_ATTEMPTS - 1 : 0;
         const omniMixed = omniShots.filter((shot) => {
             const images = selectShotFilmingImages(shot, resolveShotFilmingSettings(shot));

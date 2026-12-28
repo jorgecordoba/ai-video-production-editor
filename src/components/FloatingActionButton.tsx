@@ -57,7 +57,7 @@ const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
           {isOpen ? <XIcon className="ai-tool-dock__trigger-icon" /> : <MagicWandIcon className="ai-tool-dock__trigger-icon" />}
           <span>
             <strong>AI Tools</strong>
-            <small>{isOpen ? 'Close menu' : 'Assistant and live'}</small>
+            <small>{isOpen ? 'Close menu' : showLiveAction ? 'Assistant and live' : 'Text assistant'}</small>
           </span>
         </button>
       </div>

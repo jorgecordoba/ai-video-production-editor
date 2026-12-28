@@ -149,7 +149,7 @@ export interface StudioToolsBackend {
   /** Agents work in this page from now on. */
   workHere: () => Promise<{ ok: boolean }>;
   /** `folders`: where the files that the agent named are played from, when they are served. */
-  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource; folders?: Array<{ folderPath: string; projectId: string }> }) => void) => Unsubscribe;
+  onCall: (callback: (call: { callId: string; name: string; args: Record<string, unknown>; source?: StudioToolSource; /** Who calls, for the user: "Claude Code". */ client?: string; /** One session of one agent, named by the server. None for a script. */ caller?: string; folders?: Array<{ folderPath: string; projectId: string }> }) => void) => Unsubscribe;
   reply: (payload: { callId: string; result?: unknown; error?: string }) => void;
   /** Asks the user about files an agent names; answers the ones that are not there now. */
   allowFiles: (args: Record<string, unknown>) => Promise<string[]>;
@@ -216,8 +216,15 @@ export interface StudioBackendClient {
   /** The local server asks in the page. */
   consent?: { onQuestion: (callback: (question: BackendQuestion) => void) => Unsubscribe; answer: (payload: { questionId: string; accepted: boolean; remember?: boolean; path?: string }) => Promise<void> };
   folders?: { browse: (payload: { path?: string; extensions?: string[] }) => Promise<BrowsedFolders>; create: (payload: { path: string; name: string }) => Promise<BrowsedFolder> };
-  /** The local server was started again, so this page can do nothing with it. */
-  session?: { onEnd: (callback: () => void) => Unsubscribe };
+  /**
+   * The local server was started again: `onEnd`, this page can do nothing with it until its new address is opened in this
+   * browser (`reason`: why not even then); `onBack`, it goes on. `beforeGoingOn` is waited for in between, with operations that do not wait.
+   */
+  session?: {
+    onEnd: (callback: (reason?: string) => void) => Unsubscribe;
+    onBack: (callback: () => void) => Unsubscribe;
+    beforeGoingOn: (goOn: (now: Partial<StudioBackendClient>) => Promise<void>) => Unsubscribe;
+  };
 }
 
 declare global {

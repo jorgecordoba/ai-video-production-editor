@@ -74,7 +74,7 @@ export const buildSchemaVideoInput = (spec: VideoModelSpec, prompt: string, opti
   const input: Record<string, unknown> = { prompt, ...request.extra };
   if (imageUrl) input[request.imageField] = imageUrl;
   if (imageUrl && request.endField && endImageUrl) input[request.endField] = endImageUrl;
-  if (!request.aspectOnlyForText || !imageUrl) input.aspect_ratio = pickVideoAspect(spec, options.aspectRatio);
+  if (!request.noAspect && (!request.aspectOnlyForText || !imageUrl)) input.aspect_ratio = pickVideoAspect(spec, options.aspectRatio);
   if (request.resolutions) input.resolution = options.resolution && request.resolutions.includes(options.resolution) ? options.resolution : request.defaultResolution || request.resolutions[0];
   if (!spec.fixedLength) input.duration = request.durationAsString ? String(duration) : duration;
   if (request.audioField) input[request.audioField.name] = request.audioField.kind === 'onoff' ? (audio === false ? 'off' : 'on') : audio !== false;

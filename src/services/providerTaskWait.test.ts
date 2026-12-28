@@ -532,12 +532,8 @@ test('Replicate: another form of the request is sent only when the first was ref
   const service = await load('replicateService');
   const image = { base64: 'AA==', mimeType: 'image/png' };
   const models: Record<string, () => Promise<unknown>> = {
-    'Gen-4 Turbo': () => service.generateImageWithRunwayGen4Turbo('A lamp'),
-    'FLUX.2 Klein': () => service.generateImageWithFluxKlein('A lamp'),
-    'FLUX.2 Turbo': () => service.generateImageWithFlux2Turbo('A lamp'),
     'Z-Image Turbo': () => service.generateImageWithZTurbo('A lamp'),
     'Z-Image': () => service.generateImageWithZImage('A lamp'),
-    'Z-Image Turbo img2img': () => service.generateImageWithZTurboImg2Img('A lamp', '16:9', image),
     Veo: () => service.generateVideoWithVeoReplicate('A lamp'),
   };
   const made = { id: 'p-1', status: 'succeeded', output: 'https://api.replicate.com/v1/files/x.png' };
@@ -575,7 +571,7 @@ test('Replicate: an image of the maker "wan-video" is an image, and text is not 
   const service = await load('replicateService');
   const answer = (output: unknown) => { g.fetch = async (_input: RequestInfo | URL, init?: RequestInit) => (init?.method === 'POST' ? json({ id: 'p-1', status: 'succeeded', output }) : new Response('bytes')); };
   answer('https://replicate.delivery/x.png');
-  const events = await recordJobs(() => service.generateImageWithWan27ImagePro('A lamp', '16:9', {}));
+  const events = await recordJobs(() => service.generateImageWithWan27ImagePro('A lamp', '16:9', '1K'));
   assert.equal(events[0]?.type === 'started' && events[0].task.kind, 'image');
   answer('Hello');
   assert.deepEqual(await recordJobs(() => service.generateTextWithGemini3ProReplicate('p')), []);

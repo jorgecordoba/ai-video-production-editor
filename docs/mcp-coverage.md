@@ -149,7 +149,7 @@ Gezählt sind die Zeilen der Tabellen oben (Navigation, Images, Video, Design, N
 ## Tests
 
 - **Unit/MCP-Tests:** Je Modul ein Test über `createMcpHarness`, also über die echte Brücke `registerStudioTools`. Kostenpflichtige Provider sind dabei durch Fakes ersetzt (`createServiceLoader().override`). Abgedeckt sind Veröffentlichung, Schema, Kosten- und Lösch-Kennzeichen, Lesen und Schreiben, Fehlerfälle (fehlende Eingaben kosten nichts) sowie das Öffnen von Seiten.
-- **End-to-End in der echten React-App:** Dev-Server des Worktrees, Test-Brücke an `window.electron.studioTools`, also dieselbe Schnittstelle, die der MCP-Server per IPC nutzt.
+- **End-to-End in der echten React-App (damals noch in der Desktop-App, `window.electron` gibt es nicht mehr):** Dev-Server des Worktrees, Test-Brücke an `window.electron.studioTools`, also dieselbe Schnittstelle, die der MCP-Server per IPC nutzt.
   - 177 Tools veröffentlicht: 68 alte und 109 neue.
   - Review, Requests, Design, Bilder, Video, Nodes, Avatar, World und Analysis gegen den echten Zustand aufgerufen.
   - In der Oberfläche sichtbar geprüft: Requests-Seite mit MCP-Request und -Status, Design-Canvas mit MCP-Ebenen.

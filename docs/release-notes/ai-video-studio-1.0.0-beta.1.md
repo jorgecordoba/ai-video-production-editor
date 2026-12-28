@@ -4,19 +4,62 @@ AI Video Studio is an independent fork of
 [AI Video Production Editor](https://github.com/LudwigKienle/ai-video-production-editor) by Ludwig
 Maximillian Kienle, licensed under GPL-3.0-or-later. It is not the official release.
 
-This first beta is based on upstream **3.4.0** (`d18345d`, 2026-12-08). It contains everything in
-that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-13).
+This is the first version with its own number. It started from version **3.4.0** of the original (2026-12-08). Since 2026-12-27
+it follows its own road. **It is a beta: work on a copy of your projects** (see below).
 
-## Installing
+## Before you start
 
-- There are no installers and no desktop app any more: it runs on your computer and opens in your browser. Get the source, then
-  `npm install` and `npm start` with Node.js 22, or `docker compose up` (`docs/DOCKER.md`).
-- **Coming from the desktop app of this fork, or from AI Video Production Editor:** Settings → Startup → "Settings of the desktop
-  app" brings preferences, presets and API keys. Projects are folders on disk and open as they are.
-- **Agents:** if you connected Claude Code, Codex or Claude Desktop from a desktop app, press "Connect" again in Settings. The old
-  connection still starts the old app's program.
+- **It runs in your browser, from a small server on your own computer.** There are no installers and no desktop app. With
+  Node.js 22.18 or newer, get the source of this version, then `npm install` and `npm start`. Or use `docker compose up`
+  ([docs/DOCKER.md](../DOCKER.md)). Only this computer can open it.
+- **Copy your project folders first.** Projects are saved in a new format (3) that older versions do not know. The first save keeps
+  the project as it was, once, in `project.pre-v3.backup.json` in the same folder. That file does not hold your media. To go back to an
+  older version, use the copy of the folder.
+- **Coming from the desktop app** (of this fork or of the original): Settings → Startup → "Settings of the desktop app" brings
+  preferences, presets, API keys and paid requests that did not end. Do it before you remove the old app's data.
+- **Agents:** press "Connect" again in Settings for Claude Code, Codex and Claude Desktop. The old connection starts the old program.
+- **Try it for $0:** Settings → Startup → Mock mode, or start it with `PROVIDER_MODE=mock`. The app answers the AI providers itself, with
+  media that says MOCK. Changing the mode needs the server to be started again ([docs/MOCK_MODE.md](../MOCK_MODE.md)).
+
+## What is gone
+
+The studio now goes from the script to a first cut, and finishing is done in DaVinci Resolve.
+
+- **Pages:** Compositing (Fusion, After Effects, Nuke, CorridorKey), Set Design, Scene Map, Previs, worlds and 360, Photo, Sound, Color,
+  Plugins, Design, Nodes, Avatar, Microdrama, Analysis, Research, Import, Trim and Midjourney.
+- **On the timeline:** effects, titles, transitions, speed changes, keyframes, colour and LUTs.
+- **Online parts:** accounts, billing, credits, teams and the live collaboration of the original's hosted service.
+- **Not in this version:** Cloud Sync (nobody can sign in to Dropbox or Google Drive from the page) and the live voice conversation, which
+  never connected. A project linked to the cloud keeps its link, and nothing is sent.
+
+What an old project holds of those parts is not shown, but every save keeps it.
 
 ## What's new
+
+### In the browser, on your computer
+- The API keys stay in the server. The page never gets them back, and requests to the providers go out from your computer.
+- Several tabs can be open. A tab cannot save over what another one saved: it says so.
+- When the server is started again, a page that was open continues by itself and saves what was waiting. When it cannot, it says so, and keeps
+  your changes on the screen.
+- "Saved" is shown only when the project is on the disk. The page asks before it closes with changes that are not saved.
+
+### Timeline, export and DaVinci Resolve
+- **A basic timeline:** three video and three audio tracks. Cut, trim, move, mute, volume and save a frame.
+- **Export:** one MP4, or a folder for DaVinci Resolve with FCPXML 1.10 or OpenTimelineIO and the list of its media. The player shows the same
+  pictures as the exports. Without DaVinci Resolve at hand, the files are checked with other readers.
+- **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a clip whose file has less picture than its
+  length on the timeline holds its last picture.
+
+### Money
+- **The app asks before an agent spends money.** When Claude Code, Codex or another agent uses a paid tool, a dialog shows what it wants
+  to make and its price, if known: "Allow and pay" or "Do not pay". You can allow that agent for 30 minutes.
+- **A paid request without an answer is never sent again by itself.** It is listed as "A paid request needs a check": look at your
+  provider's page, and then clear it.
+- **Prices** are read from the providers' pages at every start. The date is shown when you point at a price.
+- **Requests as the providers take them today.** What the app sends to fal, Replicate and ElevenLabs was compared with the forms they
+  publish, and corrected. Fields that no model reads were removed: Kling voice IDs and the resolution of LTX audio-to-video.
+- **Kling multi-shot** in Filming and the Video page: segments with their own text and seconds, "As written" or "Kling decides the cuts".
+  Characters go as elements, with their name in the text.
 
 ### Runway video models
 - New Runway models in the Video workspace and in Filming: **Gen-4.5, Seedance 2.5, Kling 4.0,
@@ -45,7 +88,7 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
 - **Takes to the Edit timeline:** "+ Timeline" on a filmed shot and "Send cut to timeline" in
   the toolbar put the shown takes on the timeline at their real length, reusing their Library
   item. After a re-film, "Replace on timeline" swaps the shot's earlier take on the timeline for
-  the shown one: same place, effects and transitions, the trim reset, and the later clips of that
+  the shown one: same place, the trim reset, and the later clips of that
   track moved to fit. Only when you click it; Undo reverts it. Your own uploaded footage is never
   swapped.
 - **Advanced window** for each shot, opened from a button below "Film Shot". Everything is
@@ -176,8 +219,8 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   Library (also when an agent deletes), so nothing paid is lost. A shot that is rendering,
   filming, retouching (Relight, Inpaint) or waiting for Runway cannot be deleted, and undo/redo
   never removes a shot while work runs on it.
-- **Shot numbers are stable and never reused**, including by agents, the director, burst,
-  regeneration, the SDK embed and collaboration. A number that is still referenced elsewhere is
+- **Shot numbers are stable and never reused**, including by agents, the director, burst and
+  regeneration. A number that is still referenced elsewhere is
   not given out again. Agents can no longer create numbers such as 2.5 or 5000.
 - Undo works for shot edits.
 - "Insert" for extra shots: at the start of a scene or after any shot of the open scene.
@@ -259,24 +302,17 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   style or presets ignored.
 - The review marks images a model will not receive (over its limit, or a text-only model), and
   unticked images stay out of the continuity check and the automatic reverse view too. An edited
-  text is never rewritten (Midjourney reports a block instead of softening it).
+  text is never rewritten.
 - Opening another project stops a storyboard render or "Generate all" before the next paid step;
   an image that still finishes is not added to the project you opened (a status line says so).
 
-### Export
-- **No more black frames at cuts or at the end.** Clips are placed on whole output frames, and a
-  clip whose file has less picture than its length on the timeline (audio longer than the
-  picture, a rounded length) holds its last picture instead of showing black. Both the classic
-  export and the Export page.
-
 ### Saving and projects
-- **You always work inside a project on disk.** The app reopens your last project at start-up.
+- **You always work inside a project on disk.** The page reopens your last project.
   When there is none, a dialog asks you to open a project or create one (a name and a folder; the
   app makes a subfolder and saves at once), so nothing you make is left in an unsaved, untitled
   project.
 - **Project menu:** New Project…, Open Project…, Open recent, Save (Ctrl/Cmd+S), Save Project As…
-  and Close. Switching or closing saves the open project first and asks if the save fails. A
-  "Save As" copy is not linked to the original's cloud sync.
+  and Close. Switching or closing saves the open project first and asks if the save fails.
 - One save runs at a time. "Save As" switches to the new folder only when it succeeds, and the
   project reopens from there.
 - **Project files are never rewritten in place.** A failed write leaves the previous file and a
@@ -301,18 +337,16 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   choose or remove a take.
 
 ### Save frame
-- **Save the current video frame as a project image.** Use the "Save frame" button or
-  Ctrl/Cmd+Shift+E in the Edit page source monitor or in the Library's quick look of a video. The frame is saved as a full-size PNG named
+- **Save the current video frame as a project image.** Press F in Edit, or use "Save frame"
+  (Ctrl/Cmd+Shift+E) in the Library's quick look of a video. The frame is saved as a full-size PNG named
   `<clip>_frame_<timecode>.png` in the project's `media/images` folder, and a notice confirms it.
   The video is not copied.
 - The image is in the Library like any other, ready as a start frame, end frame or reference.
-- For a clip with a playback proxy, the frame is taken from the original file when the app can
-  read it.
 - Agents can do the same with the MCP tool `media_save_frame`.
 
 ### Settings → Models
 - **Turn providers off.** Each provider (fal, Runway, Replicate, Google, Higgsfield, xAI, MachGen,
-  BytePlus, LTX, Sand AI, WaveSpeedAI, Midjourney, Local) has a switch. A provider that is off gets
+  BytePlus, LTX, Sand AI, WaveSpeedAI, Local) has a switch. A provider that is off gets
   no new request at all, even with an API key, and its models leave every model picker and Auto.
   Work already sent is still collected. With Google off, script and assistant text keep working.
 - **Turn single models off.** Models are listed under the provider that really runs them, one row
@@ -358,8 +392,7 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   that still equal upstream's defaults are corrected. Rates you edited are kept.
 - Runway and MachGen usage on your own key is no longer charged to the hosted balance.
 
-### App
-
+### Pickers
 - **Every model picker is grouped by provider**, like Filming's: Concept, Storyboard, Marketing,
   the Images and Video workspaces, and the outfit, angle, character-sheet and clay selects. Only
   providers with an API key are listed; a chosen model that cannot run stays visible with the
@@ -373,63 +406,44 @@ that version, plus the changes listed below (139 commits, 2026-12-07 to 2026-12-
   - Video workspace, Auto: picks text-to-video when there is no start frame, and never Motion
     Control.
   - Marketing: Qwen Image Max Edit (FAL) now runs on fal, not Replicate.
-- **Only one copy of the app runs at a time.** A second launch focuses the open window. This
-  fixes settings and keys that seemed lost when several copies ran.
-- After a native alert or confirm dialog on Windows, text fields work again.
-- An occasional ResizeObserver warning no longer replaces the whole app with an error screen.
-- The About dialog shows the name, the attribution to upstream and the GPL notice, and links to
-  this fork's releases.
-- **The app is in English everywhere.** Upstream mixed German into labels, messages, tooltips,
-  error texts, AI prompts and MCP tool descriptions (Photo, Sound, Fusion/Nuke/After Effects, Set
-  Design, Scene Map, Export, Media import, Library). All of it is now English, and numbers show a
-  decimal point (fields still accept a comma). The legal pages stay German. Multi-language
-  support is a later step.
+
+### Other
+- The app is in English everywhere, and numbers show a decimal point (fields still accept a comma).
+- Settings → About shows the version, the credit to the original project and the licence.
 
 ## Behaviour changes
-- Creature workshop: Soul 2 picked for the clay without a Higgsfield key is refused ("Soul 2
-  needs a Higgsfield key…") instead of running Seedream 5.5 on fal.ai without saying so. The face
-  step shows "Add a Higgsfield key for Soul 2." when that key is missing. Agents get the refusal
-  before any paid step.
-- The desktop app no longer starts with an empty in-memory project: it reopens the last project
-  or shows the open/create dialog, and the editor is not usable until a project is open.
-- **Veo through the Gemini API** stops before sending anything. Google shut down the Veo 3.1
-  preview models in the Gemini API on 2026-10-22. Auto no longer picks Veo there. Veo still works
-  when "Run Google models via" is set to Replicate.
+- The editor is not usable until a project is open: the page reopens the last one or asks for one.
+- LTX camera movements and Kling shot types that a project saved with old words, which the providers do not take, are ignored: choose them again.
+- LoRAs work only with the Z-Image models.
+- Creature workshop: Soul 2 picked for the clay without a Higgsfield key is refused instead of running another model.
+- **Veo through the Gemini API** stops before sending anything: Google shut down its Veo 3.1 preview models there on 2026-10-22. Gemini Omni
+  Flash takes its place, and Veo still works when "Run Google models via" is set to Replicate.
 - The Voice Changer option left unset now counts as on, matching its checkbox.
-- Names the app creates are English now: new Photo layers "Layer N" / "… copy", Media bins
-  "Bin N", compositions "Composition N", Sound buses Dialogue/Music/Effects/Ambience/Reverb,
-  Scene Map exports `-shot-list`, `-floor-plan`, `-scene-map`, and the storyboard camera note
-  starts with "Scene Map:". Existing projects keep their old names; the app still recognises the
-  German ones (layer numbering, the old storyboard note, the Nuke keying exercise's `BG_Neu`).
-- MCP: the tool markers are `[COSTS CREDITS]` and `[DELETES]`. `timeline_mode_switch`,
-  `timeline_layout_set` and `sound_list_commands` take English values and still accept the German
-  ones.
+- MCP: the tool markers are `[COSTS CREDITS]` and `[DELETES]`. The tools of the pages that are gone are gone too.
 
 ## Known limitations
-- Antigravity has not been tested with a real `agy` install.
-- The Seedance 480p draft rate (20 credits/s) is an assumption, not a published price.
-- Kling 4.0 4K and HDR are not offered, because Runway lists no price for them.
-- Runway voice samples over 5 MB are not supported yet; they would need Runway's upload API.
-- Voice creation is not available in the browser build.
-- The ElevenLabs/Runway voice choice exists only in Project Hub and the Voices workspace. The
-  other voice pickers (Avatar, Sound, Music, text-to-speech, MCP tools) still use ElevenLabs.
-- Save frame on a clip whose original file the app cannot play (for example ProRes) uses the
-  playback proxy, at most 1280 px wide. The notice says so.
-- Settings → Models: tools that always use one fixed model (editor AI effects, Storyboard Burst,
-  node pipelines, inpaint, relight) follow only the provider switch, not the single-model switches.
-  If the stored switches are unreadable, everything is on.
-- Gemini Omni Flash, the replacement for Veo in the Gemini API, is not supported yet.
+- Tried automatically in Chromium on Linux. Windows, macOS and other browsers have had little or no testing. The Docker image is only tried in CI.
+- Most provider requests are checked against the forms the providers publish, not with paid runs. Try a cheap one first.
+- **Collect** for videos of the Video page is only in that page; the takes of Filming are collected in Filming.
+- Agents are off in Docker. Antigravity has not been tested with a real `agy`.
+- Replicate models that are not official may fail ([#88](https://github.com/jorgecordoba/ai-video-production-editor/issues/88)).
+- The rough cut "for Premiere" is not a file Premiere reads ([#146](https://github.com/jorgecordoba/ai-video-production-editor/issues/146)). Use the files of Export.
+- A fal job whose result is refused stays as "not collected" ([#147](https://github.com/jorgecordoba/ai-video-production-editor/issues/147)).
+- A media file made to deceive could make FFmpeg open other files ([#145](https://github.com/jorgecordoba/ai-video-production-editor/issues/145)): do not import playlists from people you do not know.
+- Undo does not cover changes of the script ([#53](https://github.com/jorgecordoba/ai-video-production-editor/issues/53)).
+- The LoRA trainer makes LoRAs for FLUX, which no model of the app takes now.
+- The Seedance 480p draft rate (20 credits/s) is an assumption. Kling 4.0 4K and HDR are not offered: Runway lists no price for them.
+- Runway voice samples over 5 MB are not supported.
+- Settings → Models: tools that always use one fixed model (inpaint, relight, Storyboard Burst) follow only the provider switch.
+
+Report problems in the [issues of this fork](https://github.com/jorgecordoba/ai-video-production-editor/issues), and security problems as
+[SECURITY.md](../../SECURITY.md) says.
 
 ## For developers
-- Fork CI (`.github/workflows/ci.yml`) runs on Ubuntu with Node 22: type check, tests, icon check
-  and web build, plus a report-only `npm audit`. Test failures are shown as annotations.
-- One-click release (`.github/workflows/fork-release.yml`), started from the Actions tab with a
-  version number. It runs the checks, builds and tests the app, and creates the tag and release with its notes.
-- Offline Runway contract tests against the vendored OpenAPI spec.
-- `AI.md`, `handover.md` and `ai_journal.md` let any AI agent continue the work: the user's
-  rules, the current state, and the history of every change with its tests.
-- Most fork code lives in new files, so `git merge upstream/main` stays simple.
+- The page talks to the server through one contract, `docs/openapi/studio-backend.yaml`. See [server/README.md](../../server/README.md).
+- CI checks types, tests, the built app in Chrome, the files for DaVinci Resolve and the Docker image. The release workflow runs the same.
+- A weekly read-only job compares the requests of the app with what fal, Replicate and ElevenLabs publish.
 
 ## Credits
-Based on AI Video Production Editor by Ludwig Maximillian Kienle. See NOTICE and README.
+Based on AI Video Production Editor by Ludwig Maximillian Kienle. See [NOTICE](../../NOTICE) and [README](../../README.md).
 GPL-3.0-or-later.

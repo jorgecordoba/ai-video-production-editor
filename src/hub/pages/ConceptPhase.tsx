@@ -118,7 +118,7 @@ export const ConceptPhase = observer(function ConceptPhase() {
                             </select>
                         )}
                     </div>
-                    {(['flux', 'flux-klein', 'flux-2-turbo', 'z-image', 'z-turbo'] as ReferenceImageModel[]).includes(referenceImageModel) && (
+                    {(['z-image', 'z-turbo'] as ReferenceImageModel[]).includes(referenceImageModel) && (
                         <div className="flex items-center gap-2 bg-gray-800 p-1 rounded-lg border border-gray-700">
                             <span className="text-xs font-bold text-gray-400 px-2">LoRA:</span>
                             <DraftInput

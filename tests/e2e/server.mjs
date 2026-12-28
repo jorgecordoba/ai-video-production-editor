@@ -157,6 +157,7 @@ const checks = {
       await page.keyboard.press('Control+,');
       const settings = page.locator('.settings');
       if (!await settings.count()) await page.getByRole('button', { name: /Settings/ }).first().click();
+      assert.equal(await settings.locator('.settings__item', { hasText: 'Cloud' }).count(), 0, 'nobody can sign in there now (#154)');
       const field = (name) => page.getByLabel(`${name} API key`);
       await field('fal.ai').fill('fake-fal-key');
       assert.doesNotMatch(await field('Google Gemini').inputValue(), /fake/);
@@ -382,6 +383,17 @@ const checks = {
       assert.ok(readFileSync(join(folder, copied)).equals(picture), copied);
       rmSync(still);
 
+      // Money: the page asks with the model, and a no stops it before anything is sent (#153). No tool can press the button.
+      const paying = start('tools/call', { name: 'project_generate_shot_images', arguments: { shots: [1], model: 'nano-banana-2-fal' } });
+      const money = page.getByRole('dialog', { name: 'Spend money on this?' });
+      await money.waitFor();
+      assert.match(await money.innerText(), /Claude Code wants to use a paid service: Rendering storyboard frames[^]*1 frame: shot 1[^]*Model: Nano Banana 2[^]*Price: from US\$/);
+      await page.screenshot({ path: join(ROOT, 'test-results/server-agent-pays.png') });
+      assert.ok(!answers.has(paying));
+      await money.getByRole('button', { name: 'Do not pay' }).click();
+      await until('the refusal', () => answers.has(paying));
+      assert.match(JSON.stringify(answers.get(paying)), /The user said no, so nothing was paid/);
+
       // The assistant: the agent works through the same tools.
       const assistant = page.getByPlaceholder(/^Ask anything/);
       await page.locator('.ai-tool-dock__panel > button').click();
@@ -472,15 +484,14 @@ const checks = {
       await openProject(studio, folder);
       const other = await studio.newPage();
       await other.getByTestId('project-gate').waitFor({ state: 'detached' }); // the last project opens by itself
-      await goToWorkspace(other, 'cloud_sync');
-      await other.getByText(/^Editing lock:/).waitFor();
+      assert.equal(await other.locator('[data-studio-action="workspace:cloud_sync"]').count(), 0, 'not in this version (#154)');
+      await goToPhase(other, 'script');
+      await other.waitForFunction((before) => document.querySelector('[placeholder="In a world where..."]')?.value === before, readProject(folder).storyBible.logline); // read before the first tab saves
       await goToPhase(page, 'script');
       await page.getByPlaceholder('In a world where...').fill('From the first tab.');
       await save(page, folder);
 
       // The other tab has the project as it was before: its save would erase this one, so it is refused.
-      await goToWorkspace(other, 'project');
-      await goToPhase(other, 'script');
       await other.getByPlaceholder('In a world where...').fill('From the second tab.');
       const refusal = other.waitForEvent('dialog');
       await other.keyboard.press('Control+s');
@@ -528,6 +539,62 @@ const checks = {
       await stranger.goto(studio.origin);
       await stranger.getByText('Open the address that the server printed when it started').waitFor();
       await stranger.screenshot({ path: join(ROOT, 'test-results/server-no-session.png') });
+    } finally { await studio.close(); }
+  },
+
+  'a page that was open when the server was started again saves what it has (#152)': async () => {
+    const folder = makeProject('legacy', join(work, 'restarted'));
+    const studio = await startApp({ roots: [work], localStorage: { autosave_settings_v1: JSON.stringify({ enabled: true, debounceMs: 3000, minIntervalMs: 15000 }) } });
+    const { page } = studio;
+    const line = page.getByPlaceholder('In a world where...');
+    const lost = page.getByRole('dialog', { name: 'The app lost its session' });
+    /** The user opens the new address, in another tab of the same browser. */
+    const openAgain = async (address) => { const tab = await studio.context.newPage(); await tab.goto(address); await tab.waitForFunction(() => !window.location.hash); await tab.close(); };
+    const until = async (check, what) => { for (let time = 0; time < 100; time += 1) { if (check()) return; await page.waitForTimeout(100); } assert.fail(what); };
+    try {
+      await openProject(studio, folder);
+      await goToPhase(page, 'script');
+      const address = await studio.restart();
+      await lost.waitFor();
+      await page.screenshot({ path: join(ROOT, 'test-results/server-started-again.png') });
+      await lost.getByRole('button', { name: 'Close' }).click();
+      await line.fill('Written while the server was away.');
+      await openAgain(address);
+      await until(() => readProject(folder).storyBible.logline === 'Written while the server was away.', 'saved by itself');
+      assert.equal(await lost.count(), 0);
+
+      // A folder of the project is elsewhere: this server asks before the page is back, and the answer reaches it.
+      mkdirSync(join(work, 'elsewhere of restarted'));
+      symlinkSync(join(work, 'elsewhere of restarted'), join(folder, 'media/linked'));
+      const asking = await studio.restart();
+      await lost.waitFor();
+      await openAgain(asking);
+      const question = page.getByTestId('backend-question');
+      await question.waitFor();
+      await question.getByTestId('backend-question.cancel').click();
+      await lost.waitFor({ state: 'detached' });
+      rmSync(join(folder, 'media/linked'));
+
+      // Changed by something else meanwhile: this page is late, and does not write over it.
+      const next = await studio.restart();
+      await lost.waitFor();
+      const changed = readProject(folder);
+      changed.storyBible.logline = 'From another program.';
+      writeFileSync(join(folder, 'project.json'), JSON.stringify(changed));
+      await openAgain(next);
+      await lost.waitFor({ state: 'detached' });
+      await line.fill('Too late.');
+      const refusal = page.waitForEvent('dialog');
+      void page.keyboard.press('Control+s'); // it ends when the dialog is answered
+      const dialog = await refusal;
+      assert.match(dialog.message(), /saved in another window/);
+      await dialog.accept();
+      assert.equal(readProject(folder).storyBible.logline, 'From another program.');
+      assert.equal(await line.inputValue(), 'Too late.');
+
+      // A test page does not go on with a server that pays, nor the other way.
+      await openAgain(await studio.restart({ PROVIDER_MODE: 'mock' }));
+      await page.getByText('Start it in the live mode to save what is here').waitFor();
     } finally { await studio.close(); }
   },
 

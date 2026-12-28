@@ -8,6 +8,7 @@
  */
 import type { MediaItem, ShotPrompt, StoryBible } from '../../types';
 import { guardPaidTools } from '../paidGuard.ts';
+import { formatUsd } from '../../utils/generationPricing.ts';
 import { getExtra, setExtra } from '../projectExtras.ts';
 import { mediaInputSchema, pickMediaUrl } from '../mediaInput.ts';
 import { createServiceLoader } from '../serviceLoader.ts';
@@ -240,6 +241,10 @@ export const STORYBOARD_BURST_TOOL_MODULE: StudioToolModule = guardPaidTools({
           wait: { type: 'boolean', description: 'Wait until the stills are ready (default false).' },
         },
         required: ['sceneNumber'],
+      },
+      quote: async (args, ctx) => {
+        const { model, params } = prepareBurstPrompt(buildRequest(ctx, args));
+        return { details: [`Scene ${String(args.sceneNumber)}`, `Model: ${model.label}, ${params.durationSeconds} s`], price: params.estimatedUsd ? `about ${formatUsd(params.estimatedUsd)}` : null };
       },
       handler: async (args, ctx) => {
         const request = buildRequest(ctx, args);

@@ -1,3 +1,4 @@
+import { offered } from './offered.ts';
 import { Workspace } from '../types';
 
 export type UIMode = 'beginner' | 'advanced' | 'pro';
@@ -106,7 +107,7 @@ export const normalizeUIMode = (value: unknown): UIMode => {
 };
 
 export const getAllowedWorkspacesForMode = (mode: UIMode): Workspace[] => {
-    return MODE_WORKSPACES[mode];
+    return MODE_WORKSPACES[mode].filter((workspace) => workspace !== 'CLOUD_SYNC' || offered.cloudSync);
 };
 
 export const filterWorkspacesForRole = (workspaces: Workspace[], isDirector: boolean): Workspace[] => {

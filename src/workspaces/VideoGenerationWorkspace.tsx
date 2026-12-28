@@ -27,7 +27,7 @@ import { pickVideoModel } from '../utils/modelAutoSelect';
 import { describeMagi2Cost } from '../services/magi2Editor';
 import { getMachgenApiKey } from '../services/machgenService';
 import { generateVideo } from '../services/videoGenerationDispatch';
-import { parseCsvList, parseKlingMultiPrompt } from '../utils/klingText';
+import { parseKlingMultiPrompt } from '../utils/klingText';
 import { videoPageJob } from './videoGen/videoJob';
 import { needsStartFrame, videoModelSpec } from '../services/videoModels';
 import { ASPECT_RATIOS, AUTO_CANDIDATES, MODEL_ASPECT_RATIOS, MODEL_OPTIONS, VIDEO_DURATION_OPTIONS, videoEngineOptionsFor, videoPagePricing, type AspectRatioOption, type VideoModelId } from './videoGen/videoPageModels';
@@ -42,6 +42,8 @@ import PromptPreview from '../components/PromptPreview';
 import BurstFramePanel from '../components/BurstFramePanel';
 import { useLivePage } from '../mcp/livePage';
 import { analyzeImage } from '../services/geminiService';
+import { KLING_SHOT_TYPES, KLING_SHOT_TYPE_LABELS, type KlingShotType } from '../services/klingRequest.ts';
+import { LTX_CAMERA_MOTIONS, ltxCameraLabel, type LtxCameraMotion } from '../utils/ltxCamera.ts';
 import { BURST_ANALYSIS_INSTRUCTION, buildBurstFramePrompt, checkBurstFramePrompt, parseBurstAnalysis, type BurstLighting, type BurstSubjectKind } from '../services/burstFrame';
 import { buildBurstPromptForModel, getBurstModel, nearestBurstDuration } from '../services/burstModels';
 
@@ -320,9 +322,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [videoDurationSeconds, setVideoDurationSeconds] = useState<number>(5);
   const [ltxResolution, setLtxResolution] = useState<'1080p' | '2k' | '4k'>('1080p');
   const [ltxFps, setLtxFps] = useState<24 | 25 | 48 | 50>(24);
-  const [ltxCameraMotion, setLtxCameraMotion] = useState<'none' | 'low' | 'medium' | 'high'>('medium');
+  const [ltxCameraMotion, setLtxCameraMotion] = useState<LtxCameraMotion>('none');
   const [ltxGenerateAudio, setLtxGenerateAudio] = useState<boolean>(true);
-  const [ltxAudioResolution, setLtxAudioResolution] = useState<'720p' | '1080p' | '1440p' | '2160p'>('1080p');
   const [pVideoResolution, setPVideoResolution] = useState<'720p' | '1080p'>('720p');
   const [omniResolution, setOmniResolution] = useState<GeminiOmniResolution>('720p');
   const [pVideoFps, setPVideoFps] = useState<24 | 48>(24);
@@ -347,10 +348,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
   const [seedanceOmniGenerateAudio, setSeedanceOmniGenerateAudio] = useState<boolean>(true);
   const [pixverseGenerateAudio, setPixverseGenerateAudio] = useState<boolean>(false);
   const [klingGenerateAudio, setKlingGenerateAudio] = useState<boolean>(true);
-  const [klingShotType, setKlingShotType] = useState<'static' | 'dynamic' | 'customize' | 'intelligent'>('dynamic');
+  const [klingShotType, setKlingShotType] = useState<KlingShotType>('customize');
   const [klingNegativePrompt, setKlingNegativePrompt] = useState<string>('');
   const [klingCfgScale, setKlingCfgScale] = useState<number>(0.5);
-  const [klingVoiceIdsText, setKlingVoiceIdsText] = useState<string>('');
   const [klingMultiPromptText, setKlingMultiPromptText] = useState<string>('');
   const [klingUseReferenceVideoForO3, setKlingUseReferenceVideoForO3] = useState<boolean>(false);
   const [status, setStatus] = useState<string | null>(null);
@@ -874,17 +874,14 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           ? { base64: storyboardCollageReference.base64, mimeType: storyboardCollageReference.mimeType }
           : reference || storyboardReferencePayloads[0])
         : reference || veoElementReferences[0];
-      const elementHint = supportsVeoElements && elements.length > 0
+      const elementHint = supportsElements && elements.length > 0
         ? `Include elements: ${elements.join(', ')}.`
         : '';
       const elementReferenceHint = supportsVeoElements && elementReferenceAssets.length > 0
         ? `Element reference anchors: ${elementReferenceAssets.slice(0, 3).map((item, index) => `${index + 1}) ${safeReferenceName(item.name) || `Reference ${index + 1}`}`).join('; ')}.`
         : '';
-      const klingMultiPrompt = parseKlingMultiPrompt(klingMultiPromptText);
-      const klingVoiceIds = parseCsvList(klingVoiceIdsText);
-      const klingElements = supportsKlingAdvanced && elements.length > 0
-        ? elements.map((entry) => ({ type: 'text' as const, prompt: entry }))
-        : undefined;
+      // They take the place of the text: only when their box is on screen, and never in a Burst Frame.
+      const klingMultiPrompt = supportsKlingAdvanced && !burstMode ? parseKlingMultiPrompt(klingMultiPromptText) : [];
       // Runway models in reference mode (and Gen-4.5) send no end frame, so they get no end-frame hint.
       const endFrameHint = endFrameReference
         ? 'End frame reference provided; match the ending composition and lighting.'
@@ -940,9 +937,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
           motionVideo: motionReference,
           audio: audioReference ?? optionalAudioReference,
           burstMode,
-          kling: { negativePrompt: klingNegativePrompt.trim(), cfgScale: klingCfgScale, voiceIds: klingVoiceIds, multiPrompt: klingMultiPrompt, shotType: klingShotType, elements: klingElements, useReferenceVideo: klingUseReferenceVideoForO3 },
+          kling: { negativePrompt: klingNegativePrompt.trim(), cfgScale: klingCfgScale, multiPrompt: klingMultiPrompt, shotType: klingShotType, useReferenceVideo: klingUseReferenceVideoForO3 },
           settings: {
-            ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, ltxAudioResolution, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, omniResolution,
+            ltxResolution, ltxFps, ltxCameraMotion, ltxGenerateAudio, pVideoResolution, pVideoFps, pVideoDraftMode, pVideoPromptUpsampling, omniResolution,
             seedanceResolution, seedanceGenerateAudio, seedanceOmniGenerateAudio, pixverseGenerateAudio, klingGenerateAudio,
           },
           onStatus: setStatus,
@@ -1030,9 +1027,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       elements: { value: elements, set: setElements, type: 'json' },
       ltxResolution: { value: ltxResolution, set: setLtxResolution, type: 'string', options: ['1080p', '2k', '4k'] },
       ltxFps: { value: ltxFps, set: setLtxFps, type: 'number', options: [24, 25, 48, 50] },
-      ltxCameraMotion: { value: ltxCameraMotion, set: setLtxCameraMotion, type: 'string', options: ['none', 'low', 'medium', 'high'] },
+      ltxCameraMotion: { value: ltxCameraMotion, set: setLtxCameraMotion, type: 'string', options: [...LTX_CAMERA_MOTIONS] },
       ltxGenerateAudio: { value: ltxGenerateAudio, set: setLtxGenerateAudio, type: 'boolean' },
-      ltxAudioResolution: { value: ltxAudioResolution, set: setLtxAudioResolution, type: 'string', options: ['720p', '1080p', '1440p', '2160p'] },
       pVideoResolution: { value: pVideoResolution, set: setPVideoResolution, type: 'string', options: ['720p', '1080p'] },
       omniResolution: { value: omniResolution, set: setOmniResolution, type: 'string', options: [...GEMINI_OMNI_RESOLUTIONS] },
       pVideoFps: { value: pVideoFps, set: setPVideoFps, type: 'number', options: [24, 48] },
@@ -1043,10 +1039,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
       seedanceOmniGenerateAudio: { value: seedanceOmniGenerateAudio, set: setSeedanceOmniGenerateAudio, type: 'boolean' },
       pixverseGenerateAudio: { value: pixverseGenerateAudio, set: setPixverseGenerateAudio, type: 'boolean' },
       klingGenerateAudio: { value: klingGenerateAudio, set: setKlingGenerateAudio, type: 'boolean' },
-      klingShotType: { value: klingShotType, set: setKlingShotType, type: 'string', options: ['static', 'dynamic', 'customize', 'intelligent'] },
+      klingShotType: { value: klingShotType, set: setKlingShotType, type: 'string', options: [...KLING_SHOT_TYPES] },
       klingNegativePrompt: { value: klingNegativePrompt, set: setKlingNegativePrompt, type: 'string' },
       klingCfgScale: { value: klingCfgScale, set: setKlingCfgScale, type: 'number', min: 0, max: 1 },
-      klingVoiceIdsText: { value: klingVoiceIdsText, set: setKlingVoiceIdsText, type: 'string' },
       klingMultiPromptText: { value: klingMultiPromptText, set: setKlingMultiPromptText, type: 'string' },
       klingUseReferenceVideoForO3: { value: klingUseReferenceVideoForO3, set: setKlingUseReferenceVideoForO3, type: 'boolean' },
       librarySearch: { value: librarySearch, set: setLibrarySearch, type: 'string' },
@@ -1325,7 +1320,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               <div className="app-panel p-4 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Elements</div>
-                  <span className="text-[10px] text-gray-500">{supportsVeoElements ? 'Veo hint + Kling bindings' : 'Kling bindings'}</span>
+                  <span className="text-[10px] text-gray-500">{supportsVeoElements ? 'Added to the text of Veo and Kling' : 'Added to the text'}</span>
                 </div>
                 <div className="flex gap-2">
                   <input
@@ -1404,13 +1399,10 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                     <label className="text-[10px] text-gray-400">Shot Type</label>
                     <select
                       value={klingShotType}
-                      onChange={(event) => setKlingShotType(event.target.value as 'static' | 'dynamic' | 'customize' | 'intelligent')}
+                      onChange={(event) => setKlingShotType(event.target.value as KlingShotType)}
                       className="app-select mt-1"
                     >
-                      <option value="dynamic">dynamic</option>
-                      <option value="static">static</option>
-                      <option value="customize">customize</option>
-                      <option value="intelligent">intelligent</option>
+                      {KLING_SHOT_TYPES.map((type) => <option key={type} value={type}>{KLING_SHOT_TYPE_LABELS[type]}</option>)}
                     </select>
                   </div>
                   <label className="text-xs text-gray-300 flex items-center gap-2 mt-5">
@@ -1425,7 +1417,7 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                 <textarea
                   value={klingMultiPromptText}
                   onChange={(event) => setKlingMultiPromptText(event.target.value)}
-                  placeholder="Multi-shot (optional): one segment per line, e.g. 2|Push in to subject"
+                  placeholder="Multi-shot (optional), filmed instead of the text: one segment per line, e.g. 2|Push in to subject"
                   className="app-textarea h-20"
                 />
                 {settingsGroup === 'kling-o3' && (
@@ -1454,12 +1446,6 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                       value={klingCfgScale}
                       onChange={(event) => setKlingCfgScale(Number(event.target.value))}
                       placeholder="CFG scale"
-                      className="app-input"
-                    />
-                    <input
-                      value={klingVoiceIdsText}
-                      onChange={(event) => setKlingVoiceIdsText(event.target.value)}
-                      placeholder="Voice IDs (comma-separated)"
                       className="app-input"
                     />
                   </div>
@@ -1554,11 +1540,8 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
                   {settingsGroup === 'ltx-2.3-pro' && (
                     <div>
                       <label className="text-[10px] text-gray-400">Camera Motion</label>
-                      <select value={ltxCameraMotion} onChange={(event) => setLtxCameraMotion(event.target.value as 'none' | 'low' | 'medium' | 'high')} className="app-select mt-1">
-                        <option value="none">None</option>
-                        <option value="low">Low</option>
-                        <option value="medium">Medium</option>
-                        <option value="high">High</option>
+                      <select value={ltxCameraMotion} onChange={(event) => setLtxCameraMotion(event.target.value as LtxCameraMotion)} className="app-select mt-1">
+                        {LTX_CAMERA_MOTIONS.map((motion) => <option key={motion} value={motion}>{ltxCameraLabel(motion)}</option>)}
                       </select>
                     </div>
                   )}
@@ -1577,23 +1560,9 @@ const VideoGenerationWorkspace: React.FC<VideoGenerationWorkspaceProps> = ({
               </div>
             )}
 
-            {settingsGroup === 'ltx-audio' && (
-              <div className="app-panel p-4 space-y-3">
-                <div className="text-xs uppercase tracking-[0.2em] text-gray-400">Audio-to-Video Controls</div>
-                <div className="grid gap-3 md:grid-cols-2">
-                  <div>
-                    <label className="text-[10px] text-gray-400">Resolution</label>
-                    <select value={ltxAudioResolution} onChange={(event) => setLtxAudioResolution(event.target.value as '720p' | '1080p' | '1440p' | '2160p')} className="app-select mt-1">
-                      <option value="720p">720p</option>
-                      <option value="1080p">1080p</option>
-                      <option value="1440p">1440p</option>
-                      <option value="2160p">2160p</option>
-                    </select>
-                  </div>
-                  <div className="text-[11px] text-gray-500 flex items-end">
-                    Add an audio track, optionally add a start frame, and the model will drive motion from the sound.
-                  </div>
-                </div>
+            {modelSpec?.audio === 'required' && modelSpec.host === 'replicate' && (
+              <div className="app-panel p-4 text-[11px] text-gray-500">
+                Add an audio track, optionally add a start frame, and the model will drive motion from the sound. The video lasts as long as the audio, and is paid by the second.
               </div>
             )}
 

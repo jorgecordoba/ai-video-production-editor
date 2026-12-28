@@ -43,10 +43,21 @@ test('nothing of the desktop app is left (#123)', () => {
   const { main, build, scripts, dependencies, devDependencies } = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
   assert.deepEqual([main, build], [undefined, undefined]);
   assert.deepEqual(Object.keys({ ...scripts, ...dependencies, ...devDependencies }).filter((name) => /electron/i.test(name)), []);
-  for (const gone of ['electron', 'scripts/build-main.js', 'scripts/notarize.js', '.github/workflows/desktop-release.yml']) assert.ok(!existsSync(new URL(gone, root)), gone);
+  for (const gone of ['electron', 'build/icon.icns', 'build/icon.ico', 'scripts/runway-dev-proxy-handler.cjs', 'scripts/build-main.js', 'scripts/notarize.js', '.github/workflows/desktop-release.yml']) assert.ok(!existsSync(new URL(gone, root)), gone);
   for (const dir of ['src', 'server', 'scripts', 'tests', '.github']) {
     for (const file of readdirSync(new URL(dir, root), { recursive: true, encoding: 'utf8' }).filter((name) => /\.([cm]?[jt]sx?|ya?ml)$/.test(name) && !name.endsWith('localOnly.test.ts'))) {
       assert.doesNotMatch(readFileSync(new URL(`${dir}/${file}`, root), 'utf8'), /(?:from|require\(|import\()\s*['"](?:@electron\/|electron)|window\.electron\b|versions\.electron|electron-builder|ELECTRON_RUN/, `${dir}/${file}`);
     }
   }
+});
+
+test('one version, with its notes, and nothing taken at its latest (#154)', () => {
+  const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
+  const { version, dependencies, devDependencies, bugs, repository } = JSON.parse(read('package.json'));
+  const lock = JSON.parse(read('package-lock.json'));
+  assert.deepEqual([lock.version, lock.packages[''].version], [version, version]);
+  assert.ok(existsSync(new URL(`docs/release-notes/ai-video-studio-${version}.md`, root)), version);
+  assert.deepEqual(Object.entries({ ...dependencies, ...devDependencies }).filter(([, range]) => !/\d/.test(String(range))), []);
+  // Problems of this fork are not reported to the original project.
+  for (const [name, text] of [['bugs', bugs.url], ['repository', repository.url], ['issues', read('.github/ISSUE_TEMPLATE/config.yml')], ['security', read('SECURITY.md')]]) assert.doesNotMatch(text, /LudwigKienle/, name);
 });

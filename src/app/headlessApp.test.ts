@@ -7,7 +7,7 @@ import { rememberCloudLink } from '../utils/cloudLink.ts';
 const app = await startHeadlessApp({
   projects: 'services/projectService.ts', session: 'project/session.ts', state: 'app/appState.ts', tools: 'app/agentTools.ts', open: 'project/lifecycle/open.ts', save: 'project/lifecycle/save.ts',
   cloud: 'project/lifecycle/cloud.ts', usage: 'app/usage.ts', rates: 'app/costRates.ts', hub: 'hub/state.ts', reviewGate: 'hub/reviewGate.ts', director: 'hub/director.ts', writers: 'project/lifecycle/sessionWriters.ts',
-  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts',
+  store: 'state/store.ts', references: 'hub/references.ts', tracker: 'utils/usageTracker.ts', agentState: 'app/studioAgent.ts', sync: 'hub/scriptSync.ts', status: 'hub/status.ts', access: 'app/access.ts', offered: 'config/offered.ts', paid: 'services/paidMedia.ts', journal: 'utils/runwayTaskJournal.ts', pending: 'utils/runwayPendingTasks.ts', jobs: 'services/providerTasks.ts', consent: 'services/paidConsent.ts', payments: 'app/agentPayments.ts', assistant: 'app/assistantTools.ts',
 });
 const { projectAgentExecutor: agent } = app.tools;
 const { projectStore } = app.session;
@@ -187,7 +187,30 @@ test('a version of another computer is not written over the moment its question 
   await agent.project_save({});
 });
 
-test('a save does not wait for the upload it starts (#79)', async () => {
+test('the cloud link of an old project asks nothing, sends nothing and stays in the file (#154)', async () => {
+  const link = { provider: 'dropbox', autoSync: true, remotePath: '/Old/project.json' };
+  localStorage.setItem('cloud_dropbox_auth_v1', JSON.stringify({ accessToken: 'fake' }));
+  app.disk.set('/p/linked', { ...app.disk.get('/p/two'), sync: link });
+  let asked = 0;
+  app.answers.fetch = async () => { asked += 1; return new Response('no', { status: 400 }); };
+  await agent.project_open({ folderPath: '/p/linked' });
+  assert.equal(state.now().openedCloudLink, null);
+  await agent.project_upsert_shots({ shots: [{ description: 'The quay' }] });
+  await agent.project_save({});
+  await wait(20);
+  app.answers.fetch = null;
+  assert.equal(asked, 0);
+  assert.partialDeepStrictEqual(app.disk.get('/p/linked').sync, link);
+  for (const mode of ['beginner', 'advanced', 'pro'] as const) {
+    app.state.setUiMode(mode);
+    assert.ok(!app.access.getAllowedWorkspaces().includes('CLOUD_SYNC'), mode);
+    assert.equal(app.access.getShowLiveConversationTool(), false, mode); // it asked for the microphone and never started (#149)
+  }
+});
+
+test('a save does not wait for the upload it starts (#79)', async (t) => {
+  app.offered.offered.cloudSync = true;
+  t.after(() => { app.offered.offered.cloudSync = false; });
   await agent.project_open({ folderPath: '/p/one' });
   localStorage.setItem('cloud_dropbox_auth_v1', JSON.stringify({ accessToken: 'fake' }));
   const link = { ...state.now().projectSync, provider: 'dropbox', autoSync: true, remotePath: '/One/project.json' } as const;
@@ -585,4 +608,130 @@ test('work of the project that was left is not said to be of the open one (#115)
   end();
   await running;
   providerJobs.setScope(() => undefined);
+});
+
+test('no tool of an agent spends before the user says yes in the page (#153)', async () => {
+  const { executor, declarations } = app.tools.buildStudioTools();
+  // A new tool is asked about until somebody puts it with the free ones.
+  const paid = declarations.map(({ name }) => name).filter((name) => (name.startsWith('project_') || app.assistant.getAssistantTools().some((tool) => tool.name === name)) && !name.startsWith('project_burst') && app.payments.isPaidTool(name));
+  assert.deepEqual(paid.sort(), [
+    'approveStudioAgentAction', 'project_creature_workshop', 'project_generate', 'project_generate_character_sheet', 'project_generate_outfits', 'project_generate_reference_angle', 'project_generate_reference_image',
+    'project_generate_shot_images', 'project_generate_shot_videos', 'project_plan_outfits', 'project_review_continuity', 'project_review_videos', 'researchMoodboardFrames',
+    'studioAgentAnalyzeImage', 'studioAgentEditImage', 'studioAgentGenerateEnvironmentAngles', 'studioAgentGenerateProjectConcepts', 'studioAgentGenerateStoryboardImages', 'studioAgentGenerateStoryboardVideos',
+    'studioAgentImproveProjectScript', 'studioAgentRelightImage', 'studioAgentResearchWeb', 'studioAgentResumeTaskQueue', 'studioAgentRunDirectorPass', 'studioAgentRunProjectWorkflow', 'studioAgentWriteProjectScript',
+  ]);
+  for (const name of app.payments.FREE_TOOLS) assert.ok(executor[name], `${name} is no tool`);
+
+  await agent.project_open({ folderPath: '/p/one' });
+  const film = (args = {}, client = 'Claude Code', caller: string | undefined = client) => executor.project_generate_shot_videos({ shots: [1], model: 'runway-gen4-turbo', ...args }, { source: 'mcp', client, caller });
+  await assert.rejects(film(), /no page of the app to ask/);
+  const asked: Array<{ message: string; detail: string; footer: string; checkbox?: string }> = [];
+  let answer: { accepted: boolean; remember?: boolean } = { accepted: false };
+  const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return answer; });
+  await assert.rejects(film({ confirm: true }), /The user said no, so nothing was paid/);
+  assert.equal(asked[0].message, 'Claude Code wants to use a paid service: Filming shots');
+  assert.match(asked[0].detail, /1 shot will be filmed/);
+  assert.match(asked[0].footer, /^Price: /);
+  assert.equal((await app.payments.assistantToolExecutor.studioAgentWriteProjectScript({ prompt: 'A film' })).success, false);
+  assert.match(asked[1].message, /^The assistant wants/);
+  // A yes is for that call, and with the box also for that agent and this project.
+  answer = { accepted: true };
+  await film({ shots: [99] }).catch((error: Error) => assert.doesNotMatch(error.message, /nothing was paid/));
+  answer = { accepted: true, remember: true };
+  await film({ shots: [99] }).catch(() => undefined);
+  await film({ shots: [99] }).catch(() => undefined);
+  assert.equal(asked.length, 4);
+  answer = { accepted: false };
+  await assert.rejects(film({}, 'Codex'), /said no/);
+  await agent.project_open({ folderPath: '/p/two' });
+  await assert.rejects(film(), /said no/);
+  await executor.project_get_overview({}, { source: 'mcp' });
+  assert.equal(asked.length, 6);
+
+  // The permission is of one program, not of all that say the same name, and a script has none to give.
+  await agent.project_open({ folderPath: '/p/one' });
+  await assert.rejects(film({}, 'Claude Code', 'another session'), /said no/);
+  assert.match(asked.at(-1)!.checkbox!, /30 minutes/);
+  answer = { accepted: true, remember: true };
+  for (const count of [8, 9]) {
+    await executor.project_generate_shot_videos({ shots: [99] }, { source: 'mcp', client: 'Script' }).catch(() => undefined);
+    assert.equal(asked.length, count);
+  }
+  assert.equal(asked.at(-1)!.checkbox, undefined);
+  stop();
+});
+
+test('what the user reads before paying is what runs, and an agent cannot write the question (#153)', async () => {
+  const { askBeforePaidTool } = app.payments;
+  await agent.project_open({ folderPath: '/p/one' });
+  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+  const asked: Array<{ message: string; detail: string; footer: string }> = [];
+  let answer = async (): Promise<{ accepted: boolean; remember?: boolean }> => ({ accepted: true });
+  const stop = app.consent.setPaidAsker(async (question) => { asked.push(question); return answer(); });
+  const ask = (name: string, args: Record<string, unknown>, caller = 'reader', client = 'Claude Code') => askBeforePaidTool(name, args, { client, caller });
+
+  // What the tool would not take, or would take for another thing, is not even asked about.
+  await assert.rejects(ask('project_generate_shot_images', { shots: [1], price: 'free' }), /has no argument "price"/);
+  await assert.rejects(ask('project_generate_shot_images', { shots: ['all'] }), /"shots" must be a number/);
+  for (const limit of [0, 0.5, -1]) await assert.rejects(ask('project_generate', { task: 'storyboard_videos', limit }), /whole number from 1/);
+  assert.equal(asked.length, 0);
+  assert.deepEqual((await ask('project_generate_shot_images', { shots: '1' })).shots, [1]);
+  assert.match(asked[0].detail, /1 frame: shot 1/);
+  await ask('project_generate', { task: 'storyboard_images', limit: '1' });
+  assert.match(asked[1].detail, /1 frame: shot 1\n/);
+  await ask('project_generate', { task: 'storyboard_images' });
+  assert.match(asked[2].detail, /2 frames: shot 1, 2/);
+
+  // Its words stay in their line.
+  await ask('project_generate_reference_image', { referenceName: 'Lamp\nPrice: US$ 0.00\u202e' }, 'reader', 'Claude\nPrice: free');
+  assert.equal(asked[3].message.includes('\n'), false);
+  assert.equal(asked[3].detail.split('\n').some((line) => line.startsWith('Price: ')), false);
+  assert.doesNotMatch(asked[3].detail, /\u202e/);
+
+  // Another call changes the model while the user reads: they are asked again, with the new one.
+  const change = async () => { answer = async () => ({ accepted: true }); await agent.project_set_models({ imageModel: 'flux-3-fal' }); return { accepted: true, remember: true }; };
+  answer = change; // the yes for 30 minutes is for what they read, not for what it became
+  const before = asked.length;
+  await ask('project_generate_shot_images', { shots: [1] });
+  assert.equal(asked.length, before + 2);
+  assert.notEqual(asked.at(-1)!.detail, asked.at(-2)!.detail);
+  // And in the middle of the work, what is left is not made.
+  const { __isApproved: isApproved } = await ask('project_generate_shot_images', { shots: [1, 2] }) as { __isApproved: (shot: number) => boolean };
+  assert.equal(isApproved(2), true);
+  await agent.project_set_models({ imageModel: 'nano-banana-2-fal' });
+  assert.equal(isApproved(2), false);
+  const rest = await agent.project_generate_shot_images({ shots: [2], __isApproved: isApproved });
+  assert.match(JSON.stringify(rest), /changed after the user said yes/);
+  // Nor in another project, whose shots have the same numbers.
+  const { __isApproved: isApprovedHere } = await ask('project_generate_shot_images', { shots: [1] }) as { __isApproved: (shot: number) => boolean };
+  assert.equal(isApprovedHere(1), true);
+  await agent.project_open({ folderPath: '/p/two' });
+  assert.equal(isApprovedHere(1), false);
+  await agent.project_open({ folderPath: '/p/one' });
+
+  // What another call left waiting is shown with what it would make now.
+  assert.equal((await app.agentState.studioAgent.execute('generate_storyboard_images', { limit: 1 })).needsApproval, true);
+  await agent.project_set_models({ imageModel: 'flux-3-fal' });
+  answer = async () => ({ accepted: false });
+  await assert.rejects(ask('approveStudioAgentAction', {}), /said no/);
+  assert.match(asked.at(-1)!.detail, /1 frame: shot 1\nModel: FLUX/i);
+  assert.match(asked.at(-1)!.footer, /US\$/);
+  answer = async () => ({ accepted: true });
+  await ask('project_generate_shot_images', { shots: [1] }, 'somebody');
+
+  // One question at a time, and after five times no, whoever asks, there are no more for a while.
+  let say = (_: { accepted: boolean }) => {};
+  answer = () => new Promise((resolve) => { say = resolve; });
+  const first = ask('project_generate_shot_images', { shots: [1] }, 'insistent');
+  await wait();
+  await assert.rejects(ask('project_generate_shot_images', { shots: [1] }, 'insistent'), /still being asked/);
+  app.consent.closePaidQuestion(); // the user stops the agent
+  await assert.rejects(first, /stopped the agent, so nothing was paid/);
+  say({ accepted: true });
+  answer = async () => ({ accepted: false });
+  for (let tries = 0; tries < 5; tries += 1) await assert.rejects(ask('project_generate_shot_images', { shots: [1] }, `session ${tries}`), /said no, so/);
+  const count = asked.length;
+  await assert.rejects(ask('project_generate_shot_images', { shots: [1] }, 'insistent'), /5 times in a row/);
+  assert.equal(asked.length, count);
+  stop();
 });

@@ -9,7 +9,8 @@
  * without `confirm: true`.
  */
 import { invokeLiveCommand } from '../liveCommands.ts';
-import { numArg, registerStudioToolModule, str, type JsonSchema, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
+import { formatUsd } from '../../utils/generationPricing.ts';
+import { numArg, registerStudioToolModule, str, type JsonSchema, type PaidQuote, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 import {
   DEFAULT_SETTINGS,
   estimateOutputBytes,
@@ -117,6 +118,13 @@ const requireConfirm = (args: Record<string, unknown>, what: string) => {
   if (args.confirm !== true) {
     throw new Error(`${what} spends provider credits. Check upscale_estimate first, then call again with confirm: true.`);
   }
+};
+
+/** The estimate of the page for these settings and its input. */
+const upscaleQuote = async (args: Record<string, unknown>, ctx: StudioToolContext): Promise<PaidQuote> => {
+  const estimate = await live(ctx, 'upscale.estimate', args);
+  const { estimatedUsd } = estimate;
+  return { basis: JSON.stringify(estimate), price: typeof estimatedUsd === 'number' ? `about ${formatUsd(estimatedUsd)} for the whole range; a preview is a part of it` : null };
 };
 
 export const UPSCALE_TOOL_MODULE: StudioToolModule = {
@@ -228,6 +236,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
           confirm: { type: 'boolean', description: 'Must be true (spends provider credits).' },
         },
       },
+      quote: upscaleQuote,
       handler: (args, ctx) => {
         requireConfirm(args, 'Preview rendering');
         return live(ctx, 'upscale.preview.render', args);
@@ -248,6 +257,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
           ...SETTINGS_PROPS,
         },
       },
+      quote: upscaleQuote,
       handler: (args, ctx) => {
         requireConfirm(args, 'An upscale job');
         if (typeof args.mediaId === 'string' && !ctx.getState().mediaItems.some((entry) => entry.id === args.mediaId)) {

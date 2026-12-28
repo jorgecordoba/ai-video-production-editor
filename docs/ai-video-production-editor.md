@@ -106,7 +106,7 @@ For annotated screenshots of the current studio UI, see
 ## Support
 
 - Bugs and provider API changes:
-  <https://github.com/LudwigKienle/ai-video-production-editor/issues>
+  <https://github.com/jorgecordoba/ai-video-production-editor/issues>
 - Security issues: follow [SECURITY.md](../SECURITY.md) instead of opening a
   public issue.
 - Tutorials: <https://www.youtube.com/@AIVideoProductionEditor>

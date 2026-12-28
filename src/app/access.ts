@@ -2,6 +2,7 @@ import type { UserProfile, Workspace } from '../types';
 import { filterWorkspacesForRole, getAllowedWorkspacesForMode } from '../config/uiModes';
 import { backend } from '../backend/client.ts';
 import { resolveWorkspaceNav } from '../config/workspaceNav';
+import { offered } from '../config/offered.ts';
 import { derived } from '../state/store.ts';
 import { app, setActiveProfileId, setIsAssistantVisible, setProfiles, setShowOnboarding, setShowSettings } from './appState.ts';
 import { projectStore, redoProject, undoProject } from '../project/session.ts';
@@ -26,7 +27,7 @@ export const getCanViewPricing = derived(() => {
 
 export const getCanOpenDesignSystem = derived(() => app.get().uiMode === 'pro');
 
-export const getShowLiveConversationTool = derived(() => app.get().uiMode !== 'beginner');
+export const getShowLiveConversationTool = derived(() => offered.liveVoice && app.get().uiMode !== 'beginner');
 
 export const getSceneWallFeatureAvailable = derived(() => app.get().uiMode === 'pro');
 
