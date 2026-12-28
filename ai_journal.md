@@ -3462,3 +3462,10 @@ Personal - QA and a second QA with Gemini 4 Neon (medium), both on the finished 
 - **The reviews** (two rounds, four reviewers) found that, the cookie, folders swapped or linked out of `--root` (models of the local AI, `conflicts/`, `exports/`), pipes that never end, and the start address in the list of programs. All fixed with tests.
 - **Tests:** `server/studioServer.test.ts` (31), and the E2E tests of the desktop app now run in Chrome too (`E2E_BROWSER=1`): editing, saving, export, and the player picture by picture against the exports. `tests/e2e/server.mjs` has what only the browser version does.
 - **Not yet:** providers and keys (#119), agents (#120). A file outside the project does not play in the browser until a save copies it in.
+- **A last look (Sol), after the first commit:**
+  - Two windows pulling two versions of one project from the cloud shared `.cloud-pull`, so one could get the media of the other. Each pull has its own folder now.
+  - If `project.json` could not be written (a full disk), the new media stayed with the old project. They are taken out and the earlier ones go back; when one cannot, nothing goes on and every window has to open the project again before it saves.
+  - A save that asked about a linked folder held the other windows of the project while it waited. It asks before its turn, and looks at the folders again in it.
+  - Not changed: outside Linux, a program that swaps a folder for a link and back in the same instant can still get a file read. It has to run on this computer as the user, and can then read that file by itself.
+
+- **What QA found in the browser version:** a job of a provider waited for ever, because the page may only talk to its server. Until #119 each provider says that it does not work there yet, and nothing is sent, in the mock mode too. The bottom of the side bar said "Saved" after a save that failed.

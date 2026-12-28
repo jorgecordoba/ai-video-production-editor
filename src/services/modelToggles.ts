@@ -2,6 +2,7 @@
  * Live storage for Settings → Models (utils/modelToggles.ts parses it): which providers and models
  * the user turned off. Read on every picker render through liveModelEnv, like the API keys.
  */
+import { backend } from '../backend/client.ts';
 import { MODEL_HOST_LABELS, type ModelHost, type ModelToggles } from '../utils/modelHosts.ts';
 import { stillOffered } from '../utils/removedModels.ts';
 import { NO_MODEL_TOGGLES, parseModelToggles, type CatalogEntryInput } from '../utils/modelToggles.ts';
@@ -64,6 +65,8 @@ export const registeredModelLists = (): RegisteredList[] => [...registered.value
  * collecting work that was already submitted (and paid) is never blocked.
  */
 export const assertProviderOn = (host: ModelHost): void => {
+    // The page may only talk to its server, and the server does not send this work yet (#119).
+    if (backend().consent) throw new Error(`${MODEL_HOST_LABELS[host]} does not work in the browser version yet: use the desktop app for this. Nothing was sent.`);
     if (loadModelToggles().offHosts.includes(host)) {
         throw new Error(`${MODEL_HOST_LABELS[host]} is turned off in Settings → Models. Nothing was sent.`);
     }

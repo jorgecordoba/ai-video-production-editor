@@ -136,7 +136,15 @@ test('what the app saves by itself asks once about a linked folder, and a no doe
   assert.equal(await outputs.maySaveInside(project, path.join(project, 'scripts')), false);
   assert.equal(asked.length, 1);
   answer = true;
-  assert.equal(await make().maySaveInside(project, path.join(project, 'scripts')), true);
+  assert.equal(await outputs.isAllowedInside(project, path.join(project, 'scripts')), false);
+  const again = make();
+  assert.equal(await again.maySaveInside(project, path.join(project, 'scripts')), true);
+  // After the yes: without a question, and not for where the link leads later.
+  assert.equal(await again.isAllowedInside(project, path.join(project, 'scripts')), true);
+  fs.unlinkSync(path.join(project, 'scripts'));
+  fs.symlinkSync(folder('elsewhere'), path.join(project, 'scripts'));
+  assert.equal(await again.isAllowedInside(project, path.join(project, 'scripts')), false);
+  assert.equal(asked.length, 2);
 });
 
 test('a failed question is not a no: the next save asks again', async (t) => {
@@ -175,7 +183,7 @@ test('the project save asks before a linked folder, and each question has its ow
   // Read, not run.
   const main = fs.readFileSync(path.join(__dirname, 'studio-services.js'), 'utf8');
   const save = main.slice(main.indexOf('const saveProject = '), main.indexOf("ipc.handle('project:load'"));
-  assert.ok(save.indexOf('maySaveInside') > 0 && save.indexOf('maySaveInside') < save.indexOf('fs.mkdir('));
+  assert.ok(save.indexOf('isAllowedInside') > 0 && save.indexOf('isAllowedInside') < save.indexOf('fs.mkdir(') && save.includes('maySaveInside'));
   assert.match(main, /context\.isProject \? askAboutAgentProject : askAboutAgentOutput/);
 });
 

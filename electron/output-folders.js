@@ -56,6 +56,12 @@ const createOutputFolders = ({ storePath, isOpened, ask, fs = nodeFs, isInRoots 
   return {
     allow,
     staysInside,
+    /** Without a question: whether a folder below `root` stays in it or was already allowed. */
+    isAllowedInside: async (root, folder) => {
+      if (await staysInside(root, folder)) return true;
+      const entry = { path: path.resolve(folder), real: await realFolderOf(path.resolve(folder)).catch(() => null), isFolder: true };
+      return Boolean(entry.real) && isInRoots(entry.real) && (isKept(entry.real) || isOpened(entry));
+    },
     /** A folder below `root` (the project, or an allowed output folder): only asked about when a link takes it somewhere else. */
     allowInside,
     /** The same for what the app saves by itself: false when the user says no, asked once until the app closes, so the rest is still saved. Any other failure is tried again at the next save. */

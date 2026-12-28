@@ -12,6 +12,7 @@ const path = require('path');
 const fs = require('fs/promises');
 const fsSync = require('fs');
 const { pathToFileURL } = require('url');
+const { randomUUID } = require('crypto');
 const { spawn } = require('child_process');
 const { readMediaFacts } = require('./media-facts');
 const { prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
@@ -263,6 +264,23 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     if (seen !== await savesOf(folderPath)) throw new Error('This project was saved in another window after this one opened it, so it was not saved here: that would erase those changes. Reload this page to get them, or use "Save as" to keep what you have here as a copy.');
   };
 
+  /** The temporary folder of the pull of each window, by project. One that nobody used for hours is of a window that is gone; of one that is known to be gone, for some minutes: it may come back. */
+  const pulls = new Map();
+  const PULL_LASTS_MS = 6 * 3600 * 1000;
+  const PULL_OF_CLOSED_LASTS_MS = 10 * 60 * 1000;
+  const pullKey = async (sender, folderPath) => JSON.stringify([sender?.id ?? '', await canonical(folderPath)]);
+  const pullOf = async (sender, folderPath) => {
+    const key = await pullKey(sender, folderPath);
+    const known = pulls.get(key);
+    const pull = { name: known?.name ?? randomUUID(), usedAt: Date.now() };
+    pulls.set(key, pull);
+    if (!known) sender?.once?.('destroyed', () => { const last = pulls.get(key); if (last?.name === pull.name) last.usedAt -= PULL_LASTS_MS - PULL_OF_CLOSED_LASTS_MS; });
+    return pull.name;
+  };
+  const assertMediaInside = async (folderPath, targets) => {
+    if (isStrict) for (const folder of new Set(targets.map((target) => path.dirname(target)))) if (!(await outputFolders.isAllowedInside(folderPath, folder))) throw new Error(`${folder} leads to another place now, so nothing was saved.`);
+  };
+
   /** The task journals hold addresses too. The page gets the ones checked here: on a shared folder the files can change. */
   const readTaskJournals = async (folderPath) => Object.fromEntries(await Promise.all([PENDING_TASKS_NAME, 'runway-tasks.json'].map(async (name) => {
     try { return [name, JSON.parse((await readOwnFile(folderPath, name)).toString('utf8').replace(/^\uFEFF/, ''))]; } catch { return [name, null]; } // missing or unreadable
@@ -371,8 +389,9 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return { ok: true };
   });
 
-  const saveProject = (event, { folderPath, project, assets }) => inTurn(folderPath, async () => {
+  const saveProject = (event, { folderPath, project, assets }, mediaTargets, mayWrite) => inTurn(folderPath, async () => {
     await assertNotSavedElsewhere(event.sender, folderPath);
+    await assertMediaInside(folderPath, mediaTargets);
     await prepareProjectSave(folderPath, project); // before its files
     await ownFolders(folderPath);
 
@@ -383,7 +402,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
         assertBinaryTarget(normalized); // project.json goes through writeProjectJsonNow
         fileAccess.assertWritable(targetPath);
         // The script is in project.json too: without this copy the project is still whole.
-        if (!isMediaPath(normalized) && !(await outputFolders.maySaveInside(folderPath, path.dirname(targetPath), event.sender))) continue;
+        if (!isMediaPath(normalized) && !(mayWrite.has(path.dirname(targetPath)) && await outputFolders.isAllowedInside(folderPath, path.dirname(targetPath)))) continue;
         await fs.mkdir(path.dirname(targetPath), { recursive: true });
         await replaceLink(targetPath);
         if (typeof asset.data === 'string') {
@@ -403,8 +422,15 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     const { folderPath, assets } = payload;
     fileAccess.assertWritable(projectFilePath(folderPath)); // before the disk is touched
     // Its questions come before its turn: the others of this folder would wait for the user too.
-    if (Array.isArray(assets)) await allowMedia(folderPath, assets.map((asset) => resolveProjectTarget(folderPath, asset.relativePath)).filter(({ normalized }) => isMediaPath(normalized)).map(({ target }) => target), event.sender);
-    return saveProject(event, payload);
+    await assertNotSavedElsewhere(event.sender, folderPath); // nothing to ask then
+    const targets = Array.isArray(assets) ? assets.map((asset) => resolveProjectTarget(folderPath, asset.relativePath)) : [];
+    const mediaTargets = targets.filter(({ normalized }) => isMediaPath(normalized)).map(({ target }) => target);
+    await allowMedia(folderPath, mediaTargets, event.sender);
+    const mayWrite = new Set();
+    for (const folder of new Set(targets.filter(({ normalized }) => !isMediaPath(normalized)).map(({ target }) => path.dirname(target)))) {
+      if (await outputFolders.maySaveInside(folderPath, folder, event.sender)) mayWrite.add(folder);
+    }
+    return saveProject(event, payload, mediaTargets, mayWrite);
   });
 
   /** `ask`: the user is opening it. The Library and the update check read projects too, and never ask. */
@@ -469,9 +495,11 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     return fingerprintProjectFile(folderPath, relativePath);
   });
 
-  ipc.handle('project:clearPull', async (_event, { folderPath }) => {
+  ipc.handle('project:clearPull', async (event, { folderPath }) => {
     fileAccess.assertWritable(resolveProjectTarget(folderPath, 'pull.png').target);
-    return clearPulledFiles(folderPath);
+    pulls.delete(await pullKey(event.sender, folderPath));
+    for (const [key, { usedAt }] of pulls) if (Date.now() - usedAt > PULL_LASTS_MS) pulls.delete(key);
+    return clearPulledFiles(folderPath, (name) => [...pulls.values()].some((pull) => pull.name === name));
   });
 
   ipc.handle('project:stagePull', async (event, { folderPath, relativePath, data }) => {
@@ -479,7 +507,7 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     fileAccess.assertWritable(target);
     await allowMedia(folderPath, [target], event.sender); // before the download goes on
     if (!(data instanceof Uint8Array)) throw new Error('A pulled file is written as bytes.');
-    await stagePulledFile(folderPath, relativePath, data);
+    await stagePulledFile(folderPath, relativePath, data, await pullOf(event.sender, folderPath));
   });
 
   ipc.handle('project:applyPull', async (event, { folderPath, relativePaths, stamp, project }) => {
@@ -489,14 +517,21 @@ const createStudioServices = ({ ipc, dataFolder, openRoots, documents, providerM
     for (const relativePath of relativePaths) {
       for (const name of [relativePath, `conflicts/assets_${stamp}/${relativePath}`]) fileAccess.assertWritable(resolveProjectTarget(folderPath, name).target);
     }
-    await allowMedia(folderPath, relativePaths.flatMap((relativePath) => [relativePath, `conflicts/assets_${stamp}/${relativePath}`]).map((name) => resolveProjectTarget(folderPath, name).target), event.sender);
+    const targets = relativePaths.flatMap((relativePath) => [relativePath, `conflicts/assets_${stamp}/${relativePath}`]).map((name) => resolveProjectTarget(folderPath, name).target);
+    await allowMedia(folderPath, targets, event.sender);
     return inTurn(folderPath, async () => {
       await assertNotSavedElsewhere(event.sender, folderPath);
+      await assertMediaInside(folderPath, targets); // a folder may have changed during the question
       await prepareProjectSave(folderPath, pulled); // before its media are replaced
-      const left = await applyPulledFiles(folderPath, relativePaths, stamp);
-      if (pulled) await writeProjectJsonNow(folderPath, pulled);
-      await countSave(event.sender, folderPath);
-      return left;
+      try {
+        const left = await applyPulledFiles(folderPath, relativePaths, stamp, await pullOf(event.sender, folderPath), async () => { if (pulled) await writeProjectJsonNow(folderPath, pulled); });
+        await countSave(event.sender, folderPath);
+        return left;
+      } catch (error) {
+        // No window has seen what is there now: each opens it again before it saves.
+        if (error.isMixed) saves.set(await canonical(folderPath), await savesOf(folderPath) + 1);
+        throw error;
+      }
     });
   });
 

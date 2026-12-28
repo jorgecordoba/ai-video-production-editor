@@ -2421,7 +2421,7 @@ export const loadProjectFromFolder = async (folderPath: string, { ask = false }:
     const add = (url: unknown) => { if (typeof url === 'string') addresses.add(url); };
     add(opened.storyBible?.posterUrl);
     opened.mediaItems.forEach((item) => add(item.url));
-    opened.projectHub?.shotPrompts.forEach((shot) => {
+    (opened.projectHub?.shotPrompts as ShotPrompt[] | undefined)?.forEach((shot) => {
       add(shot.videoUrl);
       if (Array.isArray(shot.videoVersions)) shot.videoVersions.forEach(add);
       shot.filmingReferences?.forEach((ref) => add(ref.url));

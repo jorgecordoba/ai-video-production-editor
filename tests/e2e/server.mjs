@@ -71,7 +71,8 @@ const checks = {
       const parts = [];
       page.on('response', (response) => { if (response.url().endsWith('/long.mp4')) parts.push([response.status(), Number(response.headers()['content-length'])]); });
       const [address] = await Promise.all([
-        page.waitForResponse((response) => response.url().endsWith('/project/loadProject') || response.url().includes('/calls/')).then(async (response) => `${studio.origin}/api/v1/projects/${(await response.json()).projectId}/files/media/long.mp4`),
+        page.waitForResponse(async (response) => (response.url().endsWith('/project/loadProject') || response.url().includes('/calls/')) // the first of these can be the answer to something else
+          && Boolean((await response.json().catch(() => null))?.projectId)).then(async (response) => `${studio.origin}/api/v1/projects/${(await response.json()).projectId}/files/media/long.mp4`),
         openProject(studio, folder),
       ]);
       const played = await page.evaluate(async (src) => {
@@ -135,6 +136,19 @@ const checks = {
         await question.waitFor({ state: 'detached' });
       }
       assert.deepEqual(readdirSync(outside), []);
+    } finally { await studio.close(); }
+  },
+
+  'a provider says that it is not in the browser version, and nothing is left waiting (#116)': async () => {
+    const studio = await startBrowserApp({ localStorage: { ...AUTOSAVE_OFF, gemini_api_key: 'fake-key' } });
+    try {
+      const { page } = studio;
+      await openProject(studio, makeProject('pending', join(work, 'provider')));
+      await goToWorkspace(page, 'image_gen');
+      await page.locator('textarea').first().fill('A red boat');
+      await page.getByRole('button', { name: /^Create Image/ }).first().click();
+      await page.getByText(/does not work in the browser version yet/).first().waitFor({ timeout: 10_000 });
+      assert.equal(await page.getByText('running', { exact: true }).count(), 0);
     } finally { await studio.close(); }
   },
 

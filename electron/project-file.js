@@ -241,7 +241,8 @@ const writeProjectJsonNow = async (rootPath, project, fs = fsPromises) => {
   } finally {
     await safeUnlink(tempPath, fs).catch(() => undefined);
   }
-  if (previous === null && !hadBackup) await fs.writeFile(backupPath, payload, 'utf8');
+  // The project is already saved: without this copy the next save writes it.
+  if (previous === null && !hadBackup) await fs.writeFile(backupPath, payload, 'utf8').catch(() => undefined);
   return payload;
 };
 /** For whoever has no turn yet. */

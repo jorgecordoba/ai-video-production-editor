@@ -69,12 +69,25 @@ const mediaPath = (rootPath, relativePath) => {
   return normalized;
 };
 
+/** Each pull has a folder of its own: two windows can be pulling two versions of the same project. */
+const pullFolder = (rootPath, pull) => {
+  if (!/^[\w-]{1,60}$/.test(pull)) throw new Error('Invalid pull.');
+  return path.join(resolveProjectTarget(rootPath, PULL_FOLDER).target, pull);
+};
+
 /**
  * Also at the start of a pull: a link with this name, or what a crash left, goes away (a link itself, not what it points
- * to). Returns the free space of the disk.
+ * to), but not a pull that `isInUse(name)` says. Returns the free space of the disk.
  */
-const clearPulledFiles = async (rootPath) => {
-  await fs.rm(resolveProjectTarget(rootPath, PULL_FOLDER).target, { recursive: true, force: true });
+const clearPulledFiles = async (rootPath, isInUse = () => false) => {
+  const { target } = resolveProjectTarget(rootPath, PULL_FOLDER);
+  const stats = await fs.lstat(target).catch(() => null);
+  if (stats && !stats.isDirectory()) await fs.rm(target, { force: true });
+  if (stats?.isDirectory()) {
+    // Asked after reading the names: a pull is in use before its folder exists, so one that starts now is seen.
+    for (const name of await fs.readdir(target).catch(() => [])) if (!isInUse(name)) await fs.rm(path.join(target, name), { recursive: true, force: true });
+    await fs.rmdir(target).catch(() => undefined); // only when nothing is left in it
+  }
   // Some network disks do not say.
   return fs.statfs(rootPath).then(({ bavail, bsize }) => bavail * bsize, () => Infinity);
 };
@@ -89,9 +102,9 @@ const isInProject = async (rootPath, target) => {
   }
 };
 
-const stagePulledFile = async (rootPath, relativePath, data) => {
+const stagePulledFile = async (rootPath, relativePath, data, pull) => {
   if (data.byteLength > MAX_FILE) throw new Error('The file is larger than 1 GB.');
-  const target = path.join(resolveProjectTarget(rootPath, PULL_FOLDER).target, mediaPath(rootPath, relativePath));
+  const target = path.join(pullFolder(rootPath, pull), mediaPath(rootPath, relativePath));
   if (!(await isInProject(rootPath, target))) throw new Error('The temporary folder of the pull is a link.');
   await fs.mkdir(path.dirname(target), { recursive: true });
   // Never through a link with this name.
@@ -115,14 +128,21 @@ const move = async (from, to) => {
   }
 };
 
-/** Puts the files of a finished pull in their place; the ones they replace go to conflicts/. Returns the ones that failed. */
-const applyPulledFiles = async (rootPath, relativePaths, stamp) => {
+/**
+ * Puts the files of a finished pull in their place; the ones they replace go to conflicts/. Returns the ones that failed.
+ * `finish` writes the project.json that goes with them: if it fails, the files are as they were. The error has `isMixed` when one could not be put back.
+ */
+const applyPulledFiles = async (rootPath, relativePaths, stamp, pull, finish = async () => undefined) => {
   if (!/^[\w-]{1,60}$/.test(stamp)) throw new Error('Invalid pull.');
+  const staging = pullFolder(rootPath, pull);
   const failed = [];
+  const moved = [];
+  let left = 0;
+  let failure = null;
   for (const relativePath of relativePaths) {
     try {
       const normalized = mediaPath(rootPath, relativePath);
-      const staged = path.join(resolveProjectTarget(rootPath, PULL_FOLDER).target, normalized);
+      const staged = path.join(staging, normalized);
       if (!(await fs.lstat(staged)).isFile() || !(await isInProject(rootPath, staged))) throw new Error('The downloaded file is not a file.');
       const target = resolveProjectTarget(rootPath, normalized).target;
       const kept = resolveProjectTarget(rootPath, `conflicts/assets_${stamp}/${normalized}`).target;
@@ -135,12 +155,27 @@ const applyPulledFiles = async (rootPath, relativePaths, stamp) => {
       try {
         await move(staged, target);
       } catch (error) {
-        if (replaces) await move(kept, target);
+        try {
+          if (replaces) await move(kept, target);
+          else if (error.code !== 'EEXIST') await fs.rm(target, { force: true }); // half copied
+        } catch { left += 1; failure = error; break; } // the project lacks a file: it goes no further
         throw error;
       }
+      moved.push({ target, kept: replaces ? kept : null });
     } catch (error) {
       failed.push({ path: String(relativePath), reason: error instanceof Error ? error.message : String(error) });
     }
+  }
+  try {
+    if (failure) throw failure;
+    await finish();
+  } catch (error) {
+    // The downloaded ones can be downloaded again.
+    for (const { target, kept } of moved.reverse()) {
+      try { await (kept ? move(kept, target) : fs.rm(target, { force: true })); } catch { left += 1; }
+    }
+    if (!left) throw error;
+    throw Object.assign(new Error(`The project could not be updated (${error instanceof Error ? error.message : String(error)}), and ${left} of its files could not be put back. The earlier ones are in conflicts/assets_${stamp}.`), { isMixed: true });
   }
   return failed;
 };

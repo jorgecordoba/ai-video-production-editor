@@ -1,7 +1,7 @@
 // The local server over real HTTP: the contract of every backend, and who and what it refuses (#116).
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { createServer } from 'node:net';
@@ -273,6 +273,20 @@ describe('the server', () => {
     assert.equal((await loading).project.turn, 2);
     answer = () => ({ accepted: false });
     await assert.rejects(page.client.project!.saveProject({ folderPath, project: { version: 3, turn: 5 } }), /saved in another window/);
+    // A save that waits for the user does not hold the others of its project.
+    const drafts = join(films, 'drafts of late');
+    mkdirSync(drafts);
+    symlinkSync(drafts, join(folderPath, 'drafts'));
+    asked = [];
+    answer = () => null;
+    const waiting = other.client.project!.saveProject({ folderPath, project: { version: 3, turn: 6 }, assets: [{ relativePath: 'drafts/script.md', data: 'Mine' }] });
+    const question = await new Promise<string>((done) => { other.client.consent!.onQuestion(({ questionId }) => done(questionId)); });
+    assert.equal((await page.client.project!.loadProject({ folderPath, ask: false })).project.turn, 4);
+    await other.client.consent!.answer({ questionId: question, accepted: false });
+    await waiting;
+    assert.deepEqual(readdirSync(drafts), []);
+    assert.equal((await page.client.project!.loadProject({ folderPath, ask: false })).project.turn, 6);
+    answer = () => ({ accepted: false });
     other.close();
   });
 
@@ -388,6 +402,15 @@ describe('the server', () => {
     assert.deepEqual(await page.client.project!.applyPull!({ folderPath, relativePaths: ['media/images/pulled.png'], stamp: 's2', project: '{"version":3,"turn":14}' }), []);
     await assert.rejects(save(other.client, 'two', 15), /saved in another window/);
     assert.equal((await load(other.client)).project.turn, 14);
+    // Each window has its own pull, also of the same file.
+    await load(page.client);
+    const pull = (client: HttpConnection['client'], bytes: number[]) => client.project!.stagePull!({ folderPath, relativePath: 'media/images/both.png', data: new Uint8Array(bytes) });
+    await page.client.project!.clearPull!({ folderPath });
+    await pull(page.client, [1]);
+    await other.client.project!.clearPull!({ folderPath });
+    await pull(other.client, [2]);
+    assert.deepEqual(await page.client.project!.applyPull!({ folderPath, relativePaths: ['media/images/both.png'], stamp: 's3', project: '{"version":3,"turn":16}' }), []);
+    assert.deepEqual([...readFileSync(join(folderPath, 'media/images/both.png'))], [1]);
     other.close();
   });
 

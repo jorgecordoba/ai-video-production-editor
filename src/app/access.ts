@@ -136,7 +136,7 @@ export const getWorkspaceNav = derived(() => {
 });
 
 export const getSidebarProjectStatus = derived<{ label: string; tone: 'ready' | 'busy' | 'attention' }>(() => {
-    const { isProjectLoading, isProjectSaving, isAutoSaving, projectPath, readOnlyVersion } = app.get();
+    const { isProjectLoading, isProjectSaving, isAutoSaving, projectPath, readOnlyVersion, saveIssue } = app.get();
     return isProjectLoading
         ? { label: 'Loading', tone: 'busy' }
         : isProjectSaving
@@ -144,6 +144,6 @@ export const getSidebarProjectStatus = derived<{ label: string; tone: 'ready' | 
             : isAutoSaving
                 ? { label: 'Auto-saving', tone: 'busy' }
                 : projectPath
-                    ? readOnlyVersion !== null ? { label: 'Read-only', tone: 'attention' } : { label: 'Saved', tone: 'ready' }
+                    ? readOnlyVersion !== null ? { label: 'Read-only', tone: 'attention' } : saveIssue ? { label: saveIssue.label, tone: 'attention' } : { label: 'Saved', tone: 'ready' }
                     : { label: 'Choose a folder', tone: 'attention' };
 });
