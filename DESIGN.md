@@ -114,7 +114,7 @@ Use the rem-based scale tokens in `index.css` (`--fs-2xs` … `--fs-2xl`, ratio 
 
 ### Page anatomy (post pages)
 
-Every post page (Media, Cut, Edit, Color, Deliver) follows the same left-to-right reading order, so users only learn it once:
+Every post page (Media, Cut, Edit, Deliver) follows the same left-to-right reading order, so users only learn it once:
 
 1. **Browser / sources on the left** — what you can bring in (media, effects, tools, generators)
 2. **Viewer in the centre, top** — the one fixed point on the page; it always shows the shared program

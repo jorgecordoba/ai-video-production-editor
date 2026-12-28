@@ -55,7 +55,7 @@ export type StudioToolContext = {
 export type StudioToolResult = Record<string, unknown> & { ok?: boolean; message?: string };
 
 export type StudioTool = {
-  /** snake_case, prefixed by area: fx_, timeline_, export_, color_, … */
+  /** snake_case, prefixed by area: timeline_, export_, media_, … */
   name: string;
   description: string;
   parameters: JsonSchema;

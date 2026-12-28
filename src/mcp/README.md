@@ -8,14 +8,13 @@ src/mcp/
   toolModules.ts      types, registerStudioToolModule, collectStudioTools, arg helpers
   liveCommands.ts     registerLiveCommand / invokeLiveCommand for UI-local state
   mcpHarness.ts       test harness: real registerStudioTools bridge + fake window.electron
-  modules/<area>Tools.ts       one module per area (fx, timeline, export, color, …)
+  modules/<area>Tools.ts       one module per area (timeline, export, media, …)
   modules/<area>Tools.test.ts  at least one test that calls the tools over the bridge
 ```
 
 ## Areas
 
-Modules exist for: timeline, cut, playback, edit panels, effect controls, fx,
-color and colour AI, image and video generation, live generation, storyboard and
+Modules exist for: timeline, cut, playback, edit panels, effect controls, image and video generation, live generation, storyboard and
 Burst Frame, review, upscale, media, export, workspace and
 splash. `studio_screenshot` captures any page, several pages, a single UI
 element or a region, so an agent can check its own changes.

@@ -16,7 +16,6 @@ export type HistoryClip = {
     volume?: number;
     blendMode?: string;
     transform?: unknown;
-    fxStack?: unknown;
     effect?: unknown;
     effects?: unknown;
     filters?: unknown;
@@ -32,7 +31,6 @@ export type HistorySnapshot = { clips: HistoryClip[]; tracks: HistoryTrack[]; me
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 const FIELD_LABELS: Array<{ fields: Array<keyof HistoryClip>; label: string }> = [
-    { fields: ['fxStack'], label: 'GPU effects changed' },
     { fields: ['effect', 'effects', 'filters'], label: 'Video effect changed' },
     { fields: ['transform', 'blendMode'], label: 'Motion/opacity changed' },
     { fields: ['volume'], label: 'Volume changed' },

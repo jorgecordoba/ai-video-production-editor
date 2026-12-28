@@ -60,7 +60,7 @@ test('models list and standalone estimate need no page', async () => {
     assert.ok((models.enhancement as Array<{ kind: string }>).every((m) => m.kind === 'video'));
     assert.equal((models.hdr as unknown[]).length, 2);
 
-    const estimate = await mcp.call('upscale_estimate', { kind: 'video', sourceWidth: 1920, sourceHeight: 1080, seconds: 4, fps: 25, preset: '8k', model: 'topaz-video', interpolate: true, grain: 0.3 });
+    const estimate = await mcp.call('upscale_estimate', { kind: 'video', sourceWidth: 1920, sourceHeight: 1080, seconds: 4, fps: 25, preset: '8k', model: 'topaz-video', interpolate: true, sharpen: 0.3 });
     const output = estimate.output as { width: number; height: number; fps: number; limited: boolean };
     assert.deepEqual([output.width, output.height, output.fps, output.limited], [3840, 2160, 50, true]);
     assert.ok((estimate.estimatedUsd as number) > 0);
@@ -85,10 +85,10 @@ test('page tools go through live commands; paid tools require confirm', async ()
     assert.equal((await mcp.call('upscale_input_add', { mediaId: 'a1' })).ok, false);
     assert.equal((await mcp.call('upscale_input_add', { mediaId: 'zz' })).ok, false);
 
-    const set = await mcp.call('upscale_settings_set', { preset: '4k', model: 'crystal-video', grain: 0.4, grainSize: 2 });
+    const set = await mcp.call('upscale_settings_set', { preset: '4k', model: 'crystal-video', sharpen: 0.4 });
     assert.equal(page.getSettings().output.mode, 'preset');
     assert.equal(page.getSettings().enhance.videoModel, 'crystal-video');
-    assert.equal(page.getSettings().post.grain, 0.4);
+    assert.equal(page.getSettings().post.sharpen, 0.4);
     assert.ok(set.settings);
 
     const state1 = await mcp.call('upscale_state_get');

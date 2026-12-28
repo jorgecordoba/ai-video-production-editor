@@ -143,7 +143,7 @@ export const PlaybackMenu: React.FC = () => {
                         <span>Paused resolution</span>{scaleSelect('pauseResolution')}
                     </div>
                     {toggle('highQuality', 'High Quality Playback', 'Full resolution and smooth scaling during playback (ignores the playback resolution)')}
-                    {toggle('bypassEffects', 'Bypass effects during playback', 'Show looks, LUTs, FX, grain and glow only when paused')}
+                    {toggle('bypassEffects', 'Bypass effects during playback', 'Show looks, LUTs, grain and glow only when paused')}
                     {toggle('useProxies', 'Use proxies', 'Off: play Optimized Media or the originals')}
                     {toggle('showDroppedFrames', 'Dropped frame indicator', 'Show dropped frames in the monitor')}
 

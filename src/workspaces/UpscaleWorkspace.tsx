@@ -2,7 +2,7 @@
  * UPSCALE workspace: enhancement-app layout (input list · A/B comparison
  * with zoom, wipe and timeline · model stack and export settings · job
  * queue). Cloud upscalers are the only engines; local work is limited to
- * resize/crop, sharpen and grain add-back on the GPU FX engine.
+ * resize/crop, sharpen.
  *
  * Pure logic: upscale-pro/upscaleOps.ts (tests next to it). Side effects:
  * upscale-pro/upscaleRuntime.ts. MCP tools: src/mcp/modules/upscaleTools.ts

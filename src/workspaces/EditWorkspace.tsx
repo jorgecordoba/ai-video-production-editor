@@ -40,7 +40,6 @@ import { VideoSegment } from '../services/autoCutService';
 import { useLibraryAssets, type LibraryAsset } from '../hooks/useLibraryAssets';
 import { ArrowDownToLine, ArrowRightToLine, ArrowUpFromLine, FoldHorizontal, Frame, Maximize } from 'lucide-react';
 import PlaybackMenu from '../playback/PlaybackMenu';
-import { createFxInstance } from '../fx/registry';
 import ProDock from './edit-pro/ProDock';
 import {
     AudioMetersPanel,
@@ -76,7 +75,6 @@ import SequenceMarkersPanel from './edit-pro/SequenceMarkersPanel';
 import TimecodeField from './edit-pro/TimecodeField';
 import { PlaybackResolutionContext } from './edit-pro/PlaybackResolutionContext';
 import {
-    fxMaxDimensionFor,
     isPlaybackResolution,
     PLAYBACK_RESOLUTIONS,
     type PlaybackResolution,
@@ -1701,8 +1699,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
     const playbackResValue = useMemo<PlaybackResolutionValue>(() => ({
         program: playbackRes.program,
         source: playbackRes.source,
-        fxMaxDimension: fxMaxDimensionFor(playbackRes.program, preview.width, preview.height),
-    }), [playbackRes, preview.width, preview.height]);
+    }), [playbackRes]);
     const renderResolutionSelect = (target: 'program' | 'source') => (
         <select
             className="ppx-select"
@@ -1712,8 +1709,8 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 if (isPlaybackResolution(value)) setPlaybackRes((prev) => ({ ...prev, [target]: value }));
             }}
             title={target === 'program'
-                ? 'Playback resolution: GPU effect preview at full, half or quarter resolution (export is always full)'
-                : 'Source playback resolution (for the effect preview; export is always full)'}
+                ? 'Playback resolution: draws the monitor at a part of the sequence size while it plays (export is always full)'
+                : 'Source playback resolution (export is always full)'}
             data-automation-id={`pp.${target}.resolution`}
         >
             {PLAYBACK_RESOLUTIONS.map((entry) => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
@@ -1736,7 +1733,6 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
             sourceOut: srcOut,
             source: srcSource ? { id: srcSource.id, name: srcSource.name, type: srcSource.type, kind: srcSource.kind } : null,
             playbackResolution: playbackRes,
-            fxMaxDimension: playbackResValue.fxMaxDimension ?? null,
             linkedSelection,
             shuttleRate,
             markerCount: markers.length,
@@ -1756,7 +1752,7 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
             if (args.program !== undefined) { if (!isPlaybackResolution(args.program)) throw new Error('program must be full, half, quarter or eighth.'); next.program = args.program; }
             if (args.source !== undefined) { if (!isPlaybackResolution(args.source)) throw new Error('source must be full, half, quarter or eighth.'); next.source = args.source; }
             setPlaybackRes(next);
-            return { playbackResolution: next, fxMaxDimension: fxMaxDimensionFor(next.program, preview.width, preview.height) ?? null };
+            return { playbackResolution: next };
         },
         [EDIT_LIVE.workspace]: (args) => {
             const id = args.workspace as ProWorkspaceId;
@@ -1875,14 +1871,6 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
         return Object.fromEntries(timelineTracks.map((track) => [track.id, track.type === 'video' ? `V${++v}` : `A${++a}`])) as Record<string, string>;
     }, [timelineTracks]);
     const selectedClipMedia = props.selectedClip ? mediaItems.find((item) => item.id === props.selectedClip!.mediaId) ?? null : null;
-
-    const appendFxToClip = useCallback((clipId: string, fxId: string, reveal = false) => {
-        const clip = timelineClipsRef.current.find((entry) => entry.id === clipId);
-        if (!clip) return;
-        onUpdateClip({ ...clip, fxStack: [...(clip.fxStack ?? []), createFxInstance(fxId)] });
-        props.onSelectClip(clip.id);
-        if (reveal) dispatchPro({ type: 'openPanel', panel: 'effectControls' });
-    }, [onUpdateClip, props.onSelectClip]);
 
     const handleTypeToolClick = (event: React.MouseEvent<HTMLDivElement>) => {
         if (pro.tool !== 'type') return;
@@ -2281,7 +2269,6 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                             tool={pro.tool}
                             hiddenTrackIds={pro.hiddenTrackIds}
                             onToggleTrackVisibility={(trackId) => dispatchPro({ type: 'toggleTrackHidden', trackId })}
-                            onDropFx={(clipId, fxId) => appendFxToClip(clipId, fxId, true)}
                             tracks={timelineTracks} clips={timelineClips} mediaItems={mediaItems} selectedClipId={selectedClipId}
                             onSelectClip={props.onSelectClip} onUpdateClip={onUpdateClip} onBatchUpdateClips={props.onBatchUpdateClips}
                             playheadPosition={props.playheadPosition} isSnappingEnabled={props.isSnappingEnabled} trimMode={props.trimMode}
@@ -2341,7 +2328,6 @@ const EditWorkspace: React.FC<EditWorkspaceProps> = (props) => {
                 return (
                     <EffectsBrowserPanel
                         selectedClip={props.selectedClip}
-                        onAppendFx={(fxId) => props.selectedClip && appendFxToClip(props.selectedClip.id, fxId, true)}
                         onApplyCssEffect={props.onApplyCSSEffect}
                         onApplyEffectStack={props.onApplyEffectStack}
                         onApplyAIEffect={props.onApplyAIEffect}

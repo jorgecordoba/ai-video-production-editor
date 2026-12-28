@@ -3,14 +3,13 @@
  * and one render queue (src/workspaces/export-pro):
  *   - "Premiere": Destinations | Settings | Preview, bottom bar with Export / Queue
  *   - "DaVinci":  Render settings | Viewer | Render queue, timeline bar with range
- * This file owns the side effects: preview playback, the queue runner (FFmpeg via IPC with the
- * GPU FX bake, browser canvas recording, interchange downloads) and the MCP live commands.
+ * This file owns the side effects: preview playback, the queue runner (FFmpeg via IPC,
+ * browser canvas recording, interchange downloads) and the MCP live commands.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { bakeFxForExport, clipsNeedingBake } from '../fx/bake';
-import { exportBakeKey } from '../fx/bakeKey';
 import { startTask, type TaskHandle } from '../services/taskCenter';
 import { MediaItem, TimelineClip, TimelineTrack } from '../types';
+import { removedEffectsOf } from '../utils/removedEffects';
 import type { PreviewPlayerHandle } from '../components/PreviewPlayer';
 import { getQuickExportFormat, type ExportColorProfile, type ExportContainer, type ExportVideoCodec } from '../utils/exportSettings';
 import { downloadTextFile } from '../utils/fcpxmlExport';
@@ -108,6 +107,7 @@ const useSourceInfo = (mediaItems: MediaItem[], timelineClips: TimelineClip[]): 
 const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineClips: allTimelineClips, timelineTracks, projectPath, hasSavedMix, sequenceMarkers }) => {
     // Disabled clips (Edit page "D") are not exported; the sequence length still counts them.
     const timelineClips = useMemo(() => enabledClips(allTimelineClips), [allTimelineClips]);
+    const oldEffectClips = useMemo(() => timelineClips.filter((clip) => removedEffectsOf(clip) > 0).length, [timelineClips]);
     const state = useSyncExternalStore(subscribeExportState, getExportState, getExportState);
     const { settings } = state;
     const [previewTime, setPreviewTime] = useState(0);
@@ -195,9 +195,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
     // ─── Queue runner ───────────────────────────────────────────────────
     const runningRef = useRef(false);
     const cancelRef = useRef(false);
-    const bakeAbortRef = useRef<AbortController | null>(null);
     const currentJobRef = useRef<ExportJob | null>(null);
-    const bakeCacheRef = useRef<{ key: string; project: { timelineClips: TimelineClip[]; timelineTracks: TimelineTrack[]; mediaItems: MediaItem[] } } | null>(null);
 
     const patchJob = useCallback((jobId: string, patch: Partial<ExportJob>) => setExportState((s) => updateJob(s, jobId, patch)), []);
 
@@ -310,40 +308,6 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         const setProgress = (percent: number) => onProgress(percent, '');
         const setRenderDetail = (detail: string) => onProgress(-1, detail);
 
-        let exportProject = { timelineClips: clips, timelineTracks: tracks, mediaItems: media };
-        if (job.kind !== 'audio') {
-            const bakeKey = exportBakeKey(normalizedSettings.fps, exportProject, job.range);
-            if (bakeCacheRef.current?.key === bakeKey) {
-                exportProject = bakeCacheRef.current.project;
-            } else {
-                const projectPath = folder;
-                // GPU effect stacks (Buckswood Post Plugins FX) are baked through the same
-                // renderer as the preview so the export matches what you saw.
-                if (clipsNeedingBake(exportProject).length > 0) {
-                    setRenderDetail('Rendering Lens & Film FX …');
-                    const bakeAbort = new AbortController();
-                    bakeAbortRef.current = bakeAbort;
-                    try {
-                    exportProject = await bakeFxForExport(exportProject, {
-                        folderPath: projectPath,
-                        fps: Math.max(1, normalizedSettings.fps || 24),
-                        signal: bakeAbort.signal,
-                        onProgress: ({ clipIndex, clipCount, frame, frameCount, note }) => {
-                            setProgress(Math.round(((clipIndex + frame / Math.max(1, frameCount)) / clipCount) * 100));
-                            setRenderDetail(`${note} · Clip ${clipIndex + 1}/${clipCount} · Frame ${frame}/${frameCount}`);
-                        },
-                    });
-                    } catch (error) {
-                        if (bakeAbort.signal.aborted) throw new Error(CANCELLED);
-                        throw error;
-                    } finally {
-                        if (bakeAbortRef.current === bakeAbort) bakeAbortRef.current = null;
-                    }
-                    setProgress(0);
-                }
-                bakeCacheRef.current = { key: bakeKey, project: exportProject };
-            }
-        }
         if (cancelRef.current) throw new Error(CANCELLED);
 
         ipc.removeExportProgressListener?.();
@@ -356,7 +320,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         try {
             const result = await ipc.exportVideo({
                 folderPath: folder,
-                project: exportProject,
+                project: { timelineClips: clips, timelineTracks: tracks, mediaItems: media },
                 settings: normalizedSettings,
             });
             if (!result.ok || !result.outputPath) throw new Error(result.error || 'Unknown error.');
@@ -409,7 +373,6 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         const job = nextRunnableJob(state);
         if (!job) {
             if ((state.runner.active || state.runner.cancelRequested) && !state.queue.some((entry) => entry.status === 'running')) {
-                bakeCacheRef.current = null;
                 setExportState(finishRun);
             }
             return;
@@ -432,8 +395,6 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
         const job = currentJobRef.current;
         if (!state.runner.cancelRequested || !job || cancelRef.current) return;
         cancelRef.current = true;
-        // Stops an FX bake that runs before FFmpeg (it never sees the sentinel file).
-        bakeAbortRef.current?.abort();
         const folder = live.current.projectPath;
         const ipc = electronProject();
         if (folder && ipc?.writeProjectFile && job.kind !== 'interchange' && job.settings.engine !== 'browser') {
@@ -584,6 +545,7 @@ const ExportWorkspace: React.FC<ExportWorkspaceProps> = ({ mediaItems, timelineC
                 </div>
             </div>
             {hasSavedMix && <p className="xp-notice" role="note">This project has a mix from the Sound page, which left the app. The export uses the clip volumes and the mute and solo of the tracks. The mix stays in the project file.</p>}
+            {oldEffectClips > 0 && <p className="xp-notice" role="note">{oldEffectClips === 1 ? '1 clip has' : `${oldEffectClips} clips have`} GPU effects, which left the app. They no longer show in the preview or the export. They stay in the project file.</p>}
             {state.view === 'davinci' ? <DavinciDeliverView vm={vm} /> : <PremiereExportView vm={vm} />}
         </div>
     );

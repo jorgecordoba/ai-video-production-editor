@@ -168,7 +168,7 @@ const buildIntensityExpression = ({ baseIntensity, keyframes, speed }) => {
         const duration = Math.max(0.0001, right.time - left.time);
         const progress = `((T-${formatNumber(left.time)})/${formatNumber(duration)})`;
         const eased = buildEasedProgressExpr(progress, right.easing);
-        // 'hold' keyframes keep their value until the next keyframe (step), see src/fx/keyframes.ts.
+        // 'hold' keyframes keep their value until the next keyframe (step), see src/playback/keyframes.ts.
         const segmentValue = left.easing === 'hold'
             ? formatNumber(left.value)
             : `(${formatNumber(left.value)}+(${formatNumber(right.value - left.value)})*(${eased}))`;

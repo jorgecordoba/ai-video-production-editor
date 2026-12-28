@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Clapperboard, Maximize, ZoomIn, ZoomOut } from 'lucide-react';
-import { applyFxStack } from '../../fx/preview';
 import {
   estimateFps,
   sideBySidePanes,
@@ -15,7 +14,7 @@ import {
   type UpscaleSettings,
   type ZoomLevel,
 } from './upscaleOps.ts';
-import { grainStack, type QueueInput } from './upscaleRuntime.ts';
+import { type QueueInput } from './upscaleRuntime.ts';
 
 export type ViewMode = 'single' | 'side' | 'wipe';
 
@@ -192,17 +191,10 @@ const ComparePreview: React.FC<Props> = ({
         unsharpMask(data.data, w, h, post.sharpen);
         ctx.putImageData(data, 0, 0);
       }
-      if (post.grain > 0) {
-        const grained = applyFxStack(canvas, grainStack(post.grain, post.grainSize * k), time, { maxDimension: SIM_MAX_EDGE });
-        if (grained !== canvas) {
-          ctx.clearRect(0, 0, w, h);
-          ctx.drawImage(grained, 0, 0, w, h);
-        }
-      }
     } catch {
       // Cross-origin media taints the canvas; the plain drawImage stays visible.
     }
-  }, [isVideo, input, content.width, content.height, crop.x, crop.y, crop.width, crop.height, post.sharpen, post.grain, post.grainSize, time]);
+  }, [isVideo, input, content.width, content.height, crop.x, crop.y, crop.width, crop.height, post.sharpen, time]);
 
   useEffect(() => {
     if (afterKind !== 'sim') return undefined;

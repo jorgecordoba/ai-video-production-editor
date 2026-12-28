@@ -90,6 +90,7 @@ const checks = {
     assert.deepEqual(lostFields(original, saved), []);
     assert.deepEqual(saved.moduleExtras.compositions, original.moduleExtras.compositions, 'compositions of the page removed in #105');
     assert.deepEqual(saved.moduleExtras.soundMix, original.moduleExtras.soundMix, 'mix of the Sound page removed in #107');
+    assert.equal(saved.timelineClips.filter((clip) => clip.fxStack).length, 1, 'GPU effects removed in #104');
     for (const field of ['avatars', 'nodeGraph', 'designCanvas']) assert.deepEqual(saved[field], original[field], `${field} of the pages removed in #107`);
     for (const field of ['setDesign', 'sceneMap', 'previs', 'worldGen']) assert.deepEqual(saved[field], original[field], `${field} of the 3D pages removed in #106`);
     for (const [part, value] of Object.entries(original.collaboration)) assert.deepEqual(saved.collaboration[part], value, part);
@@ -106,10 +107,10 @@ const checks = {
       // Looking at a workspace writes its part again: nothing of it may be lost (compared below).
       await goToWorkspace(second.page, 'edit');
       await second.page.locator('.tl-clip').first().waitFor();
+      assert.equal((await second.page.locator('.tl-clip__gpu').allInnerTexts()).join(), 'GPU 1 off', 'the clip says its old effects no longer show (#104)');
       await second.page.waitForTimeout(500);
       const bar = second.page.locator('.post-pagebar__page');
       for (let index = 0, pages = await bar.count(); index < pages; index += 1) {
-        if ((await bar.nth(index).innerText()).trim() === 'Color') continue; // it cannot open this old project; it goes in #104
         await second.page.keyboard.press(`Control+Shift+Digit${index + 1}`);
         await second.page.locator(`.post-pagebar__page:nth-child(${index + 1})[aria-selected="true"]`).waitFor();
         assert.match(await bar.nth(index).getAttribute('title'), new RegExp(`Shift \\+ ${index + 1}\\)$`));
@@ -117,7 +118,9 @@ const checks = {
       await goToWorkspace(second.page, 'export');
       const mixNotice = second.page.getByText('This project has a mix from the Sound page');
       await mixNotice.waitFor();
-      assert.ok(await mixNotice.evaluate((note) => note.scrollWidth <= note.clientWidth && getComputedStyle(note).whiteSpace !== 'nowrap'), 'the notice shows all of its text');
+      const effectsNotice = second.page.getByText('1 clip has GPU effects, which left the app.');
+      await effectsNotice.waitFor();
+      for (const notice of [mixNotice, effectsNotice]) assert.ok(await notice.evaluate((note) => note.scrollWidth <= note.clientWidth && getComputedStyle(note).whiteSpace !== 'nowrap'), 'the notice shows all of its text');
       await save(second.page, folder);
       await save(second.page, folder);
       assert.deepEqual(second.errors, []);

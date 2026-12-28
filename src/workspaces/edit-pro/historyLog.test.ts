@@ -22,8 +22,6 @@ test('detects split, add, remove and move', () => {
 });
 
 test('detects property edits and track changes', () => {
-    const fx: HistorySnapshot = { ...base, clips: [{ ...base.clips[0], fxStack: [{ id: 'a' }] }] };
-    assert.deepEqual(describeChange(base, fx, name), ['GPU effects changed: Shot 1']);
     const vol: HistorySnapshot = { ...base, clips: [{ ...base.clips[0], volume: 0.5 }] };
     assert.deepEqual(describeChange(base, vol, name), ['Volume changed: Shot 1']);
     const muted: HistorySnapshot = { ...base, tracks: [{ id: 'v1', isLocked: false, isMuted: true }] };

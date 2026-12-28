@@ -3,7 +3,6 @@ import { PlaybackResolutionContext } from '../workspaces/edit-pro/PlaybackResolu
 import { playbackScale } from '../workspaces/edit-pro/playbackResolution';
 import { MediaItem, TimelineClip, TimelineTrack } from '../types';
 import { PlayIcon } from './icons';
-import { FX_PREVIEW_UPDATED_EVENT } from '../fx/preview';
 import { createCompositor, type MediaElement } from '../playback/compositor';
 import { FrameMeter, type FrameMeterSnapshot } from '../playback/frameMeter';
 import { computeRenderSegments, segmentAt, segmentsToRender } from '../playback/renderSegments';
@@ -76,8 +75,8 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
     monitorInOut,
 }, ref) => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
-    // Monitor playback resolution (Voll/½/¼/⅛): scales the canvas while playing and caps the FX preview size.
-    const { fxMaxDimension, program: programResolution } = useContext(PlaybackResolutionContext);
+    // Monitor playback resolution (Voll/½/¼/⅛): scales the canvas while playing.
+    const { program: programResolution } = useContext(PlaybackResolutionContext);
     const settings = usePlaybackStore(settingsStore);
     const generatedMedia = usePlaybackStore(generatedMediaStore);
     const cacheIndex = usePlaybackStore(cacheIndexStore);
@@ -295,7 +294,6 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
             isPlaying: playing,
             mode: 'live' as const,
             bypassEffects: monitor && playing && settings.bypassEffects,
-            fxMaxDimension,
             showGuides: true,
         };
 
@@ -350,14 +348,6 @@ const PreviewPlayer = forwardRef<PreviewPlayerHandle, PreviewPlayerProps>(({
     // The animation loop and timers always call the latest `draw` (it is re-created on every render).
     const drawRef = useRef(draw);
     drawRef.current = draw;
-
-    // Redraw when an asynchronous (native OFX) effect frame arrives while paused.
-    useEffect(() => {
-        if (isPlaying) return;
-        const handleFxFrame = () => drawRef.current();
-        window.addEventListener(FX_PREVIEW_UPDATED_EVENT, handleFxFrame);
-        return () => window.removeEventListener(FX_PREVIEW_UPDATED_EVENT, handleFxFrame);
-    }, [isPlaying]);
 
     // Animation Loop (only while playing)
     useEffect(() => {

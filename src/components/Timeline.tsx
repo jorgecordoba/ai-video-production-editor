@@ -36,10 +36,10 @@ import { clipSourceShift, clipTimelineSpan, clipTimelineTimeAtLocal, hasSpeedRam
 import './speedRamp.css';
 import MediaImage from './MediaImage';
 import { beginTimelineGesture } from '../hooks/timelineGesture';
+import { removedEffectsOf } from '../utils/removedEffects';
 
 /** Editing tools of the pro layout's tool strip (see workspaces/edit-pro). */
 export type TimelineTool = 'selection' | 'trackForward' | 'ripple' | 'razor' | 'slip' | 'pen' | 'hand' | 'type';
-const FX_DRAG_TYPE = 'application/x-fx-id';
 
 interface TimelineProps {
   tracks: TimelineTrack[];
@@ -89,8 +89,6 @@ interface TimelineProps {
   /** Video tracks hidden in the program monitor (eye toggle). */
   hiddenTrackIds?: string[];
   onToggleTrackVisibility?: (trackId: string) => void;
-  /** Drop of a GPU effect (Buckswood Post Plugins FX definition id) onto a clip. */
-  onDropFx?: (clipId: string, fxId: string) => void;
   /** Sequence markers drawn on the ruler (pro layout). */
   markers?: SequenceMarker[];
   selectedMarkerId?: string | null;
@@ -171,7 +169,6 @@ const Timeline: React.FC<TimelineProps> = (props) => {
     tool = 'selection',
     hiddenTrackIds,
     onToggleTrackVisibility,
-    onDropFx,
     markers,
     selectedMarkerId = null,
     onSelectMarker,
@@ -1970,6 +1967,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                       const isSelected = selectedIds.has(clip.id);
                       const isHovered = hoveredClipId === clip.id;
                       const clipWidth = Math.max(4, (clip.end - clip.start) * pxPerSec);
+                      const removedEffects = removedEffectsOf(clip);
                       const effectCount = getClipEffectLayers(clip).length;
                       const timelineDuration = Math.max(MIN_CLIP_DURATION, clip.end - clip.start);
                       const keyframeMarkers = (clip.keyframes || [])
@@ -2006,21 +2004,12 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                           onDragOver={(event) => {
                             // getData() is empty during dragover in Chromium; check the advertised types instead.
                             const types = Array.from(event.dataTransfer.types);
-                            if (types.includes('application/x-effect-id') || types.includes('application/x-effect-stack-id') || (onDropFx && types.includes(FX_DRAG_TYPE))) {
+                            if (types.includes('application/x-effect-id') || types.includes('application/x-effect-stack-id')) {
                               event.preventDefault();
                               event.dataTransfer.dropEffect = 'copy';
                             }
                           }}
                           onDrop={(event) => {
-                            const droppedFxId = event.dataTransfer.getData(FX_DRAG_TYPE);
-                            if (droppedFxId && onDropFx) {
-                              event.preventDefault();
-                              event.stopPropagation();
-                              onDropFx(clip.id, droppedFxId);
-                              onSelectClip(clip.id);
-                              onSetActiveTrack(clip.trackId);
-                              return;
-                            }
                             const droppedEffectId = event.dataTransfer.getData('application/x-effect-id');
                             const droppedStackId = event.dataTransfer.getData('application/x-effect-stack-id');
                             if (!droppedEffectId && !droppedStackId) return;
@@ -2064,7 +2053,7 @@ const Timeline: React.FC<TimelineProps> = (props) => {
                               <span className="tl-clip__meta">
                                 {speedLabel && <span>{speedLabel}</span>}
                                 {effectCount > 0 && <span>FX {effectCount}</span>}
-                                {(clip.fxStack?.length ?? 0) > 0 && <span className="tl-clip__gpu" title="GPU-Effekte">GPU {clip.fxStack?.length}</span>}
+                                {removedEffects > 0 && <span className="tl-clip__gpu" title="GPU effects left the app: they no longer play or export. The project keeps them.">GPU {removedEffects} off</span>}
                                 {clip.transitionOut && <span>{clip.transitionOut.type} {clip.transitionOut.duration.toFixed(1)}s</span>}
                               </span>
                             </div>

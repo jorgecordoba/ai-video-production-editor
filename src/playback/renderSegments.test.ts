@@ -61,8 +61,13 @@ test('a different playback source (proxy vs optimized) is a different cache key'
     assert.notEqual(proxy[0].key, optimized[0].key);
 });
 
+test('the removed GPU effects are not part of a cached section (#104)', () => {
+    const key = (extra: Partial<TimelineClip>) => computeRenderSegments([clip('c1', 'v1', 'm1', 0, 4, extra)], tracks, media, opts)[0].key;
+    assert.equal(key({ fxStack: [{ id: 'x' }] }), key({}), 'a section cached with the effects is not played again');
+});
+
 test('render list, summary and stable stringify', () => {
-    const clips = [clip('c1', 'v1', 'm1', 0, 4), clip('t1', 'v2', 'm2', 0, 2, { fxStack: [{ id: 'x' }] as never })];
+    const clips = [clip('c1', 'v1', 'm1', 0, 4), clip('t1', 'v2', 'm2', 0, 2, { filters: { grain: 20 } as never })];
     const segments = computeRenderSegments(clips, tracks, media, opts);
     assert.deepEqual(segments.map((s) => s.need), ['heavy', 'realtime']);
     const cached = new Set<string>();

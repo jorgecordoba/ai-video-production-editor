@@ -1,6 +1,6 @@
 /**
  * MCP tools: Upscale page (AI upscaling, frame interpolation, SDR→HDR,
- * grain add-back, A/B comparison and the render queue).
+ * A/B comparison and the render queue).
  *
  * Models and estimates are computed here (pure). Everything that touches the
  * page state (input queue, settings, comparison view, jobs) goes through live
@@ -45,8 +45,6 @@ const SETTINGS_PROPS: Record<string, JsonSchema> = {
   hdr: { type: 'boolean', description: 'SDR→HDR step, videos only.' },
   hdrEngine: { type: 'string', enum: HDR_ENGINES.map((e) => e.id) },
   sharpen: { type: 'number', minimum: 0, maximum: 1, description: 'Local sharpening (images).' },
-  grain: { type: 'number', minimum: 0, maximum: 1, description: 'Grain add-back amount (Optics Lab sensor grain).' },
-  grainSize: { type: 'number', minimum: 0.5, maximum: 4, description: 'Grain size.' },
   videoCodec: { type: 'string', enum: ['h264', 'h265', 'prores'] },
   quality: { type: 'string', enum: ['low', 'medium', 'high'] },
   audio: { type: 'boolean', description: 'Keep the audio track.' },
@@ -72,8 +70,6 @@ export const applySettingsArgs = (base: UpscaleSettings, args: Record<string, un
   if (typeof args.hdr === 'boolean') next.hdr.enabled = args.hdr;
   if (typeof args.hdrEngine === 'string') next.hdr.engine = args.hdrEngine as UpscaleSettings['hdr']['engine'];
   if (args.sharpen !== undefined) next.post.sharpen = numArg(args, 'sharpen');
-  if (args.grain !== undefined) next.post.grain = numArg(args, 'grain');
-  if (args.grainSize !== undefined) next.post.grainSize = numArg(args, 'grainSize');
   if (typeof args.videoCodec === 'string') next.export.videoCodec = args.videoCodec as UpscaleSettings['export']['videoCodec'];
   if (typeof args.quality === 'string') next.export.quality = args.quality as UpscaleSettings['export']['quality'];
   if (typeof args.audio === 'boolean') next.export.audio = args.audio;
@@ -194,7 +190,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'upscale_settings_set',
-      description: 'Change Upscale page settings: output size (scale/preset/custom, crop to fill), enhancement model, interpolation, SDR→HDR, sharpen, grain add-back, export codec/quality/audio/image format. Returns the full settings.',
+      description: 'Change Upscale page settings: output size (scale/preset/custom, crop to fill), enhancement model, interpolation, SDR→HDR, sharpen, export codec/quality/audio/image format. Returns the full settings.',
       writes: true,
       parameters: { type: 'object', properties: SETTINGS_PROPS },
       handler: (args, ctx) => live(ctx, 'upscale.settings.set', args),
@@ -239,7 +235,7 @@ export const UPSCALE_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'upscale_queue_add',
-      description: 'Queue a full upscale job for a media bin item (added to the input queue if needed) over its In/Out range. Optional settings fields (size, model, grain …) are applied first. Results land in the media bin. Spends credits: requires confirm: true.',
+      description: 'Queue a full upscale job for a media bin item (added to the input queue if needed) over its In/Out range. Optional settings fields (size, model, sharpen …) are applied first. Results land in the media bin. Spends credits: requires confirm: true.',
       writes: true,
       cost: 'paid',
       parameters: {

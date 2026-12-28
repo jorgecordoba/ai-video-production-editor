@@ -129,7 +129,7 @@ registerStudioToolModule({
         },
         {
             name: 'playback_settings_set',
-            description: 'Change playback settings (app preference). playResolution = program monitor resolution while playing (full/half/quarter/eighth); pauseResolution = while paused; highQuality = High Quality Playback (ignore play resolution); bypassEffects = skip looks/LUTs/FX/grain while playing; useProxies = Toggle Proxies (off plays Optimized Media or originals); useRenderCache = play rendered sections from the cache; backgroundRender (+ backgroundRenderDelaySec) = render red/yellow sections while idle; cacheResolution = size of render cache files; showDroppedFrames = monitor badge.',
+            description: 'Change playback settings (app preference). playResolution = program monitor resolution while playing (full/half/quarter/eighth); pauseResolution = while paused; highQuality = High Quality Playback (ignore play resolution); bypassEffects = skip looks/LUTs/grain while playing; useProxies = Toggle Proxies (off plays Optimized Media or originals); useRenderCache = play rendered sections from the cache; backgroundRender (+ backgroundRenderDelaySec) = render red/yellow sections while idle; cacheResolution = size of render cache files; showDroppedFrames = monitor badge.',
             parameters: {
                 type: 'object',
                 properties: {

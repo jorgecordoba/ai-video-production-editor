@@ -134,7 +134,7 @@ await go('video_gen');
 await shoot('studio-video-gen');
 }
 
-// 6. Library, plugins
+// 6. Library
 if (wants('spaces')) {
 await go('asset_library');
 await sleep(600);
@@ -142,14 +142,6 @@ const packs = page.locator('.lib-sidebar__item', { hasText: 'Asset packs' }).fir
 if (await packs.count()) await packs.click();
 await sleep(1200);
 await shoot('studio-library');
-await go('plugins');
-await shoot('studio-plugins');
-}
-
-// 7. Color page (only meaningful with clips on the timeline)
-if (wants('color')) {
-await go('post');
-await shoot('studio-color');
 }
 
 await browser.close();

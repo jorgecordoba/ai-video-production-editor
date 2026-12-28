@@ -14,7 +14,6 @@ const { readMediaFacts } = require('./media-facts');
 const { renderTimeline, prepareVideoProxy, resolveSourcePath, setFileGuard, ffmpegBinaryPath } = require('./ffmpeg-handler');
 const { createProviderMode } = require('./mock/mock-gate');
 const { isMockFile } = require('./mock/mock-media');
-const { registerFxBakeIpc } = require('./fx-bake');
 const { resolveProjectTarget, replaceLink } = require('./project-paths');
 const { appPagesArgument, navigationFor, popupFor } = require('./app-pages');
 const { createFileAccess, isLocalWebUrl } = require('./file-access');
@@ -24,7 +23,6 @@ const { findLinks, computersOf, holdsProject, someLeaves } = require('./project-
 const { createRedirectGuard } = require('./redirect-guard');
 const { programEnv } = require('./agent-env');
 const { createFolderOpener } = require('./open-folder');
-const { registerOfxIpc } = require('./ofx/registerOfxIpc');
 const { registerMediaBrowseIpc } = require('./media-browse');
 const { registerPlaybackCacheIpc } = require('./playback-cache');
 const { registerPricePagesIpc } = require('./price-pages');
@@ -712,10 +710,6 @@ ipcMain.handle('project:listSystemFonts', async () => {
   }
 });
 
-registerFxBakeIpc(ipcMain, { fileGuard: outputGuard, getFfmpegPath: () => ffmpegBinaryPath, resolveSourcePath });
-// Native OpenFX host sidecar (native/ofx-host): scan, proxy renders and bakes.
-const ofxIpc = registerOfxIpc(ipcMain, { getFfmpegPath: () => ffmpegBinaryPath, fileGuard: fileAccess });
-app.on('will-quit', () => ofxIpc.dispose());
 // Read-only folder browsing for the Media (import) page.
 registerMediaBrowseIpc(ipcMain, { getPath: (name) => app.getPath(name), beforeList: (event, dir) => allowComputers(event, fileAccess.unknownComputerOf(dir), { ask: true, what: 'folder' }) });
 // Playback performance: render cache files and Optimized Media (src/playback/).

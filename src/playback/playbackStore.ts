@@ -24,7 +24,7 @@ export type PlaybackSettings = {
     pauseResolution: PlaybackScale;
     /** High Quality Playback: ignore the play resolution while playing, smooth scaling. */
     highQuality: boolean;
-    /** Skip colour looks, LUTs, FX stacks, grain/glow and overlay effects while playing. */
+    /** Skip colour looks, LUTs, grain/glow and overlay effects while playing. */
     bypassEffects: boolean;
     /** Play editing proxies (on) or Optimized Media / originals (off). */
     useProxies: boolean;

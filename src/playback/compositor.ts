@@ -12,8 +12,7 @@ import { ClipEffectLayer, MediaItem, TimelineClip, TimelineTrack, EffectType, Ke
 import { buildFilterString, getBloomStrength, getGrainStrength, getHalationStrength, getVignetteStrength, normalizeFilters } from '../utils/colorGrading';
 import { applyCubeLutToImageData } from '../utils/lut';
 import { buildStyleFilterForEffect, getClipEffectLayers, hasOverlayRenderer, mergeFilterChunk } from '../utils/effects';
-import { applyFxStack } from '../fx/preview';
-import { interpolateKeyframes } from '../fx/keyframes';
+import { interpolateKeyframes } from './keyframes';
 import { clipLocalSourceTime, clipSourceTimeAt, clipSpeedAt, hasSpeedRamp, stillTimeOf } from './speedRamp';
 
 export type MediaElement = HTMLVideoElement | HTMLImageElement | HTMLAudioElement;
@@ -32,9 +31,8 @@ export type CompositeEnv = {
     isPlaying: boolean;
     /** live = monitor (plays media, pre-rolls cuts); offline = frame-exact render, no audio. */
     mode: 'live' | 'offline';
-    /** Skip colour filters, LUTs, FX stacks, grain/glow and overlay effects (playback speed). */
+    /** Skip colour filters, LUTs, grain/glow and overlay effects (playback speed). */
     bypassEffects: boolean;
-    fxMaxDimension?: number;
     showGuides: boolean;
     /** Only keep audio in sync (the picture comes from the render cache). */
     skipVisual?: boolean;
@@ -51,7 +49,7 @@ export type CompositeReport = {
 
 const PREROLL_SECONDS = 1.0;
 
-// Interpolation (incl. 'hold') lives in src/fx/keyframes.ts, shared with FX param keyframes.
+// Interpolation (incl. 'hold') lives in src/playback/keyframes.ts.
 const getKeyframeValue = (
     keyframes: Keyframe[] | undefined,
     property: Keyframe['property'],
@@ -434,8 +432,6 @@ export function createCompositor() {
         const bypass = env.bypassEffects;
         const offline = env.mode === 'offline';
         const report: CompositeReport = { activeVisualCount: 0, notReady: 0, pending: [] };
-        const fx = (source: HTMLVideoElement | HTMLImageElement, stack: TimelineClip['fxStack'], time: number, options: { keyframeTime: number; maxDimension?: number }): CanvasImageSource =>
-            (bypass ? source : applyFxStack(source, stack, time, options));
 
         // Clear canvas
         ctx.clearRect(0, 0, W, H);
@@ -751,11 +747,10 @@ export function createCompositor() {
                 if (videoEl.readyState >= 2) {
                     drawW = W;
                     drawH = drawW / (videoEl.videoWidth / videoEl.videoHeight);
-                    const fxVideo = fx(videoEl, clip.fxStack, clipTime, { keyframeTime, maxDimension: env.fxMaxDimension });
                     if (hasCustomLut) {
-                        drawWithCustomLut(fxVideo);
+                        drawWithCustomLut(videoEl);
                     } else {
-                        drawBase(fxVideo);
+                        drawBase(videoEl);
                     }
                 }
             } else if (media.type === 'image') {
@@ -771,11 +766,10 @@ export function createCompositor() {
                         drawH = H;
                         drawW = H * ratio;
                     }
-                    const fxImage = fx(imgEl, clip.fxStack, keyframeTime, { keyframeTime, maxDimension: env.fxMaxDimension });
                     if (hasCustomLut) {
-                        drawWithCustomLut(fxImage);
+                        drawWithCustomLut(imgEl);
                     } else {
-                        drawBase(fxImage);
+                        drawBase(imgEl);
                     }
                 }
             }
@@ -945,7 +939,6 @@ export function createCompositor() {
                 if (nextMedia && nextElement && (nextMedia.type === 'video' || nextMedia.type === 'image')) {
                     const nextTransform = nextTransitionClip.transform || { scale: 1, opacity: 1, position: { x: 50, y: 50 } };
                     const nextFilters = normalizeFilters(nextTransitionClip.filters);
-                    const nextLocalTime = Math.max(0, playhead - nextTransitionClip.start);
                     const nextKeyframeTime = Math.max(0, clipLocalSourceTime(nextTransitionClip, Math.max(nextTransitionClip.start, playhead)));
                     const nextEffects: ActiveClipEffect[] = getClipEffectLayers(nextTransitionClip)
                         .filter((entry) => entry.enabled !== false)
@@ -1024,7 +1017,7 @@ export function createCompositor() {
                             if (offline && (nextVideo.seeking || Math.abs(nextVideo.currentTime - nextClipTime) > 0.021)) report.pending.push(nextVideo);
                             nextDrawW = W;
                             nextDrawH = nextDrawW / (nextVideo.videoWidth / nextVideo.videoHeight);
-                            drawableSource = fx(nextVideo, nextTransitionClip.fxStack, nextClipTime, { keyframeTime: nextKeyframeTime, maxDimension: env.fxMaxDimension });
+                            drawableSource = nextVideo;
                         }
                     } else if (nextMedia.type === 'image') {
                         const nextImage = nextElement as HTMLImageElement;
@@ -1038,7 +1031,7 @@ export function createCompositor() {
                                 nextDrawH = H;
                                 nextDrawW = H * ratio;
                             }
-                            drawableSource = fx(nextImage, nextTransitionClip.fxStack, nextLocalTime, { keyframeTime: nextKeyframeTime, maxDimension: env.fxMaxDimension });
+                            drawableSource = nextImage;
                         }
                     }
 

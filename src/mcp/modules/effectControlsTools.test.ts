@@ -1,11 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import './fxTools.ts';
 import './effectControlsTools.ts';
 import { createMcpHarness, createTestContext } from '../mcpHarness.ts';
 import { registerLiveCommand } from '../liveCommands.ts';
-import { resolveParamsAtTime, resolveMixAtTime } from '../../fx/registry.ts';
 import type { TimelineClip } from '../../types.ts';
 
 const clip = (id: string): TimelineClip => ({ id, mediaId: 'm1', trackId: 'v1', start: 10, end: 14, duration: 4, speed: 1, effect: null });
@@ -64,28 +62,6 @@ test('transform, rotation and clip-property keyframes over MCP', async () => {
     const outside = await mcp.call('keyframe_set', { property: 'x', time: 9 });
     assert.equal(outside.ok, false);
     assert.match(String(outside.message), /outside the clip/);
-  } finally {
-    mcp.dispose();
-  }
-});
-
-test('FX param and mix keyframes over MCP', async () => {
-  const { ctx, state } = createTestContext({ timelineClips: [clip('c1')], selectedClipId: 'c1', playheadPosition: 10 });
-  const mcp = await createMcpHarness(ctx);
-  try {
-    const added = await mcp.call('fx_add_effect', { effectId: 'buckswood-post-plugins.optics-lab' });
-    const instanceId = String(added.instanceId);
-    await mcp.call('keyframe_set', { instanceId, param: 'effectStrength', time: 0, value: 0.1 });
-    await mcp.call('keyframe_set', { instanceId, param: 'effectStrength', time: 4, value: 0.9 });
-    await mcp.call('keyframe_set', { instanceId, param: 'mix', time: 0, value: 0, easing: 'hold' });
-    await mcp.call('keyframe_set', { instanceId, param: 'mix', time: 2, value: 1 });
-    const instance = state.timelineClips[0].fxStack![0];
-    assert.ok(Math.abs(Number(resolveParamsAtTime(instance, 2).effectStrength) - 0.5) < 1e-9);
-    assert.equal(resolveMixAtTime(instance, 1.5), 0);
-    const bad = await mcp.call('keyframe_set', { instanceId, param: 'depthInvert', time: 0 });
-    assert.equal(bad.ok, false);
-    const get = await mcp.call('effect_controls_get', { animatedOnly: true });
-    assert.equal((get.tracks as unknown[]).length, 2);
   } finally {
     mcp.dispose();
   }

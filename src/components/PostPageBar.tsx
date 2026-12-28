@@ -1,6 +1,6 @@
 import React from 'react';
 import type { Workspace } from '../types';
-import { UploadIcon, TrimIcon, EditIcon, ColorIcon, ExportIcon } from './icons';
+import { UploadIcon, TrimIcon, EditIcon, ExportIcon } from './icons';
 
 /**
  * DaVinci-style page bar: the post pages share one project, one timeline and
@@ -12,7 +12,6 @@ export const POST_PAGES: Array<{ id: Workspace; label: string; hint: string; ico
   { id: 'IMPORT', label: 'Media', hint: 'Import and organise footage', icon: UploadIcon },
   { id: 'TRIM', label: 'Cut', hint: 'Fast trims and rough assembly', icon: TrimIcon },
   { id: 'EDIT', label: 'Edit', hint: 'Timeline, effects, titles, agent', icon: EditIcon },
-  { id: 'POST', label: 'Color', hint: 'Wheels, LUTs and film looks', icon: ColorIcon },
   { id: 'EXPORT', label: 'Deliver', hint: 'Render and hand off', icon: ExportIcon },
 ];
 

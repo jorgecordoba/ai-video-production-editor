@@ -60,7 +60,7 @@ const SECRET_VALUE = /:\/\/[^/\s:@]*:[^/\s@]+@|(^|[;\s])(password|pwd)=|^(ghp_|g
 const NEEDS_SIGN_IN = /PROXY$|INDEX_URL$/i;
 
 /**
- * For programs the user installed (ComfyUI, Python tools, OFX plug-ins): everything except what looks like a secret.
+ * For programs the user installed (ComfyUI, Python tools): everything except what looks like a secret.
  * They need graphics card, Python and licence variables nobody can list. AVS_AGENT_ENV adds names here too (HF_TOKEN).
  */
 const programEnv = (source = process.env) => {

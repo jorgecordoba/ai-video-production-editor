@@ -1,6 +1,6 @@
 /**
  * MCP (edit_* tools): the Edit page's library panels that are not covered by
- * timeline_/cut_/effect_controls_/fx_ — CSS effects and effect stacks, native
+ * timeline_/cut_/effect_controls_ — CSS effects and effect stacks, native
  * effects, transitions, titles and subtitles, saved panel layouts, gap
  * matching and the Editor Agent (plan, preview, apply, undo, review pass).
  * EditWorkspace calls this hook once; every action runs the same callback as

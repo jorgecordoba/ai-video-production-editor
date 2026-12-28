@@ -12,12 +12,10 @@ export type Workspace =
   | 'UPSCALE'
   | 'VOICE'
   | 'TRIM'
-  | 'POST'
   | 'EXPORT'
   | 'REVIEW'
   | 'REQUESTS'
   | 'MOODBOARD'
-  | 'PLUGINS'
   | 'LOCAL_AI'
   | 'CLOUD_SYNC';
 
@@ -92,8 +90,8 @@ export type ClipFilters = {
   lutIntensity: number;
   customLut?: CubeLut | null;
   customLutName?: string | null;
-  /** Resolve-style primaries; baked into customLut when present. */
-  colorWheels?: import('./utils/colorWheels').ColorWheelGrade | null;
+  /** Of the removed Color page, kept in the project; its result is baked into `customLut`. */
+  colorWheels?: unknown;
 };
 
 export type MediaItem = {
@@ -169,7 +167,7 @@ export type Keyframe = {
   /** 'rotation' is in degrees (clockwise), like `transform.rotation`. */
   property: 'scale' | 'x' | 'y' | 'rotation' | 'opacity' | 'volume' | 'effectIntensity' | 'textBlur';
   targetEffectId?: string;
-  /** Curve of the segment arriving at this keyframe; 'hold' keeps this keyframe's value until the next one (see src/fx/keyframes.ts). */
+  /** Curve of the segment arriving at this keyframe; 'hold' keeps this keyframe's value until the next one (see src/playback/keyframes.ts). */
   easing: 'linear' | 'ease-in' | 'ease-out' | 'ease-in-out' | 'hold';
 };
 
@@ -204,8 +202,8 @@ export type TimelineClip = {
   effect: EffectType | null;
   effects?: ClipEffectLayer[];
   filters?: ClipFilters;
-  /** GPU effect stack (Buckswood Post Plugins FX / OFX), rendered before transform and CSS looks. */
-  fxStack?: import('./fx/types').FxStack;
+  /** Of the removed GPU effects (#104): kept in the project, not drawn (utils/removedEffects.ts). */
+  fxStack?: unknown;
   transitionOut?: {
     type: TransitionType;
     duration: number;
@@ -1489,17 +1487,6 @@ export type CinematographyCritique = {
   storyRelevanceScore: number;
   feedback: string;
   technicalSuggestions: string[];
-};
-
-export type AudioCue = {
-  timecode: string;
-  seconds: number;
-  type: 'music' | 'voiceover' | 'sfx';
-  title: string;
-  prompt: string;
-  reasoning: string;
-  lyrics?: string; // For Suno
-  voiceSettings?: string; // For ElevenLabs
 };
 
 export type ScriptQualityReport = {

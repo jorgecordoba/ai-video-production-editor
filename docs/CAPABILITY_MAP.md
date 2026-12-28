@@ -49,7 +49,7 @@ first, then come back here when you want code pointers.
 | Moodboard, Outfit | Build visual references and production looks. |
 | Image Generation, Video Generation | Generate stills and video clips with provider adapters. |
 | Scene Wall | Plan scenes and reels. |
-| Edit, Trim, Grading | Assemble and polish the production. |
+| Edit, Trim | Assemble and polish the production. |
 | Review, Requests | Run QA, collect feedback, and track director requests. |
 | Export | Package timelines, handoff manifests, and final outputs. |
 
@@ -61,7 +61,7 @@ first, then come back here when you want code pointers.
 | FCPXML export | Export helper for Final Cut Pro-style workflows. | `src/utils/fcpxmlExport.ts` |
 | VFX handoff manifest | Structured manifest for shot handoff, warnings, and downstream comp. | `src/utils/vfxHandoffManifest.ts` |
 | Nuke/Natron script export | Generates application scripts from VFX handoff data. | `src/utils/vfxScriptExport.ts` |
-| OCIO/color utilities | Color and handoff support for grading/export workflows. | `src/utils/openColorIO.ts`, `src/utils/colorGrading.ts`, `src/utils/lut.ts` |
+| OCIO/color utilities | Clip looks and handoff support for export. | `src/utils/openColorIO.ts`, `src/utils/colorGrading.ts`, `src/utils/lut.ts` |
 
 ## Contributor Entry Points
 

@@ -5,7 +5,7 @@
  * and section/effect headers with `data-kf-summary="<key> <key> …"`; this
  * lane measures those rows and draws one strip per row at the same height,
  * so diamonds line up with their property however the controls are nested.
- * Times are clip-local (see src/fx/clipAnimation.ts).
+ * Times are clip-local (see src/playback/clipAnimation.ts).
  *
  * Interaction: click a diamond to select (Shift: add/remove), drag to move the
  * selection (frame snap, playhead snap), Delete/Backspace removes, right-click
@@ -20,10 +20,10 @@ import {
     setKeyframeEasing,
     type KeyPoint,
     type KeySelection,
-} from '../../fx/clipAnimation';
-import { KEYFRAME_EASINGS, type KeyframeEasing } from '../../fx/keyframes';
+} from '../../playback/clipAnimation';
+import { KEYFRAME_EASINGS, type KeyframeEasing } from '../../playback/keyframes';
 import { formatRulerLabel, formatTimecode, pickRulerStep } from '../../utils/timecode';
-import '../../fx/ui/keyframes.css';
+import './keyframes.css';
 
 export type LaneRow = { key: string; top: number; height: number; summary?: string[] };
 

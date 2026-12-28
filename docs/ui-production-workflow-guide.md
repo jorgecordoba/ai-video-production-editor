@@ -158,7 +158,7 @@ Edit is the assembly surface. It combines media browser, preview/program monitor
 | --- | --- |
 | Browser panel | Switches between lookbook, media, effects, titles, transitions, music, and auto-cut tools. |
 | Program monitor | Displays the active timeline frame and lets you judge composition before export. |
-| Post-flow buttons | Keep a familiar editing mental model: Media, Trim, Edit, Color, Deliver. |
+| Post-flow buttons | Keep a familiar editing mental model: Media, Trim, Edit, Deliver. |
 | Trim mode row | Switches between normal, ripple, roll, slip, and slide trim behaviors. |
 | Timeline | The source of truth for final ordering, audio/video layers, and clip timing. |
 | AI Assistant | Good for "what next?" and guided edit operations, but verify the timeline visually. |
@@ -169,7 +169,6 @@ Start rough, then refine:
 2. Place the best shots in order on the timeline.
 3. Trim pauses and overlaps.
 4. Add titles, transitions, music, and sound effects.
-5. Use Post/Color after the sequence timing works.
 
 ### Export Workspace
 

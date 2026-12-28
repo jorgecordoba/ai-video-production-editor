@@ -16,6 +16,8 @@ import {
 import { queueSummary } from '../../workspaces/export-pro/exportState.ts';
 import type { SettingsSection } from '../../workspaces/export-pro/commands.ts';
 import { dispatchExportCommand, getExportState } from '../../workspaces/export-pro/exportStore.ts';
+import { removedEffectsOf } from '../../utils/removedEffects.ts';
+import { enabledClips } from '../../workspaces/edit-pro/clipEnable.ts';
 import { hasLiveCommand, invokeLiveCommand } from '../liveCommands.ts';
 import { registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 
@@ -39,6 +41,14 @@ const asKind = (value: unknown): DestinationKind => {
     throw new Error(`Unknown destination "${String(value)}" (use ${DESTINATION_KINDS.join(', ')}).`);
 };
 
+/** Says what an export of these ranges leaves out: the GPU effects of old projects (#104). */
+const leftOut = (ctx: StudioToolContext, ranges: Array<{ start: number; end: number }>) => {
+    const clipIds = enabledClips(ctx.getState().timelineClips)
+        .filter((clip) => removedEffectsOf(clip) > 0 && ranges.some((range) => clip.start < Math.max(range.end, range.start + 0.001) && clip.end > range.start))
+        .map((clip) => clip.id);
+    return clipIds.length ? { notice: 'These clips have GPU effects, which left the app: they are exported without them.', clipIds } : null;
+};
+
 const estimateFor = (kind: DestinationKind, ctx: StudioToolContext) => {
     const state = getExportState();
     const range = resolveRange(state.settings.range, timelineDuration(ctx));
@@ -50,6 +60,7 @@ const estimateFor = (kind: DestinationKind, ctx: StudioToolContext) => {
         bytes,
         size: formatBytes(bytes),
         output: { width: state.settings.video.width, height: state.settings.video.height, fps: state.settings.video.fps },
+        ...(kind !== 'audio' && leftOut(ctx, [range]) ? { removedEffects: leftOut(ctx, [range]) } : {}),
     };
 };
 
@@ -215,9 +226,10 @@ export const EXPORT_TOOL_MODULE: StudioToolModule = {
                 const jobId = typeof args.jobId === 'string' && args.jobId ? args.jobId : null;
                 if (jobId && !getExportState().queue.some((job) => job.id === jobId)) throw new Error(`Job ${jobId} not found.`);
                 if (!jobId && !getExportState().queue.some((job) => job.status === 'pending')) throw new Error('No pending jobs; add some with export_queue_add.');
+                const removedEffects = leftOut(ctx, getExportState().queue.filter((job) => job.kind !== 'audio' && (jobId ? job.id === jobId : job.status === 'pending')).map((job) => job.range));
                 await runOnPage(ctx, jobId ? 'export.queue.renderJob' : 'export.queue.renderAll', jobId ? { jobId } : {});
                 const state = getExportState();
-                return { started: true, scope: state.runner.jobIds ?? 'all', summary: queueSummary(state.queue) };
+                return { started: true, scope: state.runner.jobIds ?? 'all', summary: queueSummary(state.queue), ...(removedEffects ? { removedEffects } : {}) };
             },
         },
         {

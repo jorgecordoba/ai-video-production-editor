@@ -188,9 +188,7 @@ const SettingsPanel: React.FC<Props> = ({
             <div className="ups-card-head"><strong>Post-processing (local)</strong></div>
             <div className="ups-card-body">
               <Slider id="upscale-sharpen" label="Sharpen" value={settings.post.sharpen} min={0} max={1} step={0.01} onChange={(v) => update((d) => { d.post.sharpen = v; })} />
-              <Slider id="upscale-grain" label="Grain" value={settings.post.grain} min={0} max={1} step={0.01} onChange={(v) => update((d) => { d.post.grain = v; })} />
-              <Slider id="upscale-grain-size" label="Grain size" value={settings.post.grainSize} min={0.5} max={4} step={0.05} onChange={(v) => update((d) => { d.post.grainSize = v; })} format={(v) => v.toFixed(2)} />
-              <div className="ups-hint">Grain: Optics Lab sensor grain (GPU). {isVideo ? 'Preview only for videos.' : 'Rendered into the image.'}</div>
+              {isVideo && <div className="ups-hint">Preview only for videos.</div>}
             </div>
           </div>
 

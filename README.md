@@ -9,7 +9,7 @@
 <h1 align="center">AI Video Production Editor</h1>
 
 <p align="center">
-  <strong>An open-source, local-first film studio for AI video: script → director → storyboard → filming → edit → color → export, all on your own machine with your own API keys.</strong>
+  <strong>An open-source, local-first film studio for AI video: script → director → storyboard → filming → edit → export, all on your own machine with your own API keys.</strong>
 </p>
 
 <p align="center">
@@ -45,12 +45,12 @@ filmmakers and developers find it.
 
 | | |
 | --- | --- |
-| **One production loop** | Script → Director pass → Concept & casting → Storyboard → Filming → Review → Edit → Color → Deliver, with a Studio Agent that can run phases for you. |
+| **One production loop** | Script → Director pass → Concept & casting → Storyboard → Filming → Review → Edit → Deliver, with a Studio Agent that can run phases for you. |
 | **Best model per shot** | Pick a model, or choose **Auto** and let the studio route people to Nano Banana / GPT Image 2, creatures to Krea 2, environments to Seedream 5 Pro, typography to Ideogram, dialogue to Veo 3.1, performance to Kling v3, action and long takes to Seedance 2.5. |
-| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Color, Deliver), colour wheels baked into 3D LUTs, waveform and histogram scopes, a GPU effects engine (film emulation, optics, AI photorealizer, ACES 1.3) that looks the same in preview and export, speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
+| **Real post tools** | DaVinci-style page bar (Media, Cut, Edit, Deliver), speed ramps, render cache and proxies, offline auto-cut (silence, scenes, filler words). |
 | **Boards and research** | PureRef/Miro-style infinite moodboard with sticky notes and connectors, an Apple Photos-style library across projects. |
-| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects, colour and export, with screenshots of any page so the agent can check its own work. |
-| **Local and open** | GPL-3.0 core, projects are plain folders, keys stay on your machine. Plugins install straight from GitHub. |
+| **Agent-driven** | Claude Code, Codex or Claude Desktop control the whole editor over MCP: timeline, cut, effects and export, with screenshots of any page so the agent can check its own work. |
+| **Local and open** | GPL-3.0 core, projects are plain folders, keys stay on your machine. |
 
 ## Tour
 
@@ -65,7 +65,6 @@ filmmakers and developers find it.
   </tr>
   <tr>
     <td><img src="docs/assets/screenshots/studio-library.png" alt="Library" /><br /><sub><b>Library.</b> Every generated or imported asset across projects, with quick look, inspector, Unsplash stock and asset packs.</sub></td>
-    <td><img src="docs/assets/screenshots/studio-plugins.png" alt="Plugins page" /><br /><sub><b>Plugins.</b> Install packs from any GitHub repo: LUTs become available in Color, DCTL and OpenFX bundles get one-click installers.</sub></td>
   </tr>
 </table>
 
@@ -73,7 +72,7 @@ filmmakers and developers find it.
 
 ```text
 Script -> Director pass -> Concept & casting -> Storyboard -> AI filming
-       -> Continuity review -> Re-film queue -> Edit / Color -> Deliver
+       -> Continuity review -> Re-film queue -> Edit -> Deliver
 ```
 
 1. **Choose a format** in the Project hub (feature, short, microdrama 9:16,
@@ -85,7 +84,7 @@ Script -> Director pass -> Concept & casting -> Storyboard -> AI filming
    direction; **Concept** casts characters and environments.
 4. **Storyboard** and **Filming** generate frames and clips, with continuity
    checks and a re-film queue.
-5. **Edit, Color, Deliver** finish the cut, with the Studio Agent
+5. **Edit, Deliver** finish the cut, with the Studio Agent
    able to run the loop for you.
 
 Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
@@ -96,15 +95,12 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 ## What is new (November – December 2026)
 
 **Edit, effects and export**
-- GPU effects engine shared by preview and export: Film Emulation, Optics Lab,
-  AI Photorealizer, Lens Physics, Primary Grade, Deband and an ACES 1.3
-  transform; a native OpenFX host for installed OFX plug-ins.
 - Speed ramps (time remapping) on timeline clips; enable / disable clips with
   `D` like in Resolve.
 - Render cache, proxy toggle (path-imported ProRes keeps its alpha), playback
   resolution, a dropped-frame meter, song waveforms, 2.39:1 and `P` for
   fullscreen.
-- Export keeps overlay alpha and keys its FX bake cache on content.
+- Export keeps overlay alpha.
 
 **Generation**
 - Images page as a single-screen flow (model → prompt → references → format →
@@ -121,7 +117,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
   pages, single UI elements or regions, and list UI elements.
 - Tool calls and screenshots go to the window that registered the tools, not
   whichever window is in front.
-- New tool areas include photo selection and paint, playback, timeline clip listing and selection.
+- New tool areas include playback, timeline clip listing and selection.
 
 ## Earlier (October 2026)
 
@@ -155,10 +151,9 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 - Auto model choice for images and video based on what the shot shows.
 - New engines: Seedance 2.5 (T2V, I2V, Omni), Seedream 5.0 Pro (+Edit), Krea 2,
   Ideogram 4, GPT Image 2; Runway Ruby SDR→HDR.
-- Color page with lift/gamma/gain/offset wheels, scopes and `.cube` export;
-  DaVinci-style page bar across the post pages.
+- DaVinci-style page bar across the post pages.
 - Offline auto-cut (adaptive silence removal, scene detection, filler words),
-  PureRef/Miro moodboard, knowledge graph, plugin installer.
+  PureRef/Miro moodboard.
 
 ## Models and providers
 
@@ -168,7 +163,7 @@ Read the [First 10 minutes](docs/FIRST_10_MINUTES.md), the
 | Video | Seedance 2.5 / 2.0, Veo 3.1, Kling v3 Pro / O3 / 2.6, MiniMax H3 / H3 Turbo, FLUX.3 Video, Vidu Q3 Turbo, WAN 2.7 / 2.2, LTX 2.3, PixVerse C1, Happy Horse, Creatify Aurora, Grok Imagine |
 | Local (your GPU) | FLUX.3 Klein, Qwen Image 2.1 / Turbo, Z-Image Turbo, FLUX.2 Klein 4B, Wan 2.2 5B, LTX-2.3, LTX-2.5 via ComfyUI; any model in Draw Things; LLMs via Ollama / LM Studio |
 | Audio | ElevenLabs (v4), Gemini TTS, Lyria music |
-| Post | GPU effects (Film Emulation, Optics Lab, AI Photorealizer, ACES 1.3), OpenFX host, Runway Ruby (SDR→HDR), LTX ACES HDR upscale, colour wheels + LUTs, Auto Cut |
+| Post | Runway Ruby (SDR→HDR), LTX ACES HDR upscale, Auto Cut |
 | Providers | fal.ai, Replicate, Google Gemini, BytePlus ModelArk, MachGen, xAI, ElevenLabs, Runway, LTX, Brave Search, Unsplash; local: ComfyUI, Draw Things, Ollama, LM Studio |
 
 Bring your own keys; the app stores them locally. Model APIs move quickly, so
@@ -239,14 +234,12 @@ Official channel: [youtube.com/@AIVideoProductionEditor](https://www.youtube.com
 
 | Path | Purpose |
 | --- | --- |
-| `src/workspaces` | Studio workspaces (Project hub, Moodboard, Edit, Color, Library, Plugins, …) |
-| `src/components` | Shared UI: shell, sidebar, toolbar, activity center, colour wheels, knowledge graph |
-| `src/services` | Provider adapters (fal, Replicate, Gemini, Runway, LTX, …), project storage, plugins, task center |
-| `src/utils` | Model auto-selection, prompt guides per model, colour wheels → LUT, offline auto-cut |
+| `src/workspaces` | Studio workspaces (Project hub, Moodboard, Edit, Library, …) |
+| `src/components` | Shared UI: shell, sidebar, toolbar, activity center |
+| `src/services` | Provider adapters (fal, Replicate, Gemini, Runway, LTX, …), project storage, task center |
+| `src/utils` | Model auto-selection, prompt guides per model, offline auto-cut |
 | `src/data` | Production formats, moodboard categories, camera/lens/style presets, asset packs |
-| `src/fx` | GPU effects engine shared by preview and export ([README](src/fx/README.md)) |
 | `src/mcp` | MCP tool modules, one per area ([README](src/mcp/README.md)) |
-| `native/ofx-host` | Native OpenFX host for installed OFX plug-ins ([README](native/ofx-host/README.md)) |
 | `electron` | Desktop shell, preload bridge, local runtime handlers |
 | `docs` | Product, build, pricing and launch documentation |
 

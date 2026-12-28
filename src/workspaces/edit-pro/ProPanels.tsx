@@ -26,9 +26,6 @@ import {
     Type,
     Undo2,
 } from 'lucide-react';
-import FxStackPanel from '../../fx/ui/FxStackPanel';
-import { createFxInstance, listFxDefinitions } from '../../fx/registry';
-import type { FxStack } from '../../fx/types';
 import {
     CLIP_ANIM_DEFAULTS,
     clipLocalDuration,
@@ -44,9 +41,9 @@ import {
     timelineTimeOf,
     toggleKeyframeAtTime,
     valueAtTime,
-} from '../../fx/clipAnimation';
-import { KEYFRAME_TIME_TOLERANCE } from '../../fx/keyframes';
-import { TrackNavigator, TrackStopwatch, type KeyframeBinding } from '../../fx/ui/KeyframeControls';
+} from '../../playback/clipAnimation';
+import { KEYFRAME_TIME_TOLERANCE } from '../../playback/keyframes';
+import { TrackNavigator, TrackStopwatch, type KeyframeBinding } from './KeyframeControls';
 import KeyframeLane, { useLaneRows } from './KeyframeLane';
 import { registerLiveCommands } from '../../mcp/liveCommands';
 import { EFFECTS, EFFECT_STACK_PRESETS, TRANSITIONS } from '../../constants';
@@ -67,8 +64,6 @@ import {
 } from './proLayout';
 import { computeTrackLevels, dbToMeterFraction, linearToDb, mixLevels, volumeToDb, type TrackLevel } from './audioLevels';
 import { describeChange, type HistorySnapshot } from './historyLog';
-
-export const FX_DRAG_TYPE = 'application/x-fx-id';
 
 const slug = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
@@ -200,7 +195,7 @@ const useSectionStates = () => {
     return [states, setSection] as const;
 };
 
-const SECTION_DEFAULTS: Record<string, boolean> = { motion: true, opacity: true, volume: false, 'gpu-fx': true, 'css-fx': false };
+const SECTION_DEFAULTS: Record<string, boolean> = { motion: true, opacity: true, volume: false, 'css-fx': false };
 
 const Section: React.FC<{ id: string; title: string; children: React.ReactNode; onReset?: () => void; open: boolean; onToggle: (open: boolean) => void; badge?: React.ReactNode; summaryKeys?: string[] }> = ({ id, title, children, onReset, open, onToggle, badge, summaryKeys }) => {
     const setOpen = onToggle;
@@ -291,7 +286,6 @@ export const EffectControlsPanel: React.FC<{
     /** Moves the timeline playhead (navigator jumps, lane ruler). */
     onSeek?: (time: number) => void;
 }> = ({ clip, media, trackLabel, onUpdateClip, playhead, onSeek }) => {
-    const [dropActive, setDropActive] = useState(false);
     const [laneOn, setLaneOnState] = useState(() => readJson<boolean>(FXC_LANE_KEY, true));
     const setLaneOn = (next: boolean) => {
         setLaneOnState(next);
@@ -326,7 +320,7 @@ export const EffectControlsPanel: React.FC<{
         return (
             <div className="ppx-empty" data-automation-id="pp.fxc.empty">
                 <strong>No clip selected</strong>
-                <span>Select a clip in the timeline to adjust motion, opacity and effects. Effects can be dragged here from the Effects panel.</span>
+                <span>Select a clip in the timeline to adjust motion, opacity and effects.</span>
             </div>
         );
     }
@@ -360,23 +354,10 @@ export const EffectControlsPanel: React.FC<{
         return binding ? setValueAtTime(next, key, time, fallback) : setStaticValue(next, key, fallback);
     }, base);
 
-    const acceptsFx = (event: React.DragEvent) => Array.from(event.dataTransfer.types).includes(FX_DRAG_TYPE);
     const rowProps = { clip, binding, onUpdateClip };
 
     return (
-        <div
-            className={`ppx-fxc ${dropActive ? 'ppx-fxc--drop' : ''}`}
-            data-automation-id="pp.fxc"
-            onDragOver={(event) => { if (acceptsFx(event)) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropActive(true); } }}
-            onDragLeave={() => setDropActive(false)}
-            onDrop={(event) => {
-                setDropActive(false);
-                const fxId = event.dataTransfer.getData(FX_DRAG_TYPE);
-                if (!fxId) return;
-                event.preventDefault();
-                onUpdateClip({ ...clip, fxStack: [...(clip.fxStack ?? []), createFxInstance(fxId)] });
-            }}
-        >
+        <div className="ppx-fxc" data-automation-id="pp.fxc">
             <div className="ppx-fxc__head kfx-head" data-automation-id="pp.fxc.header">
                 <span className="kfx-head__tab" title={`Source clip: ${sourceName}`} data-automation-id="pp.fxc.header.source">Source · {sourceName}</span>
                 <span className="kfx-head__tab kfx-head__tab--active" title={`${trackLabel ? `${trackLabel} · ` : ''}${name}`} data-automation-id="pp.fxc.header.sequence">Sequence · {name}</span>
@@ -443,16 +424,6 @@ export const EffectControlsPanel: React.FC<{
                             </>
                         )} />
                     </Section>
-                    {!isAudio && (
-                        <Section id="gpu-fx" open={sectionStates['gpu-fx'] ?? SECTION_DEFAULTS['gpu-fx']} onToggle={(open) => setSection('gpu-fx', open)} title="GPU effects (Buckswood Post Plugins FX)" badge={clip.fxStack?.length ? <span className="ppx-badge">{clip.fxStack.length}</span> : null}>
-                            <FxStackPanel
-                                stack={clip.fxStack}
-                                onChange={(fxStack: FxStack) => onUpdateClip({ ...clip, fxStack })}
-                                emptyHint="No GPU effects yet. Add an effect or drag one here from the Effects panel."
-                                keyframing={binding}
-                            />
-                        </Section>
-                    )}
                     {cssLayers.length > 0 && (
                         <Section id="css-fx" open={sectionStates['css-fx'] ?? SECTION_DEFAULTS['css-fx']} onToggle={(open) => setSection('css-fx', open)} title="Video effects (Looks)">
                             {cssLayers.map((layer) => (
@@ -494,7 +465,6 @@ type BrowserItem = {
     id: string;
     label: string;
     hint?: string;
-    vendor?: string;
     dragType?: string;
     dragValue?: string;
     needsClip: boolean;
@@ -505,7 +475,6 @@ type BrowserFolder = { id: string; label: string; items: BrowserItem[] };
 
 export const EffectsBrowserPanel: React.FC<{
     selectedClip: TimelineClip | null;
-    onAppendFx: (fxId: string) => void;
     onApplyCssEffect: (effect: EffectType) => void;
     onApplyEffectStack: (stackId: string) => void;
     onApplyAIEffect: (effect: Effect) => void;
@@ -514,24 +483,10 @@ export const EffectsBrowserPanel: React.FC<{
     onCreateTitle: (preset: TitlePreset) => void;
 }> = (props) => {
     const [query, setQuery] = useState('');
-    const [open, setOpen] = useState<Record<string, boolean>>({ 'post-plugins-fx': true });
+    const [open, setOpen] = useState<Record<string, boolean>>({ 'video-effects': true });
     const hasClip = Boolean(props.selectedClip);
 
     const folders = useMemo<BrowserFolder[]>(() => [
-        {
-            id: 'post-plugins-fx',
-            label: 'Buckswood Post Plugins FX',
-            items: listFxDefinitions().map((definition) => ({
-                id: definition.id,
-                label: definition.name,
-                vendor: definition.vendor,
-                hint: definition.description,
-                dragType: FX_DRAG_TYPE,
-                dragValue: definition.id,
-                needsClip: true,
-                onActivate: () => props.onAppendFx(definition.id),
-            })),
-        },
         {
             id: 'video-effects',
             label: 'Video effects',
@@ -614,7 +569,7 @@ export const EffectsBrowserPanel: React.FC<{
     const needle = query.trim().toLowerCase();
     const visible = folders.map((folder) => ({
         ...folder,
-        items: needle ? folder.items.filter((item) => `${item.label} ${item.vendor ?? ''} ${item.hint ?? ''} ${folder.label}`.toLowerCase().includes(needle)) : folder.items,
+        items: needle ? folder.items.filter((item) => `${item.label} ${item.hint ?? ''} ${folder.label}`.toLowerCase().includes(needle)) : folder.items,
     })).filter((folder) => !needle || folder.items.length > 0);
 
     return (
@@ -664,9 +619,8 @@ export const EffectsBrowserPanel: React.FC<{
                                         title={`${item.hint ?? item.label}${disabled ? ' · select a clip first' : ''}`}
                                         data-automation-id={`pp.effects.item.${folder.id}.${slug(item.id)}`}
                                     >
-                                        <span className="ppx-tree__icon" aria-hidden>{folder.id === 'post-plugins-fx' ? 'GPU' : folder.id === 'video-transitions' ? '⇄' : folder.id === 'titles' ? 'T' : 'fx'}</span>
+                                        <span className="ppx-tree__icon" aria-hidden>{folder.id === 'video-transitions' ? '⇄' : folder.id === 'titles' ? 'T' : 'fx'}</span>
                                         <span className="ppx-tree__label">{item.label}</span>
-                                        {item.vendor && <span className="ppx-tree__vendor">{item.vendor}</span>}
                                     </button>
                                 );
                             })}
@@ -1035,7 +989,6 @@ export const InfoPanel: React.FC<{
         rows.push(['Duration', formatTimecode(clip.end - clip.start)]);
         rows.push(['Source In/Out', `${formatTimecode(clip.sourceIn ?? 0)} – ${formatTimecode(clip.sourceOut ?? (clip.sourceIn ?? 0) + clip.duration)}`]);
         rows.push(['Speed', `${Math.round((clip.speed || 1) * 100)} %`]);
-        rows.push(['GPU effects', String(clip.fxStack?.length ?? 0)]);
     }
     return (
         <div className="ppx-info" data-automation-id="pp.info">

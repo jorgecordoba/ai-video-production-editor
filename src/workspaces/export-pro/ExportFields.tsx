@@ -175,7 +175,7 @@ export const FormatFields: React.FC<FieldEnv> = ({ settings, dispatch }) => {
                     onChange={(value) => patch(dispatch, 'video', { container: value })}
                 />
             </Field>
-            <Field label="Render engine" hint={browser ? 'Real-time capture of the preview canvas, without sound and without GPU FX bake.' : 'FFmpeg renders from the original sources.'}>
+            <Field label="Render engine" hint={browser ? 'Real-time capture of the preview canvas, without sound.' : 'FFmpeg renders from the original sources.'}>
                 <Select
                     aid="export.settings.engine"
                     value={settings.engine}

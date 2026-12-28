@@ -97,7 +97,6 @@ const hasLook = (filters: Filters | undefined) => {
 
 const isHeavyLayer = (clip: TimelineClip) => {
     const filters = clip.filters as Filters | undefined;
-    if (Array.isArray(clip.fxStack) ? clip.fxStack.length > 0 : Boolean(clip.fxStack && Object.keys(clip.fxStack).length)) return true;
     if (filters) {
         if (filters.lut === 'custom' && filters.customLut && (filters.lutIntensity ?? 100) > 0) return true;
         if ((filters.grain ?? 0) > 0 || (filters.halation ?? 0) > 0 || (filters.bloom ?? 0) > 0) return true;
@@ -123,7 +122,8 @@ export const classifyLayers = (layers: TimelineClip[], transitionActive: boolean
 
 /* ── segmentation ───────────────────────────────────────────────────── */
 
-const VOLATILE_CLIP_KEYS = new Set(['id', 'start', 'end', 'trackId', 'volume', 'name', 'label', 'color', 'selected', 'locked']);
+// `fxStack`: the removed GPU effects are not drawn; without it, sections cached with them are rendered again (#104).
+const VOLATILE_CLIP_KEYS = new Set(['fxStack', 'id', 'start', 'end', 'trackId', 'volume', 'name', 'label', 'color', 'selected', 'locked']);
 
 const clipSignature = (clip: TimelineClip, segmentStart: number, media: MediaItem | undefined, trackIndex: number) => {
     const rest: Record<string, unknown> = {};

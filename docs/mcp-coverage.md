@@ -73,10 +73,9 @@ Stand 27.10.2026. Server „ai-video-studio“. Branch `feat/mcp-coverage` (Basi
 
 | Seite | Modul / Präfix | Session | Stand |
 |---|---|---|---|
-| Timeline (EDIT) | `timeline_` (20), `effect_controls_`/`keyframe_` (8), `fx_`/`ofx_` (8) | Editor, Pakete E1/E2 | ✅ für Timeline, Effekteinstellungen, FX. ✗ für alte App-Panels, siehe Lückenliste A |
+| Timeline (EDIT) | `timeline_` (20), `effect_controls_`/`keyframe_` (8) | Editor, Pakete E1/E2 | ✅ für Timeline, Effekteinstellungen. ✗ für alte App-Panels, siehe Lückenliste A |
 | Upscale (UPSCALE) | `upscale_` (10) | Editor, Paket U | ◐ siehe D |
 | Trim (TRIM) | `cut_` (13) | Editor, Paket T | ✅ Modul vorhanden |
-| Color (POST) | `color_` (18) | Editor, Paket C | ◐ siehe E |
 
 ## Review
 
@@ -127,11 +126,6 @@ Mit der Editor-Session abgestimmt: Sie übernimmt den Einbau. Die Live-Commands 
 | D Upscale | Color Science (LTX ACES, Runway Ruby inkl. EXR/ProRes HDR) | ◐ (Engine ja, Format nein) | ✅ | `upscale_ai_set_color_science` (Lauf: `upscale_queue_add`) |
 | D Upscale | Ausgabeordner, Eingabe per URL/Pfad/Library, FPS | ✗ | ✅ | `upscale_ai_set_output_folder`, `_add_input_url`, `_add_library_asset`, `_set_input_fps` |
 | D Upscale | Eingabe/Job entfernen ⌫, Erledigte leeren ⌫, Job anzeigen, in den Bin, Ordner | ✗ | ✅ | `upscale_ai_remove_input`, `_job_remove`, `_clear_finished_jobs`, `_job_show`, `_job_add_to_bin`, `_job_open_folder` |
-| E Color | Clip-Look: Film-LUTs, Look-Presets, Regler, Reset ⌫ | ✗ | ✅ | `color_ai_look_get/_set/_preset/_reset` |
-| E Color | .cube importieren, Plugin-LUT, LUT entfernen ⌫ | ✗ | ✅ | `color_ai_lut_import/_plugin/_remove` |
-| E Color | .cube exportieren (Grade-Nodes, 33³) | ✗ (in der UI entfallen) | ✅ | `color_ai_export_cube` |
-| E Color | AI-Colorist: Analyse, Referenz-Match, Look-Beschreibung **$** | ✗ | ✅ | `color_ai_analyze`, `_match_reference`, `_prompt_grade` |
-| E Color | Smart-Audio-Analyzer **$** | ✗ | ✅ | `color_ai_audio_cues` |
 | F Export | Gültige Werte (Stil-Transfer, OCIO, Farbprofil, GPU, Formate) | ✗ | ✅ | `export_ai_options` |
 | F Export | Austauschdateien als Text bzw. in `exports/` | ◐ (nur Browser-Download) | ✅ | `export_ai_interchange` |
 | F Export | Ordner öffnen, Job zurücksetzen, „Exportieren“, DaVinci-Ansicht, Preflight, Vorschau-Position | ✗ | ✅ | `export_ai_open_folder/_queue_retry/_export_now/_davinci_view/_preflight/_preview_seek` |

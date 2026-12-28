@@ -1,7 +1,6 @@
 /**
  * Upscale page: browser side effects. Media probing, frame grabs, range
- * capture, local post-processing (resize/crop, sharpen, Optics Lab grain on
- * the GPU FX engine), the cloud pipeline runner and saving to a folder.
+ * capture, local post-processing (resize/crop, sharpen), the cloud pipeline runner and saving to a folder.
  *
  * Cloud steps call the existing service functions only. A test mode
  * (`window.__AVPE_UPSCALE_MOCK__ = true` or localStorage
@@ -22,10 +21,6 @@ import { toLtxVideoUri, upscaleVideoToAcesHdrWithLtx } from '../../services/ltxS
 import { convertVideoToHdrWithRunwayRuby, type RunwayRubyOutputFormat } from '../../services/runwayService';
 import { fileToBase64, getBase64FromUrl } from '../../utils/helpers';
 import { upscaledOutput, type UpscaleOptions } from '../../utils/upscaleRequest.ts';
-import { FxRenderer } from '../../fx/renderer';
-import { createFxInstance } from '../../fx/registry';
-import { OPTICS_LAB } from '../../fx/effects/opticsLab/index';
-import type { FxStack } from '../../fx/types';
 import {
   computeTargetSize,
   easedProgress,
@@ -211,50 +206,7 @@ const payloadFromUrl = (url: string): Promise<Payload> => getBase64FromUrl(url);
 // Local post-processing (images)
 // ---------------------------------------------------------------------------
 
-/** Optics Lab with every stage off except sensor grain: a neutral grain pass. */
-export const grainStack = (amount: number, size: number): FxStack => {
-  if (!(amount > 0)) return [];
-  return [createFxInstance(OPTICS_LAB.id, {
-    preset: 0,
-    effectStrength: 1,
-    geometryEnabled: false,
-    aberrationsEnabled: false,
-    defocusEnabled: false,
-    lightEnabled: false,
-    vignetteEnabled: false,
-    surfaceEnabled: false,
-    sensorEnabled: true,
-    debayer: 0,
-    chromaSmear: 0,
-    grain: amount,
-    grainSize: size,
-    outputMix: 1,
-    quality: 1,
-  })];
-};
-
-const FX_MAX = 4096;
-let postRenderer: FxRenderer | null = null;
-
-/** Applies grain on the GPU; returns null when WebGL2 is unavailable or the frame is too large. */
-export const applyGrain = (canvas: HTMLCanvasElement, amount: number, size: number, frameIndex = 0): HTMLCanvasElement | null => {
-  const stack = grainStack(amount, size);
-  if (!stack.length || Math.max(canvas.width, canvas.height) > FX_MAX) return null;
-  try {
-    if (!postRenderer || postRenderer.isLost) postRenderer = new FxRenderer();
-    const rendered = postRenderer.render(canvas, stack, { frameIndex, quality: 'full' });
-    const out = document.createElement('canvas');
-    out.width = canvas.width;
-    out.height = canvas.height;
-    out.getContext('2d')!.drawImage(rendered as CanvasImageSource, 0, 0);
-    return out;
-  } catch (error) {
-    console.warn('[upscale] grain pass failed', error);
-    return null;
-  }
-};
-
-/** Draws `crop` of the source into an exact `size` canvas, then sharpens and adds grain. */
+/** Draws `crop` of the source into an exact `size` canvas, then sharpens. */
 export const renderPost = (
   source: CanvasImageSource,
   crop: Rect,
@@ -262,7 +214,7 @@ export const renderPost = (
   post: UpscaleSettings['post'],
   notes: string[],
 ): HTMLCanvasElement => {
-  let canvas = document.createElement('canvas');
+  const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;
   const ctx = canvas.getContext('2d', { willReadFrequently: post.sharpen > 0 })!;
@@ -277,11 +229,6 @@ export const renderPost = (
     } else {
       notes.push('Sharpening skipped (image over 40 MP).');
     }
-  }
-  if (post.grain > 0) {
-    const grained = applyGrain(canvas, post.grain, post.grainSize);
-    if (grained) canvas = grained;
-    else notes.push(`Grain skipped (GPU not available or over ${FX_MAX} px).`);
   }
   return canvas;
 };

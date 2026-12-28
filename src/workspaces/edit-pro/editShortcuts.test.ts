@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { nextShuttleRate, resolveEditShortcut } from './editShortcuts.ts';
 import { parseTimecodeInput } from './timecodeInput.ts';
-import { fxMaxDimensionFor, playbackScale } from './playbackResolution.ts';
+import { playbackScale } from './playbackResolution.ts';
 
 const r = (event: Record<string, unknown>, focused: string | null = 'timeline') => resolveEditShortcut({ key: '', ...event } as never, focused as never);
 
@@ -74,7 +74,6 @@ test('timecode input parsing', () => {
 
 test('playback resolution scale', () => {
     assert.equal(playbackScale('half'), 0.5);
-    assert.equal(fxMaxDimensionFor('full', 1920, 1080), undefined);
-    assert.equal(fxMaxDimensionFor('half', 1920, 1080), 960);
-    assert.equal(fxMaxDimensionFor('quarter', 720, 1280), 320);
+    assert.equal(playbackScale('full'), 1);
+    assert.equal(playbackScale('eighth'), 0.125);
 });

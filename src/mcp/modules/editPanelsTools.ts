@@ -1,6 +1,6 @@
 /**
  * MCP tools: Edit page library panels (edit_*). Complements timeline_/cut_/
- * effect_controls_/fx_: CSS effects, effect stacks, native effects,
+ * effect_controls_: CSS effects, effect stacks, native effects,
  * transitions, titles & subtitles, saved layouts, gap matching, Editor Agent
  * (via useEditLegacyLiveCommands in EditWorkspace), plus the Music Assistant
  * and the clip-based AI effects (Flux/Qwen edit, Clarity upscale, Gemini TTS)

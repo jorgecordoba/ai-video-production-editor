@@ -111,12 +111,12 @@ test('model catalogue: every kind has models and fallback rates cover them', () 
 });
 
 test('sanitizeSettings rejects garbage and keeps valid values', () => {
-  const s = sanitizeSettings({ output: { mode: 'nope', scale: 99, preset: '8k' }, enhance: { imageModel: 'topaz-video' }, post: { grain: 5 } });
+  const s = sanitizeSettings({ output: { mode: 'nope', scale: 99, preset: '8k' }, enhance: { imageModel: 'topaz-video' }, post: { sharpen: 5, grain: 0.4, grainSize: 2 } });
   assert.equal(s.output.mode, 'scale');
   assert.equal(s.output.scale, 8);
   assert.equal(s.output.preset, '8k');
   assert.equal(s.enhance.imageModel, DEFAULT_SETTINGS.enhance.imageModel);
-  assert.equal(s.post.grain, 1);
+  assert.deepEqual(s.post, { sharpen: 1 }); // saved settings may still hold the removed grain
   assert.deepEqual(parseSettings('{broken'), sanitizeSettings(null));
   assert.deepEqual(parseSettings(JSON.stringify(DEFAULT_SETTINGS)), DEFAULT_SETTINGS);
 });

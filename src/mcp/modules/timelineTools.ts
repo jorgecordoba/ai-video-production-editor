@@ -26,6 +26,7 @@ import { clipIdsForEnableToggle, isClipEnabled, setClipsEnabled, toggleClipsEnab
 import { invokeLiveCommand } from '../liveCommands.ts';
 import { findClip, numArg, registerStudioToolModule, str, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 import type { Workspace } from '../../types.ts';
+import { removedEffectsOf } from '../../utils/removedEffects.ts';
 
 export const TIMELINE_FPS = 24;
 const COLOR_IDS = MARKER_COLORS.map((entry) => entry.id);
@@ -215,7 +216,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
         /* ── Clips ── */
         {
             name: 'timeline_list_clips',
-            description: 'List the tracks and the clips on the timeline (id, media name and type, track, start/end/duration in seconds, source in/out, speed, selected, enabled, GPU effects). Disabled clips (enabled: false) stay on the timeline but are not played or exported. Optional trackId, or time (seconds) to list only the clips under that time. Use the ids with fx_*, timeline_select_clip and other clip tools.',
+            description: 'List the tracks and the clips on the timeline (id, media name and type, track, start/end/duration in seconds, source in/out, speed, selected, enabled; removedEffects counts old GPU effects, which are kept in the project but no longer drawn). Disabled clips (enabled: false) stay on the timeline but are not played or exported. Optional trackId, or time (seconds) to list only the clips under that time. Use the ids with timeline_select_clip and other clip tools.',
             parameters: {
                 type: 'object',
                 properties: {
@@ -248,7 +249,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
                             ...(clip.speedRamp ? { speedRamp: clip.speedRamp } : {}),
                             selected: clip.id === state.selectedClipId,
                             enabled: isClipEnabled(clip),
-                            fx: (clip.fxStack ?? []).map((entry) => entry.effectId),
+                            ...(removedEffectsOf(clip) ? { removedEffects: removedEffectsOf(clip) } : {}),
                         };
                     });
                 return {
@@ -261,7 +262,7 @@ export const TIMELINE_TOOL_MODULE: StudioToolModule = {
         },
         {
             name: 'timeline_select_clip',
-            description: 'Select a timeline clip (like clicking it): by clipId, or by time (seconds) for the topmost video clip under that time (optional trackId). Effect Controls and fx_* tools then act on it. moveTo = "start" also moves the playhead to the clip start.',
+            description: 'Select a timeline clip (like clicking it): by clipId, or by time (seconds) for the topmost video clip under that time (optional trackId). Effect Controls then act on it. moveTo = "start" also moves the playhead to the clip start.',
             parameters: {
                 type: 'object',
                 properties: {

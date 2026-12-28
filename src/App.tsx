@@ -107,16 +107,14 @@ import ImageGenerationWorkspace from './workspaces/ImageGenerationWorkspace';
 import VideoGenerationWorkspace from './workspaces/VideoGenerationWorkspace';
 import UpscaleWorkspace from './workspaces/UpscaleWorkspace';
 import TrimWorkspace from './workspaces/TrimWorkspace';
-import PostWorkspace from './workspaces/GradingWorkspace';
 import ExportWorkspace from './workspaces/ExportWorkspace';
 import VoiceWorkspace from './workspaces/VoiceWorkspace';
 import ReviewWorkspace from './workspaces/ReviewWorkspace';
 import RequestsWorkspace from './workspaces/RequestsWorkspace';
 
 /** Pages that edit the shared sequence and therefore share the editor shortcuts. */
-const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM', 'POST'];
+const EDITOR_PAGE_WORKSPACES: Workspace[] = ['EDIT', 'TRIM'];
 import MoodboardWorkspace from './workspaces/MoodboardWorkspace';
-import PluginsWorkspace from './workspaces/PluginsWorkspace';
 import LocalAiWorkspace from './workspaces/LocalAiWorkspace';
 import PostPageBar, { isPostPage, postPageForKey } from './components/PostPageBar';
 import CloudSyncWorkspace from './workspaces/CloudSyncWorkspace';
@@ -8565,7 +8563,6 @@ function App() {
             );
             case 'VOICE': return <VoiceWorkspace references={references} setReferences={setReferences} storyBible={storyBible} setStoryBible={setStoryBible} mediaItems={mediaItems} />;
             case 'TRIM': return <TrimWorkspace {...commonProps} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
-            case 'POST': return <PostWorkspace {...commonProps} onUpdateFilters={updateClipFilters} storyBible={storyBible} onSwitchToEdit={() => setActiveWorkspace('EDIT')} />;
             case 'REVIEW': return (
                 <ReviewWorkspace
                     reviewData={reviewData}
@@ -8596,9 +8593,6 @@ function App() {
                 />
             );
             case 'LOCAL_AI': return <LocalAiWorkspace />;
-            case 'PLUGINS': return (
-                <PluginsWorkspace onOpenGrading={() => setActiveWorkspace('POST')} />
-            );
             case 'EXPORT': return <ExportWorkspace mediaItems={mediaItems} timelineClips={timelineClips} timelineTracks={timelineTracks} projectPath={projectPath} hasSavedMix={Boolean(mcpExtras.soundMix)} sequenceMarkers={sequenceMarkers} />;
             default: return renderProjectHub();
         }

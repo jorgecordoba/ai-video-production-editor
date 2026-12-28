@@ -76,6 +76,29 @@ test('presets, settings, estimate and view over MCP', async () => {
     }
 });
 
+test('an agent is told which clips lose their old GPU effects in an export (#104)', async () => {
+    resetExportStoreForTests();
+    const old = { ...clip('old', 4), fxStack: [{ id: 'x' }] };
+    const { ctx, state } = createTestContext({ timelineClips: [old, { ...clip('new', 8), start: 4 }], playheadPosition: 0 });
+    const mcp = await createMcpHarness(ctx);
+    const dispose = registerLiveCommands({ 'export.queue.renderAll': () => dispatchExportCommand('export.queue.renderAll', {}) });
+    try {
+        const told = async (tool: string, args = {}) => ((await mcp.call(tool, args)).removedEffects as { clipIds: string[] } | undefined)?.clipIds;
+        assert.deepEqual(await told('export_estimate', { kind: 'media' }), ['old']);
+        assert.equal(await told('export_estimate', { kind: 'audio' }), undefined);
+        await mcp.call('export_queue_add', { kinds: ['still'] });
+        assert.deepEqual(await told('export_queue_render_all'), ['old']);
+        await mcp.call('export_settings_set', { range: { mode: 'inout', inPoint: 4, outPoint: 8 } });
+        assert.equal(await told('export_estimate', { kind: 'media' }), undefined);
+        await mcp.call('export_settings_set', { range: { mode: 'full' } });
+        state.timelineClips[0] = { ...old, disabled: true };
+        assert.equal(await told('export_estimate', { kind: 'media' }), undefined);
+    } finally {
+        dispose();
+        mcp.dispose();
+    }
+});
+
 test('queue add / list / render / cancel / remove over MCP', async () => {
     resetExportStoreForTests();
     const { ctx } = createTestContext({ timelineClips: [clip('c1', 12)], playheadPosition: 3 });

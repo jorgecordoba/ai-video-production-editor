@@ -1,13 +1,11 @@
 /**
  * MCP tools: Effect Controls (Motion / Opacity / Volume / Rotation) and
- * keyframes of clip properties and FX params (incl. the effect mix).
+ * keyframes of clip properties.
  *
- * Properties are addressed either by `property` (x, y, scale, rotation,
- * opacity, volume) or by `instanceId` + `param` (FX param id or "mix").
+ * Properties are addressed by `property` (x, y, scale, rotation, opacity, volume).
  * Keyframe times are clip-local seconds from the clip's start on the keyframe
  * clock (timeline offset × speed); `timelineTime` may be passed instead, and
- * without either the playhead is used. Effect add/update/remove live in
- * fxTools.ts (fx_*), not here.
+ * without either the playhead is used.
  */
 import type { TimelineClip } from '../../types.ts';
 import {
@@ -16,7 +14,6 @@ import {
   clipLocalTime,
   clipTrackKey,
   deleteKeyframes,
-  fxTrackKey,
   getStaticValue,
   getTrackPoints,
   listAnimatedTracks,
@@ -31,9 +28,8 @@ import {
   timelineTimeOf,
   valueAtTime,
   type ClipAnimProperty,
-} from '../../fx/clipAnimation.ts';
-import { findKeyframeAt, KEYFRAME_EASINGS, KEYFRAME_TIME_TOLERANCE, type KeyframeEasing } from '../../fx/keyframes.ts';
-import { getFxDefinition } from '../../fx/registry.ts';
+} from '../../playback/clipAnimation.ts';
+import { findKeyframeAt, KEYFRAME_EASINGS, KEYFRAME_TIME_TOLERANCE, type KeyframeEasing } from '../../playback/keyframes.ts';
 import { invokeLiveCommand } from '../liveCommands.ts';
 import { findClip, numArg, registerStudioToolModule, type JsonSchema, type StudioToolContext, type StudioToolModule } from '../toolModules.ts';
 
@@ -44,8 +40,6 @@ const BLEND_MODES = ['normal', 'screen', 'overlay', 'multiply', 'darken', 'light
 const TARGET_PROPS: Record<string, JsonSchema> = {
   clipId: { type: 'string', description: 'Timeline clip id (selected clip if omitted).' },
   property: { type: 'string', enum: PROPERTIES, description: 'Clip property: x/y in % of the frame (50 = centre), scale (1 = 100 %), rotation in degrees clockwise, opacity 0..1, volume 0..2.' },
-  instanceId: { type: 'string', description: 'FX instance id (from fx_get_clip_stack) — use with param instead of property.' },
-  param: { type: 'string', description: 'Numeric FX param id, or "mix" for the effect opacity.' },
 };
 const TIME_PROPS: Record<string, JsonSchema> = {
   time: { type: 'number', description: 'Clip-local seconds (0 = clip start, keyframe clock = timeline offset × speed).' },
@@ -54,25 +48,13 @@ const TIME_PROPS: Record<string, JsonSchema> = {
 
 const isEasing = (value: unknown): value is KeyframeEasing => typeof value === 'string' && (EASINGS as string[]).includes(value);
 
-/** Track key from property or instanceId+param; validates that the target exists and is numeric. */
-function trackKeyFor(clip: TimelineClip, args: Record<string, unknown>): string {
+/** Track key from property. */
+function trackKeyFor(args: Record<string, unknown>): string {
   if (typeof args.property === 'string' && args.property) {
     if (!(PROPERTIES as string[]).includes(args.property)) throw new Error(`Unknown property ${args.property}; use one of ${PROPERTIES.join(', ')}.`);
     return clipTrackKey(args.property as ClipAnimProperty);
   }
-  if (typeof args.instanceId === 'string' && args.instanceId) {
-    const instance = clip.fxStack?.find((entry) => entry.id === args.instanceId);
-    if (!instance) throw new Error(`Effect ${args.instanceId} not on clip ${clip.id}.`);
-    const param = typeof args.param === 'string' && args.param ? args.param : 'mix';
-    if (param !== 'mix') {
-      const definition = getFxDefinition(instance.effectId);
-      const def = definition?.params.find((entry) => entry.id === param);
-      if (definition && !def) throw new Error(`Unknown param ${param} of ${instance.effectId}.`);
-      if (def && def.type !== 'float' && def.type !== 'int') throw new Error(`Param ${param} is ${def.type}; only numeric params can be keyframed.`);
-    }
-    return fxTrackKey(instance.id, param);
-  }
-  throw new Error('Pass property (x, y, scale, rotation, opacity, volume) or instanceId + param.');
+  throw new Error('Pass property (x, y, scale, rotation, opacity, volume).');
 }
 
 function localTimeFor(clip: TimelineClip, args: Record<string, unknown>, ctx: StudioToolContext): number {
@@ -92,7 +74,7 @@ const describeTrack = (clip: TimelineClip, key: string, time: number) => {
   const points = getTrackPoints(clip, key);
   return {
     key,
-    ...(parsed?.kind === 'clip' ? { property: parsed.property } : parsed?.kind === 'fx' ? { instanceId: parsed.instanceId, param: parsed.param } : {}),
+    ...(parsed ? { property: parsed.property } : {}),
     animated: points.length > 0,
     value: valueAtTime(clip, key, time),
     staticValue: getStaticValue(clip, key),
@@ -100,16 +82,7 @@ const describeTrack = (clip: TimelineClip, key: string, time: number) => {
   };
 };
 
-const allTrackKeys = (clip: TimelineClip): string[] => {
-  const keys = PROPERTIES.map(clipTrackKey);
-  (clip.fxStack ?? []).forEach((instance) => {
-    keys.push(fxTrackKey(instance.id, 'mix'));
-    getFxDefinition(instance.effectId)?.params
-      .filter((param) => !param.hidden && (param.type === 'float' || param.type === 'int'))
-      .forEach((param) => keys.push(fxTrackKey(instance.id, param.id)));
-  });
-  return keys;
-};
+const ALL_TRACK_KEYS = PROPERTIES.map(clipTrackKey);
 
 const idsArg = (args: Record<string, unknown>): string[] | null => {
   if (Array.isArray(args.keyframeIds)) return (args.keyframeIds as unknown[]).filter((id): id is string => typeof id === 'string');
@@ -139,14 +112,14 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
   tools: [
     {
       name: 'effect_controls_get',
-      description: 'Read the Effect Controls of a clip: Motion (x, y, scale, rotation), opacity, blend mode, volume and every numeric FX param with value at the playhead, constant value, animated flag and keyframes. Also returns clip-local playhead time, clip duration on the keyframe clock and HQ-export hints.',
+      description: 'Read the Effect Controls of a clip: Motion (x, y, scale, rotation), opacity, blend mode and volume with value at the playhead, constant value, animated flag and keyframes. Also returns clip-local playhead time, clip duration on the keyframe clock and HQ-export hints.',
       parameters: { type: 'object', properties: { clipId: TARGET_PROPS.clipId, animatedOnly: { type: 'boolean', description: 'Only list animated tracks.' } } },
       handler: (args, ctx) => {
         const clip = findClip(ctx, args.clipId);
         const local = clipLocalTime(clip, ctx.getState().playheadPosition);
         const duration = clipLocalDuration(clip);
         const time = Math.max(0, Math.min(duration, local));
-        const keys = args.animatedOnly ? listAnimatedTracks(clip) : allTrackKeys(clip);
+        const keys = args.animatedOnly ? listAnimatedTracks(clip) : ALL_TRACK_KEYS;
         return {
           clipId: clip.id,
           playheadLocalTime: local,
@@ -209,18 +182,18 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'keyframe_list',
-      description: 'List keyframes of a clip (all animated tracks, or one property / FX param). Each keyframe has id, clip-local time, timelineTime, value and easing.',
+      description: 'List keyframes of a clip (all animated tracks, or one property). Each keyframe has id, clip-local time, timelineTime, value and easing.',
       parameters: { type: 'object', properties: { ...TARGET_PROPS } },
       handler: (args, ctx) => {
         const clip = findClip(ctx, args.clipId);
         const time = Math.max(0, Math.min(clipLocalDuration(clip), clipLocalTime(clip, ctx.getState().playheadPosition)));
-        const keys = args.property || args.instanceId ? [trackKeyFor(clip, args)] : listAnimatedTracks(clip);
+        const keys = args.property ? [trackKeyFor(args)] : listAnimatedTracks(clip);
         return { clipId: clip.id, duration: clipLocalDuration(clip), tracks: keys.map((key) => describeTrack(clip, key, time)) };
       },
     },
     {
       name: 'keyframe_set',
-      description: 'Create or update a keyframe (stopwatch on if needed). Target: property or instanceId+param (incl. "mix"). value defaults to the current value at that time; easing (linear, ease-in, ease-out, ease-in-out, hold) shapes the segment arriving at this keyframe, hold keeps this value until the next keyframe.',
+      description: 'Create or update a keyframe (stopwatch on if needed). value defaults to the current value at that time; easing (linear, ease-in, ease-out, ease-in-out, hold) shapes the segment arriving at this keyframe, hold keeps this value until the next keyframe.',
       writes: true,
       parameters: {
         type: 'object',
@@ -228,7 +201,7 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
       },
       handler: (args, ctx) => {
         let clip = findClip(ctx, args.clipId);
-        const key = trackKeyFor(clip, args);
+        const key = trackKeyFor(args);
         const time = localTimeFor(clip, args, ctx);
         if (args.easing !== undefined && !isEasing(args.easing)) throw new Error(`Unknown easing ${String(args.easing)}; use ${EASINGS.join(', ')}.`);
         const value = args.value !== undefined ? numArg(args, 'value') : valueAtTime(clip, key, time);
@@ -255,7 +228,7 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
       },
       handler: (args, ctx) => {
         const clip = findClip(ctx, args.clipId);
-        const key = trackKeyFor(clip, args);
+        const key = trackKeyFor(args);
         const playhead = Math.max(0, Math.min(clipLocalDuration(clip), clipLocalTime(clip, ctx.getState().playheadPosition)));
         if (args.all === true) {
           const removed = getTrackPoints(clip, key).length;
@@ -281,7 +254,7 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
       handler: (args, ctx) => {
         const clip = findClip(ctx, args.clipId);
         if (!isEasing(args.easing)) throw new Error(`Unknown easing ${String(args.easing)}; use ${EASINGS.join(', ')}.`);
-        const key = trackKeyFor(clip, args);
+        const key = trackKeyFor(args);
         const selection = selectionFor(clip, key, args, ctx);
         const next = setKeyframeEasing(clip, selection, args.easing);
         ctx.actions.updateClip(next);
@@ -299,7 +272,7 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
       },
       handler: (args, ctx) => {
         const clip = findClip(ctx, args.clipId);
-        const key = trackKeyFor(clip, args);
+        const key = trackKeyFor(args);
         const selection = selectionFor(clip, key, args, ctx);
         const next = moveKeyframes(clip, selection, numArg(args, 'delta'));
         ctx.actions.updateClip(next);
@@ -309,12 +282,12 @@ export const EFFECT_CONTROLS_TOOL_MODULE: StudioToolModule = {
     },
     {
       name: 'effect_controls_ui',
-      description: 'Read or change UI state of the open Effect Controls panel: keyframe lane visible, section collapse state (motion, opacity, volume, gpu-fx, css-fx). Opens the edit page if needed; the Effect Controls tab must be open.',
+      description: 'Read or change UI state of the open Effect Controls panel: keyframe lane visible, section collapse state (motion, opacity, volume, css-fx). Opens the edit page if needed; the Effect Controls tab must be open.',
       parameters: {
         type: 'object',
         properties: {
           laneVisible: { type: 'boolean' },
-          section: { type: 'string', enum: ['motion', 'opacity', 'volume', 'gpu-fx', 'css-fx'] },
+          section: { type: 'string', enum: ['motion', 'opacity', 'volume', 'css-fx'] },
           open: { type: 'boolean', description: 'With section: expand (true) or collapse (false).' },
         },
       },

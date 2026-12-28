@@ -13,15 +13,6 @@ declare global {
                 choose: (mode: 'mock' | 'live') => Promise<import('./utils/providerMode').ProviderModeState>;
             };
             prices?: { fetchPages: () => Promise<{ pages: Record<string, string>; failed: string[] }> };
-            fx?: {
-                bakeDir: (payload: { folderPath: string; name: string; extension?: string }) => Promise<{ ok: boolean; dir?: string; path?: string; url?: string; error?: string }>;
-                resolveSource: (payload: { folderPath: string; media: unknown }) => Promise<{ ok: boolean; path?: string; error?: string }>;
-                bakeImage: (payload: { folderPath: string; name: string; bytes: Uint8Array; ext?: 'png' | 'exr' }) => Promise<{ ok: boolean; path?: string; url?: string; error?: string }>;
-                bakeVideoBegin: (payload: { folderPath: string; name: string; width: number; height: number; fps: number; audioMedia?: unknown; audioStart?: number; audioDuration?: number }) => Promise<{ ok: boolean; sessionId?: string; error?: string }>;
-                bakeVideoFrame: (payload: { sessionId: string; pixels: Uint8Array }) => Promise<{ ok: boolean; error?: string }>;
-                bakeVideoEnd: (payload: { sessionId: string; cancel?: boolean }) => Promise<{ ok: boolean; path?: string; url?: string; canceled?: boolean; error?: string }>;
-            };
-            ofx?: import('./fx/ofx').OfxBridge;
             playback?: {
                 cacheBegin: (payload: { key: string; fps: number }) => Promise<{ ok: boolean; sessionId?: string; encoder?: string; error?: string }>;
                 cacheFrame: (payload: { sessionId: string; jpeg: Uint8Array | ArrayBuffer }) => Promise<{ ok: boolean; error?: string }>;

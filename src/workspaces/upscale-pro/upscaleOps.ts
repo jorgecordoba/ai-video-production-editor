@@ -188,7 +188,7 @@ export type UpscaleSettings = {
   enhance: { enabled: boolean; imageModel: EnhanceModelId; videoModel: EnhanceModelId };
   interpolation: { enabled: boolean };
   hdr: { enabled: boolean; engine: HdrEngineId; rubyFormat: string; rubyProres: '422' | '422 HQ' | '4444' };
-  post: { sharpen: number; grain: number; grainSize: number };
+  post: { sharpen: number };
   export: {
     videoCodec: VideoCodec;
     quality: ExportQuality;
@@ -203,7 +203,7 @@ export const DEFAULT_SETTINGS: UpscaleSettings = {
   enhance: { enabled: true, imageModel: DEFAULT_IMAGE_MODEL, videoModel: DEFAULT_VIDEO_MODEL },
   interpolation: { enabled: false },
   hdr: { enabled: false, engine: 'ltx', rubyFormat: 'hdr10', rubyProres: '422 HQ' },
-  post: { sharpen: 0, grain: 0, grainSize: 1 },
+  post: { sharpen: 0 },
   export: { videoCodec: 'h264', quality: 'high', audio: true, imageFormat: 'png', outputFolder: null },
 };
 
@@ -240,8 +240,6 @@ export const sanitizeSettings = (raw: unknown): UpscaleSettings => {
     },
     post: {
       sharpen: clamp(finite(p.sharpen, 0), 0, 1),
-      grain: clamp(finite(p.grain, 0), 0, 1),
-      grainSize: clamp(finite(p.grainSize, 1), 0.5, 4),
     },
     export: {
       videoCodec: pick(x.videoCodec, ['h264', 'h265', 'prores'] as const, d.export.videoCodec),
@@ -408,12 +406,12 @@ export const planPipeline = (settings: UpscaleSettings, input: PipelineInput): P
     }
   }
 
-  const hasPost = settings.post.sharpen > 0 || settings.post.grain > 0;
+  const hasPost = settings.post.sharpen > 0;
   if (!isVideo) {
-    // Images: local resize to the exact target (+ crop), sharpen, grain, encode.
-    steps.push({ id: 'post', label: hasPost ? 'Local: target size, sharpen, grain' : 'Local: target size & format', paid: false, estimatedMs: 1500 });
+    // Images: local resize to the exact target (+ crop), sharpen, encode.
+    steps.push({ id: 'post', label: hasPost ? 'Local: target size, sharpen' : 'Local: target size & format', paid: false, estimatedMs: 1500 });
   } else if (hasPost) {
-    warnings.push('For videos, sharpen/grain are only shown in the preview, not rendered in.');
+    warnings.push('For videos, sharpening is only shown in the preview, not rendered in.');
   }
   if (isVideo && settings.export.videoCodec !== 'h264') {
     warnings.push('H.265/ProRes: the cloud result is MP4 (H.264); transcode in the Export workspace.');

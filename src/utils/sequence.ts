@@ -4,6 +4,7 @@
  */
 import { mockNotes } from './mockNotes.ts';
 import type { MediaItem, ShotPrompt, TimelineClip, TimelineTrack } from '../types';
+import { removedEffectsOf } from './removedEffects.ts';
 import { clipSourceTimeAt, hasSpeedRamp } from '../playback/speedRamp.ts';
 import { asFileUrl } from './fileUrl.ts';
 
@@ -244,7 +245,7 @@ const finish = (frame: Frame, rate: SequenceRate, video: SequenceTrack[], audio:
 /** As it comes: 0, 1, 100 %, "none", "normal", or nothing but these. A size or an opacity of 0 is not. */
 const isNeutral = (value: unknown, depth = 0): boolean => !value || value === 1 || value === 100 || value === 'none' || value === 'normal'
   || (typeof value === 'object' && depth < 5 && Object.entries(value).every(([key, entry]) => isNeutral(entry, depth + 1) && !(entry === 0 && /^(scale|opacity|brightness|contrast|saturat)/i.test(key))));
-const hasLook = (clip: TimelineClip) => Boolean(clip.textConfig || clip.transitionOut || clip.chromaKey || clip.fxStack?.length || clip.kenBurns?.enabled)
+const hasLook = (clip: TimelineClip) => Boolean(clip.textConfig || clip.transitionOut || clip.chromaKey || removedEffectsOf(clip) || clip.kenBurns?.enabled)
   || ![clip.effect, clip.effects, clip.filters, clip.keyframes, clip.transform, clip.blendMode].every((entry) => isNeutral(entry));
 /** A title is a clip of an empty picture that holds its text. */
 const isTitle = (clip: TimelineClip, item?: MediaItem) => Boolean(clip.textConfig) && (!item || (item.type === 'image' && (/^text-overlay-/.test(item.id) || item.generatedBy === 'Edit Title Tool')));

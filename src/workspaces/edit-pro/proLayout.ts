@@ -85,7 +85,7 @@ export const PRO_PANELS: Record<ProPanelId, { label: string; hint: string }> = {
     markers: { label: 'Markers', hint: 'In/Out marks and edit points' },
     history: { label: 'History', hint: 'Changes in this session' },
     info: { label: 'Info', hint: 'Details of the selection' },
-    effectControls: { label: 'Effect controls', hint: 'Motion, opacity and GPU effects of the clip' },
+    effectControls: { label: 'Effect controls', hint: 'Motion, opacity and volume of the clip' },
     audioMixer: { label: 'Audio mixer', hint: 'Clip volume per track at the playhead' },
     inspector: { label: 'Properties', hint: 'Full clip inspector' },
     titles: { label: 'Titles', hint: 'Titles, lower thirds, subtitles' },

@@ -2,7 +2,7 @@
  * Module-level store for the Export page state. The page subscribes to it, and the MCP tools
  * (src/mcp/modules/exportTools.ts) read and change it directly — settings and the queue are
  * reachable even when the Export page is not open. Rendering itself needs the mounted page
- * (preview canvas, FX bake, Electron IPC) and is triggered through live commands.
+ * (preview canvas, Electron IPC) and is triggered through live commands.
  */
 import { runExportCommand, type ExportCommandArgs, type ExportCommandContext, type ExportCommandId } from './commands.ts';
 import { deserializeExportState, serializeExportState, type ExportPageState } from './exportState.ts';
