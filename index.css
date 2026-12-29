@@ -4003,15 +4003,23 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-packs__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; }
 .lib-packs__head h3 { margin: 0; font-size: 1rem; font-weight: 650; }
 .lib-packs__head p { margin: 0.2rem 0 0; color: var(--app-muted); font-size: 0.78rem; }
-.lib-inspector { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); width: 17rem; min-height: 0; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
-.lib-inspector__preview { aspect-ratio: 4 / 3; background: #000; }
+/* Below: the room of the floating AI Tools button. */
+.lib-inspector { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1rem; width: 20rem; min-height: 0; padding: 1.25rem 1.25rem 5.5rem; border-left: 1px solid var(--shell-hairline); background: rgb(var(--app-panel-rgb) / 0.5); overflow: auto; }
+.lib-inspector__preview { aspect-ratio: 16 / 10; border-radius: 0.6rem; background: rgb(var(--app-bg-rgb) / 0.6); box-shadow: 0 0 0 1px var(--shell-hairline); overflow: hidden; }
 .lib-inspector__preview .lib-card__media { object-fit: contain; }
-.lib-inspector__body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0.6rem; align-content: start; padding: 0.75rem; }
-.lib-inspector__name { font-size: 0.9rem; font-weight: 650; word-break: break-word; }
-.lib-inspector__facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.25rem 0.6rem; margin: 0; font-size: 0.74rem; }
+.lib-inspector__body { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 0.65rem; align-content: start; }
+.lib-inspector__body > :is(.lib-tags, .lib-restore, .lib-inspector__actions) { margin: 0.35rem 0 0; padding-top: 1rem; border-top: 1px solid var(--shell-hairline); }
+.lib-inspector :is(.lib-tags, .lib-restore) { gap: 0.6rem; }
+.lib-inspector :is(.lib-tags form, .lib-restore__assign) { gap: 0.5rem; }
+.lib-inspector__name { font-size: 0.95rem; line-height: 1.35; font-weight: 650; word-break: break-word; }
+.lib-inspector__facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.4rem 0.9rem; margin: 0; font-size: 0.76rem; }
 .lib-inspector__facts dt { color: var(--app-muted); }
 .lib-inspector__facts dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.lib-inspector__actions { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.lib-inspector__actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+/* Fields and buttons of one height, and a field that can be seen on the light panel. */
+.lib-inspector :is(.app-input, .app-select) { min-height: 2rem; padding: 0.35rem 0.6rem; font-size: var(--fs-xs); }
+.lib-inspector :is(.app-input, .app-select):not(:focus) { border-color: var(--app-border); }
+.lib-inspector .app-button { min-height: 2rem; padding: 0.35rem 0.7rem; }
 .lib-quicklook { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 1.5rem; background: rgb(0 0 0 / 0.8); backdrop-filter: blur(8px); }
 .lib-quicklook__panel { display: grid; grid-template-rows: auto minmax(0, 1fr); width: min(1100px, 100%); max-height: 100%; border: 1px solid var(--shell-hairline); border-radius: 0.8rem; background: var(--app-panel); overflow: hidden; }
 .lib-quicklook__head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.5rem 0.9rem; font-size: 0.84rem; font-weight: 650; border-bottom: 1px solid var(--shell-hairline); }
@@ -4020,6 +4028,7 @@ body[data-theme="light"] .studio-workspace select, body[data-theme="light"] .pro
 .lib-toast { position: fixed; left: 50%; bottom: 1.5rem; z-index: 80; transform: translateX(-50%); max-width: min(560px, 90vw); padding: 0.45rem 0.85rem; border: 1px solid var(--shell-hairline); border-radius: 0.5rem; background: var(--app-panel); color: var(--app-text); font-size: 0.78rem; box-shadow: 0 8px 24px rgb(0 0 0 / 0.35); pointer-events: none; }
 .lib-quicklook__body { display: grid; place-items: center; min-height: 0; background: #000; }
 .lib-quicklook__body img, .lib-quicklook__body video { max-width: 100%; max-height: 80vh; object-fit: contain; }
+@media (max-width: 1360px) { .lib-inspector { width: 18rem; padding: 1rem 1rem 5.5rem; } }
 @media (max-width: 1100px) { .lib-workspace { grid-template-columns: 13rem minmax(0, 1fr); } .lib-inspector { display: none; } }
 
 /* Script page (Project hub) ---------------------------------------------- */
@@ -5462,6 +5471,7 @@ button:focus:not(:focus-visible) { outline: none; }
 .lib-filter__clear:hover { color: var(--app-text); }
 .lib-tags { display: grid; gap: 0.4rem; margin: 0.6rem 0; }
 .lib-tags__list { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.lib-tags__list:empty { display: none; }
 .lib-tags form { display: flex; gap: 0.3rem; }
 .lib-tags form input { flex: 1; min-width: 0; }
 .lib-tag { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 100%; padding: 0.1rem 0.5rem; border-radius: 999px; background: rgb(var(--app-accent-rgb) / 0.16); color: var(--app-text); font-size: var(--fs-2xs); overflow-wrap: anywhere; }

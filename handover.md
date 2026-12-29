@@ -26,6 +26,8 @@ When a task or an upstream feature runs against this goal, point it out to the u
 
 - **Paseo profiles:** pass each Personal profile's `systemPrompt` (not only model/mode); Personal - Security (Claude) runs the `security-review` skill on the uncommitted diff, before the local commit (2026-12-23).
 
+- **Visual changes (2026-12-29):** Personal - UX Designer reviews every change of the interface before the commit, with the other reviews. Clear bugs that it finds become issues and go to the user one by one, for a yes before the fix; design doubts go in a list apart. Its profile has the prompt of a coder: say in the brief that it is the designer, writes no code and starts no other agent.
+
 - **Language:** reply in Spanish.
 - **Links to issues (2026-12-28):** in replies, always the full link to the fork (`https://github.com/jorgecordoba/ai-video-production-editor/issues/N`). A bare `#N` opens the base project in the user's viewer.
 - **Prices (2026-12-26):** read again from the providers' pages on every start, with a status message and no confirmation. Every generation price, in every window, shows on hover "Price updated on <date>".
@@ -181,6 +183,8 @@ The script and the shots were disconnected. Design decisions, for every part:
 - **Release review (user, 2026-12-28), after the push of the beta fixes:** 1) Release Reviewer tries the app and only reports; 2) fix with the usual workflow; 3) again as 1; 4) fix; 5) it tries, and may fix too, with the usual workflow; 6) check everything and write the hand-off for the user's own tests. All six are done. The user tries the app on their own computer now; publishing 1.0.0-beta.1 is theirs to decide.
 - **Logo and start animation (user, 2026-12-29, #182, #178):** done. The logo of the application is fixed by the user: five colour bars in a tile over "AI Video Studio", in the corners of a viewfinder (`src/brand/appLogo.ts`). Four start animations end in it, by chance, never the same twice in a row, no sound until it is turned on. Do not change the logo without asking.
 - **Light theme and project names (user, 2026-12-29, #183-#190):** done. The fixed Tailwind colours of the pages are mapped for the light theme in the last block of `index.css` (inks `--ink-*`; dark covers over pictures and full-coloured buttons set their own tokens). A page needs the class `studio-workspace` or `project-hub` above its content to get it. `getProjectName()` (`src/app/access.ts`) is the only name to show: the given name, else the title, else the folder; "Untitled Project" in a file is not a name. Rename is in the project menu.
+- **Library panel (#191, #192):** done.
+- **Full review of the interface (user, 2026-12-29):** Personal - UX Designer looks at everything, from a phone to an ultrawide screen, in both themes. Two results: bugs (issues, one by one to the user) and design doubts (a list, for the user to decide).
 - **Real project of the user:** they try an old project of theirs, always a copy, with a few real generations. #181 (a plain disk path is lost without a word) is open.
 - **Web Studio Migration Plan (`docs/plans/web-studio-migration-plan.md`, approved 2026-12-27 — READ BEFORE WORKING ON ANY EPIC):**
   - Transform the fork into a lean, modular, single-user **AI Film Production Studio** (keeping a Basic NLE of 3 video + 3 audio tracks with single-MP4 concat export + DaVinci Resolve FCPXML/OTIO handoff) on a pure **Node 22 + TypeScript Web Client-Server** architecture (OpenAPI 3.1, local `127.0.0.1` host first, Docker Compose second).

@@ -887,10 +887,10 @@ const AssetLibraryWorkspace: React.FC<AssetLibraryWorkspaceProps> = ({
               {selected.origin === 'recent' && selected.projectPath && <><dt>Path</dt><dd className="truncate" title={selected.projectPath}>{selected.projectPath}</dd></>}
             </dl>
             {selectedItem && onUpdateMedia ? (
-              <TagEditor key={selectedItem.id} auto={selected.auto} tags={selectedItem.tags || []} known={knownTags} onAdd={(tag) => addTag([selectedItem], tag)} onRemove={(tag) => onUpdateMedia((items) => withoutTag(items, new Set([selectedItem.id]), tag))} />
+              <TagEditor key={`tags-${selectedItem.id}`} auto={selected.auto} tags={selectedItem.tags || []} known={knownTags} onAdd={(tag) => addTag([selectedItem], tag)} onRemove={(tag) => onUpdateMedia((items) => withoutTag(items, new Set([selectedItem.id]), tag))} />
             ) : tagNames(selected).length > 0 && <div className="lib-tags"><div className="lib-tags__list">{tagNames(selected).map((tag) => <span key={tag} className="lib-tag lib-tag--auto">{tag}</span>)}</div></div>}
             {selectedItem && onUpdateMedia && folders.length > 0 && <FolderSelect folders={folders} value={selectedItem.folderId ?? null} onMove={(folderId) => moveAssets([selected], folderId)} />}
-            {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={selectedItem.id} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
+            {selectedItem && onRestoreToShot && !isArchiveAsset(selected) && <RestoreActions key={`shots-${selectedItem.id}`} item={selectedItem} shots={shotPrompts} onRestore={(target) => setNotice(onRestoreToShot(selectedItem.id, target))} />}
             <div className="lib-inspector__actions">
               {selected.url && <button type="button" className="app-button app-primary text-xs" onClick={() => openQuickLook(selected)}>Quick look</button>}
               {selectedItem && onAddToTimeline && <button type="button" className="app-button app-secondary text-xs" onClick={() => { if (onAddToTimeline(selectedItem.id)) setNotice(`"${selected.name}" is on the timeline.`); }} data-automation-id="library.addToTimeline">Add to timeline</button>}

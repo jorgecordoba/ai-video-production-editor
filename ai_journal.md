@@ -3740,3 +3740,11 @@ Eight things the user saw while trying the app.
   - Left: the trust of a cloud link is looked up by the stored name (cloud sync is off, `offered.cloudSync`).
 - **QA (Personal - QA, its own scripts):** the names, Rename, the titles, the assistant and the Library's panel at four widths work. In the light theme it found, and it is fixed: "Use video from Library" with white on white; the windows drawn outside of the page (Advanced, the review before filming and others) and Marketing still dark; the "Needs input" mark of the Video page. `theme.mjs` opens the windows of Filming too. Not looked at by eye: every window of Concept and Storyboard, and what each button does under the pointer.
 - **Tests:** 1809 unit tests, the seven E2E groups (`theme` is new) and both hand-offs.
+
+## 2026-12-29: the Library's panel has room around it (#191, #192)
+
+- **#191:** the panel of an item touched the edge of the window. It has a margin on every side, a line between its parts, room below for the floating AI Tools button, and is a little narrower under 1360 px so the bar of the Library stays on one line.
+- **#192:** the tags and "Assign to shot" had the same React key, so the tag field was there once more after each selection. Each has its own key.
+- **From Personal - UX Designer, all applied:** the preview has the background and edge of the cards (it was black, also for a sound on the light theme); fields and buttons of one height, with a field that can be seen on the light panel; the name next to its facts.
+- *Neon and Security (Claude):* no findings. *QA:* one field, tags go to the right item, margins at four widths in both themes. They looked before the designer's changes, which are only styles.
+- **Tests:** `theme.mjs` selects another item and back, and measures the margin.

@@ -133,6 +133,13 @@ try {
         const panel = page.locator('.lib-inspector');
         await panel.waitFor();
         const beyond = await panel.evaluate((element) => [element.scrollWidth - element.clientWidth, ...[...element.querySelectorAll('*')].map((part) => part.getBoundingClientRect().right - element.getBoundingClientRect().right)].reduce((most, value) => Math.max(most, value), 0));
+        // Another item, and back: its parts are there once, with room around them.
+        await page.locator('.lib-card__frame').nth(1).click();
+        await page.locator('.lib-card__frame').first().click();
+        assert.equal(await panel.getByPlaceholder('Add a tag…').count(), 1, 'the tag field is there more than once');
+        const room = await panel.evaluate((element) => { const edge = element.getBoundingClientRect(); return Math.min(...[...element.children].flatMap((part) => { const box = part.getBoundingClientRect(); return [box.left - edge.left, edge.right - box.right, box.top - edge.top]; })); });
+        const rem = await page.evaluate(() => parseFloat(getComputedStyle(document.documentElement).fontSize));
+        assert.ok(room >= rem - 0.5, `the panel leaves ${room} px around its content`);
         if (beyond > 1) faint.push(`library: the panel is cut by ${Math.round(beyond)} px at ${size.width} px`);
       }
       await page.setViewportSize({ width: 1600, height: 1000 });
