@@ -21,7 +21,8 @@ const isAsked = () => Boolean(document.querySelector('[data-testid="backend-ques
 
 /**
  * The keys of a window over the page (#198): it takes the focus and gives it back, Tab stays inside, and Escape
- * closes it unless something inside, or a window in front of it, has used the key.
+ * closes it unless something inside, or a window in front of it, has used the key. The focus goes to the first
+ * control, or to the window itself if it has `data-first-focus`: a key still held down then presses nothing.
  */
 export const useDialogKeys = <T extends HTMLElement>(onClose?: () => void) => {
   const box = useRef<T>(null);
@@ -31,7 +32,7 @@ export const useDialogKeys = <T extends HTMLElement>(onClose?: () => void) => {
     const before = document.activeElement;
     const parts = () => [...(box.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])].filter((part) => part.offsetParent !== null);
     let held = false;
-    if (!isAsked() && frontWindow() === box.current && !box.current?.contains(document.activeElement)) parts()[0]?.focus();
+    if (!isAsked() && frontWindow() === box.current && !box.current?.contains(document.activeElement)) (box.current?.hasAttribute('data-first-focus') ? box.current : parts()[0])?.focus();
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Tab') || frontWindow() !== box.current) return;
       if (event.key === 'Escape' && close.current) {
@@ -40,7 +41,7 @@ export const useDialogKeys = <T extends HTMLElement>(onClose?: () => void) => {
       } else if (event.key === 'Tab') {
         const all = parts();
         const isInside = box.current!.contains(document.activeElement);
-        if (isInside && document.activeElement !== (event.shiftKey ? all[0] : all.at(-1))) return;
+        if (isInside && document.activeElement !== (event.shiftKey ? all[0] : all.at(-1)) && !(event.shiftKey && document.activeElement === box.current)) return;
         event.preventDefault();
         (event.shiftKey ? all.at(-1) : all[0])?.focus();
       }
@@ -58,7 +59,8 @@ export const useDialogKeys = <T extends HTMLElement>(onClose?: () => void) => {
       window.removeEventListener('keydown', onKeyDown);
       const giveBack = () => {
         const isTaken = document.activeElement && document.activeElement !== document.body; // by a click since
-        if (!isTaken && !isAsked() && !isWindowOpen() && before instanceof HTMLElement && before.isConnected) before.focus();
+        if (isTaken || isAsked() || !(before instanceof HTMLElement) || !before.isConnected) return;
+        if (!isWindowOpen() || frontWindow()?.contains(before)) before.focus();
       };
       // A key that is still down would press what gets the focus.
       if (held) window.addEventListener('keyup', giveBack, { once: true });

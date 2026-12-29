@@ -267,6 +267,48 @@ const checks = async (theme) => {
     // The formats have clean names, once each (#223); the steps are a strip on a tablet (#224).
     await goToPhase(page, 'concept');
     for (const [name, count] of [['2.35:1', 1], ['2.39:1', 1], ['239:100', 0], ['235:100', 0]]) assert.equal(await page.getByRole('button', { name, exact: true }).count(), count, name);
+    // The windows of a card are solid, whole and close with Escape, the front one first (#226, #227).
+    const refCard = page.locator('.ref-card').first();
+    const windowOf = async (item, name, note) => {
+      await refCard.locator('.ref-card__menu > summary').click();
+      await refCard.getByRole('button', { name: item, exact: true }).click();
+      const box = page.getByRole('dialog', { name, exact: true });
+      await box.waitFor();
+      assert.match(await styleOf(box, 'backgroundColor'), /^rgb\(/, `${item} is see-through`);
+      await isInside(box, item);
+      assert.ok(await box.evaluate((element) => element.contains(document.activeElement)), `${item} has no focus`);
+      await see(note);
+      return box;
+    };
+    const who = await refCard.getByLabel('Reference name').inputValue();
+    const full = await windowOf('Full view', who, 'full-view');
+    const [picture, frameOf] = [await boxOf(full.locator('img')), await boxOf(full)];
+    assert.ok(picture.top >= frameOf.top && picture.bottom <= frameOf.bottom, 'Full view cuts the picture');
+    await page.keyboard.press('Escape');
+    await full.waitFor({ state: 'detached' });
+    const relight = await windowOf('Relight…', `Relight: ${who}`, 'relight-card');
+    await relight.getByRole('button', { name: 'Full View' }).click();
+    await page.waitForFunction(() => document.querySelectorAll('[aria-modal="true"]').length === 2);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => document.querySelectorAll('[aria-modal="true"]').length === 1);
+    assert.equal(await relight.count(), 1, 'Escape closed the window behind');
+    await page.waitForFunction(() => document.activeElement?.textContent.trim() === 'Full View'); // the focus is back in it
+    const notes = relight.getByPlaceholder('e.g., keep skin tones natural');
+    await notes.fill('softer');
+    await page.keyboard.press('Escape');
+    assert.equal(await relight.count(), 1, 'Escape lost the notes');
+    await notes.fill('');
+    await page.keyboard.press('Escape');
+    await relight.waitFor({ state: 'detached' });
+    const sheet = await windowOf('Open sheet', who, 'sheet');
+    assert.equal(await sheet.evaluate((element) => element === document.activeElement), true, 'the first key could pay for angles');
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await sheet.evaluate((element) => element.contains(document.activeElement)), true, 'Shift+Tab leaves the window');
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    const picker = await windowOf('Pick from library…', 'Library', 'library-picker');
+    await page.mouse.click(5, 5);
+    await picker.waitFor({ state: 'detached' });
     const profile = page.locator('.toolbar-avatar').first();
     await profile.click();
     assert.equal(await page.locator('#header-mode-select').isVisible(), false);

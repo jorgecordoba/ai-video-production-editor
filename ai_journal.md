@@ -3811,3 +3811,15 @@ Proposals of Personal - UX Designer. The user saw a picture of each one, now and
 - **From Personal - UX Designer (all applied):** the window "Fill scene from one image" could not be read in the light theme and Escape did not close it; a small image in Quick Look has a stage; "More steps" is round in the strip.
 - **From Personal - QA:** `?dev` was lost when the page took its key out of the address: fixed, with a test. It also said that the character cards of Concept keep 3:4 with every format: that is meant (they are portraits); places, props and branding follow the format.
 - **Left:** #225, no price for the Seedance models in "Fill scene from one image" (it was so before).
+
+## 2026-12-29: windows of Project Hub that could not be read (#226, #227)
+
+Found by the user in Concept, Characters.
+
+- **Cause:** `.project-hub .bg-gray-900.border-gray-700` (made for fields and small boxes) also matched windows and left them 5% opaque. Full view, Relight, the character sheet, the library picker, Compare and Inpaint now share `src/hub/components/HubWindow.tsx`: `app-modal`, a dialog, with `useDialogKeys`.
+- **Full view (#227):** the picture fits the window whole; a vertical one was cut.
+- **From the reviews (all fixed):** *Neon (HIGH), both Security (MEDIUM, LOW):* the first focus of the character sheet fell on "Generate Angles", which is paid; a HubWindow now takes the focus itself. *Neon (MEDIUM):* the focus was lost when a window over another one closed. *Security (Alt) (LOW):* Escape in Relight lost typed notes.
+- **Tests:** `ui.mjs`, both themes: solid, whole, focus, order of Escape, typed notes. It fails on the old code.
+- **Left:** #228, "Write prompt with AI" cannot be stopped and has no short time limit. A redesign of Characters is being proposed by Personal - UX Designer; nothing of it is decided.
+
+**CI (#230):** the run of `5e66cb0` was cancelled after 30 minutes. A server test expected 200 where a slow disk gives 202 ("still working", after 100 ms), and the page it left open connected again for ever. The limit is 1 s in that group, and the pages are closed at the end of the file. Reproduced with `slowMs: 1`: before, it failed and hung; now a failure ends the run. Another test of the same file failed once here, not reproduced in about 50 runs; the likely one waited a fixed 60 ms for a message and now waits for the message.
